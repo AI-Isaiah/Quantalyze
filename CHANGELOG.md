@@ -20,7 +20,7 @@
 
 ### Notes
 - The `drop_erased_allocator_write` row of `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`) is deleted: the re-dump v0.133.162.36 carries that function, and `snapshot-drift` asked for it.
-- By construction `test-db-drift` and the `frontend` aggregator are red on the PR until the merge applies the migration to TEST.
+- `test-db-drift` is green before the merge: VAC-08 exempts a migration stamped above TEST's newest one.
 - The rollback is `supabase/migrations/down/20261224030000-rollback.sql`.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
