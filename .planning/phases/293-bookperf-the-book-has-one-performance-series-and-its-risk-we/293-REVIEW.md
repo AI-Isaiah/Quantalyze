@@ -185,3 +185,30 @@ _Depth: standard_
 ## WR-01 routing (orchestrator, 2026-12-21)
 
 Measured after the review: the Python metrics seed the running peak at the 1.0 baseline (`_max_drawdown_from_wealth` in `analytics-service/services/metrics.py`, `wealth.cummax().clip(lower=1.0)`), so they count a loss on a range's first day. The TypeScript `drawdowns` in `src/lib/factsheet/compute.ts` seeds the peak at `-Infinity`, so the first point becomes the peak. WR-01 is therefore a TypeScript-only divergence, not a house convention. It is not fixed in PR-A (#1565), because a fix moves displayed drawdowns on every factsheet range, MT5 books included (P-12). It is routed to plan 05 (PR-B, held), where the glance's trailing-year Max DD would show it; the fix is to seed the TS peak at the range's opening level, as Python does, with an arm whose window opens on the loss.
+
+# Review of plans 04-09 (2026-12-23)
+
+Reviewers: gsd-code-reviewer and silent-failure-hunter on each PR slice, read-only at fixed commits, then a re-review of each fix.
+
+## PR-B (plans 04, 05, 06, 09), reviewed at ae6ff5636
+
+| Id | Severity | Finding | Outcome |
+|---|---|---|---|
+| MD-01 | MEDIUM | The factsheet payload cache key did not move with the first-day drawdown rule, so a cached page could mix both rules for an hour | fixed `9c8e68b7d` (v35 to v40) |
+| MD-02 | MEDIUM | MT5 series are calendar-filled, so 252 periods over 7 rows a week reads an all-MT5 Sharpe and volatility about 17% low | founder question; the same convention already governs stored MT5 strategy figures (155.2-RULINGS) |
+| M1 | MEDIUM | Between Jan 1 and the first return of the year, the S2 Total printed last year's return under this year's day | fixed `9848988ed` |
+| M2 | MEDIUM | The glance's YTD dash gave no reason | fixed `9848988ed` |
+| M3 | MEDIUM | The caption printed a compute time while the series was withheld | fixed `9848988ed` |
+
+Re-review: clean. LOW, not fixed: a day-one drawdown prints one date as peak and trough; the all-MT5 Sharpe gate falls back to 90 calendar days; the Contribution reader reports to Sentry on every read; `liveBaselineMetrics.drawdown` keeps the old seed and has no mounted reader; "for this year yet" is loose for a book that began mid-year. Exception to UI-SPEC S2 ("the Total equals the glance"): in the cross-year window of M1 the Total is a dash while the glance prints last year's figure, dated by its own stamp.
+
+## PR-C (plans 07, 08), reviewed at f57a2d89e
+
+| Id | Severity | Finding | Outcome |
+|---|---|---|---|
+| (orchestrator) | MEDIUM | A revoked key with capital and returns was told it has no daily returns; the one-strategy caption printed for an allocation of two | fixed `f57a2d89e` |
+| HIGH-1 / MR-01 | HIGH | One key with a short history turned every risk contribution into 0.0% or 2-day noise | fixed `97fbe1324`: dash and reason below 10 shared days; a key with no capital no longer narrows the window |
+| MR-02 | MEDIUM | One strategy with flat or one-day returns read 0.0% of the risk | fixed `97fbe1324` |
+| MEDIUM-1 / MR-03 | MEDIUM | Capital unknown, two keys held, returns on one: shown as 100% of the capital | fixed `97fbe1324` |
+
+The 10-day floor is the shipped `MIN_PAIRED_OBSERVATIONS` (Alpha/Beta). Its sentence is new copy for the founder to confirm.

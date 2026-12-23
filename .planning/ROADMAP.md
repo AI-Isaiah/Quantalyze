@@ -493,7 +493,7 @@ Plans:
 3. The factsheet's freshness stamp shows the book's compute time; when no compute time exists it says so instead of showing the load time. (PERF-03)
 4. Risk decomposition and correlation weigh each key by its USD level in the book, so a key with capital and no holdings rows gets its capital weight, with a test that fails first on today's code. (EXPO-03)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 3/9 plans complete
+**Plans:** 9/9 plans complete
 **UI hint**: yes
 
 Plans:
@@ -504,19 +504,19 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion; PR-A, not held)*
 - [x] 293-03-PLAN.md — defensive readers `readKeyContributions` / `readReturnLegs` and the Python-to-TS literal pin
 
-**Wave 3** *(gated on 289 UI PR #1564 merging; HELD under P-12 until 155.2 passes)*
-- [ ] 293-04-PLAN.md — PR-B: payload `bookAssetClass` + `keyContributions`; builder and AlphaBeta on the leg clock; factsheet stamp from `derivedCurveComputedAt`
+**Wave 3** *(built stacked on #1564, 2026-12-23; its PR is HELD under P-12 until 155.2 passes and #1564 is on main)*
+- [x] 293-04-PLAN.md — PR-B: payload `bookAssetClass` + `keyContributions`; builder and AlphaBeta on the leg clock; factsheet stamp from `derivedCurveComputedAt`
 
-**Wave 4** *(gated on #1564; HELD)*
-- [ ] 293-05-PLAN.md — PR-B: glance YTD TWR, Sharpe, Max DD 12m from the one FactsheetPayload; S2 Total Return YTD = glance
-- [ ] 293-07-PLAN.md — PR-C: risk decomposition weighted by capital share from key terminals, weight table, pending state
+**Wave 4** *(built stacked on #1564, 2026-12-23; its PR is HELD under P-12 until 155.2 passes and #1564 is on main)*
+- [x] 293-05-PLAN.md — PR-B: glance YTD TWR, Sharpe, Max DD 12m from the one FactsheetPayload; S2 Total Return YTD = glance
+- [x] 293-07-PLAN.md — PR-C: risk decomposition weighted by capital share from key terminals, weight table, pending state
 
-**Wave 5** *(gated on #1564; HELD)*
-- [ ] 293-06-PLAN.md — PR-B: S4 caption with the compute time, `· USD` eyebrows and the Risk stamp
-- [ ] 293-08-PLAN.md — PR-C: decomposition and correlation key sets by S2 membership, exclusion lines, one-strategy correlation caption
+**Wave 5** *(built stacked on #1564, 2026-12-23; its PR is HELD under P-12 until 155.2 passes and #1564 is on main)*
+- [x] 293-06-PLAN.md — PR-B: S4 caption with the compute time, `· USD` eyebrows and the Risk stamp
+- [x] 293-08-PLAN.md — PR-C: decomposition and correlation key sets by S2 membership, exclusion lines, one-strategy correlation caption
 
-**Wave 6** *(gated on #1564; HELD)*
-- [ ] 293-09-PLAN.md — PR-D: S2 Contribution YTD column, Total = glance YTD TWR, departed-keys caption
+**Wave 6** *(built stacked on #1564, 2026-12-23; its PR is HELD under P-12 until 155.2 passes and #1564 is on main)*
+- [x] 293-09-PLAN.md — PR-D: S2 Contribution YTD column, Total = glance YTD TWR, departed-keys caption
 
 ### Phase 294: KEYREMOVAL — disconnecting, deleting or reconnecting a key recomputes the book and keeps its history
 
@@ -790,7 +790,7 @@ Plans:
 | 290. FXRATES | 4/4 | Complete: shipped v0.133.162.0 (#1542); PROD backfill verified value for value, the FX alert rule is in place (delivery unexercised), and the first scheduled 00:20Z PROD run answered 200 on 2026-12-21; verification passed | 2026-12-21 |
 | 291. FXCONVERT | 12/14 | In Progress: PR-A shipped v0.133.162.25 (#1571); PR-B (#1576, plans 07–12) is open and held until 155.2 passes and PR-UI is on main; PR-UI (plans 13–14) waits on 289's UI PR #1564; verification gaps_found (2/4) | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
-| 293. BOOKPERF | 3/9 | In Progress: PR-A shipped v0.133.162.17 (#1565); plans 04–09 wait on 289's UI PR #1564, held under P-12 until 155.2 | - |
+| 293. BOOKPERF | 9/9 | Built: PR-A shipped v0.133.162.17 (#1565); PR-B with the PR-D column (plans 04, 05, 06, 09) is #1609 and PR-C (plans 07, 08) follows, both HELD under P-12 until 155.2 passes and #1564 is on main; verification after the merge | - |
 | 294. KEYREMOVAL | 15/15 | In Progress: PR-1 shipped v0.133.162.14 (#1563), the draft-sweep follow-up v0.133.162.22 (#1573), PR-2 v0.133.162.27 (#1569); PR-3 (plans 13–15) is built, not opened, and waits for the founder's wording answers; verification gaps_found (4/7), not re-verified since #1573 | - |
 | 295. COUNTONCE | 0/? | Not started | - |
 | 296. BOOKVIEW | 0/? | Not started | - |
