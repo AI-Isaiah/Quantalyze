@@ -153,6 +153,60 @@ Each neuter: byte backup, edit, run, `cp` back, `cmp`, run again.
 - First RED: `× 3. the token lane does not shift the PUBLIC lane's key shape — a published sibling still caches under its own id and analytics run alone` / `AssertionError: expected [ 'factsheet-v2-payload-v39', …(5) ] to deeply equal [ 'factsheet-v2-payload-v40', …(5) ]` / `Tests 5 failed | 24 passed (29)`
 - Restored, cmp 0. GREEN: `Tests 29 passed (29)`.
 
+## Follow-up after verification: the return beside the equity curve (2026-12-23, PR-D)
+
+The verifier and Phase 311 both found that `EquityChart.tsx` printed last level / first level - 1, so deposits and withdrawals counted. The coordinator ruled it a defect and asked for a held PR. `bookPeriodReturn` (`lib/book-period-return.ts`) now reads the factsheet payload. Commits `e81af4219`, `b0c2bb3a1`.
+
+Pre-fix RED (parity test on the shipped code): `AssertionError: expected '-12.62%' to be '+4.16%'` (1M) and `expected '+62.42%' to be '+52.49%'` (YTD) / `Tests  5 failed | 1 passed (6)`.
+
+Review round 1, two MEDIUMs, both fixed in `b0c2bb3a1`: a custom range from the curve's first day printed a dash (found by both reviewers), and so did a one-day range.
+
+Neuters at `b0c2bb3a1`, each with a byte backup, `cp` back and `cmp`. Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/AllocationDashboardV2.curve-return-parity.test.tsx'`
+
+### N37 - the chart is not given the factsheet payload
+
+- Neuter in `src/app/(dashboard)/allocations/AllocationDashboardV2.tsx`: `({ ...props, factsheetPayload })` becomes `(props)`.
+- First RED: `× each period prints the compounded daily returns, and the digits the factsheet prints for that period` / `AssertionError: expected '—No return to show for this period.' to be '+4.16%' // Object.is equality` / `Tests 4 failed | 4 passed (8)`
+- Restored, cmp 0. GREEN: `Tests 8 passed (8)`.
+
+### N38 - 1M printed on a shorter record
+
+- Neuter in `src/app/(dashboard)/allocations/lib/book-period-return.ts`: `recordCoversWindow(dates, 30)` becomes `true`.
+- First RED: `× null without a payload, without a range, for a range outside the record, and under 1M of record` / `AssertionError: expected 0.02832813080590202 to be null` / `Tests 1 failed | 7 passed (8)`
+- Restored, cmp 0. GREEN: `Tests 8 passed (8)`.
+
+### N39 - a custom range starting before the record
+
+- Neuter in `src/app/(dashboard)/allocations/lib/book-period-return.ts`: `customRange && recordCoversWindow(dates, new Date(`${customRange.start}T00:00:00Z`))` becomes `customRange`.
+- First RED: `× null without a payload, without a range, for a range outside the record, and under 1M of record` / `AssertionError: expected 0.046978522655554134 to be null` / `Tests 1 failed | 7 passed (8)`
+- Restored, cmp 0. GREEN: `Tests 8 passed (8)`.
+
+### N40 - the round 1 defect: the curve's first day refused
+
+- Neuter in `src/app/(dashboard)/allocations/lib/book-period-return.ts`: `recordCoversWindow(dates, new Date(`${customRange.start}T00:00:00Z`))` becomes `customRange.start >= dates[0]`.
+- First RED: `× the custom picker's default range is the whole curve, so it prints what ALL prints` / `AssertionError: expected '—No return to show for this period.' to be '+97.96%' // Object.is equality` / `Tests 1 failed | 7 passed (8)`
+- Restored, cmp 0. GREEN: `Tests 8 passed (8)`.
+
+### N41 - 1M one day too long
+
+- Neuter in `src/app/(dashboard)/allocations/lib/book-period-return.ts`: `- 29 * DAY_MS` becomes `- 30 * DAY_MS`.
+- First RED: `× each period prints the compounded daily returns, and the digits the factsheet prints for that period` / `AssertionError: expected '+3.73%' to be '+4.16%' // Object.is equality` / `Tests 1 failed | 7 passed (8)`
+- Restored, cmp 0. GREEN: `Tests 8 passed (8)`.
+
+### N42 - the round 1 defect: a one-day range refused
+
+- Neuter in `src/app/(dashboard)/allocations/lib/book-period-return.ts`: `days.length === 0` becomes `days.length < 2`.
+- First RED: `× a range of one day is that day's return, never a dash` / `AssertionError: expected null to be close to 0.006432153671988353, received difference is 0.006432153671988353, but expected 5e-13` / `Tests 1 failed | 7 passed (8)`
+- Restored, cmp 0. GREEN: `Tests 8 passed (8)`.
+
+### N43 - the dash without its reason
+
+- Neuter in `src/app/(dashboard)/allocations/widgets/performance/EquityChart.tsx`: `{periodReturn === null && <span className="sr-only">{NO_PERIOD_RETURN_SR}</span>}` becomes `(removed)`.
+- First RED: `× a record that starts after the period does: a dash with its reason, never a part-period figure` / `AssertionError: expected '—' to be '—No return to show for this period.' // Object.is equality` / `Tests 1 failed | 7 passed (8)`
+- Restored, cmp 0. GREEN: `Tests 8 passed (8)`.
+
+Not changed, for the founder: the drawn line and its hover text still show the account level as a percentage.
+
 ## Tests whose expectation changed (RED on the Task 1 tree)
 
 **`GlancePanel.scenario-parity.test.tsx`, deleted (G3 supersedes 198 SC-2).** 8 arms RED: the seven payload cases and the 289 G1 arm, `TypeError: Cannot destructure property 'ytd' of 'figures' as it is undefined.` The RED is the removed prop, not a string comparison. N14 is the record that the old 2-decimal string fails the new contract.
