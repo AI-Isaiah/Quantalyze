@@ -79,9 +79,9 @@ vi.mock("@/lib/supabase/admin", () => ({
       delete: () => ({
         match: (filter: Record<string, unknown>) => {
           deleteState.filters.push(filter);
-          return Object.assign(Promise.resolve({ error: deleteState.error }), {
-            select: async () => ({ data: deleteState.rows, error: null }),
-          });
+          return {
+            select: async () => ({ data: deleteState.rows, error: deleteState.error }),
+          };
         },
       }),
     }),

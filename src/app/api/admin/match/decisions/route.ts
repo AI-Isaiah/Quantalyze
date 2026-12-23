@@ -96,30 +96,6 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     return NextResponse.json({ error: "Failed to save decision" }, { status: 500 });
   }
 
-  // Keep and skip replace each other. Both can be stored, and the match engine leaves
-  // out any strategy with a thumbs_down, so a kept one would still disappear. Only this
-  // route writes these two decisions as voluntary_add; an allocator's own stays.
-  if (body.decision !== "snoozed") {
-    const { error: replaceError } = await admin
-      .from("match_decisions")
-      .delete()
-      .match({
-        allocator_id: body.allocator_id,
-        strategy_id: body.strategy_id,
-        decision: body.decision === "thumbs_up" ? "thumbs_down" : "thumbs_up",
-        kind: "voluntary_add",
-      });
-    if (replaceError) {
-      console.error("[api/admin/match/decisions] replacing the earlier decision failed:", replaceError);
-      return NextResponse.json(
-        { error: "The earlier decision could not be removed. Try again." },
-        { status: 500 },
-      );
-    }
-  }
-
-  if (error) return NextResponse.json({ success: true, idempotent: true });
-
   // Sprint 6 Task 7.1b — audit the match decision. entity_id pins to
   // the inserted match_decisions row so the forensic trail records
   // "admin X thumbs-up/down'd allocator Y's match with strategy Z".
@@ -143,6 +119,44 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       },
     });
   }
+
+  // Keep and skip replace each other. Both can be stored, and the match engine leaves
+  // out any strategy with a thumbs_down, so a kept one would still disappear. Only this
+  // route writes these two decisions as voluntary_add; an allocator's own stays.
+  if (body.decision !== "snoozed") {
+    const replaced = body.decision === "thumbs_up" ? "thumbs_down" : "thumbs_up";
+    const { data: removed, error: replaceError } = await admin
+      .from("match_decisions")
+      .delete()
+      .match({
+        allocator_id: body.allocator_id,
+        strategy_id: body.strategy_id,
+        decision: replaced,
+        kind: "voluntary_add",
+      })
+      .select("id");
+    if (replaceError) {
+      console.error("[api/admin/match/decisions] replacing the earlier decision failed:", replaceError);
+      return NextResponse.json(
+        { error: "The earlier decision could not be removed. Try again." },
+        { status: 500 },
+      );
+    }
+    for (const row of removed ?? []) {
+      logAuditEventAsUser(admin, user.id, {
+        action: "match.decision_delete",
+        entity_type: "match_decision",
+        entity_id: row.id as string,
+        metadata: {
+          allocator_id: body.allocator_id,
+          strategy_id: body.strategy_id,
+          decision: replaced,
+        },
+      });
+    }
+  }
+
+  if (error) return NextResponse.json({ success: true, idempotent: true });
 
   return NextResponse.json({ success: true });
 }
