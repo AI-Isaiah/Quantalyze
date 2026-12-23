@@ -1,4 +1,4 @@
-import { flatLegReason, pairedFloorReason } from "@/lib/factsheet/joint";
+import { flatLegReason, jointScope, pairedFloorReason } from "@/lib/factsheet/joint";
 import { benchmarkWithheldReason } from "@/lib/factsheet/returns-unit";
 import type { ComparatorBlock, JointMetrics } from "@/lib/factsheet/types";
 import { widenedShortNote, widenedWithheldReason, type FigureRecord } from "@/lib/figure-gate";
@@ -85,7 +85,7 @@ export function benchmarkJointState(input: {
       // alpha, beta, IR and the captures ("—") and the block's `flatLeg` marker picks the
       // one muted reason line. The marker, never the NaN values, selects it.
       joint: wholeRecordWithheld ? null : block.joint,
-      reason: block.flatLeg && !wholeRecordWithheld ? flatLegReason(selected ? "range" : "record") : undefined,
+      reason: block.flatLeg && !wholeRecordWithheld ? flatLegReason(jointScope(block, selected)) : undefined,
       reasonTestId: "joint-flat-leg-reason",
       annualizationNote: wholeRecordWithheld ? undefined : jointAnnualizationNote(block.jointAnnualization, figureRecord),
     };
@@ -101,7 +101,7 @@ export function benchmarkJointState(input: {
         bn,
         block.jointWithheld.paired,
         // D-85: inside a window the count is the slice's, named as the range's.
-        selected ? "range" : "record",
+        jointScope(block, selected),
         block.jointWithheld.floor,
         // D-08 (170.6): dated only when the comparator's prices end before the strategy's.
         benchThrough,

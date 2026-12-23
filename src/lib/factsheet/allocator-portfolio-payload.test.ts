@@ -489,6 +489,17 @@ describe("buildAllocatorPortfolioFactsheetPayload - tinyBaseDays (188 D-02, D-06
     });
   });
 
+  it("the days reach the benchmark pairing of the build (Phase 308)", () => {
+    const gap = ["2026-02-10", "2026-02-11"];
+    const closes = Array.from({ length: 31 }, (_, i) => ({ date: isoDay("2026-01-31", i), close: 100 + ((i * 7) % 5) }));
+    const btcBenchmarkPrices = { prices: closes, through: closes[30].date, dropped: [] };
+    const dailyReturns = book.filter((r) => !gap.includes(r.date));
+    const paired = (extra: Record<string, unknown>) =>
+      build({ dailyReturns, btcBenchmarkPrices, ...extra })!.comparators.btc.rollingCorrPaired;
+    expect(paired({})).toBe(28);
+    expect(paired({ tinyBaseDays: gap })).toBe(27);
+  });
+
   it("with the days alone the payload is the build without them plus dataQuality only", () => {
     // The base build carries `dataQuality: undefined` as a key, so compare without that key on both sides.
     const { dataQuality: baseQuality, ...baseRest } = build()!;

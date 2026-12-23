@@ -71,7 +71,7 @@ import { StrategyThesisPanel, TermsPanel, LeverageProfilePanel, ConstituentManda
  * The text carries no warning glyph. The slot renders `WITHHELD_GLYPH` on the
  * "withheld" variant only (B17); a Dated note is a steady-state statement.
  */
-export type HeadlineNoteSlot = "strip" | "stripRelative" | "main" | "returns" | "maxdd" | "cumulative" | "panel";
+export type HeadlineNoteSlot = "strip" | "main" | "returns" | "maxdd" | "cumulative" | "panel";
 
 export interface HeadlineNote {
   variant: "dated" | "withheld" | "structural";
@@ -155,7 +155,7 @@ export function headlineCoverageNote(
   // `joinGuardPhrases` (the chain-break wording cannot print over an intact chain).
   if (isHeadlineWithheld(dataQuality, basis) && dataQuality?.headlineWithheldCause === OPTIONS_CASH_WALLET_CAUSE) {
     if (slot === "panel") return { variant: "structural", text: OPTIONS_CASH_WALLET_PHRASES.panel };
-    if (slot === "strip" || slot === "stripRelative" || slot === "main") {
+    if (slot === "strip" || slot === "main") {
       return { variant: "structural", text: OPTIONS_CASH_WALLET_PHRASES.headline };
     }
     return null;
@@ -177,7 +177,7 @@ export function headlineCoverageNote(
         text: `Withheld: this panel covers earlier history, which is unreliable (it includes ${reasons}), and the span after it has not been measured yet.`,
       };
     }
-    if (slot !== "strip" && slot !== "stripRelative" && slot !== "main") return null;
+    if (slot !== "strip" && slot !== "main") return null;
     // D-14 (R2-03): the cause picks the sentence. A recompute says so and names no
     // span or reason; a failed row says nothing, because the page already states
     // that the analytics could not be computed and a second cause would contradict it.
@@ -199,11 +199,6 @@ export function headlineCoverageNote(
       return {
         variant: "dated",
         text: `${lead} Every figure in this strip covers only that span; the chart shows the whole record.`,
-      };
-    case "stripRelative":
-      return {
-        variant: "dated",
-        text: `${lead} Every figure in this strip except α and IR covers only that span; α, IR and the chart cover the whole record.`,
       };
     case "main":
       return {

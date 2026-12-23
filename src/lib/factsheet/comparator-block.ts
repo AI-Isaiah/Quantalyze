@@ -24,7 +24,8 @@ import { pearson } from "@/lib/return-stats";
  * own summary is computed over the covered indices only, on the comparator's
  * basis `benchPeriodsPerYear` (the caller passes the smaller of the strategy's
  * and the comparator's basis; it is not recomputed here). `jointMetrics` stays
- * on the strategy's `periodsPerYear` over the PAIRED indices (166.4 D-A). A
+ * on the strategy's `periodsPerYear` over the PAIRED indices (166.4 D-A), and with a
+ * `spanStart` over those dated on or after it (Phase 308). A
  * window (MTD, YTD, 3M, 6M, 1Y) is null, never +0.00%, when the comparator is past
  * its coverage: a date on its own calendar lies after `through` (review WR-01).
  *
@@ -84,7 +85,7 @@ export function buildComparatorBlock(
   benchPeriodsPerYear = periodsPerYear,
   // Phase 164.6.6.3.3 plan 10 (B19): the first date of the span the strategy's headline
   // figures cover (a Dated row's `headlineCoversFrom`). Null (default) adds nothing, so
-  // every existing call is unchanged.
+  // every existing call is unchanged. Phase 308: the joint figures cover the same span.
   spanStart: string | null = null,
   // 194 D-11 / D-15 (2026-11-07, plan 21): the strategy's TOTAL (full-history) record. Never a
   // record built from a selected range. Absent or null is the `null` state: the joint is kept.
@@ -194,12 +195,15 @@ export function buildComparatorBlock(
   // floor (the alpha/beta widget gates on the same constant, D-69). Round 2
   // (SFH-R2 MEDIUM-2): the block says so in `jointWithheld`, so the KPI strip
   // and §IV render "—" with the widget's reason instead of dropping silently.
-  const belowFloor = pairedIdx.length < MIN_PAIRED_OBSERVATIONS;
-  const jointWithheld = belowFloor ? { paired: pairedIdx.length, floor: MIN_PAIRED_OBSERVATIONS } : null;
-  const pairedStrat = pairedIdx.map(i => stratReturns[i]);
+  // Phase 308: the joint, its floor, its flat-leg gate and its overlap verdict all read the
+  // paired days of the headline span; the rolling series below keep the whole record.
+  const jointIdx = spanStart != null ? pairedIdx.filter(i => dates[i] >= spanStart) : pairedIdx;
+  const belowFloor = jointIdx.length < MIN_PAIRED_OBSERVATIONS;
+  const jointWithheld = belowFloor ? { paired: jointIdx.length, floor: MIN_PAIRED_OBSERVATIONS } : null;
+  const pairedStrat = jointIdx.map(i => stratReturns[i]);
   const rawJoint =
     !belowFloor
-      ? jointMetrics(pairedStrat, pairedIdx.map(i => benchReturns[i] as number), 0, periodsPerYear)
+      ? jointMetrics(pairedStrat, jointIdx.map(i => benchReturns[i] as number), 0, periodsPerYear)
       : null;
   // Phase 164.6.6.3.3 (D-04, B13): a flat strategy leg reads NaN ("—") for beta, alpha,
   // information ratio and captures, and the block carries `flatLeg`. The gate is the
@@ -217,8 +221,8 @@ export function buildComparatorBlock(
   // 194 D-17 (review R4 WR-02): an overlap whose span is not a number (a paired date that is
   // not a date) is withheld with its own `unreadable` marker, unless the record itself is
   // under the minimum (then its own reason stands).
-  if (flatGated != null && pairedIdx.length >= 2) {
-    const overlapSpan = coveredDays(dates[pairedIdx[0]], dates[pairedIdx[pairedIdx.length - 1]]);
+  if (flatGated != null && jointIdx.length >= 2) {
+    const overlapSpan = coveredDays(dates[jointIdx[0]], dates[jointIdx[jointIdx.length - 1]]);
     const unreadableOverlap = !Number.isFinite(overlapSpan);
     const state = figureRecord != null ? gateAnnualized(figureRecord, overlapSpan) : "null";
     if (state === "withheld" || unreadableOverlap) {

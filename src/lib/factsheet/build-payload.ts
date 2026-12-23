@@ -182,6 +182,7 @@ export type BuildFactsheetOpts = {
 function alignComparators(
   dates: string[],
   benchmarkPrices: BenchmarkPricesOpt,
+  tinyBaseDays?: readonly string[],
 ): {
   btc: CoveredAlignment | null;
   spx: CoveredAlignment;
@@ -192,13 +193,13 @@ function alignComparators(
   const btc =
     "unavailable" in benchmarkPrices
       ? null
-      : alignCoveredReturns(benchmarkPrices.prices, benchmarkPrices.dropped, dates, COMPARATOR_CALENDARS.btc);
+      : alignCoveredReturns(benchmarkPrices.prices, benchmarkPrices.dropped, dates, COMPARATOR_CALENDARS.btc, tinyBaseDays);
   return {
     btc,
-    spx: alignCoveredReturns(SPX_DAILY, [], dates, COMPARATOR_CALENDARS.spx),
-    eth: alignCoveredReturns(ETH_DAILY, [], dates, COMPARATOR_CALENDARS.eth),
-    gld: alignCoveredReturns(GLD_DAILY, [], dates, COMPARATOR_CALENDARS.gld),
-    ief: alignCoveredReturns(IEF_DAILY, [], dates, COMPARATOR_CALENDARS.ief),
+    spx: alignCoveredReturns(SPX_DAILY, [], dates, COMPARATOR_CALENDARS.spx, tinyBaseDays),
+    eth: alignCoveredReturns(ETH_DAILY, [], dates, COMPARATOR_CALENDARS.eth, tinyBaseDays),
+    gld: alignCoveredReturns(GLD_DAILY, [], dates, COMPARATOR_CALENDARS.gld, tinyBaseDays),
+    ief: alignCoveredReturns(IEF_DAILY, [], dates, COMPARATOR_CALENDARS.ief, tinyBaseDays),
   };
 }
 
@@ -443,11 +444,17 @@ export function deriveSeriesBundle(
     /**
      * Phase 164.6.6.3.3 plan 10 (B19): the first date of the span a Dated row's headline
      * figures cover. Passed ONLY by the cash bundle of `buildFromBuildableSeries`; each
-     * comparator block then also carries `summarySince`. The MTM and smoothed bundles
+     * comparator block then also carries `summarySince`, and its joint figures cover that
+     * span (Phase 308). The MTM and smoothed bundles
      * and `rederiveArgs` (leverage, selected range) never set it: their strategy
      * figures are whole-record, so their comparator figures are too.
      */
     headlineCoversFrom?: string;
+    /**
+     * Phase 308: the days the tiny-base rule left out (`dataQuality.tinyBaseDays`), for the
+     * pairing rule of `alignCoveredReturns`. Every bundle and every re-derive passes them.
+     */
+    tinyBaseDays?: readonly string[];
     /**
      * 194 D-15 (2026-11-07): the strategy's TOTAL record, the same object at every call
      * site (the payload's `figureRecord`; `view.figureRecord` in the browser re-derives).
@@ -518,7 +525,7 @@ export function deriveSeriesBundle(
   // Benchmark alignments on THIS bundle's own date axis (169.5 D-54: one
   // coverage-aware helper for all five; BTC from the database when the route
   // passed it).
-  const al = alignComparators(dates, args.benchmarkPrices);
+  const al = alignComparators(dates, args.benchmarkPrices, args.tinyBaseDays);
   const btcAl = al.btc ?? unavailableAlignment(dates.length);
 
   // Phase 103 (MTM-04, correction) — correlations + the pairwise matrix are
@@ -1045,6 +1052,7 @@ function buildFromBuildableSeries(
     benchmarkPrices,
     // B19: a Dated row's comparators also carry the summary over the same suffix.
     headlineCoversFrom: suffixStart,
+    tinyBaseDays: opts?.dataQuality?.tinyBaseDays,
     figureRecord: totalRecord,
   });
 
@@ -1070,6 +1078,7 @@ function buildFromBuildableSeries(
           // own computed vol (honest MTM; no persisted cash overlay applies).
           missingSegments: deriveSegmentMarkers({ gap_spans: opts.mtmSeries.gapSpans }).missingSegments,
           benchmarkPrices,
+          tinyBaseDays: opts.dataQuality?.tinyBaseDays,
           figureRecord: totalRecord,
           totalRecordSeries: true,
         }),
@@ -1096,6 +1105,7 @@ function buildFromBuildableSeries(
           // smoothed series' own computed vol (honest; no persisted cash overlay).
           missingSegments: deriveSegmentMarkers({ gap_spans: opts.smoothedSeries.gapSpans }).missingSegments,
           benchmarkPrices,
+          tinyBaseDays: opts.dataQuality?.tinyBaseDays,
           figureRecord: totalRecord,
           totalRecordSeries: true,
         }),

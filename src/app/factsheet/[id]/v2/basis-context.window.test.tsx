@@ -372,3 +372,41 @@ describe("useWindowedView — the full-history arm is the base view BY REFERENCE
     expect(latest().view).toEqual(latest().base);
   });
 });
+
+/**
+ * Phase 308: the left-out tiny-base days reach every pairing of the payload and of the browser
+ * re-derive. The strategy returns exactly twice BTC's move on each of its own days, so beta is 2
+ * and rho is 1 by construction. Days 150 to 157 were left out while BTC fell 5% a day; the
+ * return on day 158 is one day's return, and pairing it with the nine-day fall breaks both.
+ */
+describe("tiny-base days are unpaired in the build and in a selected range (Phase 308)", () => {
+  const move = (i: number) => (i >= 150 && i <= 158 ? -0.05 : Math.sin(i * 0.7) * 0.02);
+  const btc: DailyPrice[] = [{ date: addDays(START, -1), close: 40000 }];
+  for (let i = 0; i < 300; i++) btc.push({ date: addDays(START, i), close: btc[i].close * (1 + move(i)) });
+  const tiny = Array.from({ length: 8 }, (_, k) => addDays(START, 150 + k));
+  const rows: DailyReturn[] = Array.from({ length: 300 }, (_, i) => ({ date: addDays(START, i), value: 2 * move(i) }))
+    .filter((r) => !tiny.includes(r.date));
+  const build = (days: string[]) =>
+    buildFactsheetPayload(STRATEGY, rows, {
+      benchmarkPrices: { prices: btc, through: btc[btc.length - 1].date, dropped: [] },
+      dataQuality: { composite: false, ...(days.length > 0 ? { tinyBaseDays: days } : {}) },
+      mtmSeries: { dailyReturns: rows, gapSpans: [] },
+      smoothedSeries: { dailyReturns: rows, gapSpans: [] },
+    })!;
+  const betas = (p: FactsheetPayload) => ({
+    cash: p.comparators.btc.joint!.beta,
+    mtm: p.seriesByBasis!.mark_to_market!.comparators.btc.joint!.beta,
+    smoothed: p.seriesByBasis!.smoothed_mtm!.comparators.btc.joint!.beta,
+    range: windowView(p, 100, 250).comparators.btc.joint!.beta,
+  });
+
+  it("beta is 2 and the BTC correlation 1 in every bundle and in the range", () => {
+    const p = build(tiny);
+    for (const [k, beta] of Object.entries(betas(p))) expect(beta, k).toBeCloseTo(2, 8);
+    expect(p.correlations.find((c) => c.name === "BTC")!.rho).toBeCloseTo(1, 8);
+  });
+
+  it("CONTRAST: without the list the same rows pair the nine-day fall", () => {
+    for (const [k, beta] of Object.entries(betas(build([])))) expect(beta, k).toBeLessThan(1.5);
+  });
+});

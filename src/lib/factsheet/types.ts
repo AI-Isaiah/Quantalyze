@@ -151,6 +151,7 @@ export type ComparatorBlock = {
    * (leverage, selected range), where the strategy's figures are whole-record too.
    */
   summarySince?: ComparatorSummary | null;
+  /** Over the paired days; on a block with `summarySince`, those of the same span (Phase 308). */
   joint: JointMetrics | null;
   /**
    * 194 D-15 (2026-11-07): set by the comparator gate (plan 21) on a block whose joint
@@ -195,7 +196,7 @@ export type ComparatorBlock = {
   rollingSortino1y?: Array<number | null>;
   /**
    * 169.4 review round 2 (SFH-R2 MEDIUM-2): set when `joint` is null ONLY
-   * because the record pairs fewer than `MIN_PAIRED_OBSERVATIONS` intervals with
+   * because the days `joint` covers pair fewer than `MIN_PAIRED_OBSERVATIONS` intervals with
    * this comparator (`paired` is that count). The KPI strip's alpha/IR cells and
    * §IV then read "—" beside `pairedFloorReason`, never a silent drop. Null on a
    * block whose joint was computed. `buildComparatorBlock` always sets it; the

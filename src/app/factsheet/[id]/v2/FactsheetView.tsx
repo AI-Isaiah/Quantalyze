@@ -4,7 +4,7 @@ import React, { type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import type { FactsheetPayload, FactsheetUsdView, RollWindowPick } from "@/lib/factsheet/types";
 import { COMPARATOR_CALENDARS } from "@/lib/factsheet/align";
-import { flatLegReason, pairedFloorReason } from "@/lib/factsheet/joint";
+import { flatLegReason, jointScope, pairedFloorReason } from "@/lib/factsheet/joint";
 import { ROLL_WINDOW_6MO, ROLL_WINDOW_90D } from "@/lib/factsheet/rolling";
 // Phase 163 / HONEST-08 — the SERIES ladder (3d/7d) is shared with the
 // discovery-list badge, which must judge the same fact about the same rows.
@@ -2390,9 +2390,9 @@ function KpiStrip({
   }
   // Phase 164.6.6.3.3 (D-01, D-03, UI-SPEC 1.3 S1): the note under the strip says which
   // span the figures cover. Since D-01 EVERY stored headline stat covers the one
-  // post-break suffix (Max DD and the rest included); only alpha and IR, which are
-  // joint with the comparator, cover the whole record, so the note names them when
-  // their cells are shown. It describes the STORED headline, so it appears only
+  // post-break suffix (Max DD and the rest included), and since Phase 308 so do alpha and
+  // IR, so one sentence fits the strip with or without those two cells. It describes the
+  // STORED headline, so it appears only
   // while that is what is shown: cash basis, no what-if (a chain-broken row has no
   // what-if anyway, `leverageEligibleFor`). 169.1 review round 1 (SFH MEDIUM-2): a
   // window shows no stored figure (D-78) but does compute on a chain-broken row, so a
@@ -2401,7 +2401,7 @@ function KpiStrip({
     ? windowCoverageNote(payload.dataQuality, basis, scope.start)
     : leverageApplied
       ? null
-      : headlineCoverageNote(payload.dataQuality, basis, items.length > 7 ? "stripRelative" : "strip");
+      : headlineCoverageNote(payload.dataQuality, basis, "strip");
   // Phase 170.6 (D-08): the sentence also says when the comparator's prices end, for the
   // windowed view this strip reads, and only when they end before that view's last date
   // (the rule §IV of the rail uses: `comparatorPartialThrough`).
@@ -2410,7 +2410,7 @@ function KpiStrip({
       ? pairedFloorReason(
           cn,
           jointWithheld.paired,
-          selected ? "range" : "record",
+          jointScope(wv.comparators[cmpKey], selected),
           jointWithheld.floor,
           comparatorPartialThrough(wv.comparators[cmpKey].through, wv.dates[wv.dates.length - 1], COMPARATOR_CALENDARS[cmpKey]),
         )
@@ -2425,7 +2425,7 @@ function KpiStrip({
   // is silent there too and the Withheld note stays the one stated cause.
   const flatLegLine =
     j != null && relativeShown && items.length > 7 && cmpKey !== "none" && wv.comparators[cmpKey].flatLeg === true
-      ? flatLegReason(selected ? "range" : "record")
+      ? flatLegReason(jointScope(wv.comparators[cmpKey], selected))
       : null;
   // Phase 194 (D-13, D-15): the strip keeps ONE muted note. Its first sentence is the rail's
   // verdict (withheld on a short TOTAL record, or the short-track note when the window is under

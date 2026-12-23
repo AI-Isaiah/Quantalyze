@@ -72,9 +72,8 @@ const R3 =
 // page can still name are these.
 const ALL_THREE = ["negative_nav", "dust_nav", "pnl_dominated"] as const;
 
-/** UI-SPEC 1.3, Dated, S1 without and with the alpha / IR cells. HAND-TYPED. */
+/** UI-SPEC 1.3, Dated, S1: the same with or without the alpha / IR cells (Phase 308). HAND-TYPED. */
 const S1 = `Measured since ${D}; earlier history is unreliable (it includes ${R3}). Every figure in this strip covers only that span; the chart shows the whole record.`;
-const S1_REL = `Measured since ${D}; earlier history is unreliable (it includes ${R3}). Every figure in this strip except α and IR covers only that span; α, IR and the chart cover the whole record.`;
 /** S2, Rail Main Metrics, with {B} empty (no comparator selected; plan 10 pins the filled form below). */
 const S2 = `Measured since ${D}; earlier history is unreliable (it includes ${R3}). Cumulative Return, CAGR, Ann. Volatility, Sharpe, Sortino and Calmar cover only that span; Skew, Kurtosis and the chart cover the whole record.`;
 /** S3, Returns; S4, Max Drawdown; S5, Cumulative Return Metrics. {B} empty (no comparator selected). */
@@ -208,12 +207,12 @@ describe("the Dated note beside the headline, the KPI strip (D-01, UI-SPEC 1.3 S
     expect(stripNotes(container).filter((p) => (p.textContent ?? "").trim() === S1)).toHaveLength(1);
   });
 
-  it("with the alpha and IR cells shown, the strip says which two cells are the exception", () => {
+  it("with the alpha and IR cells shown, the strip says every figure covers the span, those two included (Phase 308)", () => {
     const { container } = renderBody(payloadWithComparator(DATED));
     const labels = [...container.querySelectorAll('[data-testid="factsheet-kpi-label"]')].map((e) => e.textContent);
     expect(labels.some((l) => (l ?? "").startsWith("α vs")), "premise: the alpha cell is shown").toBe(true);
-    expect(stripNotes(container).filter((p) => (p.textContent ?? "").trim() === S1_REL)).toHaveLength(1);
-    expect(stripNotes(container).filter((p) => (p.textContent ?? "").trim() === S1)).toHaveLength(0);
+    expect(stripNotes(container).filter((p) => (p.textContent ?? "").trim() === S1)).toHaveLength(1);
+    expect(container.textContent).not.toContain("except α and IR");
   });
 
   it("zero guard reasons: the break is named as a break in the return chain", () => {
@@ -384,13 +383,13 @@ describe("the span labels on the rail's Returns, Max Drawdown and Cumulative Ret
   });
 
   it("a Withheld row has a note only in the strip and Main Metrics slots", () => {
-    const slots = ["strip", "stripRelative", "main", "returns", "maxdd", "cumulative"] as const;
+    const slots = ["strip", "main", "returns", "maxdd", "cumulative"] as const;
     const got = slots.map((s) => headlineCoverageNote(WITHHELD_DQ, "cash_settlement", s)?.variant ?? null);
-    expect(got).toEqual(["withheld", "withheld", "withheld", null, null, null]);
+    expect(got).toEqual(["withheld", "withheld", null, null, null]);
   });
 
   it("a clean row, a non-cash basis and the unreachable arm return null in every slot", () => {
-    const slots = ["strip", "stripRelative", "main", "returns", "maxdd", "cumulative"] as const;
+    const slots = ["strip", "main", "returns", "maxdd", "cumulative"] as const;
     for (const s of slots) {
       expect(headlineCoverageNote(CLEAN, "cash_settlement", s)).toBeNull();
       expect(headlineCoverageNote(undefined, "cash_settlement", s)).toBeNull();
@@ -440,7 +439,7 @@ describe("the {B} clause ships with the benchmark-span change (UI-SPEC 1.5)", ()
   it("S5 and the strip never take the clause, comparator or not", () => {
     const { container } = renderBody(payloadWithComparator(DATED));
     expect(notes(container, S5)).toHaveLength(1);
-    expect(notes(container, S1_REL)).toHaveLength(1);
+    expect(notes(container, S1)).toHaveLength(1);
     const clauseParagraphs = [...container.querySelectorAll("p")].filter((p) => (p.textContent ?? "").includes("in both columns"));
     expect(clauseParagraphs.map((p) => (p.textContent ?? "").trim())).toEqual([S2_B, S3_B, S4_B]);
   });
@@ -632,7 +631,7 @@ describe("D-14 — the Withheld note names the cause (R2-03)", () => {
     for (const slot of ["returns", "maxdd", "cumulative"] as const) {
       expect(headlineCoverageNote(RECOMPUTING_DQ, "cash_settlement", slot)).toBeNull();
     }
-    for (const slot of ["strip", "stripRelative", "main"] as const) {
+    for (const slot of ["strip", "main"] as const) {
       expect(headlineCoverageNote(RECOMPUTING_DQ, "cash_settlement", slot)).toEqual({
         variant: "withheld",
         text: RECOMPUTING,
@@ -652,7 +651,7 @@ describe("D-14 — the Withheld note names the cause (R2-03)", () => {
     const rail = renderColumn(payload);
     expect(rail.container.textContent).not.toContain("has not been measured yet");
     expect(rail.container.textContent).not.toContain("Headline figures");
-    for (const slot of ["strip", "stripRelative", "main", "returns", "maxdd", "cumulative"] as const) {
+    for (const slot of ["strip", "main", "returns", "maxdd", "cumulative"] as const) {
       expect(headlineCoverageNote(FAILED_DQ, "cash_settlement", slot)).toBeNull();
     }
   });

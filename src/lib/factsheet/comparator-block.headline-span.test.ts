@@ -116,3 +116,78 @@ describe("summarySince: the comparator summary over the span from {D} (B19)", ()
     expect(b.summarySince).toBeNull();
   });
 });
+
+/**
+ * Phase 308: the joint figures cover the same span. Every value is worked out by hand from the
+ * four-day block, repeated three times (12 paired days):
+ *
+ *   b = +0.01, -0.01, +0.03, -0.03    mean 0
+ *   r = +0.03, -0.01, +0.05, -0.03    mean 0.01, deviations +0.02, -0.02, +0.04, -0.04
+ *   sum(dev_r * b) = 0.0028, sum(b^2) = 0.0020, sum(dev_r^2) = 0.0040 per block
+ *   beta 1.4, alpha 0.01 * 365 = 3.65, corr sqrt(0.98), treynor 3.65 / 1.4
+ *   active = 0.02, 0, 0.02, 0: mean 0.01, sample sd 0.01 * sqrt(12 / 11)
+ *   up capture 0.08 / 0.04 = 2, down capture -0.04 / -0.04 = 1
+ * Before the span the strategy is the comparator's mirror image, so any figure that still
+ * reads those days is far from these.
+ */
+describe("the joint figures cover the span from {D} (Phase 308)", () => {
+  const B = [0.01, -0.01, 0.03, -0.03];
+  const R = [0.03, -0.01, 0.05, -0.03];
+  const times = (n: number, v: number[]) => Array.from({ length: n }, () => v).flat();
+  const record = { spanDays: 400, observations: 400, crypto: true };
+
+  function joint(b: number[], r: number[], since: string | null) {
+    return buildComparatorBlock(
+      "BTC-USD", "BTC", b, r, cumEq(r), dates.slice(0, b.length), 0.2, 30, 30, PPY, PPY, since, record, undefined, 30,
+    );
+  }
+  const beforeB = times(20, B);
+  const b = [...beforeB, ...times(3, B)];
+  const r = [...beforeB.map((v) => -v), ...times(3, R)];
+  const D = dates[80];
+
+  it("every joint figure and the overlap verdict read the paired days dated on or after the start", () => {
+    const got = joint(b, r, D);
+    const j = got.joint!;
+    expect(j.beta).toBeCloseTo(1.4, 10);
+    expect(j.alpha).toBeCloseTo(3.65, 10);
+    expect(j.corr).toBeCloseTo(Math.sqrt(0.98), 10);
+    expect(j.r2).toBeCloseTo(0.98, 10);
+    expect(j.treynor).toBeCloseTo(3.65 / 1.4, 10);
+    expect(j.tracking_error).toBeCloseTo(0.01 * Math.sqrt((12 / 11) * 365), 10);
+    expect(j.info_ratio).toBeCloseTo(Math.sqrt((11 / 12) * 365), 8);
+    expect(j.up_capture).toBeCloseTo(2, 10);
+    expect(j.down_capture).toBeCloseTo(1, 10);
+    // 12 consecutive paired days, both ends counted.
+    expect(got.jointAnnualization).toEqual({ state: "short", days: 12 });
+  });
+
+  it("the charts keep the whole record", () => {
+    const dated = joint(b, r, D);
+    const clean = joint(b, r, null);
+    for (const k of ["cumulative", "cumVsBench", "volMatched", "rollingVol", "rollingBeta", "rollingCorr", "rollingCorrPaired"] as const) {
+      expect(dated[k], k).toEqual(clean[k]);
+    }
+    expect(dated.rollingCorrPaired).toBe(92);
+    expect(dated.rollingBeta![29]).toBeCloseTo(-1, 10);
+  });
+
+  it("the ten-day floor counts the span's paired days, not the record's", () => {
+    const got = joint(b, r, dates[83]);
+    expect(got.joint).toBeNull();
+    expect(got.jointWithheld).toEqual({ paired: 9, floor: 10 });
+    expect(joint(b, r, dates[82]).joint).not.toBeNull();
+  });
+
+  it("a strategy that moves only before the span has a flat leg", () => {
+    const flat = [...beforeB.map((v) => -v), ...times(3, [0, 0, 0, 0])];
+    expect(joint(b, flat, D).flatLeg).toBe(true);
+    expect("flatLeg" in joint(b, flat, null)).toBe(false);
+  });
+
+  it("no start, or a start at the first date, gives the whole-record joint", () => {
+    const clean = joint(b, r, null);
+    expect(clean.joint!.beta).toBeLessThan(0);
+    expect(joint(b, r, dates[0]).joint).toEqual(clean.joint);
+  });
+});
