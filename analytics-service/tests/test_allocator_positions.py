@@ -1193,8 +1193,8 @@ def _bybit_uta_info(coin_balances: list[dict]) -> dict:
             "list": [
                 {
                     "accountType": "UNIFIED",
-                    "totalEquity": "195591.49",
-                    "totalWalletBalance": "192540.04",
+                    "totalEquity": "100000.00",
+                    "totalWalletBalance": "99000.00",
                     "coin": coin_balances,
                 }
             ]
@@ -1217,12 +1217,12 @@ async def test_bybit_uta_locked_collateral_surfaces_as_spot_row(monkeypatch):
         "info": _bybit_uta_info([
             {
                 "coin": "USDT",
-                "equity": "195619.27",
-                "walletBalance": "192567.39",  # ← the real number, locked
+                "equity": "100100.00",
+                "walletBalance": "99100.00",  # ← the real number, locked
                 "availableToWithdraw": "",
                 "locked": "0",
-                "usdValue": "195591.49",
-                "unrealisedPnl": "3051.88",
+                "usdValue": "100000.00",
+                "unrealisedPnl": "1000.00",
             }
         ]),
     })
@@ -1245,10 +1245,10 @@ async def test_bybit_uta_locked_collateral_surfaces_as_spot_row(monkeypatch):
     row = spot_rows[0]
     assert row["venue"] == "bybit"
     assert row["symbol"] == "USDT"
-    assert row["quantity"] == pytest.approx(192567.39)
+    assert row["quantity"] == pytest.approx(99100.00)
     # USDT stablecoin shortcut → mark_price = 1.0, value_usd ≈ quantity.
     assert row["mark_price"] == 1.0
-    assert row["value_usd"] == pytest.approx(192567.39)
+    assert row["value_usd"] == pytest.approx(99100.00)
 
 
 @pytest.mark.asyncio
