@@ -127,12 +127,12 @@ describe("MetricsColumn: Worst 10 Drawdowns, a drawdown open at the end of the r
   it("states no recovery date and no recovery or total duration; peak, trough and depth stay", () => {
     const { stored, cells } = worstRow(Array(9).fill(0.001));
     expect(stored.strategyWorst10[0], "premise: open, ending on the last index").toMatchObject({ start: 29, trough: 30, recover: 39 });
-    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), `${isoToMonthDay("2026-01-31")}1 data days`, "Unrecovered", "-10.00%", "—"]);
+    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), `${isoToMonthDay("2026-01-31")}1 data day`, "Unrecovered", "-10.00%", "—"]);
   });
 
   it("a drawdown that recovers exactly on the last day keeps its date and durations", () => {
     const { stored, cells } = worstRow([...Array(8).fill(0.001), 0.2]);
     expect(stored.strategyWorst10[0], "premise: closed, on the same last index").toMatchObject({ start: 29, trough: 30, recover: 39 });
-    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), `${isoToMonthDay("2026-01-31")}1 data days`, `${isoToMonthDay("2026-02-09")}9 data days`, "-10.00%", "10"]);
+    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), `${isoToMonthDay("2026-01-31")}1 data day`, `${isoToMonthDay("2026-02-09")}9 data days`, "-10.00%", "10"]);
   });
 });

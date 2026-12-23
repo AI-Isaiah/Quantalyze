@@ -1770,11 +1770,11 @@ function WorstDrawdownsTablePanel({
                 <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.start])}</td>
                 <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">
                   {formatDay(view.dates[r.trough])}
-                  <span className="block text-text-muted" title="Days with a return, from peak to trough">{ddDays} data days</span>
+                  <span className="block text-text-muted" title="Days with a return, from peak to trough">{ddDays} data {ddDays === 1 ? "day" : "days"}</span>
                 </td>
                 <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">
                   {open ? "Unrecovered" : formatDay(view.dates[r.recover])}
-                  {!open && <span className="block text-text-muted" title="Days with a return, from trough to recovery">{recDays} data days</span>}
+                  {!open && <span className="block text-text-muted" title="Days with a return, from trough to recovery">{recDays} data {recDays === 1 ? "day" : "days"}</span>}
                 </td>
                 <td className="py-1 px-0.5 text-right font-mono tabular-nums" style={toneStyle(drawdownTone(r.depth, 2, 100))}>
                   {pct(r.depth, 2)}
