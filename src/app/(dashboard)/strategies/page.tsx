@@ -33,7 +33,7 @@ import {
   type StrategyShape,
 } from "@/lib/strategy-shape";
 import { captureToSentry } from "@/lib/sentry-capture";
-import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
+import { STRATEGY_OWNER_COLUMNS } from "@/lib/constants";
 import { mergeListAum, readViewerAum } from "@/lib/dollar-figures";
 import { holdCapture } from "@/lib/hold-capture";
 // Phase 170.7 (D-01, D-03): the owner list is read through the SAME explicit
@@ -48,7 +48,7 @@ import {
   shapeRowAnalytics,
 } from "@/lib/queries";
 import { extractAnalytics, formatDay } from "@/lib/utils";
-import type { Strategy } from "@/lib/types";
+import type { OwnerStrategy, Strategy } from "@/lib/types";
 import {
   KCS12_MINT_B_LEAD,
   KCS12_PUBLIC_LEAD,
@@ -120,12 +120,12 @@ interface StrategyKeyMemberRow {
 
 /**
  * Phase 170.7 — one row of the owner list read: the `strategies` row
- * (Phase 297: the public projection plus `api_key_id`, owner-scoped; `aum` is merged from the
+ * (Phase 297: the owner projection plus `api_key_id`, owner-scoped; `aum` is merged from the
  * gated read) plus the columns the page itself reads, and the
  * ranking embed as `unknown` (postgrest-js cannot type the `->-1->>` alias, so
  * the result is cast the way `getMyStrategies` casts it).
  */
-type OwnerListRow = Strategy & {
+type OwnerListRow = OwnerStrategy & {
   review_note: string | null;
   source: string;
   strategy_analytics: unknown;
@@ -564,11 +564,11 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // `computation_status` is in the allowlist, so the KCS-12 reads below keep their input.
   // Phase 297 (2026-12-20): no wildcard on `strategies` here. A wildcard expands to every
   // column, `aum` included, and once the PR-3 revoke narrows that column's grant the whole
-  // read answers 42501 for the owner. The columns are the public projection plus the
+  // read answers 42501 for the owner. The columns are the owner projection plus the
   // owner's `api_key_id`; the owner's `aum` arrives through the gated read below.
   const ownerList = supabase
     .from("strategies")
-    .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
+    .select(`${STRATEGY_OWNER_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
     .eq("user_id", user.id);
   const { data: listData, error: strategiesError } = await (
     isManager ? ownerList.or("source.neq.wizard,status.neq.draft") : ownerList

@@ -11,7 +11,7 @@ import {
 } from "recharts";
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
 import { EdgeFitXTick } from "@/components/charts/EdgeFitXTick";
-import type { Strategy, StrategyAnalytics } from "@/lib/types";
+import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import { formatPercent, formatDay } from "@/lib/utils";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import { curveMethodFromFlags } from "@/lib/factsheet/resolve-series";
@@ -48,7 +48,7 @@ const LINE_COLORS = ["#1B6B5A", "#3B82F6", "#8B5CF6", "#F97316"];
 export type HeadlineCoversFromStatus = "dated" | "undatable" | "read_failed";
 
 interface CompareItem {
-  strategy: Strategy;
+  strategy: PublicStrategy;
   analytics: StrategyAnalytics;
   /** First day of the span the headline cumulative return compounds. Chain-broken rows only. */
   headlineCoversFrom?: string | null;
