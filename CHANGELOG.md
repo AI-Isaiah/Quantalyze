@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.133.162.53] - 2026-12-23 — The founder can send introductions and save match decisions again
+
+**Merging applies one migration to TEST and then to PROD.** It re-creates one server-only function and changes one foreign key. No row is changed. The analytics service deploys too.
+
+### Root cause
+- `match_decisions.kind` is required, and migration `20260516160600` removed its default. Two writers were not brought in line with the column's rules, and both belong to the founder's match queue. `send_intro_with_decision` never named a kind, so every new introduction was refused and rolled back whole. `/api/admin/match/decisions` named `bridge_recommended`, which requires exactly one original strategy or holding, and this route has none. PROD holds no match decision at all.
+
+### Fixed
+- **Sending an introduction works again** (`20261223050000_founder_intro_names_its_kind.sql`). With a strategy being replaced the decision is `bridge_recommended`; without one it is `voluntary_add`, the only kind the table accepts for a strategy that replaces nothing. The rest of the function and its access are unchanged.
+- **Keep, skip and snooze are saved again**, as `voluntary_add` for the same reason. The outcome calculation measures both kinds against the strategy's returns.
+- **Keep and skip replace each other.** Both used to be stored side by side, and the match engine leaves out any skipped strategy, so changing a skip to a keep had no effect. The replaced decision is written to the audit log as `match.decision_delete`.
+- **The screen says when nobody was notified.** Email is not set up, so an introduction is stored but no email goes out. The panel now says so and asks you to tell the allocator yourself. The manager sees the request on the Strategies page.
+- **A failed audit entry no longer stops the emails**, and its warning is now shown.
+- **An erasure is not blocked by a founder decision.** `match_decisions.candidate_id` had no delete action, so the first stored decision would have made the erasure of that allocator fail. It is now ON DELETE SET NULL: the decision stays, the link goes.
+- **The nightly clean-up keeps a match batch that a decision came from.** The hit rate compares each introduction with the batch before it, and a deleted batch counts as a miss.
+- **A flagged holding no longer gets another decision's outcome.** If its candidate was already introduced to the allocator for something else, the answer is a plain sentence instead of that other decision.
+
+### Changed
+- A failed introduction is now reported to Sentry, with the error code and message only. The screen already said "Failed to send intro", but nobody else learned of it.
+
+### Removed
+- `[303-ERASURE-MATCH-CANDIDATE-FK]` is deleted from `TODOS.md`: the new foreign key closes it.
+- Three rows leave `NAME_SET_RATCHET` in `scripts/dump-sql-functions.ts`. The re-dump of v0.133.162.48 carries their functions, so the `snapshot-drift` check refused them on the next pull request that touched a migration.
+
+### Tests
+- Three arms in `test_contact_requests_insert_intro_authz.sql`: the function is called in both shapes (`INTRO-REPLACES`, `INTRO-ADDS`), and a decision outlives the match batch it came from (`INTRO-CANDIDATE`). `ARMS_FLOOR` 1432 -> 1435; the `sql-tests` anti-skip floor 879 -> 882.
+- One test for each app change above, and one for the clean-up.
+
 ## [0.133.162.52] - 2026-12-23 — Phase 311 ROLEWALK PR-2: match scores read the real track record, admin pages are gated, dead links stop
 
 From the production role walk of 2026-12-22, problems 5 to 8 and 10 to 15. No migration. No return, Sharpe or drawdown moves; match scores do.

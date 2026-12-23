@@ -165,6 +165,28 @@ describe("SendIntroPanel — submit guards (M-0388)", () => {
   });
 });
 
+describe("SendIntroPanel — a stored introduction that needs follow-up", () => {
+  it.each([
+    ["no mail provider", { email_configured: false }, /email is not set up, so nobody was notified/i],
+    ["a missing audit record", { email_configured: true, audit_warning: "Add the audit entry by hand." }, /add the audit entry by hand/i],
+  ])("%s is shown, and closing then refreshes the queue", async (_label, body, text) => {
+    // WHY: closing at once would read as "sent" while nobody has heard of it.
+    installRoutedFetch({ holdings: [{ id: "h1", name: "Old Strat" }], sendResponse: { ok: true, body } });
+    const { onSuccess, onClose } = renderPanel();
+    await screen.findByRole("combobox");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /send intro/i }));
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(text);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /send intro/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe("SendIntroPanel — holdings fetch/state (M-0389)", () => {
   it("surfaces an error banner when the holdings fetch fails (500)", async () => {
     installRoutedFetch({ holdingsFail: true });

@@ -72,9 +72,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   const admin = createAdminClient();
   // audit-2026-05-07 H-0960: kind must be set explicitly. Migration
   // 20260516160600 drops the bridge_recommended DEFAULT on
-  // match_decisions.kind. Set kind explicitly to preserve the prior
-  // implicit DEFAULT value — same kind mig 080's DEFAULT previously
-  // back-filled for INSERTs from this route.
+  // match_decisions.kind. This route names no original strategy or holding, and
+  // `bridge_recommended` requires exactly one (match_decisions_kind_bridge_recommended_v2,
+  // 23514), so `voluntary_add` is the only kind this row can carry.
   const { data: inserted, error } = await admin
     .from("match_decisions")
     .insert({
@@ -84,17 +84,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       decision: body.decision,
       founder_note: body.founder_note ?? null,
       decided_by: user!.id,
-      kind: "bridge_recommended",
+      kind: "voluntary_add",
     })
     .select("id")
     .single();
 
-  if (error) {
-    // 23505 = unique violation; the partial indexes catch repeated thumbs_up etc.
-    // Treat as success (idempotent).
-    if (error.code === "23505") {
-      return NextResponse.json({ success: true, idempotent: true });
-    }
+  // 23505 = unique violation; the partial indexes catch repeated thumbs_up etc.
+  // Treat as success (idempotent).
+  if (error && error.code !== "23505") {
     console.error("[api/admin/match/decisions] error:", error);
     return NextResponse.json({ error: "Failed to save decision" }, { status: 500 });
   }
@@ -122,6 +119,44 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       },
     });
   }
+
+  // Keep and skip replace each other. Both can be stored, and the match engine leaves
+  // out any strategy with a thumbs_down, so a kept one would still disappear. Only this
+  // route writes these two decisions as voluntary_add; an allocator's own stays.
+  if (body.decision !== "snoozed") {
+    const replaced = body.decision === "thumbs_up" ? "thumbs_down" : "thumbs_up";
+    const { data: removed, error: replaceError } = await admin
+      .from("match_decisions")
+      .delete()
+      .match({
+        allocator_id: body.allocator_id,
+        strategy_id: body.strategy_id,
+        decision: replaced,
+        kind: "voluntary_add",
+      })
+      .select("id");
+    if (replaceError) {
+      console.error("[api/admin/match/decisions] replacing the earlier decision failed:", replaceError);
+      return NextResponse.json(
+        { error: "The earlier decision could not be removed. Try again." },
+        { status: 500 },
+      );
+    }
+    for (const row of removed ?? []) {
+      logAuditEventAsUser(admin, user.id, {
+        action: "match.decision_delete",
+        entity_type: "match_decision",
+        entity_id: row.id as string,
+        metadata: {
+          allocator_id: body.allocator_id,
+          strategy_id: body.strategy_id,
+          decision: replaced,
+        },
+      });
+    }
+  }
+
+  if (error) return NextResponse.json({ success: true, idempotent: true });
 
   return NextResponse.json({ success: true });
 }
