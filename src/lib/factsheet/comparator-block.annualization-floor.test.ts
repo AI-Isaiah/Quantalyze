@@ -1,3 +1,4 @@
+import type { CoveredAlignment } from "./align";
 import { describe, it, expect } from "vitest";
 import { buildComparatorBlock } from "./comparator-block";
 import { cumEq } from "./compute";
@@ -17,6 +18,14 @@ const addDays = (d: string, n: number) =>
   new Date(Date.parse(`${d}T00:00:00Z`) + n * DAY).toISOString().slice(0, 10);
 const span = (from: string, n: number) => Array.from({ length: n }, (_, i) => addDays(from, i));
 
+/** The comparator over the dates on or after `from`, every value a one-day paired move. */
+function tail(b: ReadonlyArray<number | null>, d: string[], from: string): CoveredAlignment {
+  const returns = b.filter((_, i) => d[i] >= from);
+  const has = returns.map((r) => r != null);
+  const covered = d.filter((x, i) => x >= from && b[i] != null);
+  return { returns, paired: has, oneDay: has, through: covered.at(-1) ?? null, coveredToEnd: has.at(-1) === true };
+}
+
 /** Build a block with the comparator's returns `bench` over `dates`; the strategy leg is any varying series. */
 function block(
   dates: string[],
@@ -25,7 +34,7 @@ function block(
   spanStart: string | null = null,
 ) {
   const strat = dates.map((_, i) => ((i % 5) - 2) / 400);
-  return buildComparatorBlock("SPX", "SPX", bench, strat, cumEq(strat), dates, 0.15, 30, 60, ppy, ppy, spanStart);
+  return buildComparatorBlock("SPX", "SPX", bench, strat, cumEq(strat), dates, 0.15, 30, 60, ppy, ppy, spanStart === null ? null : tail(bench, dates, spanStart));
 }
 
 const ANNUALIZED = ["sharpe", "sortino", "calmar", "cagr", "ann_vol"] as const satisfies ReadonlyArray<keyof ComparatorSummary>;

@@ -204,6 +204,12 @@ function lastAtOrBefore(xs: readonly string[], x: string): number {
  *     calendar and pair the very Fri-to-Mon interval the engine leaves unpaired
  *     (the engine infers `traded` from the FULL stored series).
  *
+ * TINY-BASE DAYS (Phase 308): `tinyBaseDays` are the days the tiny-base rule left out of
+ * the strategy series. Such a day has no row, and the next return does NOT span it (it is
+ * one day's return), so an interval with one of them strictly between strategy date k-1 and
+ * strategy date k is unpaired. A covered day (inside the next return) is never listed, so
+ * its interval stays paired. The engine applies the same rule. Only `paired` reads the list.
+ *
  * ONE-DAY FLAG (`oneDay`, Phase 283 VROB-03, CONTEXT clarification 2026-12-09): whether a
  * series value may enter the benchmark's OWN per-day statistics. Decided once, here, from
  * the calendar handed in. On a seven-day calendar it is true when every point compounded
@@ -233,6 +239,7 @@ export function alignCoveredReturns(
   dropped: readonly string[],
   dates: readonly string[],
   calendar: WeekdayCalendar,
+  tinyBaseDays: readonly string[] = [],
 ): CoveredAlignment {
   const n = dates.length;
   const returns: Array<number | null> = new Array(n).fill(null);
@@ -300,6 +307,7 @@ export function alignCoveredReturns(
     oneDay[k] = oneDayMove;
 
     if (!closeSet.has(prev)) continue;
+    if (tinyBaseDays.some((d) => d > prev && d < cur)) continue;
     let expected = 0;
     const from = utcDay(prev);
     const to = utcDay(cur);

@@ -372,3 +372,91 @@ describe("useWindowedView — the full-history arm is the base view BY REFERENCE
     expect(latest().view).toEqual(latest().base);
   });
 });
+
+/**
+ * Phase 308: the left-out tiny-base days reach every pairing of the payload and of the browser
+ * re-derive. The strategy returns exactly twice BTC's move on each of its own days, so beta is 2
+ * and rho is 1 by construction. Days 150 to 157 were left out while BTC fell 5% a day; the
+ * return on day 158 is one day's return, and pairing it with the nine-day fall breaks both.
+ */
+describe("tiny-base days are unpaired in the build and in a selected range (Phase 308)", () => {
+  const move = (i: number) => (i >= 150 && i <= 158 ? -0.05 : Math.sin(i * 0.7) * 0.02);
+  const btc: DailyPrice[] = [{ date: addDays(START, -1), close: 40000 }];
+  for (let i = 0; i < 300; i++) btc.push({ date: addDays(START, i), close: btc[i].close * (1 + move(i)) });
+  const tiny = Array.from({ length: 8 }, (_, k) => addDays(START, 150 + k));
+  const rows: DailyReturn[] = Array.from({ length: 300 }, (_, i) => ({ date: addDays(START, i), value: 2 * move(i) }))
+    .filter((r) => !tiny.includes(r.date));
+  const build = (days: string[]) =>
+    buildFactsheetPayload(STRATEGY, rows, {
+      benchmarkPrices: { prices: btc, through: btc[btc.length - 1].date, dropped: [] },
+      dataQuality: { composite: false, ...(days.length > 0 ? { tinyBaseDays: days } : {}) },
+      mtmSeries: { dailyReturns: rows, gapSpans: [] },
+      smoothedSeries: { dailyReturns: rows, gapSpans: [] },
+    })!;
+  const betas = (p: FactsheetPayload) => ({
+    cash: p.comparators.btc.joint!.beta,
+    mtm: p.seriesByBasis!.mark_to_market!.comparators.btc.joint!.beta,
+    smoothed: p.seriesByBasis!.smoothed_mtm!.comparators.btc.joint!.beta,
+    range: windowView(p, 100, 250).comparators.btc.joint!.beta,
+  });
+
+  it("beta is 2 and the BTC correlation 1 in every bundle and in the range", () => {
+    const p = build(tiny);
+    for (const [k, beta] of Object.entries(betas(p))) expect(beta, k).toBeCloseTo(2, 8);
+    expect(p.correlations.find((c) => c.name === "BTC")!.rho).toBeCloseTo(1, 8);
+  });
+
+  it("CONTRAST: without the list the same rows pair the nine-day fall", () => {
+    for (const [k, beta] of Object.entries(betas(build([])))) expect(beta, k).toBeLessThan(1.5);
+  });
+});
+
+/**
+ * Phase 308 review HIGH-1. Three guard days before the headline span have no row, and BTC fell
+ * 25% over them. The span's first return is one day's, so it pairs with that day's own BTC move.
+ * The span is the block b = +0.01, -0.01, +0.03, -0.03 against r = +0.03, -0.01, +0.05, -0.03
+ * three times: sum(dev_r * b) = 0.0028 and sum(b^2) = 0.0020 per block, so beta is 1.4 by hand.
+ */
+describe("a Dated row's first headline day pairs with its own benchmark move (Phase 308)", () => {
+  const B = [0.01, -0.01, 0.03, -0.03];
+  const R = [0.03, -0.01, 0.05, -0.03];
+  const btcMoves = [
+    ...Array.from({ length: 100 }, (_, i) => B[i % 4]),
+    ...[0, 1, 2].map(() => Math.cbrt(0.75) - 1),
+    ...Array.from({ length: 12 }, (_, i) => B[i % 4]),
+  ];
+  const btc: DailyPrice[] = [{ date: addDays(START, -1), close: 40000 }];
+  btcMoves.forEach((m, i) => btc.push({ date: addDays(START, i), close: btc[i].close * (1 + m) }));
+  const rows: DailyReturn[] = [
+    ...Array.from({ length: 100 }, (_, i) => ({ date: addDays(START, i), value: -B[i % 4] })),
+    ...Array.from({ length: 12 }, (_, i) => ({ date: addDays(START, 103 + i), value: R[i % 4] })),
+  ];
+  const payload = buildFactsheetPayload(STRATEGY, rows, {
+    benchmarkPrices: { prices: btc, through: btc[btc.length - 1].date, dropped: [] },
+    dataQuality: { composite: false, twrChainBroken: true, headlineCoversFrom: addDays(START, 103) },
+  })!;
+
+  it("beta is the span's 1.4 and the benchmark column leaves the fall out", () => {
+    expect(payload.comparators.btc.joint!.beta).toBeCloseTo(1.4, 8);
+    // Three blocks of (1.01 * 0.99 * 1.03 * 0.97), nothing of the 25% fall.
+    expect(payload.comparators.btc.summarySince!.cum_ret).toBeCloseTo((1.01 * 0.99 * 1.03 * 0.97) ** 3 - 1, 10);
+  });
+
+  it("the range from the first headline day to the end shows the same joint and benchmark column", () => {
+    const range = windowView(payload, 100, 111);
+    expect(range.dates[0]).toBe(addDays(START, 103));
+    for (const k of ["btc", "spx"] as const) {
+      expect(range.comparators[k].joint, k).toEqual(payload.comparators[k].joint);
+      expect(range.comparators[k].jointWithheld, k).toEqual(payload.comparators[k].jointWithheld);
+      expect(range.comparators[k].jointAnnualization, k).toEqual(payload.comparators[k].jointAnnualization);
+      expect(range.comparators[k].summary, k).toEqual(payload.comparators[k].summarySince);
+    }
+  });
+
+  it("the charts keep the whole record", () => {
+    const btcBlock = payload.comparators.btc;
+    expect(btcBlock.cumulative).toHaveLength(112);
+    // Day 100 of the chart still carries the whole fall: 0.75 * 1.01.
+    expect(btcBlock.cumulative![100]! / btcBlock.cumulative![99]!).toBeCloseTo(0.7575, 10);
+  });
+});

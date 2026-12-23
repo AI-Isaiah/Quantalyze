@@ -3877,6 +3877,15 @@ export function ScenarioComposer({
     [engineSet, engineState, dateMapCache, blendBasis],
   );
 
+  // Phase 308: the days the SELECTED legs were left out, for the two BTC pairings below.
+  const blendTinyBaseDays = useMemo(
+    () =>
+      engineSet.strategies
+        .filter((s) => engineState.selected[s.id])
+        .flatMap((s) => s.undefined_return_days ?? []),
+    [engineSet, engineState],
+  );
+
   // WEIGHTS-03 (Phase 113) — flip a row between Leverage (default) and Target
   // max-DD mode. Flipping OFF (back to Leverage) drops the row's solve outcome:
   // the derived L is now a normal Phase-112 leverage the allocator hand-tweaks,
@@ -6370,6 +6379,7 @@ export function ScenarioComposer({
         <ScenarioBenchmarkSection
           portfolioDaily={scenarioMetrics.portfolio_daily_returns ?? []}
           btc={btc}
+          tinyBaseDays={blendTinyBaseDays}
           // BLEND-01 — TE/IR/alpha ride the same derived blend basis
           // (√periodsPerYear); the correlation/beta terms are basis-invariant.
           periodsPerYear={blendBasis}
@@ -6393,6 +6403,7 @@ export function ScenarioComposer({
         <StressVarSection
           portfolioDaily={scenarioMetrics.portfolio_daily_returns ?? []}
           btc={btc}
+          tinyBaseDays={blendTinyBaseDays}
           n={scenarioMetrics.n}
           strategyCount={engineSet.strategies.length}
         />

@@ -71,7 +71,7 @@ import { StrategyThesisPanel, TermsPanel, LeverageProfilePanel, ConstituentManda
  * The text carries no warning glyph. The slot renders `WITHHELD_GLYPH` on the
  * "withheld" variant only (B17); a Dated note is a steady-state statement.
  */
-export type HeadlineNoteSlot = "strip" | "stripRelative" | "main" | "returns" | "maxdd" | "cumulative" | "panel";
+export type HeadlineNoteSlot = "strip" | "main" | "returns" | "maxdd" | "cumulative" | "benchmark" | "panel";
 
 export interface HeadlineNote {
   variant: "dated" | "withheld" | "structural";
@@ -155,7 +155,7 @@ export function headlineCoverageNote(
   // `joinGuardPhrases` (the chain-break wording cannot print over an intact chain).
   if (isHeadlineWithheld(dataQuality, basis) && dataQuality?.headlineWithheldCause === OPTIONS_CASH_WALLET_CAUSE) {
     if (slot === "panel") return { variant: "structural", text: OPTIONS_CASH_WALLET_PHRASES.panel };
-    if (slot === "strip" || slot === "stripRelative" || slot === "main") {
+    if (slot === "strip" || slot === "main") {
       return { variant: "structural", text: OPTIONS_CASH_WALLET_PHRASES.headline };
     }
     return null;
@@ -177,7 +177,7 @@ export function headlineCoverageNote(
         text: `Withheld: this panel covers earlier history, which is unreliable (it includes ${reasons}), and the span after it has not been measured yet.`,
       };
     }
-    if (slot !== "strip" && slot !== "stripRelative" && slot !== "main") return null;
+    if (slot !== "strip" && slot !== "main") return null;
     // D-14 (R2-03): the cause picks the sentence. A recompute says so and names no
     // span or reason; a failed row says nothing, because the page already states
     // that the analytics could not be computed and a second cause would contradict it.
@@ -200,11 +200,6 @@ export function headlineCoverageNote(
         variant: "dated",
         text: `${lead} Every figure in this strip covers only that span; the chart shows the whole record.`,
       };
-    case "stripRelative":
-      return {
-        variant: "dated",
-        text: `${lead} Every figure in this strip except α and IR covers only that span; α, IR and the chart cover the whole record.`,
-      };
     case "main":
       return {
         variant: "dated",
@@ -222,6 +217,9 @@ export function headlineCoverageNote(
       };
     case "cumulative":
       return { variant: "dated", text: `Measured since ${date}. Every return in this panel covers only that span.` };
+    case "benchmark":
+      // Phase 308: the joint figures cover the span while Cross-Asset Correlation keeps the record.
+      return { variant: "dated", text: `Measured since ${date}. Every figure in this panel covers only that span.` };
     case "panel":
       // A Dated row keeps its panels (UI-SPEC 1.4); the slot never produces a Dated sentence.
       return null;
@@ -479,6 +477,9 @@ export function MetricsColumn({
   // rows are hidden (the `window-trailing-note` speaks) and the range sentence above
   // carries the span, so the labels would restate a span the panel no longer shows.
   const returnsSpan = selected ? null : headlineCoverageNote(payload.dataQuality, railBasis, "returns", { benchShown });
+  // Phase 308: only a comparator's joint has a span; the native-unit "none" arm shows no figure.
+  const benchmarkSpan =
+    selected || cmpKey === "none" ? null : headlineCoverageNote(payload.dataQuality, railBasis, "benchmark");
   const maxDdSpan = selected ? null : headlineCoverageNote(payload.dataQuality, railBasis, "maxdd", { benchShown });
 
   // Phase 194 (D-04 as superseded by D-15, TRUST-05): ONE gate for the rail. The TOTAL
@@ -587,6 +588,7 @@ export function MetricsColumn({
         <BenchmarkMetricsBody
           variant={variant}
           joint={state.joint}
+          spanNote={benchmarkSpan?.text}
           withheldReason={state.reason}
           reasonTestId={state.reasonTestId}
           annualizationNote={state.annualizationNote}
@@ -989,6 +991,7 @@ function BenchmarkMetricsBody({
   withheldReason,
   reasonTestId = "joint-floor-reason",
   annualizationNote,
+  spanNote,
   variant = "full",
 }: {
   /**
@@ -1002,6 +1005,8 @@ function BenchmarkMetricsBody({
   reasonTestId?: "joint-floor-reason" | "joint-flat-leg-reason";
   /** Phase 194: the overlap annualization line, rendered after the reason line when present. */
   annualizationNote?: string;
+  /** Phase 308: the span a Dated row's joint figures cover, above the rows like every span label. */
+  spanNote?: string;
 }) {
   // A null joint (withheld below the paired floor) reads "—" in every row.
   // The dash-never-accent rule (UI-SPEC §6) lives in `Row` itself, so the alpha
@@ -1009,6 +1014,7 @@ function BenchmarkMetricsBody({
   const v = (f: (j: JointMetrics) => string) => (joint ? f(joint) : "—");
   return (
     <Panel title="Joint Metrics" hideHeaderRule>
+      {spanNote && <p className="mb-2 text-fixed-10 italic text-text-muted">{spanNote}</p>}
       <Kpm>
         {variant === "full" && (
           <Row

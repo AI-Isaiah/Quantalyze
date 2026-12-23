@@ -1,4 +1,4 @@
-import type { JointMetrics } from "./types";
+import type { ComparatorBlock, JointMetrics } from "./types";
 import { mean } from "@/lib/portfolio-math-utils";
 import { SD_DDOF } from "@/lib/figure-conventions";
 import { beta as betaOf, dispersion, pearson, sharpe } from "@/lib/return-stats";
@@ -17,6 +17,18 @@ import { formatDay } from "@/lib/utils";
 export const MIN_PAIRED_OBSERVATIONS = 10;
 
 /**
+ * The days a factsheet joint covers: the full history ("record"), a selected zoom window
+ * ("range"), or a Dated row's headline span ("span", Phase 308).
+ */
+export type JointScope = "record" | "range" | "span";
+
+/** The scope of `block`'s joint. Only a Dated row's own block carries `summarySince`. */
+export function jointScope(block: Pick<ComparatorBlock, "summarySince">, selected: boolean): JointScope {
+  if (selected) return "range";
+  return block.summarySince !== undefined ? "span" : "record";
+}
+
+/**
  * 169.4 review round 2 (SFH-R2 MEDIUM-2): the ONE sentence naming why the
  * joint statistics are withheld below `MIN_PAIRED_OBSERVATIONS`. The
  * Allocations alpha/beta widget ("this allocation") and the factsheet KPI strip and
@@ -27,6 +39,9 @@ export const MIN_PAIRED_OBSERVATIONS = 10;
  * has <paired>." The record noun there would put the slice's count beside "this
  * record", which has many more paired days.
  *
+ * Phase 308: a Dated row's joint covers the span its headline covers, so the count is that
+ * span's and the caller passes "span" (see {@link JointScope}).
+ *
  * Phase 170.6 (D-08, founder 2026-10-13): `comparatorThrough` is the comparator's last
  * price day (an ISO date) when its prices end BEFORE the strategy's window does; the
  * sentence then ends " {comparator} prices end {Mon D, YYYY}." so a reader sees why so few
@@ -36,11 +51,11 @@ export const MIN_PAIRED_OBSERVATIONS = 10;
 export function pairedFloorReason(
   comparator: string,
   paired: number,
-  noun: "allocation" | "record" | "range",
+  noun: "allocation" | JointScope,
   floor: number = MIN_PAIRED_OBSERVATIONS,
   comparatorThrough: string | null = null,
 ): string {
-  const subject = noun === "range" ? "the selected range" : `this ${noun}`;
+  const subject = noun === "range" ? "the selected range" : noun === "span" ? "the measured span" : `this ${noun}`;
   const base = `Alpha and beta need at least ${floor} days paired with ${comparator}; ${subject} has ${paired}.`;
   return comparatorThrough == null ? base : `${base} ${comparator} prices end ${formatDay(comparatorThrough)}.`;
 }
@@ -77,11 +92,10 @@ export function gateFlatLeg<J extends JointMetrics | null>(
  * Phase 164.6.6.3.3 (D-04, UI-SPEC section 2.2): the ONE sentence naming why a flat
  * strategy leg's alpha, beta, information ratio and capture read "—" on the
  * factsheet. The KPI strip and §IV both print it, selected by the block's
- * `flatLeg` marker. "record" is the full history, "range" a selected zoom window:
- * the same noun switch `pairedFloorReason` makes.
+ * `flatLeg` marker. The same noun switch `pairedFloorReason` makes.
  */
-export function flatLegReason(scope: "record" | "range"): string {
-  const subject = scope === "range" ? "the selected range's" : "this record's";
+export function flatLegReason(scope: JointScope): string {
+  const subject = scope === "range" ? "the selected range's" : scope === "span" ? "the measured span's" : "this record's";
   return `Alpha, beta, information ratio and capture need daily returns that vary; ${subject} do not.`;
 }
 

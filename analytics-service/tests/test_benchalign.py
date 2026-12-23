@@ -507,15 +507,21 @@ def _inner_join_family(
     excess for info_ratio, the engine's own full-series cagr over beta for
     treynor, ``_rolling_correlation`` for the 90-day correlation, and
     ``_rolling_greeks`` plus ``_finalize_rolling`` for the rolling siblings.
+
+    Phase 308: the scalars read the headline span, the days after the last NaN
+    (every fixture's NaN days are interior); the rolling outputs read every day.
     """
-    alpha, beta = _greeks_no_guess(r_ij, b_ij, periods_per_year)
+    nan_days = r_ij.index[r_ij.isna()]
+    span = r_ij.index > nan_days.max() if len(nan_days) else np.ones(len(r_ij), dtype=bool)
+    r_h, b_h = r_ij[span], b_ij[span]
+    alpha, beta = _greeks_no_guess(r_h, b_h, periods_per_year)
     beta_f = _safe_float(beta)
-    te, info_ratio = _annualized_vol_sharpe(r_ij - b_ij, periods_per_year)
+    te, info_ratio = _annualized_vol_sharpe(r_h - b_h, periods_per_year)
     greeks = _rolling_greeks(r_ij, b_ij, 90)
     return {
         "alpha": _safe_float(alpha),
         "beta": beta_f,
-        "correlation": _safe_float(r_ij.corr(b_ij)),
+        "correlation": _safe_float(r_h.corr(b_h)),
         "info_ratio": _safe_float(info_ratio) if te > 0 else None,
         "treynor": _safe_float(cagr / beta_f) if beta_f and cagr is not None else None,
         "btc_rolling_correlation_90d": _rolling_correlation(r_ij, b_ij, 90),
