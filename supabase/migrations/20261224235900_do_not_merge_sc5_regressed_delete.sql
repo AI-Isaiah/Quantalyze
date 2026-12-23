@@ -5,7 +5,6 @@
 --   2. delete_allocator_api_key no longer refuses a key that a strategy uses
 --   3. _tombstone_api_key deletes the key's holdings
 
-CREATE resolves no table.
 CREATE OR REPLACE FUNCTION public._tombstone_api_key(
   p_api_key_id        uuid,
   p_history_inclusion text DEFAULT NULL
