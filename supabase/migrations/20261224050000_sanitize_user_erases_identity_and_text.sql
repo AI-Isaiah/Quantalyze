@@ -46,7 +46,7 @@
 -- ⛔ DELIBERATELY NO DATA-READING STEP in the self-check: only the catalogue is read, so the
 -- schema-only shared TEST database behaves exactly like PROD.
 --
--- Rollback: supabase/migrations/down/20261223060000-rollback.sql (manual, off the apply path).
+-- Rollback: supabase/migrations/down/20261224050000-rollback.sql (manual, off the apply path).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -387,7 +387,7 @@ BEGIN
   IF has_function_privilege('authenticated', 'public.sanitize_user(uuid)', 'EXECUTE')
      OR has_function_privilege('anon', 'public.sanitize_user(uuid)', 'EXECUTE')
      OR NOT has_function_privilege('service_role', 'public.sanitize_user(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'migration 20261223060000 failed: sanitize_user must be callable by service_role only';
+    RAISE EXCEPTION 'migration 20261224050000 failed: sanitize_user must be callable by service_role only';
   END IF;
 END
 $verify$;

@@ -1,5 +1,5 @@
 -- Referenced by supabase/tests/test_sanitize_user_personal_text.sql's `RED-UNDER-SETUP` list.
--- Stand-ins for the tables and columns that migration 20261223060000's sanitize_user reaches and the
+-- Stand-ins for the tables and columns that migration 20261224050000's sanitize_user reaches and the
 -- earlier fixtures do not carry. Column names and types follow supabase/schema/baseline.sql, and for
 -- schema auth the catalogue read on 2026-12-23. Apply after every other fixture in that list.
 -- It proves nothing about the real tables' other constraints: CI's sql-tests runs the gate on those.

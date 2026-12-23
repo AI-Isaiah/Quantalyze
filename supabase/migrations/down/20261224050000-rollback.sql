@@ -1,4 +1,4 @@
--- Rollback for 20261223060000_sanitize_user_erases_identity_and_text.sql (Phase 305 ACCESSLOCK).
+-- Rollback for 20261224050000_sanitize_user_erases_identity_and_text.sql (Phase 305 ACCESSLOCK).
 -- MANUAL ONLY: this directory is off the auto-apply path. It restores the previous function body.
 -- What an erasure already removed is not restored.
 

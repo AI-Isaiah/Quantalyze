@@ -2,7 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261223060000_sanitize_user_erases_identity_and_text.sql
+-- source migration: 20261224050000_sanitize_user_erases_identity_and_text.sql
 CREATE OR REPLACE FUNCTION public.sanitize_user(p_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql

@@ -1,4 +1,4 @@
--- Rollback for 20261223050000_narrow_client_column_reads.sql (Phase 305 ACCESSLOCK).
+-- Rollback for 20261224040000_narrow_client_column_reads.sql (Phase 305 ACCESSLOCK).
 -- MANUAL ONLY: this directory is off the auto-apply path. It restores the grants that were in force before.
 
 BEGIN;

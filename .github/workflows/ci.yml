@@ -4569,9 +4569,9 @@ jobs:
           #   ONE file joined: test_profiles_and_strategy_references.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`), and
           #   test_key_lifecycle_tombstone.sql grew 77 -> 82 (KD-CREDS-*). SENTINEL_FLOOR 48 -> 49, ARMS_FLOOR 860 -> 879 (+19).
           #   test_profiles_and_strategy_references.sql        14
-          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261223050000): test_direct_database_access.sql grew 14 -> 16
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224040000): test_direct_database_access.sql grew 14 -> 16
           #   (ST-COLS, CR-NOTE). ARMS_FLOOR 879 -> 881 (+2), SENTINEL_FLOOR unchanged.
-          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261223060000): ONE file joined,
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): ONE file joined,
           #   test_sanitize_user_personal_text.sql, NEW, 25 arms (`ALL 25 ARMS EXECUTED`). SENTINEL_FLOOR 49 -> 50, ARMS_FLOOR 881 -> 906 (+25).
           #   test_sanitize_user_personal_text.sql             25
           SENTINEL_FLOOR=50  # files declaring a sentinel

@@ -141,7 +141,7 @@ of the matrix — migration 055 does NOT touch audit rows. The rationale:
   `sanitize_user` tried — so the PRESERVE decision is enforced
   structurally, not by convention.
 
-**Changed 2026-12-23 (Phase 305, migration 20261223060000).** The original matrix preserved
+**Changed 2026-12-23 (Phase 305, migration 20261224050000).** The original matrix preserved
 `contact_requests` and `match_decisions` whole. Both rows still stay, because the manager is the
 counterparty, but the erased user's text on them goes. Their recorded outcomes and portfolio positions
 are deleted. The sign-in identity goes too, so the address can

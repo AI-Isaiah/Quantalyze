@@ -2387,7 +2387,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ADDED 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): the public.swap_account_slot gate, shaped like the --file diagnostic row of this plan's run (13 twinned arms: `arms: 13/13/0`, `biting: 13`).
     // CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, review round 1 SQL fixes): 13 -> 24 twinned arms, copied from the --file diagnostic run's own line (`arms: 24/24/0`, `biting: 24`).
     "  file test_deadleftovers_drop.sql: sections 12 / judged 12 / annotated 12 / waived 0 / biting 12",
-    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261223060000): the NEW gate, copied from its `--file` run.
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): the NEW gate, copied from its `--file` run.
     "  file test_sanitize_user_personal_text.sql: sections 25 / judged 25 / annotated 25 / waived 0 / biting 25",
     "  file test_swap_account_slot.sql: sections 25 / judged 25 / annotated 25 / waived 0 / biting 25",
     // ⭐ CURRENCY 2026-10-15 (Phase 164.9.3.1 FANINGRAPH round-1 fixes): 6 -> 7 (OD7). The per-file rows must sum to the aggregate.

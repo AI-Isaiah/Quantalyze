@@ -19,7 +19,7 @@
 -- ⛔ DELIBERATELY NO DATA-READING STEP in the self-check: only the catalogue is read, so the
 -- schema-only shared TEST database behaves exactly like PROD.
 --
--- Rollback: supabase/migrations/down/20261223050000-rollback.sql (manual, off the apply path).
+-- Rollback: supabase/migrations/down/20261224040000-rollback.sql (manual, off the apply path).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -63,17 +63,17 @@ BEGIN
      AND a.attname IN ('review_note', 'wizard_session_id', 'public_contact_email', 'tenant_id', 'partner_tag', 'fingerprint')
      AND has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT');
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migration 20261223050000 failed: anon can still SELECT public.strategies (%)', v_bad;
+    RAISE EXCEPTION 'migration 20261224040000 failed: anon can still SELECT public.strategies (%)', v_bad;
   END IF;
 
   IF has_column_privilege('anon', 'public.contact_requests', 'admin_note', 'SELECT')
      OR has_column_privilege('authenticated', 'public.contact_requests', 'admin_note', 'SELECT') THEN
-    RAISE EXCEPTION 'migration 20261223050000 failed: a client role can still SELECT contact_requests.admin_note';
+    RAISE EXCEPTION 'migration 20261224040000 failed: a client role can still SELECT contact_requests.admin_note';
   END IF;
   IF NOT has_column_privilege('anon', 'public.strategies', 'user_id', 'SELECT')
      OR NOT has_column_privilege('anon', 'public.contact_requests', 'id', 'SELECT')
      OR NOT has_column_privilege('authenticated', 'public.contact_requests', 'founder_notes', 'SELECT') THEN
-    RAISE EXCEPTION 'migration 20261223050000 failed: a client role lost a column the app or a row policy reads';
+    RAISE EXCEPTION 'migration 20261224040000 failed: a client role lost a column the app or a row policy reads';
   END IF;
 END
 $verify$;

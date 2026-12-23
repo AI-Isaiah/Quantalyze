@@ -1,5 +1,5 @@
 -- Test: an erasure covers the sign-in identity and the personal text on shared rows
--- (Phase 305 ACCESSLOCK). Guards migration 20261223060000_sanitize_user_erases_identity_and_text.sql.
+-- (Phase 305 ACCESSLOCK). Guards migration 20261224050000_sanitize_user_erases_identity_and_text.sql.
 --
 -- WHY THIS FILE EXISTS. sanitize_user names every table by hand, so a table it does not name keeps what
 -- it holds. One arm per statement: the erased user's rows no longer hold the text, and the same rows
@@ -16,7 +16,7 @@
 -- Usage: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_sanitize_user_personal_text.sql
 --
 -- Twin schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/08-fixture-scenario-shares.sql","supabase/migrations/20260621120000_scenarios_table_and_rls.sql","supabase/migrations/20260622120000_scenario_shares_and_read_rpc.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","scripts/pg-lane/fixtures/41-fixture-api-keys-user-id-fk.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","scripts/pg-lane/fixtures/26-fixture-strategies-api-key-fk.sql","scripts/pg-lane/fixtures/51-fixture-verification-credentials.sql","supabase/migrations/20261223040000_clear_stored_credential_copies.sql","scripts/pg-lane/fixtures/54-fixture-sanitize-personal-text.sql","supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/08-fixture-scenario-shares.sql","supabase/migrations/20260621120000_scenarios_table_and_rls.sql","supabase/migrations/20260622120000_scenario_shares_and_read_rpc.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","scripts/pg-lane/fixtures/41-fixture-api-keys-user-id-fk.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","scripts/pg-lane/fixtures/26-fixture-strategies-api-key-fk.sql","scripts/pg-lane/fixtures/51-fixture-verification-credentials.sql","supabase/migrations/20261223040000_clear_stored_credential_copies.sql","scripts/pg-lane/fixtures/54-fixture-sanitize-personal-text.sql","supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql"]}
 
 BEGIN;
 
@@ -155,168 +155,168 @@ BEGIN
 
   -- ===== ARM E-RUN - the erasure runs with a row in every table and answers true =====
   -- RED-UNDER: keep the link from a decision to its match candidate; the delete of the batches is then refused.
-  -- RED-UNDER-M: {"arm": "E-RUN", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Before the batches go: a kept decision made from the match queue points at a candidate, and that link would\n  -- refuse the delete and with it the whole erasure.\n  UPDATE match_decisions SET candidate_id = NULL\n   WHERE allocator_id = p_user_id AND candidate_id IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "E-RUN", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Before the batches go: a kept decision made from the match queue points at a candidate, and that link would\n  -- refuse the delete and with it the whole erasure.\n  UPDATE match_decisions SET candidate_id = NULL\n   WHERE allocator_id = p_user_id AND candidate_id IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
   IF v_err IS NOT NULL OR v_res IS NOT TRUE THEN
     RAISE EXCEPTION 'TEST FAILED (E-RUN): sanitize_user answered % (expected true), error %', v_res, COALESCE(v_err, 'none');
   END IF;
 
   -- ===== ARM E-INTRO - an erasure covers the subject's text on their own intro requests =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-INTRO", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  -- The manager is the counterparty, so the row stays with its strategy, status and dates.\n  UPDATE contact_requests SET\n    message            = NULL,\n    admin_note         = NULL,\n    founder_notes      = NULL,\n    allocation_amount  = NULL,\n    partner_tag        = NULL,\n    mandate_context    = NULL,\n    portfolio_snapshot = NULL\n  WHERE allocator_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-INTRO", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  -- The manager is the counterparty, so the row stays with its strategy, status and dates.\n  UPDATE contact_requests SET\n    message            = NULL,\n    admin_note         = NULL,\n    founder_notes      = NULL,\n    allocation_amount  = NULL,\n    partner_tag        = NULL,\n    mandate_context    = NULL,\n    portfolio_snapshot = NULL\n  WHERE allocator_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-INTRO', u_gone) <> 0 OR pg_temp.es_left('E-INTRO', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-INTRO): after an erasure % rows still hold the subject''s text on their own intro requests (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-INTRO', u_gone), pg_temp.es_left('E-INTRO', u_stays);
   END IF;
 
   -- ===== ARM E-OUTCOME - an erasure covers their recorded outcomes =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-OUTCOME", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Deleted, not blanked: a CHECK bounds allocated_at to the last 365 days, and any UPDATE of an older row fails on it.\n  DELETE FROM bridge_outcomes WHERE allocator_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-OUTCOME", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Deleted, not blanked: a CHECK bounds allocated_at to the last 365 days, and any UPDATE of an older row fails on it.\n  DELETE FROM bridge_outcomes WHERE allocator_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-OUTCOME', u_gone) <> 0 OR pg_temp.es_left('E-OUTCOME', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-OUTCOME): after an erasure % rows still hold their recorded outcomes (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-OUTCOME', u_gone), pg_temp.es_left('E-OUTCOME', u_stays);
   END IF;
 
   -- ===== ARM E-DECISION - an erasure covers the founder's note about them on a match decision =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-DECISION", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE match_decisions SET founder_note = NULL\n   WHERE allocator_id = p_user_id AND founder_note IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-DECISION", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE match_decisions SET founder_note = NULL\n   WHERE allocator_id = p_user_id AND founder_note IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-DECISION', u_gone) <> 0 OR pg_temp.es_left('E-DECISION', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-DECISION): after an erasure % rows still hold the founder''s note about them on a match decision (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-DECISION', u_gone), pg_temp.es_left('E-DECISION', u_stays);
   END IF;
 
   -- ===== ARM E-IDEMPOTENCY - an erasure covers stored answers to their scenario commits =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-IDEMPOTENCY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM scenario_commit_idempotency WHERE allocator_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-IDEMPOTENCY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM scenario_commit_idempotency WHERE allocator_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-IDEMPOTENCY', u_gone) <> 0 OR pg_temp.es_left('E-IDEMPOTENCY', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-IDEMPOTENCY): after an erasure % rows still hold stored answers to their scenario commits (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-IDEMPOTENCY', u_gone), pg_temp.es_left('E-IDEMPOTENCY', u_stays);
   END IF;
 
   -- ===== ARM E-POSITION - an erasure covers their portfolio positions =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-POSITION", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Deleted, so the daily sync has no portfolio left to compute figures for.\n  DELETE FROM portfolio_strategies WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-POSITION", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Deleted, so the daily sync has no portfolio left to compute figures for.\n  DELETE FROM portfolio_strategies WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-POSITION', u_gone) <> 0 OR pg_temp.es_left('E-POSITION', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-POSITION): after an erasure % rows still hold their portfolio positions (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-POSITION', u_gone), pg_temp.es_left('E-POSITION', u_stays);
   END IF;
 
   -- ===== ARM E-EVENT - an erasure covers the notes on their allocation events =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-EVENT", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE allocation_events SET notes = NULL\n   WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id) AND notes IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-EVENT", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE allocation_events SET notes = NULL\n   WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id) AND notes IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-EVENT', u_gone) <> 0 OR pg_temp.es_left('E-EVENT', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-EVENT): after an erasure % rows still hold the notes on their allocation events (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-EVENT', u_gone), pg_temp.es_left('E-EVENT', u_stays);
   END IF;
 
   -- ===== ARM E-ALERTS - an erasure covers the alerts of their portfolios =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-ALERTS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM portfolio_alerts WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-ALERTS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM portfolio_alerts WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-ALERTS', u_gone) <> 0 OR pg_temp.es_left('E-ALERTS', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-ALERTS): after an erasure % rows still hold the alerts of their portfolios (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-ALERTS', u_gone), pg_temp.es_left('E-ALERTS', u_stays);
   END IF;
 
   -- ===== ARM E-ANALYTICS - an erasure covers the derived figures of their portfolios =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-ANALYTICS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM portfolio_analytics WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-ANALYTICS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM portfolio_analytics WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-ANALYTICS', u_gone) <> 0 OR pg_temp.es_left('E-ANALYTICS', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-ANALYTICS): after an erasure % rows still hold the derived figures of their portfolios (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-ANALYTICS', u_gone), pg_temp.es_left('E-ANALYTICS', u_stays);
   END IF;
 
   -- ===== ARM E-DOCS - an erasure covers documents they uploaded or that belong to their portfolios =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-DOCS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM relationship_documents\n   WHERE uploaded_by = p_user_id OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-DOCS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM relationship_documents\n   WHERE uploaded_by = p_user_id OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-DOCS', u_gone) <> 0 OR pg_temp.es_left('E-DOCS', u_stays) <> 2 THEN
     RAISE EXCEPTION 'TEST FAILED (E-DOCS): after an erasure % rows still hold documents they uploaded or that belong to their portfolios (expected 0), and % of another user''s (expected 2)', pg_temp.es_left('E-DOCS', u_gone), pg_temp.es_left('E-DOCS', u_stays);
   END IF;
 
   -- ===== ARM E-FUNDING - an erasure covers the exchange's own record behind a funding fee =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-FUNDING", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE funding_fees SET raw_data = NULL\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND raw_data IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-FUNDING", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE funding_fees SET raw_data = NULL\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND raw_data IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-FUNDING', u_gone) <> 0 OR pg_temp.es_left('E-FUNDING', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-FUNDING): after an erasure % rows still hold the exchange''s own record behind a funding fee (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-FUNDING', u_gone), pg_temp.es_left('E-FUNDING', u_stays);
   END IF;
 
   -- ===== ARM E-RECON - an erasure covers the fill details in their reconciliation reports =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-RECON", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE reconciliation_reports SET discrepancies = '[]'::jsonb\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND discrepancies <> '[]'::jsonb;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-RECON", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE reconciliation_reports SET discrepancies = '[]'::jsonb\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND discrepancies <> '[]'::jsonb;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-RECON', u_gone) <> 0 OR pg_temp.es_left('E-RECON', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-RECON): after an erasure % rows still hold the fill details in their reconciliation reports (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-RECON', u_gone), pg_temp.es_left('E-RECON', u_stays);
   END IF;
 
   -- ===== ARM E-JOBS - an erasure covers the error text of their jobs =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-JOBS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE compute_jobs SET last_error = NULL\n   WHERE last_error IS NOT NULL\n     AND (allocator_id = p_user_id\n          OR strategy_id  IN (SELECT id FROM strategies WHERE user_id = p_user_id)\n          OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id));\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-JOBS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE compute_jobs SET last_error = NULL\n   WHERE last_error IS NOT NULL\n     AND (allocator_id = p_user_id\n          OR strategy_id  IN (SELECT id FROM strategies WHERE user_id = p_user_id)\n          OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id));\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-JOBS', u_gone) <> 0 OR pg_temp.es_left('E-JOBS', u_stays) <> 3 THEN
     RAISE EXCEPTION 'TEST FAILED (E-JOBS): after an erasure % rows still hold the error text of their jobs (expected 0), and % of another user''s (expected 3)', pg_temp.es_left('E-JOBS', u_gone), pg_temp.es_left('E-JOBS', u_stays);
   END IF;
 
   -- ===== ARM E-VERIFY - an erasure covers the error text of their verifications =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-VERIFY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE strategy_verifications SET errors = NULL\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND errors IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-VERIFY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE strategy_verifications SET errors = NULL\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND errors IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-VERIFY', u_gone) <> 0 OR pg_temp.es_left('E-VERIFY', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-VERIFY): after an erasure % rows still hold the error text of their verifications (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-VERIFY', u_gone), pg_temp.es_left('E-VERIFY', u_stays);
   END IF;
 
   -- ===== ARM E-CREDS - an erasure covers a credential copy stored on their verifications =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-CREDS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Also cleared when a strategy stops using a key; this reaches a copy whose strategy no key feeds any more.\n  UPDATE strategy_verifications SET encrypted_credentials = NULL\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND encrypted_credentials IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-CREDS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Also cleared when a strategy stops using a key; this reaches a copy whose strategy no key feeds any more.\n  UPDATE strategy_verifications SET encrypted_credentials = NULL\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND encrypted_credentials IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-CREDS', u_gone) <> 0 OR pg_temp.es_left('E-CREDS', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-CREDS): after an erasure % rows still hold a credential copy stored on their verifications (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-CREDS', u_gone), pg_temp.es_left('E-CREDS', u_stays);
   END IF;
 
   -- ===== ARM E-INVITES - an erasure covers an invite sent to their address =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-INVITES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "    DELETE FROM organization_invites WHERE LOWER(email) = LOWER(v_target_email);\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-INVITES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "    DELETE FROM organization_invites WHERE LOWER(email) = LOWER(v_target_email);\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-INVITES', u_gone) <> 0 OR pg_temp.es_left('E-INVITES', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-INVITES): after an erasure % rows still hold an invite sent to their address (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-INVITES', u_gone), pg_temp.es_left('E-INVITES', u_stays);
   END IF;
 
   -- ===== ARM E-LEADS - an erasure covers a contact form sent with their address =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-LEADS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "    DELETE FROM for_quants_leads WHERE LOWER(email) = LOWER(v_target_email);\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-LEADS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "    DELETE FROM for_quants_leads WHERE LOWER(email) = LOWER(v_target_email);\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-LEADS', u_gone) <> 0 OR pg_temp.es_left('E-LEADS', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-LEADS): after an erasure % rows still hold a contact form sent with their address (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-LEADS', u_gone), pg_temp.es_left('E-LEADS', u_stays);
   END IF;
 
   -- ===== ARM E-MAILLOG - an erasure covers their address or name in the log of an email sent to someone else =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-MAILLOG", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "    -- The address matches as a whole cc value, alone or in a list. A name matches only in the two emails whose subject carries one. A\n    -- founder alert names nobody, and its subject and metadata drive its re-send.\n    UPDATE notification_dispatches SET subject = NULL, metadata = NULL, error = NULL\n     WHERE notification_type <> 'founder_alert'\n       AND (position('\"' || LOWER(v_target_email) || '\"' IN LOWER((metadata->'cc')::text)) > 0\n            OR (notification_type IN ('allocator_admin_intro', 'manager_admin_intro')\n                AND (starts_with(subject, 'Introduction: ' || v_target_name || ' — ')\n                     OR starts_with(subject, 'Allocator introduction: ' || v_target_name || ' → '))));\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-MAILLOG", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "    -- The address matches as a whole cc value, alone or in a list. A name matches only in the two emails whose subject carries one. A\n    -- founder alert names nobody, and its subject and metadata drive its re-send.\n    UPDATE notification_dispatches SET subject = NULL, metadata = NULL, error = NULL\n     WHERE notification_type <> 'founder_alert'\n       AND (position('\"' || LOWER(v_target_email) || '\"' IN LOWER((metadata->'cc')::text)) > 0\n            OR (notification_type IN ('allocator_admin_intro', 'manager_admin_intro')\n                AND (starts_with(subject, 'Introduction: ' || v_target_name || ' — ')\n                     OR starts_with(subject, 'Allocator introduction: ' || v_target_name || ' → '))));\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-MAILLOG', u_gone) <> 0 OR pg_temp.es_left('E-MAILLOG', u_stays) <> 4 THEN
     RAISE EXCEPTION 'TEST FAILED (E-MAILLOG): after an erasure % rows still hold their address or name in the log of an email sent to someone else (expected 0), and % of another user''s (expected 4)', pg_temp.es_left('E-MAILLOG', u_gone), pg_temp.es_left('E-MAILLOG', u_stays);
   END IF;
 
   -- ===== ARM E-IDENTITY - an erasure covers the sign-in identity, which holds the address =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-IDENTITY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM auth.identities WHERE user_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-IDENTITY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM auth.identities WHERE user_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-IDENTITY', u_gone) <> 0 OR pg_temp.es_left('E-IDENTITY', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-IDENTITY): after an erasure % rows still hold the sign-in identity, which holds the address (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-IDENTITY', u_gone), pg_temp.es_left('E-IDENTITY', u_stays);
   END IF;
 
   -- ===== ARM E-TOKENS - an erasure covers a one-time token, which names the address =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-TOKENS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM auth.one_time_tokens WHERE user_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-TOKENS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM auth.one_time_tokens WHERE user_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-TOKENS', u_gone) <> 0 OR pg_temp.es_left('E-TOKENS', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-TOKENS): after an erasure % rows still hold a one-time token, which names the address (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-TOKENS', u_gone), pg_temp.es_left('E-TOKENS', u_stays);
   END IF;
 
   -- ===== ARM E-FLOW - an erasure covers an unfinished sign-in, which can hold provider tokens =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-FLOW", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM auth.flow_state WHERE user_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-FLOW", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM auth.flow_state WHERE user_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-FLOW', u_gone) <> 0 OR pg_temp.es_left('E-FLOW', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-FLOW): after an erasure % rows still hold an unfinished sign-in, which can hold provider tokens (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-FLOW', u_gone), pg_temp.es_left('E-FLOW', u_stays);
   END IF;
 
   -- ===== ARM E-MFA - an erasure covers a second factor, which can hold a phone number =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-MFA", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM auth.mfa_factors WHERE user_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-MFA", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  DELETE FROM auth.mfa_factors WHERE user_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-MFA', u_gone) <> 0 OR pg_temp.es_left('E-MFA', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-MFA): after an erasure % rows still hold a second factor, which can hold a phone number (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-MFA', u_gone), pg_temp.es_left('E-MFA', u_stays);
   END IF;
 
   -- ===== ARM E-CHANGE - an erasure covers a pending address or phone change =====
-  -- RED-UNDER: remove that statement from sanitize_user in migration 20261223060000.
-  -- RED-UNDER-M: {"arm": "E-CHANGE", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE auth.users SET email_change = '', phone_change = ''\n   WHERE id = p_user_id AND (email_change <> '' OR phone_change <> '');\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
+  -- RED-UNDER-M: {"arm": "E-CHANGE", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE auth.users SET email_change = '', phone_change = ''\n   WHERE id = p_user_id AND (email_change <> '' OR phone_change <> '');\n", "replace": "", "occurrences": 1}]}
   IF pg_temp.es_left('E-CHANGE', u_gone) <> 0 OR pg_temp.es_left('E-CHANGE', u_stays) <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (E-CHANGE): after an erasure % rows still hold a pending address or phone change (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-CHANGE', u_gone), pg_temp.es_left('E-CHANGE', u_stays);
   END IF;
 
   -- ===== ARM E-KEEP - the request row stays, and another person's words stay =====
   -- RED-UNDER: also blank the requests sent to the erased user's strategies.
-  -- RED-UNDER-M: {"arm": "E-KEEP", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "    portfolio_snapshot = NULL\n  WHERE allocator_id = p_user_id;", "replace": "    portfolio_snapshot = NULL\n  WHERE allocator_id = p_user_id\n     OR strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id);", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "E-KEEP", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "    portfolio_snapshot = NULL\n  WHERE allocator_id = p_user_id;", "replace": "    portfolio_snapshot = NULL\n  WHERE allocator_id = p_user_id\n     OR strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id);", "occurrences": 1}]}
   SELECT count(*) INTO v_n FROM public.contact_requests WHERE allocator_id = u_gone AND strategy_id = s_other AND status = 'pending';
   SELECT count(*) INTO v_m FROM public.contact_requests WHERE strategy_id = s_gone AND message = 'words to the erased manager';
   SELECT count(*) INTO v_k FROM public.notification_dispatches WHERE status = 'queued' AND subject IS NOT NULL AND metadata IS NOT NULL
@@ -327,7 +327,7 @@ BEGIN
 
   -- ===== ARM E-REPEAT - a second call removes what was written after the first =====
   -- RED-UNDER: leave the function before the block when the account is already erased.
-  -- RED-UNDER-M: {"arm": "E-REPEAT", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223060000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Phase 305: personal text, raw payloads", "replace": "  IF v_already_sanitized THEN RETURN FALSE; END IF;\n  -- Phase 305: personal text, raw payloads", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "E-REPEAT", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  -- Phase 305: personal text, raw payloads", "replace": "  IF v_already_sanitized THEN RETURN FALSE; END IF;\n  -- Phase 305: personal text, raw payloads", "occurrences": 1}]}
   UPDATE public.contact_requests SET message = 'later words' WHERE allocator_id = u_gone;
   INSERT INTO auth.identities (provider_id, user_id, identity_data, provider, created_at, updated_at)
   VALUES (u_gone::text, u_gone, jsonb_build_object('sub', u_gone), 'email', now(), now());

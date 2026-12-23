@@ -8,10 +8,10 @@
 - **Erasing an allocator with a decision made from the match queue no longer fails.** The kept decision pointed at a match candidate, the foreign key refused the delete, and the whole erasure rolled back. `sanitize_user` now clears that link first.
 
 ### Security
-- **An erasure removes the sign-in identity, open one-time tokens, unfinished sign-ins and second factors** (`20261223060000_sanitize_user_erases_identity_and_text.sql`), so the address can register again as a new account. The banned `auth.users` row stays for its foreign keys.
+- **An erasure removes the sign-in identity, open one-time tokens, unfinished sign-ins and second factors** (`20261224050000_sanitize_user_erases_identity_and_text.sql`), so the address can register again as a new account. The banned `auth.users` row stays for its foreign keys.
 - **An erasure blanks the user's own text on rows that stay**, among them intro requests, where the manager is the counterparty, and match decisions. It deletes rows that are only about the user: recorded outcomes, portfolio positions, alerts, derived portfolio figures, uploaded documents, invites and contact forms sent with the address. It also clears a stored credential copy that no key leads to.
 - **These statements run on every call**, so approving again removes what was written after the first erasure. The migration header lists every table as removed, blanked or kept, with the reason.
-- **Visitors no longer read six internal columns of a strategy, and no browser role reads the internal note on an intro request** (`20261223050000_narrow_client_column_reads.sql`).
+- **Visitors no longer read six internal columns of a strategy, and no browser role reads the internal note on an intro request** (`20261224040000_narrow_client_column_reads.sql`).
 
 ### Changed
 - **Approving a deletion request also deletes the user's data-export files from storage.** If that fails, the request stays open, the admin sees why and can approve again.
