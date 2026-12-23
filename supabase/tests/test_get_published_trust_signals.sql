@@ -73,7 +73,7 @@
 -- of them the same revoke reports as `TEST FAILED (5)`. The `(5)` label is
 -- deliberately NOT renumbered; source order and identity are separate things
 -- here, and the identities are the runner's addressing scheme.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/18-fixture-trust-signals.sql","supabase/migrations/20260719140000_get_published_trust_signals.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/18-fixture-trust-signals.sql","supabase/migrations/20260719140000_get_published_trust_signals.sql","supabase/migrations/20261224056800_upload_keeps_its_label.sql"]}
 
 -- --------------------------------------------------------------------------
 -- Defensive pre-clean (a prior aborted run may have committed synthetic rows).
@@ -89,6 +89,7 @@ DECLARE
   uid            UUID := gen_random_uuid();
   strat_pub      UUID;  -- status='published'  (signal MUST be visible to anon)
   strat_priv     UUID;  -- status='private'    (signal MUST be gated out)
+  strat_upload   UUID;  -- status='published', uploaded file
   signal_count   INTEGER;
   tier_val       TEXT;
   result_sig     TEXT;
@@ -220,6 +221,41 @@ BEGIN
       AND p.pronamespace = 'public'::regnamespace;
   IF result_sig IS DISTINCT FROM 'TABLE(strategy_id uuid, trust_tier text, status text)' THEN
     RAISE EXCEPTION 'TEST FAILED (4): get_published_trust_signals result signature is "%", expected "TABLE(strategy_id uuid, trust_tier text, status text)" — column allow-list widened (possible internal leak)', result_sig;
+  END IF;
+
+  -- (6) + (7) a strategy that began as an uploaded file keeps its upload label
+  -- (Phase 305). The write runs as the test role, which RLS does not stop, so only
+  -- the table's own rule can refuse it. The public function is then read again.
+  -- The keyed control is the seed above: strat_priv took an api_verified row.
+  INSERT INTO strategies (user_id, name, status, source, strategy_types, subtypes, markets, supported_exchanges)
+  VALUES (uid, 'mig305 upload', 'published', 'csv', '{}', '{}', '{}', ARRAY['binance'])
+  RETURNING id INTO strat_upload;
+  INSERT INTO strategy_verifications (strategy_id, wizard_session_id, status, trust_tier, flow_type, source, created_at)
+  VALUES (strat_upload, gen_random_uuid(), 'published', 'csv_uploaded', 'csv', 'csv', now() - interval '1 day');
+
+  -- RED-UNDER: take INSERT out of the trigger's events: the newer row lands and
+  --            the public label changes.
+  -- RED-UNDER-M: {"arm":"6","apply":[{"kind":"edit","file":"supabase/migrations/20261224056800_upload_keeps_its_label.sql","find":"BEFORE INSERT OR UPDATE OF trust_tier ON","replace":"BEFORE UPDATE OF trust_tier ON","occurrences":1}]}
+  BEGIN
+    INSERT INTO strategy_verifications (strategy_id, wizard_session_id, status, trust_tier, flow_type, source)
+    VALUES (strat_upload, gen_random_uuid(), 'validated', 'api_verified', 'onboard', 'okx');
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  SELECT trust_tier INTO tier_val FROM get_published_trust_signals(ARRAY[strat_upload]);
+  IF tier_val IS DISTINCT FROM 'csv_uploaded' THEN
+    RAISE EXCEPTION 'TEST FAILED (6): an uploaded strategy shows the public label % after a new verification row, expected csv_uploaded', tier_val;
+  END IF;
+
+  -- RED-UNDER: take UPDATE out of the trigger's events: the upload row itself is
+  --            rewritten.
+  -- RED-UNDER-M: {"arm":"7","apply":[{"kind":"edit","file":"supabase/migrations/20261224056800_upload_keeps_its_label.sql","find":"BEFORE INSERT OR UPDATE OF trust_tier ON","replace":"BEFORE INSERT ON","occurrences":1}]}
+  BEGIN
+    UPDATE strategy_verifications SET trust_tier = 'api_verified' WHERE strategy_id = strat_upload;
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  SELECT trust_tier INTO tier_val FROM get_published_trust_signals(ARRAY[strat_upload]);
+  IF tier_val IS DISTINCT FROM 'csv_uploaded' THEN
+    RAISE EXCEPTION 'TEST FAILED (7): an uploaded strategy shows the public label % after its row was rewritten, expected csv_uploaded', tier_val;
   END IF;
 
   RAISE NOTICE 'test_get_published_trust_signals: ALL PASS (published-gate holds, column allow-list intact, anon-readable).';
