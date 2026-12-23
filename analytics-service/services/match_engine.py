@@ -173,7 +173,11 @@ max_drawdown = _max_drawdown
 # an input change; WEIGHTS_VERSION stays v2.0.0. The same v2.4.0 bump also covers a personalized
 # candidate with no returns series at all, which carries fit_unavailable_reason
 # "no_candidate_returns" (fit_overlap_days 0, fit_min_overlap_days the same constant).
-ENGINE_VERSION = "v2.4.0"
+# Phase 311 (ROLEWALK D-10, 2026-12-23) bumps ENGINE_VERSION to v2.5.0 because the INPUT LAYER
+# changed: track_record_days is the span of the strategy's own return record instead of the never
+# filled strategies.start_date, so it is no longer 0 for every candidate. Trigger #2 re-scores
+# cached v2.4.0 batches on the first post-deploy cron tick; WEIGHTS_VERSION stays v2.0.0.
+ENGINE_VERSION = "v2.5.0"
 WEIGHTS_VERSION = "v2.0.0"
 
 # The fewest days a candidate must share with the book for the portfolio-fit axis to compute.
@@ -881,13 +885,6 @@ def _generate_reasons(
     pref_types = preferences.get("preferred_strategy_types") or []
     if pref_types and candidate.get("strategy_type") in pref_types:
         candidates.append((0.60, f"Matches the {candidate['strategy_type']} mandate"))
-
-    if (
-        mode == "screening"
-        and track > 365
-        and (candidate.get("sharpe") or 0) > 1.5
-    ):
-        candidates.append((0.85, "High-conviction screening pick"))
 
     sharpe = candidate.get("sharpe")
     # 194.1 (B5, 194 D-15 / D-17): the card dashes a Sharpe whose TOTAL record is withheld, so the

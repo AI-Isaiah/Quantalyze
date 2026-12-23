@@ -41,47 +41,6 @@ No migration, no figure moves. Contains #1621, #1623 (the shared parts), #1627 a
 ### Removed
 - **The unfinished `/decks` page.** Its cards linked to a page that does not exist and a failed read looked empty. Nothing linked to it. An old link lands on Discovery. The table stays.
 
-## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES PR-1: signed-in and admin pages, what failed outright or misled
-
-No migration, no figure moves. Contains #1619 (an archived strategy goes back to review), which changes the same button: merge that one first.
-
-### Fixed
-- **Risk charts are drawn.** Tail risk, Risk decomposition and Alpha/Beta draw their chart at 100% of a height that nothing set, so the tile showed text and an empty or squashed chart. The tile now has a height.
-- **Critical alerts show on phones.** The banner was hidden under 768 px and relied on an email the product does not send. It now shows at every width, grows with a long message, and has a full-size button. A check that failed for any reason says so instead of looking like "no alerts", and a refused acknowledge brings the alert back with a message.
-- **The date-range picker works at 390 px.** Under 640 px it is a sheet at the bottom of the screen with one month, stacked date fields and full-width buttons. From 640 px up it is unchanged.
-- **The graduation gate no longer says YES too early.** It checked the hit rate alone, so one intro with one hit passed. It now needs 20 intros and 40%, shows the progress, and names the third condition in the runbook (5 conversions), which this page cannot count.
-- **A failed read is an error, not "nothing here"**, on the admin pages for deletion requests, users, one user, intro requests and CSV submissions. "0 pending" deletion requests could have hidden a legal deadline. A request whose account is already gone no longer risks breaking the page. An intro without a snapshot shows a dash for its alerts, not 0.
-- **A CSV strategy sent back with feedback can be submitted again.** Only a key on the strategy itself counted as data, so the manager was told to "provide performance data" that was already stored, and the way out led to a page without an upload. A CSV counts as data now, and so do the member keys of a multi-key strategy that is in the list. A multi-key draft made in the wizard is still resumed from the wizard banner.
-- **A refused strategy update says so.** Submit, archive and resubmit dropped the error and closed the dialog, and the founder was told about a submission that was never stored. An update that row security filtered out counts as refused. Refusals, and a founder notice that got an error answer, now reach Sentry.
-- **A review note cannot go to the wrong manager.** The reject window kept a cancelled note for the next strategy and did not say which strategy it was about. It names the strategy, and the note is dropped when it closes. A refused rejection shows inside the window, not behind it.
-- **The match engine switch says when a change could not be confirmed**, and reads the state again. The page ignored the answer.
-- Deletion requests: the approve and reject questions name the person.
-- **The strategy edit form is checked.** It wrote to the database from the browser with no check, so AUM -5, AUM 1e30, a capacity of -1, a 5,000-character leverage and a 60,000-character description were all stored. It now saves through `PATCH /api/strategies/[id]`, which refuses them, and the form says so beside the field before it sends anything. The rules are in one place (`src/lib/strategy-details.ts`), with the wizard's own limits. The route cannot write a name, a status or a key.
-- **A save that fails says what happened.** Offline, the form said "Not authenticated". It now tells apart no connection, an ended session, a strategy that is not yours and a save we could not confirm.
-- **The CSV preview says what was done to the file.** Percent figures are divided by 100 and the step said nothing. It does now, and it also says when dates were re-read as day-first and when a day lost 100% or more. The rules did not change. The service already made two of these notes, but they stopped at the CSV adapter; they now travel inside `preview`.
-- **A long name without spaces no longer hides the figures** in the strategy table. Only such a name gets a fixed width and may break.
-- **Saving the edit form leaves an audit entry** (`strategy.details_update`) with the stated AUM and capacity. The browser used to write them with no trace.
-
-### Changed
-- Compute jobs has one jobs table instead of two, with the exchange, the trades and the kind of error. A count that could not be read is a dash.
-- Usage names events and widgets in words, not by their internal ids.
-- "Snoozed" on the match queue is "No attention needed", which is what the list holds.
-- Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
-
-### Removed
-- "Teams with verified API data get 3x more allocator interviews" and the two sentences like it, in the submit dialog and the strategy form. No source for the figure exists. The dialog now says what a read-only key and a CSV each do, and its CSV button opens the page that takes a CSV.
-
-### Tests
-- 22 new cases fail on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
-- The long-book desktop reading (`narrowcharts-longlabels-desktop-1280.json`) gains its 22nd chart, the Alpha/Beta chart that had no height before. The other 21 are unchanged. The entry is taken from the CI log.
-
-### Notes
-- `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
-- One part of the same review waits on held PR #1582: hiding the Organizations tab.
-- `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
-- A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
-- An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
-
 ## [0.133.162.77] - 2026-12-23 — Phase 312 UIKIT PR-1: one set of shared parts, one error page, and a lint check for colours that name no token
 
 Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to nine versions of a panel, a table header, a badge, a dialog. This PR ships the one version of each, with names and props that the page work of Phases 313 to 315 builds on. No migration, no figure moves.
@@ -134,6 +93,47 @@ Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to n
 ### Notes
 - Public API routes, scheduled jobs and the digest never reach this check and are unchanged. `/api/webhooks/resend` is not a public route, so it was already unreachable; it now answers 401 instead of a redirect.
 
+## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES PR-1: signed-in and admin pages, what failed outright or misled
+
+No migration, no figure moves. Contains #1619 (an archived strategy goes back to review), which changes the same button: merge that one first.
+
+### Fixed
+- **Risk charts are drawn.** Tail risk, Risk decomposition and Alpha/Beta draw their chart at 100% of a height that nothing set, so the tile showed text and an empty or squashed chart. The tile now has a height.
+- **Critical alerts show on phones.** The banner was hidden under 768 px and relied on an email the product does not send. It now shows at every width, grows with a long message, and has a full-size button. A check that failed for any reason says so instead of looking like "no alerts", and a refused acknowledge brings the alert back with a message.
+- **The date-range picker works at 390 px.** Under 640 px it is a sheet at the bottom of the screen with one month, stacked date fields and full-width buttons. From 640 px up it is unchanged.
+- **The graduation gate no longer says YES too early.** It checked the hit rate alone, so one intro with one hit passed. It now needs 20 intros and 40%, shows the progress, and names the third condition in the runbook (5 conversions), which this page cannot count.
+- **A failed read is an error, not "nothing here"**, on the admin pages for deletion requests, users, one user, intro requests and CSV submissions. "0 pending" deletion requests could have hidden a legal deadline. A request whose account is already gone no longer risks breaking the page. An intro without a snapshot shows a dash for its alerts, not 0.
+- **A CSV strategy sent back with feedback can be submitted again.** Only a key on the strategy itself counted as data, so the manager was told to "provide performance data" that was already stored, and the way out led to a page without an upload. A CSV counts as data now, and so do the member keys of a multi-key strategy that is in the list. A multi-key draft made in the wizard is still resumed from the wizard banner.
+- **A refused strategy update says so.** Submit, archive and resubmit dropped the error and closed the dialog, and the founder was told about a submission that was never stored. An update that row security filtered out counts as refused. Refusals, and a founder notice that got an error answer, now reach Sentry.
+- **A review note cannot go to the wrong manager.** The reject window kept a cancelled note for the next strategy and did not say which strategy it was about. It names the strategy, and the note is dropped when it closes. A refused rejection shows inside the window, not behind it.
+- **The match engine switch says when a change could not be confirmed**, and reads the state again. The page ignored the answer.
+- Deletion requests: the approve and reject questions name the person.
+- **The strategy edit form is checked.** It wrote to the database from the browser with no check, so AUM -5, AUM 1e30, a capacity of -1, a 5,000-character leverage and a 60,000-character description were all stored. It now saves through `PATCH /api/strategies/[id]`, which refuses them, and the form says so beside the field before it sends anything. The rules are in one place (`src/lib/strategy-details.ts`), with the wizard's own limits. The route cannot write a name, a status or a key.
+- **A save that fails says what happened.** Offline, the form said "Not authenticated". It now tells apart no connection, an ended session, a strategy that is not yours and a save we could not confirm.
+- **The CSV preview says what was done to the file.** Percent figures are divided by 100 and the step said nothing. It does now, and it also says when dates were re-read as day-first and when a day lost 100% or more. The rules did not change. The service already made two of these notes, but they stopped at the CSV adapter; they now travel inside `preview`.
+- **A long name without spaces no longer hides the figures** in the strategy table. Only such a name gets a fixed width and may break.
+- **Saving the edit form leaves an audit entry** (`strategy.details_update`) with the stated AUM and capacity. The browser used to write them with no trace.
+
+### Changed
+- Compute jobs has one jobs table instead of two, with the exchange, the trades and the kind of error. A count that could not be read is a dash.
+- Usage names events and widgets in words, not by their internal ids.
+- "Snoozed" on the match queue is "No attention needed", which is what the list holds.
+- Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
+
+### Removed
+- "Teams with verified API data get 3x more allocator interviews" and the two sentences like it, in the submit dialog and the strategy form. No source for the figure exists. The dialog now says what a read-only key and a CSV each do, and its CSV button opens the page that takes a CSV.
+
+### Tests
+- 22 new cases fail on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
+- The long-book desktop reading (`narrowcharts-longlabels-desktop-1280.json`) gains its 22nd chart, the Alpha/Beta chart that had no height before. The other 21 are unchanged. The entry is taken from the CI log.
+
+### Notes
+- `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
+- One part of the same review waits on held PR #1582: hiding the Organizations tab.
+- `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
+- A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
+- An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
+
 ## [0.133.162.70] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
 
 No migration, and no figure moves.
@@ -152,6 +152,33 @@ No migration, and no figure moves.
 ### Notes
 - Three `NAME_SET_RATCHET` rows (`scripts/dump-sql-functions.ts`) are deleted: the re-dump v0.133.162.48 carries those functions, and `snapshot-drift` asks for it.
 - The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
+
+## [0.133.162.52] - 2026-12-23 — Phase 311 ROLEWALK PR-2: match scores read the real track record, admin pages are gated, dead links stop
+
+From the production role walk of 2026-12-22, problems 5 to 8 and 10 to 15. No migration. No return, Sharpe or drawdown moves; match scores do.
+
+### Fixed
+- **Partner import and Partner ROI are for admins only.** Anyone signed in could open both pages. A non-admin now goes to their home page and a visitor to sign-in. All other pages under `/admin` already had the check.
+- **The match queue reads the real track-record length.** It showed 0 days for every strategy, because it read a start date nothing fills. It now counts from the first to the last day of the return record the Sharpe is judged on.
+- **A recommendation's text follows its score.** A score under 50 reads "Among the closest matches available, but a weak fit." From 50 up it claims a place in the list, not a fit. The engine reason "High-conviction screening pick" is removed: it ignored the score.
+- **An archived strategy leaves the recommendations** and the rest are renumbered. A failed read drops nobody.
+- **An admin can open the factsheet of a strategy waiting for review**, under a "Waiting for review" notice and without share, print, compare, intro or allocation controls. Everyone else gets the same not-found page as before. Drafts, private and archived strategies stay closed to admins too.
+- **A crypto CSV starts on 365 days**, TradFi and CFD on 252, until the user picks a day basis. With a connected key the wizard shows the basis the server stores. The review step shows Category and Asset class.
+- **Links that led to a 404** now open a page: "Browse published strategies", the watchlist's "Browse strategies", and "View Holdings" in the outcomes widget. An unknown category in `/browse` or `/discovery` answers not found.
+- **"Min track record" in the strategy table** emptied every list, for the same unfilled start date. It uses the span in the Track column.
+- On a phone "View strategy" has its own row. Enter in "Name this scenario" saves it once. The watchlist badge counts the rows its list can show.
+
+### Changed
+- **Match scores rise with the length of the record.** With default preferences and no portfolio, a 13-month strategy gains 25.6 points (38.1 to 63.7) and a 60-day one 2. With a portfolio the gain at 13 months is about 14. No weight changed. The minimum track record now excludes strategies again; it was always relaxed because every strategy failed it. It is relaxed only when fewer than 5 pass.
+- More holdings can be flagged for a replacement, because the flag uses the same threshold of 50.
+- `ENGINE_VERSION` is v2.5.0, so stored matches are scored again on the first run after the deploy.
+
+### Tests
+- `admin-page-gate-census.test.tsx` reads every page under `/admin` from disk and fails on one without the check. `static-link-targets.test.ts` fails on a fixed in-app link that opens no page.
+
+### Notes
+- Three places can still link to an archived strategy's not-found page: outcomes widget rows, a scenario's own strategies, and stored optimizer suggestions.
+- The strategy grid's health score reads the same unfilled start date, so its track-record part (a quarter of the score) is still 0 for every strategy.
 
 ## [0.133.162.51] - 2026-12-23 — Phase 308 TRUEPANELS PR-1: a factsheet correlation says how many days it rests on, and ETH, gold and US 10Y prices run to December
 

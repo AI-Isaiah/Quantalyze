@@ -149,7 +149,8 @@ export default async function CsvStatusPage() {
                       />
                     </TableCell>
                     <TableCell className="whitespace-nowrap">
-                      {strat?.id && strat.status === "published" ? (
+                      {strat?.id &&
+                      (strat.status === "published" || strat.status === "pending_review") ? (
                         <Link
                           href={buildFactsheetHref(strat.id, { key: "admin" })}
                           className="text-caption text-accent hover:underline"
@@ -157,12 +158,9 @@ export default async function CsvStatusPage() {
                           View factsheet →
                         </Link>
                       ) : (
-                        // The public factsheet (/factsheet/[id]) is
-                        // status='published'-gated (getPublicStrategyDetail →
-                        // notFound otherwise) and there is no admin view for
-                        // another team's unpublished strategy, so a link on a
-                        // non-published row only 404s. Show a muted state
-                        // instead. (Pre-fix this linked `/strategies/${id}` —
+                        // /factsheet/[id] opens for an admin when the strategy is
+                        // published or waits for review (311 D-08). Any other
+                        // status is a 404, so show a muted state instead. (Pre-fix this linked `/strategies/${id}` —
                         // PLURAL, a route that does not exist, only
                         // /strategies/[id]/edit — so EVERY row 404'd.)
                         <span className="text-caption text-text-muted">

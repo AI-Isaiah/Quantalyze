@@ -9,6 +9,7 @@ import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
 import { TRUST_TIER_TOKENS, type TrustTier } from "@/lib/design-tokens/trust-tier";
 import { cn, formatDay } from "@/lib/utils";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
+import { DISCOVERY_LANDING_ROUTE } from "@/lib/routing/default-route";
 import type { FavoriteRow } from "../lib/watchlist-read";
 
 /**
@@ -101,7 +102,7 @@ export function WatchlistPanel({
         No strategies on your watchlist yet. Use the star on a strategy in Discovery to add it.
       </p>
       <Link
-        href="/discovery"
+        href={DISCOVERY_LANDING_ROUTE}
         className="mt-4 inline-flex items-center justify-center rounded-lg border border-border bg-white px-3 py-1.5 text-caption font-medium text-text-primary transition-colors hover:bg-page"
       >
         Browse strategies →

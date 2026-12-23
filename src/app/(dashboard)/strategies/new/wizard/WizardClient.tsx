@@ -23,6 +23,7 @@ import {
 } from "./steps/MetadataStep";
 import type { WizardErrorCode } from "@/lib/wizardErrors";
 import { canonicalizeExchangeList } from "@/lib/constants";
+import { assetClassForExchange } from "@/lib/closed-sets";
 import { SubmitStep } from "./steps/SubmitStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import { CsvUploadStep } from "./steps/CsvUploadStep";
@@ -1622,6 +1623,13 @@ export function WizardClient({
                 initial={metadataDraft}
                 detectedMarkets={syncSnapshot.detectedMarkets}
                 detectedExchange={syncSnapshot.exchange}
+                // 311 D-11 — what finalize-wizard stores: a composite is crypto, a
+                // single key takes its venue's class.
+                serverAssetClass={
+                  syncSnapshot.composite
+                    ? "crypto"
+                    : assetClassForExchange(syncSnapshot.exchange)
+                }
                 // Phase 150 / OWN-03 (D-01, D-07) — the capital question is
                 // asked on the allocator key-add surface, where "whose capital
                 // is behind this key" is a question the person actually knows
@@ -1818,6 +1826,7 @@ export function WizardClient({
                 initial={csvMetadataDraft}
                 detectedMarkets={[]}
                 detectedExchange={null}
+                serverAssetClass={null}
                 onComplete={(draft) => {
                   setCsvMetadataDraft(draft);
                   // Phase 53 / APPLY-02: advance to the read-only review recap

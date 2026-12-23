@@ -89,6 +89,8 @@ vi.mock("@/lib/visibility", async () => {
 });
 vi.mock("@/lib/supabase/server", () => ({ createClient: vi.fn() }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: vi.fn() }));
+// 311 D-08: no viewer here is an admin; the admin lane is page.admin-review-lane.test.tsx.
+vi.mock("@/lib/admin", () => ({ isAdminUser: async () => false }));
 vi.mock("@/lib/queries", () => ({
   readPublicVerificationSignals: vi.fn(),
 }));

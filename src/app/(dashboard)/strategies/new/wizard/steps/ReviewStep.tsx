@@ -3,7 +3,7 @@
 import { Button } from "@/components/ui/Button";
 import { formatDay } from "@/lib/utils";
 import type { WizardStepKey } from "@/lib/wizard/localStorage";
-import type { MetadataDraft } from "./MetadataStep";
+import { ASSET_CLASS_LABELS, type MetadataDraft } from "./MetadataStep";
 
 /**
  * ReviewStep — the read-only Review recap (APPLY-02, Phase 53).
@@ -167,6 +167,11 @@ function ApiRecap({
     >
       <RecapRow label="Codename" value={strategyName || metadata.name || ABSENT} />
       <RecapRow label="Description" value={metadata.description || ABSENT} />
+      <RecapRow label="Category" value={metadata.categoryName || ABSENT} />
+      <RecapRow
+        label="Asset class"
+        value={ASSET_CLASS_LABELS[metadata.assetClass] ?? ABSENT}
+      />
       <RecapRow
         label="Strategy types"
         value={metadata.strategyTypes.join(", ") || ABSENT}
@@ -226,6 +231,11 @@ function CsvRecap({
         editTestId="wizard-review-edit-csv-metadata"
       >
         <RecapRow label="Description" value={metadata.description || ABSENT} />
+        <RecapRow label="Category" value={metadata.categoryName || ABSENT} />
+        <RecapRow
+          label="Asset class"
+          value={ASSET_CLASS_LABELS[metadata.assetClass] ?? ABSENT}
+        />
         <RecapRow
           label="Strategy types"
           value={metadata.strategyTypes.join(", ") || ABSENT}

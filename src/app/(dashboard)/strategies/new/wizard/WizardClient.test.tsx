@@ -112,6 +112,8 @@ const SYNC_SNAPSHOT = {
   computedAt: null,
 };
 
+const syncOverride = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+
 vi.mock("./steps/SyncPreviewStep", () => ({
   SyncPreviewStep: (props: {
     wizardSessionId: string;
@@ -133,7 +135,7 @@ vi.mock("./steps/SyncPreviewStep", () => ({
       <button
         type="button"
         data-testid="sync-complete"
-        onClick={() => props.onComplete(SYNC_SNAPSHOT)}
+        onClick={() => props.onComplete({ ...SYNC_SNAPSHOT, ...syncOverride.value })}
       >
         Complete sync
       </button>
@@ -288,9 +290,11 @@ const METADATA_DRAFT_STUB = {
 vi.mock("./steps/MetadataStep", () => ({
   MetadataStep: (props: {
     showCapitalQuestion?: boolean;
+    serverAssetClass: string | null;
     onComplete?: (draft: typeof METADATA_DRAFT_STUB) => void;
   }) => (
     <div data-testid="mock-metadata-step">
+      <span data-testid="metadata-server-asset-class">{String(props.serverAssetClass)}</span>
       <span data-testid="metadata-show-capital-question">
         {String(props.showCapitalQuestion ?? false)}
       </span>
@@ -1241,6 +1245,23 @@ describe("[110-03] WizardClient — contribution-mode terminal paths", () => {
     await waitFor(() =>
       expect(pushMock).toHaveBeenCalledWith("/strategies?wizard_submitted=1"),
     );
+  });
+
+  // 311 D-11 — finalize-wizard ignores the picker on this branch, so the step must be
+  // handed the class the server will store or Review names a day basis nobody stores.
+  it.each([
+    ["a composite", { exchange: null, composite: { members: [] } }, "crypto"],
+    ["a single MT5 key", { exchange: "mt5" }, "traditional"],
+    ["a single crypto key", { exchange: "okx" }, "crypto"],
+  ])("[311 D-11] hands MetadataStep the class the server stores for %s", async (_n, snapshot, expected) => {
+    syncOverride.value = snapshot;
+    try {
+      render(<WizardClient initialDraft={DRAFT} />);
+      fireEvent.click(await screen.findByTestId("sync-complete"));
+      expect(await screen.findByTestId("metadata-server-asset-class")).toHaveTextContent(expected);
+    } finally {
+      syncOverride.value = {};
+    }
   });
 
   // ── Phase 150 / OWN-03 D-07 — the capital question's RENDER GATE ─────────

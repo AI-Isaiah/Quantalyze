@@ -316,7 +316,7 @@ export default function PortfolioOptimizer({
     // 140.3-07 / SEAMUX-09 / B-26 — invalidate BEFORE the refetch, not in the
     // catch. This is the locked house pattern, copied rather than re-invented
     // from `WeightOptimizerSection.tsx`'s `requestWeights` (`setResult(null)`)
-    // and used identically at `admin/partner-import/page.tsx`. Without it a
+    // and used identically at `admin/partner-import/PartnerImportForm.tsx`. Without it a
     // failed re-run left the PREVIOUS ranked allocation mounted with live
     // action links under one small red line, which an allocator
     // reads as a current answer. Doing it here rather than in the catch also
