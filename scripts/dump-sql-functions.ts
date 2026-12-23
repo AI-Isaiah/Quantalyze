@@ -392,6 +392,10 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
+  // ⭐ 2026-12-23: the Phase 303 ERASEBOOK row (`drop_erased_allocator_write`, `snapshot-only`,
+  // captured 2026-12-22) is DELETED: the re-dump taken after
+  // 20261222230000_sanitize_user_erases_derived_book.sql applied to PROD landed as v0.133.162.36,
+  // and the gate then reported the row `ratchet-stale`.
   // ⭐ 2026-12-22: the five Phase 294 KEYREMOVAL plan 07 rows (`_enqueue_lifecycle_recompute`,
   // `_tombstone_api_key`, `_api_key_feeds_strategy`, `_api_key_has_history` and
   // `get_allocator_recompute_state`, `snapshot-only`, captured 2026-12-21) are DELETED: the re-dump

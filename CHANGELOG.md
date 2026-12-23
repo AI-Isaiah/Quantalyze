@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.133.162.45] - 2026-12-23 — Phase 308 TRUEPANELS PR-3: the 64 missing days of one pending OKX strategy are copied from its twin
+
+Two strategies read the same OKX account. The published one has a row for every day since 23 February. The pending one lacks 64 days between 24 February and 22 May on which the account barely moved (at most 0.007%). An absent day reads as a refused day, so its chain of returns broke there and its headline started on 23 May, three months late. Phase 264 saw this and left it out of scope.
+
+**Merging applies one data migration to TEST and then to PROD.** On TEST, which has neither strategy, it does nothing.
+
+### Fixed
+- **The 64 days are copied** (`20261223020000_copy_sparse_twin_days.sql`), in one statement that writes all 64 or none. It writes only when exactly those days are missing with exactly the values measured on PROD on 2026-12-22, and the target's own 26 rows in that range are unchanged. Otherwise, or on a second run, it inserts nothing. It never raises on data, so it cannot block a later deploy.
+- **What moves, once the next nightly recompute has read the rows.** The "before" column reproduces the stored figures to 15 digits:
+
+| | before | after | the twin |
+|---|---|---|---|
+| headline from | 23 May | 23 February | 23 February |
+| CAGR | -37.3% | -28.0% | -28.0% |
+| volatility | 36.5% | 30.8% | 30.7% |
+| Sharpe | -1.10 | -0.91 | -0.92 |
+| Sortino | -1.33 | -1.10 | -1.10 |
+| cumulative return | -23.76% | -23.72% | -23.72% |
+| max drawdown | -32.6% | -32.6% | -32.4% |
+
+### Tests
+- `copy-sparse-twin-days-sql-exec.test.ts` runs the migration and its rollback on a throwaway PostgreSQL: the exact copy, a second run, and five changed states in which it must write nothing.
+
+### Removed
+- The `drop_erased_allocator_write` row of `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`). The re-dump v0.133.162.36 carries that function, so the snapshot check asks every migration PR to delete the row.
+
+### Notes
+- On the 26 days both strategies already had, the pending one's returns are about 2% larger, because its stored base is slightly smaller. The copied values keep the twin's scale. The largest is 0.007%, so the difference is at most 0.0002 percentage points on a day.
+- No MT5 figure moves. The strategy is OKX and not published.
+
 ## [0.133.162.44] - 2026-12-23 — Phase 311 ROLEWALK: a new user can finish the sign-up form
 
 No migration, no figure moves.
