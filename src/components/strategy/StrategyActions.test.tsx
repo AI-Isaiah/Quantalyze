@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -35,12 +35,15 @@ if (typeof HTMLDialogElement !== "undefined") {
   }
 }
 
-const { mockUpdate, mockEq, mockFrom, mockRouterRefresh, mockRouterPush } =
+const { mockUpdate, mockSelect, mockFrom, mockRouterRefresh, mockRouterPush } =
   vi.hoisted(() => {
-    const eq = vi.fn();
-    const update = vi.fn(() => ({ eq }));
+    const select = vi.fn();
+    // The answer is read either on .eq() (thenable) or on .eq().select().
+    const update = vi.fn(() => ({
+      eq: () => ({ select, then: (ok: (v: unknown) => unknown) => select().then(ok) }),
+    }));
     return {
-      mockEq: eq,
+      mockSelect: select,
       mockUpdate: update,
       mockFrom: vi.fn(() => ({ update })),
       mockRouterRefresh: vi.fn(),
@@ -65,7 +68,7 @@ const STRATEGY_ID = "11111111-1111-1111-1111-111111111111";
 beforeEach(() => {
   vi.clearAllMocks();
   // Default: the supabase update resolves with no error.
-  mockEq.mockReturnValue({ select: async () => ({ data: [{ id: STRATEGY_ID }], error: null }) });
+  mockSelect.mockResolvedValue({ data: [{ id: STRATEGY_ID }], error: null });
 });
 
 afterEach(() => {
@@ -198,6 +201,35 @@ describe("<StrategyActions> — M-1152", () => {
     expect(screen.queryByText("Connect your data")).not.toBeInTheDocument();
   });
 
+  // A save that did not happen looked like one that did: the button went back to idle, and the founder was told to review.
+  it.each([
+    ["is refused", { data: null, error: { message: "denied" } }],
+    ["changes no row", { data: [], error: null }],
+  ])("says so and tells nobody when the submit %s", async (_label, answer) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(new Response());
+    mockSelect.mockResolvedValue(answer);
+    render(<StrategyActions strategyId={STRATEGY_ID} status="archived" />);
+
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved. Please try again.");
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
+  });
+
+  it("keeps the archive dialog open and says so when archiving fails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSelect.mockResolvedValue({ data: null, error: { message: "denied" } });
+    render(<StrategyActions strategyId={STRATEGY_ID} status="published" />);
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Not saved. Please try again.");
+    expect(dialog).toHaveAttribute("open");
+  });
+
   it("says in the archive dialog how an archived strategy comes back", () => {
     render(<StrategyActions strategyId={STRATEGY_ID} status="published" />);
     fireEvent.click(screen.getByRole("button", { name: "Archive" }));
@@ -206,56 +238,6 @@ describe("<StrategyActions> — M-1152", () => {
         "This removes the strategy from discovery. It stays in your list, and you can submit it for review again.",
       ),
     ).toBeInTheDocument();
-  });
-});
-
-// Phase 315: a refused status update used to close the dialog without a word, and the founder was
-// told about a submission that was never stored.
-describe("<StrategyActions> — a refused update is shown", () => {
-  beforeEach(() => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    mockEq.mockReturnValue({
-      select: async () => ({ data: null, error: { message: "row refused" } }),
-    });
-  });
-
-  it("a refused submit says so and does not notify the founder", async () => {
-    const fetchSpy = vi.spyOn(global, "fetch");
-    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "The strategy was not submitted. Try again.",
-    );
-    expect(fetchSpy).not.toHaveBeenCalled();
-    expect(mockRouterRefresh).not.toHaveBeenCalled();
-  });
-
-  it("an update that matched no row (row security, no error) is a failure too", async () => {
-    mockEq.mockReturnValue({ select: async () => ({ data: [], error: null }) });
-    const fetchSpy = vi.spyOn(global, "fetch");
-    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
-    expect(await screen.findByRole("alert")).toBeInTheDocument();
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it("a refused archive keeps the dialog open with the message in it", async () => {
-    render(<StrategyActions strategyId={STRATEGY_ID} status="published" />);
-    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    const dialog = screen.getByRole("dialog");
-    fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
-    expect((await within(dialog).findByRole("alert")).textContent).toBe(
-      "The strategy was not archived. Try again.",
-    );
-    expect(dialog).toHaveAttribute("open");
-  });
-
-  it("a refused resubmission of an archived strategy says so", async () => {
-    render(<StrategyActions strategyId={STRATEGY_ID} status="archived" />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
-    expect((await screen.findByRole("alert")).textContent).toBe(
-      "The strategy was not submitted. Try again.",
-    );
   });
 });
 

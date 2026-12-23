@@ -18,16 +18,12 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   const [loading, setLoading] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [showDataGate, setShowDataGate] = useState(false);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const router = useRouter();
 
-  /**
-   * True when the row was updated. A refused update says so and changes nothing else.
-   * Row security refuses by matching no row, with no error, so the row is read back.
-   */
-  async function updateStatus(newStatus: string, failureText: string): Promise<boolean> {
+  async function updateStatus(newStatus: string) {
     setLoading(true);
-    setFailure(null);
+    setFailed(false);
     const supabase = createClient();
     const { data, error } = await supabase
       .from("strategies")
@@ -35,13 +31,14 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
       .eq("id", strategyId)
       .select("id");
     setLoading(false);
+    // Row security answers a write it does not allow with zero rows and no error.
     if (error || !data?.length) {
-      const cause = error?.message ?? "no row matched";
+      const cause = error?.message ?? "no row changed";
       console.error("[StrategyActions] status update failed:", cause);
       captureToSentry(new Error(`strategy status update failed: ${cause}`), {
         tags: { component: "StrategyActions", stage: newStatus },
       });
-      setFailure(failureText);
+      setFailed(true);
       return false;
     }
     setConfirmArchive(false);
@@ -50,10 +47,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   }
 
   async function submitForReview() {
-    // The founder is told only about a submission that was stored.
-    if (!(await updateStatus("pending_review", "The strategy was not submitted. Try again."))) {
-      return;
-    }
+    if (!(await updateStatus("pending_review"))) return;
     // Notify founder (fire-and-forget)
     fetch("/api/admin/notify-submission", {
       method: "POST",
@@ -82,16 +76,16 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
     await submitForReview();
   }
 
+  const failure = failed && (
+    <span role="alert" className="text-xs text-negative">
+      Not saved. Please try again.
+    </span>
+  );
+
   if (status === "draft") {
     return (
       <>
-        {/* Before the button: this is the last cell of a table that scrolls
-            sideways, so anything after it can be off the screen. */}
-        {failure && (
-          <p role="alert" className="text-caption text-negative">
-            {failure}
-          </p>
-        )}
+        {failure}
         <Button
           size="sm"
           onClick={handleSubmitForReview}
@@ -156,7 +150,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           size="sm"
           variant="ghost"
           onClick={() => {
-            setFailure(null);
+            setFailed(false);
             setConfirmArchive(true);
           }}
           disabled={loading}
@@ -172,16 +166,12 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
             This removes the strategy from discovery. It stays in your list, and you can submit it
             for review again.
           </p>
-          {failure && (
-            <p role="alert" className="mb-4 whitespace-normal text-small text-negative">
-              {failure}
-            </p>
-          )}
-          <div className="flex justify-end gap-3">
+          <div className="flex items-center justify-end gap-3">
+            {failure}
             <Button variant="secondary" onClick={() => setConfirmArchive(false)}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => updateStatus("archived", "The strategy was not archived. Try again.")} disabled={loading}>
+            <Button variant="danger" onClick={() => updateStatus("archived")} disabled={loading}>
               {loading ? "Archiving..." : "Archive"}
             </Button>
           </div>
@@ -195,11 +185,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   if (status === "archived") {
     return (
       <>
-        {failure && (
-          <p role="alert" className="text-caption text-negative">
-            {failure}
-          </p>
-        )}
+        {failure}
         <Button
           size="sm"
           variant="ghost"
