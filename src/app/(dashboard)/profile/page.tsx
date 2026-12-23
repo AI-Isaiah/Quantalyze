@@ -5,7 +5,13 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { ProfileTabs } from "@/components/auth/ProfileTabs";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import { getOwnPreferences } from "@/lib/preferences";
-import { getUserApiKeys } from "@/lib/queries";
+import { getUserApiKeys, isPerKeyDailiesEligibleKey } from "@/lib/queries";
+import { holdCapture } from "@/lib/hold-capture";
+import {
+  buildRecomputeNotes,
+  readRecomputeState,
+  type RecomputeNoteLine,
+} from "@/lib/recompute-state";
 import type { ExchangesTabContentProps } from "@/components/exchanges/ExchangesTabContent";
 import { redirect } from "next/navigation";
 
@@ -48,6 +54,22 @@ export default async function ProfilePage() {
   // the keys load for manager, allocator and both. The Active Allocation
   // lookup and the holdings count below stay allocator-only.
   const initialKeys = await getUserApiKeys(user.id);
+  // Phase 294 KEY-01 (UI-SPEC S8.4): the pending-recompute note under a key's row,
+  // read with the request's own client (the status RPC scopes by auth.uid()). As on
+  // My allocation, a book with no lifecycle stamp can produce no line and reads
+  // nothing extra; this page is re-rendered every 5 s by the manager's poll.
+  let recomputeNotes: RecomputeNoteLine[] | null = [];
+  if (initialKeys.some((k) => k.disconnected_at || k.deleted_at || k.reconnected_at)) {
+    const state = await readRecomputeState(supabase, { hold: holdCapture });
+    recomputeNotes =
+      state &&
+      buildRecomputeNotes({
+        keys: initialKeys,
+        eligibleKeyIds: new Set(initialKeys.filter(isPerKeyDailiesEligibleKey).map((k) => k.id)),
+        state,
+        now: new Date(),
+      });
+  }
   let exchanges: ExchangesTabContentProps = {
     initialKeys,
     activePortfolio: null,
@@ -55,6 +77,7 @@ export default async function ProfilePage() {
     // subtitle neutral instead of asserting "no open positions yet".
     hasHoldings: null,
     role: profile.role,
+    recomputeNotes,
   };
   if (isAllocator) {
     const { data: activePortfolio } = await admin
@@ -103,6 +126,7 @@ export default async function ProfilePage() {
         : null,
       hasHoldings: holdingsCountError ? null : (holdingsCount ?? 0) > 0,
       role: profile.role,
+      recomputeNotes,
     };
   }
 

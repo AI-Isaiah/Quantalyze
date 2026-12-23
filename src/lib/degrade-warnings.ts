@@ -27,6 +27,7 @@ import { formatCloseDay, formatUnpricedDays } from "./factsheet/returns-unit";
 import type { StrategyShape } from "./strategy-shape";
 import type { UntrustedKeySyncStatus } from "./closed-sets";
 import type { ComputeState } from "./compute-state";
+import type { RecomputeNoteLine } from "./recompute-state";
 import {
   KCS10_PUBLIC_SENTENCE,
   ownerStateIsDated,
@@ -34,6 +35,7 @@ import {
   untrustedKeyCaption,
   type OwnerBuildFacts,
 } from "./status-surface-copy";
+import { formatDay, formatDayTime } from "./utils";
 
 /** The closed class set (UI-SPEC "What counts"). Only `degrade` must name its scope. */
 export const DEGRADE_CLASSES = [
@@ -348,6 +350,22 @@ export type DegradeSegment =
   | string
   | { label: string }
   | { action: ActionId; strategyId?: string };
+
+/** What one S8.4 recompute line says (Phase 294 KEY-01). The stamps are ISO instants. */
+export interface RecomputeLineArgs {
+  label: string;
+  action: RecomputeNoteLine["action"];
+  changedAt: string;
+  figuresAt: string;
+  /** The daily run's start, `HH:MM` UTC. */
+  time: string;
+  /**
+   * The next daily run's day, `YYYY-MM-DD`; null when the book has no key the daily job
+   * recomputes. The line then drops the daily-run promise, which would be false (a
+   * deviation from the approved S8.4 sentence, which assumes a daily run exists).
+   */
+  day: string | null;
+}
 
 /** The registry's entry shape (the contract 199-05, 199-15, 199-16, 199-18 build on). */
 export interface DegradeEntry {
@@ -1002,6 +1020,37 @@ export const DEGRADE_WARNINGS = [
     text: (): DegradeSegment[] => [
       "We could not check whether each account's newest day could be priced in USD, so the holdings shown may include an account's positions from an earlier day. ",
       { action: "A-RELOAD" },
+    ],
+  },
+  // Phase 294 KEYREMOVAL (KEY-01, UI-SPEC S8.4): the two lines of the pending-recompute note,
+  // one per disconnected, deleted or reconnected key the figures do not include yet. The
+  // sentences follow the approved ones, but name the two figures a recompute writes: the glance
+  // panel and Profile show none of them. They date the last finished recompute, not the figures: it can be
+  // later than the change, and Overview draws neither figure while the history is rebuilding. The closing actions are the shipped ones.
+  {
+    id: "allocation.recompute.pending",
+    surface: "my-allocation",
+    class: "in_progress",
+    scope: "key",
+    action: "A-OWNER-RELOAD",
+    text: (a: RecomputeLineArgs): DegradeSegment[] => [
+      `Recomputing your allocation's equity curve and factsheet since ${formatDayTime(a.changedAt)}, after `,
+      { label: a.label },
+      ` was ${a.action}. The last recompute that finished is from ${formatDayTime(a.figuresAt)} and does not fully include that change. This note clears when the recompute finishes${a.day === null ? "" : `, and at the latest after the daily recompute that starts at ${a.time} UTC on ${formatDay(a.day)}`}. `,
+      { action: "A-OWNER-RELOAD" },
+    ],
+  },
+  {
+    id: "allocation.recompute.failed",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-CONTACT-CHECK",
+    text: (a: RecomputeLineArgs): DegradeSegment[] => [
+      "The recompute of your allocation's equity curve and factsheet after ",
+      { label: a.label },
+      ` was ${a.action} on ${formatDayTime(a.changedAt)} did not finish. The last recompute that finished is from ${formatDayTime(a.figuresAt)}. ${a.day === null ? "" : `The daily recompute at ${a.time} UTC on ${formatDay(a.day)} computes both again. `}`,
+      { action: "A-CONTACT-CHECK" },
     ],
   },
   // Phase 199 plan 16 Task 1 (D-03): the strategies list's row-note Health detail for

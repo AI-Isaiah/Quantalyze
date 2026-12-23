@@ -5,6 +5,7 @@ import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { AllocatorExchangeManager } from "@/components/exchanges/AllocatorExchangeManager";
 import type { Role } from "@/lib/types";
+import type { RecomputeNoteLine } from "@/lib/recompute-state";
 
 export interface ExchangesTabContentProps {
   initialKeys: ComponentProps<typeof AllocatorExchangeManager>["initialKeys"];
@@ -17,6 +18,8 @@ export interface ExchangesTabContentProps {
   // Phase 200 D-06: the profile's role. The manager is shown to every role that
   // can hold keys, and the role picks where a key's feeds links go.
   role: Role;
+  // Phase 294 KEY-01: built by the profile page; null when the status read failed.
+  recomputeNotes?: RecomputeNoteLine[] | null;
 }
 
 export function ExchangesTabContent({
@@ -24,6 +27,7 @@ export function ExchangesTabContent({
   activePortfolio,
   hasHoldings,
   role,
+  recomputeNotes,
 }: ExchangesTabContentProps) {
   return (
     <section className="space-y-6">
@@ -73,6 +77,7 @@ export function ExchangesTabContent({
         initialKeys={initialKeys}
         hasHoldings={hasHoldings}
         role={role}
+        recomputeNotes={recomputeNotes}
       />
     </section>
   );

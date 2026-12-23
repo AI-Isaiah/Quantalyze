@@ -168,6 +168,7 @@ export function ProfileTabs({
             activePortfolio={exchanges.activePortfolio}
             hasHoldings={exchanges.hasHoldings}
             role={exchanges.role}
+            recomputeNotes={exchanges.recomputeNotes}
           />
         )}
       </TabsContent>

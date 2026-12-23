@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within, act } from "@testing-library/react";
 import { AllocatorExchangeManager } from "./AllocatorExchangeManager";
+import { FEEDS_READ_BOUND_MS } from "./key-feeds-confirm";
 
 /**
  * Phase 167.1.2 plan 09 (D-05, D-09) — the departed-account overview.
@@ -35,9 +36,12 @@ let RETURNS_DAYS: Record<string, [string, string]> = {};
 let ANCHORED: Set<string> = new Set();
 // Key ids whose key_inputs row EXISTS with a null anchor, and its stamped reason.
 let NULL_ANCHOR: Record<string, string | null> = {};
+// How many returns-day reads fail before they answer again.
+let FAILING_DAY_READS = 0;
+// While set, a returns-day read answers only once this resolves.
+let DAY_READ_GATE: Promise<void> | null = null;
 const csvReads: Array<{ keyId: string; ascending: boolean; limit: number }> = [];
 const rpcMock = vi.fn();
-const holdingsCountMock = vi.fn();
 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
@@ -52,10 +56,17 @@ vi.mock("@/lib/supabase/client", () => ({
                   csvReads.push({ keyId, ascending: opts.ascending, limit: n });
                   const days = RETURNS_DAYS[keyId];
                   const day = days ? (opts.ascending ? days[0] : days[1]) : null;
-                  return Promise.resolve({
+                  if (FAILING_DAY_READS > 0) {
+                    FAILING_DAY_READS -= 1;
+                    return Promise.resolve({ data: null, error: { message: "boom" } });
+                  }
+                  const answer = {
                     data: day ? [{ date: day }] : [],
                     error: null,
-                  });
+                  };
+                  return DAY_READ_GATE
+                    ? DAY_READ_GATE.then(() => answer)
+                    : Promise.resolve(answer);
                 },
               }),
             }),
@@ -78,11 +89,7 @@ vi.mock("@/lib/supabase/client", () => ({
               }),
           };
         }
-        // allocator_holdings count probe (openDeleteConfirm).
-        return {
-          eq: () =>
-            Promise.resolve(holdingsCountMock() ?? { count: 0, error: null }),
-        };
+        throw new Error(`unexpected read of ${table}`);
       },
     }),
   }),
@@ -103,8 +110,9 @@ beforeEach(() => {
   ANCHORED = new Set();
   NULL_ANCHOR = {};
   csvReads.length = 0;
+  FAILING_DAY_READS = 0;
+  DAY_READ_GATE = null;
   rpcMock.mockReset();
-  holdingsCountMock.mockReset();
   routerRefreshMock.mockReset();
   vi.stubGlobal("fetch", vi.fn());
 });
@@ -472,15 +480,297 @@ describe("AllocatorExchangeManager — departed-account history overview", () =>
     expect(historyBlock("key-dep").textContent).not.toContain("deleted");
   });
 
-  it("the delete confirm says deleting removes the account's history, and only when deleting", async () => {
-    holdingsCountMock.mockReturnValue({ count: 3, error: null });
+  it("the removal dialog never says a delete removes the account's history (P-10)", async () => {
     render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[LIVE]} />);
     fireEvent.click(screen.getByRole("button", { name: /Disconnect binance key/i }));
-    const checkbox = await screen.findByRole("checkbox");
-    const sentence =
-      "Deleting also removes this account's history. Disconnect instead to keep it.";
-    expect(screen.queryByText(sentence)).toBeNull();
-    fireEvent.click(checkbox);
-    expect(screen.getByText(sentence)).toBeTruthy();
+    await screen.findByRole("button", { name: "Keep key" });
+    expect(screen.queryByText(/Deleting also removes/)).toBeNull();
+    expect(screen.queryByRole("checkbox")).toBeNull();
+  });
+});
+
+// 294-14 (UI-SPEC S8.2, P-10): the dialog asks the same rule the card and the
+// derive use whether this key, once departed, would be left out as an unknown
+// account, and the owner's switch rides the removal in the same call.
+describe("AllocatorExchangeManager — the include switch with a removal (294-14, S8.2)", () => {
+  const LINE =
+    "We cannot tell whether this key reads the same exchange account as another key you have connected, so its history is not included by default. Include it if it was a different account.";
+  // A live key with no account id: its identity is unknown once it departs.
+  const UNKNOWN = makeKey({ id: "key-x", label: "No account id", venue_account_id: null });
+
+  beforeEach(() => {
+    RETURNS_DAYS = { "key-x": ["2026-06-01", "2026-06-30"], "key-live": ["2026-06-01", "2026-06-30"] };
+    rpcMock.mockResolvedValue({ error: null });
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => new Response(JSON.stringify({ feeds: [] }), { status: 200 })),
+    );
+  });
+
+  async function openDialog(
+    key: ReturnType<typeof makeKey> = UNKNOWN,
+    role: "allocator" | "manager" = "allocator",
+  ) {
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[key]} role={role} />);
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: role === "manager" ? "Delete Binance key" : "Disconnect Binance key",
+      }),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Delete key" })).toBeEnabled(),
+    );
+    return document.querySelector("dialog[open]") as HTMLElement;
+  }
+
+  const dialogSwitch = (dialog: HTMLElement) =>
+    within(dialog).findByRole("switch", { name: "Include this account's history" });
+
+  // WR-01 (PR-3 review): the question needs the key's returns days, so no removal
+  // is confirmed before that read answers, and no key is deleted when it failed.
+  // `openDialog` waits for Delete key, which these cases hold.
+  const FAILED_LINE = "Could not check this key's history. Refresh the page to try again.";
+  const removal = (dialog: HTMLElement, name: string) =>
+    within(dialog).getByRole("button", { name });
+  async function openUntilFeedsAnswer() {
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[UNKNOWN]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect Binance key" }));
+    const dialog = document.querySelector("dialog[open]") as HTMLElement;
+    await within(dialog).findByText("This key feeds no strategy.");
+    return dialog;
+  }
+
+  it("shows the unknown-identity line with the switch, off by default", async () => {
+    const dialog = await openDialog();
+    const toggle = await dialogSwitch(dialog);
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(dialog).toHaveTextContent(LINE);
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Disconnect key", "disconnect_allocator_api_key", true, "include"],
+    ["Disconnect key", "disconnect_allocator_api_key", false, null],
+    ["Delete key", "delete_allocator_api_key", true, "include"],
+    ["Delete key", "delete_allocator_api_key", false, null],
+  ] as const)("%s with %s, switch on=%s, sends p_history_inclusion %s", async (button, rpc, on, sent) => {
+    const dialog = await openDialog();
+    const toggle = await dialogSwitch(dialog);
+    if (on) fireEvent.click(toggle);
+    expect(toggle.getAttribute("aria-checked")).toBe(String(on));
+    fireEvent.click(within(dialog).getByRole("button", { name: button }));
+    await waitFor(() =>
+      expect(rpcMock).toHaveBeenCalledWith(rpc, {
+        p_api_key_id: "key-x",
+        p_history_inclusion: sent,
+      }),
+    );
+  });
+
+  it("a switch left on is off again when the dialog is reopened", async () => {
+    const dialog = await openDialog();
+    fireEvent.click(await dialogSwitch(dialog));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep key" }));
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect Binance key" }));
+    const again = await dialogSwitch(document.querySelector("dialog[open]") as HTMLElement);
+    expect(again.getAttribute("aria-checked")).toBe("false");
+  });
+
+  it("after a Disconnect with the switch on, the key's card holds the history as included", async () => {
+    ANCHORED = new Set(["key-x"]);
+    const dialog = await openDialog();
+    fireEvent.click(await dialogSwitch(dialog));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Disconnect key" }));
+    await settledSwitch("key-x", "true");
+  });
+
+  it("a returns read that failed for the dialog is read again for the departed card", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    ANCHORED = new Set(["key-x"]);
+    FAILING_DAY_READS = 2;
+    const dialog = await openUntilFeedsAnswer();
+    // Nothing to decide from, so nothing is asked, and the dialog says why.
+    await within(dialog).findByText(FAILED_LINE);
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    fireEvent.click(removal(dialog, "Disconnect key"));
+    expect(rpcMock).toHaveBeenCalledWith("disconnect_allocator_api_key", {
+      p_api_key_id: "key-x",
+      p_history_inclusion: null,
+    });
+    await settledSwitch("key-x", "false");
+  });
+
+  it("holds both buttons until the returns read answers, then the switch's choice rides the call", async () => {
+    let answerDayReads!: () => void;
+    DAY_READ_GATE = new Promise<void>((resolve) => {
+      answerDayReads = resolve;
+    });
+    const dialog = await openUntilFeedsAnswer();
+    expect(removal(dialog, "Disconnect key")).toBeDisabled();
+    expect(removal(dialog, "Delete key")).toBeDisabled();
+    fireEvent.click(removal(dialog, "Delete key"));
+    fireEvent.click(removal(dialog, "Disconnect key"));
+    expect(rpcMock).not.toHaveBeenCalled();
+    answerDayReads();
+    fireEvent.click(await dialogSwitch(dialog));
+    fireEvent.click(removal(dialog, "Delete key"));
+    await waitFor(() =>
+      expect(rpcMock).toHaveBeenCalledWith("delete_allocator_api_key", {
+        p_api_key_id: "key-x",
+        p_history_inclusion: "include",
+      }),
+    );
+  });
+
+  it("a failed returns read holds Delete key, offers Disconnect and says it could not check", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    FAILING_DAY_READS = 2;
+    const dialog = await openUntilFeedsAnswer();
+    await within(dialog).findByText(FAILED_LINE);
+    expect(removal(dialog, "Delete key")).toBeDisabled();
+    expect(removal(dialog, "Disconnect key")).toBeEnabled();
+    expect(removal(dialog, "Retry check")).toBeEnabled();
+  });
+
+  it.each([
+    ["the returns read", false],
+    ["the returns read and the feeds read", true],
+  ])("Retry check reads again after %s failed", async (_case, feedsFailToo) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    FAILING_DAY_READS = 2;
+    // The dialog's own membership read fails once; the list's read is another URL.
+    let failures = feedsFailToo ? 1 : 0;
+    vi.mocked(fetch).mockImplementation(async (url) =>
+      String(url).includes("/memberships") && failures-- > 0
+        ? new Response("", { status: 500 })
+        : new Response(JSON.stringify({ feeds: [] }), { status: 200 }),
+    );
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[UNKNOWN]} />);
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect Binance key" }));
+    const dialog = document.querySelector("dialog[open]") as HTMLElement;
+    await within(dialog).findByText(FAILED_LINE);
+    await within(dialog).findByText(
+      feedsFailToo
+        ? "Could not check which strategies this key feeds."
+        : "This key feeds no strategy.",
+    );
+    fireEvent.click(removal(dialog, "Retry check"));
+    await dialogSwitch(dialog);
+    await within(dialog).findByText("This key feeds no strategy.");
+    expect(csvReads).toHaveLength(4);
+    expect(within(dialog).queryByText(FAILED_LINE)).toBeNull();
+    expect(within(dialog).queryByRole("button", { name: "Retry check" })).toBeNull();
+    expect(removal(dialog, "Delete key")).toBeEnabled();
+  });
+
+  it("a returns read that never answers fails at the feeds read's bound and holds nothing for good", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    DAY_READ_GATE = new Promise<void>(() => {});
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[UNKNOWN]} />);
+      fireEvent.click(screen.getByRole("button", { name: "Disconnect Binance key" }));
+      const dialog = document.querySelector("dialog[open]") as HTMLElement;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(FEEDS_READ_BOUND_MS - 1);
+      });
+      expect(removal(dialog, "Disconnect key")).toBeDisabled();
+      expect(within(dialog).queryByText(FAILED_LINE)).toBeNull();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(1);
+      });
+      expect(within(dialog).getByText(FAILED_LINE)).toBeInTheDocument();
+      expect(removal(dialog, "Disconnect key")).toBeEnabled();
+      expect(removal(dialog, "Delete key")).toBeDisabled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("the dialog's returns read is not kept after it closes: a later open reads again", async () => {
+    RETURNS_DAYS = {};
+    const dialog = await openDialog();
+    await waitFor(() => expect(csvReads).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep key" }));
+    // The key has synced since, so it has returns to include.
+    RETURNS_DAYS = { "key-x": ["2026-06-01", "2026-06-30"] };
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect Binance key" }));
+    await dialogSwitch(document.querySelector("dialog[open]") as HTMLElement);
+  });
+
+  it("closing the dialog on a live key leaves a departed sibling's card as it was", async () => {
+    // The live key reads the departed key's account, so its days are one of the
+    // card's inputs, not the dialog's alone.
+    RETURNS_DAYS = { "key-x": ["2026-06-20", "2026-06-30"], "key-dep": ["2026-06-01", "2026-06-12"] };
+    ANCHORED = new Set(["key-dep"]);
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={[
+          makeKey({ id: "key-x", venue_account_id: "acct-1", exchange: "okx", label: "Live OKX" }),
+          departed({ venue_account_id: "acct-1" }),
+        ]}
+      />,
+    );
+    await settledSwitch("key-dep", "true");
+    const sentence = historyBlock("key-dep").textContent;
+    const reads = csvReads.length;
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect OKX key" }));
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Delete key" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Keep key" }));
+    expect(historyBlock("key-dep").textContent).toBe(sentence);
+    expect(csvReads).toHaveLength(reads);
+  });
+
+  it.each([
+    ["a key whose account is known", makeKey({ id: "key-x", venue_account_id: "acct-x" })],
+    ["a key the owner already excluded", makeKey({ id: "key-x", history_inclusion: "exclude" })],
+    ["a key with no returns to include", makeKey({ id: "key-empty" })],
+  ])("shows no line or switch for %s", async (_case, key) => {
+    RETURNS_DAYS = { "key-x": ["2026-06-01", "2026-06-30"] };
+    const dialog = await openDialog(key);
+    await waitFor(() => expect(csvReads.filter((r) => r.keyId === key.id)).toHaveLength(2));
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    expect(dialog).not.toHaveTextContent("We cannot tell");
+  });
+
+  it("a manager, who has no allocator book, is asked nothing and no returns day is read", async () => {
+    const dialog = await openDialog(UNKNOWN, "manager");
+    expect(within(dialog).queryByRole("switch")).toBeNull();
+    expect(csvReads).toHaveLength(0);
+  });
+});
+
+// Phase 294 KEY-02 (S8.5): a deleted key's history is kept, so the line and the switch stay
+// on its row. Without them the owner could never change whether that history counts.
+describe("AllocatorExchangeManager — a deleted key keeps its history controls (294-15)", () => {
+  it("the tombstone row carries the departed-history line and a live switch", async () => {
+    RETURNS_DAYS = { "key-live": ["2026-06-01", "2026-06-30"], "key-dep": ["2026-06-01", "2026-06-12"] };
+    ANCHORED = new Set(["key-dep"]);
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={[
+          LIVE,
+          departed({
+            venue_account_id: "acct-dep",
+            is_active: false,
+            deleted_at: "2026-06-10T15:30:00Z",
+          }),
+        ]}
+      />,
+    );
+    await settledSwitch("key-dep", "true");
+    expect(historyBlock("key-dep").textContent).toContain(
+      "History included until Jun\u00a010,\u00a02026.",
+    );
+    expect(screen.getByTestId("allocator-disconnected-row")).toContainElement(
+      historyBlock("key-dep"),
+    );
   });
 });

@@ -74,6 +74,39 @@ Out of scope: KEY-04 and KEY-05 (Phase 295), a departed key's rows leaving curre
 - [D-02-1, orchestrator 2026-12-20] `sanitize_user` raised 23503 for any user whose key has an `allocator_holdings` row (RESTRICT FK, measured by plan 02). The tombstone makes that the normal case after a delete, so plan 05 Task 3 fixes it at the root: `sanitize_user` deletes the subject's holdings before its keys. D-02-2 (`allocator_equity_derived` kept after `sanitize_user`) is pre-existing, not changed by this phase, and left for the founder as a GDPR call.
 - [V-4] `[164.9.3.2.1-OQ1-DEPARTED-KEY-55006-DEFEATS-RETRY]` concerns only `set_departed_key_history_inclusion`, which this phase does not touch; it is NOT closed here.
 
+### Founder ruling on the PR-3 wording (2026-12-23)
+The founder answered "294 yes" on 2026-12-23: the recommended answer stands for each open wording item, as recorded in 294-VERIFICATION.md, 294-PR3-REVIEW.md and the plan SUMMARYs.
+
+| # | Question | Recommended answer on record | Result |
+|---|---|---|---|
+| 1 | WR-02: the Disconnected card's subline says "Historical holdings stay reflected in past performance." | Drop that sentence (294-PR3-REVIEW.md, WR-02 fix) | The subline ends after "stopped syncing.", for every role |
+| 2 | WR-03: an allocator is told to link another key on an edit page only a manager can open | End the allocator form after the first option; keep the `both` text (294-PR3-REVIEW.md, WR-03 fix) | `{Strategy} uses this key, so it cannot be deleted. Disconnect it instead.` for `allocator`; `both` and `manager` unchanged |
+| 3 | The note drops the daily-run clause when no daily run will compose the book | Keep the omission ([C3 amended] above; 294-PR2-REVIEW.md, WR-01) | As built |
+| 4 | A tombstone row, and a disconnected row with a pending note, are not dimmed | Keep them undimmed, for contrast (294-15-SUMMARY.md, deviation 5) | As built |
+| 5 | The dialog says "its positions leave Holdings" while Holdings still lists a departed key's rows | **None on record.** 294-VERIFICATION.md names two options and recommends neither | Not ruled. A replacement is proposed below |
+
+Items 1 and 2 supersede the matching words of `288-UI-SPEC.md` S8.3 and of plan 15 ("the shipped subline stays").
+
+### Proposed, awaiting founder (2026-12-23, coordinator review of PR-3)
+Items 1 to 3 change text or placement the founder approved in S8, and item 4 changes shipped wizard copy. None is a ruling until he answers.
+
+1. **The dialog's sentence.** Approved: `its capital leaves AUM and its positions leave Holdings.` Proposed, and built in PR-3: `its capital leaves AUM, and Holdings keeps listing the positions we last read from it.`
+   - The approved words are false on `main`: the rows stay listed, and Allocation equity and Exposure still sum them. They stay false after Phase 292 PR-C (#1562), which takes a departed key's rows out of the totals and keeps listing them by default.
+   - "leave your Holdings totals" was considered. It becomes true with #1562 and is false on `main` today, so it is not used.
+   - The proposed sentence is true in both states. Edge: when another key reads the same exchange account, that key's rows stand in for it.
+2. **No recompute note on Holdings.** S8.4 places the note above Exposure. Holdings' figures come from the stored positions, not from the recompute, so "New figures replace them when the recompute finishes" is untrue there, before and after #1562. PR-3 shows the note on Profile → Exchanges and Overview only.
+3. **The note names what is recalculated.** Approved: "Recomputing your allocation since …", "The figures on this page are from …" and "The recompute after …". Proposed, and built in PR-3 (every other word unchanged):
+   - Pending: "Recomputing your allocation's equity curve and factsheet since …, after … was …. The last recompute that finished is from … and does not fully include that change. This note clears when the recompute finishes, …"
+   - Failed: "The recompute of your allocation's equity curve and factsheet after … was … on … did not finish. The last recompute that finished is from …. The daily recompute … computes both again. …"
+   - Why the time is the recompute's and not the figures': after two changes close together it can be later than the first change, and Overview draws neither the curve nor the factsheet while the history is rebuilding.
+   - On Overview, "this page" was untrue for every figure in the panel under the note: YTD, Sharpe and Max DD leave a removed key out at page load, and Allocation equity and Positions come from stored positions.
+   - On Profile → Exchanges it was untrue too: the key rows show stored balances and sync times, and a recompute writes neither.
+4. **The wizard's "Delete this draft?" dialog.** Shipped: "Your draft and its linked API key will be removed. You will start over from step 1." Proposed, and built in PR-3: "Your draft will be removed. Any API key in it is removed too, unless another strategy uses it, we have stored positions for it, or the draft uses key windows. You will start over from step 1."
+   - The draft route keeps a key that has holdings (#1573) or that another strategy uses, and never removes the keys of a draft that uses key windows, one window or several, because such a draft has no `api_key_id`.
+   - Edge: when the check or the removal itself fails, the key is kept although the dialog said it goes.
+
+**Question for the founder, nothing built (review M4, 2026-12-23).** "its capital leaves AUM" is not true yet either: until #1562 ships, Allocation equity on Overview and Holdings still counts a removed key. After it, the sentence is true, unless another connected key reads the same account. The only-key sentence, "My allocation shows no AUM until you connect another key", is untrue on Holdings for the same reason. If he wants words that are true today: "Either way, this key brings in no new balances, and Holdings keeps listing the positions we last read from it." and "This is your only connected key. After you remove it, Overview asks you to connect a key."
+
 ### Decided autonomously
 - [Delivery] Q: "How is the phase split into PRs?" → Selected: "migration PR, then app-backend PR, then UI PR, in that order; the coordinator merges" — cheap to undo: plan grouping only.
 - [Gates] Q: "Where do the KEY-01..03 SQL gates live?" → Selected: "new `supabase/tests/*.sql` gate file(s) for the lifecycle RPCs, with `RED-UNDER` twins and the migration in `RED-UNDER-SETUP`, run on the local-stack lane" — cheap to undo: test files only.

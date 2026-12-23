@@ -203,3 +203,45 @@ Only WR-01 was in scope (the silent-failure review reported the same defect). WR
 - The history-load sentence says "Refresh the page to try again" beside a `Retry check` button. It is the shipped copy, reused as decided. A change is a copy item for the founder.
 - The departed-key cards share the bounded read, so a hung read now shows their failed line after the bound instead of loading for good.
 - No e2e or browser run was made.
+
+## Founder ruling and review round 2 (2026-12-23)
+
+PR-3 was rebuilt on current `main` (`ship/294-pr3`): only its own 26 files were applied, with no conflict.
+
+- **WR-02: fixed.** The card's subline ends after "stopped syncing." (founder ruling, 294-CONTEXT.md).
+- **WR-03: fixed.** `strategyLinkedRefusal` takes the role; the allocator form ends at "Disconnect it instead." (same ruling).
+- **WR-08 stays open.** The `/strategies` disconnect confirm still says "reflected in past performance". It was not one of the ruled items.
+
+Round 2, `gsd-code-reviewer` and `silent-failure-hunter` on the rebuilt diff: 0 CRITICAL, 0 HIGH, 2 MEDIUM, both user-facing, both fixed.
+
+- **R2-01 MEDIUM, fixed.** A manager-only account could be told "Recomputing your allocation since…": the daily run composes a row for any key owner. The note on a key row is now for `allocator` and `both` only.
+- **R2-02 MEDIUM, fixed.** When the server refused a delete (23503) and the re-check then failed, the dialog said only that the check failed. It now says "Could not delete this key." first, the words its other delete failure already uses.
+
+LOW, recorded and not fixed:
+
+- `returnsDays` read for a departed card survives a Reconnect in the same page session, so the next removal dialog can miss the include switch until a reload.
+- Reconnect on a key deleted in another tab says "Reconnect failed — try again"; the next refresh turns the row into a tombstone.
+- `delete_allocator_api_key` answers the same for a key that was already deleted, so a history choice that was not stored is not reported (as WR-05).
+- A disconnect or delete RPC that hangs has no client bound, and the dialog cannot be closed until it ends.
+- The page-level wiring in `profile/page.tsx` is covered by the e2e flows only. A manager's page still runs the status read, whose lines are not shown.
+- The dialog body explains Delete key when a linked key does not offer it (approved S8.1 text).
+
+Round 3, `gsd-code-reviewer` on the round 2 fixes: both hold, 0 CRITICAL, 0 HIGH, 0 MEDIUM. LOW, recorded and not fixed: after a refused delete, a failed Disconnect leaves both sentences on screen (both are true), and a second failed `Retry check` drops the "Could not delete this key." part.
+
+## Coordinator review of #1582 (2026-12-23)
+
+- **C-01, fixed, awaiting founder.** The recompute note on Holdings was untrue, because Holdings' figures do not come from the recompute. The mount and its test are removed. The payload prop stays, because Overview reads it. The e2e flows check the note on Profile and Overview.
+- **C-02, fixed, awaiting founder.** "its positions leave Holdings" is replaced by a sentence that is true on `main` and after #1562. RED on the shipped sentence: `× is titled 'Remove {key label}?' and says what each action does, dated today in UTC`, `Tests  1 failed | 160 passed (161)`.
+- **Found by the first CI run of the new axe flow, not fixed here.** The Holdings tab fails two axe best-practice rules on markup that is already on `main`: `empty-table-header` (the "Notes" column of the positions table has no text) and `heading-order` (an `h3` follows the page's `h1`). The run scanned Profile, the open dialog, the tombstone row and Overview clean first. This PR no longer changes Holdings, so its flow no longer scans that tab; the two defects need an owner.
+
+## Independent review of the late corrections (2026-12-23)
+
+`gsd-code-reviewer` on `77ed50592..b684deabe`: 0 CRITICAL, 0 HIGH, 4 MEDIUM, all user-facing copy. Holdings, the "keeps listing" sentence and the note's naming of the curve and factsheet were confirmed.
+
+- **M1, fixed.** A draft with key windows keeps its keys even when it has only one, because `api_key_id` stays NULL. The dialog names key windows, not the number of keys.
+- **M2, fixed.** The note could date the figures "before that change" with a time after it (a reconnect and a disconnect close together).
+- **M3, fixed.** While the history is rebuilding, Overview draws neither the curve nor the factsheet, so the note no longer dates them. It dates the last finished recompute.
+- **M4, for the founder.** "its capital leaves AUM" is untrue until #1562 ships. Approved text, not changed; the question is in 294-CONTEXT.md.
+- LOW, recorded: "removed" means a key's credentials, its history can stay as a Deleted row; three docstrings still say "the figures".
+
+Re-review of these fixes: M1 to M3 hold; one more MEDIUM, fixed: "Both show new figures when the recompute finishes" was untrue when the last live key is gone or the history is rebuilding, so the sentence says when the note clears. LOW, recorded: a failed derive that also saved a refusal row can be named as the last finished recompute.

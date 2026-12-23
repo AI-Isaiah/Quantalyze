@@ -114,7 +114,7 @@ ts	src/app/api/strategies/composite/members/route.ts	strategy_keys	GET	1	PS	# th
 ts	src/app/api/strategies/composite/set-members/route.ts	api_keys	POST	1	IN	# id list = the composite's requested members, at most MAX_COMPOSITE_MEMBERS = 10; api_keys.id is the primary key
 ts	src/app/scenario-share/[token]/page.tsx	strategies	ScenarioSharePage	1	IN	# id list = the strategies named by one saved scenario; strategies.id is the primary key
 ts	src/app/scenario-share/[token]/page.tsx	strategy_analytics	ScenarioSharePage	1	IN	# strategy_id list = the same scenario strategies; strategy_analytics_strategy_id_key is unique
-ts	src/components/exchanges/AllocatorExchangeManager.tsx	allocator_equity_derived	AllocatorExchangeManager	1	IN	# allocator_equity_derived_pkey (allocator_id, kind): one row per kind for the caller, RLS scoped
+ts	src/components/exchanges/AllocatorExchangeManager.tsx	allocator_equity_derived	readAll	1	IN	# allocator_equity_derived_pkey (allocator_id, kind): one row per kind for the caller, RLS scoped
 ts	src/components/org/OrganizationTab.tsx	organization_members	loadData	1	PS	# the caller's own memberships; RLS-only (org_members_read through is_org_member)
 ts	src/components/org/OrganizationTab.tsx	organization_invites	loadData	1	PS	# the invites of the caller's organisation, each an explicit admin action
 ts	src/components/strategy/ApiKeyManager.tsx	api_keys	loadKeys	1	PS	# the caller's own keys; RLS-only (api_keys_owner: user_id = auth.uid())

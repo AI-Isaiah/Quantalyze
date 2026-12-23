@@ -17,6 +17,7 @@ import {
   namedExitKeyIds,
 } from "./components/MissingDataMessage";
 import { GlancePanel } from "./components/GlancePanel";
+import { RecomputeNote } from "./components/RecomputeNote";
 import { Term } from "@/components/ui/Term";
 import { MandateTabPanel } from "./MandateTabPanel";
 import { historyGate, resolveNotSyncingKeys } from "./lib/history-gate";
@@ -293,6 +294,9 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
       {allKeysStale && !hasSyncing && (
         <StalenessBanner lastSyncAt={lastSyncAt} apiKeys={apiKeys ?? []} />
       )}
+      {/* Phase 294 KEY-01 (UI-SPEC S8.4): a key removal or reconnect the equity curve
+          and factsheet below do not include yet. Renders nothing when none is pending or the read failed. */}
+      <RecomputeNote lines={props.recomputeNotes ?? null} />
       {/* Phase 198 plan 01 (D-06, ROUTE-07): the book at a glance. Figures come
           from the shared book-figures module Scenario's live strip also reads,
           and do not depend on the history state (research C7). A cell that

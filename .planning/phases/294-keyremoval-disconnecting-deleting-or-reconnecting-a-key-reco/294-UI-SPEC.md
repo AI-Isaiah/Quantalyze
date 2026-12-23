@@ -25,7 +25,7 @@ The `manager`-only role (no Disconnect) keeps today's dialog title `Delete {venu
 
 - Title: `Remove {key label}?`
 - Body, paragraph 1 (14px, `text-text-secondary`): `Disconnect stops syncing this key and keeps its credentials, so you can reconnect it. Delete key also removes its credentials; to count the account again you add a new key.`
-- Body, paragraph 2: `Either way, its capital leaves AUM and its positions leave Holdings. Its history through {formatDay(today UTC)} stays in your allocation's performance.`
+- Body, paragraph 2: `Either way, its capital leaves AUM, and Holdings keeps listing the positions we last read from it. Its history through {formatDay(today UTC)} stays in your allocation's performance.`
 - Only connected key (no other live key and no capital-bearing CSV strategy): `This is your only connected key. After you remove it, My allocation shows no AUM until you connect another key.`
 - The shipped feeds lines (`deleteFeedsNote`) stay where they are, unchanged, except where S8.3 replaces them.
 - **Removed** (it contradicts P-10, which says nothing is erased):
@@ -59,6 +59,10 @@ The `manager`-only role (no Disconnect) keeps today's dialog title `Delete {venu
   - nameless composite: `A composite strategy you do not manage uses this key, so it cannot be deleted. Use the contact form to have it checked.`
 
 If the server refuses a delete anyway (a strategy linked after the read), the same sentence appears as the dialog's `role="alert"` error. It is amber, never red, because the refusal is recoverable.
+
+> **Amended 2026-12-23 (founder ruling, 294-CONTEXT.md):** for the `allocator` role the named forms end at `Disconnect it instead.`, because the edit page is manager-only. The `both` and `manager` forms are unchanged. In S8.4 the daily-run clause is dropped when no daily run will compose the book, and in S8.5 the card's subline ends after `stopped syncing.`
+>
+> **Proposed 2026-12-23, awaiting founder (294-CONTEXT.md):** S8.1 paragraph 2 was approved as `Either way, its capital leaves AUM and its positions leave Holdings.`; the text above is the proposed replacement. The S8.4 note is not shown on Holdings, and it names the equity curve and factsheet instead of "this page".
 
 ### S8.4 Pending recompute note (KEY-01)
 
@@ -98,7 +102,7 @@ Voice: declarative, sentence case, active voice, a number wherever one exists, e
 | Primary CTA | No new primary CTA. Shipped `+ Allocation` (header) stays. The S8 action labels are `Keep key`, `Disconnect key`, `Delete key` and `Retry check`. The key row's button is `Disconnect key` (FQ-15). |
 | S3 `allocation.not-in-aum.disconnected` | `{label}: disconnected {day}. Its history through that day stays in your allocation's performance. ` + A-RECONNECT-TO-COUNT |
 | S3 `.deleted` | `{label}: deleted {day}, and its credentials are removed. Its history through that day stays in your allocation's performance. ` + A-READD-TO-COUNT |
-| Destructive confirmation (S8) | Title `Remove {label}?`. Body: `Disconnect stops syncing this key and keeps its credentials, so you can reconnect it. Delete key also removes its credentials; to count the account again you add a new key.` / `Either way, its capital leaves AUM and its positions leave Holdings. Its history through {day} stays in your allocation's performance.` / only key: `This is your only connected key. After you remove it, My allocation shows no AUM until you connect another key.` / unknown identity: `We cannot tell whether this key reads the same exchange account as another key you have connected, so its history is not included by default. Include it if it was a different account.` Buttons: `Keep key`, `Disconnect key` (`Disconnecting…`), `Delete key` (`Deleting…`); after a failed check, `Retry check`. |
+| Destructive confirmation (S8) | Title `Remove {label}?`. Body: `Disconnect stops syncing this key and keeps its credentials, so you can reconnect it. Delete key also removes its credentials; to count the account again you add a new key.` / `Either way, its capital leaves AUM, and Holdings keeps listing the positions we last read from it. Its history through {day} stays in your allocation's performance.` / only key: `This is your only connected key. After you remove it, My allocation shows no AUM until you connect another key.` / unknown identity: `We cannot tell whether this key reads the same exchange account as another key you have connected, so its history is not included by default. Include it if it was a different account.` Buttons: `Keep key`, `Disconnect key` (`Disconnecting…`), `Delete key` (`Deleting…`); after a failed check, `Retry check`. |
 | S8 refusal (allocator, both) | `{Strategy} uses this key, so it cannot be deleted. Disconnect it instead, or link another key to {Strategy} on its edit page first.` / `{A} and {B} use this key, so it cannot be deleted. Disconnect it instead, or link another key to each of them on its edit page first.` / `A composite strategy you do not manage uses this key, so it cannot be deleted. Disconnect it instead.` |
 | S8 refusal (manager-only, FQ-10) | `{Strategy} uses this key, so it cannot be deleted. Link another key to {Strategy} on its edit page first.` / `{A} and {B} use this key, so it cannot be deleted. Link another key to each of them on its edit page first.` / `A composite strategy you do not manage uses this key, so it cannot be deleted. Use the contact form to have it checked.` |
 | S8 manager-only body | `This removes the key's credentials from your account. Its history stays.` |

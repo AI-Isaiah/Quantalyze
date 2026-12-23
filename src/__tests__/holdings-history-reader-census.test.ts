@@ -154,12 +154,6 @@ const TS_CENSUS: CensusMap = {
     names: 0,
     reason: "head count (select id, count exact, head true) for a secondary subtitle signal; no row is returned",
   },
-  "src/components/exchanges/AllocatorExchangeManager.tsx": {
-    cls: "existence-or-count",
-    calls: 1,
-    names: 0,
-    reason: "head count of a key's stored rows for the delete-key confirmation; no row is returned",
-  },
   "src/lib/gdpr-export-manifest.ts": {
     cls: "export",
     calls: 0,

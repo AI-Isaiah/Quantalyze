@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, act, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, act, fireEvent, waitFor, within, cleanup } from "@testing-library/react";
 import { AllocatorExchangeManager } from "./AllocatorExchangeManager";
 import { API_KEY_USER_COLUMNS } from "@/lib/constants";
 
@@ -42,8 +42,9 @@ vi.mock("next/navigation", () => ({
   }),
 }));
 
-// Supabase client mock. `rpcMock` + `holdingsCountMock` support the Phase 08
-// Disconnect flow (allocator_holdings count probe + RPC call).
+// Supabase client mock. `rpcMock` supports the removal flow's RPC call;
+// `holdingsCountMock` answers an allocator_holdings read, which the flow must no
+// longer make (294-14).
 //
 // 160-03 / RANK-03: `insertMock` no longer backs any production path — the
 // api_keys row is written SERVER-side by /api/keys/validate-and-encrypt in
@@ -119,9 +120,8 @@ vi.mock("@/lib/supabase/client", () => ({
         if (table === "allocator_equity_derived") {
           return { in: () => Promise.resolve({ data: [], error: null }) };
         }
-        // Phase 08 Plan 02 Task 1 — allocator_holdings count probe used by
-        // openDeleteConfirm. Shape matches the call:
-        //   .from("allocator_holdings").select("*", {count:"exact", head:true}).eq("api_key_id", keyId)
+        // Any other table: the shape of the removed allocator_holdings head
+        // count, so a reintroduced read is OBSERVABLE (a recorded call).
         return {
           eq: (_col: string, _val: string) =>
             Promise.resolve(holdingsCountMock() ?? { count: 0, error: null }),
@@ -907,38 +907,47 @@ describe("AllocatorExchangeManager — rate_limited retry countdown (ISSUE-006)"
   });
 });
 
-// Phase 08 Plan 02 Task 1 — Disconnect rename + cascade-optional modal
-// (MANAGE-01 / MANAGE-03). Verifies:
-//   - Row button labelled "Disconnect" (not "Remove")
-//   - Modal title "Disconnect {Venue}?" with the shared venue display name
-//   - Locked explainer copy ("stop syncing this key", "historical holdings stay available")
-//   - Checkbox DEFAULT UNCHECKED when deleteHoldingsCount > 0
-//   - Disconnect button ENABLED regardless of checkbox state once count loads
-//   - Cascade sub-copy flips verbatim between checked / unchecked variants
-//   - RPC called with p_cascade_holdings matching checkbox state (true/false)
-//   - Loading label "Disconnecting…" while deleteLoading=true
-//   - Zero-holdings branch renders "No historical holdings are tied to this key." + no checkbox
-describe("AllocatorExchangeManager — Disconnect rename + cascade-optional modal (Phase 08 MANAGE-01/03)", () => {
+// Phase 294 plan 14 (UI-SPEC S8.1, FQ-15) — the removal dialog for allocator and
+// `both`. Every literal S8.1 removes is pinned ABSENT beside its replacement, and
+// each action sends ONE call whose shape is `{ p_api_key_id, p_history_inclusion }`.
+describe("AllocatorExchangeManager — the removal dialog (294-14, S8.1)", () => {
+  const BODY_1 =
+    "Disconnect stops syncing this key and keeps its credentials, so you can reconnect it. Delete key also removes its credentials; to count the account again you add a new key.";
+  const BODY_2 =
+    "Either way, its capital leaves AUM, and Holdings keeps listing the positions we last read from it. Its history through Dec 21, 2026 stays in your allocation's performance.";
+  const ONLY_KEY =
+    "This is your only connected key. After you remove it, My allocation shows no AUM until you connect another key.";
+
   beforeEach(() => {
     routerRefreshMock.mockReset();
     insertMock.mockReset();
     getUserMock.mockReset();
     rpcMock.mockReset();
+    rpcMock.mockResolvedValue({ error: null });
     holdingsCountMock.mockReset();
     stubFetchWithMemberships(() => undefined);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-12-21T23:30:00Z"));
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
   });
 
-  function renderWithHoldings(count: number) {
-    holdingsCountMock.mockReturnValue({ count, error: null });
-    return render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} />);
+  async function openDialog(keys = [makeKey()], index = 0) {
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={keys} />);
+    await act(async () => {
+      fireEvent.click(screen.getAllByRole("button", { name: /Disconnect binance key/i })[index]);
+    });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Delete key" })).not.toBeDisabled(),
+    );
+    return document.querySelector("dialog[open]") as HTMLElement;
   }
 
   it("row button label reads 'Disconnect' (not 'Remove') with Disconnect aria-label", async () => {
-    renderWithHoldings(0);
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} />);
     expect(
       screen.getByRole("button", { name: /Disconnect binance key/i }),
     ).toBeInTheDocument();
@@ -947,249 +956,377 @@ describe("AllocatorExchangeManager — Disconnect rename + cascade-optional moda
     ).not.toBeInTheDocument();
   });
 
-  it("opening the modal shows title 'Disconnect Binance?' and the locked explainer copy", async () => {
-    renderWithHoldings(0);
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /Disconnect binance key/i }),
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByText(/Disconnect Binance\?/)).toBeInTheDocument();
-    });
+  it("is titled 'Remove {key label}?' and says what each action does, dated today in UTC", async () => {
+    const dialog = await openDialog();
     expect(
-      screen.getByText(
-        /We'll stop syncing this key\. Your historical holdings stay available for audit and are reflected in past performance\./,
-      ),
+      within(dialog).getByRole("heading", { name: "Remove Primary Binance?" }),
     ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(BODY_1);
+    expect(dialog).toHaveTextContent(BODY_2);
+    expect(dialog).not.toHaveTextContent("Disconnect Binance?");
+    expect(dialog).not.toHaveTextContent("We'll stop syncing this key");
+    expect(dialog).not.toHaveTextContent("stay available for audit");
   });
 
-  it("with 0 holdings: renders 'No historical holdings are tied to this key.' and hides the checkbox", async () => {
-    renderWithHoldings(0);
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /Disconnect binance key/i }),
-      );
-    });
-    await waitFor(() => {
-      expect(
-        screen.getByText("No historical holdings are tied to this key."),
-      ).toBeInTheDocument();
-    });
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  it("says nothing is erased: no holdings checkbox, count or delete-removes-history sentence, and no holdings read", async () => {
+    holdingsCountMock.mockReturnValue({ count: 5, error: null });
+    const dialog = await openDialog();
+    expect(within(dialog).queryByRole("checkbox")).not.toBeInTheDocument();
+    expect(dialog.textContent).not.toMatch(/historical holding/i);
+    expect(dialog.textContent).not.toContain("Also delete");
+    expect(dialog.textContent).not.toContain("Deleting also removes");
+    expect(dialog.textContent).not.toContain("If this is your last key");
+    expect(dialog.textContent).not.toContain("Checking holdings");
+    expect(dialog.textContent).not.toMatch(/(Unc|C)hecked:/);
+    // The count decides nothing any more (a delete keeps holdings), so it is not read.
+    expect(holdingsCountMock).not.toHaveBeenCalled();
   });
 
-  it("with 5 holdings + default UNCHECKED: Disconnect button ENABLED; sub-copy reads the unchecked variant", async () => {
-    renderWithHoldings(5);
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /Disconnect binance key/i }),
-      );
-    });
-    // Wait for holdings count to load and checkbox to render.
-    await waitFor(() => {
-      expect(screen.getByRole("checkbox")).toBeInTheDocument();
-    });
-    const checkbox = screen.getByRole("checkbox") as HTMLInputElement;
-    expect(checkbox.checked).toBe(false);
-    // Disconnect button — the danger button inside the modal. Match by
-    // exact name so the row's "Disconnect Binance key" aria-label doesn't
-    // match this assertion.
-    // Prefer the modal's confirm button. There are two buttons whose
-    // textContent === "Disconnect" (the row button that opened the modal,
-    // and the modal's danger confirm). The modal's button is rendered
-    // LAST in the DOM and carries the danger variant class `bg-negative`.
-    const disconnectBtn = screen
-      .getAllByRole("button")
-      .filter(
-        (b) =>
-          b.textContent === "Disconnect" &&
-          b.className.includes("bg-negative"),
-      )
-      .at(-1)!;
-    expect(disconnectBtn).not.toBeDisabled();
-    // Unchecked sub-copy variant.
+  it("offers Keep key, Disconnect key and Delete key; Keep key closes and changes nothing", async () => {
+    const dialog = await openDialog();
+    const footer = within(dialog).getByRole("button", { name: "Keep key" }).parentElement!;
     expect(
-      screen.getByText(
-        /Unchecked: holdings are kept for audit continuity and reflected in past performance\./,
-      ),
-    ).toBeInTheDocument();
-    // Label has plural form for N=5.
+      within(footer).getAllByRole("button").map((b) => b.textContent),
+    ).toEqual(["Keep key", "Disconnect key", "Delete key"]);
     expect(
-      screen.getByText(/Also delete 5 historical holdings from this key/),
-    ).toBeInTheDocument();
-  });
-
-  it("with 1 holding: label uses singular form", async () => {
-    renderWithHoldings(1);
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /Disconnect binance key/i }),
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByRole("checkbox")).toBeInTheDocument();
-    });
-    expect(
-      screen.getByText(/Also delete 1 historical holding from this key/),
-    ).toBeInTheDocument();
-  });
-
-  it("checking the box flips sub-copy to the checked variant; button stays ENABLED", async () => {
-    renderWithHoldings(3);
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /Disconnect binance key/i }),
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByRole("checkbox")).toBeInTheDocument();
-    });
-    const checkbox = screen.getByRole("checkbox");
-    await act(async () => {
-      fireEvent.click(checkbox);
-    });
-    expect(
-      screen.getByText(
-        /Checked: holdings are permanently deleted and excluded from all historical metrics\./,
-      ),
-    ).toBeInTheDocument();
-    // Prefer the modal's confirm button. There are two buttons whose
-    // textContent === "Disconnect" (the row button that opened the modal,
-    // and the modal's danger confirm). The modal's button is rendered
-    // LAST in the DOM and carries the danger variant class `bg-negative`.
-    const disconnectBtn = screen
-      .getAllByRole("button")
-      .filter(
-        (b) =>
-          b.textContent === "Disconnect" &&
-          b.className.includes("bg-negative"),
-      )
-      .at(-1)!;
-    expect(disconnectBtn).not.toBeDisabled();
-  });
-
-  it("confirming unchecked calls disconnect_allocator_api_key (migration 075 soft-disconnect)", async () => {
-    rpcMock.mockResolvedValue({ data: true, error: null });
-    renderWithHoldings(2);
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /Disconnect binance key/i }),
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByRole("checkbox")).toBeInTheDocument();
-    });
-    // Leave checkbox unchecked; click the Disconnect confirm button.
-    // Prefer the modal's confirm button. There are two buttons whose
-    // textContent === "Disconnect" (the row button that opened the modal,
-    // and the modal's danger confirm). The modal's button is rendered
-    // LAST in the DOM and carries the danger variant class `bg-negative`.
-    const disconnectBtn = screen
-      .getAllByRole("button")
-      .filter(
-        (b) =>
-          b.textContent === "Disconnect" &&
-          b.className.includes("bg-negative"),
-      )
-      .at(-1)!;
-    await act(async () => {
-      fireEvent.click(disconnectBtn);
-    });
-    // Post-075: unchecked → soft-disconnect RPC (no p_cascade_holdings
-    // param). Holdings keep their FK reference; worker crons skip the key.
-    expect(rpcMock).toHaveBeenCalledWith("disconnect_allocator_api_key", {
-      p_api_key_id: "key-binance-1",
-    });
-  });
-
-  it("confirming checked calls delete_allocator_api_key with p_cascade_holdings: true", async () => {
-    rpcMock.mockResolvedValue({ data: 2, error: null });
-    renderWithHoldings(2);
-    await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /Disconnect binance key/i }),
-      );
-    });
-    await waitFor(() => {
-      expect(screen.getByRole("checkbox")).toBeInTheDocument();
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("checkbox"));
-    });
-    // Prefer the modal's confirm button. There are two buttons whose
-    // textContent === "Disconnect" (the row button that opened the modal,
-    // and the modal's danger confirm). The modal's button is rendered
-    // LAST in the DOM and carries the danger variant class `bg-negative`.
-    const disconnectBtn = screen
-      .getAllByRole("button")
-      .filter(
-        (b) =>
-          b.textContent === "Disconnect" &&
-          b.className.includes("bg-negative"),
-      )
-      .at(-1)!;
-    await act(async () => {
-      fireEvent.click(disconnectBtn);
-    });
-    expect(rpcMock).toHaveBeenCalledWith("delete_allocator_api_key", {
-      p_api_key_id: "key-binance-1",
-      p_cascade_holdings: true,
-    });
-  });
-
-  it("button label flips to 'Disconnecting…' while RPC is in flight", async () => {
-    let resolveRpc!: (v: unknown) => void;
-    rpcMock.mockReturnValueOnce(
-      new Promise((r) => {
-        resolveRpc = r;
-      }),
+      within(dialog).getByRole("button", { name: "Disconnect key" }).className,
+    ).not.toContain("bg-negative");
+    expect(within(dialog).getByRole("button", { name: "Delete key" }).className).toContain(
+      "bg-negative",
     );
-    renderWithHoldings(0);
+    expect(within(dialog).queryByRole("button", { name: "Cancel" })).not.toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: "Disconnect" })).not.toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(
-        screen.getByRole("button", { name: /Disconnect binance key/i }),
-      );
+      fireEvent.click(within(dialog).getByRole("button", { name: "Keep key" }));
     });
-    await waitFor(() => {
-      expect(
-        screen.getByText("No historical holdings are tied to this key."),
-      ).toBeInTheDocument();
-    });
-    // Prefer the modal's confirm button. There are two buttons whose
-    // textContent === "Disconnect" (the row button that opened the modal,
-    // and the modal's danger confirm). The modal's button is rendered
-    // LAST in the DOM and carries the danger variant class `bg-negative`.
-    const disconnectBtn = screen
-      .getAllByRole("button")
-      .filter(
-        (b) =>
-          b.textContent === "Disconnect" &&
-          b.className.includes("bg-negative"),
-      )
-      .at(-1)!;
+    expect(document.querySelector("dialog[open]")).toBeNull();
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it("names the only connected key as such, when no other live key exists", async () => {
+    const dialog = await openDialog([
+      makeKey(),
+      makeKey({ id: "key-gone", disconnected_at: "2026-04-22T09:00:00Z" }),
+      makeKey({ id: "key-revoked", label: "Revoked", sync_status: "revoked" }),
+    ]);
+    expect(dialog).toHaveTextContent(ONLY_KEY);
+  });
+
+  it("does not call a key the only connected one beside another live key, or when it is not live itself", async () => {
+    let dialog = await openDialog([makeKey(), makeKey({ id: "key-2", label: "Second" })]);
+    expect(dialog).not.toHaveTextContent("only connected key");
+    cleanup();
+    // A revoked key reads no account: calling it "connected" would be untrue.
+    dialog = await openDialog([makeKey({ sync_status: "revoked" })]);
+    expect(dialog).not.toHaveTextContent("only connected key");
+  });
+
+  it.each([
+    ["Disconnect key", "disconnect_allocator_api_key"],
+    ["Delete key", "delete_allocator_api_key"],
+  ])("%s sends one call with the key and no history choice", async (button, rpc) => {
+    const dialog = await openDialog();
     await act(async () => {
-      fireEvent.click(disconnectBtn);
+      fireEvent.click(within(dialog).getByRole("button", { name: button }));
     });
-    // While the RPC is pending, the button label MUST read "Disconnecting…"
-    await waitFor(() => {
-      expect(
-        screen.getAllByRole("button").some((b) => b.textContent === "Disconnecting\u2026"),
-      ).toBe(true);
+    expect(rpcMock).toHaveBeenCalledTimes(1);
+    expect(rpcMock).toHaveBeenCalledWith(rpc, {
+      p_api_key_id: "key-binance-1",
+      p_history_inclusion: null,
     });
-    // Cleanup — resolve the pending RPC so React doesn't warn.
+  });
+
+  it.each([
+    ["Disconnect key", "Disconnecting…"],
+    ["Delete key", "Deleting…"],
+  ])("%s reads '%s' while the RPC is in flight", async (button, busy) => {
+    let release: (v: { error: null }) => void = () => {};
+    rpcMock.mockReturnValue(new Promise((resolve) => (release = resolve)));
+    const dialog = await openDialog();
     await act(async () => {
-      resolveRpc({ data: 0, error: null });
+      fireEvent.click(within(dialog).getByRole("button", { name: button }));
+    });
+    expect(within(dialog).getByRole("button", { name: busy })).toBeDisabled();
+    await act(async () => {
+      release({ error: null });
     });
   });
 });
 
-// ===========================================================================
-// Migration 075 — soft-disconnect + Reconnect section
-// ===========================================================================
-// Post-075 the Disconnect modal splits by intent:
-//   - cascadeHoldings=false → disconnect_allocator_api_key (soft)
-//   - cascadeHoldings=true  → delete_allocator_api_key (hard)
+// 294-14 plan task 2 (UI-SPEC S8.3, FQ-10): a key a strategy uses cannot be
+// deleted, from this dialog or by the server, and a manager's dialog has its own
+// body and no Disconnect.
+describe("AllocatorExchangeManager — a strategy-linked key (294-14, S8.3, FQ-10)", () => {
+  // An allocator cannot open the manager-only edit page, so is not sent there.
+  const ALLOCATOR_REFUSAL =
+    "Alpha Single uses this key, so it cannot be deleted. Disconnect it instead.";
+  const BOTH_REFUSAL =
+    "Alpha Single uses this key, so it cannot be deleted. Disconnect it instead, or link another key to Alpha Single on its edit page first.";
+  const MANAGER_REFUSAL =
+    "Alpha Single uses this key, so it cannot be deleted. Link another key to Alpha Single on its edit page first.";
+  const ALPHA = {
+    strategy_id: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+    name: "Alpha Single",
+    status: "draft",
+    kind: "single",
+  };
+  const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status });
+  // One answer per membership read; the last one repeats.
+  let answers: Array<() => Response>;
+
+  beforeEach(() => {
+    routerRefreshMock.mockReset();
+    rpcMock.mockReset();
+    rpcMock.mockResolvedValue({ error: null });
+    answers = [() => json(200, { feeds: [ALPHA] })];
+    stubFetch(async (url: unknown) =>
+      /\/memberships/.test(String(url))
+        ? (answers.length > 1 ? answers.shift()! : answers[0])()
+        : json(200, {}),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function openDialog(role: "allocator" | "manager" | "both" = "allocator") {
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} role={role} />);
+    await act(async () => {
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: role === "manager" ? "Delete Binance key" : "Disconnect Binance key",
+        }),
+      );
+    });
+    await waitFor(() =>
+      expect(screen.getByTestId("allocator-delete-feeds")).not.toHaveTextContent("Checking"),
+    );
+    return document.querySelector("dialog[open]") as HTMLElement;
+  }
+
+  const refusalLine = () => screen.getByTestId("allocator-delete-feeds");
+
+  it.each([
+    ["allocator", ALLOCATOR_REFUSAL],
+    ["both", BOTH_REFUSAL],
+  ] as const)(
+    "%s: a linked key offers no Delete key, keeps Disconnect key and says why in amber",
+    async (role, sentence) => {
+      const dialog = await openDialog(role);
+      expect(within(dialog).queryByRole("button", { name: "Delete key" })).not.toBeInTheDocument();
+      expect(within(dialog).getByRole("button", { name: "Disconnect key" })).toBeEnabled();
+      expect(within(dialog).getByRole("button", { name: "Disconnect key" }).className).toContain(
+        "bg-negative",
+      );
+      expect(refusalLine().textContent).toBe(sentence);
+      expect(refusalLine().className).toContain("text-warning");
+      expect(refusalLine().className).not.toContain("negative");
+      expect(dialog.textContent).not.toContain("This key feeds:");
+      expect(dialog.textContent).not.toContain("loses");
+    },
+  );
+
+  it("renders a strategy name holding markup as text", async () => {
+    answers = [() => json(200, { feeds: [{ ...ALPHA, name: "<b>Alpha</b>" }] })];
+    const dialog = await openDialog();
+    expect(refusalLine()).toHaveTextContent("<b>Alpha</b> uses this key");
+    expect(dialog.querySelector("b")).toBeNull();
+  });
+
+  it("a server 23503 re-runs the checks and says the same sentence as an amber alert", async () => {
+    // The strategy was linked after the dialog's read.
+    answers = [() => json(200, { feeds: [] }), () => json(200, { feeds: [ALPHA] })];
+    rpcMock.mockResolvedValue({
+      error: { code: "23503", message: "KEY_LINKED_TO_STRATEGY" },
+    });
+    const dialog = await openDialog();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete key" }));
+    });
+    const alert = await within(dialog).findByRole("alert");
+    await waitFor(() => expect(alert).toHaveTextContent(ALLOCATOR_REFUSAL));
+    expect(alert.className).toContain("text-warning");
+    expect(alert.className).not.toContain("negative");
+    expect(dialog.textContent).not.toContain("KEY_LINKED_TO_STRATEGY");
+    expect(dialog.textContent).not.toContain("still has allocator holdings tied to it");
+    expect(dialog.textContent).not.toContain("Please try again");
+    expect(within(dialog).queryByRole("button", { name: "Delete key" })).not.toBeInTheDocument();
+    expect(screen.getByTestId("allocator-key-row")).toBeInTheDocument();
+  });
+
+  it.each([
+    ["fails", () => json(500, { error: "Lookup failed" })],
+    ["names no strategy", () => json(200, { feeds: [] })],
+  ])(
+    "a server 23503 whose re-read %s holds Delete key with Retry check, never a silent dialog",
+    async (_case, second) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      answers = [() => json(200, { feeds: [] }), second, () => json(200, { feeds: [ALPHA] })];
+      rpcMock.mockResolvedValue({ error: { code: "23503", message: "KEY_LINKED_TO_STRATEGY" } });
+      const dialog = await openDialog();
+      await act(async () => {
+        fireEvent.click(within(dialog).getByRole("button", { name: "Delete key" }));
+      });
+      const retry = await within(dialog).findByRole("button", { name: "Retry check" });
+      // The refusal is said too: the check's own failure is not the outcome of the click.
+      expect(within(dialog).getByRole("alert").textContent).toBe(
+        "Could not delete this key. Could not check which strategies this key feeds.",
+      );
+      expect(within(dialog).getByRole("button", { name: "Delete key" })).toBeDisabled();
+      await act(async () => {
+        fireEvent.click(retry);
+      });
+      await waitFor(() => expect(refusalLine()).toHaveTextContent(ALLOCATOR_REFUSAL));
+    },
+  );
+
+  it("manager: titled Delete {venue}?, its own body, Keep key and Delete key only", async () => {
+    answers = [() => json(200, { feeds: [] })];
+    const dialog = await openDialog("manager");
+    expect(within(dialog).getByRole("heading", { name: "Delete Binance?" })).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      "This removes the key's credentials from your account. Its history stays.",
+    );
+    expect(dialog).not.toHaveTextContent("This removes the key from your account");
+    const footer = within(dialog).getByRole("button", { name: "Keep key" }).parentElement!;
+    expect(within(footer).getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "Keep key",
+      "Delete key",
+    ]);
+    expect(dialog).not.toHaveTextContent("AUM");
+  });
+
+  it("manager: a linked key leaves only Keep key, with the manager sentence and no mention of Disconnect", async () => {
+    const dialog = await openDialog("manager");
+    expect(refusalLine()).toHaveTextContent(MANAGER_REFUSAL);
+    expect(refusalLine().className).toContain("text-warning");
+    expect(within(dialog).queryByRole("button", { name: "Delete key" })).not.toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Keep key" })).toBeEnabled();
+    expect(dialog.textContent).not.toMatch(/disconnect/i);
+  });
+
+  it("manager: a server 23503 shows the manager sentence as an amber alert", async () => {
+    answers = [() => json(200, { feeds: [] }), () => json(200, { feeds: [ALPHA] })];
+    rpcMock.mockResolvedValue({ error: { code: "23503", message: "KEY_LINKED_TO_STRATEGY" } });
+    const dialog = await openDialog("manager");
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: "Delete key" }));
+    });
+    const alert = await within(dialog).findByRole("alert");
+    await waitFor(() => expect(alert).toHaveTextContent(MANAGER_REFUSAL));
+    expect(alert.className).toContain("text-warning");
+  });
+});
+
+// 294-14 plan task 3 (UI-SPEC § Responsive and accessibility): the dialog while
+// it opens, checks and sends. A stray Enter must not remove anything, and a
+// request in flight must not lose the dialog that will report its failure.
+describe("AllocatorExchangeManager — removal dialog states and focus (294-14)", () => {
+  const json = (body: unknown) => new Response(JSON.stringify(body), { status: 200 });
+  let membershipRead: () => Response | Promise<Response>;
+
+  beforeEach(() => {
+    routerRefreshMock.mockReset();
+    rpcMock.mockReset();
+    rpcMock.mockResolvedValue({ error: null });
+    membershipRead = () => json({ feeds: [] });
+    stubFetch(async (url: unknown) =>
+      /\/memberships/.test(String(url)) ? membershipRead() : json({}),
+    );
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const openDialogElement = () => document.querySelector<HTMLDialogElement>("dialog[open]");
+
+  async function openDialog() {
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Disconnect Binance key" }));
+    });
+    return openDialogElement()!;
+  }
+
+  // jsdom has no Esc handling for <dialog>. A browser fires `cancel`, then closes
+  // the dialog and fires `close` unless the cancel was prevented.
+  function pressEscape(dialog: HTMLDialogElement) {
+    const cancel = new Event("cancel", { cancelable: true });
+    act(() => {
+      dialog.dispatchEvent(cancel);
+    });
+    if (cancel.defaultPrevented) return;
+    act(() => {
+      dialog.close();
+      dialog.dispatchEvent(new Event("close"));
+    });
+  }
+
+  it("opens only from a key row: nothing before, and nothing once its key is gone", async () => {
+    const view = render(
+      <AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} />,
+    );
+    expect(openDialogElement()).toBeNull();
+    await openDialog();
+    expect(openDialogElement()).not.toBeNull();
+    await act(async () => {
+      view.rerender(<AllocatorExchangeManager hasHoldings={true} initialKeys={[]} />);
+    });
+    expect(screen.queryByTestId("allocator-key-row")).not.toBeInTheDocument();
+    expect(openDialogElement()).toBeNull();
+  });
+
+  it("opens with focus on Keep key", async () => {
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} />);
+    const dialog = await openDialog();
+    expect(document.activeElement).toBe(within(dialog).getByRole("button", { name: "Keep key" }));
+  });
+
+  it("closes on Esc when nothing is in flight, and sends nothing", async () => {
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} />);
+    pressEscape(await openDialog());
+    expect(openDialogElement()).toBeNull();
+    expect(rpcMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Disconnect key", "Disconnecting…"],
+    ["Delete key", "Deleting…"],
+  ])("does not close on Esc while %s is in flight", async (button, busy) => {
+    let release: (v: { error: null }) => void = () => {};
+    rpcMock.mockReturnValue(new Promise((resolve) => (release = resolve)));
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} />);
+    const dialog = await openDialog();
+    await act(async () => {
+      fireEvent.click(within(dialog).getByRole("button", { name: button }));
+    });
+    pressEscape(dialog);
+    expect(openDialogElement()).toBe(dialog);
+    expect(within(dialog).getByRole("button", { name: busy })).toBeDisabled();
+    await act(async () => {
+      release({ error: null });
+    });
+    expect(openDialogElement()).toBeNull();
+  });
+
+  it("holds Delete key while the checks run", async () => {
+    let release: (r: Response) => void = () => {};
+    membershipRead = () => new Promise<Response>((resolve) => (release = resolve));
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} />);
+    const dialog = await openDialog();
+    expect(within(dialog).getByRole("button", { name: "Delete key" })).toBeDisabled();
+    expect(within(dialog).getByRole("button", { name: "Keep key" })).toBeEnabled();
+    await act(async () => {
+      release(json({ feeds: [] }));
+    });
+    await waitFor(() =>
+      expect(within(dialog).getByRole("button", { name: "Delete key" })).toBeEnabled(),
+    );
+  });
+});
+
+// Migration 075: a removal is either a disconnect or a delete.
 // A key with a non-null disconnected_at renders in the Disconnected section
 // with a Reconnect button instead of Sync now / Disconnect. Reconnect
 // triggers reconnect_allocator_api_key RPC + an immediate /api/allocator/
@@ -2383,7 +2520,6 @@ describe("AllocatorExchangeManager — round-2 review: state crossing sections",
     routerRefreshMock.mockReset();
     rpcMock.mockReset();
     holdingsCountMock.mockReset();
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
     fetchMock = vi.fn();
     stubFetchWithMemberships(fetchMock);
   });
@@ -2398,8 +2534,7 @@ describe("AllocatorExchangeManager — round-2 review: state crossing sections",
     });
   }
 
-  // Opens the Disconnect modal and confirms the soft disconnect (no holdings,
-  // so no cascade checkbox): the migration-075 path.
+  // Opens the removal dialog and presses Disconnect key: the migration-075 path.
   async function softDisconnectInThisTab() {
     rpcMock.mockResolvedValue({ data: true, error: null });
     await act(async () => {
@@ -2409,9 +2544,7 @@ describe("AllocatorExchangeManager — round-2 review: state crossing sections",
     });
     const confirm = screen
       .getAllByRole("button")
-      .filter(
-        (b) => b.textContent === "Disconnect" && b.className.includes("bg-negative"),
-      )
+      .filter((b) => b.textContent === "Disconnect key")
       .at(-1)!;
     await act(async () => {
       fireEvent.click(confirm);
@@ -2423,6 +2556,7 @@ describe("AllocatorExchangeManager — round-2 review: state crossing sections",
     });
     expect(rpcMock).toHaveBeenCalledWith("disconnect_allocator_api_key", {
       p_api_key_id: "key-binance-1",
+      p_history_inclusion: null,
     });
   }
 
@@ -2991,7 +3125,6 @@ describe("AllocatorExchangeManager — venue display names (170.1.2 / D-01)", ()
     getUserMock.mockReset();
     rpcMock.mockReset();
     holdingsCountMock.mockReset();
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
   });
 
   const okxKey = () =>
@@ -3007,15 +3140,21 @@ describe("AllocatorExchangeManager — venue display names (170.1.2 / D-01)", ()
     expect(screen.getByLabelText("OKX")).toBeInTheDocument();
   });
 
-  it("the disconnect confirmation for an okx key is titled 'Disconnect OKX?'", async () => {
-    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[okxKey()]} />);
+  it("the delete confirmation for a manager's okx key is titled 'Delete OKX?'", async () => {
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={null}
+        role="manager"
+        initialKeys={[makeKey({ exchange: "okx" })]}
+      />,
+    );
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Disconnect OKX key" }));
+      fireEvent.click(screen.getByRole("button", { name: "Delete OKX key" }));
     });
     await waitFor(() => {
-      expect(screen.getByText("Disconnect OKX?")).toBeInTheDocument();
+      expect(screen.getByText("Delete OKX?")).toBeInTheDocument();
     });
-    expect(screen.queryByText(/Disconnect Okx\?/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Delete Okx\?/)).not.toBeInTheDocument();
   });
 
   it("a disconnected okx row reads 'OKX · Disconnected' with a 'Reconnect OKX key' button", () => {
@@ -3130,9 +3269,6 @@ describe("AllocatorExchangeManager — manager-only parity (200-10, D-06)", () =
     await waitFor(() => {
       expect(screen.getByTestId("allocator-delete-feeds")).not.toHaveTextContent("Checking");
     });
-    await waitFor(() => {
-      expect(screen.queryByText("Checking holdings…")).not.toBeInTheDocument();
-    });
   }
 
   it("manager-only parity: add", async () => {
@@ -3219,7 +3355,8 @@ describe("AllocatorExchangeManager — manager-only parity (200-10, D-06)", () =
   });
 
   it("manager-only parity: delete", async () => {
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
+    // A key no strategy uses: a linked one is refused (S8.3, pinned above).
+    memberFeeds = [];
     render(
       <AllocatorExchangeManager
         hasHoldings={null}
@@ -3231,22 +3368,21 @@ describe("AllocatorExchangeManager — manager-only parity (200-10, D-06)", () =
     expect(screen.queryByRole("button", { name: /Disconnect binance key/i })).not.toBeInTheDocument();
     await openConfirmFrom(/Delete binance key/i);
 
-    // A delete confirm: titled as one, naming what is lost, with no Disconnect.
+    // A delete confirm: titled as one, with no Disconnect and no loss wording.
     expect(screen.getByText("Delete Binance?")).toBeInTheDocument();
-    expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent(
-      "Deleting this key: Alpha Single loses its key; Beta Composite loses this member.",
-    );
-    expect(screen.getByText("Deleting also removes this account's history.")).toBeInTheDocument();
+    expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent("This key feeds no strategy.");
+    expect(screen.queryByText(/loses its key|loses this member/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Deleting also removes/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Disconnect instead/)).not.toBeInTheDocument();
     expect(screen.queryByText(/We'll stop syncing this key/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: /^Disconnect$/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /^Disconnect( key)?$/ })).not.toBeInTheDocument();
 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
     });
     expect(rpcMock).toHaveBeenCalledWith("delete_allocator_api_key", {
       p_api_key_id: "key-binance-1",
-      p_cascade_holdings: false,
+      p_history_inclusion: null,
     });
     expect(rpcMock).not.toHaveBeenCalledWith("disconnect_allocator_api_key", expect.anything());
     await waitFor(() => {
@@ -3255,7 +3391,7 @@ describe("AllocatorExchangeManager — manager-only parity (200-10, D-06)", () =
   });
 
   it("manager delete: an RPC error shows the error line and keeps the card", async () => {
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
+    memberFeeds = [];
     rpcMock.mockResolvedValue({ data: null, error: { code: "42501", message: "boom" } });
     render(
       <AllocatorExchangeManager hasHoldings={null} initialKeys={[makeKey()]} role="manager" />,
@@ -3271,7 +3407,6 @@ describe("AllocatorExchangeManager — manager-only parity (200-10, D-06)", () =
   });
 
   it("SFH-2 manager delete: a failed feeds read says it could not check, and holds Delete key disabled", async () => {
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
     vi.spyOn(console, "error").mockImplementation(() => {});
     fetchMock.mockImplementation(async (url: string) => {
       if (/\/memberships/.test(url)) return new Response("{}", { status: 500 });
@@ -3293,110 +3428,19 @@ describe("AllocatorExchangeManager — manager-only parity (200-10, D-06)", () =
     expect(rpcMock).not.toHaveBeenCalledWith("delete_allocator_api_key", expect.anything());
   });
 
-  it("WR-06 role manager with holdings on the key: no cascade box, Delete key sends cascade false and shows the RPC refusal", async () => {
-    holdingsCountMock.mockReturnValue({ count: 3, error: null });
-    // delete_allocator_api_key without the cascade is refused by the allocator_holdings FK.
-    rpcMock.mockResolvedValue({ data: null, error: { code: "23503", message: "fk" } });
-    render(
-      <AllocatorExchangeManager hasHoldings={null} initialKeys={[makeKey()]} role="manager" />,
-    );
-    await openConfirmFrom(/Delete binance key/i);
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.getByTestId("allocator-delete-manager-holdings")).toHaveTextContent(
-      "This key has 3 historical holdings from an allocator role, so it cannot be deleted from a manager account.",
-    );
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
-    });
-    expect(rpcMock).toHaveBeenCalledWith("delete_allocator_api_key", {
-      p_api_key_id: "key-binance-1",
-      p_cascade_holdings: false,
-    });
-    expect(rpcMock).not.toHaveBeenCalledWith(
-      "delete_allocator_api_key",
-      expect.objectContaining({ p_cascade_holdings: true }),
-    );
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "This key still has allocator holdings tied to it, so it cannot be deleted from a manager account.",
-      );
-    });
-    expect(screen.getByTestId("allocator-key-row")).toBeInTheDocument();
-  });
-
-  it("SFH2-2 role both: a 23503 refusal of Delete key (cascade false) tells the owner to tick the box, and the box appears", async () => {
-    // Holdings arrived after the confirm read 0: the RPC refuses, the next read says 2.
-    holdingsCountMock
-      .mockReturnValueOnce({ count: 0, error: null })
-      .mockReturnValue({ count: 2, error: null });
-    rpcMock.mockResolvedValue({ data: null, error: { code: "23503", message: "fk" } });
-    render(
-      <AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} role="both" />,
-    );
-    await openConfirmFrom(/Disconnect binance key/i);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
-    });
-    expect(rpcMock).toHaveBeenCalledWith("delete_allocator_api_key", {
-      p_api_key_id: "key-binance-1",
-      p_cascade_holdings: false,
-    });
-    await waitFor(() => {
-      expect(screen.getByRole("alert")).toHaveTextContent(
-        "This key still has allocator holdings tied to it. Tick the box to delete them too, or Disconnect to keep them.",
-      );
-    });
-    expect(screen.getByRole("alert")).not.toHaveTextContent("Please try again");
-    expect(await screen.findByRole("checkbox")).toBeInTheDocument();
-  });
-
-  it("WR-06 role both with holdings: the cascade box still cascades and names the derived allocator history it deletes", async () => {
-    holdingsCountMock.mockReturnValue({ count: 3, error: null });
-    render(
-      <AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} role="both" />,
-    );
-    await openConfirmFrom(/Disconnect binance key/i);
-    expect(screen.queryByTestId("allocator-cascade-derived-history")).not.toBeInTheDocument();
-    await act(async () => {
-      fireEvent.click(screen.getByRole("checkbox"));
-    });
-    expect(screen.getByTestId("allocator-cascade-derived-history")).toHaveTextContent(
-      "your allocator equity history built from it (the equity curve and its inputs) is deleted too",
-    );
-    const del = screen
-      .getAllByRole("button")
-      .filter((b) => b.textContent === "Disconnect" && b.className.includes("bg-negative"))
-      .at(-1)!;
-    await act(async () => {
-      fireEvent.click(del);
-    });
-    expect(rpcMock).toHaveBeenCalledWith("delete_allocator_api_key", {
-      p_api_key_id: "key-binance-1",
-      p_cascade_holdings: true,
-    });
-  });
-
-  it("role both, zero holdings: Disconnect and Delete key are both offered, each calling its own RPC", async () => {
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
+  it("role both: Disconnect key and Delete key are both offered, each calling its own RPC", async () => {
+    memberFeeds = [];
     const { unmount } = render(
       <AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} role="both" />,
     );
     await openConfirmFrom(/Disconnect binance key/i);
-    expect(screen.getByRole("button", { name: "Disconnect" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Delete key" })).toBeInTheDocument();
-    // The loss wording and the history warning belong to Delete key and are shown with it.
-    expect(screen.getByTestId("allocator-delete-feeds")).toHaveTextContent(
-      "This key feeds: Alpha Single, Beta Composite.",
-    );
-    expect(screen.getByTestId("allocator-delete-feeds-loss")).toHaveTextContent(
-      "Deleting this key: Alpha Single loses its key; Beta Composite loses this member.",
-    );
-    expect(screen.getByText(/Deleting also removes this account's history/)).toBeInTheDocument();
     await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
+      fireEvent.click(screen.getByRole("button", { name: "Disconnect key" }));
     });
     expect(rpcMock).toHaveBeenCalledWith("disconnect_allocator_api_key", {
       p_api_key_id: "key-binance-1",
+      p_history_inclusion: null,
     });
     unmount();
 
@@ -3408,21 +3452,9 @@ describe("AllocatorExchangeManager — manager-only parity (200-10, D-06)", () =
     });
     expect(rpcMock).toHaveBeenCalledWith("delete_allocator_api_key", {
       p_api_key_id: "key-binance-1",
-      p_cascade_holdings: false,
+      p_history_inclusion: null,
     });
     expect(rpcMock).not.toHaveBeenCalledWith("disconnect_allocator_api_key", expect.anything());
-  });
-
-  it("role allocator, zero holdings: the modal is unchanged and offers no Delete key", async () => {
-    holdingsCountMock.mockReturnValue({ count: 0, error: null });
-    render(
-      <AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} role="allocator" />,
-    );
-    await openConfirmFrom(/Disconnect binance key/i);
-    expect(screen.getByText("Disconnect Binance?")).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Delete key" })).not.toBeInTheDocument();
-    expect(screen.queryByTestId("allocator-delete-feeds-loss")).not.toBeInTheDocument();
-    expect(screen.queryByText(/Deleting also removes/)).not.toBeInTheDocument();
   });
 
   it("manager-only parity: update password", async () => {
@@ -3439,111 +3471,8 @@ describe("AllocatorExchangeManager — manager-only parity (200-10, D-06)", () =
     // The shared UpdateMt5SecretDialog opens on the key (the rotate both managers offer).
     expect(screen.getByLabelText("New password")).toBeInTheDocument();
   });
-  // Review round 1, SFH-1: a failed holdings read is "unknown", never "zero holdings".
-  it("SFH-1 HOLDINGS-UNKNOWN: a failed holdings read keeps Delete key disabled and says it could not check", async () => {
-    holdingsCountMock.mockReturnValue({ count: null, error: { message: "boom" } });
-    render(
-      <AllocatorExchangeManager hasHoldings={null} initialKeys={[makeKey()]} role="manager" />,
-    );
-    await openConfirmFrom(/Delete binance key/i);
-    expect(screen.getByTestId("allocator-delete-holdings-unchecked")).toHaveTextContent(
-      "Could not check this key's holdings.",
-    );
-    expect(screen.getByRole("button", { name: "Delete key" })).toBeDisabled();
-    expect(screen.queryByText(/Deleting also removes/)).not.toBeInTheDocument();
-    expect(screen.queryByText(/No historical holdings/)).not.toBeInTheDocument();
-    expect(rpcMock).not.toHaveBeenCalledWith("delete_allocator_api_key", expect.anything());
-  });
-
-  it("SFH-3 HOLDINGS-RETRY: Retry re-reads a failed holdings count and then releases Delete key", async () => {
-    holdingsCountMock
-      .mockReturnValueOnce({ count: null, error: { message: "boom" } })
-      .mockReturnValue({ count: 0, error: null });
-    render(
-      <AllocatorExchangeManager hasHoldings={null} initialKeys={[makeKey()]} role="manager" />,
-    );
-    await openConfirmFrom(/Delete binance key/i);
-    expect(screen.getByRole("button", { name: "Delete key" })).toBeDisabled();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("allocator-delete-retry"));
-    });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Delete key" })).not.toBeDisabled());
-    expect(screen.queryByTestId("allocator-delete-holdings-unchecked")).not.toBeInTheDocument();
-  });
-
-  it("SFH2-1 HOLDINGS-RETRY-FAILS: a Retry whose holdings re-read fails drops the earlier count and holds Delete key", async () => {
-    // First read succeeds with a count; the feeds read fails so Retry is offered; Retry's
-    // holdings re-read then fails. The earlier count must not keep driving the confirm.
-    holdingsCountMock
-      .mockReturnValueOnce({ count: 0, error: null })
-      .mockReturnValue({ count: null, error: { message: "boom" } });
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    fetchMock.mockImplementation(async (url: string) => {
-      if (/\/memberships/.test(url)) return new Response("{}", { status: 500 });
-      return new Response("{}", { status: 200 });
-    });
-    render(
-      <AllocatorExchangeManager hasHoldings={null} initialKeys={[makeKey()]} role="manager" />,
-    );
-    await openConfirmFrom(/Delete binance key/i);
-    expect(screen.queryByTestId("allocator-delete-holdings-unchecked")).not.toBeInTheDocument();
-    await act(async () => {
-      fireEvent.click(screen.getByTestId("allocator-delete-retry"));
-    });
-    await waitFor(() =>
-      expect(screen.getByTestId("allocator-delete-holdings-unchecked")).toHaveTextContent(
-        "Could not check this key's holdings.",
-      ),
-    );
-    expect(screen.getByRole("button", { name: "Delete key" })).toBeDisabled();
-    expect(screen.queryByText(/Deleting also removes/)).not.toBeInTheDocument();
-    expect(rpcMock).not.toHaveBeenCalledWith("delete_allocator_api_key", expect.anything());
-  });
-
-  it("SFH-1 HOLDINGS-STALE-ANSWER-DROPPED: key A's late holdings count does not land on key B's confirm", async () => {
-    let releaseA: (v: { count: number; error: null }) => void = () => {};
-    holdingsCountMock
-      .mockReturnValueOnce(new Promise((resolve) => (releaseA = resolve)))
-      .mockReturnValueOnce({ count: 0, error: null });
-    render(
-      <AllocatorExchangeManager
-        hasHoldings={true}
-        initialKeys={[
-          makeKey({ id: "key-a", label: "Key A" }),
-          makeKey({ id: "key-b", label: "Key B" }),
-        ]}
-        role="both"
-      />,
-    );
-    await act(async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: /Disconnect binance key/i })[0]);
-    });
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    });
-    await act(async () => {
-      fireEvent.click(screen.getAllByRole("button", { name: /Disconnect binance key/i })[1]);
-    });
-    await waitFor(() => expect(screen.getByRole("button", { name: "Delete key" })).toBeInTheDocument());
-    await act(async () => {
-      releaseA({ count: 5, error: null });
-    });
-    // B has no holdings: A's 5 must not turn B's confirm into the cascade box.
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Delete key" })).toBeInTheDocument();
-  });
 });
 
-/**
- * 212-08 / SC3 — the Add-key form renders the validate-and-encrypt refusal from
- * the route's `code`, as an ErrorEnvelope, and never shows the wire prose bare.
- *
- * WHY (Rule 9): the defect was a client that read `error` and ignored `code`, so
- * a refusal's TRUE cause (not read-only, a venue throttle versus our own
- * limiter) was replaced by whatever sentence the server sent. The codes and
- * statuses below are hand-typed from the route's documented answers, and each
- * case asserts the DOM oracle `data-error-code`, never a table read back.
- */
 describe("AllocatorExchangeManager — 212-08 Add key renders validate-and-encrypt from code", () => {
   let fetchMock: ReturnType<typeof vi.fn>;
 
@@ -3730,5 +3659,299 @@ describe("AllocatorExchangeManager — 212-08 Add key renders validate-and-encry
       await screen.findByText("Your key was verified but not saved. Please try again."),
     ).toBeInTheDocument();
     expect(screen.queryByTestId("error-envelope")).not.toBeInTheDocument();
+  });
+});
+
+// Phase 294 KEYREMOVAL (KEY-01, UI-SPEC S8.4): the note sits under the changed key's row,
+// built by the server page. It must never appear under another key, and a failed read
+// (null) must render nothing rather than "nothing pending" wording.
+describe("AllocatorExchangeManager — the pending-recompute note on a key row (294-15, S8.4)", () => {
+  const rowKeys = () => [
+    makeKey({ id: "key-a", label: "Key A" }),
+    makeKey({ id: "key-b", label: "Key B" }),
+    makeKey({ id: "key-c", label: "Key C", disconnected_at: "2026-10-01T11:00:00Z" }),
+  ];
+  const noteLine = (
+    keyId: string,
+    state: "pending" | "failed",
+    action: "disconnected" | "reconnected" = "reconnected",
+  ) => ({
+    keyId,
+    keyLabel: `Key ${keyId.slice(-1).toUpperCase()}`,
+    action,
+    changedAt: "2026-10-01T11:00:00+00:00",
+    state,
+    figuresComputedAt: "2026-09-30T00:45:00+00:00",
+    scheduleTimeUtc: "00:40",
+    nextRunDay: "2026-10-03",
+  });
+  // By the row's own title line: the note repeats the label inside the row.
+  const rowTitled = (testId: string, label: string) =>
+    screen.getAllByTestId(testId).find((row) => row.querySelector("p")?.textContent === label)!;
+  const activeRow = (label: string) => rowTitled("allocator-key-row", label);
+  const disconnectedRow = (label: string) => rowTitled("allocator-disconnected-row", label);
+
+  beforeEach(() => {
+    stubFetch(vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it("a pending line renders inside its own key's row, active or disconnected, and no other", () => {
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={rowKeys()}
+        recomputeNotes={[noteLine("key-a", "pending"), noteLine("key-c", "pending", "disconnected")]}
+      />,
+    );
+    expect(within(activeRow("Key A")).getByTestId("recompute-note")).toHaveTextContent(
+      /^Recomputing your allocation's equity curve and factsheet since .* after Key A was reconnected\./,
+    );
+    expect(within(activeRow("Key B")).queryByTestId("recompute-note")).toBeNull();
+    const disconnected = within(disconnectedRow("Key C")).getByTestId("recompute-note");
+    expect(disconnected).toHaveTextContent(/after Key C was disconnected\./);
+    // S8.4 is AA text: a row dimmed to 75% would put it at about 4:1.
+    expect(disconnectedRow("Key C").className).not.toContain("opacity-75");
+  });
+
+  it("a failed line renders the failed sentence under that key's row", () => {
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={rowKeys()}
+        recomputeNotes={[noteLine("key-b", "failed")]}
+      />,
+    );
+    expect(within(activeRow("Key B")).getByTestId("recompute-note")).toHaveTextContent(
+      /The recompute of your allocation's equity curve and factsheet after Key B was reconnected on .* did not finish\./,
+    );
+    expect(screen.getAllByTestId("recompute-note")).toHaveLength(1);
+  });
+
+  // A manager has no allocation, but the daily run composes a row for any key owner,
+  // so the page can hand a manager a line.
+  it("a manager, who has no allocation, is told of no recompute on any row", () => {
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={null}
+        role="manager"
+        initialKeys={rowKeys()}
+        recomputeNotes={[noteLine("key-a", "pending"), noteLine("key-c", "failed", "disconnected")]}
+      />,
+    );
+    expect(activeRow("Key A")).toBeInTheDocument();
+    expect(disconnectedRow("Key C")).toBeInTheDocument();
+    expect(screen.queryByTestId("recompute-note")).toBeNull();
+  });
+
+  it("a failed status read (null) renders no note", () => {
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={rowKeys()}
+        recomputeNotes={null}
+      />,
+    );
+    expect(screen.queryByTestId("recompute-note")).toBeNull();
+  });
+});
+
+// Phase 294 KEYREMOVAL (KEY-02, UI-SPEC S8.5, FQ-15). A deleted key stays as a record. Its
+// credentials are wiped, so any control that would use them (Reconnect, Sync now, Update
+// password) can only fail, and the caption states the day, never a relative age.
+describe("AllocatorExchangeManager — the tombstone row and the key row button (294-15)", () => {
+  const DISCONNECTED = makeKey({
+    id: "key-off",
+    exchange: "mt5",
+    label: "Paused MT5",
+    is_active: false,
+    disconnected_at: "2026-09-12T08:00:00Z",
+  });
+  const TOMBSTONE = makeKey({
+    id: "key-gone",
+    exchange: "mt5",
+    label: "Removed MT5",
+    is_active: false,
+    disconnected_at: "2026-09-12T08:00:00Z",
+    deleted_at: "2026-10-01T23:30:00Z",
+  });
+
+  beforeEach(() => {
+    routerRefreshMock.mockReset();
+    rpcMock.mockReset();
+    rpcMock.mockResolvedValue({ error: null });
+    stubFetchWithMemberships(vi.fn());
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  const rows = (testId: string, label: string) =>
+    screen.queryAllByTestId(testId).find((row) => row.querySelector("p")?.textContent === label);
+  const activeRow = (label: string) => rows("allocator-key-row", label);
+  const departedRow = (label: string) => rows("allocator-disconnected-row", label)!;
+  const openDialogElement = () => document.querySelector<HTMLDialogElement>("dialog[open]");
+
+  it("reads Deleted with its day, and offers no Reconnect, Sync now or Update password", () => {
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[TOMBSTONE]} />);
+    const row = departedRow("Removed MT5");
+    expect(within(row).getByText("Deleted")).toHaveClass("text-text-secondary", "bg-track");
+    expect(row.textContent).toContain(
+      "Deleted Oct\u00a01,\u00a02026 · credentials removed · history kept",
+    );
+    expect(within(row).queryByRole("button", { name: /^Reconnect / })).toBeNull();
+    expect(within(row).queryByRole("button", { name: /^Sync / })).toBeNull();
+    expect(within(row).queryByRole("button", { name: /^Update password/ })).toBeNull();
+    // S8.5 pins the chip at 6.87:1; a row dimmed to 75% cannot reach it.
+    expect(row.className).not.toContain("opacity-75");
+  });
+
+  it("a disconnected key keeps Reconnect and Update password and is not called deleted", () => {
+    render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[DISCONNECTED]} />);
+    const row = departedRow("Paused MT5");
+    expect(within(row).getByRole("button", { name: "Reconnect MT5 key" })).toBeInTheDocument();
+    expect(
+      within(row).getByRole("button", { name: "Update password for MT5 key" }),
+    ).toBeInTheDocument();
+    expect(within(row).queryByText("Deleted")).toBeNull();
+    expect(screen.getByRole("heading", { level: 3, name: "Disconnected" })).toBeInTheDocument();
+  });
+
+  it("names the card for both once one tombstone exists", () => {
+    render(
+      <AllocatorExchangeManager hasHoldings={true} initialKeys={[DISCONNECTED, TOMBSTONE]} />,
+    );
+    expect(
+      screen.getByRole("heading", { level: 3, name: "Disconnected and deleted keys" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { level: 3, name: "Disconnected" })).toBeNull();
+  });
+
+  // 294-PR3-REVIEW WR-02 (founder 2026-12-23): a manager has no book, and an
+  // unknown-identity key's history is excluded by default, so the card promises neither.
+  it.each(["allocator", "both", "manager"] as const)(
+    "%s: the card's subline counts the stopped keys and claims nothing about performance",
+    (role) => {
+      render(
+        <AllocatorExchangeManager hasHoldings={true} role={role} initialKeys={[DISCONNECTED, TOMBSTONE]} />,
+      );
+      const heading = screen.getByRole("heading", { level: 3, name: "Disconnected and deleted keys" });
+      expect(heading.nextElementSibling!.textContent).toBe("2 keys stopped syncing.");
+    },
+  );
+
+  it("shows no key-list balance on a disconnected or a deleted row (287 FIND-05)", () => {
+    render(
+      <AllocatorExchangeManager hasHoldings={true} initialKeys={[DISCONNECTED, TOMBSTONE]} />,
+    );
+    for (const label of ["Paused MT5", "Removed MT5"]) {
+      expect(departedRow(label)).not.toHaveTextContent(/Balance|12,345/);
+    }
+  });
+
+  it("after Delete key the row moves to the card at once, and stays on the refreshed list", async () => {
+    stubFetchWithMemberships(vi.fn().mockResolvedValue(new Response("{}", { status: 500 })));
+    const key = makeKey({ id: "key-a", label: "Key A" });
+    const view = render(<AllocatorExchangeManager hasHoldings={true} initialKeys={[key]} />);
+    // A helper the active row carries must not follow it to a row with no Sync now.
+    fireEvent.click(screen.getByRole("button", { name: "Sync Binance now" }));
+    await screen.findByText(/click Sync now to retry/);
+
+    fireEvent.click(screen.getByRole("button", { name: "Disconnect Binance key" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Delete key" })).toBeEnabled());
+    fireEvent.click(screen.getByRole("button", { name: "Delete key" }));
+
+    await waitFor(() => expect(openDialogElement()).toBeNull());
+    expect(activeRow("Key A")).toBeUndefined();
+    expect(departedRow("Key A")).toHaveTextContent(/credentials removed · history kept/);
+    expect(departedRow("Key A")).not.toHaveTextContent(/click Sync now to retry/);
+
+    view.rerender(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={[
+          {
+            ...key,
+            is_active: false,
+            disconnected_at: "2026-10-01T23:30:00Z",
+            deleted_at: "2026-10-01T23:30:00Z",
+          },
+        ]}
+      />,
+    );
+    expect(departedRow("Key A").textContent).toContain(
+      "Deleted Oct\u00a01,\u00a02026 · credentials removed · history kept",
+    );
+    expect(within(departedRow("Key A")).queryByRole("button", { name: /^Reconnect / })).toBeNull();
+  });
+
+  it("a key deleted elsewhere drops the failed-reconnect helper with its Reconnect button", async () => {
+    rpcMock.mockResolvedValue({ error: { code: "55000", message: "KEY_DELETED" } });
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    const view = render(
+      <AllocatorExchangeManager hasHoldings={true} initialKeys={[DISCONNECTED]} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Reconnect MT5 key" }));
+    await screen.findByText("Reconnect failed — try again");
+    view.rerender(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={[{ ...DISCONNECTED, deleted_at: "2026-10-01T23:30:00Z" }]}
+      />,
+    );
+    expect(screen.queryByText("Reconnect failed — try again")).toBeNull();
+    vi.mocked(console.error).mockRestore();
+  });
+
+  it("names the row button Disconnect key, and Delete key for a manager", () => {
+    const { unmount } = render(
+      <AllocatorExchangeManager hasHoldings={true} initialKeys={[makeKey()]} />,
+    );
+    expect(screen.getByRole("button", { name: "Disconnect Binance key" }).textContent).toBe(
+      "Disconnect key",
+    );
+    unmount();
+    render(
+      <AllocatorExchangeManager hasHoldings={null} role="manager" initialKeys={[makeKey()]} />,
+    );
+    expect(screen.getByRole("button", { name: "Delete Binance key" }).textContent).toBe(
+      "Delete key",
+    );
+  });
+
+  // The row button is not focused by the click itself (jsdom here, Safari in a browser),
+  // so the dialog's native focus return cannot be relied on.
+  it.each([
+    ["Keep key", () => fireEvent.click(screen.getByRole("button", { name: "Keep key" }))],
+    [
+      "Esc",
+      () => {
+        const dialog = openDialogElement()!;
+        act(() => {
+          dialog.dispatchEvent(new Event("cancel", { cancelable: true }));
+          dialog.close();
+          dialog.dispatchEvent(new Event("close"));
+        });
+      },
+    ],
+  ])("closing with %s returns focus to that row's button", async (_, dismiss) => {
+    render(
+      <AllocatorExchangeManager
+        hasHoldings={true}
+        initialKeys={[
+          makeKey({ id: "key-a", label: "Key A" }),
+          makeKey({ id: "key-b", label: "Key B", exchange: "okx" }),
+        ]}
+      />,
+    );
+    const rowButton = screen.getByRole("button", { name: "Disconnect OKX key" });
+    fireEvent.click(rowButton);
+    await waitFor(() => expect(openDialogElement()).not.toBeNull());
+    expect(document.activeElement).not.toBe(rowButton);
+    dismiss();
+    expect(openDialogElement()).toBeNull();
+    expect(document.activeElement).toBe(rowButton);
   });
 });

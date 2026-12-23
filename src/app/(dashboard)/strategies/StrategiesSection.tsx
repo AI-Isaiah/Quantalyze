@@ -149,7 +149,7 @@ function DisconnectKeyConfirm({
     onDisconnected();
   }
 
-  const note = deleteFeedsNote(feeds, false);
+  const note = deleteFeedsNote(feeds);
   return (
     <Modal
       open

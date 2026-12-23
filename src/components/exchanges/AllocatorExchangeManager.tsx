@@ -51,6 +51,7 @@ import {
   accountIdentityTokens,
   departedAnchorOf,
   departedHistoryCard,
+  departedHistoryInclusion,
   isDepartedKey,
   isLiveKey,
   type DepartedAnchor,
@@ -59,16 +60,19 @@ import {
 // Phase 169 review round 1 IN-04: the balance is an amount, so it renders
 // through the ONE money module in whole dollars (DESIGN.md Currency row).
 import { formatUsd } from "@/lib/dollar-validation";
+import { formatDay } from "@/lib/utils";
 import { venueLabel } from "@/lib/display-labels";
 import type { Role } from "@/lib/types";
 import type { KeyFeed } from "@/lib/key-feeds";
 import {
+  FEEDS_READ_BOUND_MS,
   FEEDS_UNCHECKED_COPY,
   FEEDS_UNREADABLE_NAME,
   deleteFeedsNote,
   parseKeyFeed,
   readJson,
   readKeyFeedsForConfirm,
+  strategyLinkedRefusal,
   type DeleteFeedsState,
 } from "@/components/exchanges/key-feeds-confirm";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
@@ -79,6 +83,8 @@ import {
 } from "@/lib/factsheet/returns-unit";
 import { KEY_STORAGE_LINK, KEY_STORAGE_SENTENCE } from "@/lib/status-surface-copy";
 import { AllocatorSyncStatus } from "./AllocatorSyncStatus";
+import { RecomputeNote } from "@/app/(dashboard)/allocations/components/RecomputeNote";
+import type { RecomputeNoteLine } from "@/lib/recompute-state";
 import { buildEnvelope, type ErrorEnvelope } from "@/lib/envelope";
 import { parseAccountHolder } from "@/lib/own-account-holder";
 import { recogniseValidateAndEncryptCode } from "@/lib/wizardErrors";
@@ -111,6 +117,10 @@ interface ExchangeConnection {
   // (renders in the "Disconnected keys" section with a Reconnect button;
   // workers skip the key on the next cron tick).
   disconnected_at: string | null;
+  // Phase 294 KEY-02: the tombstone stamp. Non-null = deleted: the credentials
+  // are wiped and the row stays as a record in the disconnected card. A
+  // tombstone is also disconnected.
+  deleted_at: string | null;
   // Migration 20260920120000 (Phase 164.5.3 / MT5CREDS), exposing the
   // column added by migration 20260812083206 (Phase 154/WIZCONT-02). The
   // non-secret MT5 account identity the credential in this row was
@@ -167,6 +177,7 @@ type InitialKey = Omit<
   | "sync_error"
   | "last_429_at"
   | "disconnected_at"
+  | "deleted_at"
   | "venue_account_id"
   | "venue_server"
   | "account_shared_with_api_key_id"
@@ -181,6 +192,7 @@ type InitialKey = Omit<
   sync_error?: string | null;
   last_429_at?: string | null;
   disconnected_at?: string | null;
+  deleted_at?: string | null;
   venue_account_id?: string | null;
   venue_server?: string | null;
   account_shared_with_api_key_id?: string | null;
@@ -212,6 +224,9 @@ interface Props {
   // Phase 200 D-06: the profile's role. Omitted means an allocator, which is
   // what this manager was before it became the one key manager for every role.
   role?: Role;
+  // Phase 294 KEY-01 (UI-SPEC S8.4): read straight from props, never into state,
+  // so every router.refresh() replaces it. null = the status read failed.
+  recomputeNotes?: RecomputeNoteLine[] | null;
 }
 
 // Exchange tag: 3-letter code, tier-colored. No emoji in the UI per
@@ -407,11 +422,6 @@ const HISTORY_RECOMPUTE_NOTICE =
   "Your equity history is recomputed with this change within a few minutes.";
 const HISTORY_RECOMPOSE_FALLBACK =
   "Your history is being recomputed right now. Try again in a few minutes.";
-// The first sentence stands alone for a manager, who is not offered Disconnect
-// (an allocator-book concept), so "Disconnect instead" would point at nothing.
-const DELETE_REMOVES_HISTORY_HEAD = "Deleting also removes this account's history.";
-const DELETE_REMOVES_HISTORY = `${DELETE_REMOVES_HISTORY_HEAD} Disconnect instead to keep it.`;
-
 // Phase 200 D-01 (ROUTE-09, T-200-15): what a key card and its Disconnect /
 // Delete confirm say about the strategies the key feeds. The strings are the
 // ones `ApiKeyManager` (plan 01) renders on the edit page. A read that FAILED
@@ -419,20 +429,6 @@ const DELETE_REMOVES_HISTORY = `${DELETE_REMOVES_HISTORY_HEAD} Disconnect instea
 // told it is unused when the app simply could not look. D-02: no allocator-book
 // usage is added here.
 const FEEDS_NONE_COPY = "Feeds no strategy.";
-// delete_allocator_api_key refuses (23503, the allocator_holdings FK) a delete that
-// does not cascade holdings. A manager never cascades: the cascade also deletes the
-// derived allocator history (equity curve, key inputs) the manager role cannot see.
-const MANAGER_KEY_HAS_HOLDINGS_ERROR =
-  "This key still has allocator holdings tied to it, so it cannot be deleted from a manager account.";
-// An owner's Delete key that sent no cascade and was refused by the same FK: holdings
-// appeared after the confirm read its count (the box that deletes them is offered once
-// the count is read again).
-const OWNER_KEY_HAS_HOLDINGS_ERROR =
-  "This key still has allocator holdings tied to it. Tick the box to delete them too, or Disconnect to keep them.";
-const CASCADE_REMOVES_DERIVED_HISTORY =
-  "If this is your last key, your allocator equity history built from it (the equity curve and its inputs) is deleted too.";
-const HOLDINGS_UNCHECKED_COPY = "Could not check this key's holdings.";
-
 type FeedsState =
   | { status: "loading" }
   | { status: "failed" }
@@ -649,8 +645,13 @@ function normalizeInitialKey(
   // under a row with no Sync now button, and a 409's "Reconnect it" is wrong on
   // a row that is connected again. Overrides set together with their section
   // (the 409 path, "Reconnect failed") stay, because the row does not move.
+  // Phase 294 KEY-02: so does a row that becomes a tombstone, which has no
+  // Reconnect button left to "try again".
+  const deletedAt = k.deleted_at ?? null;
   const changedSection =
-    prev !== undefined && (prev.disconnected_at === null) !== (disconnectedAt === null);
+    prev !== undefined &&
+    ((prev.disconnected_at === null) !== (disconnectedAt === null) ||
+      (prev.deleted_at === null) !== (deletedAt === null));
 
   return {
     id: k.id,
@@ -670,6 +671,7 @@ function normalizeInitialKey(
     last_429_at: k.last_429_at ?? null,
     // M1: preserve local null (reconnect in-flight) against stale server snapshot.
     disconnected_at: disconnectedAt,
+    deleted_at: deletedAt,
     venue_account_id: k.venue_account_id ?? null,
     venue_server: k.venue_server ?? null,
     account_shared_with_api_key_id: k.account_shared_with_api_key_id ?? null,
@@ -697,6 +699,7 @@ export function AllocatorExchangeManager({
   initialKeys,
   hasHoldings,
   role = "allocator",
+  recomputeNotes,
 }: Props) {
   const router = useRouter();
   // Phase 200 D-06: the allocator book (holdings sync, the Active Allocation claim,
@@ -704,9 +707,8 @@ export function AllocatorExchangeManager({
   // /api/allocator/holdings/sync nor request_allocator_holdings_sync checks role,
   // only key ownership, so for a manager every call to it is kept out here.
   const isAllocatorRole = role === "allocator" || role === "both";
-  // A key a strategy may use is hard-deleted from here (the edit page's Delete is
-  // going): manager and both. `manager` is not offered Disconnect.
-  const canHardDeleteKey = role === "manager" || role === "both";
+  // Every role can delete a key from here (294-14, UI-SPEC S8.1). `manager` is
+  // not offered Disconnect.
   const managerOnly = role === "manager";
   const [keys, setKeys] = useState<ExchangeConnection[]>(() =>
     initialKeys.map((k) => normalizeInitialKey(k)),
@@ -722,14 +724,11 @@ export function AllocatorExchangeManager({
   const [deleteLoading, setDeleteLoading] = useState(false);
   // Which button is in flight, so only that one says what it is doing.
   const [deletingHard, setDeletingHard] = useState(false);
-  const [deleteHoldingsCount, setDeleteHoldingsCount] = useState<number | null>(
-    null,
-  );
-  const [cascadeHoldings, setCascadeHoldings] = useState(false);
-  // The holdings count read FAILED: the count is unknown, which is not zero. A
-  // late answer for another key is dropped by the sequence.
-  const [holdingsUnreadable, setHoldingsUnreadable] = useState(false);
-  const holdingsSeqRef = useRef(0);
+  // UI-SPEC S8.2: the dialog's include switch, off at every open.
+  const [includeHistory, setIncludeHistory] = useState(false);
+  // The server refused the delete (23503), so what the re-run checks say is the
+  // dialog's alert.
+  const [deleteRefused, setDeleteRefused] = useState(false);
   // Phase 164.5.3 / MT5CREDS Plan 05 — the id of the MT5 key whose password
   // is being corrected. Shared dialog with ApiKeyManager (cross-directory
   // import is fine — the dialog belongs to neither card exclusively).
@@ -783,10 +782,24 @@ export function AllocatorExchangeManager({
   const deleteFeedsSeqRef = useRef(0);
   const forgetDeleteFeeds = () => {
     deleteFeedsSeqRef.current += 1;
-    holdingsSeqRef.current += 1;
-    setHoldingsUnreadable(false);
     setDeleteFeeds(null);
   };
+
+  // The removal dialog opens on Keep key, so a stray Enter removes nothing.
+  // `Modal` has called showModal() by now (a child's effect runs first) and
+  // would otherwise leave focus on its Close control.
+  const dialogFooterRef = useRef<HTMLDivElement>(null);
+  // Closing puts focus back on the row button that opened the dialog (S8.1). The
+  // dialog's own focus return is not enough: Safari does not focus a clicked
+  // button. After a removal that button is gone and this does nothing.
+  const openerRef = useRef<HTMLButtonElement | null>(null);
+  useEffect(() => {
+    if (!confirmDeleteId) {
+      openerRef.current?.focus();
+      return;
+    }
+    dialogFooterRef.current?.querySelector<HTMLButtonElement>("[data-initial-focus]")?.focus();
+  }, [confirmDeleteId]);
 
   const supabase = createClient();
 
@@ -824,7 +837,11 @@ export function AllocatorExchangeManager({
       : historyKeys.filter((k) => identity.get(k.id) === token).map((k) => k.id);
   };
   const missingDayIds = [
-    ...new Set([...departedIds].flatMap((id) => historyInputIds(id))),
+    ...new Set([
+      ...[...departedIds].flatMap((id) => historyInputIds(id)),
+      // S8.2: the removal dialog decides for the key it is confirming too.
+      ...(isAllocatorRole && confirmDeleteId ? [confirmDeleteId] : []),
+    ]),
   ]
     .filter((id) => !(id in returnsDays) && !historyLoadFailed[id])
     .sort();
@@ -833,6 +850,26 @@ export function AllocatorExchangeManager({
     .sort();
   const missingDaySignature = missingDayIds.join(",");
   const missingAnchorSignature = missingAnchorIds.join(",");
+
+  // UI-SPEC S8.2 (P-10): once removed, would this key be left out of the book as
+  // an unknown account? The shared rule answers, asked about the key as departed.
+  const removing =
+    isAllocatorRole && confirmDeleteId ? historyKeysById.get(confirmDeleteId) : undefined;
+  const unknownAccount =
+    removing !== undefined &&
+    departedHistoryInclusion(
+      {
+        ...removing,
+        is_active: false,
+        disconnected_at: removing.disconnected_at ?? new Date().toISOString(),
+      },
+      historyKeys,
+    ).reason === "account_unknown";
+  // That answer needs the opened key's returns days, so the removal waits for
+  // their read, and a key whose read failed is not deleted.
+  const daysUnread = removing !== undefined && !(removing.id in returnsDays);
+  const daysFailed = daysUnread && !!historyLoadFailed[removing.id];
+  const daysOpen = daysUnread && !daysFailed;
 
   useEffect(() => {
     if (!missingDaySignature && !missingAnchorSignature) return;
@@ -852,32 +889,42 @@ export function AllocatorExchangeManager({
       if (error) throw error;
       return data?.[0]?.date ?? null;
     };
-    (async () => {
-      try {
-        const days = await Promise.all(
-          dayIds.map(async (id) => {
-            const [first, last] = await Promise.all([
-              readDay(id, true),
-              readDay(id, false),
-            ]);
-            return [id, { first, last }] as const;
-          }),
-        );
-        const anchors: Record<string, DepartedAnchor> = {};
-        if (anchorIds.length > 0) {
-          const { data, error } = await client
-            .from("allocator_equity_derived")
-            .select("kind,payload")
-            .in(
-              "kind",
-              anchorIds.map((id) => `key_inputs:${id}`),
-            );
-          if (error) throw error;
-          const rowById = new Map(
-            (data ?? []).map((row) => [row.kind.replace(/^key_inputs:/, ""), row]),
+    const readAll = async () => {
+      const days = await Promise.all(
+        dayIds.map(async (id) => {
+          const [first, last] = await Promise.all([
+            readDay(id, true),
+            readDay(id, false),
+          ]);
+          return [id, { first, last }] as const;
+        }),
+      );
+      const anchors: Record<string, DepartedAnchor> = {};
+      if (anchorIds.length > 0) {
+        const { data, error } = await client
+          .from("allocator_equity_derived")
+          .select("kind,payload")
+          .in(
+            "kind",
+            anchorIds.map((id) => `key_inputs:${id}`),
           );
-          for (const id of anchorIds) anchors[id] = departedAnchorOf(rowById.get(id));
-        }
+        if (error) throw error;
+        const rowById = new Map(
+          (data ?? []).map((row) => [row.kind.replace(/^key_inputs:/, ""), row]),
+        );
+        for (const id of anchorIds) anchors[id] = departedAnchorOf(rowById.get(id));
+      }
+      return { days, anchors };
+    };
+    (async () => {
+      // Bounded like the feeds read: the removal dialog holds its buttons on
+      // this read, so a hang has to end as a failure.
+      let bound: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const timedOut = new Promise<never>((_, reject) => {
+          bound = setTimeout(() => reject(new Error("timed out")), FEEDS_READ_BOUND_MS);
+        });
+        const { days, anchors } = await Promise.race([readAll(), timedOut]);
         if (cancelled) return;
         setReturnsDays((prev) => ({ ...prev, ...Object.fromEntries(days) }));
         setAnchorById((prev) => ({ ...prev, ...anchors }));
@@ -893,6 +940,8 @@ export function AllocatorExchangeManager({
             [...dayIds, ...anchorIds].map((id) => [id, true as const]),
           ),
         }));
+      } finally {
+        clearTimeout(bound);
       }
     })();
     return () => {
@@ -948,6 +997,30 @@ export function AllocatorExchangeManager({
     startTransition(() => router.refresh());
   }
 
+  // The include switch, on the departed key's card and in the removal dialog.
+  function renderHistorySwitch(checked: boolean, disabled: boolean, onClick: () => void) {
+    return (
+      <button
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-label="Include this account's history"
+        disabled={disabled}
+        onClick={onClick}
+        className={`flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+          checked ? "bg-accent" : "bg-border"
+        }`}
+      >
+        <span
+          aria-hidden
+          className={`h-4 w-4 rounded-full bg-white transition-transform ${
+            checked ? "translate-x-4" : "translate-x-0.5"
+          }`}
+        />
+      </button>
+    );
+  }
+
   function renderDepartedHistory(keyId: string) {
     if (!isAllocatorRole) return null;
     const input = historyKeysById.get(keyId);
@@ -976,26 +1049,9 @@ export function AllocatorExchangeManager({
     return (
       <div data-testid={`departed-history-${keyId}`} className="mt-1">
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            role="switch"
-            aria-checked={included}
-            aria-label="Include this account's history"
-            disabled={!canToggle}
-            onClick={() => {
-              if (next !== null) void handleHistoryToggle(keyId, next);
-            }}
-            className={`flex h-5 w-9 shrink-0 items-center rounded-full transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
-              included ? "bg-accent" : "bg-border"
-            }`}
-          >
-            <span
-              aria-hidden
-              className={`h-4 w-4 rounded-full bg-white transition-transform ${
-                included ? "translate-x-4" : "translate-x-0.5"
-              }`}
-            />
-          </button>
+          {renderHistorySwitch(included, !canToggle, () => {
+            if (next !== null) void handleHistoryToggle(keyId, next);
+          })}
           <p className="text-xs text-text-secondary">{line}</p>
         </div>
         {notice?.kind === "status" ? (
@@ -1020,47 +1076,51 @@ export function AllocatorExchangeManager({
 
   async function openDeleteConfirm(keyId: string) {
     setDeleteError(null);
-    setCascadeHoldings(false);
-    setDeleteHoldingsCount(null);
+    setIncludeHistory(false);
     setConfirmDeleteId(keyId);
     await runDeleteChecks(keyId);
   }
 
-  // The confirm's two reads (what the key feeds, how many holdings it has). Also
-  // what the confirm's Retry re-runs after either could not be answered.
-  async function runDeleteChecks(keyId: string) {
-    // Phase 200 D-01 (T-200-15): name what this key feeds before the owner
-    // confirms. Started before the holdings read; both buttons are held while it
-    // is open (at most FEEDS_READ_BOUND_MS). A failure warns on Disconnect (it is
-    // reversible: the key and its holdings stay) and holds only the irreversible
-    // Delete key, with Retry offered (R2-03).
-    const seq = ++deleteFeedsSeqRef.current;
-    setDeleteFeeds({ state: "checking" });
-    void readKeyFeedsForConfirm(keyId).then((answer) => {
-      if (deleteFeedsSeqRef.current !== seq) return;
-      setDeleteFeeds(
-        answer === "unreadable" ? { state: "unchecked" } : { state: "ok", feeds: answer },
-      );
-    });
-    // Fetch holdings count so the modal can prompt before submit. RLS
-    // grants owners SELECT on allocator_holdings (migration 066 STEP 3). A failed
-    // read leaves the count unknown (null), never 0: 0 reads "no holdings" and
-    // offers Delete key. The sequence drops an answer for a confirm since closed.
-    const holdingsSeq = ++holdingsSeqRef.current;
-    setHoldingsUnreadable(false);
-    // Retry re-enters here with the last answer still on screen: reset it, so a
-    // failed re-read shows "could not check" and holds Delete key (SFH2-1).
-    setDeleteHoldingsCount(null);
-    const { count, error } = await supabase
-      .from("allocator_holdings")
-      .select("*", { count: "exact", head: true })
-      .eq("api_key_id", keyId);
-    if (holdingsSeqRef.current !== holdingsSeq) return;
-    if (error) {
-      setHoldingsUnreadable(true);
-      return;
+  function closeDeleteConfirm() {
+    // The returns days read for the dialog (S8.2), or the failure to read them,
+    // do not outlive it: a later open, or the key's card once it has departed,
+    // reads them again. A key a departed key's card already reads (its own, or a
+    // live key on the same account) keeps that card's read.
+    const closing = confirmDeleteId;
+    if (closing !== null && ![...departedIds].some((id) => historyInputIds(id).includes(closing))) {
+      const without = <T,>(map: Record<string, T>): Record<string, T> => {
+        const rest = { ...map };
+        delete rest[closing];
+        return rest;
+      };
+      setReturnsDays(without);
+      setHistoryLoadFailed(without);
     }
-    setDeleteHoldingsCount(count ?? 0);
+    setConfirmDeleteId(null);
+    setDeleteError(null);
+    forgetDeleteFeeds();
+  }
+
+  // The confirm's read of what the key feeds. Also what the confirm's Retry
+  // re-runs after it could not be answered. A removal keeps the key's holdings
+  // (294 P-10), so no holdings count is read and none holds a button.
+  async function runDeleteChecks(keyId: string, afterRefusal = false) {
+    // Phase 200 D-01 (T-200-15): name what this key feeds before the owner
+    // confirms. Both buttons are held while it is open (at most
+    // FEEDS_READ_BOUND_MS). A failure warns on Disconnect (it is reversible: the
+    // key stays) and holds only Delete key, with a retry offered (R2-03).
+    const seq = ++deleteFeedsSeqRef.current;
+    setDeleteRefused(afterRefusal);
+    setDeleteFeeds({ state: "checking" });
+    const answer = await readKeyFeedsForConfirm(keyId);
+    if (deleteFeedsSeqRef.current !== seq) return;
+    // A refused delete whose re-read names no strategy is a failed check, not a
+    // clean one: Delete key stays held instead of being offered again.
+    setDeleteFeeds(
+      answer === "unreadable" || (afterRefusal && answer.length === 0)
+        ? { state: "unchecked" }
+        : { state: "ok", feeds: answer },
+    );
   }
 
   async function handleDeleteKey(keyId: string, hardDelete: boolean) {
@@ -1068,77 +1128,62 @@ export function AllocatorExchangeManager({
     setDeletingHard(hardDelete);
     setDeleteError(null);
 
-    // Split by user intent: "delete N holdings" checkbox gates hard-delete.
-    // Unchecked → migration 075 soft-disconnect (key + holdings preserved,
-    // worker crons skip, UI renders Reconnect).
-    // Checked → migration 069 cascade-delete (key + holdings wiped).
-    // Phase 200 D-06: `Delete key` (manager, both) removes the row with no holdings
-    // to cascade (`p_cascade_holdings: false`; a key that has holdings is deleted
-    // through the box above instead).
-    if (cascadeHoldings || hardDelete) {
-      const { error } = await supabase.rpc(
-        "delete_allocator_api_key",
-        cascadeHoldings
-          ? { p_api_key_id: keyId, p_cascade_holdings: true }
-          : { p_api_key_id: keyId, p_cascade_holdings: false },
-      );
+    // Two actions, one call each. Disconnect keeps the key's credentials
+    // (Reconnect); Delete key removes them and keeps its history (294 P-10).
+    // The dialog's include switch rides the same call (S8.2): a second call after
+    // the removal would race the recompute the removal just queued.
+    const inclusion = unknownAccount && includeHistory ? "include" : null;
+    const args = { p_api_key_id: keyId, p_history_inclusion: inclusion };
+    if (hardDelete) {
+      const { error } = await supabase.rpc("delete_allocator_api_key", args);
       setDeleteLoading(false);
       if (error) {
-        setDeleteError(
-          hardDelete
-            ? error.code === "23503"
-              ? managerOnly
-                ? MANAGER_KEY_HAS_HOLDINGS_ERROR
-                : OWNER_KEY_HAS_HOLDINGS_ERROR
-              : "Could not delete this key. Please try again."
-            : "Could not disconnect this key. Please try again.",
-        );
-        // The stale count (0) is what hid the box: read it again so the box appears.
-        if (hardDelete && error.code === "23503" && !managerOnly) void runDeleteChecks(keyId);
+        // 23503: a strategy was linked after the dialog's read (KEY-03). The
+        // checks run again and the dialog names it from the feeds read.
+        if (error.code === "23503") void runDeleteChecks(keyId, true);
+        else setDeleteError("Could not delete this key. Please try again.");
         return;
       }
-      setKeys((prev) => prev.filter((k) => k.id !== keyId));
     } else {
-      const { error } = await supabase.rpc("disconnect_allocator_api_key", {
-        p_api_key_id: keyId,
-      });
+      const { error } = await supabase.rpc("disconnect_allocator_api_key", args);
       setDeleteLoading(false);
       if (error) {
         setDeleteError("Could not disconnect this key. Please try again.");
         return;
       }
-      // Stamp locally so the row re-renders in the Disconnected section
-      // without waiting for router.refresh() to round-trip. Server truth
-      // wins on the next merge via prevInitialKeys.
-      // Round-2 review (R2-1, R2-3): the row leaves the active list, so the
-      // active row's client-only state goes with it. A kept "Sync request
-      // failed — click Sync now to retry" would show under a row with no Sync
-      // now button, and a kept optimistic `syncing` (a queued hold) would show
-      // Reconnect disabled as "Reconnect in progress".
-      const nowIso = new Date().toISOString();
-      setKeys((prev) =>
-        prev.map((k) =>
-          k.id === keyId
-            ? {
-                ...k,
-                disconnected_at: nowIso,
-                sync_status: "idle",
-                queued_next_attempt_at: null,
-                helper_override: null,
-                reconnect_in_flight: false,
-              }
-            : k,
-        ),
-      );
     }
+
+    // Stamp locally so the row re-renders in the Disconnected section
+    // without waiting for router.refresh() to round-trip. Server truth
+    // wins on the next merge via prevInitialKeys. A deleted key stays too, as
+    // a tombstone (294 KEY-02).
+    // Round-2 review (R2-1, R2-3): the row leaves the active list, so the
+    // active row's client-only state goes with it. A kept "Sync request
+    // failed — click Sync now to retry" would show under a row with no Sync
+    // now button, and a kept optimistic `syncing` (a queued hold) would show
+    // Reconnect disabled as "Reconnect in progress".
+    const nowIso = new Date().toISOString();
+    setKeys((prev) =>
+      prev.map((k) =>
+        k.id === keyId
+          ? {
+              ...k,
+              disconnected_at: k.disconnected_at ?? nowIso,
+              ...(hardDelete ? { deleted_at: nowIso, is_active: false } : {}),
+              history_inclusion: inclusion ?? k.history_inclusion,
+              sync_status: "idle",
+              queued_next_attempt_at: null,
+              helper_override: null,
+              reconnect_in_flight: false,
+            }
+          : k,
+      ),
+    );
 
     // Phase 200 D-01: a completed Disconnect or delete changes what the key's
     // strategies hold, so the map is read again.
     refreshFeeds();
-    setConfirmDeleteId(null);
-    setDeleteHoldingsCount(null);
-    setCascadeHoldings(false);
-    forgetDeleteFeeds();
+    closeDeleteConfirm();
     startTransition(() => router.refresh());
   }
 
@@ -1714,6 +1759,11 @@ export function AllocatorExchangeManager({
             ? `${connectedCount} connected · first sync in progress`
             : `${connectedCount} connected · no open positions yet`;
 
+  // A manager has no allocation to recompute, though the daily run composes one for any
+  // key owner and the page can hand its lines here.
+  const notesFor = (keyId: string): RecomputeNoteLine[] | null =>
+    (isAllocatorRole && recomputeNotes?.filter((line) => line.keyId === keyId)) || null;
+
   return (
     <div className="mt-6 space-y-4">
       <Card>
@@ -1832,6 +1882,7 @@ export function AllocatorExchangeManager({
                     ) : null}
                     <KeyFeedsLine keyId={key.id} state={feedsState} role={role} onRetry={refreshFeeds} />
                     {renderDepartedHistory(key.id)}
+                    <RecomputeNote lines={notesFor(key.id)} />
                   </div>
                   <div className="@4xl:text-right">
                     <p className="text-fixed-10 uppercase tracking-wider text-text-muted font-semibold">
@@ -1882,9 +1933,12 @@ export function AllocatorExchangeManager({
                     <Button
                       variant="secondary"
                       aria-label={`${managerOnly ? "Delete" : "Disconnect"} ${venueLabel(key.exchange)} key`}
-                      onClick={() => openDeleteConfirm(key.id)}
+                      onClick={(e) => {
+                        openerRef.current = e.currentTarget;
+                        void openDeleteConfirm(key.id);
+                      }}
                     >
-                      {managerOnly ? "Delete key" : "Disconnect"}
+                      {managerOnly ? "Delete key" : "Disconnect key"}
                     </Button>
                   </div>
                 </div>
@@ -1898,12 +1952,13 @@ export function AllocatorExchangeManager({
         <Card>
           <div className="mb-3">
             <h3 className="text-sm font-semibold text-text-primary">
-              Disconnected
+              {disconnectedKeys.some((k) => k.deleted_at !== null)
+                ? "Disconnected and deleted keys"
+                : "Disconnected"}
             </h3>
             <p className="text-xs text-text-muted mt-0.5">
               {disconnectedKeys.length} key
               {disconnectedKeys.length === 1 ? "" : "s"} stopped syncing.
-              Historical holdings stay reflected in past performance.
             </p>
           </div>
           <div className="@container divide-y divide-border border border-border rounded-lg overflow-hidden">
@@ -1913,10 +1968,17 @@ export function AllocatorExchangeManager({
                 bg: "#F1F5F9",
                 fg: "#475569",
               };
+              const rowNotes = notesFor(key.id);
+              // Phase 294 KEY-02 (S8.5): no credentials remain, so a tombstone
+              // offers no control that would use them.
+              const deleted = key.deleted_at !== null;
               return (
                 <div
                   key={key.id}
-                  className="flex flex-wrap items-center gap-4 bg-surface px-4 py-3 opacity-75"
+                  data-testid="allocator-disconnected-row"
+                  // Not dimmed for a tombstone or a row with a pending note: at
+                  // 75% the chip and the note fall below AA contrast.
+                  className={`flex flex-wrap items-center gap-4 bg-surface px-4 py-3${deleted || rowNotes?.length ? "" : " opacity-75"}`}
                 >
                   <div
                     className="flex h-10 w-10 items-center justify-center rounded-md font-metric text-xs font-bold tabular-nums"
@@ -1928,12 +1990,21 @@ export function AllocatorExchangeManager({
                   {/* Mirrors the active row's label column, 12.5rem single-line
                       basis included (Phase 200 gap 2; Phase 201.1 D-01 parity). */}
                   <div className="flex-1 min-w-0 basis-[calc(100%_-_3.5rem)] @4xl:basis-[12.5rem]">
-                    <p className="text-sm font-semibold text-text-primary truncate">
-                      {key.label}
-                    </p>
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-semibold text-text-primary truncate">
+                        {key.label}
+                      </p>
+                      {deleted ? (
+                        <span className="shrink-0 rounded-sm bg-track px-2 py-0.5 text-micro font-medium uppercase tracking-wide text-text-secondary">
+                          Deleted
+                        </span>
+                      ) : null}
+                    </div>
                     <p className="text-fixed-10 text-text-muted uppercase tracking-wider mt-0.5">
-                      {venueLabel(key.exchange)} · Disconnected{" "}
-                      {formatRelative(key.disconnected_at)}
+                      {venueLabel(key.exchange)} ·{" "}
+                      {deleted
+                        ? `Deleted ${formatDay(key.deleted_at)} · credentials removed · history kept`
+                        : `Disconnected ${formatRelative(key.disconnected_at)}`}
                     </p>
                     {/* Round-1 review (HIGH-1): a disconnected row carries a
                         helper line too. Without it the sync refusal's reason and
@@ -1956,6 +2027,7 @@ export function AllocatorExchangeManager({
                     )}
                     <KeyFeedsLine keyId={key.id} state={feedsState} role={role} onRetry={refreshFeeds} />
                     {renderDepartedHistory(key.id)}
+                    <RecomputeNote lines={rowNotes} />
                   </div>
                   <div className="@4xl:text-right">
                     <p className="text-fixed-10 uppercase tracking-wider text-text-muted font-semibold">
@@ -1970,30 +2042,32 @@ export function AllocatorExchangeManager({
                       before the RPC in handleReconnect, so this disabled check
                       prevents a second click from queuing a duplicate RPC +
                       sync POST and racing against the first. */}
-                  <div className="flex flex-wrap gap-2 basis-full sm:basis-auto sm:ml-auto">
-                    <Button
-                      variant="primary"
-                      disabled={key.sync_status === "syncing"}
-                      aria-label={`Reconnect ${venueLabel(key.exchange)} key`}
-                      title={
-                        key.sync_status === "syncing"
-                          ? "Reconnect in progress"
-                          : undefined
-                      }
-                      onClick={() => handleReconnect(key.id)}
-                    >
-                      Reconnect
-                    </Button>
-                    {key.exchange === "mt5" && (
+                  {deleted ? null : (
+                    <div className="flex flex-wrap gap-2 basis-full sm:basis-auto sm:ml-auto">
                       <Button
-                        variant="secondary"
-                        aria-label={`Update password for ${venueLabel(key.exchange)} key`}
-                        onClick={() => setUpdatingKeyId(key.id)}
+                        variant="primary"
+                        disabled={key.sync_status === "syncing"}
+                        aria-label={`Reconnect ${venueLabel(key.exchange)} key`}
+                        title={
+                          key.sync_status === "syncing"
+                            ? "Reconnect in progress"
+                            : undefined
+                        }
+                        onClick={() => handleReconnect(key.id)}
                       >
-                        Update password
+                        Reconnect
                       </Button>
-                    )}
-                  </div>
+                      {key.exchange === "mt5" && (
+                        <Button
+                          variant="secondary"
+                          aria-label={`Update password for ${venueLabel(key.exchange)} key`}
+                          onClick={() => setUpdatingKeyId(key.id)}
+                        >
+                          Update password
+                        </Button>
+                      )}
+                    </div>
+                  )}
                 </div>
               );
             })}
@@ -2067,216 +2141,175 @@ export function AllocatorExchangeManager({
       ) : null}
 
       {(() => {
-        // The venue name in the title comes from the shared venueLabel, applied
-        // to the row being confirmed; empty when no row is selected.
+        // The venue name in the manager's title comes from the shared venueLabel,
+        // applied to the row being confirmed. Nothing renders inside the dialog
+        // without a row: it opens only from a key row.
         const confirmRow = confirmDeleteId
           ? keys.find((k) => k.id === confirmDeleteId)
           : null;
-        const confirmVenue = confirmRow ? venueLabel(confirmRow.exchange) : "";
-        // Phase 200 D-06: `Delete key` is offered once the holdings read says there
-        // are none to cascade. A manager has nothing else to choose: no Disconnect.
-        const offersDeleteKey = canHardDeleteKey && deleteHoldingsCount === 0;
-        // Both buttons are held while the feeds read is open. When it failed, only
-        // the irreversible Delete key stays held: a key is never deleted without
-        // knowing what it feeds. Disconnect is reversible (Reconnect), so it warns only.
+        // Both buttons are held while the feeds read or the returns-day read is
+        // open. When either failed, only Delete key stays held: a key is never
+        // deleted without knowing what it feeds or whether its history counts.
+        // Disconnect is reversible (Reconnect), so it warns only.
         const feedsOpen = deleteFeeds?.state === "checking";
         const feedsUnknownOrOpen = feedsOpen || deleteFeeds?.state === "unchecked";
+        // "Only connected key" is about a key that IS connected: a revoked or
+        // inactive one reads no account. CSV strategies carry no capital until
+        // Phase 299 (CSV-01), which owns that half of the predicate.
+        const onlyConnected =
+          liveKeys.length === 1 && liveKeys[0].id === confirmDeleteId;
+        // S8.3: a key a strategy uses cannot be deleted.
+        const refusal =
+          deleteFeeds?.state === "ok"
+            ? strategyLinkedRefusal(deleteFeeds.feeds, role)
+            : null;
+        const feedsNote = !deleteFeeds
+          ? null
+          : refusal
+            ? { text: refusal, tone: "warning" as const }
+            : deleteFeedsNote(deleteFeeds);
+        const refusedByServer = deleteRefused && !feedsOpen;
         return (
           <Modal
-            open={!!confirmDeleteId}
+            open={!!confirmRow}
             onClose={() => {
               if (deleteLoading) return;
-              setConfirmDeleteId(null);
-              setDeleteError(null);
-              setDeleteHoldingsCount(null);
-              setCascadeHoldings(false);
-              forgetDeleteFeeds();
+              closeDeleteConfirm();
             }}
-            title={`${managerOnly ? "Delete" : "Disconnect"} ${confirmVenue}?`}
+            // Esc fires `cancel` before the dialog closes: it stays open while a
+            // removal is in flight, so a failure is shown in it.
+            onCancel={(e) => {
+              if (deleteLoading) e.preventDefault();
+            }}
+            title={
+              !confirmRow
+                ? ""
+                : managerOnly
+                  ? `Delete ${venueLabel(confirmRow.exchange)}?`
+                  : `Remove ${confirmRow.label}?`
+            }
           >
-            <p className="text-sm text-text-secondary">
-              {managerOnly
-                ? "This removes the key from your account. A strategy that uses it can no longer read its exchange."
-                : "We'll stop syncing this key. Your historical holdings stay available for audit and are reflected in past performance."}
-            </p>
-
-            {deleteFeeds
-              ? (() => {
-                  // A manager's only action is a delete, so the loss wording always applies.
-                  const note = deleteFeedsNote(deleteFeeds, cascadeHoldings || managerOnly);
-                  // `both` is offered Disconnect and Delete key: the plain line is for
-                  // Disconnect, and what a delete would cost is named beside it.
-                  const loss =
-                    offersDeleteKey && !managerOnly && deleteFeeds.state === "ok" && deleteFeeds.feeds.length > 0
-                      ? deleteFeedsNote(deleteFeeds, true)
-                      : null;
-                  return (
-                    <>
-                      <p
-                        data-testid="allocator-delete-feeds"
-                        className={`mt-3 text-xs ${note.tone === "warning" ? "text-warning" : "text-text-muted"}`}
-                      >
-                        {note.text}
-                      </p>
-                      {loss ? (
-                        <p
-                          data-testid="allocator-delete-feeds-loss"
-                          className="mt-1 text-xs text-warning"
-                        >
-                          {loss.text}
-                        </p>
-                      ) : null}
-                    </>
-                  );
-                })()
-              : null}
-
-            {deleteHoldingsCount === null ? (
-              holdingsUnreadable ? (
-                <p
-                  data-testid="allocator-delete-holdings-unchecked"
-                  className="mt-3 text-xs text-warning"
-                >
-                  {HOLDINGS_UNCHECKED_COPY}
-                </p>
-              ) : (
-                <p className="mt-3 text-xs text-text-muted">Checking holdings…</p>
-              )
-            ) : deleteHoldingsCount === 0 ? (
+            {confirmRow ? (
               <>
-                {managerOnly ? null : (
-                  <p className="mt-3 text-xs text-text-muted">
-                    No historical holdings are tied to this key.
+                {managerOnly ? (
+                  <p className="text-sm text-text-secondary">
+                    This removes the key&apos;s credentials from your account. Its history stays.
                   </p>
-                )}
-                {/* Plan 10: Delete key calls delete_allocator_api_key, which hard-deletes
-                    the api_keys row, and csv_daily_returns_api_key_id_fkey cascades, so
-                    the key's daily returns go with it. Said before the owner chooses it. */}
-                {offersDeleteKey ? (
-                  <p className="mt-3 text-fixed-11 text-warning">
-                    {managerOnly ? DELETE_REMOVES_HISTORY_HEAD : DELETE_REMOVES_HISTORY}
-                  </p>
-                ) : null}
-              </>
-            ) : managerOnly ? (
-              // A manager never cascades: Delete key sends p_cascade_holdings:false and the
-              // RPC refuses a key that still has holdings (said again if the owner tries).
-              <p data-testid="allocator-delete-manager-holdings" className="mt-3 text-xs text-warning">
-                This key has {deleteHoldingsCount} historical holding
-                {deleteHoldingsCount === 1 ? "" : "s"} from an allocator role, so it cannot be
-                deleted from a manager account.
-              </p>
-            ) : (
-              <div className="mt-3">
-                <label className="flex items-start gap-2 text-xs text-text-secondary">
-                  <input
-                    type="checkbox"
-                    className="mt-0.5"
-                    checked={cascadeHoldings}
-                    disabled={deleteLoading}
-                    onChange={(e) => setCascadeHoldings(e.target.checked)}
-                    aria-describedby="cascade-holdings-help"
-                  />
-                  <span>
-                    Also delete {deleteHoldingsCount} historical holding
-                    {deleteHoldingsCount === 1 ? "" : "s"} from this key
-                  </span>
-                </label>
-                <p
-                  id="cascade-holdings-help"
-                  className="ml-6 mt-1 text-fixed-11 text-text-muted"
-                >
-                  {cascadeHoldings
-                    ? "Checked: holdings are permanently deleted and excluded from all historical metrics."
-                    : "Unchecked: holdings are kept for audit continuity and reflected in past performance."}
-                </p>
-                {/* Plan 09, measured: this path calls delete_allocator_api_key,
-                    which hard-deletes the api_keys row, and
-                    csv_daily_returns_api_key_id_fkey is ON DELETE CASCADE, so
-                    the key's daily returns (its history) go with it. */}
-                {cascadeHoldings ? (
+                ) : (
                   <>
-                    <p className="ml-6 mt-1 text-fixed-11 text-warning">{DELETE_REMOVES_HISTORY}</p>
-                    <p
-                      data-testid="allocator-cascade-derived-history"
-                      className="ml-6 mt-1 text-fixed-11 text-warning"
-                    >
-                      {CASCADE_REMOVES_DERIVED_HISTORY}
+                    <p className="text-sm text-text-secondary">
+                      Disconnect stops syncing this key and keeps its credentials, so you can
+                      reconnect it. Delete key also removes its credentials; to count the account
+                      again you add a new key.
                     </p>
+                    <p className="mt-3 text-sm text-text-secondary">
+                      {`Either way, its capital leaves AUM, and Holdings keeps listing the positions we last read from it. Its history through ${formatDay(new Date().toISOString())} stays in your allocation's performance.`}
+                    </p>
+                    {unknownAccount ? (
+                      <div className="mt-3 flex items-center gap-2">
+                        {renderHistorySwitch(includeHistory, deleteLoading, () =>
+                          setIncludeHistory((on) => !on),
+                        )}
+                        <p className="text-xs text-text-secondary">
+                          We cannot tell whether this key reads the same exchange account as
+                          another key you have connected, so its history is not included by
+                          default. Include it if it was a different account.
+                        </p>
+                      </div>
+                    ) : null}
+                    {daysFailed ? (
+                      <p className="mt-3 text-xs text-warning">{HISTORY_LOAD_FAILED}</p>
+                    ) : null}
+                    {onlyConnected ? (
+                      <p className="mt-3 text-sm text-text-secondary">
+                        This is your only connected key. After you remove it, My allocation shows
+                        no AUM until you connect another key.
+                      </p>
+                    ) : null}
                   </>
+                )}
+
+                {feedsNote ? (
+                  // A new node when the server refused, so the alert is announced.
+                  <p
+                    key={refusedByServer ? "alert" : "note"}
+                    role={refusedByServer ? "alert" : undefined}
+                    data-testid="allocator-delete-feeds"
+                    className={`mt-3 break-words text-xs ${
+                      refusedByServer
+                        ? "rounded border border-warning/20 bg-warning/5 px-3 py-2 text-warning"
+                        : feedsNote.tone === "warning"
+                          ? "text-warning"
+                          : "text-text-muted"
+                    }`}
+                  >
+                    {refusedByServer && !refusal
+                      ? `Could not delete this key. ${feedsNote.text}`
+                      : feedsNote.text}
+                  </p>
                 ) : null}
-              </div>
-            )}
 
-            {deleteFeeds?.state === "unchecked" || holdingsUnreadable ? (
-              <Button
-                variant="secondary"
-                size="sm"
-                className="mt-2"
-                data-testid="allocator-delete-retry"
-                disabled={deleteLoading}
-                onClick={() => confirmDeleteId && void runDeleteChecks(confirmDeleteId)}
-              >
-                Retry
-              </Button>
+                {deleteFeeds?.state === "unchecked" || daysFailed ? (
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="mt-2"
+                    data-testid="allocator-delete-retry"
+                    disabled={deleteLoading}
+                    onClick={() => {
+                      if (deleteFeeds?.state === "unchecked") void runDeleteChecks(confirmRow.id);
+                      if (daysFailed) {
+                        setHistoryLoadFailed((prev) => {
+                          const rest = { ...prev };
+                          delete rest[confirmRow.id];
+                          return rest;
+                        });
+                      }
+                    }}
+                  >
+                    Retry check
+                  </Button>
+                ) : null}
+
+                {deleteError ? (
+                  <p
+                    role="alert"
+                    className="mt-3 text-xs text-negative bg-negative/5 border border-negative/20 rounded px-3 py-2"
+                  >
+                    {deleteError}
+                  </p>
+                ) : null}
+
+                <div ref={dialogFooterRef} className="mt-4 flex flex-wrap justify-end gap-2">
+                  <Button
+                    variant="secondary"
+                    disabled={deleteLoading}
+                    onClick={closeDeleteConfirm}
+                    data-initial-focus
+                  >
+                    Keep key
+                  </Button>
+                  {managerOnly ? null : (
+                    <Button
+                      variant={refusal ? "danger" : "secondary"}
+                      disabled={deleteLoading || feedsOpen || daysOpen}
+                      onClick={() => handleDeleteKey(confirmRow.id, false)}
+                    >
+                      {deleteLoading && !deletingHard ? "Disconnecting…" : "Disconnect key"}
+                    </Button>
+                  )}
+                  {refusal ? null : (
+                    <Button
+                      variant="danger"
+                      disabled={deleteLoading || feedsUnknownOrOpen || daysOpen || daysFailed}
+                      onClick={() => handleDeleteKey(confirmRow.id, true)}
+                    >
+                      {deleteLoading && deletingHard ? "Deleting…" : "Delete key"}
+                    </Button>
+                  )}
+                </div>
+              </>
             ) : null}
-
-            {deleteError ? (
-              <p
-                role="alert"
-                className="mt-3 text-xs text-negative bg-negative/5 border border-negative/20 rounded px-3 py-2"
-              >
-                {deleteError}
-              </p>
-            ) : null}
-
-            <div className="mt-4 flex justify-end gap-2">
-              <Button
-                variant="secondary"
-                disabled={deleteLoading}
-                onClick={() => {
-                  setConfirmDeleteId(null);
-                  setDeleteError(null);
-                  setDeleteHoldingsCount(null);
-                  setCascadeHoldings(false);
-                  forgetDeleteFeeds();
-                }}
-              >
-                Cancel
-              </Button>
-              {managerOnly ? null : (
-                <Button
-                  variant={offersDeleteKey ? "secondary" : "danger"}
-                  disabled={
-                    deleteLoading ||
-                    deleteHoldingsCount === null ||
-                    feedsOpen ||
-                    // D-R1 / R3-01: with the cascade box ticked, Disconnect is the irreversible delete.
-                    (cascadeHoldings && deleteFeeds?.state === "unchecked")
-                  }
-                  onClick={() =>
-                    confirmDeleteId && handleDeleteKey(confirmDeleteId, false)
-                  }
-                >
-                  {deleteLoading && !deletingHard ? "Disconnecting…" : "Disconnect"}
-                </Button>
-              )}
-              {canHardDeleteKey && (offersDeleteKey || managerOnly) ? (
-                <Button
-                  variant="danger"
-                  disabled={
-                    deleteLoading ||
-                    deleteHoldingsCount === null ||
-                    feedsUnknownOrOpen
-                  }
-                  onClick={() =>
-                    confirmDeleteId && handleDeleteKey(confirmDeleteId, true)
-                  }
-                >
-                  {deleteLoading && deletingHard ? "Deleting…" : "Delete key"}
-                </Button>
-              ) : null}
-            </div>
           </Modal>
         );
       })()}
