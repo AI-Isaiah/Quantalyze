@@ -85,6 +85,9 @@ from tests.app_factory import build_test_app  # noqa: E402
 # Test app factory.
 # ---------------------------------------------------------------------------
 
+from services import ops_alert  # noqa: E402
+from tests.test_ops_alert import _event_text, real_sentry  # noqa: E402, F401 - a fixture
+
 
 @pytest.fixture
 def app(monkeypatch):
@@ -2221,9 +2224,9 @@ def test_process_key_csv_finalize_branch_is_dead_answers_422(client):
     )
     # The user-scoped client wiring is GONE from this router, not just gated:
     # the import itself was removed with the branch (D-06 obligation 2).
-    import routers.process_key as process_key_module
+    import routers.process_key as process_key_router
 
-    assert not hasattr(process_key_module, "get_user_scoped_supabase"), (
+    assert not hasattr(process_key_router, "get_user_scoped_supabase"), (
         "routers.process_key re-imported get_user_scoped_supabase — the "
         "deleted csv-finalize branch (or a second writer) may be back"
     )
@@ -2375,6 +2378,81 @@ def _post_and_collect_audit_rpcs(app, fake, payload):
             if calls or _time.monotonic() >= deadline:
                 return r, calls
             _time.sleep(0.01)
+
+
+_AUDIT_FAILURE_PAYLOAD = {
+    "flow_type": "csv",
+    "source": "csv",
+    "context": {
+        "strategy_id": "s1-planted",
+        "user_id": "u1-planted",
+        "wizard_session_id": "wiz-planted",
+        "strategy_name": "NAME-PLANTED",
+        "fmt": "trades",
+        "raw_bytes_base64": "Y29sCjE=",
+    },
+}
+
+
+def _post_with_a_failing_audit_write(app, payload, times: int = 1) -> None:
+    """POST ``times`` times while the audit RPC raises, and let every write finish."""
+    import time as _time
+
+    fake = _build_supabase_mock(existing_row=None)
+    answer = fake.rpc.side_effect
+
+    def _rpc(name, *args, **kwargs):
+        if name == "log_audit_event_service":
+            raise RuntimeError("audit refused for u1-planted")
+        return answer(name, *args, **kwargs) if answer else fake.rpc.return_value
+
+    fake.rpc.side_effect = _rpc
+    with patch("routers.process_key.get_supabase", return_value=fake):
+        with TestClient(app) as persistent:
+            for _ in range(times):
+                persistent.post("/process-key", json=payload, headers=_auth_headers())
+            deadline = _time.monotonic() + 5.0
+            # The alert's own confirmation too: closing the app would cancel it.
+            pending = (process_key_router._audit_tasks, ops_alert._OPS_ALERT_TASKS)
+            while any(pending) and _time.monotonic() < deadline:
+                _time.sleep(0.01)
+    assert not any(pending)
+
+
+def test_a_failed_audit_write_is_one_sentry_event_an_hour_without_user_data(
+    app, real_sentry, monkeypatch  # noqa: F811
+):
+    """The error-rate alerts count these rows. Without them they are blind, and only a
+    warning in the log said so. The write runs inside the user's request, whose body and
+    headers Sentry would otherwise attach."""
+    monkeypatch.setattr(process_key_router, "_audit_alert_at", None)
+
+    _post_with_a_failing_audit_write(app, _AUDIT_FAILURE_PAYLOAD, times=2)
+
+    (event,) = real_sentry.events
+    assert event["tags"]["ops_alert_source"] == "process_key_audit"
+    assert event["tags"]["ops_alert_event"] == "outage"
+    assert "error_class=RuntimeError" in _event_text(event)
+    assert "planted" not in str(event).lower()
+    assert "request" not in event
+
+    earlier = process_key_router._audit_alert_at - 3601
+    monkeypatch.setattr(process_key_router, "_audit_alert_at", earlier)
+    _post_with_a_failing_audit_write(app, _AUDIT_FAILURE_PAYLOAD)
+    assert len(real_sentry.events) == 2
+
+
+def test_an_attempt_without_a_user_has_no_audit_row_and_sends_nothing(
+    app, real_sentry, monkeypatch  # noqa: F811
+):
+    """`log_audit_event_service` refuses a NULL user, so every landing-page check fails
+    this write. That is not a fault."""
+    monkeypatch.setattr(process_key_router, "_audit_alert_at", None)
+    context = {k: v for k, v in _AUDIT_FAILURE_PAYLOAD["context"].items() if k != "user_id"}
+
+    _post_with_a_failing_audit_write(app, {**_AUDIT_FAILURE_PAYLOAD, "context": context})
+
+    assert real_sentry.events == []
 
 
 def test_process_key_audit_uses_wizard_session_id_when_no_strategy_id(app):

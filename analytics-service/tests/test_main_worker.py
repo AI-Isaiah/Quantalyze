@@ -76,6 +76,15 @@ def _claim_rpc_latch_is_test_scoped() -> Iterator[None]:
         main_worker._FALLBACK_CLAIM_RPC, main_worker._FALLBACK_LATCHED_AT = saved
 
 
+@pytest.fixture(autouse=True)
+def page_final() -> Iterator[AsyncMock]:
+    """Replace the final-failure alert (Phase 306) for every test of this file: it can
+    read the database, and it captures through the shared ``sentry_sdk`` module that
+    tests here patch and count."""
+    with patch("main_worker.page_final_job_failure", new=AsyncMock()) as helper:
+        yield helper
+
+
 # ---------------------------------------------------------------------------
 # dispatch_tick
 # ---------------------------------------------------------------------------
@@ -808,7 +817,11 @@ class TestLoopFailureIsolation:
                     raise RuntimeError("reclaim RPC blip")
                 shutdown.set()
 
-            with patch("main_worker.watchdog_tick", new=_flaky_tick):
+            with (
+                patch("main_worker.watchdog_tick", new=_flaky_tick),
+                patch("main_worker.page_readmit_exhaustions", new=AsyncMock()),
+                patch("main_worker.check_in_ops_staleness", new=AsyncMock()),
+            ):
                 loop_task = asyncio.create_task(watchdog_loop(interval=0.01))
                 done, pending = await asyncio.wait({loop_task}, timeout=2.0)
                 for p in pending:
@@ -822,6 +835,43 @@ class TestLoopFailureIsolation:
             assert loop_task.exception() is None, (
                 f"tick exception escaped watchdog_loop: {loop_task.exception()!r}"
             )
+        finally:
+            restore()
+
+    @pytest.mark.asyncio
+    async def test_watchdog_loop_checks_in_on_each_pass_and_survives_it_raising(self) -> None:
+        """Phase 306 D-27: the check-in runs on every pass, also when the tick and the
+        readmit reader fail, and a failing check-in cannot end the loop."""
+        from main_worker import watchdog_loop
+
+        shutdown, restore = self._fresh_shutdown()
+        try:
+            calls = 0
+
+            async def _check_in() -> bool:
+                nonlocal calls
+                calls += 1
+                if calls == 3:
+                    shutdown.set()
+                raise RuntimeError("fixture: check-in blew up")
+
+            failing = AsyncMock(side_effect=RuntimeError("fixture: another task blew up"))
+            with (
+                patch("main_worker.watchdog_tick", new=failing),
+                patch("main_worker.page_readmit_exhaustions", new=failing),
+                patch("main_worker.check_in_ops_staleness", new=_check_in),
+            ):
+                loop_task = asyncio.create_task(watchdog_loop(interval=0.01))
+                done, pending = await asyncio.wait({loop_task}, timeout=2.0)
+                for p in pending:
+                    p.cancel()
+
+            assert loop_task in done, "watchdog_loop hung"
+            assert loop_task.exception() is None, (
+                f"check-in exception escaped watchdog_loop: {loop_task.exception()!r}"
+            )
+            assert calls == 3, f"the check-in ran {calls} time(s) in 3 passes"
+            assert failing.await_count == 6
         finally:
             restore()
 
@@ -5346,3 +5396,78 @@ class TestPostDoneAssetClassHook:
             await dispatch_tick("worker-done-no-hook")
         assert len(_calls_to(mock_supabase, "mark_compute_job_done")) == 1
         assert _calls_to(mock_supabase, "mark_compute_job_failed") == []
+
+
+class TestFinalFailureAlertPlacement:
+    """Phase 306 D-04 / D-05: the alert helper runs only after a failed mark LANDED.
+    Every other end of a failed attempt leaves the job to run again."""
+
+    @staticmethod
+    def _raising(code: str) -> Any:
+        def _raise(_params: dict[str, Any]) -> Any:
+            raise _make_worker_api_error(code)
+
+        return _raise
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "outcome, mark_code, calls",
+        [
+            pytest.param(DispatchOutcome.FAILED, None, 1, id="mark-landed"),
+            pytest.param(DispatchOutcome.FAILED, "55006", 0, id="swallowed-55006"),
+            pytest.param(DispatchOutcome.FAILED, "P0002", 0, id="refused-P0002"),
+            pytest.param(DispatchOutcome.FAILED, "55P03", 0, id="rolled-back-55P03"),
+            pytest.param(DispatchOutcome.DONE, None, 0, id="done"),
+            pytest.param(DispatchOutcome.DEFERRED, None, 0, id="deferred"),
+        ],
+    )
+    async def test_the_helper_runs_only_after_a_landed_failed_mark(
+        self,
+        page_final: AsyncMock,
+        outcome: DispatchOutcome,
+        mark_code: str | None,
+        calls: int,
+    ) -> None:
+        (job,) = _tokened_jobs(1, kind="sync_trades")
+        result = DispatchResult(outcome=outcome, error_message="x", error_kind="permanent")
+        mock_supabase = _ledger_supabase(
+            [job], mark_failed=self._raising(mark_code) if mark_code else None
+        )
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(return_value=result)):
+            await dispatch_tick("worker-final-alert")
+
+        assert page_final.await_count == calls
+        if calls:
+            page_final.assert_awaited_once_with(job, result)
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        "mark_code, calls",
+        [
+            pytest.param(None, 1, id="fallback-landed"),
+            pytest.param("55006", 0, id="fallback-swallowed"),
+            pytest.param("P0002", 0, id="fallback-raised"),
+        ],
+    )
+    async def test_the_helper_runs_with_kind_unknown_only_after_a_landed_fallback_mark(
+        self, page_final: AsyncMock, mark_code: str | None, calls: int
+    ) -> None:
+        (job,) = _tokened_jobs(1, kind="sync_trades")
+        mock_supabase = _ledger_supabase(
+            [job], mark_failed=self._raising(mark_code) if mark_code else None
+        )
+        with patch("main_worker.get_supabase", return_value=mock_supabase), \
+             patch("main_worker.dispatch", new=AsyncMock(side_effect=RuntimeError("crash"))):
+            await dispatch_tick("worker-final-alert-fallback")
+
+        assert page_final.await_count == calls
+        if calls:
+            page_final.assert_awaited_once_with(
+                job,
+                DispatchResult(
+                    outcome=DispatchOutcome.FAILED,
+                    error_message="crash",
+                    error_kind="unknown",
+                ),
+            )
