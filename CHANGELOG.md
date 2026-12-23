@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.162.58] - 2026-12-23 — Phase 311 ROLEWALK PR-3: no screen promises an email the product cannot send
+
+From the production role walk of 2026-12-22, problem 9. No mail provider is chosen and no sender is added. No migration, no figure moves.
+
+### Fixed
+- **Four promises are replaced by what really happens.** Both wizard submit steps say the listing's status on the Strategies page changes from Pending review to Published. The account-deletion receipt says the request is reviewed first, keeps the 30 days, and says no email is sent. The tear sheet says the manager sees the request on their Strategies page and that the answer appears on the factsheet.
+- **An admin is told when no mail went out**, with the person's name and address, after approving an account, approving or sending back a strategy, answering an intro request, and sending an intro from the match queue. The account-approval routes already returned that warning and no screen read it. `strategy-review`, `intro-request` and `send-intro` return it now too. The notes sit above the tabs, so they survive the row's removal and a tab switch.
+- **A repeated intro no longer reads "already sent"** when no mail ever went out for it. It says the intro is recorded and that both sides must be told.
+- **Rejecting a deletion request** says the person gets no notice.
+
+### Tests
+- `no-email-promise-in-copy.test.ts` fails when a user-facing string promises a mail in the common phrasings. On the old code it names all four sentences.
+
+### Notes
+- Supabase's own mails (sign-up confirmation, password reset, email change) are not touched.
+- If a sender is ever configured, a single failed send after an approval, an intro answer or a match-queue intro still produces no warning. It cannot happen today, because no sender exists.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
