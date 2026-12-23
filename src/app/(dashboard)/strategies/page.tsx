@@ -1492,8 +1492,11 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
             <StrategyActions
               strategyId={s.id}
               status={s.status}
-              hasApiKey={!!s.api_key_id}
-              hasData={!!s.api_key_id}
+              // A multi-key strategy has members and no key of its own, and a CSV
+              // strategy has neither: both hold data. A member read that failed
+              // is not proof of "no data", so it does not close the gate.
+              hasApiKey={(feedingKeyIdsByStrategy.get(s.id) ?? []).length > 0}
+              hasData={s.source === "csv" || membersReadFailed}
             />
           </>
         ) : undefined,
