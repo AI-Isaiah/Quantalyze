@@ -22,6 +22,7 @@
 
 ### Removed
 - `[303-ERASURE-MATCH-CANDIDATE-FK]` is deleted from `TODOS.md`: the new foreign key closes it.
+- Three rows leave `NAME_SET_RATCHET` in `scripts/dump-sql-functions.ts`. The re-dump of v0.133.162.48 carries their functions, so the `snapshot-drift` check refused them on the next pull request that touched a migration.
 
 ### Tests
 - Three arms in `test_contact_requests_insert_intro_authz.sql`: the function is called in both shapes (`INTRO-REPLACES`, `INTRO-ADDS`), and a decision outlives the match batch it came from (`INTRO-CANDIDATE`). `ARMS_FLOOR` 1432 -> 1435; the `sql-tests` anti-skip floor 879 -> 882.
