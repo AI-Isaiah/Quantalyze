@@ -68,11 +68,11 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
  * One widget `strategies` entry per connected key, built by the Scenario's
  * rules (ScenarioComposer `perKeyAdapterOutput` +
  * `buildPerKeyStrategyForBuilderSet`):
- * - only keys in `contributingApiKeyIds` (the Scenario drops manager-side keys
- *   that carry a series but have no toggle row);
+ * - with the capital levels known, exactly the keys in `rows` (293 UI-SPEC S7): a
+ *   key with returns and no capital in the allocation is in neither widget;
+ * - with them unknown, only keys in `contributingApiKeyIds` (the Scenario drops
+ *   manager-side keys that carry a series but have no toggle row);
  * - a key with an empty series is skipped;
- * - with the capital levels known, only the keys in `rows`: a key with returns and
- *   no capital in the allocation is in neither widget (293 UI-SPEC S7);
  * - named by `apiKeyLabelById`, falling back to the Scenario's neutral
  *   `CONNECTED_KEY_FALLBACK_NAME`, never the raw id;
  * - weighted by the key's capital, the USD level the daily compose stored for it
@@ -91,9 +91,8 @@ function perKeyStrategies(
   for (const [keyId, returns] of Object.entries(
     payload.perKeyReturnsByApiKeyId ?? {},
   )) {
-    if (!contributing.has(keyId)) continue;
+    if (rows ? !capital.has(keyId) : !contributing.has(keyId)) continue;
     if (!returns || returns.length === 0) continue;
-    if (rows && !capital.has(keyId)) continue;
     const name = labels.get(keyId) ?? CONNECTED_KEY_FALLBACK_NAME;
     out.push({
       strategy_id: keyId,

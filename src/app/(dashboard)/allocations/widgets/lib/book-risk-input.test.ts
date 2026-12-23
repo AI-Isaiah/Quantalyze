@@ -222,10 +222,12 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
       });
     });
 
-    it("a key with capital that is not contributing is listed, never dropped without a word", () => {
+    // A revoked key leaves `contributingApiKeyIds` at once and keeps its capital and its
+    // returns until the next recompute: "it has no daily returns yet" would be false.
+    it("a key with capital and returns stays in, whether or not it still contributes to the Scenario", () => {
       const out = setOf({ contributingApiKeyIds: ["A", "C", "D"] });
-      expect(Object.keys(weights(out))).toEqual(["A", "C"]);
-      expect(out.decompositionExcluded.noReturns).toEqual(["Binance — B", "Binance — E"]);
+      expect(weights(out)).toEqual({ A: 60_000, C: null, E: 40_000 });
+      expect(out.decompositionExcluded.noReturns).toEqual(["Binance — B"]);
     });
 
     it("capital levels not known: every contributing key with returns, as before, and nothing listed", () => {

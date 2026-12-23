@@ -65,6 +65,20 @@ describe("CorrelationMatrix - one strategy (FQ-2)", () => {
     expect(caption()).toBeNull();
   });
 
+  it("a second strategy that has no returns yet: no caption, because the allocation already holds two", () => {
+    render(
+      <CorrelationMatrix
+        data={{
+          strategies: [strategy("Main", 1)],
+          decompositionExcluded: { noReturns: ["Binance — Hedge"] },
+        }}
+        {...base}
+      />,
+    );
+    expect(screen.getAllByTestId("corr-cell")).toHaveLength(1);
+    expect(caption()).toBeNull();
+  });
+
   it("no strategy: the shipped empty line, and no caption", () => {
     expect(draw([]).textContent).toBe("No correlation data available");
   });
