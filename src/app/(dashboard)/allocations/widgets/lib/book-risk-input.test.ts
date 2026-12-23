@@ -43,6 +43,11 @@ describe("bookRiskInput — the book's daily returns reach the risk widgets", ()
     expect(out.compositeReturns).toEqual(bookReturns);
   });
 
+  it("compositeReturns is an array even when the payload carries no daily returns, so no series widget rebuilds one from the key weights", () => {
+    const out = bookRiskInput(payload({ equityDailyReturns: undefined }));
+    expect(out.compositeReturns).toEqual([]);
+  });
+
   it("every other payload field passes through untouched", () => {
     const p = payload({ btcBenchmarkPrices: [{ date: "2026-01-01", value: 1 }] });
     const out = bookRiskInput(p) as unknown as Record<string, unknown>;
@@ -58,7 +63,9 @@ describe("bookRiskInput — the book's daily returns reach the risk widgets", ()
 // ---------------------------------------------------------------------------
 // Task 3 (SC2): risk decomposition and the correlation matrix run over the
 // per-key set the Scenario uses, each key named by the one label rule and
-// weighted by the Scenario's per-key equity share. The legacy
+// weighted by its capital, the USD level the daily compose stored for it
+// (Phase 293 EXPO-03). Holdings rows are no weight: Deribit reports none, so a
+// Deribit key with most of the book's capital used to weigh 0. The legacy
 // portfolio-strategies set (and its precomputed correlation matrix, which
 // describes THAT set) must not reach them.
 // ---------------------------------------------------------------------------
@@ -86,6 +93,16 @@ function holding(
     side: holding_type === "spot" ? "flat" : "long",
     entry_price: null,
     unrealized_pnl_usd,
+  };
+}
+
+function terminal(apiKeyId: string, levelUsd: number) {
+  return {
+    apiKeyId,
+    levelUsd,
+    pricedThrough: "2026-03-04",
+    readingDay: null,
+    basis: null,
   };
 }
 
@@ -140,11 +157,34 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
     }
   });
 
-  it("weights each key by its equity share, as the Scenario does: spot value plus derivative P&L, clamped at 0", () => {
-    const out = bookRiskInput(perKeyPayload());
+  it("weights each key by its capital level: a key with capital and no holdings rows weighs its capital, not 0", () => {
+    const out = bookRiskInput(
+      perKeyPayload({
+        keyTerminals: [terminal(keyA, 60_000), terminal(keyB, 40_000)],
+        holdingsSummary: [holding(keyA, "spot", 1000, null)],
+      }),
+    );
     const [a, b] = out.strategies;
-    expect(a.current_weight).toBe(1250); // 1000 spot + 250 derivative P&L
-    expect(b.current_weight).toBe(0); // 400 - 900 = -500, clamped
+    expect(b.current_weight).toBe(40_000); // no holdings row
+    expect(a.current_weight).toBe(60_000);
+    expect(out.capitalWeightsKnown).toBe(true);
+  });
+
+  it("a key without a capital level has no weight (null), never 0 and never its holdings", () => {
+    const out = bookRiskInput(
+      perKeyPayload({ keyTerminals: [terminal(keyA, 60_000)] }),
+    );
+    expect(out.strategies.map((s) => s.current_weight)).toEqual([60_000, null]);
+    expect(out.capitalWeightsKnown).toBe(true);
+  });
+
+  it.each([
+    ["null (the stored list could not be read)", null],
+    ["absent (a payload from before the list existed)", undefined],
+  ])("capital levels %s: no key has a weight, whatever its holdings say", (_state, keyTerminals) => {
+    const out = bookRiskInput(perKeyPayload({ keyTerminals }));
+    expect(out.strategies.map((s) => s.current_weight)).toEqual([null, null]);
+    expect(out.capitalWeightsKnown).toBe(false);
   });
 
   it("a key with an empty series is skipped", () => {
