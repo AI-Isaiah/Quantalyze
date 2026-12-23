@@ -59,6 +59,38 @@ No migration, and no figure moves.
 - Three `NAME_SET_RATCHET` rows (`scripts/dump-sql-functions.ts`) are deleted: the re-dump v0.133.162.48 carries those functions, and `snapshot-drift` asks for it.
 - The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
 
+## [0.133.162.51] - 2026-12-23 — Phase 308 TRUEPANELS PR-1: a factsheet correlation says how many days it rests on, and ETH, gold and US 10Y prices run to December
+
+Published factsheets printed correlations from price files that ended in May 2026. One showed +0.87 against gold from five common days. Nothing on the page named the end date or the count.
+
+### Fixed
+- **A correlation on fewer than ten paired days shows no number**, in the Cross-Asset Correlation strip and in the Returns Correlations matrix. It is the floor alpha and beta already have (`MIN_PAIRED_OBSERVATIONS`), applied in `pairedCorr`.
+- **ETH prices run through 21 December 2026, gold and US 10Y through 22 December** (`src/lib/factsheet/data`). Same source and convention as before: Yahoo Finance daily `close`, without dividend adjustment. All 2,636 stored days were compared with the source first: 2,634 are equal, and two ETH days differ by 0.0001 because the old file rounded an exact half the other way. The stored values stay.
+- What changes on the two published OKX factsheets, computed with the real builder on their stored returns:
+
+| | ETH | Gold | US 10Y |
+|---|---|---|---|
+| Momentum Sphinx, before | -0.17 (11 days) | +0.87 (5) | +0.87 (5) |
+| Momentum Sphinx, after | +0.33 (233) | +0.06 (126) | -0.12 (126) |
+| Phoenix Protocol, before | -0.12 (77) | +0.02 (43) | +0.22 (43) |
+| Phoenix Protocol, after | +0.29 (299) | +0.04 (164) | -0.11 (164) |
+
+### Added
+- **A list under the strip names each row's days and its last price day**, for example "233 days through Dec 21, 2026". It is outside the drawing, which is shown at under half its own size on a desktop. Both panels say when a dash means too few days.
+- **`scripts/refresh-factsheet-prices.mjs`** extends the files. It only appends, and it writes nothing if Yahoo no longer agrees with a stored close.
+- **The founder is alerted when the ETH, gold or US 10Y file's last close is more than 35 days old** (`factsheet_prices_stale`, from the 15-minute flag-monitor cron, once a month until the files are refreshed). There is still no live feed (Phase 169.5).
+
+### Changed
+- The factsheet payload cache version goes from v35 to v36, so no page keeps the old figures for an hour after the deploy.
+
+### Tests
+- Four screenshot baselines are re-baked by the CI bake run `51208110294`: the two full-page images, taller by the five new lines, and the desktop matrix and heatmap, moved by a pixel or less with every number and cell unchanged. The heatmap's cut-off last month label was already dropped on main; its baseline had not followed. The correlation drawing itself is byte-identical.
+- The allocator overview's two recorded chart readings carry the corrected correlation values, taken from CI's own reading.
+
+### Notes
+- **S&P 500 is not refreshed here.** Its file also feeds the S&P comparator, so refreshing it moves alpha, beta and the S&P curve on MT5 factsheets, which the Phase 155.2 freeze covers. It has its own PR. Until that merges, the S&P row ends on May 8, 2026 and says so, and Momentum Sphinx shows a dash for it. The age alert and the script's default set leave it out until then.
+- **The ETH, gold and US 10Y correlation cells on MT5 factsheets do change**, from a dash to a number. Phase 155.2 does not measure them: its checklist reads cumulative return, last return date, CAGR, Sharpe, max drawdown and gate state. No other MT5 figure moves, because these three files feed only the two correlation panels.
+
 ## [0.133.162.50] - 2026-12-23 — Phase 305 ACCESSLOCK PR-3: four dependency upgrades, and the production audit passes again
 
 `npm audit --omit=dev --audit-level=high` exits 0. It exited 1 before. No application code changes and no migration.

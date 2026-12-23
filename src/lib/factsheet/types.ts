@@ -404,8 +404,13 @@ export type DailyHeatmapYear = {
   firstWeekOffset: number;
 };
 
-/** Cross-asset correlation strip — one row per benchmark (ρ vs strategy daily returns). */
-export type CorrelationRow = { name: string; rho: number };
+/**
+ * Cross-asset correlation strip — one row per benchmark (ρ vs strategy daily returns).
+ * Phase 308: `paired` is the number of days ρ rests on (ρ is NaN below
+ * `MIN_PAIRED_OBSERVATIONS`); `through` is the benchmark's last close on or before the
+ * strategy's last day, null when it has none.
+ */
+export type CorrelationRow = { name: string; rho: number; paired?: number; through?: string | null };
 
 /** One named market-stress window — strategy + benchmark behavior during it. */
 export type StressWindow = {
