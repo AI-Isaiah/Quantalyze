@@ -1045,8 +1045,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/components/strategy/StrategyActions.tsx": {
     R5: {
-      count: 3,
-      reason: "The three role=alert lines that say a submit, an archive or a resubmission was refused; none prints a figure.",
+      count: 1,
+      reason: "The one role=alert line that says a submit, an archive or a resubmission was not saved; it prints no figure.",
     },
   },
   "src/components/strategy/StrategyForm.tsx": {
