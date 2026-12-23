@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.162.87] - 2026-12-23 — Phase 308 TRUEPANELS: a loss on the first day counts in match, bridge, simulator and optimiser drawdowns
+
+### Fixed
+- **The maximum drawdown behind the match, bridge, simulator and optimiser scores ignored a loss on the first day.** A record that falls 10%, gains 5% and loses 2% read a worst loss of 2% instead of 10%, because the peak started at the close of the first day. It now starts at the opening wealth, the rule the strategy headline has always used. `_max_drawdown` in `portfolio_optimizer.py` calls the headline's own `_max_drawdown_from_wealth`.
+- The same mistake sat in a second copy in `routers/portfolio.py`, which writes `portfolio_analytics.portfolio_max_drawdown` and feeds the portfolio drawdown alert. That copy is gone and calls the shared function.
+
+### Changed
+- `ENGINE_VERSION` goes from v2.5.0 to v2.6.0, so every allocator is scored again on the first run after the deploy.
+
+### Notes
+- **No stored figure moves because of this today.** Measured on PROD on 2026-12-23: the 21 stored match rows with a drawdown figure give the same drawdown under both rules, the three stored portfolio drawdowns are 7% to 12% while their curves never fell more than 2% below the start, and no optimiser suggestion is stored. The re-score still picks up newer data.
+- **No MT5 figure moves.** A strategy's own drawdown comes from `metrics.py`, which already counted the first day, and no stored match row has an MT5 strategy as candidate or an MT5 balance in its return series.
+- From now on, a portfolio whose record opens with a large loss can get a drawdown alert it did not get before.
+- The three TypeScript places are fixed separately in #1618.
+
+### Tests
+- Two hand-computed cases: the function itself, and the row the portfolio route stores. Each goes red without its fix.
+
 ## [0.133.162.56] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 001cfa60
 
 ### Changed
