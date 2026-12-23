@@ -1,0 +1,86 @@
+"use client";
+
+import { useId, type ReactNode } from "react";
+import { CloseButton } from "./CloseButton";
+import { Eyebrow } from "./Eyebrow";
+import { useDialog } from "./useDialog";
+import { cn } from "@/lib/utils";
+
+const WIDTH = {
+  md: "sm:max-w-md",
+  lg: "sm:max-w-[620px]",
+  xl: "sm:max-w-[760px]",
+} as const;
+
+interface DrawerProps {
+  open: boolean;
+  onClose: () => void;
+  title: string;
+  eyebrow?: ReactNode;
+  children: ReactNode;
+  /** Stays in view at the bottom while the body scrolls. */
+  footer?: ReactNode;
+  width?: keyof typeof WIDTH;
+  /** A request is in flight: Esc, the backdrop and the close button do nothing. */
+  busy?: boolean;
+  closeLabel?: string;
+}
+
+/**
+ * A panel from the right edge, for work that needs the page behind it (DESIGN.md,
+ * Modals). Full width on a phone. Confirmations use `Modal`.
+ */
+export function Drawer({
+  open,
+  onClose,
+  title,
+  eyebrow,
+  children,
+  footer,
+  width = "lg",
+  busy = false,
+  closeLabel,
+}: DrawerProps) {
+  const dialogRef = useDialog(open);
+  const titleId = useId();
+
+  return (
+    <dialog
+      ref={dialogRef}
+      onClose={onClose}
+      onCancel={(e) => {
+        if (busy) e.preventDefault();
+      }}
+      // The panel fills the dialog's box, so only the backdrop has the dialog itself as
+      // target. Mouse DOWN, so a text selection that ends on the backdrop closes nothing.
+      onMouseDown={(e) => {
+        if (e.target === e.currentTarget && !busy) onClose();
+      }}
+      aria-labelledby={titleId}
+      className={cn(
+        "ui-drawer ml-auto mr-0 my-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 backdrop:bg-black/40",
+        WIDTH[width],
+      )}
+    >
+      <div className="flex h-full flex-col border-l border-border bg-surface shadow-elevated">
+        <header className="flex items-center justify-between gap-4 border-b border-border px-6 py-4">
+          <div className="min-w-0">
+            {eyebrow != null && <Eyebrow>{eyebrow}</Eyebrow>}
+            <h2 id={titleId} className="text-h3 font-semibold text-text-primary">
+              {title}
+            </h2>
+          </div>
+          <CloseButton label={closeLabel} onClick={onClose} disabled={busy} />
+        </header>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-6">
+          {children}
+        </div>
+        {footer != null && (
+          <footer className="flex flex-wrap items-center justify-end gap-3 border-t border-border px-6 py-4">
+            {footer}
+          </footer>
+        )}
+      </div>
+    </dialog>
+  );
+}
