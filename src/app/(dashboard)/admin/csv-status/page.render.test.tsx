@@ -7,7 +7,11 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
-const state = vi.hoisted(() => ({ rows: [] as Record<string, unknown>[] }));
+const state = vi.hoisted(() => ({
+  rows: [] as Record<string, unknown>[],
+  rowsError: null as { message: string } | null,
+  usersError: null as { message: string } | null,
+}));
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((to: string) => {
@@ -33,7 +37,7 @@ vi.mock("@/lib/supabase/admin", () => ({
       admin: {
         listUsers: async () => ({
           data: { users: [{ id: "user-1", email: "team@example.com" }] },
-          error: null,
+          error: state.usersError,
         }),
       },
     },
@@ -42,7 +46,8 @@ vi.mock("@/lib/supabase/admin", () => ({
       for (const method of ["select", "eq", "order"]) {
         builder[method] = () => builder;
       }
-      builder.limit = () => Promise.resolve({ data: state.rows, error: null });
+      builder.limit = () => 
+        Promise.resolve({ data: state.rowsError ? null : state.rows, error: state.rowsError });
       return builder;
     },
   }),
@@ -71,6 +76,8 @@ async function renderPage() {
 
 beforeEach(() => {
   state.rows = [];
+  state.rowsError = null;
+  state.usersError = null;
 });
 
 describe("/admin/csv-status — labels (D-01)", () => {
@@ -117,5 +124,14 @@ describe("/admin/csv-status - dates (D-11)", () => {
     const tableRow = screen.getByText("Alpha").closest("tr") as HTMLElement;
     const stamp = within(tableRow).getByText("Oct 20, 2026, 12:00 UTC");
     expect(stamp.className).toContain("whitespace-nowrap");
+  });
+});
+
+// Phase 315: a failed read used to render "No CSV submissions yet." or a dash for every email.
+describe("/admin/csv-status - a failed read is an error, never an empty list", () => {
+  it.each(["rowsError", "usersError"] as const)("%s throws to the error page", async (which) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state[which] = { message: "read failed" };
+    await expect(CsvStatusPage()).rejects.toThrow("csv submissions query failed");
   });
 });

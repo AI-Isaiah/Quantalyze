@@ -753,7 +753,7 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
                                 <span className="text-accent">KEPT</span>
                               )}
                               {skipped && !sent && (
-                                <span className="text-text-muted line-through">SKIP</span>
+                                <span className="text-text-muted line-through">Skip</span>
                               )}
                             </div>
                           </div>

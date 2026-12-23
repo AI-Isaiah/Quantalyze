@@ -297,7 +297,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
             const status = r.status;
             return (
               <Card key={r.id}>
-                <div className="flex items-start justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="text-small font-medium text-text-primary">
                       {profile?.display_name ?? "Unknown"} {profile?.company ? `(${profile.company})` : ""}
@@ -315,7 +315,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
                       {formatDay(r.created_at)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 ml-4 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 sm:ml-4 sm:shrink-0">
                     <Badge label={status} type="status" />
                     {status === "pending" && (
                       <>
@@ -329,7 +329,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
                     )}
                     {status === "intro_made" && (
                       <Button size="sm" onClick={() => handleAction(r.id, "completed")} disabled={loading === r.id}>
-                        Mark Complete
+                        Mark complete
                       </Button>
                     )}
                     {(status === "pending" || status === "intro_made") && (
@@ -346,7 +346,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
       )}
 
       {/* Admin note modal */}
-      <Modal open={!!noteId} onClose={() => setNoteId(null)} title="Admin Note">
+      <Modal open={!!noteId} onClose={() => setNoteId(null)} title="Admin note">
         <Textarea
           value={noteText}
           onChange={(e) => setNoteText(e.target.value)}
@@ -385,7 +385,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
             }}
             disabled={loading === noteId}
           >
-            Save Note
+            Save note
           </Button>
         </div>
       </Modal>
@@ -529,6 +529,13 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
     }
   }
 
+  // The note is about one strategy, so it never outlives its window.
+  function closeReject() {
+    setRejectId(null);
+    setRejectNote("");
+    setError(null);
+  }
+
   if (strategies.length === 0) {
     return (
       <Card className="text-center py-8 text-text-muted">
@@ -539,7 +546,7 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
 
   return (
     <>
-      {error && (
+      {error && !rejectId && (
         <p className="text-small text-negative mb-3" role="alert">
           {error}
         </p>
@@ -571,7 +578,7 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
             source === "bybit";
           return (
             <Card key={s.id}>
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-small font-medium text-text-primary">
@@ -629,7 +636,7 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
                       </p>
                     )}
                 </div>
-                <div className="flex flex-col items-end gap-2">
+                <div className="flex flex-col gap-2 sm:items-end">
                   <a
                     href={buildFactsheetHref(s.id, { key: "admin" })}
                     className="text-micro text-text-muted underline-offset-4 hover:text-accent hover:underline"
@@ -649,7 +656,7 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => setRejectId(s.id)}
+                      onClick={() => { setError(null); setRejectId(s.id); }}
                     >
                       Reject
                     </Button>
@@ -660,20 +667,29 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
           );
         })}
       </div>
-      <Modal open={!!rejectId} onClose={() => setRejectId(null)} title="Reject Strategy">
-        <p className="text-small text-text-secondary mb-3">
-          The manager will see this feedback on their strategy page.
+      <Modal open={!!rejectId} onClose={closeReject} title="Reject strategy">
+        <p className="mb-3 whitespace-normal text-small text-text-secondary [overflow-wrap:anywhere]">
+          You are sending back{" "}
+          <span className="font-medium text-text-primary">
+            {strategies.find((s) => s.id === rejectId)?.name ?? "a strategy that left this list"}
+          </span>
+          . The manager will see this note on their strategy page.
         </p>
         <Textarea
-          label="Review Note"
+          label="Review note"
           value={rejectNote}
           onChange={(e) => setRejectNote(e.target.value)}
           rows={3}
           placeholder="What needs to change before approval?"
           className="mb-4"
         />
+        {error && (
+          <p className="mb-4 whitespace-normal text-small text-negative" role="alert">
+            {error}
+          </p>
+        )}
         <div className="flex justify-end gap-3">
-          <Button variant="secondary" onClick={() => setRejectId(null)}>
+          <Button variant="secondary" onClick={closeReject}>
             Cancel
           </Button>
           <Button variant="danger" onClick={reject} disabled={loading !== null}>

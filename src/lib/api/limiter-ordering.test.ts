@@ -100,6 +100,7 @@ const CANONICAL = new Set([
   // method for the helper-extraction guard below.
   "strategies/[id]/ownership/route.ts",
   "strategies/[id]/name/route.ts",
+  "strategies/[id]/route.ts",
   "preferences/route.ts",
   "simulator/route.ts",
   "strategies/create-with-key/route.ts",

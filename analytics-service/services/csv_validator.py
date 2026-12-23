@@ -1539,6 +1539,19 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
     )
     if norm_flag is not None:
         info_flags.append(norm_flag)
+    # Phase 315: the -100.0 bound above lets a daily loss past 100% through on purpose
+    # (leveraged accounts), so the manager is told instead of refused. Read after the
+    # percent step, so a file that step divided never trips it. A quiet percent file (median
+    # at or under the step's 0.5) is not divided and can, which is why the note names the unit.
+    if (
+        schema_validation_ok
+        and fmt == "daily_returns"
+        and bool((df_validated["daily_return"] <= -1.0).any())
+    ):
+        info_flags.append({
+            "rule": "daily_return_total_loss",
+            "message": "At least one day is a loss of 100% or more.",
+        })
 
     # 170.1 / D-10 — THE DATASET-LEVEL SENTINELS NEED A NUMERIC `daily_return`
     # COLUMN, AND THEY NOW CHECK FOR ONE. On the SchemaErrors fallback
@@ -1605,6 +1618,9 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
         "columns_detected": list(df_preview.columns),
         "first_rows": _redact_preview(first_raw),
         "last_rows": _redact_preview(last_raw),
+        # Phase 315: carried inside `preview`, the one object that reaches the wizard's
+        # preview step whole; the top-level `info_flags` stops at the CSV adapter.
+        "info_rules": [flag["rule"] for flag in info_flags],
     }
 
     # Phase 19.1 / CSV → analytics pipeline Task 4: include the full
