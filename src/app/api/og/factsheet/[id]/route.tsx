@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { ImageResponse } from "next/og";
 import { after } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -16,6 +18,7 @@ import { analyticsHold, HELD_RERUN_CACHE_CONTROL } from "@/lib/analytics-hold";
 import { ANALYTICS_UPDATING_LINE } from "@/lib/status-surface-copy";
 import { effectiveDataQualityFlags } from "@/lib/stored-analytics-result";
 import { isUuid } from "@/lib/utils";
+import { TRUST_TIER_TOKENS, type TrustTier } from "@/lib/design-tokens/trust-tier";
 // Phase 194.1 plan 06 (census B3; 194 D-04 as superseded by D-15, D-13, 2026-11-08): the card is
 // gated on the strategy's TOTAL record, built from the four alias scalars the embed carries.
 import { gateAnnualized, shortTrackMarkerTitle, withheldReason } from "@/lib/figure-gate";
@@ -69,7 +72,7 @@ const FAILURE_CACHE_CONTROL = "no-store";
 /** Log a failure, then report it to Sentry after the response (throttled per
  *  stage, so an incident does not burn the quota). Never throws: a broken OG
  *  image must not 500 the route. */
-function reportOgFailure(stage: "read" | "compute", id: string, err: unknown): void {
+function reportOgFailure(stage: "read" | "compute" | "trust" | "fonts", id: string, err: unknown): void {
   console.error(`[og:factsheet] ${stage} failed`, id, err);
   try {
     if (shouldCaptureNow(`og-factsheet:${stage}`)) {
@@ -125,6 +128,44 @@ type OgStrategyRow = {
   asset_class?: string | null;
   strategy_analytics?: AnalyticsEmbed | AnalyticsEmbed[] | null;
 };
+
+/** The three brand voices, read once per server instance (Phase 314 D-01). Without them the
+ *  card is drawn in next/og's own sans, whatever `fontFamily` says. `next.config.ts` traces
+ *  the files into this route's bundle. A failed read is not kept, so the next card retries. */
+const FONT_FILES = [
+  { name: "Instrument Serif", file: "InstrumentSerif-Regular.ttf" },
+  { name: "DM Sans", file: "DMSans-Regular.ttf" },
+  { name: "Geist Mono", file: "GeistMono-Medium.ttf" },
+] as const;
+type CardFont = { name: string; data: Buffer; weight: 400; style: "normal" };
+let cardFonts: Promise<CardFont[]> | null = null;
+function loadCardFonts(): Promise<CardFont[]> {
+  cardFonts ??= Promise.all(
+    FONT_FILES.map(async ({ name, file }) => ({
+      name,
+      data: await readFile(join(process.cwd(), "assets/og-fonts", file)),
+      weight: 400 as const,
+      style: "normal" as const,
+    })),
+  ).catch((err) => {
+    cardFonts = null;
+    throw err;
+  });
+  return cardFonts;
+}
+
+/** A long name steps down in size, then clamps to two lines, so it never pushes the figures
+ *  off the card. */
+function nameFontSize(name: string): number {
+  if (name.length <= 24) return 84;
+  return name.length <= 44 ? 60 : 48;
+}
+
+function asTrustTier(value: unknown): TrustTier | null {
+  return value === "api_verified" || value === "csv_uploaded" || value === "self_reported"
+    ? value
+    : null;
+}
 
 /** The first `strategy_analytics` row of a to-one (object) or to-many (array) embed. */
 function embedOf<T>(embed: T | T[] | null | undefined): T | undefined {
@@ -264,6 +305,26 @@ export async function GET(
       failed = true;
       data = null;
       reportOgFailure("read", id, err);
+    }
+  }
+
+  // Phase 314 D-01: the strategy's own trust tier, the one the factsheet header prints. The card
+  // used to stamp "verified" on every strategy and on the not-found card. The RPC is the public,
+  // published-gated signal (`get_published_trust_signals`) every public badge reads. No row, an
+  // unknown value or a failed read draws nothing; a failed read is also no-store, so the
+  // missing tier is not kept at the CDN.
+  let trustTier: TrustTier | null = null;
+  if (data) {
+    try {
+      const signalsClient = await createClient();
+      const signals = await signalsClient.rpc("get_published_trust_signals", {
+        p_strategy_ids: [data.id ?? id],
+      });
+      if (signals.error) throw signals.error;
+      trustTier = asTrustTier(signals.data?.[0]?.trust_tier);
+    } catch (err) {
+      failed = true;
+      reportOgFailure("trust", id, err);
     }
   }
 
@@ -437,7 +498,15 @@ export async function GET(
   // (rounded below zero) drawdown is `neg`; a drawdown is never "good", so it has
   // no positive tone. NaN and rounded zeros carry no tone (D-07).
   const cagrTone = percentTone(cagr, 1);
-  const maxDdTone = percentTone(maxDd, 1);
+  const maxDdTone = percentTone(maxDd, 2);
+
+  let fonts: CardFont[] | undefined;
+  try {
+    fonts = await loadCardFonts();
+  } catch (err) {
+    failed = true;
+    reportOgFailure("fonts", id, err);
+  }
 
   const response = new ImageResponse(
     (
@@ -449,16 +518,28 @@ export async function GET(
           padding: 64,
           display: "flex",
           flexDirection: "column",
-          fontFamily: "sans-serif",
+          fontFamily: "DM Sans",
           color: "#1A1A2E",
         }}
       >
-        <div style={{ fontSize: 18, letterSpacing: 4, textTransform: "uppercase", color: "#64748B" }}>
-          {unit == null
-            ? "Quantalyze · Institutional Factsheet"
-            : `Quantalyze · Institutional Factsheet · Returns in ${unit}`}
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 32 }}>
+          <div style={{ fontSize: 18, letterSpacing: 4, textTransform: "uppercase", color: "#64748B", fontFamily: "Geist Mono" }}>
+            {unit == null
+              ? "Quantalyze · Institutional Factsheet"
+              : `Quantalyze · Institutional Factsheet · Returns in ${unit}`}
+          </div>
+          {trustTier && <TierPill tier={trustTier} />}
         </div>
-        <div style={{ marginTop: 24, fontSize: 80, fontWeight: 700, lineHeight: 1, fontFamily: "serif" }}>
+        <div
+          style={{
+            marginTop: 28,
+            fontSize: nameFontSize(name),
+            lineHeight: 1.05,
+            fontFamily: "Instrument Serif",
+            display: "block",
+            lineClamp: 2,
+          }}
+        >
           {name}
         </div>
         {description && (
@@ -475,7 +556,7 @@ export async function GET(
           />
           <Stat
             label="Max DD"
-            value={formatUnsignedPercent(maxDd, 1)}
+            value={formatUnsignedPercent(maxDd, 2)}
             tone={maxDdTone === "negative" ? "neg" : undefined}
           />
         </div>
@@ -494,16 +575,12 @@ export async function GET(
             {ANALYTICS_UPDATING_LINE}
           </div>
         )}
-        <div style={{ marginTop: "auto", display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <div style={{ fontSize: 18, color: "#64748B" }}>quantalyze.xyz</div>
-          <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#1B6B5A", fontSize: 18, letterSpacing: 2 }}>
-            <div style={{ width: 12, height: 12, background: "#1B6B5A", borderRadius: 2 }} />
-            verified
-          </div>
+        <div style={{ marginTop: "auto", paddingTop: 20, borderTop: "1px solid #E2E8F0", fontSize: 18, color: "#64748B" }}>
+          quantalyze.xyz
         </div>
       </div>
     ),
-    { width: 1200, height: 630 },
+    { width: 1200, height: 630, fonts },
   );
   // Cache ladder (Phase 237 CACHE-01, phase agent ruling 1, 2026-11-23):
   //   failed, genuine not-found, or no figures rendered  -> FAILURE_CACHE_CONTROL (no-store)
@@ -532,14 +609,34 @@ export async function GET(
   return response;
 }
 
+/** The factsheet header's trust pill (`TrustTierLabel`), drawn for the card. */
+function TierPill({ tier }: { tier: TrustTier }) {
+  const token = TRUST_TIER_TOKENS[tier];
+  return (
+    <div
+      style={{
+        flexShrink: 0,
+        padding: "6px 14px",
+        borderRadius: 4,
+        border: `1px solid ${token.border}`,
+        background: token.fill,
+        color: token.text,
+        fontSize: 20,
+      }}
+    >
+      {token.label}
+    </div>
+  );
+}
+
 function Stat({ label, value, tone }: { label: string; value: string; tone?: "pos" | "neg" }) {
   const color = tone === "pos" ? "#15803D" : tone === "neg" ? "#DC2626" : "#1A1A2E";
   return (
     <div style={{ display: "flex", flexDirection: "column" }}>
-      <div style={{ fontSize: 16, letterSpacing: 3, textTransform: "uppercase", color: "#64748B" }}>
+      <div style={{ fontSize: 16, letterSpacing: 3, textTransform: "uppercase", color: "#64748B", fontFamily: "Geist Mono" }}>
         {label}
       </div>
-      <div style={{ marginTop: 8, fontSize: 56, fontWeight: 700, color, fontFamily: "monospace" }}>
+      <div style={{ marginTop: 8, fontSize: 56, color, fontFamily: "Geist Mono" }}>
         {value}
       </div>
     </div>

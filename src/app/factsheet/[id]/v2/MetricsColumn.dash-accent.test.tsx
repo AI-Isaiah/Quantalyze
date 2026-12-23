@@ -108,10 +108,11 @@ describe("Row: a dash never carries accent (UI-SPEC §6, B11/B12)", () => {
       expect(cell.className).not.toContain("font-medium");
     });
 
-    it(`control: ${label} keeps accent and weight 500 on a finite value`, () => {
+    it(`control: ${label} is weight 500 and never green on a finite value`, () => {
       const cell = valueCell(renderRail(payloadFor(500, 0)), panel, label);
       expect(cell.textContent).not.toBe("—");
-      expect(cell.className).toContain("text-accent");
+      // Weight only: teal reads as "good", and it was printed on a -43.21% drawdown.
+      expect(cell.className).not.toContain("text-accent");
       expect(cell.className).toContain("font-medium");
     });
   }
@@ -126,10 +127,10 @@ describe("RollingRow: the current Sharpe dash never carries accent (B14)", () =>
     expect(cell.className).not.toContain("font-medium");
   });
 
-  it("control: an active current window keeps accent", () => {
+  it("control: an active current window is weight 500 and never green", () => {
     const cell = valueCell(renderRail(payloadFor(500, 0)), "Rolling Metrics", "Sharpe");
     expect(cell.textContent).not.toBe("—");
-    expect(cell.className).toContain("text-accent");
+    expect(cell.className).not.toContain("text-accent");
     expect(cell.className).toContain("font-medium");
   });
 });

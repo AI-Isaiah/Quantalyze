@@ -1,5 +1,6 @@
 "use client";
 
+import { intl } from "./format";
 import type { ReactNode } from "react";
 import { usePayload } from "./factsheet-context";
 import { useBasisOrCash, useBasisSeriesView, BaseLeverageNote } from "./basis-context";
@@ -47,7 +48,7 @@ export function StyleDriftPanel({ withheldBody }: { withheldBody?: ReactNode } =
     return (
       <section>
         <header className="mb-2 border-b border-text pb-1">
-          <h3 className="text-small font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             Style Drift — First Half vs Second Half
           </h3>
         </header>
@@ -88,7 +89,7 @@ export function StyleDriftPanel({ withheldBody }: { withheldBody?: ReactNode } =
   return (
     <section>
       <header className="mb-2 border-b border-text pb-1">
-        <h3 className="text-small font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Style Drift — First Half vs Second Half
         </h3>
         <p className="mt-0.5 text-micro text-text-muted">
@@ -98,10 +99,10 @@ export function StyleDriftPanel({ withheldBody }: { withheldBody?: ReactNode } =
       <table className="w-full text-micro">
         <thead>
           <tr className="border-b border-border/60">
-            <th className="py-1 pr-2 text-left font-mono text-micro uppercase tracking-wider text-text-muted">Metric</th>
-            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted">First</th>
-            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted">Second</th>
-            <th className="py-1 pl-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted">Δ</th>
+            <th className="py-1 pr-2 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Metric</th>
+            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">First</th>
+            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Second</th>
+            <th className="py-1 pl-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Δ</th>
           </tr>
         </thead>
         <tbody>
@@ -120,19 +121,19 @@ export function StyleDriftPanel({ withheldBody }: { withheldBody?: ReactNode } =
         </tbody>
       </table>
       {gateNote && (
-        <p data-testid="style-drift-figure-gate-note" className="mt-2 text-micro italic text-text-muted">
+        <p data-testid="style-drift-figure-gate-note" className="mt-2 text-caption text-text-muted">
           {gateNote}
         </p>
       )}
-      <p className="mt-2 text-micro italic text-text-muted">
+      <p className="mt-2 text-caption text-text-muted">
         <Term k="kolmogorov_smirnov">Two-sample Kolmogorov-Smirnov</Term>: D = {ksD.toFixed(3)}, p = {ksP.toFixed(3)} —{" "}
         {ksSignificant ? "distributions differ at α=0.05" : "no significant distributional drift (α=0.05)"}
       </p>
       {/* 194 D-13 (A-194-D13-03, founder 2026-11-07): a short-record warning is one muted
           note with no glyph and no warning colour; the words and the trigger are unchanged. */}
       {thinHalf && (
-        <p className="mt-1 text-micro italic text-text-muted">
-          One or both halves have &lt; 126 obs (≈ 6 months) — drift signal may be noisy.
+        <p className="mt-1 text-caption text-text-muted">
+          One or both halves are shorter than 126 days (about 6 months), so the difference may be chance.
         </p>
       )}
     </section>
@@ -166,10 +167,10 @@ export function PeerPercentilePanel() {
   return (
     <section>
       <header className="mb-2 flex items-baseline justify-between border-b border-text pb-1">
-        <h3 className="text-small font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Peer Percentile
         </h3>
-        <span className="text-micro font-mono uppercase tracking-wider text-text-muted">
+        <span className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
           N={p.cohortSize}
         </span>
       </header>
@@ -250,7 +251,7 @@ export function OwnBookDeltaPanel() {
   return (
     <section>
       <header className="mb-2 border-b border-text pb-1">
-        <h3 className="text-small font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           vs Your Allocation
         </h3>
       </header>
@@ -261,9 +262,9 @@ export function OwnBookDeltaPanel() {
           <DeltaRow label="Max DD (blend vs allocation)" term="max_drawdown" value={delta.max_dd} kind="maxdd" />
         </tbody>
       </table>
-      <p className="mt-2 text-micro italic text-text-muted">
+      <p className="mt-2 text-caption text-text-muted">
         Delta = blend minus your live allocation · sample/{basisDays} basis · over each series&rsquo; own window
-        ({delta.blend_n.toLocaleString()} obs blend · {delta.book_n.toLocaleString()} obs allocation)
+        ({intl(delta.blend_n)} obs blend · {intl(delta.book_n)} obs allocation)
       </p>
       {deltaNote && (
         <p data-testid="own-book-delta-note" className="mt-1 text-micro text-text-muted">

@@ -40,7 +40,8 @@
  *                        (shared factsheet helpers; identical peak-anchoring).
  *   - comparators.btc.cumulative : benchmark index-aligned over `dates`
  *                        (missing day → null, dropped by TimeSeriesChart's path
- *                        builder); every other comparator field is null.
+ *                        builder), and `cumVsBench`, the ratio of the two curves;
+ *                        every other comparator field is null.
  *   - activeComparator : "btc" when a benchmark is present, else "none".
  *
  * Convention pins (LOCKED — see scenario-factsheet-payload.test.ts):
@@ -652,6 +653,9 @@ export function buildScenarioFactsheetPayload(
 
   const btc = inertComparatorBlock("BTC", "BTC");
   btc.cumulative = benchAligned as ComparatorBlock["cumulative"];
+  // Phase 315: strategy ÷ BTC, both from 1.0, null on a day without a close.
+  btc.cumVsBench =
+    benchAligned?.map((b, i) => (b != null && b !== 0 ? strategyEquity[i] / b : null)) ?? null;
 
   return {
     ingestSource: "csv",

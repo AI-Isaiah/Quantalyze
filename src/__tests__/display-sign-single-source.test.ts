@@ -874,6 +874,10 @@ export const ALLOWLIST: Allowlist = {
     },
   },
   "src/app/factsheet/[id]/v2/DistributionPanels.tsx": {
+    R5: {
+      count: 1,
+      reason: "The correlation matrix's tint for a negative ρ, chosen after `rho >= 0` returned: a cell background scaled by |ρ|, no figure's tone.",
+    },
     R6: {
       count: 1,
       reason: "The EoY chart's absolute scale label `±{maxAbs}`, a magnitude printed after an explicit '±'.",
@@ -925,8 +929,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/factsheet/[id]/v2/TimeSeriesChart.tsx": {
     R5: {
-      count: 1,
-      reason: "The worst-drawdown highlight band's shading rect behind the line: a category band; the pit label's text takes drawdownTone.",
+      count: 3,
+      reason: "The worst-drawdown highlight band's shading rect behind the line: a category band; the pit label's text takes drawdownTone. The 'down day' key of the daily bars in a saved image (313), a legend swatch. The export menu's role=alert failure line (313), error styling.",
     },
     R6: {
       count: 5,
@@ -1047,6 +1051,12 @@ export const ALLOWLIST: Allowlist = {
     R5: {
       count: 2,
       reason: "The warning icon beside 'Copy failed' and 'Couldn't create the link'; error icons, no figure.",
+    },
+  },
+  "src/components/strategy/StrategyActions.tsx": {
+    R5: {
+      count: 1,
+      reason: "The error line 'Not saved. Please try again.', a sentence.",
     },
   },
   "src/components/strategy/StrategyForm.tsx": {

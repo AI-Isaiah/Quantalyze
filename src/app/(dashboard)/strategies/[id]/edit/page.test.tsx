@@ -619,6 +619,8 @@ describe("EditStrategyPage owner AUM read (Phase 297)", () => {
     expect(items).not.toContain("*");
     expect(columns.startsWith(STRATEGY_PUBLIC_COLUMNS)).toBe(true);
     expect(items).toContain("api_key_id");
+    // Phase 305: the form never used it, so the page does not read it.
+    expect(items).not.toContain("review_note");
   });
 
   it("the gated read answering the owner's id with a figure hands that figure to <StrategyForm>", async () => {

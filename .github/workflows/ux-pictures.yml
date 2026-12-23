@@ -1,0 +1,171 @@
+name: UX pictures of a filled book (by hand)
+
+# Photographs My allocation, Risk, Holdings and Scenario of an INVENTED allocator at 390, 768, 1024 and
+# 1440 px, so that a person can judge pages the production test users cannot show. By hand only.
+#
+# ⛔ The repository is public and so is the artifact. The database is the local-stack lane, private to this
+# runner and loaded from the schema dump plus invented rows; no repository secret is read. Only the pictures
+# are uploaded, never a trace, a report or the build.
+#
+# ⛔ This workflow writes no cache: `main` trusts what a cache holds. It only restores.
+#
+# The setup steps are copies of ci.yml's `e2e-seeded` steps with the same names; the reasons stand there.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ux-pictures
+  cancel-in-progress: false
+
+jobs:
+  pictures:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: read
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Restore node_modules
+        id: node_modules_cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: node_modules
+          key: node-modules-${{ runner.os }}-node24-${{ hashFiles('package-lock.json') }}
+      - name: npm ci (cache miss; retry transient network failures)
+        if: steps.node_modules_cache.outputs.cache-hit != 'true'
+        run: |
+          n=0
+          until npm ci --prefer-offline --no-audit --no-fund; do
+            n=$((n+1))
+            if [ "$n" -ge 3 ]; then echo "npm ci failed after $n attempts"; exit 1; fi
+            echo "npm ci attempt $n failed (transient?); retrying in $((n*5))s"
+            sleep $((n*5))
+          done
+      - name: Restore Playwright browsers
+        id: playwright-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ runner.os }}-playwright-${{ hashFiles('node_modules/@playwright/test/package.json') }}
+          restore-keys: |
+            ${{ runner.os }}-playwright-
+      - name: Install Playwright (browser bundle from cache when available)
+        timeout-minutes: 10
+        run: |
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            echo "Cache hit — chromium bundle restored. Runner image has system libs; skipping apt install."
+          else
+            npx playwright install --with-deps chromium
+          fi
+      - name: Baseline currency - name the migrations the lane replays on top of the dump
+        run: bash scripts/local-stack/run.sh --check-currency
+      - name: Restore the pinned Supabase CLI archive
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: ~/.cache/ci-pinned-bin
+          key: supabase-cli-${{ hashFiles('scripts/ci-pinned-bin.sh') }}
+      - name: Install the Supabase CLI (pinned version, sha256 checked on every use)
+        run: bash scripts/ci-pinned-bin.sh supabase
+      - name: Log in to ghcr.io before the CLI pulls its images
+        env:
+          GHCR_USER: ${{ github.actor }}
+          GHCR_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
+      - name: Install psql client (the lane loads the baseline through it)
+        timeout-minutes: 8
+        run: |
+          set -euo pipefail
+          bash scripts/ci-apt.sh install --provides psql postgresql-client
+          psql --version
+      - name: Boot the local-stack lane (Supabase CLI stack + committed baseline)
+        run: bash scripts/local-stack/run.sh up
+      - name: Log out of ghcr.io before the product is built and started
+        run: docker logout ghcr.io
+      - name: Lane handoff - assert loopback, then export the URL and keys to later steps
+        env:
+          LANE_ENV_FILE: ${{ github.workspace }}/scripts/local-stack/.stack-env
+        run: |
+          set -euo pipefail
+          lane_env_file="${LANE_ENV_FILE:-scripts/local-stack/.stack-env}"
+          bash scripts/local-stack/run.sh --assert-local-handoff "${lane_env_file}"
+          api_url="$(sed -n 's/^API_URL="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${lane_env_file}" 2>/dev/null | head -1 || true)"
+          anon_key="$(sed -n 's/^ANON_KEY="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${lane_env_file}" 2>/dev/null | head -1 || true)"
+          service_key="$(sed -n 's/^SERVICE_ROLE_KEY="\{0,1\}\([^"]*\)"\{0,1\}$/\1/p' "${lane_env_file}" 2>/dev/null | head -1 || true)"
+          if [ -z "${api_url}" ]; then
+            echo "::error::the lane handoff carries no API_URL line. It is written by the boot step above; the seed, the build and the seeded specs would have no database."
+            exit 1
+          fi
+          if [ -z "${anon_key}" ]; then
+            echo "::error::the lane handoff carries no ANON_KEY line. It is written by the boot step above; the build would inline no anon key."
+            exit 1
+          fi
+          if [ -z "${service_key}" ]; then
+            echo "::error::the lane handoff carries no SERVICE_ROLE_KEY line. It is written by the boot step above; the seeder and the specs' fixtures would have no key."
+            exit 1
+          fi
+          echo "::add-mask::${anon_key}"
+          echo "::add-mask::${service_key}"
+          {
+            printf 'NEXT_PUBLIC_SUPABASE_URL=%s\n' "${api_url}"
+            printf 'NEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n' "${anon_key}"
+            printf 'SUPABASE_SERVICE_ROLE_KEY=%s\n' "${service_key}"
+            printf 'TEST_SUPABASE_URL=%s\n' "${api_url}"
+            printf 'TEST_SUPABASE_ANON_KEY=%s\n' "${anon_key}"
+            printf 'TEST_SUPABASE_SERVICE_ROLE_KEY=%s\n' "${service_key}"
+          } >> "${GITHUB_ENV}"
+          echo "lane handoff exported to later steps; the values are not printed."
+      - name: Build Next.js with real test-Supabase env (C-0293(c))
+        run: npm run build
+        env:
+          ADMIN_EMAIL: test@example.com
+          PLATFORM_NAME: Quantalyze
+          PLATFORM_EMAIL: test@example.com
+          SHARE_TOKEN_SECRET: placeholder_share_token_secret_not_a_real_secret
+      - name: Take the pictures
+        run: |
+          set -euo pipefail
+          npm run start &
+          server_pid=$!
+          trap 'kill "${server_pid}" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 60); do
+            if curl -sf http://localhost:3000 > /dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          npx playwright test e2e/ux-pictures.spec.ts --retries 0 --reporter=list
+        env:
+          ADMIN_EMAIL: test@example.com
+          PLATFORM_NAME: Quantalyze
+          PLATFORM_EMAIL: test@example.com
+          NEXT_PUBLIC_ALLOWED_ORIGINS: http://localhost:3000
+          SHARE_TOKEN_SECRET: placeholder_share_token_secret_not_a_real_secret
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: ux-pictures
+          path: ux-pictures/*.jpg
+          if-no-files-found: error
+          retention-days: 3
+      - name: Tear down the lane (and PROVE nothing survived)
+        if: always()
+        run: |
+          set -euo pipefail
+          if command -v supabase >/dev/null 2>&1; then
+            bash scripts/local-stack/run.sh down
+          else
+            echo "lane never booted (no supabase CLI on PATH), nothing to stop; the census below still runs."
+          fi
+          bash scripts/local-stack/run.sh --assert-teardown

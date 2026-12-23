@@ -9,8 +9,8 @@ measured worst shape took 58.8 s.
 
 Pinned here, for both call sites:
 
-  * while a slow validation runs, the loop keeps ticking (a ticker coroutine's
-    worst gap stays far under the validation time) and the validation itself still
+  * while a validation runs, the loop keeps running other work: the validation
+    waits for an event that only a coroutine on that loop can set, and it still
     answers correctly;
   * the validation runs in a worker thread that is NOT the loop's thread;
   * the caller's context (contextvars, which carry Sentry's scopes) reaches the
@@ -18,9 +18,8 @@ Pinned here, for both call sites:
   * the `except Exception` arm still catches a fault raised from the worker, and
     still answers with the fixed sentence.
 
-The bounds are generous on purpose (a 1 s validation against a 0.5 s tick-gap
-ceiling): the on-loop failure measures the whole second, and a loaded CI box does
-not come near half of it.
+No clock decides these arms (Phase 310): they measured the loop's worst gap against
+0.5 s before, and a loaded runner twice crossed that with nothing wrong.
 """
 from __future__ import annotations
 
@@ -28,6 +27,7 @@ import asyncio
 import contextvars
 import threading
 import time
+from collections.abc import Awaitable
 from typing import Any
 from unittest.mock import MagicMock, patch
 
@@ -38,20 +38,39 @@ from fastapi import FastAPI
 from services import csv_validator
 from tests.app_factory import build_test_app
 
-SLOW_SECONDS = 1.0
-MAX_TICK_GAP = 0.5
+#: Only a failure waits this long: a loop blocked by the validation never sets the event.
+LOOP_BLOCKED_AFTER_S = 20.0
 _TOKEN = "a" * 64
 _CSV = b"date,daily_return\n2024-01-01,0.01\n2024-01-02,0.02\n"
 _OK_ENVELOPE: dict[str, Any] = {"ok": True, "preview": [], "daily_returns_series": [], "errors": []}
 
 
-def _slow_validate(seen: dict[str, Any]):
-    def validate(raw: bytes, fmt: str) -> dict[str, Any]:
-        seen["thread"] = threading.current_thread()
-        time.sleep(SLOW_SECONDS)  # stands in for the 58.8 s worst shape
+class _GatedValidation:
+    """A validation that ends only once the event loop has run something else."""
+
+    def __init__(self) -> None:
+        self.started = threading.Event()
+        self.release = threading.Event()
+        self.loop_was_free = False
+        self.thread: threading.Thread | None = None
+
+    def validate(self, raw: bytes, fmt: str) -> dict[str, Any]:
+        self.thread = threading.current_thread()
+        self.started.set()
+        self.loop_was_free = self.release.wait(LOOP_BLOCKED_AFTER_S)
         return _OK_ENVELOPE
 
-    return validate
+    async def run_beside(self, request_coro: Awaitable[httpx.Response]) -> httpx.Response:
+        async def other_work() -> None:
+            while not self.started.is_set():
+                await asyncio.sleep(0.01)
+            self.release.set()
+
+        task = asyncio.create_task(other_work())
+        try:
+            return await request_coro
+        finally:
+            task.cancel()
 
 
 def _csv_router():
@@ -119,33 +138,6 @@ async def _post_process_key(app: FastAPI) -> httpx.Response:
             )
 
 
-async def _measure_loop_gap(request_coro) -> tuple[httpx.Response, float, float]:
-    """Run `request_coro` while a ticker records its worst gap between wake-ups.
-    Returns (response, worst_gap_s, request_elapsed_s)."""
-    stop = asyncio.Event()
-    worst = 0.0
-
-    async def ticker() -> None:
-        nonlocal worst
-        last = time.monotonic()
-        while not stop.is_set():
-            await asyncio.sleep(0.02)
-            now = time.monotonic()
-            worst = max(worst, now - last)
-            last = now
-
-    task = asyncio.create_task(ticker())
-    await asyncio.sleep(0.1)  # let the ticker settle before the request starts
-    started = time.monotonic()
-    try:
-        response = await request_coro
-    finally:
-        elapsed = time.monotonic() - started
-        stop.set()
-        await task
-    return response, worst, elapsed
-
-
 @pytest.fixture(autouse=True)
 def _token_and_fresh_limiter(monkeypatch):
     """The limiter is a process-wide singleton with in-memory storage: reset it on
@@ -164,28 +156,24 @@ def _token_and_fresh_limiter(monkeypatch):
 
 
 def test_legacy_route_keeps_the_loop_responsive_during_a_slow_validation() -> None:
-    seen: dict[str, Any] = {}
-    with patch.object(_csv_router(), "validate_csv", _slow_validate(seen)):
-        response, worst_gap, elapsed = asyncio.run(_measure_loop_gap(_post_csv_route(_csv_app())))
+    gate = _GatedValidation()
+    with patch.object(_csv_router(), "validate_csv", gate.validate):
+        response = asyncio.run(gate.run_beside(_post_csv_route(_csv_app())))
 
     assert response.status_code == 200, response.text
     assert response.json()["ok"] is True  # the answer is unchanged
-    assert elapsed >= SLOW_SECONDS  # the validation really was slow
-    assert worst_gap < MAX_TICK_GAP, f"the loop stalled for {worst_gap:.2f}s"
-    assert seen["thread"] is not threading.main_thread()
+    assert gate.loop_was_free, "the validation blocked the event loop"
+    assert gate.thread is not threading.main_thread()
 
 
 def test_process_key_keeps_the_loop_responsive_during_a_slow_validation() -> None:
-    seen: dict[str, Any] = {}
-    with patch.object(csv_validator, "validate_csv", _slow_validate(seen)):
-        response, worst_gap, elapsed = asyncio.run(
-            _measure_loop_gap(_post_process_key(_process_key_app()))
-        )
+    gate = _GatedValidation()
+    with patch.object(csv_validator, "validate_csv", gate.validate):
+        response = asyncio.run(gate.run_beside(_post_process_key(_process_key_app())))
 
     assert response.status_code == 200, response.text
-    assert elapsed >= SLOW_SECONDS
-    assert worst_gap < MAX_TICK_GAP, f"the loop stalled for {worst_gap:.2f}s"
-    assert seen["thread"] is not threading.main_thread()
+    assert gate.loop_was_free, "the validation blocked the event loop"
+    assert gate.thread is not threading.main_thread()
 
 
 # ---------------------------------------------------------------------------

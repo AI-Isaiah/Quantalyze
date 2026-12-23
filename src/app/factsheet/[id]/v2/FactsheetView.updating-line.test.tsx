@@ -155,7 +155,7 @@ describe("FactsheetView — analytics updating line (phase 190 D-03 / FQ190-UPDA
     expect(container.textContent).not.toContain("Updating with the latest data");
   });
 
-  it("3: sits after the recency line and before the trade-fetch line", () => {
+  it("3: is the first data note, before the trade-fetch line", () => {
     const withBoth = renderFactsheet({
       ...populatedPayload,
       ...TRADE_FETCH,
@@ -165,17 +165,18 @@ describe("FactsheetView — analytics updating line (phase 190 D-03 / FQ190-UPDA
     expect(line).not.toBeNull();
     const recency = recencyLine(withBoth.container);
     expect(recency, "recency line did not render").not.toBeNull();
-    expect(line!.previousElementSibling).toBe(recency);
+    expect(line!.closest('[data-testid="data-notes"]')).not.toBeNull();
+    expect(line!.previousElementSibling).toBeNull();
     const next = line!.nextElementSibling;
     expect(next, "trade-fetch line did not render after the updating line").not.toBeNull();
     expect(next!.textContent).toContain("trades fetched");
 
-    // No series, so no recency line: the updating line directly follows the chip.
+    // No series, so no recency line: the updating line is still a data note.
     const emptySeries = renderFactsheet({ ...emptySeriesPayload, analyticsUpdating: true });
     const lineNoSeries = updatingLine(emptySeries.container);
     expect(lineNoSeries).not.toBeNull();
     expect(recencyLine(emptySeries.container)).toBeNull();
-    expect(chipRoot(emptySeries.container).nextElementSibling).toBe(lineNoSeries);
+    expect(lineNoSeries!.closest('[data-testid="data-notes"]')).not.toBeNull();
   });
 
   it("4: leaves the chip/recency pairing intact (F-1) and the chip byte-identical (F-4)", () => {

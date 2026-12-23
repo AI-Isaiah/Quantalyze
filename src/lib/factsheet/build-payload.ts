@@ -10,6 +10,7 @@ import { captureToSentry } from "@/lib/sentry-capture";
 import type { FigureRecord } from "@/lib/figure-gate";
 import { rollingVol, rollingSharpe, rollingSortino, rollingCalendarStats, pickRollingWindow, ROLL_WINDOW_90D, ROLL_WINDOW_30D, ROLL_WINDOW_1Y_DAYS } from "./rolling";
 import { buildComparatorBlock, noneComparatorBlock, unavailableComparatorBlock } from "./comparator-block";
+import { MIN_PAIRED_OBSERVATIONS } from "./joint";
 import {
   BTC_DAILY,
   SPX_DAILY,
@@ -540,11 +541,11 @@ export function deriveSeriesBundle(
     coveredToEnd: false,
   };
   const correlations: CorrelationRow[] = [
-    { name: "BTC", rho: pairedCorr(stratAl, btcAl) },
-    { name: "ETH", rho: pairedCorr(stratAl, al.eth) },
-    { name: "S&P 500", rho: pairedCorr(stratAl, al.spx) },
-    { name: "Gold", rho: pairedCorr(stratAl, al.gld) },
-    { name: "US 10Y (IEF)", rho: pairedCorr(stratAl, al.ief) },
+    { name: "BTC", ...pairedCorr(stratAl, btcAl), through: btcAl.through },
+    { name: "ETH", ...pairedCorr(stratAl, al.eth), through: al.eth.through },
+    { name: "S&P 500", ...pairedCorr(stratAl, al.spx), through: al.spx.through },
+    { name: "Gold", ...pairedCorr(stratAl, al.gld), through: al.gld.through },
+    { name: "US 10Y (IEF)", ...pairedCorr(stratAl, al.ief), through: al.ief.through },
   ];
   // Full pairwise matrix — strategy short-name on the diagonal head so the matrix
   // reads as a self-similarity heatmap with one corner for the strategy.
@@ -558,7 +559,7 @@ export function deriveSeriesBundle(
   ];
   const correlationLabels = matrixSeries.map(s => s.name);
   const correlationMatrix: number[][] = matrixSeries.map((a, i) =>
-    matrixSeries.map((b, j) => (i === j ? 1 : pairedCorr(a.al, b.al))),
+    matrixSeries.map((b, j) => (i === j ? 1 : pairedCorr(a.al, b.al).rho)),
   );
 
   // Cash overrides with the persisted-overlay ann_vol; MTM uses its own.
@@ -1236,9 +1237,10 @@ function buildFromBuildableSeries(
 
 /**
  * Phase 169.5 (D-54, D-58 amendment) — the correlation of two aligned legs over
- * the indices paired for BOTH; NaN when fewer than two such indices remain.
+ * the indices paired for BOTH, and how many those are. Phase 308: rho is NaN below
+ * `MIN_PAIRED_OBSERVATIONS`, the floor alpha and beta already have.
  */
-function pairedCorr(a: CoveredAlignment, b: CoveredAlignment): number {
+function pairedCorr(a: CoveredAlignment, b: CoveredAlignment): { rho: number; paired: number } {
   const xs: number[] = [];
   const ys: number[] = [];
   for (let i = 0; i < a.returns.length; i++) {
@@ -1249,7 +1251,8 @@ function pairedCorr(a: CoveredAlignment, b: CoveredAlignment): number {
       ys.push(y);
     }
   }
-  return pearsonCorr(xs, ys);
+  const rho = xs.length < MIN_PAIRED_OBSERVATIONS ? NaN : pearsonCorr(xs, ys);
+  return { rho, paired: xs.length };
 }
 
 function pearsonCorr(a: number[], b: number[]): number {

@@ -118,3 +118,21 @@ describe("StrategyNameBlock — D-11 public-name preview", () => {
     expect(document.body.textContent).not.toMatch(/Only you see this name/);
   });
 });
+
+describe("StrategyNameBlock — what else is fixed, and how to ask for a change (Phase 305)", () => {
+  it.each(["pending_review", "published", "archived"] as const)("status %s links the contact form", (status) => {
+    renderBlock(status);
+    expect(
+      screen.getByText(/The asset class, how returns are calculated and the data source are fixed too\./),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "contact form" })).toHaveAttribute(
+      "href",
+      `/contact?topic=support&strategy=${STRATEGY_ID}`,
+    );
+  });
+
+  it.each(["private", "draft"] as const)("status %s says nothing about it", (status) => {
+    renderBlock(status);
+    expect(screen.queryByRole("link", { name: "contact form" })).not.toBeInTheDocument();
+  });
+});

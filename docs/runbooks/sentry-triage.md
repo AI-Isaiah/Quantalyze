@@ -83,10 +83,30 @@ by `src/lib/founder-alert.ts`.
 | `intro_request` | Act on the introduction (`/admin/intros`) |
 | `process_key_error_rate` | Investigate the `/api/process-key` errors |
 | `process_key_error_rate_warn` | Watch the `/api/process-key` error rate |
-| `process_key_no_attempts` | Check that `/api/process-key` is still being reached |
+| `process_key_failed` | Find out why the attempt failed: `flow_type`, `status` and `code` are in the event |
 | `lp_report_failed` | Find the failed run by its `correlation_id` in the Vercel log |
+| `factsheet_prices_stale` | Run `node scripts/refresh-factsheet-prices.mjs` and ship the changed files; sent once a month until then |
 
-A stored row that cannot be read is sent as `founder_alert=unreadable`.
+A stored row that cannot be read is sent as `founder_alert=unreadable`. A queued
+row of a kind that has since been removed arrives that way too.
+
+**`process_key_failed`** is raised by `src/lib/process-key-client.ts` when a
+process-key attempt fails and the user did not cause it:
+
+- the analytics service timed out, could not be reached or answered a 5xx, or
+  the circuit breaker was open;
+- our own configuration is wrong, or the service refused our service token (401,
+  or 403 without a code);
+- the exchange or terminal failed (424), or a 200 reply said the failure is
+  temporary (for a CSV only `CSV_UPSTREAM_FAIL` counts).
+
+It is not raised for the user's own input: a refused key, a bad file, a CSV rule
+verdict, a strategy they do not own, a validation error, a rate limit (429) or a
+duplicate. A quiet period raises nothing.
+
+`code` is `UNREADABLE` when the reply carried no usable code. One alert covers
+one flow, code and UTC hour, so later failures of the same kind in that hour are
+not sent. Look for them in the Vercel and Railway logs.
 
 **Who is notified.** The Sentry rule "Founder alert (304)" emails the issue
 owners, or the active members when there are none. It takes first seen,
@@ -109,6 +129,22 @@ SELECT id, subject, created_at
 
 The Python service's ops alerts are separate. They carry `ops_alert_event` and
 have their own rule, "Ops alert: outage (164.6.8)".
+
+## Probe alerts (Phase 310)
+
+The nightly npm audit (`nightly.yml`) and the hourly production prober
+(`prod-prober.yml`) raise one ops alert when they find something new, with source
+`nightly_probe` or `prod_prober`. The event names the new findings, and its tag
+`probe_run_url` links the run. A standing finding is not repeated. The open GitHub
+issue lists everything that is still found.
+
+The alert goes through the analytics service (`POST /api/probe-alert`). When that
+service or Sentry does not take it, a GitHub issue "A founder alert could not be
+delivered through Sentry" opens, and every run sends the alert again until it is
+delivered, also when the finding has cleared by then. A lasting one usually means the
+service refuses the `ANALYTICS_SERVICE_KEY` secret. The state is the hidden
+`probe-state` line in the probe's issue. Deleting that line makes the next run alert on
+everything it finds.
 
 ## Unverified — confirm in the Sentry UI
 

@@ -6,7 +6,7 @@ import { StrategyNameBlock } from "@/components/strategy/StrategyNameBlock";
 import { ApiKeyManager } from "@/components/strategy/ApiKeyManager";
 import { CsvStrategyEditNote } from "@/components/strategy/CsvStrategyEditNote";
 import { KeyPermissionBadge } from "@/components/connect/KeyPermissionBadge";
-import type { Strategy } from "@/lib/types";
+import type { OwnerStrategy } from "@/lib/types";
 import { publicNamePreview } from "@/lib/strategy-display";
 import {
   readCompositeMemberKeyIds,
@@ -70,7 +70,7 @@ export default async function EditStrategyPage({
     .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id`)
     .eq("id", id)
     .eq("user_id", user.id)
-    .single<Strategy & { source: string | null }>();
+    .single<OwnerStrategy & { source: string | null }>();
 
   if (!strategy) {
     return (
@@ -222,6 +222,7 @@ export default async function EditStrategyPage({
                 strategyName={strategy.name}
                 currentKeyId={strategy.api_key_id ?? null}
                 keyShape={keyShape}
+                strategyStatus={strategy.status}
                 compositeMemberKeyIds={compositeMemberKeyIds}
               />
               {/*

@@ -34,7 +34,7 @@ import type { DailyPrice, DailyReturn, FactsheetPayload } from "@/lib/factsheet/
 import { applyHeadlineBasis } from "@/lib/factsheet/composite-read-path";
 import { FactsheetProvider, useXRange } from "./factsheet-context";
 import { BasisProvider, useBasis, type Basis } from "./basis-context";
-import { MetricsColumn, headlineCoverageNote, isHeadlineWithheld } from "./MetricsColumn";
+import { MetricsColumn, headlineCoverageNote, isHeadlineWithheld, yearRowLabel } from "./MetricsColumn";
 import { FactsheetBody } from "./FactsheetView";
 import { WHEEL_SETTLE_MS } from "./TimeSeriesChart";
 import { ownerStateLine } from "@/lib/status-surface-copy";
@@ -889,14 +889,14 @@ describe("D-15 extended: Rail follows the strip", () => {
     const { container } = renderColumn(withHeadlineNaN(payloadWithComparator(WITHHELD_DQ)));
     const cell = railValueCell(container);
     expect(cell.textContent).toBe("—");
-    expect(cell.className).not.toContain("text-accent");
+    expect(cell.className).not.toContain("font-medium");
   });
 
   it("R2 (contrast): a Dated row with the same comparator keeps a numeric, accented rail Alpha (ann)", () => {
     const { container } = renderColumn(payloadWithComparator(DATED));
     const cell = railValueCell(container);
     expect(cell.textContent).toMatch(/\d/);
-    expect(cell.className).toContain("text-accent");
+    expect(cell.className).toContain("font-medium");
   });
 
   it("R3 (with D-14): recomputing and failed Withheld rows dash the rail Alpha (ann) too", () => {
@@ -905,7 +905,7 @@ describe("D-15 extended: Rail follows the strip", () => {
       const { container, unmount } = renderColumn(withHeadlineNaN(payloadWithComparator(dq)));
       const cell = railValueCell(container);
       expect(cell.textContent, cause).toBe("—");
-      expect(cell.className, cause).not.toContain("text-accent");
+      expect(cell.className, cause).not.toContain("font-medium");
       unmount();
     }
   });
@@ -944,7 +944,7 @@ describe("D-15 extended: Rail follows the strip", () => {
     for (const label of ["Beta", "Information Ratio"]) {
       const cell = railValueCell(container, label);
       expect(cell.textContent, label).toBe("—");
-      expect(cell.className, label).not.toContain("text-accent");
+      expect(cell.className, label).not.toContain("font-medium");
     }
   });
 });
@@ -1149,7 +1149,7 @@ describe("D-15 extended again: Dash all of them", () => {
     if ("error" in withheld) throw new Error(`Withheld read failed: ${withheld.error}`);
     expect(dated.text, "premise: the Dated cell carries a digit").toMatch(/\d/);
     expect(withheld.text).toBe(c.ci ? "[—, —]" : "—");
-    expect(withheld.cls).not.toContain("text-accent");
+    expect(withheld.cls).not.toContain("font-medium");
     expect(withheld.style).not.toContain("--color-positive");
     expect(withheld.style).not.toContain("--color-negative");
   }, SNAPSHOT_TIMEOUT_MS);
@@ -1350,7 +1350,7 @@ describe("D-15 extended again: Dash all of them", () => {
 
     it("WR-01 (superseded by Phase 237 FACT-01, Q2): the old last-year dash is gone; on a clean row the last year still carries the Year-to-date digits, on a Withheld row neither panel prints a row", () => {
       const ytd = (c: HTMLElement) => {
-        const cell = readCell(c, { id: "ytd", panel: "Returns", row: "Year-to-date", col: 1 });
+        const cell = readCell(c, { id: "ytd", panel: "Returns", row: yearRowLabel(payloadWithComparator(CLEAN).strategyMetrics.end), col: 1 });
         if ("error" in cell) throw new Error(cell.error);
         return cell.text;
       };
@@ -1433,7 +1433,7 @@ describe("D-15 extended again: Dash all of them", () => {
         const cell = readCell(container, { id: row, panel: "Rolling Metrics", row, col: 1 });
         if ("error" in cell) throw new Error(cell.error);
         expect(cell.text, `Now: ${row}`).toBe("—");
-        expect(cell.cls, `Now: ${row}`).not.toContain("text-accent");
+        expect(cell.cls, `Now: ${row}`).not.toContain("font-medium");
       }
     });
 

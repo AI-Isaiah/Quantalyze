@@ -65,7 +65,7 @@
 # .limit(1). First commit carrying HOLDINGS_ROW_CAP: a953d5b5b (Phase 167.1.2). The other five
 # named candidates were defects, fixed by plans 277-08, 277-09 and 277-15: fixed, never ledgered.
 #
-# ENTRY_COUNT: 82
+# ENTRY_COUNT: 84
 ts	src/app/(dashboard)/admin/deletion-requests/page.tsx	profiles	AdminDeletionRequestsPage	1	IN	# id list = user_id of the rows of a .limit(200) read of data_deletion_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	profiles	AdminIntrosPage	1	IN	# id list = allocator ids of the rows of a .limit(200) read of contact_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	strategies	AdminIntrosPage	1	IN	# id list = strategy_id and replacement_for of the same .limit(200) read; strategies.id is the primary key
@@ -83,12 +83,14 @@ ts	src/app/(dashboard)/recommendations/page.tsx	strategies	RecommendationsPage	1
 ts	src/app/(dashboard)/strategies/new/wizard/steps/MetadataStep.tsx	discovery_categories	MetadataStep	1	REF	# closed reference table of discovery categories, curated by the platform
 ts	src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx	strategy_keys	SyncPreviewStep	1	PS	# the members of one composite strategy; the composite routes cap members at MAX_COMPOSITE_MEMBERS = 10
 ts	src/app/(dashboard)/strategies/page.tsx	strategies	StrategiesPage	1	PS	# one manager's own strategies, created by that manager; no time-driven writer
+ts	src/app/(dashboard)/strategies/page.tsx	strategies	StrategiesPage	2	PS	# the same manager's rows as the row above, only those holding a review note (Phase 305)
 ts	src/app/(dashboard)/strategies/page.tsx	strategy_shares	StrategiesPage	1	IN	# strategy_id list = the owner's unpublished strategies; strategy_shares_strategy_id_key is unique
 ts	src/app/(dashboard)/strategies/page.tsx	strategy_keys	StrategiesPage	1	PS	# links between one manager's strategies and keys, each an explicit user action
 ts	src/app/(dashboard)/strategies/page.tsx	api_keys	StrategiesPage	1	IN	# id list = the key ids of the owner's strategies; api_keys.id is the primary key
 ts	src/app/api/admin/allocators/[id]/holdings/route.ts	portfolio_strategies	GET	1	PS	# membership of one allocator's portfolio; the portfolio cap MAX_PORTFOLIO_STRATEGIES = 100 applies on write
 ts	src/app/api/admin/compute-jobs/route.ts	compute_job_kinds	GET	1	REF	# closed reference table of compute job kinds
 ts	src/app/api/admin/match/decisions/route.ts	match_decisions	DELETE	1	MUT	# a delete of one sent_as_intro pair; uniq_match_dec_sent_per_pair and the per-holding unique indexes bound the match to a row or two
+ts	src/app/api/admin/match/decisions/route.ts	match_decisions	POST	2	MUT	# a delete of one pair's opposite keep or skip: match_decisions_kind_voluntary_add forces original_holding_ref to NULL, and uniq_match_dec_thumbup_per_pair_holding / uniq_match_dec_thumbdown_per_pair_holding then allow one row
 ts	src/app/api/admin/match/eval/route.ts	profiles	GET	1	IN	# id list = allocator ids of the eval's missed rows, which the Python service caps with missed[:50] in services/match_eval.py; profiles.id is the primary key. READ IN 277-04
 ts	src/app/api/admin/match/eval/route.ts	strategies	GET	1	IN	# id list = strategy ids of the same missed rows (at most 50); strategies.id is the primary key. READ IN 277-04
 ts	src/app/api/admin/partner-import/route.ts	profiles	POST	1	IN	# email list is at most MAX_IMPORT_ROWS = 500 (managers plus allocators, deduplicated). READ IN 277-04: profiles.email carries NO unique index, but it is derived from auth.users.email (handle_new_user and sync_profile_email_from_auth), which is unique, so it is one profile per listed email; reaching the cap would need on average two profiles per listed email

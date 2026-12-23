@@ -12,7 +12,7 @@ export default async function BrowseLayout({
   return (
     <div className="min-h-full bg-white">
       {/* Minimal nav */}
-      <header className="border-b border-border bg-white sticky top-0 z-10">
+      <header className="border-b border-border bg-white sticky top-0 z-20">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 md:px-8">
           <Link
             href="/"

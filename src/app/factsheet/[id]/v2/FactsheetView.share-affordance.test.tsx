@@ -241,15 +241,15 @@ describe("D-09 — the PUBLISHED lane is byte-identical: query-param URL, no min
     await waitFor(() => expect(shareButton(container).textContent).toBe(LABEL_COPIED));
   });
 
-  it("a clipboard denial leaves the label alone and flashes NO success (FINDING-9, unchanged)", async () => {
+  it("a clipboard denial says so and flashes NO success (FINDING-9; it was only logged before Phase 313)", async () => {
     givenClipboardDenied();
     const { container } = renderBody();
 
     fireEvent.click(shareButton(container));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(container.textContent).toContain("Couldn't copy: use the address bar"));
     expect(container.textContent).not.toContain(LABEL_COPIED);
-    expect(shareButton(container).textContent).toBe(LABEL_COPY);
   });
 });
 

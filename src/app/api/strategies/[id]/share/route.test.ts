@@ -202,6 +202,7 @@ vi.mock("@/lib/sentry-capture", () => ({
 }));
 
 import { POST } from "./route";
+import { assertProfileApproved } from "@/lib/api/approval-gate";
 import { verifyShareToken } from "@/lib/strategy-share-token";
 
 const VALID_USER: AuthUser = {
@@ -322,6 +323,19 @@ describe("POST /api/strategies/[id]/share — B15 ordering and the refusal arms"
     const res = await POST(makeReq(), makeCtx());
     expect(res.status).toBe(401);
     expect(res.headers.get("Cache-Control")).toContain("no-store");
+    expect(recorders.rateLimitCalls).toHaveLength(0);
+    expect(recorders.rpcCalls).toHaveLength(0);
+  });
+
+  it("an account that waits for approval gets the gate's 403, and nothing is read or minted", async () => {
+    seedOwned();
+    seedMint();
+    const refusal = NextResponse.json({ error: "Account pending approval" }, { status: 403 });
+    vi.mocked(assertProfileApproved).mockResolvedValueOnce(refusal);
+    const res = await POST(makeReq(), makeCtx());
+    expect(res).toBe(refusal);
+    expect(vi.mocked(assertProfileApproved)).toHaveBeenLastCalledWith(expect.anything(), VALID_USER.id);
+    expect(recorders.queries).toHaveLength(0);
     expect(recorders.rateLimitCalls).toHaveLength(0);
     expect(recorders.rpcCalls).toHaveLength(0);
   });

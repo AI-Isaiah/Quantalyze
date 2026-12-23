@@ -4320,8 +4320,11 @@ export function ScenarioComposer({
       sortino: legsPending
         ? null
         : gatedValue(scenarioMetrics.sortino, blendGateState),
+      // U29: the strip dates its return by these days. With no common window they cover every
+      // selected leg, one with no weight included, so the strip gets none and prints no date.
+      portfolio_daily_returns: coverageWindow ? scenarioMetrics.portfolio_daily_returns : undefined,
     }),
-    [scenarioMetrics, blendGateState, legsPending],
+    [scenarioMetrics, blendGateState, legsPending, coverageWindow],
   );
   // ONE muted caption: the withheld reason, or the short-track note. Absent for
   // a full record, an unknown record, and an empty blend (nothing to explain).
@@ -5584,6 +5587,9 @@ export function ScenarioComposer({
             type="text"
             value={nameValue}
             onChange={(e) => setNameValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !savePending) handleNameSubmit();
+            }}
             placeholder="Name this scenario"
             aria-label="Name this scenario"
             className="min-w-[220px] rounded-md border border-border px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/50"

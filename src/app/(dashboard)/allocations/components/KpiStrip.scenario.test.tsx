@@ -187,7 +187,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
     expect(maxDdDelta!.getAttribute("aria-label") ?? "").toMatch(/improved/);
   });
 
-  it("T4: mode='scenario' YTD TWR regression → text-negative token", () => {
+  it("T4: mode='scenario' Cumulative Return regression → text-negative token", () => {
     const { container } = render(
       <KpiStrip
         analytics={{
@@ -205,7 +205,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
       />,
     );
     const twrDelta = container.querySelector(
-      '[aria-label^="YTD TWR delta vs current allocation:"]',
+      '[aria-label^="Cumulative Return delta vs current allocation:"]',
     );
     expect(twrDelta).not.toBeNull();
     expect(figureOf(twrDelta!).className).toMatch(/text-negative/);
@@ -396,7 +396,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
 
   // ---------------------------------------------------------------------------
   // M-0084 — noise-floor coverage beyond Sharpe. T5 only pins the Sharpe
-  // noise floor. Max DD and YTD TWR each carry their own KPI_NOISE_FLOOR entry
+  // noise floor. Max DD and Cumulative Return each carry their own KPI_NOISE_FLOOR entry
   // (0.01). A regression that hardcoded the Sharpe threshold for every metric
   // (or dropped a per-metric entry so it fell to the 0.01 default with the
   // wrong direction) would ship green. These cases pin the neutral
@@ -432,7 +432,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
     expect(maxDdDelta!.getAttribute("aria-label") ?? "").toMatch(/no change/);
   });
 
-  it("M-0084: YTD TWR sub-noise-floor delta (|Δ| < 0.01) → text-text-muted 'no change'", () => {
+  it("M-0084: Cumulative Return sub-noise-floor delta (|Δ| < 0.01) → text-text-muted 'no change'", () => {
     const noiseLive: ComputedMetrics = { ...LIVE_METRICS, twr: 0.15 };
     const noiseScenario: ComputedMetrics = {
       ...LIVE_METRICS,
@@ -454,7 +454,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
         liveMetrics={noiseLive}
       />,
     );
-    const twrDelta = container.querySelector('[aria-label^="YTD TWR delta vs current allocation:"]');
+    const twrDelta = container.querySelector('[aria-label^="Cumulative Return delta vs current allocation:"]');
     expect(twrDelta).not.toBeNull();
     expect(figureOf(twrDelta!).className).toMatch(/text-text-muted/);
     expect(twrDelta!.getAttribute("aria-label") ?? "").toMatch(/no change/);
@@ -526,7 +526,7 @@ describe("KpiStrip — scenario delta names its baseline (170.1-03)", () => {
   });
 
   it("a regression keeps its tone on the figure while the suffix stays muted", () => {
-    const pill = scenarioPill(SCENARIO_REGRESSION, "YTD TWR");
+    const pill = scenarioPill(SCENARIO_REGRESSION, "Cumulative Return");
     expect(figureOf(pill).className).toMatch(/text-negative/);
     expect(suffixOf(pill).className).toMatch(/text-text-muted/);
     expect(suffixOf(pill).className).not.toMatch(/text-negative/);
