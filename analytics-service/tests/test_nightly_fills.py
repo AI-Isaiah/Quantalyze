@@ -48,11 +48,14 @@ class _Query(FakeQuery):
 
 
 class _Db(FakeDb):
-    def __init__(self, stored: list[dict[str, Any]]) -> None:
+    def __init__(self, stored: list[dict[str, Any]], unread_from: str | None = None) -> None:
         super().__init__({
             "trades": [{"id": f["exchange_fill_id"], "strategy_id": SID, **f} for f in stored],
             "strategies": [{"id": SID, "user_id": "u", "name": "S"}],
             "portfolio_strategies": [],
+            "strategy_fills_reread_bounds": [
+                {"strategy_id": SID, "api_key_id": "key-1", "unread_from": unread_from}
+            ] if unread_from else [],
         })
         self.writes: list[tuple[str, Any]] = []
 
@@ -76,11 +79,11 @@ def _fill(fill_id: str, age: timedelta, exchange: str = "bybit") -> dict[str, An
 
 async def _run(
     db: _Db, monkeypatch: pytest.MonkeyPatch, *, fetched: Any, exchange: str = "bybit",
-    flags: dict[str, Any] | None = None,
+    flags: dict[str, Any] | None = None, load_markets: AsyncMock | None = None,
 ) -> tuple[Any, AsyncMock, MagicMock]:
     monkeypatch.setattr(job_worker, "_RAW_TRADE_INGESTION_ENABLED", True)
     ctx = MagicMock()
-    ctx.exchange = AsyncMock()
+    ctx.exchange = MagicMock(markets=None, load_markets=load_markets or AsyncMock(), close=AsyncMock())
     ctx.supabase = db
     ctx.key_row = {"id": "key-1", "exchange": exchange}
     fetch = AsyncMock(side_effect=fetched) if isinstance(fetched, Exception) else AsyncMock(return_value=fetched)
@@ -146,6 +149,11 @@ async def test_a_bybit_read_stopped_by_its_budget_keeps_the_completed_windows_an
     ("exchange", "flags", "kept"),
     [
         ("okx", {"sync_truncated_okx": True}, set()),
+        # the venue no longer serves the days right after the last stored fill
+        ("okx", {"okx_fills_reach_clamped": True}, set()),
+        ("binance", {"binance_fills_reach_clamped": True}, set()),
+        # quantities are contracts, not coins, and a stored row is never corrected
+        ("okx", {"okx_unknown_ctval": True}, set()),
         ("binance", {"binance_partial_symbols": ["ETHUSDT"]}, set()),
         # complete through ten hours ago: the newer fill may have an unread one before it
         ("binance", {"binance_deadline_symbols": ["ETHUSDT"],
@@ -214,3 +222,54 @@ def test_batches_are_written_oldest_first_so_a_failure_leaves_no_hole() -> None:
         asyncio.run(job_worker._store_fills_since_last(_Failing(), SID, fills, {}))
     stored = {r["exchange_fill_id"] for r in upserted[0]}
     assert stored == {f"f{i}" for i in range(50, 150)}
+
+
+@pytest.mark.asyncio
+async def test_a_recorded_unread_span_stops_the_store_until_a_sync_reads_it(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A sync that lost a span records where it starts. Storing newer fills would hide the hole
+    behind a panel that looks current."""
+    db = _Db(
+        [_fill("last", timedelta(days=2))], unread_from=(NOW - timedelta(days=40)).isoformat()
+    )
+    await _run(db, monkeypatch, fetched=[_fill("new", timedelta(hours=1))])
+    assert db.fill_ids() == {"last"}
+    assert any(r.levelname == "ERROR" and "unread since" in r.message for r in caplog.records)
+
+
+@pytest.mark.asyncio
+async def test_new_fills_of_a_never_synced_strategy_are_reported(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    await _run(_Db([]), monkeypatch, fetched=[_fill("new", timedelta(hours=1))])
+    assert any(r.levelname == "ERROR" and "needs a sync" in r.message for r in caplog.records)
+    caplog.clear()
+    await _run(_Db([]), monkeypatch, fetched=[])
+    assert not [r for r in caplog.records if r.levelname == "ERROR"]
+
+
+@pytest.mark.asyncio
+async def test_binance_reads_back_past_the_daily_symbol_discovery(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A symbol first traded yesterday morning may be known only after today's snapshot, when the
+    other symbols' newest fill is already a day past its opening fill."""
+    last = _fill("last", timedelta(hours=2), "binance")
+    _, fetch, _ = await _run(_Db([last]), monkeypatch, fetched=[], exchange="binance")
+    assert fetch.await_args is not None
+    last_ms = int(datetime.fromisoformat(last["timestamp"]).timestamp() * 1000)
+    assert fetch.await_args.kwargs["since_ms"] <= last_ms - 2 * 86_400_000
+
+
+@pytest.mark.asyncio
+async def test_okx_markets_are_loaded_before_the_read_that_needs_the_contract_sizes(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """ccxt raises a TypeError on OKX after it has set the markets; the read goes on."""
+    load = AsyncMock(side_effect=TypeError("'<' not supported"))
+    db = _Db([_fill("last", timedelta(days=2), "okx")])
+    await _run(db, monkeypatch, fetched=[_fill("new", timedelta(hours=1), "okx")],
+               exchange="okx", load_markets=load)
+    load.assert_awaited_once()
+    assert db.fill_ids() == {"last", "new"}

@@ -19810,16 +19810,26 @@ async def _store_fills_since_last(
     """Upsert the fills the nightly read returned (Phase 308), oldest first.
 
     The next read starts at the newest stored fill, so what is stored must have no hole behind it.
-    A read that lost a span (a truncated walk, a failed Binance symbol) stores nothing; a stopped
-    Binance read stores up to the instant every symbol is complete through. Batches go oldest
+    A read that lost a span (a truncated walk, a failed Binance symbol, a start older than the venue
+    serves) or could not size a contract (`okx_unknown_ctval`: a stored row is never corrected)
+    stores nothing; a stopped Binance read stores up to the instant every symbol is complete
+    through. Batches go oldest
     first, so a failure or a cancel between two of them leaves a complete prefix. The sync cursors
     (`api_keys`, the re-read bound) are not touched: they describe the sync job's own reads."""
-    if dq_flags.get("binance_partial_symbols") or any(
-        key.startswith("sync_truncated_") and value for key, value in dq_flags.items()
-    ):
+    lost = [
+        key
+        for key, value in dq_flags.items()
+        if value
+        and (
+            key in ("binance_partial_symbols", "okx_unknown_ctval")
+            or key.startswith("sync_truncated_")
+            or key.endswith("_fills_reach_clamped")
+        )
+    ]
+    if lost:
         logger.error(
-            "reconcile_strategy: the fills read for strategy %s is incomplete; storing none of it",
-            strategy_id,
+            "reconcile_strategy: the fills read for strategy %s is incomplete (%s); storing none "
+            "of it", strategy_id, ", ".join(sorted(lost)),
         )
         return
     dated = sorted(
@@ -19884,17 +19894,33 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
 
     # Phase 308: read from the last stored fill of the key's venue. With no stored fill, or a
     # failed read of it, nothing is stored: the 24h window alone would start a record in its middle,
-    # and the next sync would seed from it past the days before.
+    # and the next sync would seed from it past the days before. The same when a sync recorded a
+    # span it did not read (the re-read bound): the last stored fill then has a hole behind it, and
+    # only a sync reads from the bound and clears it.
     stores_fills = False
+    never_synced = False
     if _RAW_TRADE_INGESTION_ENABLED and ctx.key_row.get("exchange") in ("binance", "okx", "bybit"):
         last_fill_iso, _last_fill_err = await db_execute(
             lambda: load_strategy_fill_high_water(
                 ctx.supabase, strategy_id, exchange=ctx.key_row["exchange"]
             )
         )
+        reread_from, reread_err = await db_execute(
+            lambda: load_strategy_fills_reread_bound(ctx.supabase, strategy_id, ctx.key_row["id"])
+        )
         last_fill_ms = parse_since_ms(last_fill_iso)
-        if last_fill_ms is not None:
+        never_synced = last_fill_ms is None and _last_fill_err is None
+        if reread_from is not None:
+            logger.error(
+                "reconcile_strategy: strategy %s has fills unread since %s; storing no newer one "
+                "until a sync reads them", strategy_id, reread_from,
+            )
+        elif last_fill_ms is not None and reread_err is None:
             stores_fills = True
+            if ctx.key_row["exchange"] == "binance":
+                # Binance is read per known symbol, and a new symbol is known only from the daily
+                # position snapshot: go back far enough to read its first fills.
+                last_fill_ms -= 3 * 86_400_000
             since_ms = last_fill_ms if since_ms is None else min(since_ms, last_fill_ms)
     bybit_stop: BybitTradeWindowIncomplete | None = None
     fills_dq_flags: dict[str, Any] = {}
@@ -19908,6 +19934,14 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
     from services.exchange import ColdStartSymbolDiscoveryError
 
     try:
+        okx_client: Any = ctx.exchange if ctx.key_row.get("exchange") == "okx" else None
+        if stores_fills and okx_client is not None and not okx_client.markets:
+            # OKX counts a fill in contracts and the sizes come from the markets, which nothing
+            # else in this job loads. ccxt sets them and then raises this TypeError on a null id.
+            try:
+                await okx_client.load_markets()
+            except TypeError:
+                logger.warning("reconcile_strategy: OKX load_markets raised on a null market id")
         exchange_fills = await fetch_raw_trades(
             ctx.exchange, strategy_id, ctx.supabase, since_ms=since_ms
         )
@@ -19979,6 +20013,11 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
         except Exception:  # pragma: no cover - defensive cleanup
             pass
 
+    if never_synced and exchange_fills:
+        logger.error(
+            "reconcile_strategy: strategy %s has new fills but none stored from its venue; it needs "
+            "a sync", strategy_id,
+        )
     if stores_fills:
         await _store_fills_since_last(ctx.supabase, strategy_id, exchange_fills, fills_dq_flags)
     if bybit_stop is not None:
