@@ -27,7 +27,7 @@ import { VAR_METHOD_LINE } from "@/lib/figure-gate";
 import type { FigureRecord } from "@/lib/figure-gate";
 import { countFactsheetCensus } from "../../../../../scripts/factsheet-census/count";
 import { FactsheetProvider, useXRange } from "./factsheet-context";
-import { MetricsColumn, type MetricsPart } from "./MetricsColumn";
+import { MetricsColumn, yearRowLabel, type MetricsPart } from "./MetricsColumn";
 import { censusPayloadA, censusPayloadB, censusPayloadC } from "./test-fixtures/census-payloads";
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
@@ -161,7 +161,7 @@ describe("part=\"main\": the one Main metrics table", () => {
     expect(groups[0].labels).toEqual(["Start Date", "End Date", "Years Observed"]);
     // The month row's wording follows the clock (AD-10), so its slot is matched by pattern.
     expect(groups[1].labels[0]).toMatch(MONTH_ROW);
-    expect(groups[1].labels.slice(1)).toEqual(["Year-to-date", "3 Month", "6 Month", "1 Year", "Win Rate (days)", "Profit Factor"]);
+    expect(groups[1].labels.slice(1)).toEqual([yearRowLabel(censusPayloadA().strategyMetrics.end), "3 Month", "6 Month", "1 Year", "Win Rate (days)", "Profit Factor"]);
     expect(groups[2].labels).toEqual([
       "Longest DD (days)",
       "VaR 95%",
@@ -244,7 +244,7 @@ describe("part=\"main\": the one Main metrics table", () => {
     });
     expect(r.container.querySelector('[data-testid="window-trailing-note"]')).not.toBeNull();
     const labels = rowsOf(r.container).map((x) => x.label);
-    for (const gone of ["Year-to-date", "3 Month", "6 Month", "1 Year"]) expect(labels).not.toContain(gone);
+    for (const gone of [yearRowLabel(censusPayloadA().strategyMetrics.end), "3 Month", "6 Month", "1 Year"]) expect(labels).not.toContain(gone);
     expect(labels.some((l) => MONTH_ROW.test(l))).toBe(false);
     // Win Rate and Profit Factor read the slice and stay.
     expect(labels).toEqual(expect.arrayContaining(["Win Rate (days)", "Profit Factor", "Start Date"]));
