@@ -26,6 +26,8 @@ import {
   recordFromScalars,
   type RecordScalarRow,
 } from "@/lib/figure-record-scalars";
+import { coveredSeriesEnd } from "@/lib/freshness";
+import { TINY_BASE_DAYS_FLAG, readTinyBaseDays } from "@/lib/tiny-base-flag";
 import { withPublishedOnly } from "@/lib/visibility";
 import type { AllocatorOwnPreferences } from "@/lib/preferences";
 
@@ -330,7 +332,10 @@ export default async function RecommendationsPage() {
       const hold = analyticsHold(r);
       computedById.set(r.strategy_id, hold.admitted);
       updatingById.set(r.strategy_id, hold.updating);
-      seriesEndById.set(r.strategy_id, r.series_end ?? null);
+      // Phase 302: a day measured without a return row covers the series for the badge.
+      const flags = effectiveDataQualityFlags(r).flags;
+      const lastStated = readTinyBaseDays(flags?.[TINY_BASE_DAYS_FLAG]).at(-1);
+      seriesEndById.set(r.strategy_id, coveredSeriesEnd(r.series_end, lastStated));
       tradesFetchedAtById.set(r.strategy_id, r.trades_fetched_at ?? null);
       // Phase 252 plan 03 (W5): the options-book reason comes from the EFFECTIVE flags generation
       // (live flags carrying the success marker, else the last-success snapshot bound to this
@@ -339,7 +344,7 @@ export default async function RecommendationsPage() {
       // record; the blob stays server-side. It is not an alias on the select.
       scalarsById.set(r.strategy_id, {
         ...r,
-        mtm_gated_reason: effectiveDataQualityFlags(r).flags?.mtm_gated_reason,
+        mtm_gated_reason: flags?.mtm_gated_reason,
       });
     }
     if (classError) {

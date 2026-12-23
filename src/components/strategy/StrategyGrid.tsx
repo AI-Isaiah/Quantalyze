@@ -188,7 +188,7 @@ export function StrategyGrid({
                   {seriesVerdict && (
                     <StaleSeriesChip
                       verdict={seriesVerdict.verdict}
-                      seriesEnd={s.analytics.series_end}
+                      seriesEnd={s.analytics.covered_through ?? s.analytics.series_end}
                       ageDays={seriesVerdict.ageDays}
                       thresholdDays={seriesVerdict.thresholdDays}
                     />
@@ -220,7 +220,7 @@ export function StrategyGrid({
                      series-recency. Both render paths are covered so the class
                      cannot re-open through whichever one a future page
                      mounts. */
-                  seriesEnd={s.analytics.series_end ?? null}
+                  seriesEnd={s.analytics.covered_through ?? s.analytics.series_end ?? null}
                   /* Phase 167.1.2.2.2 / SC-4, D-07 — the trade-fetch claim is
                      the cron's own record (`trades_fetched_at`), seen by every
                      viewer (D-06).

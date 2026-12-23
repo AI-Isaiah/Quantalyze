@@ -574,6 +574,23 @@ describe("SC8 · /recommendations — every recommended record states where its 
     expect(card.queryByText(/^Trades fetched /)).toBeNull();
   });
 
+  it("AGE1b: a series that ended 200 days ago is current when the finished run states a day measured yesterday (Phase 302)", async () => {
+    const row = {
+      strategy_id: IDS[0],
+      computation_status: "complete",
+      computed_at: hoursAgo(1),
+      series_end: dateDaysAgo(200),
+      trades_fetched_at: hoursAgo(1),
+    };
+    seeded.statusRows = [
+      { ...row, data_quality_flags: { cumulative_method: "geometric", tiny_base_days: [dateDaysAgo(2), dateDaysAgo(1)] } },
+    ];
+    await renderPage();
+    const card = within(cardFor(NAMES[0]));
+    expect(card.queryByText(/Track record ends/)).toBeNull();
+    expect(card.queryByText(/^Trades fetched 1h ago$/)).not.toBeNull();
+  });
+
   it("AGE2: a series that ended yesterday renders the fresh trade-fetch state (the cron's record, not the compute time)", async () => {
     await renderPage();
     const card = within(cardFor(NAMES[1]));

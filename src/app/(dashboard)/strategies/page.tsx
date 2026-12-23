@@ -1115,7 +1115,7 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
       createdAt: s.created_at,
       chipStatus: rowChipStatus(s),
       analyticsUpdating: s.analytics.analytics_updating === true,
-      seriesEnd: s.analytics.series_end,
+      seriesEnd: s.analytics.covered_through ?? s.analytics.series_end,
       assetClass: s.asset_class,
       feedingKeySyncStatuses: (feedingKeyIdsByStrategy.get(s.id) ?? []).map(
         (id) => keysById.get(id)?.sync_status,

@@ -110,6 +110,7 @@ import {
 import { MARKS_SINCE_FLAG, MARKS_TRAILING_SINCE_FLAG, parseMarksStart } from "./nav-marks-start";
 import { OPTIONS_ACTIVITY_FLAG, OPTIONS_CASH_BASIS_FLAG, isOptionsCashBasis } from "./options-cash-basis-flag";
 import { TINY_BASE_DAYS_FLAG, readTinyBaseDays } from "@/lib/tiny-base-flag";
+import { coveredSeriesEnd } from "@/lib/freshness";
 import { analyticsHold } from "@/lib/analytics-hold";
 import { holdCapture } from "@/lib/hold-capture";
 import {
@@ -701,9 +702,13 @@ export const COMPARE_ANALYTICS_COLUMNS =
  * rows are shaped by `shapeRowAnalytics` exactly like Discovery's. It stays an
  * explicit allowlist and is never replaced by `strategy_analytics (*)`
  * (RANK-02): a wildcard would put the private blobs above on the wire.
+ *
+ * Phase 302 plan 04 - `last_stated_day` and its `last_success_` twin are the LAST element of the
+ * stored `tiny_base_days` list (written in ascending order), one `->>` day scalar each: the list
+ * never crosses. They feed `covered_through` and `shapeStoredAnalytics` deletes both.
  */
 export const CATEGORY_RANKING_ANALYTICS_COLUMNS =
-  "computed_at, computation_status, cumulative_return, cagr, sharpe, calmar, max_drawdown, volatility, six_month_return, sparkline_returns, sparkline_drawdown, three_month:metrics_json->three_month, series_end:returns_series->-1->>date, series_start:returns_series->0->>date, headline_since:data_quality_flags->>headline_since, record_observations:metrics_json->record_observations, native_unit:data_quality_flags->>native_unit, cumulative_method:data_quality_flags->>cumulative_method, last_success_cumulative_method:data_quality_flags->last_success_snapshot->flags->>cumulative_method, last_success_computed_at:data_quality_flags->last_success_snapshot->>computed_at, last_success_native_unit:data_quality_flags->last_success_snapshot->flags->>native_unit, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason, unit_switch_coin:data_quality_flags->unit_switch->>coin, unit_switch_last_usd_day:data_quality_flags->unit_switch->>last_usd_day, unit_switch_first_coin_day:data_quality_flags->unit_switch->>first_coin_return_day, last_success_unit_switch_coin:data_quality_flags->last_success_snapshot->flags->unit_switch->>coin, last_success_unit_switch_last_usd_day:data_quality_flags->last_success_snapshot->flags->unit_switch->>last_usd_day, last_success_unit_switch_first_coin_day:data_quality_flags->last_success_snapshot->flags->unit_switch->>first_coin_return_day, trades_fetched_at";
+  "computed_at, computation_status, cumulative_return, cagr, sharpe, calmar, max_drawdown, volatility, six_month_return, sparkline_returns, sparkline_drawdown, three_month:metrics_json->three_month, series_end:returns_series->-1->>date, series_start:returns_series->0->>date, headline_since:data_quality_flags->>headline_since, record_observations:metrics_json->record_observations, native_unit:data_quality_flags->>native_unit, cumulative_method:data_quality_flags->>cumulative_method, last_success_cumulative_method:data_quality_flags->last_success_snapshot->flags->>cumulative_method, last_success_computed_at:data_quality_flags->last_success_snapshot->>computed_at, last_success_native_unit:data_quality_flags->last_success_snapshot->flags->>native_unit, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason, unit_switch_coin:data_quality_flags->unit_switch->>coin, unit_switch_last_usd_day:data_quality_flags->unit_switch->>last_usd_day, unit_switch_first_coin_day:data_quality_flags->unit_switch->>first_coin_return_day, last_success_unit_switch_coin:data_quality_flags->last_success_snapshot->flags->unit_switch->>coin, last_success_unit_switch_last_usd_day:data_quality_flags->last_success_snapshot->flags->unit_switch->>last_usd_day, last_success_unit_switch_first_coin_day:data_quality_flags->last_success_snapshot->flags->unit_switch->>first_coin_return_day, last_stated_day:data_quality_flags->tiny_base_days->>-1, last_success_last_stated_day:data_quality_flags->last_success_snapshot->flags->tiny_base_days->>-1, trades_fetched_at";
 
 /**
  * Phase 170.6.1.1 (ANONKEYID) review round 1 (WR-01, SFH-1, SFH-2). The three
@@ -1069,7 +1074,8 @@ type ListFlagKey =
   | "mtm_gated_reason"
   | "unit_switch_coin"
   | "unit_switch_last_usd_day"
-  | "unit_switch_first_coin_day";
+  | "unit_switch_first_coin_day"
+  | "last_stated_day";
 
 /**
  * Phase 256 plan 08 - where each `unit_switch_*` alias lives inside a flags blob: one level down,
@@ -1087,6 +1093,7 @@ function readListFlagFromBlob(flags: Record<string, unknown> | null | undefined,
     const field = UNIT_SWITCH_BLOB_FIELD[key as keyof typeof UNIT_SWITCH_BLOB_FIELD];
     return typeof sw === "object" && sw !== null ? (sw as Record<string, unknown>)[field] : undefined;
   }
+  if (key === "last_stated_day") return readTinyBaseDays(flags?.[TINY_BASE_DAYS_FLAG]).at(-1);
   return flags?.[key];
 }
 
@@ -1194,6 +1201,11 @@ function shapeStoredAnalytics(a: StrategyAnalytics): StrategyAnalytics {
   delete out.last_success_unit_switch_last_usd_day;
   delete out.last_success_unit_switch_first_coin_day;
   Object.assign(out, shapedUnitSwitch(a));
+  // Phase 302 plan 04: present only when a stated day is later than the last return row.
+  delete out.last_stated_day;
+  delete out.last_success_last_stated_day;
+  const covered = coveredSeriesEnd(shaped.series_end, effectiveListFlag(a, "last_stated_day"));
+  if (covered !== null && covered !== shaped.series_end) out.covered_through = covered;
   // Phase 252: the two options-book reason inputs are read by `shapeRowAnalytics` before this
   // shaper runs; neither leaves queries.ts, so a non-flagged row is shaped as it always was.
   delete out.mtm_gated_reason;

@@ -13,6 +13,7 @@
  */
 
 import { annualizationPeriods } from "./closed-sets";
+import { parseMarksStart } from "./nav-marks-start";
 
 export type Freshness = "fresh" | "warm" | "stale";
 
@@ -208,6 +209,25 @@ export function listSeriesVerdict(
     ageDays,
     thresholdDays,
   };
+}
+
+/**
+ * Phase 302 plan 04 — the day a freshness label judges: the later of the last return ROW
+ * (`series_end`) and the last day the finished run states as measured on a near-empty account
+ * (`tiny_base_days`, 188 D-02). Such a day has no return row by design, so the row alone made a
+ * healthy small account read stale.
+ *
+ * FRESHNESS LABELS ONLY. The record-length gates and "Track record through" describe the return
+ * series itself and keep reading `series_end`. A stated day never stands in for a missing series,
+ * and a value that is not a real `YYYY-MM-DD` day is ignored.
+ */
+export function coveredSeriesEnd(
+  seriesEnd: string | null | undefined,
+  lastStatedDay: unknown,
+): string | null {
+  if (!seriesEnd) return null;
+  const stated = parseMarksStart(lastStatedDay);
+  return stated !== null && stated > seriesEnd.slice(0, 10) ? stated : seriesEnd;
 }
 
 /**

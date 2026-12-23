@@ -11,6 +11,7 @@ import { ROLL_WINDOW_6MO, ROLL_WINDOW_90D } from "@/lib/factsheet/rolling";
 // WR-06-UTC — and the future ALLOWANCE for the series arm, for the same
 // reason: two bucketers judge one fact, so the number lives in one file.
 import {
+  coveredSeriesEnd,
   SERIES_FRESH_DAYS,
   SERIES_STALE_DAYS,
   SERIES_END_FUTURE_ALLOWANCE_DAYS,
@@ -1784,7 +1785,11 @@ function FactsheetHeader({
               known-old vs series unknown → same "Computed · old"). It is a
               structural-independence pin now, not a data-independence one. */}
           <div>
-            <FreshnessChip computedAt={payload.computedAt} seriesDates={payload.dates} />
+            <FreshnessChip
+              computedAt={payload.computedAt}
+              seriesDates={payload.dates}
+              lastStatedDay={payload.dataQuality?.tinyBaseDays?.at(-1)}
+            />
             <SeriesRecencyLine seriesDates={payload.dates} />
             {/* Phase 190 D-03 / D-06 (FQ190-UPDATING): a re-run is in progress
                 over a stored result, so the figures below are from the last
@@ -1971,7 +1976,16 @@ const TONE_RANK: Record<Exclude<FreshnessTone, "neutral">, number> = {
  * "Computed" arm the render is exactly what it was. No threshold, tone or
  * formatter was added: the ladder is the 3d / 7d one above.
  */
-function FreshnessChip({ computedAt, seriesDates }: { computedAt: string; seriesDates: string[] }) {
+function FreshnessChip({
+  computedAt,
+  seriesDates,
+  lastStatedDay,
+}: {
+  computedAt: string;
+  seriesDates: string[];
+  /** Phase 302: the last day measured on a near-empty account, which has no return row. */
+  lastStatedDay?: string;
+}) {
   // Hooks must run unconditionally and in the same order every render, so this
   // useState is hoisted ABOVE the never-computed early-return below
   // (react-hooks/rules-of-hooks). The initializer runs once per mount so render
@@ -2002,7 +2016,10 @@ function FreshnessChip({ computedAt, seriesDates }: { computedAt: string; series
   // The series arm. `resolveSeriesEnd` is the SAME derivation SeriesRecencyLine
   // renders, so the chip and the sentence below it can never disagree about
   // where the track record ends.
-  const seriesEnd = resolveSeriesEnd(seriesDates);
+  // Phase 302: unless the run states a LATER day as measured without a return row. The chip then
+  // judges and dates that day; the sentence below keeps the last day that has a return.
+  const covered = coveredSeriesEnd(resolveSeriesEnd(seriesDates)?.iso, lastStatedDay);
+  const seriesEnd = resolveSeriesEnd(covered ? [covered] : []);
   // 169 review WR-04: the series end is a UTC DATE, so its age is whole elapsed
   // days (floor), and the tone is bucketed on the SAME number the date line
   // prints. Bucketing the fractional age while printing the floored one read

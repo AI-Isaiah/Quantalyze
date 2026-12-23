@@ -1090,6 +1090,22 @@ describe("the Health column, computed on the server (199-12, D-03)", () => {
     expect(healthCellText("Strategy s-new")).toBe("Healthy");
   });
 
+  it("a row whose last return is 40 days old but whose finished run states yesterday reads Healthy (Phase 302)", async () => {
+    const stated = healthRow("s-small", 40, "crypto");
+    state.strategies = [
+      {
+        ...stated,
+        strategy_analytics: {
+          ...stated.strategy_analytics,
+          cumulative_method: "geometric",
+          last_stated_day: dayAgo(1),
+        },
+      },
+    ];
+    await renderPage();
+    expect(healthCellText("Strategy s-small")).toBe("Healthy");
+  });
+
   it("T-199-19: a failed key-status read turns a fresh row's Healthy into the em dash", async () => {
     // The key read only runs when a row names a key.
     state.strategies = [{ ...healthRow("s-new", 1, "crypto"), api_key_id: "key-1" }];

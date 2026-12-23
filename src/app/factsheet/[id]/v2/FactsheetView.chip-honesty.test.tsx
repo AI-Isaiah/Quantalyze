@@ -249,6 +249,22 @@ describe("FreshnessChip — the badge cannot outrun the data (HONEST-02)", () =>
     expect(chip.tone).toBe(POSITIVE);
   });
 
+  it("C-2b: a stated small-balance day covers the series for the chip, and the recency line keeps the last return row (Phase 302)", () => {
+    const stated = (days: number[]): FactsheetPayload => ({
+      ...payloadWith(89, isoHoursAgo(1)),
+      dataQuality: { composite: false, tinyBaseDays: days.map(ymdDaysAgo) },
+    });
+    const live = renderFactsheet(stated([2, 1])).container;
+    expect(readChip(live).label).toBe("Computed · fresh");
+    expect(readChip(live).tone).toBe(POSITIVE);
+    expect(recencyLineText(live)).toBe(`Track record through ${usDate(ymdDaysAgo(89))}`);
+
+    // The stated days stopped 9 days ago: the chip is old again and dates the last covered day.
+    const ended = readChip(renderFactsheet(stated([10, 9])).container);
+    expect(ended.label).toBe("Track record · old");
+    expect(ended.dateLine).toBe(`${usDate(ymdDaysAgo(9))}(9d)`);
+  });
+
   // C-3: "…cannot read FRESH under ANY input combination." Swept rather than
   // spot-checked, and each row asserts the WHOLE rendered verdict, so a silent
   // inversion of the comparison cannot hide in an unchecked cell.

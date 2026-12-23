@@ -73,7 +73,7 @@ export interface StrategyHealthInput {
   chipStatus: string | null;
   /** The shaped row's `analytics_updating`. */
   analyticsUpdating: boolean;
-  /** `analytics.series_end`, the newest stored return day. */
+  /** The newest day of data: `analytics.covered_through ?? analytics.series_end` (Phase 302). */
   seriesEnd: string | null | undefined;
   /** `strategies.asset_class`, which picks the list verdict's threshold. */
   assetClass: string | null | undefined;
