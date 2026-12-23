@@ -20,7 +20,7 @@
 -- ⛔ DELIBERATELY NO DATA-READING STEP: only the catalogue is read, so the schema-only shared TEST
 -- database behaves exactly like PROD.
 --
--- Rollback: supabase/migrations/down/20261224090000-rollback.sql (manual, off the apply path).
+-- Rollback: supabase/migrations/down/20261224056700-rollback.sql (manual, off the apply path).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -54,21 +54,21 @@ BEGIN
            AND a.attname IN ('computation_error', 'computation_error_job_id', 'computation_error_source', 'computation_warned', 'computing_started_at')))
      AND has_column_privilege(r.role, a.attrelid, a.attnum, 'SELECT');
   IF v_bad IS NOT NULL THEN
-    RAISE EXCEPTION 'migration 20261224090000 failed: a client role can still read %', v_bad;
+    RAISE EXCEPTION 'migration 20261224056700 failed: a client role can still read %', v_bad;
   END IF;
   IF NOT has_column_privilege('anon', 'public.strategies', 'user_id', 'SELECT')
      OR NOT has_column_privilege('authenticated', 'public.strategies', 'api_key_id', 'SELECT')
      OR NOT has_column_privilege('authenticated', 'public.strategy_analytics', 'data_quality_flags', 'SELECT')
      OR NOT has_column_privilege('service_role', 'public.strategies', 'review_note', 'SELECT')
      OR NOT has_column_privilege('service_role', 'public.strategy_analytics', 'computation_error', 'SELECT') THEN
-    RAISE EXCEPTION 'migration 20261224090000 failed: a role lost a column the app reads';
+    RAISE EXCEPTION 'migration 20261224056700 failed: a role lost a column the app reads';
   END IF;
   IF has_any_column_privilege('anon', 'public.organization_invites', 'UPDATE')
      OR has_any_column_privilege('authenticated', 'public.organization_invites', 'UPDATE')
      OR has_any_column_privilege('anon', 'public.verification_requests_legacy', 'INSERT')
      OR has_any_column_privilege('anon', 'public.verification_requests_legacy', 'UPDATE')
      OR has_table_privilege('anon', 'public.verification_requests_legacy', 'DELETE') THEN
-    RAISE EXCEPTION 'migration 20261224090000 failed: a client role keeps an unused write privilege on organization_invites or verification_requests_legacy';
+    RAISE EXCEPTION 'migration 20261224056700 failed: a client role keeps an unused write privilege on organization_invites or verification_requests_legacy';
   END IF;
 END
 $verify$;

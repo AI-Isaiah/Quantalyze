@@ -98,7 +98,7 @@
 -- precede them), and this phase's grant migration LAST, so scripts/sql-gate-subset.mjs selects this
 -- gate on a push that changes it. Measured by plan 13 (297-13-SUMMARY.md): the list applies with
 -- exit 0 and no ERROR line.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","scripts/pg-lane/fixtures/57-fixture-internal-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261127220000_strategy_analytics_anon_column_revoke.sql","supabase/migrations/20261220120000_read_strategy_dollar_figures.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql","supabase/migrations/20261224055000_draft_sweep_spares_submitted_and_older_key.sql","supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","supabase/migrations/20261224090000_internal_columns_and_unused_rules.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","scripts/pg-lane/fixtures/57-fixture-internal-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261127220000_strategy_analytics_anon_column_revoke.sql","supabase/migrations/20261220120000_read_strategy_dollar_figures.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql","supabase/migrations/20261224055000_draft_sweep_spares_submitted_and_older_key.sql","supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","supabase/migrations/20261224056700_internal_columns_and_unused_rules.sql"]}
 --
 -- Usage:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_authenticated_dollar_columns_revoke.sql
@@ -199,7 +199,7 @@ DECLARE
     -- last changed. Only the review page and its route read them, as service_role.
     'review_version',
     'figures_inputs_changed_at',
-    -- reason (Phase 305, migration 20261224090000): review, wizard, contact and tenant details of a strategy.
+    -- reason (Phase 305, migration 20261224056700): review, wizard, contact and tenant details of a strategy.
     -- The server reads them, after an ownership check.
     'review_note',
     'wizard_session_id',
@@ -214,7 +214,7 @@ DECLARE
   ]::TEXT[];
   -- AUTHENTICATED_HIDDEN_COLUMN_EXEMPTIONS, strategy_analytics.
   v_exempt_analytics TEXT[] := ARRAY[
-    -- reason (Phase 305, migration 20261224090000): details of the last computation, for the owner's pages.
+    -- reason (Phase 305, migration 20261224056700): details of the last computation, for the owner's pages.
     -- The server reads them, after an ownership check.
     'computation_error',
     'computation_error_job_id',

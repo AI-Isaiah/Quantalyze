@@ -1,4 +1,4 @@
--- The internal columns that supabase/migrations/20261224090000_internal_columns_and_unused_rules.sql
+-- The internal columns that supabase/migrations/20261224056700_internal_columns_and_unused_rules.sql
 -- takes from the client roles, and the policies it drops (Phase 305 ACCESSLOCK). Apply it before the
 -- column revokes of strategies and strategy_analytics, so that both roles start with a grant on each
 -- column, as on PROD. Types only: no constraint or default is reproduced.

@@ -1,4 +1,4 @@
--- Rollback for 20261224090000_internal_columns_and_unused_rules.sql (Phase 305 ACCESSLOCK).
+-- Rollback for 20261224056700_internal_columns_and_unused_rules.sql (Phase 305 ACCESSLOCK).
 -- MANUAL ONLY: this directory is off the auto-apply path. It restores the grants and the two
 -- policies that were in force before the migration (text from supabase/schema/baseline.sql).
 
