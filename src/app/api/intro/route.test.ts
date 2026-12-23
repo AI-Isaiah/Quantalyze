@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { NextRequest } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 
 /**
  * Tests for POST /api/intro — specifically the Task 7.1a audit emission.
@@ -36,6 +36,15 @@ vi.mock("next/server", async () => {
   };
 });
 
+type ReadError = { code: string; message: string; details?: string } | null;
+type Availability = {
+  strategy: { data: { status: string } | null; error: ReadError };
+  introduced: { data: { id: string }[]; error: ReadError };
+  introducedFilters: Record<string, string>;
+  held: { data: { strategy_id: string }[]; error: ReadError };
+  heldFilter: string[];
+};
+
 const STATE = vi.hoisted(() => ({
   authUser: {
     id: "00000000-0000-0000-0000-000000000001",
@@ -51,6 +60,8 @@ const STATE = vi.hoisted(() => ({
     details?: string;
     hint?: string;
   } | null,
+  // The row a 23505 collides with, as the 409 arm reads it back.
+  existingRequest: null as { status: string } | null,
   contactInsertPayload: null as Record<string, unknown> | null,
   rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   adminRpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
@@ -76,6 +87,8 @@ const STATE = vi.hoisted(() => ({
   // default: no strategy row, so the manager and allocator mails are not reached.
   adminRows: {} as Record<string, unknown>,
   managerIdentity: null as unknown,
+  // What the two reads behind "can this strategy be requested" answer.
+  availability: null as unknown as Availability,
 }));
 
 const sendFounderAlert = vi.hoisted(() =>
@@ -121,19 +134,25 @@ vi.mock("@/lib/supabase/server", () => {
             }),
           };
         }
+        if (table === "portfolio_strategies") {
+          return {
+            select: () => ({
+              eq: (...filter: string[]) => {
+                STATE.availability.heldFilter = filter;
+                return { limit: async () => STATE.availability.held };
+              },
+            }),
+          };
+        }
         if (table === "contact_requests") {
           return {
-            insert: (payload: Record<string, unknown>) => {
-              STATE.contactInsertPayload = payload;
-              return {
-                select: () => ({
-                  single: async () => ({
-                    data: STATE.insertError ? null : STATE.insertedRow,
-                    error: STATE.insertError,
-                  }),
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: STATE.existingRequest, error: null }),
                 }),
-              };
-            },
+              }),
+            }),
           };
         }
         throw new Error(`unexpected from(${table})`);
@@ -142,6 +161,21 @@ vi.mock("@/lib/supabase/server", () => {
   };
 });
 
+function introducedQuery() {
+  const query = {
+    eq: (col: string, value: string) => {
+      STATE.availability.introducedFilters[col] = value;
+      return query;
+    },
+    neq: (col: string, value: string) => {
+      STATE.availability.introducedFilters[`not ${col}`] = value;
+      return query;
+    },
+    limit: async () => STATE.availability.introduced,
+  };
+  return query;
+}
+
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: async (name: string, args: Record<string, unknown>) => {
@@ -149,8 +183,21 @@ vi.mock("@/lib/supabase/admin", () => ({
       return { data: null, error: null };
     },
     from: (table: string) => ({
-      select: () => ({
+      insert: (payload: Record<string, unknown>) => {
+        if (table !== "contact_requests") throw new Error(`unexpected insert(${table})`);
+        STATE.contactInsertPayload = payload;
+        return {
+          select: () => ({
+            single: async () => ({
+              data: STATE.insertError ? null : STATE.insertedRow,
+              error: STATE.insertError,
+            }),
+          }),
+        };
+      },
+      select: () => table === "match_decisions" ? introducedQuery() : ({
         eq: (_col: string, id: string) => ({
+          maybeSingle: async () => STATE.availability.strategy,
           single: async () => ({
             data: STATE.adminRows[`${table}:${id}`] ?? null,
             error: null,
@@ -246,6 +293,13 @@ beforeEach(() => {
   STATE.checkLimitCalls = 0;
   STATE.adminRows = {};
   STATE.managerIdentity = null;
+  STATE.availability = {
+    strategy: { data: { status: "published" }, error: null },
+    introduced: { data: [], error: null },
+    introducedFilters: {},
+    held: { data: [{ strategy_id: REPLACEMENT_ID }], error: null },
+    heldFilter: [],
+  };
 });
 
 afterEach(() => {
@@ -379,24 +433,97 @@ describe("POST /api/intro — audit-log emission (Task 7.1a)", () => {
 // A regression that drops either guard would silently let cross-origin
 // or unrate-limited traffic reach the contact_requests insert path.
 // These tests pin the contract — they fail without the guards in place.
-describe("POST /api/intro — the columns the signed-in insert names (Phase 305)", () => {
-  // The database grants a signed-in user INSERT on exactly these columns (migration
-  // 20261223010000, gate arm CR-INSERT). One more column here and every intro request
-  // answers 42501, so a new column needs its grant in the same change.
-  it("names exactly the granted columns", async () => {
+describe("POST /api/intro — which strategies can be requested (Phase 305)", () => {
+  async function post(extra: Record<string, unknown> = {}) {
     const { POST } = await import("./route");
-    const res = await POST(makeRequest({ strategy_id: STRAT_ID }));
+    const res = await POST(makeRequest({ strategy_id: STRAT_ID, ...extra }));
+    return { status: res.status, body: await res.json() };
+  }
+
+  it("answers an unpublished strategy exactly like one that does not exist, and does nothing", async () => {
+    // WHY: two different answers would let a caller test whether an id exists,
+    // and an accepted request mails the strategy's name.
+    STATE.availability.strategy.data = { status: "draft" };
+    const unpublished = await post();
+    STATE.availability.strategy.data = null;
+    const missing = await post();
+
+    expect(unpublished).toEqual({
+      status: 404,
+      body: { error: "This strategy is not available for an introduction." },
+    });
+    expect(missing).toEqual(unpublished);
+    expect(STATE.contactInsertPayload).toBeNull();
+    expect(sendFounderAlert).not.toHaveBeenCalled();
+    // The guesses are rate-limited.
+    expect(STATE.checkLimitCalls).toBe(2);
+  });
+
+  it("accepts an unpublished strategy the founder introduced to this allocator", async () => {
+    STATE.availability.strategy.data = { status: "draft" };
+    STATE.availability.introduced.data = [{ id: "decision-1" }];
+    expect((await post()).status).toBe(200);
+    // The introduction must be for this allocator and this strategy, and made by
+    // somebody else: the holding route writes the same decision in their own name.
+    expect(STATE.availability.introducedFilters).toEqual({
+      allocator_id: STATE.authUser.id,
+      strategy_id: STRAT_ID,
+      decision: "sent_as_intro",
+      "not decided_by": STATE.authUser.id,
+    });
+    expect(STATE.contactInsertPayload).not.toBeNull();
+  });
+
+  it("refuses a replaced strategy the caller does not hold with the same answer", async () => {
+    // WHY: the column is a foreign key, so the insert itself would tell an
+    // existing id (200) from a missing one (500).
+    STATE.availability.held.data = [];
+    expect(await post({ replacement_for: REPLACEMENT_ID })).toEqual({
+      status: 404,
+      body: { error: "This strategy is not available for an introduction." },
+    });
+    expect(STATE.availability.heldFilter).toEqual(["strategy_id", REPLACEMENT_ID]);
+    expect(STATE.contactInsertPayload).toBeNull();
+  });
+
+  it("refuses an account that is not approved before anything else", async () => {
+    // WHY: the admin client skips the row policy, so this gate is the only one.
+    const { assertProfileApproved } = await import("@/lib/api/approval-gate");
+    vi.mocked(assertProfileApproved).mockResolvedValueOnce(
+      NextResponse.json({ error: "Account pending approval" }, { status: 403 }),
+    );
+    expect((await post()).status).toBe(403);
+    expect(STATE.contactInsertPayload).toBeNull();
+    expect(STATE.checkLimitCalls).toBe(0);
+  });
+
+  it.each(["strategy", "introduced", "held"] as const)(
+    "fails closed and reports when the %s read fails",
+    async (which) => {
+      STATE.availability[which].error = {
+        code: "57014",
+        message: "statement timeout",
+        details: "DETAILS-SENTINEL",
+      };
+      expect((await post({ replacement_for: REPLACEMENT_ID })).status).toBe(500);
+      expect(STATE.contactInsertPayload).toBeNull();
+      expect(captureToSentry).toHaveBeenCalledTimes(1);
+      const [err, ctx] = captureToSentry.mock.calls[0];
+      expect(ctx.tags.stage).toBe("availability-read");
+      expect(`${err.message}${JSON.stringify(err)}`).not.toContain("DETAILS-SENTINEL");
+    },
+  );
+
+  it("takes the requester from the session, not from the body", async () => {
+    // WHY: the insert runs on the admin client, so no row policy would stop a
+    // request written in another allocator's name.
+    const { POST } = await import("./route");
+    const res = await POST(
+      makeRequest({ strategy_id: STRAT_ID, allocator_id: REPLACEMENT_ID, status: "accepted" }),
+    );
     expect(res.status).toBe(200);
-    expect(Object.keys(STATE.contactInsertPayload ?? {}).sort()).toEqual([
-      "allocator_id",
-      "mandate_context",
-      "message",
-      "portfolio_snapshot",
-      "replacement_for",
-      "snapshot_status",
-      "source",
-      "strategy_id",
-    ]);
+    expect(STATE.contactInsertPayload).toMatchObject({ allocator_id: STATE.authUser.id });
+    expect(STATE.contactInsertPayload).not.toHaveProperty("status");
   });
 });
 
@@ -463,6 +590,22 @@ describe("POST /api/intro — C-0096 contact_requests error envelopes", () => {
       STATE.rpcCalls.filter((c) => c.name === "log_audit_event"),
     ).toHaveLength(0);
   });
+
+  it.each([["declined"], ["pending"], [null]])(
+    "the 409 says where the existing request stands (%s)",
+    async (status) => {
+      STATE.insertError = { code: "23505", message: "duplicate key" };
+      STATE.existingRequest = status ? { status } : null;
+      try {
+        const { POST } = await import("./route");
+        const res = await POST(makeRequest({ strategy_id: STRAT_ID }));
+        expect(res.status).toBe(409);
+        expect((await res.json()).status).toBe(status);
+      } finally {
+        STATE.existingRequest = null;
+      }
+    },
+  );
 
   it("maps a generic insert error to 500 with no audit", async () => {
     STATE.insertError = { code: "P0001", message: "internal db error" };

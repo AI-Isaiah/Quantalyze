@@ -120,6 +120,10 @@ describe("<ContactForm> fields", () => {
     expect(honeypot).not.toBeNull();
     expect(honeypot!.tabIndex).toBe(-1);
     expect(honeypot!.getAttribute("autocomplete")).toBe("off");
+    // autocomplete="off" alone does not stop password managers (D-56).
+    for (const name of ["data-1p-ignore", "data-bwignore", "data-lpignore", "data-form-type"]) {
+      expect(honeypot!.hasAttribute(name), name).toBe(true);
+    }
     expect(honeypot!.closest("[aria-hidden='true']")).not.toBeNull();
   });
 });

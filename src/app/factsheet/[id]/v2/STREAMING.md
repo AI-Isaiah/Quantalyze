@@ -2,8 +2,8 @@
 
 ## What's shipped (this phase)
 
-- `loading.tsx` provides a route-level Suspense fallback (skeleton) while
-  the server-side `buildFactsheetPayloadCached` runs.
+- No `loading.tsx` on the factsheet routes: it starts the stream with a 200
+  before the page can answer 404 for a strategy that is not published.
 - `unstable_cache` keyed by `(strategyId, computed_at, computation_status)`
   means warm hits skip the 150ms bootstrap CI / event-study compute
   entirely. `computed_at` moves only on a successful compute (166.3.1 D-05),

@@ -211,8 +211,7 @@ describe("the End-of-Year Returns bar chart on a Withheld full-history view (FAC
     expect(notes).toHaveLength(1);
     expect(notes[0].tagName).toBe("P");
     expect((notes[0].textContent ?? "").trim()).toBe(PANEL_WITHHELD);
-    expect(notes[0].className).toContain("text-fixed-10");
-    expect(notes[0].className).toContain("italic");
+    expect(notes[0].className).toContain("text-caption");
     expect(fig.querySelector("svg"), "no svg frame").toBeNull();
     expect(fig.querySelector("header p"), "no scale subtitle").toBeNull();
     expect(fig.textContent, "no scale text").not.toContain("scale ±");

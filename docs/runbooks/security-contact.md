@@ -28,10 +28,11 @@ on call checks the right inbox.
    escaped text only.
 3. A contact-form submission is never deduplicated: two reports from the same
    person on the same day write two rows.
-4. The route is protected by a per-IP rate limit and a honeypot field. A bot
-   that trips the honeypot receives the same success response as a human and
-   no row is written, so an empty CRM after a burst of traffic is not by itself
-   a fault.
+4. The route is protected by a per-IP rate limit and a honeypot field. A message
+   with that hidden field filled in is stored, and its text starts with
+   `[Possible spam: ...]`. Read it before closing it: a password manager can fill
+   the field for a real person. Such messages raise at most 10 alerts an hour
+   together, so in a flood read the CRM, not the alerts.
 
 ## How the founder reads and closes a report
 
@@ -62,9 +63,9 @@ on call checks the right inbox.
 ### Symptom: the CRM is flooded with junk reports
 
 - Do not remove the form: it is the only channel and `security.txt` points at
-  it. Mark junk rows processed and let the rate limit and honeypot do their
-  work. A genuine disclosure is usually long-form and includes reproduction
-  steps.
+  it. Mark junk rows processed. The per-IP rate limit slows a flood; the hidden
+  field only marks messages, it stops none. A genuine disclosure is usually
+  long-form and includes reproduction steps.
 
 ### Symptom: someone asks for a security mailbox
 

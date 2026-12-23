@@ -333,7 +333,7 @@ describe("Benchmark greeks: the other states", () => {
     const line = testId(section(container)!, "greeks-no-comparator");
     expect(line).toHaveLength(1);
     expect(line[0].textContent).toBe(
-      "No comparator is selected, so no benchmark greeks are shown. Choose BTC or SPX under Comparator.",
+      "No comparator is selected, so no benchmark greeks are shown. Choose BTC or SPX under Compare to.",
     );
     expect(section(container)!.querySelector("figure[data-testid='greeks-figure'] dl")).toBeNull();
     expect(section(container)!.querySelector("figure[data-testid='greeks-figure'] h3")?.textContent).toBe("Benchmark greeks");
@@ -857,7 +857,7 @@ describe("Rolling correlation with BTC: draws from the BTC block whatever compar
     await openAdvanced(container);
     const fig = corrFigure(container);
     expect(fig.querySelector("h3")?.textContent).toBe("Rolling correlation (90d) with BTC");
-    expect(fig.textContent).toContain("Pearson correlation of daily returns with BTC over a rolling 90-day window");
+    expect(fig.textContent).toContain("correlation of daily returns with BTC over the last 90 days");
     expect(fig.querySelectorAll(ACCENT_LINE).length).toBeGreaterThan(0);
     expect(sayWhy(fig)).toBeUndefined();
   });
@@ -894,7 +894,7 @@ describe("Rolling correlation with BTC: the say-why ladder, first match wins", (
     const fig = corrFigure(container);
     expect(sayWhy(fig)).toBe("BTC benchmark prices are unavailable for this record.");
     expect(fig.querySelectorAll(ACCENT_LINE)).toHaveLength(0);
-    expect(fig.textContent).toContain("rolling 90-day window");
+    expect(fig.textContent).toContain("over the last 90 days");
   });
 
   it("60 paired days: names the 91-day need and the record's own count", async () => {

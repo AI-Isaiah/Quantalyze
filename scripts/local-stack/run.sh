@@ -804,8 +804,9 @@ probe_function_denial_survives() {
 # Nine boots failed with "address already in use" on fresh runners. Every lane port
 # lies in the range Linux takes OUTGOING ports from, and the image pulls just before
 # the bind open many outgoing connections. Reserving the ports takes them out of that
-# range. A socket opened before the reservation keeps its port; log_port_holders then
-# names it.
+# range. A socket opened before the reservation keeps its port, and for 60 s after it is
+# closed. That failed a boot on 2026-12-23: a connection to the cache storage, closed at most
+# 3 s before the reservation, still held 54422. wait_for_lane_ports lets such a socket end.
 lane_ports() {
   sed -nE 's/^(shadow_)?port = ([0-9]+)$/\2/p' "$CONFIG_TOML" | sort -un | paste -sd, -
 }
@@ -822,13 +823,31 @@ reserve_lane_ports() {
   sudo sysctl -w "${key}=${current:+${current},}${ports}"
 }
 
-log_port_holders() {
-  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
-  echo "[local-stack] who holds a lane port after the failed start:" >&2
+# Every socket whose LOCAL port is a lane port, in any state.
+lane_port_sockets() {
   sudo ss -Htanp | awk -v ports="$(lane_ports)" '
     BEGIN { n = split(ports, p, ","); for (i = 1; i <= n; i++) want[p[i]] = 1 }
-    { port = $4; sub(/.*:/, "", port); if (port in want) { print "  " $0; found = 1 } }
-    END { if (!found) print "  nothing" }' >&2 || true
+    { port = $4; sub(/.*:/, "", port); if (port in want) print "  " $0 }'
+}
+
+# At most 3 minutes. Then the start goes ahead, and names the holder if it fails.
+wait_for_lane_ports() {
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  local held i
+  for i in $(seq 1 60); do
+    held="$(lane_port_sockets)"
+    [ -n "$held" ] || return 0
+    [ "$i" -gt 1 ] || log "waiting for a lane port that was taken before the reservation: ${held}"
+    sleep 3
+  done
+}
+
+log_port_holders() {
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  local held
+  held="$(lane_port_sockets)" || true
+  echo "[local-stack] who holds a lane port after the failed start:" >&2
+  echo "${held:-  nothing}" >&2
 }
 
 # --- commands -----------------------------------------------------------------
@@ -861,6 +880,7 @@ cmd_up() {
   generate_stack_config
   arm_teardown
   reserve_lane_ports
+  wait_for_lane_ports
   log "starting supabase local stack (project_id=${PROJECT_ID})"
   local rc=0
   sb start || rc=$?

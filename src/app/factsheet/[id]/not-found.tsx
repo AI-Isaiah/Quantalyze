@@ -1,33 +1,17 @@
-import Link from "next/link";
+import { StatusPage } from "@/components/error/StatusPage";
+import { ButtonLink } from "@/components/ui/Button";
 
-/**
- * Strategy not published / unavailable / analytics not yet computed.
- */
-export default function FactsheetV2NotFound() {
+/** The strategy is not published, was removed, or has no computed figures yet. */
+export default function FactsheetNotFound() {
   return (
-    <main>
-    <article className="mx-auto max-w-2xl px-6 py-16">
-      <p className="text-micro font-mono uppercase tracking-[0.22em] text-text-muted">
-        Institutional Factsheet · Not available
-      </p>
-      <h1 className="mt-2 font-serif text-3xl text-text-primary">
-        This factsheet isn&apos;t available
-      </h1>
-      <p className="mt-4 text-text-2">
-        The strategy may not be published yet, or it may have been removed.
-      </p>
-      <p className="mt-2 text-text-2">
-        If you expected to see it, ask whoever sent you the link.
-      </p>
-      <div className="mt-6 flex gap-3">
-        <Link
-          href="/browse"
-          className="px-4 py-2 text-sm rounded-md bg-accent text-white hover:bg-accent-hover"
-        >
-          Browse published strategies
-        </Link>
-      </div>
-    </article>
-    </main>
+    <StatusPage
+      eyebrow="Factsheet · Not available"
+      title="This factsheet isn&apos;t available"
+      actions={<ButtonLink href="/browse">Browse strategies</ButtonLink>}
+      wordmark
+    >
+      <p>The strategy may not be published yet, or it may have been removed.</p>
+      <p>If you expected to see it, ask whoever sent you the link.</p>
+    </StatusPage>
   );
 }

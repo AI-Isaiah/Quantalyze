@@ -42,7 +42,7 @@ const SIGNUP_ROLE_OPTIONS: {
     value: "manager",
     label: "Quant team / Manager",
     description:
-      "I run trading strategies — publish them with verified exchange data.",
+      "I run trading strategies — publish a track record that states its source.",
   },
 ];
 

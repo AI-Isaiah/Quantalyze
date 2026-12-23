@@ -95,7 +95,7 @@ const CELLS: { label: string; term: TermKey }[] = [
 ];
 
 const NO_COMPARATOR_LINE =
-  "No comparator is selected, so no benchmark greeks are shown. Choose BTC or SPX under Comparator.";
+  "No comparator is selected, so no benchmark greeks are shown. Choose BTC or SPX under Compare to.";
 const WITHHELD_FALLBACK_LINE = "Benchmark greeks are withheld for this record, as the headline figures above are.";
 
 const DASH = "—";
@@ -161,7 +161,7 @@ function GreeksFigure() {
   return (
     <figure data-testid="greeks-figure" className="@container flex flex-col gap-2">
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">{title}</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">{title}</h3>
       </header>
       {state ? (
         <>
@@ -255,11 +255,11 @@ function FigureHeader({
     <header>
       {selected ? (
         <div className="flex items-baseline gap-2">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">{title}</h3>
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">{title}</h3>
           <ScopeNote text={FULL_HISTORY_NOTE} />
         </div>
       ) : (
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">{title}</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">{title}</h3>
       )}
       <p className="text-micro text-text-muted">{subtitle}</p>
       {children}
@@ -367,7 +367,7 @@ function TurnoverFigure() {
   return (
     <figure data-testid="turnover-figure" className="flex flex-col gap-2">
       <FigureHeader title={title} subtitle="Daily turnover as a percent of peak gross exposure." selected={selected}>
-        {last ? <p className="text-micro italic text-text-muted">{TURNOVER_DENOMINATOR_NOTE}</p> : null}
+        {last ? <p className="text-caption text-text-muted">{TURNOVER_DENOMINATOR_NOTE}</p> : null}
       </FigureHeader>
       {block.state === "read_failed" ? (
         <ReadError>{TURNOVER_READ_ERROR}</ReadError>
@@ -426,7 +426,7 @@ function CorrelationFigure() {
   return (
     <figure data-testid="correlation-figure" className="flex flex-col gap-2">
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">{ROLLING_CORR_CONFIG.title}</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">{ROLLING_CORR_CONFIG.title}</h3>
         <p className="text-micro text-text-muted">{ROLLING_CORR_CONFIG.subtitle}</p>
       </header>
       <SayWhy testId="correlation-say-why">{line}</SayWhy>

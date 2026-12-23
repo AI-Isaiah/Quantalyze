@@ -211,6 +211,10 @@ describe("the panels' terms (D-01, D-02, D-19)", () => {
     expect(within(document.body).getByRole("tooltip")).toBeTruthy();
 
     fireEvent.mouseLeave(summary);
+    // A short grace lets the pointer reach the bubble (Phase 312, WCAG 1.4.13).
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
     expect(within(document.body).queryByRole("tooltip")).toBeNull();
     expect(summary.getAttribute("aria-describedby")).toBeNull();
   }, 20_000);

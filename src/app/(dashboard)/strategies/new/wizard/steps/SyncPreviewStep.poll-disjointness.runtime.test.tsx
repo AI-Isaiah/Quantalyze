@@ -196,11 +196,10 @@ vi.mock("@/components/connect/KeyPermissionBadge", () => ({
 
 /**
  * Waiting-state Supabase mock: the freshness probe resolves EMPTY so the mount
- * effect falls through to the `/api/keys/sync` kickoff POST, and the status poll
- * returns a non-terminal status so the component stays in
- * `waiting_for_complete` and keeps ticking.
+ * effect falls through to the `/api/keys/sync` kickoff POST. Phase 305: the
+ * status poll is no longer a Supabase read; `installFetchMock` answers it.
  */
-function installWaitingMock(pollStatus: string) {
+function installWaitingMock() {
   currentClientFactory = () => ({
     from: () => ({
       select: (cols: string) => {
@@ -208,20 +207,6 @@ function installWaitingMock(pollStatus: string) {
           return {
             eq: () => ({
               maybeSingle: () => Promise.resolve({ data: null, error: null }),
-            }),
-          };
-        }
-        if (cols === "computation_status, computation_error") {
-          return {
-            eq: () => ({
-              maybeSingle: () =>
-                Promise.resolve({
-                  data: {
-                    computation_status: pollStatus,
-                    computation_error: null,
-                  },
-                  error: null,
-                }),
             }),
           };
         }
@@ -280,6 +265,21 @@ function installFetchMock() {
           { status: 202 },
         );
       }
+      // Phase 305: the status poll, through the REAL `readSyncStatus`. A
+      // non-terminal status keeps the component in `waiting_for_complete`, ticking.
+      if (url.endsWith("/sync-status")) {
+        return new Response(
+          JSON.stringify({
+            row: {
+              computation_status: "computing",
+              computation_error: null,
+              computed_at: null,
+              computation_error_job_id: null,
+            },
+          }),
+          { status: 200 },
+        );
+      }
       return new Response(JSON.stringify(RUNNING_PROGRESS), { status: 200 });
     });
 }
@@ -303,7 +303,7 @@ describe("[140.3-G1] RUNTIME PIN: the sync-poll TICK never targets a seam route"
     vi.useFakeTimers();
     baseProps.onComplete = vi.fn();
     baseProps.onTryAnotherKey = vi.fn();
-    installWaitingMock("computing");
+    installWaitingMock();
     fetchSpy = installFetchMock();
   });
 
@@ -383,6 +383,8 @@ describe("[140.3-G1] RUNTIME PIN: the sync-poll TICK never targets a seam route"
     // imports no seam module. If it ever acquires one, this pin must be revisited
     // rather than silently satisfied — the poll would then BE a seam caller.
     expect(SEAM_ROUTE_PATHS).not.toContain("/api/strategies/[id]/sync-progress");
+    // Phase 305: the tick's second target, the status read itself.
+    expect(SEAM_ROUTE_PATHS).not.toContain("/api/strategies/[id]/sync-status");
   });
 
   it("the route matcher matches a seam route and NOT a near-miss", () => {
@@ -430,6 +432,10 @@ describe("[140.3-G1] RUNTIME PIN: the sync-poll TICK never targets a seam route"
         `piggyback was removed (in which case delete this pin deliberately, ` +
         `with the reason written down) or the harness stopped driving the poll.`,
     ).toBeGreaterThanOrEqual(1);
+    // Phase 305: the tick makes TWO reads now, so each is named: a count alone
+    // would let one stand in for the other's removal.
+    expect(tickCalls).toContain("/api/strategies/composite-strat-1/sync-progress");
+    expect(tickCalls).toContain("/api/strategies/composite-strat-1/sync-status");
   });
 
   it("NO tick-phase call targets a seam route", async () => {

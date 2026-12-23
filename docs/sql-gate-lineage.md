@@ -1005,3 +1005,12 @@ The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not
 (`OD11`), and a measured delta does not follow an outcome to another strategy (`OD12`). A DATED reading: the `--file` run of the gate
 printed `arms: 12/12/0`, `biting: 12`. `ARMS_FLOOR` 1455 -> 1459 (`FILES_FLOOR` 114, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
 `ARMS_FLOOR` 902 -> 906. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+⭐ **2026-12-23 (Phase 305 ACCESSLOCK, migrations `20261224056010_reviewed_strategy_columns_locked.sql`, `20261224056020_approval_before_strategy_and_share.sql` and `20261224056030_no_client_upload_to_storage.sql`).**
+One file and eighteen twinned arms: `test_strategy_owner_limits.sql`. `LOCK-*` and `KEEP-*`: which strategy columns an owner may change while a strategy is published or
+in review, that the category cannot be emptied, that the key may be replaced within one exchange account only, and that a draft, an archived strategy and the server stay unaffected. `STORAGE-WRITE` in `test_direct_database_access.sql` (14 -> 15): no policy lets a client write to storage. `MEMBERS`: a user writes no `strategy_keys` row directly. `APPROVE-*`: a strategy
+or a share needs an approved account; revoking a share never does. `test_strategy_keys_rls.sql` keeps its arm count: RLS 2c, 3 and 3b became one twinned refusal arm.
+Nine older gates seed their user as approved.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1478/0`.
+`FILES_FLOOR` 114 -> 115, `ARMS_FLOOR` 1459 -> 1478 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 50 -> 51 and `ARMS_FLOOR` 906 -> 925.
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

@@ -200,6 +200,11 @@ export default async function AdminUserDetailPage({
           </p>
           <UserRolesPanel
             targetUserId={profile.id}
+            targetName={
+              profile.display_name && profile.email
+                ? `${profile.display_name} (${profile.email})`
+                : profile.display_name || profile.email || `User ${profile.id}`
+            }
             currentRoles={currentRoles}
             isSelf={isSelf}
             roleMetadata={roleMetadata}

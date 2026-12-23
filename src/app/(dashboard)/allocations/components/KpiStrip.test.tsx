@@ -15,7 +15,7 @@ vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
  * Sister suite to `KpiStrip.warmup.test.tsx` (Phase 07 invariants), which
  * is preserved verbatim and must continue passing in parallel. This file
  * locks the designer shape:
- *   1. 4 cells in order: YTD TWR / Sharpe / Max DD 12m / Avg |ρ|
+ *   1. 4 cells in order: Cumulative Return / Sharpe / Max DD 12m / Avg |ρ|
  *   2. Numeric formatting via formatPercent / formatNumber / formatCurrency
  *   3. R4 honest Avg |ρ| null-path: "Requires per-holding correlation data
  *      (pending)" when analytics.avg_correlation is null
@@ -47,7 +47,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
   // Phase 64 / PRESENT-01: the AUM cell left the strip (a position-space dollar
   // figure removed from presentation — the scenario-tab analog of the share
   // page's existing "No USD, no AUM" contract). The strip is now return-form
-  // only: YTD TWR / Sharpe / Max DD 12m / Avg |ρ|, in that order.
+  // only: Cumulative Return / Sharpe / Max DD 12m / Avg |ρ|, in that order.
   it("renders exactly 4 cells with the labels in canonical order (no AUM)", () => {
     render(
       <KpiStrip
@@ -58,7 +58,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
       />,
     );
 
-    const labels = ["YTD TWR", "Sharpe", "Max DD 12m", "Avg |ρ|"];
+    const labels = ["Cumulative Return", "Sharpe", "Max DD 12m", "Avg |ρ|"];
     const group = screen.getByRole("group", { name: "Allocation KPIs" });
     // The grid maps exactly one wrapper <div> per cell; count them directly so
     // the 4-cell contract fails loud against a 5-cell strip (the RED anchor).
@@ -93,7 +93,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
     }
   });
 
-  it("formats YTD TWR via formatPercent (0.12 → '+12.00%')", () => {
+  it("formats Cumulative Return via formatPercent (0.12 → '+12.00%')", () => {
     render(
       <KpiStrip
         analytics={{ ytd_twr: 0.12 }}
@@ -237,7 +237,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
   // ---------------------------------------------------------------------------
   // M-0085 — non-finite (NaN / Infinity) inputs to the per-cell formatters.
   // The Sharpe + Avg |ρ| cells route through formatNumber, which guards with
-  // `!Number.isFinite` → renders "—" (safe). The YTD TWR + Max DD cells route
+  // `!Number.isFinite` → renders "—" (safe). The Cumulative Return + Max DD cells route
   // through formatPercent, and AUM through formatCurrency — NEITHER guards
   // non-finite, so a NaN leaks as "NaN%" / "$NaN" into the allocator's KPI
   // strip. The correct behaviour is the em-dash degrade used everywhere else;
@@ -269,7 +269,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
   });
 
   it(
-    "M-0085: YTD TWR / Max DD with NaN SHOULD degrade to em-dash but formatPercent leaks 'NaN%' — fix in follow-up (guard formatPercent for non-finite in src/lib/utils.ts)",
+    "M-0085: Cumulative Return / Max DD with NaN SHOULD degrade to em-dash but formatPercent leaks 'NaN%' — fix in follow-up (guard formatPercent for non-finite in src/lib/utils.ts)",
     () => {
       render(
         <KpiStrip
@@ -590,7 +590,7 @@ describe("KpiStrip — labels are terms (201-12 D-03, U-22)", () => {
     strip();
     const group = screen.getByRole("group", { name: "Allocation KPIs" });
     const keyed = [
-      ["YTD TWR", "twr"],
+      ["Cumulative Return", "twr"],
       ["Sharpe", "sharpe"],
       ["Max DD 12m", "max_drawdown"],
       ["Avg |ρ|", "avg_abs_correlation"],

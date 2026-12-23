@@ -36,7 +36,7 @@ import { assertNoReflow } from "./helpers/reflow";
 // on that route — never generic chrome — so assertNoReflow fails loud on a
 // blank/404/unhydrated page instead of measuring against nothing (Pitfall 5).
 const PUBLIC_ROUTES: { path: string; anchor: string }[] = [
-  // Landing — the hero <h1> ("Exchange-Verified Quant Strategies"). The root
+  // Landing — the hero <h1>. The root
   // layout renders {children} directly (no <main> wrapper on /), so anchor on
   // the bare visible <h1>.
   { path: "/", anchor: "h1" },

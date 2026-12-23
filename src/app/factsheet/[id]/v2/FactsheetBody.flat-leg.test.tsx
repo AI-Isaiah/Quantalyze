@@ -116,8 +116,8 @@ describe("a flat strategy leg on the factsheet (D-04, B13), Section IV", () => {
   it("the Alpha value cell carries no accent class (a dash is never accented)", () => {
     mount({ ...build(), activeComparator: "btc" });
     const cell = rowCell("Alpha (ann)");
-    expect(cell.className).not.toMatch(/text-accent/);
-    expect(cell.innerHTML).not.toMatch(/text-accent/);
+    expect(cell.className).not.toMatch(/font-medium/);
+    expect(cell.innerHTML).not.toMatch(/font-medium/);
   });
 
   it("control: a leg that varies shows numbers in §IV and no flat-leg reason", () => {
