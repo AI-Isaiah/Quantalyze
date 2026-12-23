@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.60] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
+## [0.133.162.89] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
 
 **Merging applies one migration to TEST and then to PROD** (`20261224056000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held one outcome on 2026-12-23, and it meets the new constraints.
 
@@ -19,6 +19,22 @@
 - Closed in `TODOS.md`: `164.9.3.1-VOLUNTARY-REMOVE-23514` and `164.9.3.1-HOLDING-REF-DIRECT-UPDATE`. Booked: `309-OUTCOME-EDIT-DATE-LIMIT`, the route's own date limit.
 - The dated `stamp_strategy_draft_edit` row in `NAME_SET_RATCHET` is deleted: its re-dump is on main.
 - The rollback is `supabase/migrations/down/20261224056000-rollback.sql`.
+
+## [0.133.162.88] - 2026-12-23 — Phase 313: a finished year is named, so 1 January does not show 2026's return as "Year-to-date"
+
+A year-to-date figure covers the calendar year of the record's last return day. On 1 January, before the first return of the new year, that is the whole of 2026, and the page still called it "Year-to-date". The same label already stood on every strategy whose record ended in an earlier year. No figure changes: only the label follows the clock (UTC), by the rule the month row has had since Phase 170.
+
+### Fixed
+- **The factsheet's year row** reads "Last year (2026)" once the year is over, and "Final year (2024)" for a record that stopped two or more years ago (`yearRowLabel` in `MetricsColumn.tsx`). The tear sheet, both PDFs, the scenario's factsheet and the allocation's factsheet print the same row.
+- **The equity chart's YTD button and the return beside it** read "2026" while the year they show is over, on My allocation and on a shared scenario.
+
+### Tests
+- `src/__tests__/year-end-labels.test.tsx` holds the clock at 31 December 23:59, 1 January 00:01 and 2 January, with returns worked out by hand (+6.59% for 2026, +3.00% for one day of 2027). On the old code 9 of its 15 checks fail.
+- Tests that pinned "Year-to-date" on records from 2024 and 2025 ask for the label by the rule.
+
+### Notes
+- Not changed: "YTD TWR" on My allocation and in the scenario. Its figure covers the whole stored history, not a year, so naming a year would be a new false claim. The figure is fixed in #1609 and #1604, and the year is named after that. The "Return YTD" and "Contribution YTD" columns of the AUM table (#1564, #1609) need the year named too.
+- A PDF made on 31 December can be served from the cache for up to 25 hours into the new year.
 
 ## [0.133.162.59] - 2026-12-23 — Phase 310 CISTABLE: test recordings use made-up account values
 
