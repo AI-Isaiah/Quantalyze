@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.67] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: a key that was connected before a draft is never removed with it
+## [0.133.162.68] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: a key that was connected before a draft is never removed with it
 
 **Merge after v0.133.162.53 (#1600), whose migration this one builds on. Merging applies one migration to TEST and then to PROD.** It replaces one function. No table, row, policy, grant or schedule changes, nothing is deleted by the apply, and no figure moves (P-12).
 
