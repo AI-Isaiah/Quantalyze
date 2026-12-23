@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { assertSameOrigin } from "@/lib/csrf";
-import { mandateAutoSaveLimiter, checkLimit } from "@/lib/ratelimit";
+import { mandateAutoSaveLimiter, checkLimit, isRateLimitMisconfigured } from "@/lib/ratelimit";
+import { captureToSentry } from "@/lib/sentry-capture";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { isUuid } from "@/lib/utils";
 import { strategyDetailErrors } from "@/lib/strategy-details";
@@ -66,6 +67,13 @@ export async function PATCH(
   }
 
   const rl = await checkLimit(mandateAutoSaveLimiter, `strategy-details:${user.id}`);
+  // Our limiter being down is our fault, not too many saves by this person.
+  if (isRateLimitMisconfigured(rl)) {
+    return NextResponse.json(
+      { code: "SEAM_MISCONFIGURED", error: "Rate limiter unavailable" },
+      { status: 503, headers: NO_STORE_HEADERS },
+    );
+  }
   if (!rl.success) {
     return NextResponse.json(
       { code: "RATE_LIMITED", error: "Too many requests" },
@@ -86,6 +94,9 @@ export async function PATCH(
   if (updateErr) {
     // The statement was sent, so this does not claim that nothing was stored.
     console.error("[api/strategies/[id]] update failed:", updateErr.message);
+    captureToSentry(new Error(updateErr.message), {
+      tags: { route: "strategies/[id]", stage: "update" },
+    });
     return NextResponse.json(
       { code: "DASHBOARD_WRITE_INDETERMINATE", error: "internal error" },
       { status: 500, headers: NO_STORE_HEADERS },

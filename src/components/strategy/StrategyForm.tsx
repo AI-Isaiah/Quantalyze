@@ -56,6 +56,7 @@ function saveRefusal(status: number): string {
   if (status === 401) return "Your session has ended. Sign in again in another tab, then save here.";
   if (status === 404) return "This strategy was not found in your account. Nothing was changed.";
   if (status === 429) return "Too many saves in a short time. Wait a minute, then save again.";
+  if (status === 503) return "Saving is not available right now. Nothing was changed. Try again in a few minutes.";
   if (status === 400) return "Some values were refused. Nothing was changed.";
   return "We could not confirm the save. Reload the page to see what is stored.";
 }
@@ -322,7 +323,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
           return;
         }
       } catch {
-        setError("The save did not reach us. Your text is still here. Check your connection, then save again.");
+        setError("We could not confirm the save. Your text is still here. Check your connection, then save again.");
         setLoading(false);
         return;
       }
