@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.133.162.63] - 2026-12-23 — Phase 293 BOOKPERF PR-C: the risk decomposition weighs each strategy by its capital
+
+Third PR of Phase 293 BOOKPERF, milestone v1.25 PORTFOLIO (EXPO-03, PROOF-01), plans 07 and 08. It changes `src/` only, with no migration, workflow or analytics-service file. It is separate from the phase's PR-B so that reverting one does not take the other along. ⛔ **HELD under P-12, and stacked on the Phase 289 UI PR (#1564):** it is not merged until Phase 155.2 LIVEPARITY passes and #1564 is on main.
+
+### Changed
+- **Risk weights are capital shares (EXPO-03).** Each strategy is weighed by the capital the daily compose stored for it, divided by the sum over the strategies shown. The weights used to come from holdings rows, so a key that holds capital and reports no holdings, as Deribit does, weighed 0 and the split put all the risk on the others.
+- **The risk section covers the strategies of "AUM by strategy" that have returns.** A key with returns and no capital in the allocation is in neither the split nor the correlation matrix. A key that is not priced on the latest day stays in the matrix and out of the split.
+
+### Added
+- A table under the chart with each strategy's `Weight (capital share)` and `Risk contribution`, largest capital first.
+- One line for every key with capital that is left out, with the reason: it has no daily returns yet, or it is not priced for a named day.
+- "The risk decomposition appears after the next daily recompute." when the stored capital levels are not known.
+- "Risk contributions appear once these strategies share at least 10 days of returns." The split is measured on the days all strategies share, so one new key used to turn everyone's contribution into 0.0% or into the noise of two days. Below 10 shared days, the floor Alpha/Beta already uses, each contribution is now `—`.
+- An allocation with one strategy is told when correlations will appear. The number of days in that sentence is the one the correlation code enforces.
+
+### Removed
+- The equal-weights fallback. When the capital is not known or not usable, nothing is split.
+
+### Fixed
+Defects found in review before release, which never ran:
+- A revoked key that still holds capital was told it "has no daily returns yet" although it has them.
+- One strategy with flat returns read 100.0% of the capital and 0.0% of the risk. It carries all of the risk.
+- With the capital levels unknown, an allocation of two keys with returns on one showed that key as 100.0% of the capital and said a second strategy was still to come.
+
+### Tests
+- The capital-share test failed on the shipped holdings weights first (0.0% where 40.0% is expected). Risk contributions are checked against hand calculations on two series with equal variance and zero covariance.
+- Every gate was shown RED on a neutered copy, restored byte for byte and run GREEN. The records are in the plan summaries.
+- `RiskTabPanel.book-series.test.tsx` loads `recharts` before the panel. In vitest 5.1.2 a mock that spreads the real module can come back empty when several modules import the package at once (vitest-dev/vitest#12006, fixed in 5.2.0-beta.2). The new test files changed the run order and made it fail in CI. Test only; the pages were never affected.
+
+### Notes
+- **Which figures move at merge, and for whom.** The risk contributions of every allocation with two or more strategies, MT5 keys included. An allocation whose stored row predates the capital levels shows the pending line until the next nightly compose.
+- **New copy to confirm (founder):** the pending line, the 10-day line and the two left-out lines.
+- **Recorded, not fixed (LOW):** one new key with a short history turns every contribution into a dash until the strategies share 10 days; two strategies whose returns are exactly flat still print 0.0%.
+- Stacked on #1564. After #1564 is squashed, merge main into this branch.
+- No `TODOS.md` entry is opened or closed.
+
 ## [0.133.162.60] - 2026-12-23 — Phase 293 BOOKPERF PR-B: the glance, the factsheet and the per-strategy table read one return series
 
 Second PR of Phase 293 BOOKPERF, milestone v1.25 PORTFOLIO (PERF-01, PERF-02, PERF-03, PROOF-01). It carries plans 04, 05, 06 and 09, which are the phase's PR-B and PR-D: both need the 289 UI, both are held by the same gate, and plan 09's Total is plan 05's figure. It reads the contribution list and the leg roster that v0.133.162.17 (#1565) writes. It changes `src/` and one e2e seed helper, with no migration, workflow or analytics-service file. ⛔ **HELD under P-12, and stacked on the Phase 289 UI PR (#1564):** it is not merged until Phase 155.2 LIVEPARITY passes and #1564 is on main.

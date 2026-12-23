@@ -116,19 +116,22 @@ export function sharpe(
   return ((m - rf / n) * n) / (sd * Math.sqrt(n));
 }
 
+/** The fewest shared points `pearson` measures a correlation over. */
+export const PEARSON_MIN_OVERLAP = 2;
+
 /**
  * Pearson correlation over the first `min(a.length, b.length)` points, in the
  * sums form `cov / sqrt(varA * varB)`.
  *
  * Null when correlation is UNDEFINED (audit 2026-05-07 G11.E.5 contract): fewer
- * than 2 points, or either leg's population dispersion is 0 or residue, or the
- * denominator is not positive (a NaN leg). "No correlation" and "correlation
- * cannot be measured" are different answers, so a caller keeps the null as an
- * absence (D7) and never renders it as 0.
+ * than `PEARSON_MIN_OVERLAP` points, or either leg's population dispersion is 0
+ * or residue, or the denominator is not positive (a NaN leg). "No correlation"
+ * and "correlation cannot be measured" are different answers, so a caller keeps
+ * the null as an absence (D7) and never renders it as 0.
  */
 export function pearson(a: number[], b: number[]): number | null {
   const n = Math.min(a.length, b.length);
-  if (n < 2) return null;
+  if (n < PEARSON_MIN_OVERLAP) return null;
   const da = dispersion(a.length === n ? a : a.slice(0, n), 0);
   const db = dispersion(b.length === n ? b : b.slice(0, n), 0);
   if (da.sd === 0 || db.sd === 0) return null;
