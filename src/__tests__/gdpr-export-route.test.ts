@@ -75,8 +75,8 @@ function makeAdminClient() {
       from: () => ({
         upload: (key: string, body: unknown, opts: unknown) =>
           uploadMock(key, body, opts),
-        createSignedUrl: (key: string, ttl: number) =>
-          createSignedUrlMock(key, ttl),
+        createSignedUrl: (key: string, ttl: number, options?: unknown) =>
+          createSignedUrlMock(key, ttl, options),
         remove: (paths: string[]) => removeMock(paths),
       }),
     },
@@ -373,6 +373,8 @@ describe("POST /api/account/export — signed URL TTL + envelope (spec invariant
     expect(createSignedUrlMock).toHaveBeenCalledTimes(1);
     // Second positional argument is the TTL in seconds.
     const ttlSeconds = createSignedUrlMock.mock.calls[0][1];
+    // Phase 315: a file, not a page of JSON in place of the profile.
+    expect(createSignedUrlMock.mock.calls[0][2]).toEqual({ download: "quantalyze-export.json" });
     expect(ttlSeconds).toBe(60 * 60);
   });
 

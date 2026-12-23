@@ -1549,33 +1549,39 @@
       {
         "surface": "composer",
         "index": 1,
-        "label": "Cumulative Returns: Scenario",
+        "label": "Cumulative Returns: Scenario vs BTC",
         "emitter": "timeseries-y",
         "width": 400,
         "texts": [
           {
+            "text": "-40.0%",
+            "anchor": "end",
+            "x": 44,
+            "y": 224.13600155701752
+          },
+          {
+            "text": "-20.0%",
+            "anchor": "end",
+            "x": 44,
+            "y": 157.15540542248175
+          },
+          {
             "text": "0.0%",
             "anchor": "end",
             "x": 44,
-            "y": 239.9108533365878
-          },
-          {
-            "text": "+10.0%",
-            "anchor": "end",
-            "x": 44,
-            "y": 174.74404019270074
+            "y": 105.20121876349786
           },
           {
             "text": "+20.0%",
             "anchor": "end",
             "x": 44,
-            "y": 115.25140092461044
+            "y": 62.751557378071794
           },
           {
-            "text": "+30.0%",
+            "text": "+40.0%",
             "anchor": "end",
             "x": 44,
-            "y": 60.523477997583974
+            "y": 26.860880071079215
           },
           {
             "text": "Q3 25",
@@ -1618,6 +1624,75 @@
       {
         "surface": "composer",
         "index": 2,
+        "label": "Cumulative Returns vs Benchmark: Scenario divided by BTC",
+        "emitter": "timeseries-y",
+        "width": 400,
+        "texts": [
+          {
+            "text": "0.0%",
+            "anchor": "end",
+            "x": 44,
+            "y": 244.68976123207628
+          },
+          {
+            "text": "+50.0%",
+            "anchor": "end",
+            "x": 44,
+            "y": 173.22369220702046
+          },
+          {
+            "text": "+100.0%",
+            "anchor": "end",
+            "x": 44,
+            "y": 101.75762318196468
+          },
+          {
+            "text": "+150.0%",
+            "anchor": "end",
+            "x": 44,
+            "y": 30.291554156908877
+          },
+          {
+            "text": "Q3 25",
+            "anchor": "middle",
+            "x": 50,
+            "y": 272
+          },
+          {
+            "text": "Q4 25",
+            "anchor": "middle",
+            "x": 82.08020050125313,
+            "y": 272
+          },
+          {
+            "text": "2026",
+            "anchor": "middle",
+            "x": 266.5413533834586,
+            "y": 272
+          },
+          {
+            "text": "Q2 26",
+            "anchor": "middle",
+            "x": 446.9924812030075,
+            "y": 272
+          },
+          {
+            "text": "Q3 26",
+            "anchor": "middle",
+            "x": 629.4486215538848,
+            "y": 272
+          },
+          {
+            "text": "Q4 26",
+            "anchor": "middle",
+            "x": 813.9097744360902,
+            "y": 272
+          }
+        ]
+      },
+      {
+        "surface": "composer",
+        "index": 3,
         "label": "Daily Returns: Scenario",
         "emitter": "timeseries-y",
         "width": 400,
@@ -1692,7 +1767,7 @@
       },
       {
         "surface": "composer",
-        "index": 3,
+        "index": 4,
         "label": "Rolling Volatility (6mo): Scenario",
         "emitter": "timeseries-y",
         "width": 400,
@@ -1767,7 +1842,7 @@
       },
       {
         "surface": "composer",
-        "index": 4,
+        "index": 5,
         "label": "Rolling Sharpe (6mo): Scenario",
         "emitter": "timeseries-y",
         "width": 400,
@@ -1854,7 +1929,7 @@
       },
       {
         "surface": "composer",
-        "index": 5,
+        "index": 6,
         "label": "Rolling Sortino (6mo): Scenario",
         "emitter": "timeseries-y",
         "width": 400,
@@ -1959,7 +2034,7 @@
       },
       {
         "surface": "composer",
-        "index": 6,
+        "index": 7,
         "label": "Worst 10 Drawdown Periods: Scenario",
         "emitter": "timeseries-y",
         "width": 400,
@@ -2034,7 +2109,7 @@
       },
       {
         "surface": "composer",
-        "index": 7,
+        "index": 8,
         "label": "Underwater Chart for Accumulated Capital: Scenario",
         "emitter": "timeseries-y",
         "width": 400,
@@ -2115,7 +2190,7 @@
       },
       {
         "surface": "composer",
-        "index": 8,
+        "index": 9,
         "label": "Distribution of daily returns: Scenario",
         "emitter": null,
         "width": 400,
@@ -2142,7 +2217,7 @@
       },
       {
         "surface": "composer",
-        "index": 9,
+        "index": 10,
         "label": "Quantile box plot for the strategy's daily return distribution",
         "emitter": "quantile-box",
         "width": 400,
@@ -2181,7 +2256,7 @@
       },
       {
         "surface": "composer",
-        "index": 10,
+        "index": 11,
         "label": "End-of-year returns by calendar year",
         "emitter": "eoy-legend",
         "width": 400,
@@ -2220,7 +2295,7 @@
       },
       {
         "surface": "composer",
-        "index": 11,
+        "index": 12,
         "label": "Daily-return calendar for 2025",
         "emitter": "heatmap-months",
         "width": 770,
@@ -2319,7 +2394,7 @@
       },
       {
         "surface": "composer",
-        "index": 12,
+        "index": 13,
         "label": "Daily-return calendar for 2026",
         "emitter": "heatmap-months",
         "width": 770,
@@ -2418,7 +2493,7 @@
       },
       {
         "surface": "composer",
-        "index": 13,
+        "index": 14,
         "label": "Wins streak-length distribution",
         "emitter": null,
         "width": 400,
@@ -2511,7 +2586,7 @@
       },
       {
         "surface": "composer",
-        "index": 14,
+        "index": 15,
         "label": "Losses streak-length distribution",
         "emitter": null,
         "width": 400,
@@ -2598,7 +2673,7 @@
       },
       {
         "surface": "composer",
-        "index": 15,
+        "index": 16,
         "label": "Forward confidence bands over 252 trading days. Median terminal return +10.11%, with a 5 to 95 percent interval of -35.34% to +83.27%.",
         "emitter": null,
         "width": 858,
@@ -2637,7 +2712,7 @@
       },
       {
         "surface": "composer",
-        "index": 16,
+        "index": 17,
         "label": "Returns distribution",
         "emitter": null,
         "width": 858,
@@ -2706,7 +2781,7 @@
       },
       {
         "surface": "composer",
-        "index": 17,
+        "index": 18,
         "label": "Return quantiles box plot across 1 period (All).",
         "emitter": "return-quantiles",
         "width": 858,
@@ -2751,7 +2826,7 @@
       },
       {
         "surface": "composer",
-        "index": 18,
+        "index": 19,
         "label": "Rolling metrics",
         "emitter": "rolling-sharpe",
         "width": 858,
@@ -2874,7 +2949,7 @@
       },
       {
         "surface": "composer",
-        "index": 19,
+        "index": 20,
         "label": "Rolling volatility",
         "emitter": "rolling-volatility",
         "width": 858,
@@ -2997,7 +3072,7 @@
       },
       {
         "surface": "composer",
-        "index": 20,
+        "index": 21,
         "label": "Rolling Sortino",
         "emitter": "rolling-sortino",
         "width": 858,

@@ -25,6 +25,8 @@ const STATUS_MESSAGES: Record<RequestStatus, string> = {
 
 const SEND_FAILED_MESSAGE =
   "Your request was not sent. Check your connection and try again.";
+const ALREADY_REQUESTED_MESSAGE =
+  "You already asked for this introduction. Reload the page to see where it stands.";
 const ATTESTATION_CHECK_FAILED_MESSAGE =
   "We could not check your attestation. Try again in a minute.";
 
@@ -168,8 +170,15 @@ export function RequestIntroButton({
       });
 
       if (res.status === 409) {
-        setUiState("sent");
-        setRequestStatus("pending");
+        // Every 409 read as "Pending review", a declined request included.
+        const data = (await res.json().catch(() => ({}))) as { status?: string | null };
+        if (data.status && data.status in STATUS_MESSAGES) {
+          setUiState("sent");
+          setRequestStatus(data.status as RequestStatus);
+        } else {
+          setUiState("error");
+          setError(ALREADY_REQUESTED_MESSAGE);
+        }
         return;
       }
 

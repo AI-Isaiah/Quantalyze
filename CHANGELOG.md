@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.162.109] - 2026-12-23 — Phase 315 APPPAGES: export my data, honest answers on introductions and sign-out, and the BTC line in a scenario
+
+No migration. No figure is calculated differently and no MT5 figure moves; one chart that was always empty is now drawn.
+
+### Added
+- **Profile, Account: "Export my data".** The export has existed as `POST /api/account/export`, but no page called it. The button downloads the file. A refusal says why: one export a day and when the next is possible, signed out, or too large.
+
+### Fixed
+- **A repeated introduction request shows where the first one stands.** The factsheet normally shows the stored status. When that read failed, or in an old tab, the request could be sent again; `/api/intro` then answered 409 without a status and the button showed "Pending review", even after a decline. The answer now carries the status of the existing request. If it cannot be read, the page says the request exists and claims no status.
+- **A failed sign-out keeps the drafts and says so.** The browser's saved drafts were removed before the sign-out was known to have worked, and a failure showed nothing. They are now removed after a successful sign-out and before the login page opens, so the next person on the device still finds nothing (T-13-02-01). A session that was already gone counts as signed out.
+- **The "BTC Benchmark" checkbox of a scenario draws the BTC line.** The chart chose its comparator once, when it mounted. BTC's prices arrive later, so the choice stayed "none" and the checkbox did nothing. The chart now follows the data until the user picks a comparator (`factsheet-context.tsx`).
+- **"Cumulative Returns vs Benchmark" is no longer empty in a scenario.** It shows the scenario's curve divided by BTC's, both from 1.0, with a gap on a day without a BTC close.
+- **A scenario chart says "vs BTC" only where a BTC line is drawn.** The daily returns, rolling, drawdown and underwater charts would otherwise have named BTC, for screen readers and partly under the title, without a BTC line. The names on published factsheets do not change (`namesComparator` in `TimeSeriesChart.tsx`).
+- **A chart without anything to draw is left out.** A scenario's BTC is a curve without a beta or summary figures, so there is no empty rolling beta chart and no column of dashes under "BTC" in Main metrics. Other factsheets keep every chart they had.
+
+### Tests
+- Each fix has cases that fail on the old code: the click calls the route, a 409 with "declined" does not show "Pending review", a failed sign-out leaves a draft in place and a successful one removes it before the redirect.
+- The two stored 1280 px readings of the scenario hold the new scale of "Cumulative Returns" and the added chart.
+- The chart mounts without BTC, receives it, and must name BTC; with the box cleared it must not. The ratio is checked against hand-computed values.
+
+### Notes
+- Whether someone may ask again after a decline is a product decision and is not changed.
+- BTC's own CAGR, volatility and Sharpe, and alpha and beta, are still not shown in the scenario's Main metrics. Alpha and beta stay in the section below the chart.
+
 ## [0.133.162.108] - 2026-12-23 — Six reviewed changes in one: signing in leads to the page you wanted, a wrong address says so, the Admin role asks first, and the landing page does not wait for its figures
 
 One CI run for #1648 and a wrong-address fix (Phase 314), a confirmation step for the Admin role (Phase 311, UX-22, seen live on 2026-12-23: one click on "Grant" on a user's admin page made that user an admin), #1590 (Phase 310), the name of the return at the top of My allocation and Scenario (Phase 293, U29) and a hand-started picture run. Each was reviewed on its own. No migration, no analytics change, no figure moves.
