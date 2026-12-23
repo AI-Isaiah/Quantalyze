@@ -84,6 +84,7 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 
 ### Fixed (Phase 310, CI)
 - **A red SQL mutation run and a red plan check print their log.** GitHub runs these steps with `bash -e`, so a failing run ended the step before the log was printed, and #1661 was red without a reason. The three places (the mutation step, its nightly copy and the plan check) now print first and then end with the same status.
+- `sql-mutation-nightly-parity.test.ts` runs the real step with a failing runner and expects its report and its status. It was seen red without the fix.
 
 ### Tests (SQL function gate)
 - Two entries of the list of known differences in `scripts/dump-sql-functions.ts` are deleted (`guard_reviewed_strategy_columns` and `require_approved_caller`). The re-dump of v0.133.162.105 brought both functions into the baseline, and the gate has failed every new migration PR since then.
