@@ -9,7 +9,7 @@ import { readAllPages } from "@/lib/read-all-pages";
  * Vercel Cron — nightly (03:30 UTC), enqueue a `reconcile_strategy`
  * compute_job for every strategy whose connected API key synced within
  * the past 24 hours. The Python worker (run_reconcile_strategy_job)
- * does the two-sided fetch (exchange live fills vs DB trades), calls
+ * stores the fills made since the last stored one (Phase 308), does the two-sided fetch (exchange live fills vs DB trades), calls
  * services.reconciliation.diff_strategy_fills, upserts into
  * reconciliation_reports, and inserts a `sync_failure` portfolio_alerts
  * row when the diff is non-clean.

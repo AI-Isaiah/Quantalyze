@@ -19804,13 +19804,59 @@ async def run_poll_allocator_positions_job(job: dict[str, Any]) -> DispatchResul
             pass
 
 
+async def _store_fills_since_last(
+    supabase: Any, strategy_id: str, fills: list[dict[str, Any]], dq_flags: Mapping[str, Any]
+) -> None:
+    """Upsert the fills the nightly read returned (Phase 308), oldest first.
+
+    The next read starts at the newest stored fill, so what is stored must have no hole behind it.
+    A read that lost a span (a truncated walk, a failed Binance symbol) stores nothing; a stopped
+    Binance read stores up to the instant every symbol is complete through. Batches go oldest
+    first, so a failure or a cancel between two of them leaves a complete prefix. The sync cursors
+    (`api_keys`, the re-read bound) are not touched: they describe the sync job's own reads."""
+    if dq_flags.get("binance_partial_symbols") or any(
+        key.startswith("sync_truncated_") and value for key, value in dq_flags.items()
+    ):
+        logger.error(
+            "reconcile_strategy: the fills read for strategy %s is incomplete; storing none of it",
+            strategy_id,
+        )
+        return
+    dated = sorted(
+        ((coerce_to_aware_utc(f["timestamp"], "reconcile"), f) for f in fills), key=lambda p: p[0]
+    )
+    if any(
+        dq_flags.get(key)
+        for key in ("binance_page_cap_symbols", "binance_untimed_page_symbols", "binance_deadline_symbols")
+    ):
+        through = dq_flags.get("binance_read_through_ms")
+        dated = [p for p in dated if type(through) is int and p[0].timestamp() * 1000 <= through]
+    payload = [{"strategy_id": strategy_id, **f} for _, f in dated]
+    for i in range(0, len(payload), 100):
+        batch = payload[i : i + 100]
+
+        def _upsert_fills(batch: list[dict[str, Any]] = batch) -> None:
+            supabase.table("trades").upsert(
+                batch, on_conflict="strategy_id,exchange,exchange_fill_id", ignore_duplicates=True
+            ).execute()
+
+        await db_execute(_upsert_fills)
+
+
 async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
-    """Compare live exchange fills against stored `trades` rows for the past 24h.
+    """Store the fills made since the last stored one, then compare the past 24h of live
+    exchange fills against the stored `trades` rows.
+
+    Phase 308: this is the job that reads new fills every night. It already read them for the
+    diff and threw them away. It is a SIDE kind of the status bridge, so no outcome of it touches
+    the strategy's published status, and its cron (03:30 UTC) runs after the night's derives. It
+    enqueues nothing: the next night's derive reads what this stored.
 
     Pre-flight: same as sync_trades (strategy + api_key load, circuit
     breaker, decrypt, exchange create). Then:
       1. Fetch raw fills from the exchange via services.exchange.fetch_raw_trades
-         (the same seam sync_trades uses — fill-level, not daily aggregates).
+         (the same seam sync_trades uses — fill-level, not daily aggregates), from the last
+         stored fill when that is older than 24h, and store them oldest first.
       2. Select `trades` rows for this strategy with is_fill=true and
          timestamp in the past 24h.
       3. Call services.reconciliation.diff_strategy_fills to classify
@@ -19836,6 +19882,23 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
     since_iso = since.isoformat()
     since_ms = parse_since_ms(None, preferred=since_iso)
 
+    # Phase 308: read from the last stored fill of the key's venue. With no stored fill, or a
+    # failed read of it, nothing is stored: the 24h window alone would start a record in its middle,
+    # and the next sync would seed from it past the days before.
+    stores_fills = False
+    if _RAW_TRADE_INGESTION_ENABLED and ctx.key_row.get("exchange") in ("binance", "okx", "bybit"):
+        last_fill_iso, _last_fill_err = await db_execute(
+            lambda: load_strategy_fill_high_water(
+                ctx.supabase, strategy_id, exchange=ctx.key_row["exchange"]
+            )
+        )
+        last_fill_ms = parse_since_ms(last_fill_iso)
+        if last_fill_ms is not None:
+            stores_fills = True
+            since_ms = last_fill_ms if since_ms is None else min(since_ms, last_fill_ms)
+    bybit_stop: BybitTradeWindowIncomplete | None = None
+    fills_dq_flags: dict[str, Any] = {}
+
     # Step 1: fetch raw exchange fills (past 24h window).
     # NB: `fetch_raw_trades` is imported at module scope (services.exchange);
     # we re-import only `ColdStartSymbolDiscoveryError` here because it is a
@@ -19854,8 +19917,8 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
         # strategy_analytics row to stamp these into, so we discard the
         # value. The drain is still required so the buffer is not left
         # populated for the NEXT call on this asyncio task (worker pools
-        # reuse tasks).
-        get_and_clear_last_dq_flags()
+        # reuse tasks). Phase 308: the flags decide which fills may be stored.
+        fills_dq_flags = get_and_clear_last_dq_flags()
     except ccxt.RateLimitExceeded as exc:
         await _stamp_429(ctx.supabase, ctx.key_row, exc)
         # Drain so a rate-limit-truncated partial accumulation does not
@@ -19889,6 +19952,14 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
         # the DQ buffer with any meaningful data, but drain defensively
         # in case the entry-seam reset+partial work left a residue.
         get_and_clear_last_dq_flags()
+    except BybitTradeWindowIncomplete as exc:
+        get_and_clear_last_dq_flags()
+        if exc.reason != "deadline" or not stores_fills:
+            raise
+        # The completed windows are stored below, then the refusal is raised as before: the job's
+        # retry reads on from the newest of them.
+        bybit_stop = exc
+        exchange_fills = list(exc.completed_fills)
     except Exception:
         # Audit-2026-05-07 red-team HIGH conf=8 — every untyped exception
         # path that escapes ``fetch_raw_trades`` (BinancePerSymbolFetchError,
@@ -19907,6 +19978,17 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
             await aclose_exchange(ctx.exchange)
         except Exception:  # pragma: no cover - defensive cleanup
             pass
+
+    if stores_fills:
+        await _store_fills_since_last(ctx.supabase, strategy_id, exchange_fills, fills_dq_flags)
+    if bybit_stop is not None:
+        raise bybit_stop
+
+    # The diff compares both sides over the same 24h: the read above starts earlier than that (the
+    # last stored fill, and always the one-hour overlap).
+    exchange_fills = [
+        f for f in exchange_fills if coerce_to_aware_utc(f["timestamp"], "reconcile") >= since
+    ]
 
     # Step 2: load DB fills for the same window. We only select the
     # columns that diff_strategy_fills actually reads (verified against
