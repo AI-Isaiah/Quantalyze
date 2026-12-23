@@ -15,7 +15,7 @@ import {
 } from "@/lib/factsheet/display-sign";
 import { annualizedCell } from "@/components/strategy/annualized-cell";
 import type { StrategyRow } from "@/lib/aum-breakdown";
-import { BOOK_FIGURES_SERIES_CAPTION, holdingsReadDay } from "../lib/book-figures";
+import { holdingsReadDay } from "../lib/book-figures";
 import type { BookGlanceFigures } from "../lib/book-glance";
 import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
 
@@ -60,6 +60,10 @@ interface GlancePanelProps {
   /** The strategy rows (`buildStrategyRows`), or null when the stored terminals are not known. */
   strategyRows: StrategyRow[] | null;
 }
+
+/** 288 S4 copy (293 G6). The `Computed` sentence follows it only when there is a stored time. */
+const SERIES_CAPTION =
+  "Return and risk: one series for your allocation, each strategy weighted by its capital the day before.";
 
 const CELL = "px-4 py-3 min-w-0";
 const LABEL =
@@ -327,7 +331,9 @@ export function GlancePanel({
         </div>
       </div>
       <p className="border-t border-border px-4 py-2 text-micro text-text-muted">
-        {BOOK_FIGURES_SERIES_CAPTION}
+        {SERIES_CAPTION}
+        {derivedCurveComputedAt !== null &&
+          ` Computed ${formatDayTime(derivedCurveComputedAt)}.`}
       </p>
     </section>
   );
