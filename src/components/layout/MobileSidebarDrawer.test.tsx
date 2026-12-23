@@ -159,3 +159,26 @@ describe("MobileSidebarDrawer — G11.C.2 focus trap", () => {
     expect(document.activeElement).toBe(outside);
   });
 });
+
+describe("MobileSidebarDrawer at the sidebar's breakpoint (Phase 312)", () => {
+  it("closes when a turned tablet reaches the sidebar width, or the page stays inert behind nothing", () => {
+    let turn = () => {};
+    const wide = {
+      matches: false,
+      addEventListener: (_: string, fn: () => void) => (turn = fn),
+      removeEventListener: () => {},
+    };
+    const matchMedia = vi
+      .spyOn(window, "matchMedia")
+      .mockReturnValue(wide as unknown as MediaQueryList);
+    const onClose = vi.fn();
+    render(<Harness open onClose={onClose} />);
+    expect(matchMedia).toHaveBeenCalledWith("(min-width: 1024px)");
+    turn();
+    expect(onClose).not.toHaveBeenCalled();
+    wide.matches = true;
+    turn();
+    expect(onClose).toHaveBeenCalledTimes(1);
+    matchMedia.mockRestore();
+  });
+});

@@ -753,8 +753,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/ScenarioCommitDrawer.tsx": {
     R5: {
-      count: 8,
-      reason: "The commit-failure banner (text, `border-negative` and the `focus:ring-negative/50` focus ring), the 'Holdings removed' notice box (`border-negative/30 bg-negative/5` around a count and a sentence, lines 890-897) and three per-step 'Couldn't record' role=alert lines; alert chrome, no figure's sign.",
+      count: 9,
+      reason: "The commit-failure banner (text, `border-negative`, `bg-negative/4` and the `focus:ring-negative` focus ring), the 'Holdings removed' notice box (`border-negative/30 bg-negative/5` around a count and a sentence, lines 890-897) and three per-step 'Couldn't record' role=alert lines; alert chrome, no figure's sign.",
     },
     R6: {
       count: 1,
