@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.87] - 2026-12-23 — Phase 305 ACCESSLOCK step 1: the server saves the details of a CSV submission
+## [0.133.162.92] - 2026-12-23 — Phase 305 ACCESSLOCK step 1: the server saves the details of a CSV submission
 
 No migration, and no figure moves.
 
