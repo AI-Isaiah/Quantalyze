@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.42] - 2026-12-23 — Phase 308 TRUEPANELS PR-3: the 64 missing days of one pending OKX strategy are copied from its twin
+## [0.133.162.45] - 2026-12-23 — Phase 308 TRUEPANELS PR-3: the 64 missing days of one pending OKX strategy are copied from its twin
 
 Two strategies read the same OKX account. The published one has a row for every day since 23 February. The pending one lacks 64 days between 24 February and 22 May on which the account barely moved (at most 0.007%). An absent day reads as a refused day, so its chain of returns broke there and its headline started on 23 May, three months late. Phase 264 saw this and left it out of scope.
 
@@ -29,6 +29,60 @@ Two strategies read the same OKX account. The published one has a row for every 
 ### Notes
 - On the 26 days both strategies already had, the pending one's returns are about 2% larger, because its stored base is slightly smaller. The copied values keep the twin's scale. The largest is 0.007%, so the difference is at most 0.0002 percentage points on a day.
 - No MT5 figure moves. The strategy is OKX and not published.
+
+## [0.133.162.44] - 2026-12-23 — Phase 311 ROLEWALK: a new user can finish the sign-up form
+
+No migration, no figure moves.
+
+### Root cause
+- The "Get started" form saved a new user's details and asked for every column of their profile back. A signed-in user may not read all of them (email, telegram and four more have been closed since April), and the database then refuses the whole save. So an approved new user could not get past the form: it showed "permission denied for table profiles" and stayed where it was.
+
+### Fixed
+- **The form saves and moves on.** It asks for the `id` back, nothing else. It holds under today's row policy on `profiles` and under the narrower one in Phase 305 PR-2, because the row is always the user's own.
+- **A refused save reaches the error log.** Until now only the user saw it.
+
+### Tests
+- `OnboardingWizard.save.test.tsx` applies the real column permissions; the old form fails it. The earlier test accepted any read-back.
+- `onboarding-profile-save-live-probe.test.ts` runs the same save against a real database in the live-DB lane, as a freshly signed-in user, and shows that the old request is refused. `CORPUS_FLOOR` goes from 49 to 50, as its own ratchet asks.
+
+### Notes
+- No other save in the app reads all of `profiles` back with the user's own permissions.
+
+## [0.133.162.43] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 13e66639
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51256656113`, after the PROD apply of merge `13e66639`: sha256 `748929da…` → `3e0c9a80…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 161 → 161, distinct function names 159 → 159, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223010000_tighten_direct_database_access.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.42 → 0.133.162.43.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=369 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 161 — MATCH 158, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51256656113` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51256656113` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.42] - 2026-12-23 — Phase 305 ACCESSLOCK PR-1: direct database access is limited to the rows and calls each user needs
+
+Pages and API routes check who is asking. The database API answers on its own rules, and this release brings four of those rules in line with the product.
+
+**Merging applies one migration to TEST and then to PROD.** It changes grants, one read policy and one default. It reads and changes no row, and no page or route behaves differently.
+
+### Security
+- **Daily position snapshots are readable by the strategy's owner only** (`20261223010000_tighten_direct_database_access.sql`), the rule `positions` and `trades` already follow. No page reads the table, and the analytics service keeps its access.
+- **Four server-only functions are callable by the service role only**: `transition_strategy_verification`, `increment_user_session_count`, `stamp_first_bridge_surfaced` and `stamp_first_sync_success`. Every caller already uses the service role.
+- **A new database function is no longer granted to visitors or signed-in users by default.** A migration that adds a function for them must grant it, and must still revoke PostgreSQL's own grant to everyone.
+- **An intro request is changed only through the server routes.** A signed-in user no longer updates one directly, and a new one names only the eight columns `/api/intro` writes.
+
+### Tests
+- New gate `test_direct_database_access.sql`, fourteen arms, each seen red under its own mutation. Two of them list every SECURITY DEFINER function a visitor or a signed-in user can call, so an unlisted one fails CI.
+- `test_contact_requests_insert_intro_authz.sql` checks the insert grant per column. A route test pins the columns `/api/intro` sends.
+- `restore-test-from-baseline.test.ts` pins the form of the dump's default-privilege lines instead of their number, which the next baseline re-dump changes.
+- The Phase 303 name-set entry in `scripts/dump-sql-functions.ts` is deleted: the re-dump that clears it has landed, and `snapshot-drift` asks for its removal.
+- Censuses moved: `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1413, the `sql-tests` floors 47 -> 48 and 846 -> 860.
+
+### Notes
+- The default change covers functions that `postgres` creates in schema `public`, which is every function a migration creates there. Existing functions keep their grants.
+- More of this phase follows in later releases.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
