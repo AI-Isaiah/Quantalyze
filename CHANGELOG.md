@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.101] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
+## [0.133.162.104] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
 
 **Merging applies three migrations to TEST and then to PROD.** They add two trigger functions and three triggers, make one table read-only for signed-in users and drop one unused storage policy. No existing function is replaced, no content of a row changes, and no figure moves (P-12).
 
@@ -21,6 +21,14 @@
 ### Notes
 - A new key of the same account is refused until the daily check has marked the old key as expired. The card says to try again the next day. Recorded as `[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` in `TODOS.md`.
 - Step 1 (the CSV route) has to be live before this is merged. Otherwise a CSV submission would be stored without its category and asset class.
+
+## [0.133.162.102] - 2026-12-23 — Phase 314 PUBLICFACE: stricter check of the page a sign-in leads to
+
+### Changed
+- `safeRedirectPath`, the one check of the page a sign-in leads to, now applies its rule (one slash, then a lowercase letter) to the resolved path as well as to the written one. The proxy, the sign-in page and its form share it. The proxy resolves that address the same way the check does, so a signed-in reader sent to a page with a query lands on that exact page.
+
+### Tests
+- `role-home.test.ts` holds six more refused values and one more accepted one. `proxy.test.ts` holds two of each.
 
 ## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
 
