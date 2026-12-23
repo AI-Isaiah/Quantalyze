@@ -242,10 +242,10 @@ describe("data gap labels", () => {
 
 describe("a chart's labels have their own room above the curves", () => {
   /** The highest point a curve reaches, the labels printed at the plot's top, and the curves' own space. */
-  function room(key: string, extra: Partial<FactsheetPayload>) {
+  function room(key: string, marksSince?: string) {
     boxW = 932;
     const config = CHART_CONFIGS.find((c) => c.key === key)!;
-    const { container } = mount(<TimeSeriesChart config={config} />, { ...TWO_YEARS, ...extra });
+    const { container } = mount(<TimeSeriesChart config={config} />, { ...TWO_YEARS, marksSince });
     const plot = container.querySelector("clipPath rect")!;
     const bottom = Number(plot.getAttribute("y")) + Number(plot.getAttribute("height"));
     const curves = [...container.querySelectorAll('path[stroke^="var(--color-"]')].flatMap((p) =>
@@ -259,9 +259,9 @@ describe("a chart's labels have their own room above the curves", () => {
   }
 
   it("keeps the recorded-equity label off the curves and does not squeeze them", () => {
-    const plain = room("cumulative", {});
+    const plain = room("cumulative");
     cleanup();
-    const marked = room("cumulative", { marksSince: TWO_YEARS.dates[600] });
+    const marked = room("cumulative", TWO_YEARS.dates[600]);
     expect(marked.labels).toHaveLength(1);
     expect(marked.top).toBeGreaterThan(marked.labels[0]);
     expect(marked.curveSpace).toBeCloseTo(plain.curveSpace, 0);
