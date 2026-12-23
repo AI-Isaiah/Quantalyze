@@ -1164,8 +1164,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql): 1399 -> 1413, +14 twinned arms in the NEW test_direct_database_access.sql. Its twins are all `sql` steps, so `stepsSeen` and `needles` do not move.
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 1413 -> 1432, +14 in the NEW test_profiles_and_strategy_references.sql and +5 in test_key_lifecycle_tombstone.sql.
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224040000): 1432 -> 1434, +2 in test_direct_database_access.sql.
-    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 1434 -> 1459, +25 in the NEW test_sanitize_user_personal_text.sql.
-    expect(armsSeen).toBe(1459);
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 1434 -> 1460, +26 in the NEW test_sanitize_user_personal_text.sql.
+    expect(armsSeen).toBe(1460);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1264,8 +1264,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql): 1442 -> 1449, the +7 twinned arms R1 to R7 (one `edit` step each) in test_ops_staleness_check.sql.
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 1449 -> 1460, the eleven `edit` twins of the thirteen new arms (the twins of KD-LIFECYCLE-KEEPS-DERIVED and KD-ERASED-SCENARIO-DROPPED are `sql` steps, which are not file steps).
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 1460 -> 1465, the five new `edit` twins, four in the new gate and one in test_key_lifecycle_tombstone.sql.
-    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 1465 -> 1490, its twenty-five `edit` twins.
-    expect(stepsSeen).toBe(1490);
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 1465 -> 1491, its twenty-six `edit` twins.
+    expect(stepsSeen).toBe(1491);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2278,8 +2278,8 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql): 1442 -> 1449, the +7 twinned arms R1 to R7 (one `edit` step each) in test_ops_staleness_check.sql.
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 1449 -> 1460, the eleven `edit` twins of the thirteen new arms (the twins of KD-LIFECYCLE-KEEPS-DERIVED and KD-ERASED-SCENARIO-DROPPED are `sql` steps, which are not file steps).
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 1460 -> 1465, the same five needles.
-    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 1465 -> 1490, the same twenty-five needles.
-    expect(needles.length).toBe(1490);
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 1465 -> 1491, the same twenty-six needles.
+    expect(needles.length).toBe(1491);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });
@@ -3192,7 +3192,7 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       // ⭐ REMOVED 2026-11-02 (Phase 176 LEGACYRETIRE, plan 13, D-02): test_allocator_equity_pre_terminus_flag.sql, test_refresh_fanout_owed_key_reconstruct.sql, test_refresh_fanout_zero_snapshot_bootstrap.sql and test_replace_allocator_equity_snapshots_window.sql were retired with the legacy equity table and its functions.
       "test_resync_retry_single_job.sql",
       "test_retention_orphaned_running.sql",
-      // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): the erasure's personal-text gate (25 twinned arms).
+      // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): the erasure's personal-text gate (26 twinned arms).
       "test_sanitize_user_personal_text.sql",
       "test_scenario_downgrade_sweep.sql",
       "test_scenario_shares_rls.sql",

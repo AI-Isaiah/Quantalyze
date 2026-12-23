@@ -4818,8 +4818,8 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=50 and ARMS_FLOOR=906 at HEAD", () => {
-    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 49/881 -> 50/906. ONE file joined, test_sanitize_user_personal_text.sql (25).
+  it("ci.yml still declares SENTINEL_FLOOR=50 and ARMS_FLOOR=907 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 49/881 -> 50/907. ONE file joined, test_sanitize_user_personal_text.sql (26).
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224040000): 49/879 -> 49/881, test_direct_database_access.sql grew 14 -> 16.
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 48/860 -> 49/879. ONE file joined, test_profiles_and_strategy_references.sql (14), and test_key_lifecycle_tombstone.sql grew 77 -> 82.
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql): 47/846 -> 48/860. ONE file joined, test_direct_database_access.sql (`ALL 14 ARMS EXECUTED`).
@@ -5183,7 +5183,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=906", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=907", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

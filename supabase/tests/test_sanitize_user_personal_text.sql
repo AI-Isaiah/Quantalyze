@@ -5,10 +5,10 @@
 -- it holds. One arm per statement: the erased user's rows no longer hold the text, and the same rows
 -- of another user still do.
 --
--- THE 25 ARMS: E-RUN (the erasure runs and answers true), one per statement, E-KEEP (an intro
+-- THE 26 ARMS: E-RUN (the erasure runs and answers true), one per statement, E-KEEP (an intro
 -- request keeps its row and status, a request that somebody else sent to the erased user's strategy
 -- keeps its message, and an email log row that is not about them keeps its text), and E-REPEAT (a second call removes what
--- was written after the first).
+-- was written after the first), and E-FILL (so does a call for the copy of a fill on a funding row).
 --
 -- pgTAP is NOT installed (CLAUDE.md): plain PL/pgSQL with RAISE. One transaction, ending in ROLLBACK,
 -- so nothing is left behind.
@@ -71,7 +71,9 @@ BEGIN
   INSERT INTO public.portfolio_alerts (portfolio_id, alert_type, severity, message) VALUES (v_p, 'drawdown', 'low', 'words');
   INSERT INTO public.portfolio_analytics (portfolio_id, narrative_summary) VALUES (v_p, 'words');
   INSERT INTO public.relationship_documents (portfolio_id, uploaded_by, file_url) VALUES (v_p, NULL, 'words'), (NULL, p_u, 'words');
-  INSERT INTO public.funding_fees (strategy_id, exchange, symbol, amount, currency, "timestamp", match_key, raw_data) VALUES (v_s, 'okx', 'BTC', 1, 'USD', now(), 'erase-text-' || p_u, '{"billId":"1"}');
+  INSERT INTO public.funding_fees (strategy_id, exchange, symbol, amount, currency, "timestamp", match_key, raw_data) VALUES (v_s, 'okx', 'BTC', 1, 'USD', now(), 'erase-text-' || p_u, '{"billId":"1"}'),
+    -- What migration 20261224020000 leaves on a funding row: a whole deleted fill under one key.
+    (v_s, 'bybit', 'BTC', 1, 'USD', now(), 'erase-text-fill-' || p_u, '{"stored_as_fill":{"exchange_order_id":"1"}}');
   INSERT INTO public.reconciliation_reports (strategy_id, report_date, status, discrepancies) VALUES (v_s, CURRENT_DATE, 'discrepancies', '[{"exchange_fill_id":"1"}]');
   INSERT INTO public.compute_jobs (strategy_id, allocator_id, portfolio_id, kind, status, last_error) VALUES
     (v_s, NULL, NULL, 'sync_trades', 'failed_final', 'words'),
@@ -226,8 +228,8 @@ BEGIN
   -- ===== ARM E-FUNDING - an erasure covers the exchange's own record behind a funding fee =====
   -- RED-UNDER: remove that statement from sanitize_user in migration 20261224050000.
   -- RED-UNDER-M: {"arm": "E-FUNDING", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "  UPDATE funding_fees SET raw_data = NULL\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND raw_data IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
-  IF pg_temp.es_left('E-FUNDING', u_gone) <> 0 OR pg_temp.es_left('E-FUNDING', u_stays) <> 1 THEN
-    RAISE EXCEPTION 'TEST FAILED (E-FUNDING): after an erasure % rows still hold the exchange''s own record behind a funding fee (expected 0), and % of another user''s (expected 1)', pg_temp.es_left('E-FUNDING', u_gone), pg_temp.es_left('E-FUNDING', u_stays);
+  IF pg_temp.es_left('E-FUNDING', u_gone) <> 0 OR pg_temp.es_left('E-FUNDING', u_stays) <> 2 THEN
+    RAISE EXCEPTION 'TEST FAILED (E-FUNDING): after an erasure % rows still hold the exchange''s own record behind a funding fee (expected 0), and % of another user''s (expected 2)', pg_temp.es_left('E-FUNDING', u_gone), pg_temp.es_left('E-FUNDING', u_stays);
   END IF;
 
   -- ===== ARM E-RECON - an erasure covers the fill details in their reconciliation reports =====
@@ -339,7 +341,20 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (E-REPEAT): with % request text written after the erasure (expected 1), % rows survived a second call (expected 0), which answered % (expected false)', v_n, v_m, v_res;
   END IF;
 
-  RAISE NOTICE 'ALL 25 ARMS EXECUTED (E-RUN, E-INTRO, E-OUTCOME, E-DECISION, E-IDEMPOTENCY, E-POSITION, E-EVENT, E-ALERTS, E-ANALYTICS, E-DOCS, E-FUNDING, E-RECON, E-JOBS, E-VERIFY, E-CREDS, E-INVITES, E-LEADS, E-MAILLOG, E-IDENTITY, E-TOKENS, E-FLOW, E-MFA, E-CHANGE, E-KEEP, E-REPEAT)';
+  -- ===== ARM E-FILL - a repeat call empties a funding row that holds a copy of a fill =====
+  -- Migration 20261224020000 keeps a whole deleted fill in funding_fees.raw_data under stored_as_fill. E-FUNDING
+  -- seeds one for the first call; here it is written back after the erasure. The funding row itself stays.
+  -- RED-UNDER: skip the funding statement when the account is already erased.
+  -- RED-UNDER-M: {"arm": "E-FILL", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224050000_sanitize_user_erases_identity_and_text.sql", "find": "AND raw_data IS NOT NULL;", "replace": "AND raw_data IS NOT NULL AND NOT v_already_sanitized;", "occurrences": 1}]}
+  UPDATE public.funding_fees SET raw_data = '{"stored_as_fill":{"exchange_order_id":"1"},"other":1}' WHERE strategy_id = s_gone;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  v_res := public.sanitize_user(u_gone);
+  SELECT count(*) INTO v_m FROM public.funding_fees WHERE strategy_id = s_gone AND raw_data IS NULL;
+  IF v_n <> 2 OR v_m <> 2 THEN
+    RAISE EXCEPTION 'TEST FAILED (E-FILL): of % funding rows given a fill copy after the erasure (expected 2), % were kept and emptied by a repeat call (expected 2)', v_n, v_m;
+  END IF;
+
+  RAISE NOTICE 'ALL 26 ARMS EXECUTED (E-RUN, E-INTRO, E-OUTCOME, E-DECISION, E-IDEMPOTENCY, E-POSITION, E-EVENT, E-ALERTS, E-ANALYTICS, E-DOCS, E-FUNDING, E-RECON, E-JOBS, E-VERIFY, E-CREDS, E-INVITES, E-LEADS, E-MAILLOG, E-IDENTITY, E-TOKENS, E-FLOW, E-MFA, E-CHANGE, E-KEEP, E-REPEAT, E-FILL)';
 END $$;
 
 ROLLBACK;

@@ -18,9 +18,9 @@
 - ADR-0024 records the changed erasure rules.
 
 ### Tests
-- New gate `test_sanitize_user_personal_text.sql`, twenty-five arms, one per new statement, and two new arms in `test_direct_database_access.sql`. The eight existing `sanitize_user` twins edit the new body.
+- New gate `test_sanitize_user_personal_text.sql`, twenty-six arms, one per new statement, and two new arms in `test_direct_database_access.sql`. The eight existing `sanitize_user` twins edit the new body.
 - A live test registers the same address again after an erasure and signs in.
-- Censuses moved: `FILES_FLOOR` 113 -> 114, `ARMS_FLOOR` 1432 -> 1459, the `sql-tests` floors 49 -> 50 and 879 -> 906.
+- Censuses moved: `FILES_FLOOR` 113 -> 114, `ARMS_FLOOR` 1432 -> 1460, the `sql-tests` floors 49 -> 50 and 879 -> 907.
 
 ### Notes
 - An access token issued before an erasure stays valid for up to an hour. Strategy, portfolio and note text rewritten in that hour is not cleared by a second approval.
