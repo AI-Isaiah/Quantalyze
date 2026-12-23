@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.133.162.86] - 2026-12-23 — An intro request is written by the server, for a strategy that is available
+
+### Changed
+- **`/api/intro` writes the request with the server's own database access, after all its checks.** Approval, role, attestation, body limits and rate limit run first, as before, and the requester always comes from the session. Until now the row was written with the signed-in user's access. A later migration can then take that access away.
+
+### Fixed
+- **Only an available strategy can be requested.** It must be published, or the founder must have introduced it to this allocator. An introduction the allocator recorded for themselves on a flagged holding does not count. The strategy being replaced must be in the allocator's own portfolio.
+- **"Not available" and "does not exist" get the same answer** (404), and every attempt counts against the rate limit. Both intro buttons show "This strategy is not available for an introduction."
+
+### Tests
+- The route test covers both refusals, the founder introduction, each failed read, the approval check and a requester named in the body. All of them fail on the old route or when the check is removed.
+- The test that listed the columns of the signed-in insert is removed: the insert no longer depends on that access.
+
+### Notes
+- No migration. It works with today's database access and also after direct inserts are closed.
+
 ## [0.133.162.58] - 2026-12-23 — A signed-out change is no longer reported as saved
 
 ### Root cause

@@ -95,9 +95,8 @@ export async function POST(req: NextRequest) {
   const denied = await assertProfileApproved(supabase, user.id);
   if (denied) return denied;
 
-  // Defense-in-depth: verify the user has an allocator role before allowing
-  // intro requests. RLS on contact_requests is the DB-layer gate, but a broken
-  // policy would silently let any authenticated user insert rows.
+  // Verify the user has an allocator role before allowing intro requests. The
+  // insert below runs on the admin client, so no row policy repeats this check.
   const { data: profile } = await supabase
     .from("profiles")
     .select("role")
@@ -174,6 +173,52 @@ export async function POST(req: NextRequest) {
     mandate_context,
   } = parsed.data;
 
+  // Only a published strategy, or one the founder introduced to this allocator,
+  // can be requested, and `replacement_for` must be a strategy the caller holds. "Not
+  // available" and "does not exist" get one answer, so the route never says whether an
+  // id exists. After the limiter, so guesses cost a token.
+  const admin = createAdminClient();
+  const [strategyRes, introducedRes, heldRes] = await Promise.all([
+    admin.from("strategies").select("status").eq("id", strategy_id).maybeSingle(),
+    admin
+      .from("match_decisions")
+      .select("id")
+      .eq("allocator_id", user.id)
+      .eq("strategy_id", strategy_id)
+      .eq("decision", "sent_as_intro")
+      // /api/match/decisions/holding writes the same decision in the allocator's own name.
+      .neq("decided_by", user.id)
+      .limit(1),
+    // The signed-in client: its row policy limits this to the caller's own portfolios.
+    replacement_for
+      ? supabase
+          .from("portfolio_strategies")
+          .select("strategy_id")
+          .eq("strategy_id", replacement_for)
+          .limit(1)
+      : null,
+  ]);
+  const availabilityError = strategyRes.error ?? introducedRes.error ?? heldRes?.error;
+  if (availabilityError) {
+    // SEC-01: code + message only.
+    captureToSentry(
+      new Error(
+        `intro availability read failed: ${availabilityError.code} ${availabilityError.message}`,
+      ),
+      { tags: { area: "intro", stage: "availability-read" } },
+    );
+    return NextResponse.json({ error: "Failed to create request" }, { status: 500 });
+  }
+  const requestable =
+    strategyRes.data?.status === "published" ||
+    (strategyRes.data && introducedRes.data?.length);
+  if (!requestable || (heldRes && !heldRes.data?.length)) {
+    return NextResponse.json(
+      { error: "This strategy is not available for an introduction." },
+      { status: 404 },
+    );
+  }
+
   // Compute the allocator-portfolio snapshot under a 2s budget. The
   // snapshot itself is computed against user.id on the server — the
   // allocator can't inject another user's data, regardless of body shape.
@@ -191,7 +236,9 @@ export async function POST(req: NextRequest) {
         ? { portfolio_snapshot: null, snapshot_status: "failed" }
         : { portfolio_snapshot: null, snapshot_status: "pending" };
 
-  const { data: inserted, error } = await supabase
+  // The admin client bypasses row policies: every check above is the gate, and
+  // `allocator_id` comes from the session, never from the body.
+  const { data: inserted, error } = await admin
     .from("contact_requests")
     .insert({
       allocator_id: user.id,
@@ -278,7 +325,6 @@ export async function POST(req: NextRequest) {
   if (snapshotResult.kind === "pending" && inserted?.id) {
     let enqueueOk = false;
     try {
-      const admin = createAdminClient();
       // Phase 18 forensic thread (Day-2 Bug #1 follow-up): mirror the
       // keys/sync pattern so compute_jobs.metadata->>'correlation_id' is
       // queryable end-to-end for backfill snapshots too.
@@ -309,7 +355,6 @@ export async function POST(req: NextRequest) {
     // 'pending' indefinitely. The intro itself still succeeded; only the
     // backfill snapshot is unavailable.
     if (!enqueueOk) {
-      const admin = createAdminClient();
       // @audit-skip: internal snapshot-enqueue recovery path. The user-visible
       // intro.send event was already emitted on the insert above; this
       // UPDATE only promotes the row's snapshot_status from 'pending' to
@@ -337,7 +382,6 @@ export async function POST(req: NextRequest) {
   // reap the email work after the response flushes.
   after(async () => {
     try {
-      const admin = createAdminClient();
       const [{ data: strategy }, { data: allocatorProfile }] = await Promise.all([
         admin
           .from("strategies")
