@@ -37,7 +37,8 @@ describe("<Drawer>", () => {
     const { onClose, dialog } = setup();
     fireEvent.mouseDown(screen.getByText("Inside"));
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.mouseDown(dialog);
+    // Default prevented, or the browser takes focus from the opener right after.
+    expect(fireEvent.mouseDown(dialog)).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });
@@ -49,6 +50,38 @@ describe("<Drawer>", () => {
     fireEvent.mouseDown(dialog);
     expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["Drawer", Drawer],
+    ["Modal", Modal],
+  ])("%s: a browser close while busy (a second Esc) is reopened, not reported", (_name, Part) => {
+    const onClose = vi.fn();
+    render(
+      <Part open onClose={onClose} title="Send intro" busy>
+        x
+      </Part>,
+    );
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+    dialog.open = false;
+    fireEvent(dialog, new Event("close"));
+    expect(dialog.open).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("stays open when a dialog opened inside it closes", () => {
+    const onDrawerClose = vi.fn();
+    const onModalClose = vi.fn();
+    render(
+      <Drawer open onClose={onDrawerClose} title="Candidates">
+        <Modal open onClose={onModalClose} title="Send intro">
+          x
+        </Modal>
+      </Drawer>,
+    );
+    fireEvent(screen.getByRole("dialog", { name: "Send intro" }), new Event("close"));
+    expect(onModalClose).toHaveBeenCalledTimes(1);
+    expect(onDrawerClose).not.toHaveBeenCalled();
   });
 
   it("gives focus back to the opener when the parent unmounts it while open", () => {

@@ -38,7 +38,7 @@ vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
 vi.mock("@/app/fonts", () => ({ fontVariables: "" }));
 
 const APP_DIR = join(__dirname, "..", "app");
-const BOUNDARY_COUNT = 10;
+const BOUNDARY_COUNT = 11;
 // Built by join so this file does not itself contain the removed prop's literal name.
 const OLD = ["unstable", "retry"].join("_");
 

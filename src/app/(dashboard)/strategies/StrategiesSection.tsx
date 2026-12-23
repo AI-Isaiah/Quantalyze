@@ -22,7 +22,7 @@
  * Local `useState` for the overlay is the AllocationsTabs:1010-1018 precedent.
  * No shared overlay host exists (the chrome mounts none), so a page that needs
  * the wizard mounts its own; the overlay renders `null` while closed and
- * portals to document.body.
+ * opens in the top layer.
  */
 
 import { useCallback, useEffect, useRef, useState, type ComponentProps } from "react";
@@ -154,11 +154,8 @@ function DisconnectKeyConfirm({
     <Modal
       open
       onClose={close}
-      // Esc fires `cancel` before `close`: keep the dialog open while the request is in
-      // flight, so a failure's alert line is visible and the row's Disconnect still opens.
-      onCancel={(e) => {
-        if (loading) e.preventDefault();
-      }}
+      // A failure's alert line needs the dialog open, so it cannot be closed meanwhile.
+      busy={loading}
       title={`Disconnect ${target.exchangeLabel} · ${target.keyLabel}?`}
     >
       <p className="text-sm text-text-secondary">

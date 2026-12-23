@@ -24,8 +24,7 @@ export default function AllocationsError({
       escape={{ href: DISCOVERY_LANDING_ROUTE, label: "Go to Discovery" }}
     >
       <p>
-        Something failed while loading it. Your data is unchanged. Try again in
-        a moment.
+        Something failed while loading it. Try again in a moment.
       </p>
     </RouteError>
   );

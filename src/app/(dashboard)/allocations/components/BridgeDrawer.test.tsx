@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 
 /**
  * Phase 09.1 Plan 09 Task 3 — BridgeDrawer state-machine test.
@@ -20,7 +20,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
  *   7. flaggedHoldings=[] → empty-state copy + no candidates list.
  *
  * Phase 201 plan 28 — F-04 / U-26: "Bridge" is retired from user-visible copy.
- * The dialog is named "Replacement review"; a rendered arm over the browse and
+ * The dialog is labelled "Replacement review" and named by its stage; a rendered arm over the browse and
  * confirm stages fails on the retired word in text, aria-label or title.
  */
 
@@ -60,6 +60,13 @@ const FLAGGED_B: FlaggedHolding = {
   breach_reasons: ["correlation_ceiling"],
 };
 
+/** What the browser does on Esc: `cancel` first, then, unless refused, it closes and fires `close`. */
+function pressEsc(dialog: HTMLElement) {
+  if (!fireEvent(dialog, new Event("cancel", { cancelable: true }))) return;
+  (dialog as HTMLDialogElement).open = false;
+  fireEvent(dialog, new Event("close"));
+}
+
 describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
   beforeEach(() => {
     mockSendBridgeIntro.mockReset();
@@ -81,7 +88,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("isOpen=true → browse stage default; backdrop click dismisses", () => {
+  it("isOpen=true → browse stage default; a press on the backdrop dismisses", () => {
     const onClose = vi.fn();
     render(
       <BridgeDrawer
@@ -106,11 +113,11 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
       screen.getByTestId("bridge-candidate-holding:okx:ETH/USDT:spot"),
     ).toBeInTheDocument();
 
-    fireEvent.click(screen.getByTestId("bridge-drawer-backdrop"));
+    fireEvent.mouseDown(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
-  it("dialog is named 'Replacement review' and renders no retired word in either stage (F-04, U-26)", () => {
+  it("dialog is labelled 'Replacement review', named by its stage, and renders no retired word in either stage (F-04, U-26)", () => {
     render(
       <BridgeDrawer
         isOpen
@@ -119,8 +126,9 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
         matchDecisionsByHoldingRef={{}}
       />,
     );
-    const readable = () => {
-      const dialog = screen.getByRole("dialog", { name: "Replacement review" });
+    const readable = (name: string) => {
+      const dialog = screen.getByRole("dialog", { name });
+      expect(within(dialog).getByText("Replacement review")).toBeInTheDocument();
       return [
         dialog.textContent ?? "",
         ...Array.from(dialog.querySelectorAll("[aria-label], [title]")).flatMap((el) => [
@@ -129,12 +137,12 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
         ]),
       ];
     };
-    for (const v of readable()) expect(v).not.toMatch(/\bBridge\b/);
+    for (const v of readable("Review candidates")) expect(v).not.toMatch(/\bBridge\b/);
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
     expect(screen.getByText("Record your interest")).toBeInTheDocument();
-    for (const v of readable()) expect(v).not.toMatch(/\bBridge\b/);
+    for (const v of readable("Record your interest")) expect(v).not.toMatch(/\bBridge\b/);
   });
 
   it("close button (×) dismisses", () => {
@@ -161,7 +169,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
         matchDecisionsByHoldingRef={{}}
       />,
     );
-    fireEvent.keyDown(document, { key: "Escape" });
+    pressEsc(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -250,7 +258,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     expect(capturedSignal?.aborted).toBe(false);
     // Esc while the send is pending must abort it (no phantom match_decision for
     // an action the allocator believes they canceled).
-    fireEvent.keyDown(document, { key: "Escape" });
+    pressEsc(screen.getByRole("dialog"));
     expect(capturedSignal?.aborted).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
@@ -275,7 +283,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     );
     fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
     expect(capturedSignal?.aborted).toBe(false);
-    fireEvent.click(screen.getByTestId("bridge-drawer-backdrop"));
+    fireEvent.mouseDown(screen.getByRole("dialog"));
     expect(capturedSignal?.aborted).toBe(true);
     expect(onClose).toHaveBeenCalledTimes(1);
   });

@@ -23,8 +23,7 @@ export default function WizardError({
       escape={{ href: "/strategies", label: "Back to strategies" }}
     >
       <p>
-        Something failed while loading it. A draft you saved is unchanged. Try
-        again, or go back to your strategies.
+        Something failed while loading it. Try again, or go back to your strategies.
       </p>
     </RouteError>
   );

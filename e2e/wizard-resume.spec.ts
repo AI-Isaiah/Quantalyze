@@ -130,7 +130,7 @@ test.describe("Phase 154 — wizard continuity (WIZCONT-01)", () => {
     ).toBeVisible({ timeout: 15_000 });
     await page.getByRole("button", { name: "Browse strategies" }).click();
     await expect(
-      page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+      page.getByRole("dialog", { name: "Browse strategies" }),
     ).toBeVisible({ timeout: 10_000 });
     await page.getByTestId("browse-connect-own").click({ timeout: 15_000 });
 
