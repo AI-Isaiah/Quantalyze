@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.162.124] - 2026-12-23 — Phase 313: charts are readable beside the sidebar at 1024 px
+
+### Fixed
+- On My allocation and Scenario at 1024 px the charts were 135 px wide, with buttons and headings cut and the right half of the page empty further down. The page split into charts and figures by the width of the screen, and the sidebar takes 260 px of it. It now splits by the width of its own area as well, so beside the sidebar the figures sit under the charts until there is room for both. The public factsheet has no sidebar and keeps its layout.
+- Key figures in the metrics list (Sharpe, maximum drawdown, return since inception, alpha and the current rolling Sharpe among them) were printed in teal to stand out. Teal reads as "good", so a drawdown of -43.21% and a Sharpe of -0.26 looked like good news. They stand out by weight now.
+
+### Tests
+- `e2e/layout-narrow.spec.ts` measures the first chart on My allocation and on Scenario at 1024 px with the sidebar shown, and at 1263 px (1280 px beside a Windows scrollbar).
+- Tests that read the teal on these figures read the weight. The one for the main figures also refuses the teal.
+
 ## [0.133.162.105] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 26192e26
 
 ### Changed
