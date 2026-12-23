@@ -13,6 +13,7 @@ import pandas as pd
 import pytest
 
 from services.allocator_equity_compose import compose_allocator_equity
+from services.external_flows import ExternalFlow
 from tests.test_derive_allocator_equity_job import (
     _build_ctx,
     _patches,
@@ -93,18 +94,24 @@ def test_a_departed_and_a_silent_key_that_end_together_are_told_apart() -> None:
     assert [t["api_key_id"] for t in payload["key_terminals"]] == ["NEW", "OLD"]
 
 
-async def _null_reason_for(equity: float, returns: pd.Series, venue: str = "binance") -> Any:
+async def _null_reason_for(
+    balance: dict[str, Any],
+    *,
+    returns: pd.Series | None = None,
+    flows: list[ExternalFlow] | None = None,
+) -> Any:
+    """The word a Binance key's derive stores, with the REAL equity reader over ``balance``."""
     from unittest.mock import AsyncMock, patch
 
     from services.job_worker import run_derive_broker_dailies_job
 
     ctx, capture = _build_ctx(
-        key_row={"id": "key-eq", "exchange": venue, "user_id": "alloc-owner"}, strategy_row=None
+        key_row={"id": "key-eq", "exchange": "binance", "user_id": "alloc-owner"}, strategy_row=None
     )
-    patches = _patches(ctx, key_mode=True, returns=returns)
+    ctx.exchange.fetch_balance = AsyncMock(return_value=balance)
+    patches = _patches(ctx, key_mode=True, returns=_no_returns() if returns is None else returns)
     with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patch(
-        "services.exchange.fetch_account_equity_and_upnl_usd",
-        new=AsyncMock(return_value=(equity, False, 0.0, False)),
+        "services.ccxt_flows.ccxt_rows_to_dated_flows", new=lambda *a, **k: list(flows or [])
     ):
         await run_derive_broker_dailies_job(
             {"id": "j-key", "kind": "derive_broker_dailies", "api_key_id": "key-eq"}
@@ -118,31 +125,77 @@ def _no_returns() -> pd.Series:
     return pd.Series([], index=pd.DatetimeIndex([]), dtype="float64")
 
 
-def _two_days() -> pd.Series:
-    return pd.Series([0.01, -0.01], index=pd.to_datetime(["2026-03-01", "2026-03-02"]))
+def _wiped_out() -> pd.Series:
+    """Funded on day 1, everything lost on day 2: one measured return."""
+    return pd.Series([float("nan"), -1.0], index=pd.to_datetime(["2026-03-01", "2026-03-02"]))
+
+
+EMPTY_WALLET = {"total": {"USDT": 0.0, "BTC": 0.0}}
+EMPTY_OKX = {"data": [{"totalEq": "0", "upl": "0", "details": []}]}
+DEPOSIT = [ExternalFlow(utc_day_iso="2026-03-01", usd_signed=10_000.0)]
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("equity", "returns", "reason"),
+    ("venue", "balance", "empty"),
     [
-        pytest.param(0.0, _no_returns(), "dust", id="empty_and_never_traded"),
-        pytest.param(0.0, _two_days(), "nonpositive", id="emptied_after_trading"),
-        pytest.param(-50.0, _no_returns(), "nonpositive", id="negative_and_never_traded"),
+        pytest.param("binance", EMPTY_WALLET, True, id="binance_empty"),
+        pytest.param("bybit", EMPTY_WALLET, True, id="bybit_empty"),
+        pytest.param("okx", EMPTY_OKX, True, id="okx_empty"),
+        # The reader answers None for these too. None of them is an empty account.
+        pytest.param("binance", {"total": {"USDT": 0.0, "BTC": 2.0}}, False, id="only_btc"),
+        pytest.param("binance", {"total": {"USDT": 0.0, "BTC": None}}, False, id="unreadable_coin"),
+        pytest.param("binance", {}, False, id="no_total"),
+        pytest.param("bybit", {"total": {"USDT": -50.0}}, False, id="debt"),
+        pytest.param("okx", {"data": [{"totalEq": "-50", "upl": "0"}]}, False, id="okx_debt"),
+        pytest.param("okx", {"data": []}, False, id="okx_no_reading"),
     ],
 )
-async def test_only_an_empty_account_that_never_traded_is_dust(
-    equity: float, returns: pd.Series, reason: str
+async def test_only_a_reading_of_exactly_nothing_proves_an_account_empty(
+    venue: str, balance: dict[str, Any], empty: bool
 ) -> None:
-    """D1. An emptied account keeps its own reason, and a debt must keep blocking the book."""
-    assert await _null_reason_for(equity, returns) == reason
+    """D1. Every one of these readings has equity None, so None alone proves nothing. The proof is
+    read once: it never carries over to the next account."""
+    from unittest.mock import AsyncMock
+
+    from services.exchange import (
+        fetch_account_equity_and_upnl_usd,
+        get_and_clear_last_account_empty,
+    )
+
+    exchange = AsyncMock()
+    exchange.fetch_balance = AsyncMock(return_value=balance)
+    exchange.private_get_account_balance = AsyncMock(return_value=balance)
+    equity, *_rest = await fetch_account_equity_and_upnl_usd(exchange, venue)
+    assert equity is None
+    assert get_and_clear_last_account_empty() is empty
+    assert get_and_clear_last_account_empty() is False
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("balance", "extra", "reason"),
+    [
+        pytest.param(EMPTY_WALLET, {}, "dust", id="never_funded"),
+        pytest.param({"total": {"USDT": 0.0, "BTC": 2.0}}, {}, "balance_error", id="only_btc"),
+        # Empty now, but it held money: the loss must keep showing as a problem.
+        pytest.param(EMPTY_WALLET, {"returns": _wiped_out()}, "balance_error", id="wiped_out"),
+        pytest.param(EMPTY_WALLET, {"flows": DEPOSIT}, "balance_error", id="funded_once"),
+    ],
+)
+async def test_only_an_empty_account_that_never_held_money_is_dust(
+    balance: dict[str, Any], extra: dict[str, Any], reason: str
+) -> None:
+    """D1. A new account nobody has funded is left out by name. Anything else that reads as no
+    equity may be real money or a real loss, so it keeps blocking the book."""
+    assert await _null_reason_for(balance, **extra) == reason
 
 
 @pytest.mark.asyncio
 async def test_an_empty_second_key_no_longer_hides_the_book() -> None:
     """D1, end to end over the word the writer stores: the book is the other key's, and the empty
     key is named."""
-    reason = await _null_reason_for(0.0, _no_returns())
+    reason = await _null_reason_for(EMPTY_WALLET)
     payload = compose_allocator_equity(
         {"A": _series(DAYS[:3], [0.0, 0.0, 0.10])},
         {"A": [], "EMPTY": []},

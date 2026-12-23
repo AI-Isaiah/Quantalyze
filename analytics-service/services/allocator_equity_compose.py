@@ -1131,6 +1131,12 @@ def compose_allocator_equity(
     # Only a key the job names as departed is rotated out. A handoff that mixes the two is
     # dropped here, and its departed keys get their exit seam below.
     seams = [s for s in seg.seams if set(s.prev_keys) <= set(departed_present)]
+    if len(seams) < len(seg.seams):
+        logger.warning(
+            "compose: %d coverage handoff(s) name a connected key with no recent return; it "
+            "stays in the book at its last level",
+            len(seg.seams) - len(seams),
+        )
 
     # ── Carry-in #1/#4: feed the blend ONE Segment at a time. Within a dense coverage
     # segment every covering key has a row every day, so exclusive_fill_days == 0

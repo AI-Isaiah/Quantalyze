@@ -253,6 +253,30 @@ def get_and_clear_last_okx_ccy_price() -> dict[str, float] | None:
     return None
 
 
+# 293 (D1): whether the most recent account read on this task PROVED the account empty. The readers
+# below answer ``None`` for "no USDT", "only a coin we do not price", "net negative" and "failed"
+# alike, so ``None`` never means empty. This does: every coin the venue listed is exactly 0.
+_LAST_ACCOUNT_EMPTY: ContextVar[bool] = ContextVar("_LAST_ACCOUNT_EMPTY", default=False)
+
+
+def get_and_clear_last_account_empty() -> bool:
+    """Return whether the most recent account read on this task proved the account empty, then reset."""
+    empty = _LAST_ACCOUNT_EMPTY.get()
+    _LAST_ACCOUNT_EMPTY.set(False)
+    return empty
+
+
+def _holds_nothing(totals: object) -> bool:
+    """Every quantity of a ccxt ``balance['total']`` map reads as exactly 0. One that is unreadable is
+    not a proof."""
+    if not isinstance(totals, Mapping):
+        return False
+    try:
+        return all(float(qty) == 0.0 for qty in totals.values())
+    except (TypeError, ValueError):
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Phase 186 DERIVEGAPS (plan 05) — the realized read's sized caps, its deadline,
 # and the derive's single reader of the DQ buffer.
@@ -4264,6 +4288,7 @@ async def fetch_usdt_balance_with_status(
     those degraded numbers as canonical, with no DQF chip and no
     operator alert.
     """
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
         balance = await exchange.fetch_balance()
     except Exception as e:
@@ -4290,6 +4315,7 @@ async def fetch_usdt_balance_with_status(
         return None, True
     # Successful read, but USDT balance is zero / absent. Legitimate
     # state for a paper / drained account; not an error.
+    _LAST_ACCOUNT_EMPTY.set(_holds_nothing(balance.get("total")))
     return None, False
 
 
@@ -4307,6 +4333,7 @@ async def _fetch_bybit_stable_sum(
     ``total`` is not a mapping, a stable quantity is malformed or non-finite, or
     ANY stable quantity is ``None``. The ``None`` return has already been logged.
     """
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
         balance = await exchange.fetch_balance()
     except Exception as e:
@@ -4351,6 +4378,7 @@ async def _fetch_bybit_stable_sum(
             "Stable coin quantity is None, read unreadable: coins=%s", ",".join(none_coins),
         )
         return None
+    _LAST_ACCOUNT_EMPTY.set(_holds_nothing(totals))
     return stable_sum, totals
 
 
@@ -4618,6 +4646,7 @@ async def fetch_okx_total_equity_and_upl_usd(
     """
     _LAST_OKX_CCY_SHARE.set(None)
     _LAST_OKX_CCY_PRICE.set(None)
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
         raw = await exchange.private_get_account_balance()
     except Exception as e:  # noqa: BLE001
@@ -4643,6 +4672,7 @@ async def fetch_okx_total_equity_and_upl_usd(
         eq = float(raw_eq)
     except (TypeError, ValueError):
         return None, upl, upl_unreadable
+    _LAST_ACCOUNT_EMPTY.set(eq == 0.0)
     return (eq if eq > 0 else None), upl, upl_unreadable
 
 

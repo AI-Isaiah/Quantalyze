@@ -141,6 +141,7 @@ from services.exchange import (
     daily_pnl_read_verdict,
     get_and_clear_last_dq_flags,
     get_and_clear_last_okx_ccy_price,
+    get_and_clear_last_account_empty,
     get_and_clear_last_okx_ccy_share,
     get_and_clear_last_okx_transfer_read,
     get_and_clear_last_unit_switch_read,
@@ -8012,6 +8013,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # SAME balance response the equity anchor was read from (drained right after that read); it
     # stands in for holdings history a key does not have.
     _okx_ccy_share: dict[str, float] | None = None
+    # 293 (D1): this derive's own read PROVED that the account holds nothing. Set per venue.
+    _account_empty = False
     # WR-01: the live USD price per coin from the same response, the price the coin anchor is
     # converted at (the live equity is a live-price figure; yesterday's close is not its price).
     _okx_ccy_price: dict[str, float] | None = None
@@ -9254,6 +9257,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
 
             equity = account_state.collapsed_equity_usd
             balance_error = account_state.balance_error
+            # The balance map carries only what the venue sent, so a missing field is no proof.
+            _account_empty = (
+                equity == 0.0
+                and account_state.native_balance.keys() == account_state.native_equity.keys()
+                and not any(account_state.native_balance.values())
+            )
             open_unrealized_usd = account_state.collapsed_upnl_usd
             upnl_unreadable = account_state.upnl_unreadable
             # Phase 263 SC-4: store the summaries read's mark NOW, before the empty-ledger, crawl,
@@ -11466,6 +11475,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             equity = _mt5_equity
             balance_error = False
             open_unrealized_usd = _mt5_equity - _mt5_balance
+            _account_empty = _mt5_equity == 0.0 and _mt5_balance == 0.0
             upnl_unreadable = False
             _stored_nav_mark, _nav_mark_refusal = await _write_nav_mark_for_this_derive()
             _nav_mark_written_early = True
@@ -11791,6 +11801,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         timeout=_BROKER_CRAWL_TIMEOUT_S,
                     )
                 )
+                _account_empty = get_and_clear_last_account_empty()
                 # 167.2.1.1.1 D-03: the instant this equity read finished is the mark's read time.
                 _mark_read_at = _utc_now()
                 if _eur_rate_source is not None and _eur_rate_source.state == "unreadable":
@@ -13681,7 +13692,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # idle key) falls into NONE of compose's B3 buckets → invisible → a
         # trustworthy partial curve. Order matters: nonpositive is checked BEFORE
         # dust so a small NEGATIVE equity (|equity| <= DUST but a real-capital
-        # problem) degrades rather than being silently omitted as dust.
+        # problem) degrades rather than being silently omitted as dust. Ahead of them all, an
+        # account this read PROVED empty and that never held anything is dust too (293 D1).
         _anchor_null_reason: str | None = None
         # ── 167.2.1.1.1 NAVMTM plan 12 (SC-2, W7, Info 2, Pitfall 1) — THE STORED MARK IS THE
         # ANCHOR OF A DAY IT COVERS. ─────────────────────────────────────────────────────────
@@ -13771,6 +13783,16 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # ``DROPPED_KEY``), and the key_inputs row carries no native fields, so the dashboard
             # names the account as out of the total (``day_unknown``). Never ``balance_error``.
             _anchor_null_reason = "native_unpriced"
+        elif (
+            _account_empty
+            and _anchor_mark is None
+            and not external_flows
+            and not returns.notna().any()
+        ):
+            # 293 (D1): a new account nobody has funded: it holds nothing, no money ever moved
+            # and it has no return day. It is left out by name, like dust, and does not hide the
+            # book. An account that was funded and emptied keeps the reasons below.
+            _anchor_null_reason = "dust"
         elif _anchor_basis is None or (_anchor_mark is None and balance_error):
             # (A stored-mark anchor skips the read-failure arms: ``balance_error`` and
             # ``native_unpriced`` describe THIS derive's own read, which is not the anchor. The
@@ -13778,11 +13800,6 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _anchor_null_reason = "balance_error"
         elif not math.isfinite(_anchor_basis):
             _anchor_null_reason = "nonfinite"
-        elif _anchor_basis == 0.0 and int(returns.notna().sum()) < 2:
-            # 293 (D1): exactly nothing in it and no return series stored: an account that
-            # has not traded. It is left out by name, like dust. An emptied account with a
-            # history, and a negative balance, stay ``nonpositive``.
-            _anchor_null_reason = "dust"
         elif _anchor_basis <= 0.0:
             _anchor_null_reason = "nonpositive"
         elif abs(_anchor_basis) <= DUST_NAV_FLOOR:
