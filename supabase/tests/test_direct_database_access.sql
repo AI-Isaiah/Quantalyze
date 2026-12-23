@@ -62,6 +62,8 @@ DECLARE
     'get_shared_scenario(text)',
     'get_user_compute_jobs(uuid, integer)',
     'get_verified_cohort_rank(double precision, double precision, double precision)',
+    -- Answers only about the caller's own strategies (Phase 305 PR-2, the profiles read policy).
+    'is_intro_requester_of_caller(uuid)',
     'log_audit_event(text, text, uuid, jsonb)',
     'read_strategy_dollar_figures(uuid[])',
     'reconnect_allocator_api_key(uuid)',

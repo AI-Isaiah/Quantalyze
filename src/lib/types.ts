@@ -230,8 +230,20 @@ export interface Strategy {
  * Row type for readers that select `STRATEGY_PUBLIC_COLUMNS` (anon holds no
  * SELECT on `api_key_id` since Phase 170.6.1.1). Built with `Omit` so it cannot
  * drift from `Strategy`; a value of this type is not assignable to `Strategy`.
+ * Phase 305: the internal columns are omitted too. `review_note`, `fingerprint`
+ * and `wizard_session_id` are not declared on `Strategy`, so they need no entry.
  */
-export type PublicStrategy = Omit<Strategy, "api_key_id">;
+export type PublicStrategy = Omit<
+  Strategy,
+  "api_key_id" | "user_id" | "public_contact_email" | "tenant_id" | "partner_tag"
+>;
+
+/**
+ * Row type for the owner's own reads (`STRATEGY_OWNER_COLUMNS` plus `api_key_id`).
+ * The key is required. The other internal columns are not selected, so they are
+ * not declared; `review_note` is declared by the page that shows it.
+ */
+export type OwnerStrategy = PublicStrategy & Pick<Strategy, "api_key_id">;
 
 /**
  * Subset of the manager's profile used for display on institutional-tier

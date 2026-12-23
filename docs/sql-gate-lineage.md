@@ -960,3 +960,12 @@ updatable, and a signed-in insert names only the route's columns (`CR-*`). New l
 A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1413/0`; the `--file` run of the gate printed `arms: 14/14/0`, `biting: 14`. `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1413 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip
 `SENTINEL_FLOOR` 47 -> 48 and `ARMS_FLOOR` 846 -> 860. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
 not a live constant.
+
+**2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000).** One new gate file and nineteen twinned arms:
+`test_profiles_and_strategy_references.sql` (14) pins who reads a profile (`PR-*`) and which strategies a signed-in caller can reference from
+`bridge_outcomes` and `portfolio_strategies` (`REF-*`); `test_key_lifecycle_tombstone.sql` 77 -> 82 (`KD-CREDS-*`: a strategy
+that stops using its key loses the credential copy on its verifications, and no client role selects it). New lane fixtures
+`51-fixture-verification-credentials.sql` and `52-fixture-portfolio-grants.sql`.
+A DATED reading: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 82/82/0` for test_key_lifecycle_tombstone.sql. `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`SENTINEL_FLOOR` 48 -> 49 and `ARMS_FLOOR` 860 -> 879. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
+not a live constant.

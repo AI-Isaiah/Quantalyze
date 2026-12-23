@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { STRATEGY_NAMES, STRATEGY_TYPES, SUBTYPES, MARKETS, EXCHANGES } from "@/lib/constants";
-import type { Strategy } from "@/lib/types";
+import type { OwnerStrategy } from "@/lib/types";
 import { strategyDetailErrors, type StrategyDetailField } from "@/lib/strategy-details";
 import { venueLabel } from "@/lib/display-labels";
 import { ErrorEnvelope } from "@/components/error/ErrorEnvelope";
@@ -64,7 +64,7 @@ function saveRefusal(status: number): string {
 const PARSE_FAILED = Symbol("parse-failed");
 
 interface StrategyFormProps {
-  strategy?: Strategy;
+  strategy?: OwnerStrategy;
   mode: "create" | "edit";
 }
 
