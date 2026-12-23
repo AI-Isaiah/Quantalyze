@@ -1783,6 +1783,12 @@ def test_public_surface_is_exactly_the_contract():
         # appears only inside that committed string. Precedent: terminal_info
         # (153.3 / D-31), the other named exception to the narrow surface.
         "server_tick_times",
+        # Phase 307 (MT5RESIL) — neither widens what we ask MT5 for: `connect` opens
+        # our own rpyc connection for a client built unconnected, and
+        # `wait_until_answering` repeats the read-only `last_error()` until the
+        # gateway answers.
+        "connect",
+        "wait_until_answering",
     }
 
 
@@ -2814,6 +2820,9 @@ def test_no_constructor_parameter_opts_into_the_construction_fence():
         "request_timeout_s",
         "initialize_timeout_ms",
         "login_timeout_ms",
+        # Phase 307 D-01: when to connect, not whether to fence. A client built
+        # unconnected is fenced by the same `_open` once it does connect.
+        "connect_now",
     }, f"the constructor grew or lost a parameter: {sorted(params)}"
 
 

@@ -90,10 +90,12 @@ from services.mt5_relogin import (
     _MT5_RELOGIN_CONNECT_SLACK_S,
     _MT5_RELOGIN_LEASE_WAIT_DEFAULT_S,
     read_env_validation_gateway_endpoint,
+    log_mt5_terminal_build,
 )
 from services.mt5_xlease import (
     _MT5_XLEASE_MIN_ATTEMPT_S,
     _MT5_XLEASE_RPC_TIMEOUT_S,
+    xlease_miss_level,
 )
 from services.mt5_session_episodes import (
     KIND_ALREADY_AUTHORIZED,
@@ -120,12 +122,13 @@ logger = logging.getLogger("quantalyze.analytics.mt5_validation_liveness")
 #: kind: it pages at the threshold.
 KIND_PROBE_FAILED: Final[str] = "probe_failed"
 
-#: The blocking probe's own bound: one rpyc request timeout (the bare
-#: ``initialize()`` carries a shorter millisecond ceiling inside it) plus the connect
+#: The blocking probe's own bound: two rpyc request timeouts (the bare
+#: ``initialize()``, which carries a shorter millisecond ceiling inside it, and since
+#: Phase 307 the build read, so a slow build read cannot cost the reading) plus the connect
 #: slack the jobs heal uses, because ``rpyc.classic.connect`` has no timeout of its own
 #: and the client is built inside this bounded thread.
 _PROBE_THREAD_BOUND_S: Final[float] = (
-    MT5_REQUEST_TIMEOUT_S + _MT5_RELOGIN_CONNECT_SLACK_S
+    2 * MT5_REQUEST_TIMEOUT_S + _MT5_RELOGIN_CONNECT_SLACK_S
 )
 
 #: The most ``ops_alert_open`` calls the tracker awaits inline on ONE probe reading. A
@@ -171,8 +174,8 @@ def _probe_blocking(host: str, port: int) -> tuple[str, int | None]:
     ``already_authorized``; code ``-6`` is ``no_authorized_account`` (the bridge
     answered and NO account is authorized); any other code is an ``ipc_fault``.
 
-    ⛔ CREDENTIAL-FREE. It calls ``assert_session_authorized`` and nothing else:
-    never ``initialize_with_credentials``, never ``login``, never a recycle or a
+    ⛔ CREDENTIAL-FREE. It calls ``assert_session_authorized`` and, once that passed,
+    the build read (``log_mt5_terminal_build``, Phase 307), and nothing else: never ``initialize_with_credentials``, never ``login``, never a recycle or a
     scrub verb. The client is built HERE, inside the thread, because its rpyc connect
     has no timeout of its own and only the caller's ``wait_for`` bounds it. ``close``
     touches only our own socket and is exempt from the session fence.
@@ -185,6 +188,7 @@ def _probe_blocking(host: str, port: int) -> tuple[str, int | None]:
             if err.code == _MT5_NO_AUTHORIZED_ACCOUNT_CODE:
                 return KIND_NO_AUTHORIZED_ACCOUNT, err.code
             return KIND_IPC_FAULT, err.code
+        log_mt5_terminal_build(client, terminal="validation")
         return KIND_ALREADY_AUTHORIZED, None
     finally:
         client.close()
@@ -227,7 +231,9 @@ async def probe_validation_terminal(*, poll_interval_s: float) -> None:
                 # Phase 245 ALERTPAGE (ALRT-04): said aloud at ERROR, as the heal's own
                 # arm does. Closed literal and the class name only: no host, port,
                 # login or server.
-                logger.error(
+                # Phase 307 D-15: ERROR from the second miss in a row.
+                logger.log(
+                    xlease_miss_level(SITE_VALIDATION_LIVENESS),
                     "mt5 validation liveness: the terminal lease database could not "
                     "be asked (Mt5TerminalLeaseUnavailableError), so the probe did "
                     "not run and is counted as probe_failed"

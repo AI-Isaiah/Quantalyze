@@ -464,6 +464,12 @@ _TARGETS: list[
                 "busy_skip: a counted not-measured reading that the tracker pages at "
                 "the threshold; a terminal state being measured, not a failure"
             ),
+            "mt5_validation_liveness.probe_validation_terminal:"
+            "Mt5TerminalLeaseUnavailableError@asyncio.to_thread": (
+                "probe_failed: a counted not-measured reading paged at the threshold. "
+                "Its line is logged at `xlease_miss_level`: WARNING for one missed "
+                "answer, ERROR from the second in a row (Phase 307 D-15)"
+            ),
             "mt5_validation_liveness.probe_validation_terminal:asyncio.TimeoutError"
             "@asyncio.to_thread": (
                 "budget_abandoned: a counted not-measured reading with its INFO "
