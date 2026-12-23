@@ -113,25 +113,9 @@ vi.mock("@/lib/supabase/server", () => ({
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     rpc: (name: string, args: Record<string, unknown>) => (rpcMock as any)(name, args),
     from: (_table: string) => ({
-      // 159-06 / RANK-07 — the chain grew a compare-and-set tail:
-      // `.is("category_id", null).select("id")`. SCAFFOLD ONLY. `updateMock`
-      // still decides the outcome and is still called exactly once per UPDATE,
-      // so every `toHaveBeenCalled` / `not.toHaveBeenCalled` assertion in this
-      // file means what it always meant. Non-empty `data` says the CAS matched,
-      // which is the state every case here models.
-      update: (_payload: Record<string, unknown>) => {
-        const tail = async () => {
-          const res = await updateMock();
-          return res.error
-            ? { data: null, error: res.error }
-            : { data: [{ id: "cas-matched" }], error: null };
-        };
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const chain: any = {};
-        chain.eq = () => chain;
-        chain.is = () => chain;
-        chain.select = (_cols: string) => tail();
-        return chain;
+      // The metadata UPDATE is on the admin client (Phase 305): one here is a defect.
+      update: () => {
+        throw new Error("the caller's client must not write strategies");
       },
       insert: (_rows: unknown) => insertMock(),
       upsert: (_rows: unknown) => upsertMock(),
@@ -159,7 +143,29 @@ const adminFromMock = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: vi.fn(async () => ({ error: null })),
-    from: (table: string) => adminFromMock(table),
+    from: (table: string) => ({
+      // 159-06 / RANK-07 — the chain grew a compare-and-set tail:
+      // `.is("category_id", null).select("id")`. SCAFFOLD ONLY. `updateMock`
+      // still decides the outcome and is still called exactly once per UPDATE,
+      // so every `toHaveBeenCalled` / `not.toHaveBeenCalled` assertion in this
+      // file means what it always meant. Non-empty `data` says the CAS matched,
+      // which is the state every case here models.
+      update: (_payload: Record<string, unknown>) => {
+        const tail = async () => {
+          const res = await updateMock();
+          return res.error
+            ? { data: null, error: res.error }
+            : { data: [{ id: "cas-matched" }], error: null };
+        };
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        const chain: any = {};
+        chain.eq = () => chain;
+        chain.is = () => chain;
+        chain.select = (_cols: string) => tail();
+        return chain;
+      },
+      ...adminFromMock(table),
+    }),
   }),
 }));
 

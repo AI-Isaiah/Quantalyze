@@ -85,6 +85,7 @@ function humanizeIntroError(status: number | null, code: string | null = null): 
   if (status === 401) return "You are signed out. Sign in again to request this intro.";
   if (status === 403) return "You don't have permission to request this intro.";
   if (status === 400) return "Couldn't request intro — please reload and retry.";
+  if (status === 404) return "This strategy is not available for an introduction.";
   return "Couldn't reach the server — retry shortly.";
 }
 

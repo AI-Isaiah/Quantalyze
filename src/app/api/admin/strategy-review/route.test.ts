@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, onTestFinished, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 /**
@@ -59,7 +59,9 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+const emailState = vi.hoisted(() => ({ configured: true }));
 vi.mock("@/lib/email", () => ({
+  isEmailConfigured: () => emailState.configured,
   notifyManagerApproved: async () => undefined,
 }));
 
@@ -585,6 +587,26 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     expect(body.success).toBe(true);
   });
 
+  // Phase 311 D-09: the mail goes out after the response, so the answer itself
+  // must say when there is no sender and the manager hears nothing.
+  it.each([
+    [true, undefined],
+    [false, "Strategy approved but no email was sent."],
+  ])("approve with a mail sender configured=%s answers email_warning %j", async (configured, warning) => {
+    emailState.configured = configured;
+    onTestFinished(() => {
+      emailState.configured = true;
+    });
+    mockAdminClient({
+      recheckTradeCount: 12,
+      recheckStatus: "complete",
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove();
+    expect(res.status).toBe(200);
+    expect((await res.json()).email_warning).toBe(warning);
+  });
+
   it("M-1152: logs a tagged console.error when the manager-approval notify throws", async () => {
     // The post-approve "your strategy was approved" email is fire-and-forget
     // (Promise.resolve(...).then(...).catch(...)) — the admin already has a 200
@@ -599,6 +621,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
       updateAffected: [{ id: "strat-1" }],
     });
     vi.doMock("@/lib/email", () => ({
+      isEmailConfigured: () => emailState.configured,
       // ASYNC rejection — the real production failure mode (notifyManagerApproved
       // awaits send()). This only reaches the route's .catch() because the route
       // RETURNs the notify promise from its .then(); against the old no-`return`
@@ -868,9 +891,9 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
   });
 
   it("PUB-01: composite with NO stitch_composite job row -> 409, never published", async () => {
-    // No latest stitch job at all (absent) is treated identically to not-done:
-    // a composite whose stitch generation is missing cannot publish.
-    mockAdminClient({
+    // No latest stitch job at all, and nothing that explains why it is missing
+    // (no computed_at on the row): a composite whose stitch never ran cannot publish.
+    const tracker = mockAdminClient({
       recheckApiKeyId: null,
       recheckTradeCount: 0,
       recheckCsvCount: 30,
@@ -883,6 +906,71 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     const res = await postApprove();
     expect(res.status).toBe(409);
     expect((await res.json()).error).toMatch(/composite computation is not complete/i);
+    expect(tracker.publishUpdateIssued).toBe(false);
+  });
+
+  // WHY: the retention cron deletes `done` jobs after 30 days. Without this, a
+  // composite that waits longer for review can never be approved. The missing row
+  // counts as finished only when the analytics row says so, and only while a stitch
+  // that failed later would still have its own row (failed jobs stay 90 days).
+  describe("PUB-01: the done stitch job was deleted by retention", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const daysAgo = (days: number) => ({
+      returns_series: [{ date: "2026-01-02", value: 0.01 }],
+      cumulative_return: 0.12,
+      data_quality_flags: { cumulative_method: "compounded" },
+      computed_at: new Date(Date.now() - days * DAY_MS).toISOString(),
+    });
+    const EXPIRED: RecheckMock = {
+      recheckApiKeyId: null,
+      recheckTradeCount: 0,
+      recheckCsvCount: 30,
+      mockSeriesCompleteness: "composite_stitched",
+      recheckStatus: "complete",
+      recheckEvidence: daysAgo(31),
+      strategyKeysCount: 2,
+      latestStitchJobStatus: undefined,
+      updateAffected: [{ id: "strat-1" }],
+    };
+
+    it.each([
+      ["complete", 31],
+      ["complete_with_warnings", 31],
+      ["complete", 89],
+    ] as const)(
+      "%s, stitched, computed %i days ago -> 200",
+      async (recheckStatus, days) => {
+        const tracker = mockAdminClient({ ...EXPIRED, recheckStatus, recheckEvidence: daysAgo(days) });
+        const res = await postApprove();
+        expect(res.status).toBe(200);
+        expect(tracker.publishUpdateIssued).toBe(true);
+      },
+    );
+
+    it.each<[string, Partial<RecheckMock>]>([
+      ["analytics are being recomputed over a stored result", { recheckStatus: "computing" }],
+      ["the series was not stamped by the stitch", { mockSeriesCompleteness: "user_supplied" }],
+      ["the analytics are younger than the retention", { recheckEvidence: daysAgo(29) }],
+      ["a later failed stitch may have been deleted too", { recheckEvidence: daysAgo(91) }],
+      ["computed_at is null", { recheckEvidence: { ...daysAgo(31), computed_at: null } }],
+      ["computed_at is unparsable", { recheckEvidence: { ...daysAgo(31), computed_at: "not a date" } }],
+      ["computed_at is in the future", { recheckEvidence: daysAgo(-31) }],
+      ["the job row exists and failed", { latestStitchJobStatus: "failed_final" }],
+      ["the job row exists and is running", { latestStitchJobStatus: "running" }],
+    ])("%s -> 409, never published", async (_name, override) => {
+      const tracker = mockAdminClient({ ...EXPIRED, ...override });
+      const res = await postApprove();
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/composite computation is not complete/i);
+      expect(tracker.publishUpdateIssued).toBe(false);
+    });
+
+    it("a failed job read is an error, not a missing row -> 503, never published", async () => {
+      const tracker = mockAdminClient({ ...EXPIRED, stitchJobLookupError: true });
+      const res = await postApprove();
+      expect(res.status).toBe(503);
+      expect(tracker.publishUpdateIssued).toBe(false);
+    });
   });
 
   it("PUB-01: fails LOUD (503) when the strategy_keys count read errors — never coerces to 0", async () => {

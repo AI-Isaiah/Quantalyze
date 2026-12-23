@@ -235,6 +235,12 @@ founder can take.
 
 ## 🟡 FIX MID-TERM
 
+- [ ] **`[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` A manager can renew an expired OKX, Bybit, Binance or Deribit key only after the daily check has marked the old key as expired** (logged 2026-12-23, Phase 305 ACCESSLOCK step 2 code review; MEDIUM, user-facing; owner: unowned; trigger: the first real manager who renews a key)
+  - **What:** `POST /api/keys/validate-and-encrypt` refuses a second connected key of one exchange account while the old one still counts as working (`isWorkingHolder`). The daily positions poll marks the old key `revoked`, so the refusal can last up to a day. A manager cannot shorten it: "Disconnect" and "Sync now" are for allocators, and a key that feeds a strategy cannot be deleted. MT5 is not affected, because its password is updated in place.
+  - **Today:** the "API keys" card on the strategy's edit page explains the refusal and says to try again the next day.
+  - **Fix direction:** let the add re-check the old key at that moment, and let the new key take the account when the exchange refuses the old one.
+  - **Gate:** a manager with an expired key that the poll has not marked yet adds a new key of the same account in one step; with a working old key the add is still refused.
+
 - [ ] **`[BYBIT-STABLE-WALLET-CAPLOG-FLAKE]` A Bybit stable-wallet test asserts an empty capture of every logger, so a stray ccxt close warning from another exchange instance reds the python job** (logged 2026-12-21, CI reliability, not user-facing; same class as `167.2.1.1.2-WEALTH-RETURNS-CAPLOG-FLAKE`)
   - **What:** `test_bybit_stable_wallet_arms` in `analytics-service/tests/test_exchange.py` asserts `caplog.records == []` for a clean read. `caplog.at_level` sets the level on the `quantalyze.analytics` logger, but the capture still collects every logger that propagates. In run `50888553924` (PR #1566, records only, head `3cd7dc3e2`) the case `[net-negative-stable-sum-is-none]` failed on a ccxt `WARNING` from `ccxt.base.exchange`: "binance requires to release all resources with an explicit call to the .close() coroutine", left by an unclosed Binance instance on the same xdist worker.
   - **Fix direction:** assert only on records from the logger the code under test writes to (`quantalyze.analytics`), and separately find the test that leaves a Binance ccxt instance unclosed.

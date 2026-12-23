@@ -5,6 +5,7 @@ import { DM_Sans, Instrument_Serif, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { getCorrelationId, CORRELATION_HEADER } from "@/lib/correlation-id";
 import { PlausibleScript } from "./PlausibleScript";
+import { SOURCE_SENTENCE } from "@/lib/status-surface-copy";
 
 // Phase-16 IN-06: drift guard at module scope — fails the type-check if
 // CORRELATION_HEADER ever drifts from the literal string inlined into the
@@ -34,7 +35,7 @@ export const metadata: Metadata = {
   // The one place the brand suffix and the separator are written (Phase
   // 170.1.1 D-06). Child segments export a bare `title`; never `title.absolute`.
   title: { template: "%s — Quantalyze", default: "Quantalyze" },
-  description: "Verified quantitative strategy marketplace",
+  description: SOURCE_SENTENCE,
 };
 
 // A11Y-02 / SC#2 — WCAG 1.4.4 Resize Text. Explicit zoom-permissive viewport.

@@ -75,7 +75,7 @@ describe("/browse category count (D-08)", () => {
     expect(redirectMock).not.toHaveBeenCalled();
     expect(html).toContain(`href="/browse/${a.slug}"`);
     expect(html).toContain(`href="/browse/${b.slug}"`);
-    expect(html).toContain("Browse Verified Strategies");
+    expect(html).toContain("Browse strategies");
     expect(html).toContain("Want full analytics and introductions?");
   });
 
@@ -106,7 +106,7 @@ describe("/browse category count (D-08)", () => {
     expect(html).not.toContain("No strategies published yet. Check back soon.");
     // T-208-02: the thrown message never reaches the page.
     expect(html).not.toContain("db down");
-    expect(html).toContain("Browse Verified Strategies");
+    expect(html).toContain("Browse strategies");
     expect(html).toContain("Want full analytics and introductions?");
     expect(html).toContain("Not financial advice.");
   });

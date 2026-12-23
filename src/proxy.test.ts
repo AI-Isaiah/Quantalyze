@@ -551,9 +551,24 @@ describe("proxy public-route gating (anonymous session)", () => {
     });
 
     it.each([
+      ["a query", "/compare?ids=a,b", "https://example.com/compare?ids=a,b"],
+      ["dots and slashes in the query", "/a?/../..//b.example", "https://example.com/a?/../..//b.example"],
+    ])(
+      "authenticated user on /login with a redirect that has %s lands on that exact address",
+      async (_label, wanted, address) => {
+        const res = await proxy(
+          new NextRequest(`https://example.com/login?redirect=${encodeURIComponent(wanted)}`),
+        );
+        expect(res.headers.get("location")).toBe(address);
+      },
+    );
+
+    it.each([
       ["protocol-relative host", "//evil.example"],
       ["absolute URL", "https://evil.example"],
       ["backslash host", "/\\evil"],
+      ["path that resolves to a double slash", "/a/..//b.example"],
+      ["path that resolves to a framework address", "/a/../_next/data///b.example/x.json"],
     ])(
       "authenticated user on /login with a hostile redirect (%s) goes to the default route, never off-origin",
       async (_label, hostile) => {

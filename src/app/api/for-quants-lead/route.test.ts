@@ -192,9 +192,11 @@ vi.mock("@sentry/nextjs", () => ({
 const rateLimitState = vi.hoisted(
   (): {
     shouldRateLimit: boolean;
+    flaggedAlerts: { reason?: string } | null;
     retryAfter: number;
   } => ({
     shouldRateLimit: false,
+    flaggedAlerts: null,
     retryAfter: 60,
   }),
 );
@@ -205,7 +207,10 @@ vi.mock("@/lib/ratelimit", async () => {
   );
   return {
     ...actual,
-    checkLimit: vi.fn(async () => {
+    checkLimit: vi.fn(async (_limiter: unknown, identifier: string) => {
+      if (identifier === "for-quants-lead:flagged-alert" && rateLimitState.flaggedAlerts) {
+        return { success: false, retryAfter: 60, ...rateLimitState.flaggedAlerts };
+      }
       if (rateLimitState.shouldRateLimit) {
         return { success: false, retryAfter: rateLimitState.retryAfter };
       }
@@ -237,6 +242,7 @@ describe("POST /api/for-quants-lead", () => {
     dbState.updateResponseErrorQueue = [];
     analyticsState.captures = 0;
     rateLimitState.shouldRateLimit = false;
+    rateLimitState.flaggedAlerts = null;
     rateLimitState.retryAfter = 60;
     sentryState.captures = [];
     sendFounderAlert.mockReset();
@@ -493,18 +499,21 @@ describe("POST /api/for-quants-lead", () => {
       expect(dbState.inserted).toHaveLength(0);
     });
 
-    it("a populated honeypot on a contact body is dropped `stored`-shaped, nothing inserted", async () => {
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const { POST } = await import("./route");
-        const res = await POST(
-          makeRequest({ ...CONTACT_PAYLOAD, website: "http://spam.example" }),
-        );
-        expect(await res.json()).toEqual({ ok: true, status: "stored" });
-        expect(dbState.inserted).toHaveLength(0);
-      } finally {
-        warnSpy.mockRestore();
-      }
+    // D-56: a password manager can fill the hidden field for a real person, and
+    // security and privacy requests arrive here. The message is kept and alerted.
+    it("a filled honeypot on a contact message is stored with a mark in front, and alerted", async () => {
+      const { POST } = await import("./route");
+      const res = await POST(
+        makeRequest({ ...CONTACT_PAYLOAD, website: "http://spam.example" }),
+      );
+      expect(await res.json()).toEqual({ ok: true, status: "stored" });
+      expect(dbState.inserted).toHaveLength(1);
+      expect(dbState.inserted[0].notes).toBe(
+        `[Possible spam: the hidden form field was filled in]\n\n${CONTACT_PAYLOAD.message}`,
+      );
+      expect(JSON.stringify(dbState.inserted[0])).not.toContain("spam.example");
+      await flushMicrotasks();
+      expect(sendFounderAlert).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -938,47 +947,69 @@ describe("POST /api/for-quants-lead", () => {
     });
   });
 
-  /**
-   * H-0270 — honeypot. The route accepts a hidden `website` field
-   * (RequestCallModal renders it off-screen) and treats a non-empty
-   * value as an automated-submitter signal: it drops the lead with a
-   * SUCCESS-shaped 200 (no DB insert, no founder alert) so the bot
-   * believes it succeeded and never escalates, while the operator still
-   * sees the trip via console.warn. A 400 would teach the bot which
-   * field to skip. Fail-without-fix: removing the short-circuit lets the
-   * spam row through (dbState.inserted === 1) and raises the alert.
-   */
+  /** H-0270, amended by D-56: a filled hidden field marks a request, it never drops one. */
   describe("honeypot (H-0270)", () => {
-    it("drops a lead with a populated honeypot: 200 ok, NO insert, NO founder alert, operator warn", async () => {
-      const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
-      try {
-        const { POST } = await import("./route");
-        const res = await POST(
-          makeRequest({ ...VALID_PAYLOAD, website: "http://spam.example" }),
-        );
-        expect(res.status).toBe(200);
-        const body = await res.json();
-        expect(body.ok).toBe(true);
-        // Deliberately `stored`-shaped (UI-SPEC "Success means stored" rule 5):
-        // a bot must not be able to tell it was dropped.
-        expect(body.status).toBe("stored");
-        // Load-bearing: no DB row written, no founder alert raised.
-        expect(dbState.inserted).toHaveLength(0);
-        await flushMicrotasks();
-        expect(sendFounderAlert).not.toHaveBeenCalled();
-        // Fail-loud for ops, silent for the bot — AND the trip must carry
-        // forensic context (email) so a falsely-dropped real lead is
-        // recoverable from logs. Neuter: drop the context arg → undefined.
-        const honeypotWarn = warnSpy.mock.calls.find((args) =>
-          String(args[0]).includes("honeypot field populated"),
-        );
-        expect(honeypotWarn).toBeDefined();
-        expect((honeypotWarn![1] as { email?: string }).email).toBe(
-          VALID_PAYLOAD.email,
-        );
-      } finally {
-        warnSpy.mockRestore();
-      }
+    it.each([
+      ["with notes", "Call me.", "\nSent through the call request form.\n\nCall me."],
+      ["without notes", undefined, "\nSent through the call request form."],
+    ])("stores a flagged call request with the mark, %s", async (_name, notes, tail) => {
+      const { POST } = await import("./route");
+      const res = await POST(
+        makeRequest({ ...VALID_PAYLOAD, notes, website: "http://spam.example" }),
+      );
+      expect(await res.json()).toEqual({ ok: true, status: "stored" });
+      expect(dbState.inserted).toHaveLength(1);
+      expect(dbState.inserted[0].notes).toBe(
+        `[Possible spam: the hidden form field was filled in]${tail}`,
+      );
+      expect(JSON.stringify(dbState.inserted[0])).not.toContain("spam.example");
+      await flushMicrotasks();
+      expect(sendFounderAlert).toHaveBeenCalledTimes(1);
+    });
+
+    // The unique index lets one `request_call` row per email and day in. A bot
+    // using a person's address must not take that place from them.
+    it("a flagged call request is stored outside the one-per-day rule", async () => {
+      const { POST } = await import("./route");
+      await POST(makeRequest({ ...VALID_PAYLOAD, website: "http://spam.example" }));
+      expect(dbState.inserted[0].source).toBe("contact_form");
+    });
+
+    it("past the shared alert budget a flagged message is stored without an alert, a clean one still alerts", async () => {
+      rateLimitState.flaggedAlerts = {};
+      const { POST } = await import("./route");
+      await POST(makeRequest({ ...VALID_PAYLOAD, website: "http://spam.example" }));
+      await flushMicrotasks();
+      expect(dbState.inserted).toHaveLength(1);
+      expect(sendFounderAlert).not.toHaveBeenCalled();
+      // The admin list prints this reason, so the missing alert is visible.
+      expect(dbState.updates.map((u) => u.payload)).toContainEqual({
+        notify_error: "held back by the hourly cap for possible spam",
+      });
+
+      await POST(makeRequest(VALID_PAYLOAD));
+      await flushMicrotasks();
+      expect(sendFounderAlert).toHaveBeenCalledTimes(1);
+    });
+
+    it("a limiter that failed is not a spent budget: the flagged message still alerts", async () => {
+      rateLimitState.flaggedAlerts = { reason: "ratelimit_misconfigured" };
+      const { POST } = await import("./route");
+      await POST(makeRequest({ ...VALID_PAYLOAD, website: "http://spam.example" }));
+      await flushMicrotasks();
+      expect(sendFounderAlert).toHaveBeenCalledTimes(1);
+    });
+
+    it("a flagged request spends the same rate limit: over it, nothing is stored or alerted", async () => {
+      rateLimitState.shouldRateLimit = true;
+      const { POST } = await import("./route");
+      const res = await POST(
+        makeRequest({ ...VALID_PAYLOAD, website: "http://spam.example" }),
+      );
+      expect(res.status).toBe(429);
+      expect(dbState.inserted).toHaveLength(0);
+      await flushMicrotasks();
+      expect(sendFounderAlert).not.toHaveBeenCalled();
     });
 
     it("an empty honeypot does not block a legitimate lead", async () => {
@@ -995,6 +1026,7 @@ describe("POST /api/for-quants-lead", () => {
       const res = await POST(makeRequest({ ...VALID_PAYLOAD, website: "   " }));
       expect(res.status).toBe(200);
       expect(dbState.inserted).toHaveLength(1);
+      expect(String(dbState.inserted[0].notes)).not.toContain("Possible spam");
     });
   });
 
