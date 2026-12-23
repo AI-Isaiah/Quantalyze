@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.133.162.77] - 2026-12-23 — Phase 312 UIKIT PR-1: one set of shared parts, one error page, and a lint check for colours that name no token
+
+Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to nine versions of a panel, a table header, a badge, a dialog. This PR ships the one version of each, with names and props that the page work of Phases 313 to 315 builds on. No migration, no figure moves.
+
+### Added
+- **One set of parts** in `src/components/ui`: `DataPanel` (every chart, table and KPI strip: square, flat, hairline), `Eyebrow`, `Drawer`, `ButtonLink`, `FormError`, and `SkeletonPanel`. The focus ring and the AA-checked tint and ink pairs live in `src/lib/design-tokens`. DESIGN.md names each part and when to use it.
+- **One error page** (`RouteError`, `StatusPage`) in place of ten layouts: what failed, a reference to quote, Try again, and a way out that does not run the page that failed. Browse gets its own, because the root page's way out is Browse.
+- **A lint rule, `no-undefined-design-token`.** A colour class or a `var(--…)` that names no token draws nothing, and nothing reported it. Tailwind itself is the oracle, so the rule keeps no list. Seven files are exempt because held PRs edit them; their fix goes into a follow-up PR.
+
+### Changed
+- Table headers are `StrategyTable`'s mono caps label. Badges are the 4px caps chip of DESIGN.md, ownership and "Yours" chips included. Fields have a 6px radius like buttons.
+- Dialogs have one width (512px) and are announced by their title. The page behind stops scrolling. While a request runs, a dialog cannot be closed, so its failure has somewhere to show.
+- Page titles use the title size of DESIGN.md and wrap on a phone. Amber notices use the amber tokens.
+- Tooltips close with Esc, stay while the pointer moves onto them, and show above an open dialog.
+- Small buttons are 44px high on a touch screen. The focus ring is the solid accent (6.4:1; the old half-transparent one was 2.3:1). Reduced motion is honoured on every page.
+
+### Fixed
+- **Things that were drawn without a colour are drawn.** The discovery page, saved scenarios, the mandate panel, the star toggle, the profile form and three drawers used names that no token defines.
+- **A crash on seven sections reaches the error log.** A boundary stops the error, so a section that did not report hid it: sign-in, admin, compare, strategies, wizard, allocations and the dashboard.
+- An error page no longer prints anything about saved data, which it cannot know: the page may have failed right after a successful save.
+- Input, select and textarea errors are tied to their field for a screen reader.
+- The page shown when the root layout fails uses the product's fonts.
+
+### Tests
+- `Drawer.test`, `DataPanel.test`, `kit.test`, `RouteError.test`, and red and green cases for the lint rule. `error-boundaries-retry.test` asserts exactly one report per boundary and covers 11. The `StrategyTable` mount fixtures carry the new header and badge classes.
+- Two e2e specs looked for an error heading that no page prints any more; they look for the current one.
+
+### Notes
+- Colours outside the palette, the chart palette, navigation, and the hand-made side panels follow in the next PRs of this phase.
+- Found in the review of this PR and fixed: a second Esc closed a dialog during a request; a press on the backdrop lost keyboard focus; the sign-in error page did not fit its column.
+
 ## [0.133.162.48] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 9a0ca10e
 
 ### Changed
