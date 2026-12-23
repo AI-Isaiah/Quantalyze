@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.88] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
+## [0.133.162.94] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
 
 **Merging applies three migrations to TEST and then to PROD.** They add two trigger functions and three triggers, make one table read-only for signed-in users and drop one unused storage policy. No existing function is replaced, no content of a row changes, and no figure moves (P-12).
 
@@ -21,7 +21,7 @@
 ### Notes
 - Step 1 (the CSV route) has to be live before this is merged. Otherwise a CSV submission would be stored without its category and asset class.
 
-## [0.133.162.87] - 2026-12-23 — Phase 305 ACCESSLOCK step 1: the server saves the details of a CSV submission
+## [0.133.162.92] - 2026-12-23 — Phase 305 ACCESSLOCK step 1: the server saves the details of a CSV submission
 
 No migration, and no figure moves.
 
