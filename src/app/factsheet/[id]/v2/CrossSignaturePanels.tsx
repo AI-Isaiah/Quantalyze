@@ -7,8 +7,7 @@ import { benchmarkWithheldReason } from "@/lib/factsheet/returns-unit";
 import { SignatureEmptyPanel, SIG_BENCH, BTC_OUTAGE_REASON, btcPricesUnavailable } from "./SignaturePanels";
 import type { EventSignature, EventSignaturesSet } from "@/lib/factsheet/types";
 import { niceStepValues } from "@/lib/chart-ticks";
-import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
+import { ResponsiveChartFrame, useChartWidth } from "@/components/ResponsiveChartFrame";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 
 /**
@@ -26,14 +25,11 @@ import { formatFixedSigned } from "@/lib/factsheet/display-sign";
  * behaviour.
  */
 
-const VB_W = 880;
-// Desktop viewBox height = today's literal (200). CHART-03 portrait: a taller
-// mobile viewBox is selected per-render inside CrossPanel so the desktop SSR
-// render stays byte-identical.
-const VB_H_DESKTOP = 200;
-const VB_H_MOBILE = 280;
-const PAD = { top: 22, right: 30, bottom: 32, left: 56 };
-const PLOT_W = VB_W - PAD.left - PAD.right;
+// Two panels share a row, so the first render draws half the factsheet's chart column.
+const INITIAL_W = 440;
+const VB_H = 200;
+const PAD = { top: 22, right: 20, bottom: 26, left: 52 };
+const PLOT_H = VB_H - PAD.top - PAD.bottom;
 const WINDOW = 14;
 const TRACE_LEN = WINDOW * 2 + 1;
 
@@ -152,7 +148,6 @@ function CrossHorizon({
           btcUnavailable={btcUnavailable}
           withheldReason={withheldReason}
           view={`${SIG_BENCH} prices`}
-          tone="positive"
         />
         <CrossSlot
           title={`Loss Event · of ${SIG_BENCH}`}
@@ -163,7 +158,6 @@ function CrossHorizon({
           btcUnavailable={btcUnavailable}
           withheldReason={withheldReason}
           view={`${SIG_BENCH} prices`}
-          tone="negative"
         />
         <CrossSlot
           title="Win Event · of Accumulated Capital"
@@ -174,7 +168,6 @@ function CrossHorizon({
           btcUnavailable={btcUnavailable}
           withheldReason={withheldReason}
           view="returns"
-          tone="positive"
         />
         <CrossSlot
           title="Loss Event · of Accumulated Capital"
@@ -185,7 +178,6 @@ function CrossHorizon({
           btcUnavailable={btcUnavailable}
           withheldReason={withheldReason}
           view="returns"
-          tone="negative"
         />
       </div>
     </div>
@@ -208,7 +200,6 @@ function CrossSlot({
   btcUnavailable,
   withheldReason,
   view,
-  tone,
 }: {
   title: string;
   stratMean: EventSignature | null;
@@ -218,7 +209,6 @@ function CrossSlot({
   btcUnavailable: boolean;
   withheldReason?: string;
   view: string;
-  tone: "positive" | "negative";
 }) {
   if (withheldReason !== undefined) return <SignatureEmptyPanel title={title} reason={withheldReason} />;
   if (stratMean === null || benchMean === null) {
@@ -241,7 +231,6 @@ function CrossSlot({
       title={`${title} · ${stratN} strategy / ${benchN} ${SIG_BENCH} events`}
       stratMean={stratMean}
       benchMean={benchMean}
-      tone={tone}
     />
   );
 }
@@ -250,22 +239,13 @@ function CrossPanel({
   title,
   stratMean,
   benchMean,
-  tone,
 }: {
   title: string;
   stratMean: EventSignature;
   benchMean: EventSignature;
-  tone: "positive" | "negative";
 }) {
-  const isMobile = useBreakpoint() === "mobile";
-  // Desktop arms = today's literals (VB_H 200, fontSize 10, 4 nice Y-ticks,
-  // full 5-point X-tick set). Mobile: taller viewBox + bigger fonts + fewer ticks.
-  const VB_H = isMobile ? VB_H_MOBILE : VB_H_DESKTOP;
-  const PLOT_H = VB_H - PAD.top - PAD.bottom;
-  const yTickFont = isMobile ? 16 : 10;
-  const xTickFont = isMobile ? 16 : 10;
-  const eventFont = isMobile ? 16 : 10;
-  const yTickCount = isMobile ? 3 : 4;
+  const { ref, width } = useChartWidth(INITIAL_W);
+  const plotW = width - PAD.left - PAD.right;
 
   // Y-domain spans both means so the comparison is legible. Always include 0.
   const yDomain = useMemo<[number, number]>(() => {
@@ -283,21 +263,17 @@ function CrossPanel({
     return [lo - pad, hi + pad];
   }, [stratMean, benchMean]);
 
-  const X = (i: number) => PAD.left + (i / (TRACE_LEN - 1)) * PLOT_W;
+  const X = (i: number) => PAD.left + (i / (TRACE_LEN - 1)) * plotW;
   const Y = (v: number) => PAD.top + (1 - (v - yDomain[0]) / (yDomain[1] - yDomain[0])) * PLOT_H;
   const eventX = X(WINDOW);
-  const yTicks = useMemo(() => niceTicks(yDomain[0], yDomain[1], yTickCount), [yDomain, yTickCount]);
-  // Reduce x-axis label density at mobile (keep −14d / 0d / +14d); desktop keeps
-  // the full 5-point set.
-  const xTicksAll = [
+  const yTicks = useMemo(() => niceTicks(yDomain[0], yDomain[1], 4), [yDomain]);
+  const xTicks = [
     { i: 0, label: "−14d" },
     { i: 7, label: "−7d" },
     { i: 14, label: "0d" },
     { i: 21, label: "+7d" },
     { i: 28, label: "+14d" },
   ];
-  const xTicks = isMobile ? xTicksAll.filter(t => t.i % 14 === 0) : xTicksAll;
-  const stratColor = tone === "positive" ? "var(--color-positive)" : "var(--color-negative)";
 
   return (
     <figure className="flex flex-col gap-2">
@@ -305,8 +281,10 @@ function CrossPanel({
         <p className="text-caption font-semibold text-text-primary">{title}</p>
       </header>
       <ResponsiveChartFrame
-        width={VB_W}
+        ref={ref}
+        width={width}
         height={VB_H}
+        atWidth
         role="img"
         aria-label={title}
       >
@@ -314,7 +292,7 @@ function CrossPanel({
           <g key={`y-${t.value}`}>
             <line
               x1={PAD.left}
-              x2={PAD.left + PLOT_W}
+              x2={PAD.left + plotW}
               y1={Y(t.value)}
               y2={Y(t.value)}
               stroke="var(--color-border)"
@@ -325,7 +303,7 @@ function CrossPanel({
               x={PAD.left - 6}
               y={Y(t.value) + 3}
               textAnchor="end"
-              fontSize={yTickFont}
+              fontSize={10}
               fontFamily="var(--font-mono)"
               fill="var(--color-text-muted)"
             >
@@ -346,7 +324,7 @@ function CrossPanel({
         <path
           d={linePath(stratMean.mean, X, Y)}
           fill="none"
-          stroke={stratColor}
+          stroke="var(--color-accent)"
           strokeWidth={2.2}
           strokeLinejoin="round"
         />
@@ -366,7 +344,7 @@ function CrossPanel({
           x={eventX}
           y={PAD.top - 8}
           textAnchor="middle"
-          fontSize={eventFont}
+          fontSize={10}
           fontFamily="var(--font-mono)"
           fill="var(--color-text-primary)"
         >
@@ -375,7 +353,7 @@ function CrossPanel({
 
         <line
           x1={PAD.left}
-          x2={PAD.left + PLOT_W}
+          x2={PAD.left + plotW}
           y1={PAD.top + PLOT_H}
           y2={PAD.top + PLOT_H}
           stroke="var(--color-text)"
@@ -395,7 +373,7 @@ function CrossPanel({
               x={X(t.i)}
               y={PAD.top + PLOT_H + 16}
               textAnchor="middle"
-              fontSize={xTickFont}
+              fontSize={10}
               fontFamily="var(--font-mono)"
               fill="var(--color-text-muted)"
             >

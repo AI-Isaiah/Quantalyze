@@ -1,5 +1,6 @@
 "use client";
 
+import { intl } from "./format";
 import type { ReactNode } from "react";
 import { usePayload } from "./factsheet-context";
 import { useBasisOrCash, useBasisSeriesView, BaseLeverageNote } from "./basis-context";
@@ -263,7 +264,7 @@ export function OwnBookDeltaPanel() {
       </table>
       <p className="mt-2 text-micro italic text-text-muted">
         Delta = blend minus your live allocation · sample/{basisDays} basis · over each series&rsquo; own window
-        ({delta.blend_n.toLocaleString()} obs blend · {delta.book_n.toLocaleString()} obs allocation)
+        ({intl(delta.blend_n)} obs blend · {intl(delta.book_n)} obs allocation)
       </p>
       {deltaNote && (
         <p data-testid="own-book-delta-note" className="mt-1 text-micro text-text-muted">

@@ -106,7 +106,7 @@ describe("tracer: one chart hint (D-04)", () => {
     for (const svg of charts) {
       expect(svg.getAttribute("aria-describedby"), svg.getAttribute("aria-label") ?? "chart").toBe(CHART_HINT_ID);
     }
-    const brush = container.querySelector('[aria-label="Master brush — full timeline equity overview"]');
+    const brush = container.querySelector('[aria-label="Timeline: choose the days the page shows"]');
     expect(brush, "the brush frame was not found").not.toBeNull();
     expect(brush!.getAttribute("aria-describedby")).toBe(CHART_HINT_ID);
   });

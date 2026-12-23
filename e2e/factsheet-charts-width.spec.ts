@@ -1,0 +1,164 @@
+/**
+ * Phase 313 (DP B4, B5, S1; Q S26, S34): the published factsheet's charts, measured in a real browser.
+ *
+ * Why: the charts were 880-unit drawings scaled to the screen, so the equity chart's axis was 4 px on
+ * a phone and the signature charts' 5 px on a full desktop, and nothing in CI could see it because
+ * every gate compared the drawing with itself. Here the text is measured as it is painted.
+ *
+ * The German-language case is a hydration check: a number printed in the reader's own locale differs
+ * from the server's text, and the shared `test` fixture fails on that error.
+ */
+import fs from "node:fs";
+import { test, expect, type Page } from "./helpers/hydration-guard";
+import { cleanupStrategiesByNamePrefix, seedStrategyWithHistory } from "./helpers/seed-test-project";
+import { openAdvanced } from "./helpers/open-advanced";
+
+const HAS_SEED_ENV = !!process.env.TEST_SUPABASE_URL && !!process.env.TEST_SUPABASE_SERVICE_ROLE_KEY;
+const NAME = "Charts At Width, A Long Strategy Name";
+
+test.describe("factsheet charts are read at their real size", () => {
+  test.skip(!HAS_SEED_ENV, "factsheet-charts-width: seed env vars not wired; an empty page would pass");
+
+  let id: string;
+  test.beforeAll(async () => {
+    // Three years ending inside the bundled benchmark prices, so every panel has something to draw.
+    id = await seedStrategyWithHistory({ days: 1100, name: NAME, anchorMs: Date.UTC(2026, 3, 15), withDailyReturns: true });
+  });
+  test.afterAll(async () => {
+    if (HAS_SEED_ENV) await cleanupStrategiesByNamePrefix(NAME);
+  });
+
+  async function open(page: Page, width: number) {
+    await page.setViewportSize({ width, height: 900 });
+    const res = await page.goto(`/factsheet/${id}/v2`);
+    expect(res?.status()).toBe(200);
+    await expect(page.locator("#factsheet-main")).toBeVisible({ timeout: 15_000 });
+  }
+
+  /** Every chart's scale, height and text problems, as painted. */
+  const measure = (page: Page) =>
+    page.locator('#factsheet-main svg[viewBox]:has(text)').evaluateAll((svgs) =>
+      svgs.map((svg) => {
+        const box = svg.getBoundingClientRect();
+        const label = svg.getAttribute("aria-label") ?? svg.closest("[aria-label]")?.getAttribute("aria-label") ?? "?";
+        const scale = (svg as SVGSVGElement).getScreenCTM()?.a ?? 0;
+        const texts = Array.from(svg.querySelectorAll("text")).map((t) => {
+          const r = t.getBoundingClientRect();
+          return { s: t.textContent ?? "", px: parseFloat(getComputedStyle(t).fontSize) * scale, l: r.left, r: r.right, t: r.top, b: r.bottom };
+        });
+        const problems: string[] = [];
+        for (const [i, a] of texts.entries()) {
+          if (a.px < 9.95) problems.push(`"${a.s}" is ${a.px.toFixed(1)} px`);
+          if (a.l < box.left - 1 || a.r > box.right + 1 || a.t < box.top - 1 || a.b > box.bottom + 1) problems.push(`"${a.s}" is cut`);
+          for (const b of texts.slice(i + 1)) {
+            // 3 px of vertical slack: a text box includes line spacing that no glyph reaches.
+            if (a.l < b.r && b.l < a.r && a.t + 3 < b.b && b.t + 3 < a.b) problems.push(`"${a.s}" touches "${b.s}"`);
+          }
+        }
+        return { label, width: box.width, height: box.height, problems };
+      }),
+    );
+
+  for (const width of [390, 768, 1024, 1440]) {
+    test(`${width} px: chart text is 10 px or more, nothing cut or touching, sensible heights`, async ({ page }) => {
+      test.setTimeout(120_000);
+      await open(page, width);
+      await openAdvanced(page);
+      // The signature sections mount when they come near the screen.
+      await page.locator("#factsheet-signatures").scrollIntoViewIfNeeded();
+      await expect(page.getByText("Returns Cross Signatures for 1 Day Horizon")).toBeAttached({ timeout: 15_000 });
+      // Off-screen charts skip layout until they are reached; read each one after it has been shown.
+      const charts = page.locator("#factsheet-main svg[viewBox]:has(text)");
+      const n = await charts.count();
+      for (let i = 0; i < n; i++) await charts.nth(i).scrollIntoViewIfNeeded();
+
+      const read = await measure(page);
+      for (const c of read) console.log(`CHARTWIDTH ${width} ${c.width.toFixed(0)}x${c.height.toFixed(0)} ${c.label}`);
+      expect(read.length, "charts read").toBeGreaterThan(15);
+      expect(read.flatMap((c) => c.problems.map((p) => `${c.label}: ${p}`))).toEqual([]);
+
+      const height = (start: string) => read.find((c) => c.label.startsWith(start))?.height ?? 0;
+      expect(height("Cumulative"), "equity chart").toBeGreaterThanOrEqual(220);
+      expect(height("Underwater"), "drawdown chart").toBeGreaterThanOrEqual(120);
+      const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+      expect(overflow, "sideways page scroll").toBeLessThanOrEqual(0);
+    });
+  }
+
+  test("a chart keeps its height when the browser takes over, so the page does not jump", async ({ page, browser }) => {
+    const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 900 } });
+    const bare = await plain.newPage();
+    await bare.goto(`/factsheet/${id}/v2`);
+    const served = (await bare.locator("figure svg").first().boundingBox())?.height;
+    await plain.close();
+    await open(page, 390);
+    const chart = page.locator("figure svg").first();
+    await expect(chart).toHaveAttribute("viewBox", /^0 0 3\d\d 280$/);
+    expect(served).toBe((await chart.boundingBox())?.height);
+  });
+
+  test("a downloaded chart is a complete picture", async ({ page }) => {
+    await open(page, 390);
+    const figure = page.locator("figure").first();
+    await figure.locator("summary", { hasText: "Export" }).click();
+    const [svgFile] = await Promise.all([page.waitForEvent("download"), figure.getByRole("button", { name: "SVG" }).click()]);
+    const svg = fs.readFileSync(await svgFile.path(), "utf8");
+    expect(svg).not.toContain("var(");
+    expect(svg).toContain("@font-face");
+    for (const word of [NAME, "Source:", "Quantalyze", "2026"]) expect(svg).toContain(word);
+
+    const [pngFile] = await Promise.all([page.waitForEvent("download"), figure.getByRole("button", { name: "PNG" }).click()]);
+    const b64 = fs.readFileSync(await pngFile.path()).toString("base64");
+    // The curve is in the strategy colour (#1B6B5A). Before Phase 313 the saved picture had none.
+    const seen = await page.evaluate(async (data) => {
+      const img = new Image();
+      img.src = `data:image/png;base64,${data}`;
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = img.width;
+      canvas.height = img.height;
+      const ctx = canvas.getContext("2d")!;
+      ctx.drawImage(img, 0, 0);
+      const px = ctx.getImageData(0, 0, img.width, img.height).data;
+      let teal = 0;
+      for (let i = 0; i < px.length; i += 4) {
+        if (Math.abs(px[i] - 27) < 12 && Math.abs(px[i + 1] - 107) < 12 && Math.abs(px[i + 2] - 90) < 12) teal++;
+      }
+      return { width: img.width, teal };
+    }, b64);
+    console.log(`CHARTEXPORT ${JSON.stringify(seen)}`);
+    expect(seen.width).toBe(2016);
+    expect(seen.teal).toBeGreaterThan(1500);
+  });
+
+  test("printing redraws the charts for paper", async ({ page }) => {
+    await open(page, 1440);
+    await page.evaluate(() => {
+      window.addEventListener("beforeprint", () => {
+        (window as unknown as { paper: string | null }).paper = document.querySelector("figure svg")!.getAttribute("viewBox");
+      });
+    });
+    await page.pdf({ format: "Letter" });
+    expect(await page.evaluate(() => (window as unknown as { paper: string | null }).paper)).toBe("0 0 624 280");
+  });
+
+  test("the timeline is set from the keyboard", async ({ page }) => {
+    await open(page, 1440);
+    const start = page.getByRole("slider", { name: "First day shown" });
+    const before = await start.getAttribute("aria-valuetext");
+    await start.focus();
+    await page.keyboard.press("PageUp");
+    await expect(start).not.toHaveAttribute("aria-valuetext", before ?? "");
+    await expect(start).toHaveAttribute("aria-valuenow", "30");
+    await expect(page.getByText(/^Selected range/).first()).toBeVisible();
+  });
+
+  test.describe("a German browser", () => {
+    test.use({ locale: "de-DE" });
+    test("reads the numbers the server wrote", async ({ page }) => {
+      await open(page, 1440);
+      await openAdvanced(page);
+      await expect(page.getByText(/1,0\d\d samples in visible window/)).toBeVisible();
+    });
+  });
+});

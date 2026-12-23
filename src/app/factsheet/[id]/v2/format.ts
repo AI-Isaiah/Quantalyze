@@ -72,7 +72,8 @@ export function signed(v: number | null | undefined, dp = RATIO_DP): string {
 /** Integer with thousand separators. */
 export function intl(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—";
-  return Math.round(v).toLocaleString();
+  // The locale is fixed: the server and every browser must print one string (Phase 313, Q S34).
+  return Math.round(v).toLocaleString("en-US");
 }
 
 /**

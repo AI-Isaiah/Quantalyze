@@ -6,8 +6,7 @@ import { BaseLeverageNote } from "./basis-context";
 import { benchmarkWithheldReason } from "@/lib/factsheet/returns-unit";
 import type { EventSignature, EventSignaturesSet, FactsheetPayload } from "@/lib/factsheet/types";
 import { niceStepValues } from "@/lib/chart-ticks";
-import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
+import { ResponsiveChartFrame, useChartWidth } from "@/components/ResponsiveChartFrame";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 
 /**
@@ -31,14 +30,11 @@ import { formatFixedSigned } from "@/lib/factsheet/display-sign";
  * The compute is server-side; here we only project to pixel space and draw.
  */
 
-const VB_W = 880;
-// Desktop viewBox height = today's literal (230). CHART-03 portrait: a taller
-// mobile viewBox is selected per-render inside SignaturePanel so the desktop
-// SSR render stays byte-identical.
-const VB_H_DESKTOP = 230;
-const VB_H_MOBILE = 300;
-const PAD = { top: 20, right: 30, bottom: 32, left: 56 };
-const PLOT_W = VB_W - PAD.left - PAD.right;
+// Two panels share a row, so the first render draws half the factsheet's chart column.
+const INITIAL_W = 440;
+const VB_H = 220;
+const PAD = { top: 22, right: 20, bottom: 26, left: 52 };
+const PLOT_H = VB_H - PAD.top - PAD.bottom;
 const WINDOW = 14;
 const TRACE_LEN = WINDOW * 2 + 1;
 
@@ -246,15 +242,8 @@ function SignaturePanel({
   sig: EventSignature;
   tone: "positive" | "negative";
 }) {
-  const isMobile = useBreakpoint() === "mobile";
-  // Desktop arms = today's literals (VB_H 230, fontSize 10, 5 nice Y-ticks,
-  // full 5-point X-tick set). Mobile: taller viewBox + bigger fonts + fewer ticks.
-  const VB_H = isMobile ? VB_H_MOBILE : VB_H_DESKTOP;
-  const PLOT_H = VB_H - PAD.top - PAD.bottom;
-  const yTickFont = isMobile ? 16 : 10;
-  const xTickFont = isMobile ? 16 : 10;
-  const eventFont = isMobile ? 16 : 10;
-  const yTickCount = isMobile ? 4 : 5;
+  const { ref, width } = useChartWidth(INITIAL_W);
+  const plotW = width - PAD.left - PAD.right;
 
   // Y-domain: span ±max across all six series. Pad by 6%.
   const yDomain = useMemo<[number, number]>(() => {
@@ -277,21 +266,18 @@ function SignaturePanel({
     return [lo - pad, hi + pad];
   }, [sig]);
 
-  const X = (i: number) => PAD.left + (i / (TRACE_LEN - 1)) * PLOT_W;
+  const X = (i: number) => PAD.left + (i / (TRACE_LEN - 1)) * plotW;
   const Y = (v: number) => PAD.top + (1 - (v - yDomain[0]) / (yDomain[1] - yDomain[0])) * PLOT_H;
   const eventX = X(WINDOW);
 
-  const yTicks = useMemo(() => niceTicks(yDomain[0], yDomain[1], yTickCount), [yDomain, yTickCount]);
-  // Reduce the x-axis label density at mobile (keep −14d / 0d / +14d); desktop
-  // keeps the full 5-point set.
-  const xTicksAll = [
+  const yTicks = useMemo(() => niceTicks(yDomain[0], yDomain[1], 5), [yDomain]);
+  const xTicks = [
     { i: 0, label: "−14d" },
     { i: 7, label: "−7d" },
     { i: 14, label: "0d" },
     { i: 21, label: "+7d" },
     { i: 28, label: "+14d" },
   ];
-  const xTicks = isMobile ? xTicksAll.filter(t => t.i % 14 === 0) : xTicksAll;
   const accent = tone === "positive" ? "var(--color-positive)" : "var(--color-negative)";
 
   return (
@@ -300,8 +286,10 @@ function SignaturePanel({
         <p className="text-caption font-semibold text-text-primary">{title}</p>
       </header>
       <ResponsiveChartFrame
-        width={VB_W}
+        ref={ref}
+        width={width}
         height={VB_H}
+        atWidth
         role="img"
         aria-label={title}
       >
@@ -310,7 +298,7 @@ function SignaturePanel({
           <g key={`y-${t.value}`}>
             <line
               x1={PAD.left}
-              x2={PAD.left + PLOT_W}
+              x2={PAD.left + plotW}
               y1={Y(t.value)}
               y2={Y(t.value)}
               stroke="var(--color-border)"
@@ -321,7 +309,7 @@ function SignaturePanel({
               x={PAD.left - 6}
               y={Y(t.value) + 3}
               textAnchor="end"
-              fontSize={yTickFont}
+              fontSize={10}
               fontFamily="var(--font-mono)"
               fill="var(--color-text-muted)"
             >
@@ -360,7 +348,7 @@ function SignaturePanel({
           x={eventX}
           y={PAD.top - 8}
           textAnchor="middle"
-          fontSize={eventFont}
+          fontSize={10}
           fontFamily="var(--font-mono)"
           fill="var(--color-text-primary)"
         >
@@ -368,7 +356,7 @@ function SignaturePanel({
         </text>
 
         {/* X-axis baseline */}
-        <line x1={PAD.left} x2={PAD.left + PLOT_W} y1={PAD.top + PLOT_H} y2={PAD.top + PLOT_H} stroke="var(--color-text)" strokeWidth={1} />
+        <line x1={PAD.left} x2={PAD.left + plotW} y1={PAD.top + PLOT_H} y2={PAD.top + PLOT_H} stroke="var(--color-text)" strokeWidth={1} />
         {/* X-axis ticks */}
         {xTicks.map(t => (
           <g key={t.label}>
@@ -384,7 +372,7 @@ function SignaturePanel({
               x={X(t.i)}
               y={PAD.top + PLOT_H + 16}
               textAnchor="middle"
-              fontSize={xTickFont}
+              fontSize={10}
               fontFamily="var(--font-mono)"
               fill="var(--color-text-muted)"
             >

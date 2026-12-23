@@ -5899,6 +5899,7 @@ jobs:
               e2e/reflow-sweep-authed.spec.ts \
               e2e/layout-narrow.spec.ts \
               e2e/svg-chart-parity.spec.ts \
+              e2e/factsheet-charts-width.spec.ts \
               e2e/target-size.spec.ts \
               e2e/no-clip-sweep.spec.ts \
               e2e/axe-app-wide.spec.ts \

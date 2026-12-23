@@ -321,8 +321,8 @@ describe("Reset view and print leave Advanced alone (UI-SPEC Advanced Disclosure
 
   it("prints the active axis scale and not the button for the other one", () => {
     const { container } = mountView();
-    const tab = (name: string) => within(container).getByRole("tab", { name });
-    expect(tab("log").getAttribute("aria-selected")).toBe("true");
+    const tab = (name: string) => within(container).getByRole("button", { name });
+    expect(tab("log").getAttribute("aria-pressed")).toBe("true");
     expect(tab("log").classList.contains("factsheet-v2-no-print")).toBe(false);
     expect(tab("linear").classList.contains("factsheet-v2-no-print")).toBe(true);
   });

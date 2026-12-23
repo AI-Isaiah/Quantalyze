@@ -2,15 +2,15 @@
 
 import { usePayload } from "./factsheet-context";
 import { useBasisSeriesView, useWindowedView, withheldBootstrapCI } from "./basis-context";
-import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
+import { ResponsiveChartFrame, useChartWidth } from "@/components/ResponsiveChartFrame";
 import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { useTapPin } from "@/hooks/useTapPin";
 import { decimalExponent, fitBaselineY, pow10 } from "@/lib/chart-ticks";
-import { pct, pctSigned, ratio } from "./format";
+import { intl, pct, pctSigned, ratio } from "./format";
 import type { FigureState } from "@/lib/figure-gate";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
-import type { ReactNode } from "react";
+import { useCallback, type ReactNode } from "react";
 
 /**
  * Three analytical panels rounding out the v2 page:
@@ -23,17 +23,12 @@ import type { ReactNode } from "react";
  *
  * Phase 47 (CHART-01a/02/03): StreakHist gets touch tap-reveal/pin via the
  * shared `useTapPin` hook — a tap reveals (and pins) the SAME value the desktop
- * per-bar `<title>` shows; the desktop hover path + desktop render stay
- * byte-identical (every tuning change is gated behind `isMobile`, desktop arm =
- * today's literal). BootstrapCIPanel (no hover) gets legibility + portrait only.
+ * per-bar `<title>` shows. Phase 313: both charts are drawn at their own width.
  */
 
-const VB_W = 440;
-// Desktop viewBox height is today's literal (200). Mobile is taller for a
-// portrait-friendly aspect at 320px (CHART-03). The width axis (VB_W) is fixed.
-const VB_H_DESKTOP = 200;
-const VB_H_MOBILE = 280;
-const HIST_PAD = { top: 14, right: 16, bottom: 26, left: 42 };
+const STREAK_INITIAL_W = 440;
+const STREAK_H = 200;
+const HIST_PAD = { top: 18, right: 12, bottom: 24, left: 32 };
 
 export function StreakDistributionPanel() {
   // Phase 103 (MTM-04): consecutive-day streaks derive from the strategy's own
@@ -43,24 +38,22 @@ export function StreakDistributionPanel() {
   return (
     <figure
       className="@container flex flex-col gap-2"
-      style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${VB_H_DESKTOP + 80}px` }}
+      style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${STREAK_H + 80}px` }}
     >
       <header>
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
           Consecutive-Day Streak Distribution
         </h3>
         <p className="text-micro text-text-muted">
-          {s.totalWins.toLocaleString()} winning streaks · {s.totalLosses.toLocaleString()} losing streaks · max win
+          {intl(s.totalWins)} winning streaks · {intl(s.totalLosses)} losing streaks · max win
           streak {s.longestWin}d · max loss streak {s.longestLoss}d
         </p>
       </header>
       {/* Phase 52-06 / TYPE-04: single-column when the PANEL is narrow so each
-          StreakHist renders ~288px wide → the coarse hit-rect's colW=76 viewBox
-          units land ≈49 CSS px (CR-01). The split now keys off the panel's OWN
+          StreakHist keeps room for its bars and labels. The split now keys off the panel's OWN
           width (`@container` on the figure, `@2xl:grid-cols-2` at ≈42rem) rather
           than the viewport `sm:` breakpoint — bare inline-size @container
-          (Pitfall 1). The single-column collapse stays load-bearing for the touch
-          hit-rect scale; useBreakpoint/useTapPin (frozen islands) are untouched. */}
+          (Pitfall 1). */}
       <div className="grid grid-cols-1 @2xl:grid-cols-2 gap-4 mt-2">
         <StreakHist title="Wins" data={s.winsByLength} color="var(--color-positive)" maxLen={s.maxLen} />
         <StreakHist title="Losses" data={s.lossesByLength} color="var(--color-negative)" maxLen={s.maxLen} />
@@ -77,23 +70,19 @@ function streakLabel(i: number, c: number, maxLen: number): string {
 
 function StreakHist({ title, data, color, maxLen }: { title: string; data: number[]; color: string; maxLen: number }) {
   const isMobile = useBreakpoint() === "mobile";
-  // Desktop branch = today's literals (byte-identical). Mobile bumps the axis
-  // font (CHART-02: 9px at VB_W=440 lands ~5.9px effective at 320px) + reduces
-  // x-tick density + uses a taller viewBox (CHART-03 portrait).
-  const VB_H = isMobile ? VB_H_MOBILE : VB_H_DESKTOP;
-  const axisFont = isMobile ? 18 : 9;
-  const plotW = VB_W - HIST_PAD.left - HIST_PAD.right;
-  const plotH = VB_H - HIST_PAD.top - HIST_PAD.bottom;
+  const { ref: widthRef, width } = useChartWidth(STREAK_INITIAL_W);
+  const plotW = width - HIST_PAD.left - HIST_PAD.right;
+  const plotH = STREAK_H - HIST_PAD.top - HIST_PAD.bottom;
   const maxCount = Math.max(1, ...data);
   const barW = plotW / maxLen;
   // Nice-rounded Y ticks: 4 evenly-spaced count levels capped to the data max.
   const yTicks = niceCountTicks(0, maxCount, 4);
   const yPx = (c: number) => HIST_PAD.top + plotH - (c / Math.max(1, yTicks[yTicks.length - 1].value || maxCount)) * plotH;
 
-  // x-tick lengths: every other length on desktop (today's set); on mobile show
-  // fewer so each fits the bumped font — endpoints + the midpoint + the max.
+  // x-tick lengths: every other length and the last, or both ends and the middle where bars are too
+  // narrow for that.
   const allLengths = Array.from({ length: maxLen }, (_, i) => i + 1);
-  const xTickLengths = isMobile
+  const xTickLengths = barW < 14
     ? allLengths.filter(n => n === 1 || n === Math.ceil(maxLen / 2) || n === maxLen)
     : allLengths.filter(n => n % 2 === 1 || n === maxLen);
 
@@ -101,13 +90,20 @@ function StreakHist({ title, data, color, maxLen }: { title: string; data: numbe
   // the hook owns slop/time/touch-only/re-tap/leave. Desktop mouse keeps its
   // native per-bar <title> hover (the hook only fires for pointerType "touch").
   const pointerToIndex = (clientX: number, _clientY: number, rect: DOMRect): number | null => {
-    const vbX = ((clientX - rect.left) / rect.width) * VB_W;
+    const vbX = ((clientX - rect.left) / rect.width) * width;
     const i = Math.floor((vbX - HIST_PAD.left) / barW);
     if (i < 0 || i >= data.length) return null;
     return i;
   };
   const { selectedIdx, setChartEl, onPointerDown, onPointerMove, onPointerUp, onPointerLeave } =
     useTapPin({ count: data.length, pointerToIndex });
+  const frameRef = useCallback(
+    (el: SVGSVGElement | null) => {
+      setChartEl(el);
+      return widthRef(el);
+    },
+    [setChartEl, widthRef],
+  );
   const selected =
     selectedIdx != null && selectedIdx >= 0 && selectedIdx < data.length ? selectedIdx : null;
 
@@ -115,9 +111,10 @@ function StreakHist({ title, data, color, maxLen }: { title: string; data: numbe
     <div>
       <p className="text-micro font-mono uppercase tracking-wider text-text-muted mb-1">{title}</p>
       <ResponsiveChartFrame
-        ref={setChartEl}
-        width={VB_W}
-        height={VB_H}
+        ref={frameRef}
+        width={width}
+        height={STREAK_H}
+        atWidth
         role="img"
         aria-label={
           isMobile
@@ -144,9 +141,9 @@ function StreakHist({ title, data, color, maxLen }: { title: string; data: numbe
             />
             <text
               x={HIST_PAD.left - 4}
-              y={fitBaselineY(yPx(t.value) + 3, axisFont)}
+              y={fitBaselineY(yPx(t.value) + 3, 10)}
               textAnchor="end"
-              fontSize={axisFont}
+              fontSize={10}
               fontFamily="var(--font-mono)"
               fill="var(--color-text-muted)"
             >
@@ -176,17 +173,11 @@ function StreakHist({ title, data, color, maxLen }: { title: string; data: numbe
             <rect> per bar, spanning the full plot height. `hidden
             pointer-coarse:block` keeps them off pointer-fine (desktop hover via
             the bar <title> stays byte-identical) and present on touch. The
-            column is widened to ≥76 viewBox units. The ACTUAL mobile scale: the
-            parent grid collapses to a single column below sm (CR-01), so each
-            histogram renders ~288 CSS px wide against VB_W=440 → scale ≈
-            288/440 ≈ 0.65×, giving 76 × 0.65 ≈ 49 CSS px — clears the 44px WCAG
-            target with ~5px margin so intermediate padding / a scrollbar / a
-            sub-320px device doesn't silently drop it below 44px. On a 2-col
-            mobile grid the scale would be ~0.32× and the hit-rect ~24px — hence
-            the single-column collapse is load-bearing.
+            chart is drawn in CSS px (Phase 313), so a column of 48 is 48 px on
+            screen and clears the 44 px target at every width.
             The visible bar width is unchanged — this layer is geometry-only. */}
         {data.map((_, i) => {
-          const colW = Math.max(barW, 76);
+          const colW = Math.max(barW, 48);
           const cx = HIST_PAD.left + i * barW + barW / 2;
           return (
             <rect
@@ -217,7 +208,7 @@ function StreakHist({ title, data, color, maxLen }: { title: string; data: numbe
                 x={x}
                 y={HIST_PAD.top + plotH + 14}
                 textAnchor="middle"
-                fontSize={axisFont}
+                fontSize={10}
                 fontFamily="var(--font-mono)"
                 fill="var(--color-text-muted)"
               >
@@ -231,10 +222,10 @@ function StreakHist({ title, data, color, maxLen }: { title: string; data: numbe
         {selected != null && (
           <g data-tap-reveal="streak" pointerEvents="none">
             <text
-              x={VB_W / 2}
-              y={HIST_PAD.top - 2}
+              x={width / 2}
+              y={HIST_PAD.top - 5}
               textAnchor="middle"
-              fontSize={Math.max(12, axisFont)}
+              fontSize={12}
               fontFamily="var(--font-mono)"
               fontWeight={600}
               fill="var(--color-text-primary)"
@@ -433,7 +424,7 @@ export function BootstrapCIPanel({
       // 2,000 resamples (the rest have no …)" (review round 3 IN3-01).
       used === 0
         ? `no resample has a ${label}`
-        : `${label} from ${used.toLocaleString()} of ${b.n_resamples.toLocaleString()} resamples (the rest have no ${label})`,
+        : `${label} from ${intl(used)} of ${intl(b.n_resamples)} resamples (the rest have no ${label})`,
     );
   return (
     <section>
@@ -480,7 +471,7 @@ export function BootstrapCIPanel({
 
       {!withheld && (
         <p className="mt-2 text-micro italic text-text-muted">
-          {b.n_resamples.toLocaleString()} stationary block-bootstrap resamples · {b.block_len}-day block length · 95% CI
+          {intl(b.n_resamples)} stationary block-bootstrap resamples · {b.block_len}-day block length · 95% CI
           {droppedNote.map(note => ` · ${note}`).join("")}
         </p>
       )}
@@ -511,14 +502,10 @@ function BootHist({
   nTotal?: number;
   accent?: boolean;
 }) {
-  const isMobile = useBreakpoint() === "mobile";
-  const W = 340;
-  // Desktop height = today's literal (36). Mobile uses a taller strip so the CI
-  // band + bars read at 320px (CHART-02/03 — no hover, so legibility + portrait
-  // only). The width axis (W) is fixed → desktop render byte-identical.
-  const H = isMobile ? 56 : 36;
+  const { ref, width } = useChartWidth(380);
+  const H = 36;
   const PAD = { left: 4, right: 4, top: 4, bottom: 10 };
-  const plotW = W - PAD.left - PAD.right;
+  const plotW = width - PAD.left - PAD.right;
   const plotH = H - PAD.top - PAD.bottom;
   const degenerate = hist.bins.length === 0 || hist.hi === hist.lo;
   // An absent value (NaN, or null after a JSON cache round-trip) is "—": the
@@ -566,7 +553,7 @@ function BootHist({
           <span className="text-text-2">{show(ci[1])}</span>
         </span>
       </div>
-      <ResponsiveChartFrame width={W} height={H} role="img" aria-label={`${title} bootstrap distribution`}>
+      <ResponsiveChartFrame ref={ref} width={width} height={H} atWidth role="img" aria-label={`${title} bootstrap distribution`}>
         {/* CI shaded band (omitted when the interval is absent) */}
         {ciKnown && (
           <rect
@@ -618,7 +605,7 @@ function BootHist({
 function degenerateNote(title: string, nValid: number | undefined, nTotal: number | undefined, shown: string): string {
   if (nValid == null || nTotal == null || nValid >= nTotal) return `all resamples produced ${shown}`;
   if (nValid === 0) return `no resample has a ${title}`;
-  return `all ${nValid.toLocaleString()} of ${nTotal.toLocaleString()} resamples with a ${title} produced ${shown}`;
+  return `all ${intl(nValid)} of ${intl(nTotal)} resamples with a ${title} produced ${shown}`;
 }
 
 /** `point` is `null` for the CI-only (document) variant: no Point cell is rendered. */

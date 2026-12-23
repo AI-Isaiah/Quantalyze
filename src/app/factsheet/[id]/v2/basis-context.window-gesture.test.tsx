@@ -46,8 +46,8 @@ import { MasterBrush } from "./MasterBrush";
 
 const lsStore = new Map<string, string>();
 const VB_W = 1100;
-const PAD_LEFT = 6;
-const PLOT_W = VB_W - 12;
+const PAD_LEFT = 8;
+const PLOT_W = VB_W - 16;
 
 beforeEach(() => {
   lsStore.clear();
@@ -135,7 +135,7 @@ function mount(payload: FactsheetPayload) {
       </BasisProvider>
     </FactsheetProvider>,
   );
-  const svg = r.container.querySelector('svg[aria-label^="Master brush"]') as SVGSVGElement;
+  const svg = r.container.querySelector('svg[aria-label^="Timeline:"]') as SVGSVGElement;
   if (!svg) throw new Error("brush svg not found");
   return { ...r, svg };
 }
