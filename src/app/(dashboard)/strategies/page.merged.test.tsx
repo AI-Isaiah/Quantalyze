@@ -1148,6 +1148,8 @@ describe("the legend mount (199-14 task 1, D-03)", () => {
       const { container, unmount } = render(await renderToElement());
       const legend = container.querySelector("section#strategies-legend");
       expect(legend, `${role}: the legend`).toBeTruthy();
+      // Folded: open, it was longer than the table it explains (Phase 315).
+      expect(legend?.querySelector("details")?.open, `${role}: folded`).toBe(false);
       const table = container.querySelector("table") as HTMLElement;
       expect(
         table.compareDocumentPosition(legend as Node) & Node.DOCUMENT_POSITION_FOLLOWING,

@@ -184,6 +184,8 @@
  * NEXT SURGICAL EDIT 2026-12-23 (Phase 315): two classes of hunk, by hand, nothing else moved and
  * the fixture was NOT regenerated: the search input gains `aria-label="Search strategies"` (3, one
  * per mount), and the two view buttons gain `aria-pressed` (2 + 2, the mounts with a view switch).
+ * In the owner-list fixture only, a third class: the Actions header (3) and cells (9) gain the `xl:`
+ * classes that pin them to the right edge. The default mounts pass no `managerRows` and do not move.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

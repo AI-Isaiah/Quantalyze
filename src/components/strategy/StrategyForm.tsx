@@ -361,7 +361,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl">
+    <form onSubmit={handleSubmit} className="space-y-6">
       <Card>
         <h2 className="text-lg font-semibold text-text-primary mb-4">Strategy details</h2>
         <div className="space-y-4">

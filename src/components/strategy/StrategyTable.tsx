@@ -228,6 +228,13 @@ function usePinnedStackOffsets(showStarColumn: boolean, showSelectColumn: boolea
 const GHOST_ROW_ACTION =
   "text-caption font-medium text-text-muted hover:text-text-primary transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
 
+/**
+ * The owner's own list keeps its row actions in view on a wide screen: they are the reason to
+ * open the page, and the last column is off to the right at 1440. A narrow screen has no room
+ * for a second pinned column, so there they scroll.
+ */
+const PINNED_ACTIONS = " xl:sticky xl:right-0 xl:z-10 xl:border-l xl:border-border";
+
 // Maps a sortable column to its getPercentiles() metric key. Columns absent
 // from this map (Strategy name, 6 Month, AUM) have no peer-percentile and never
 // render a suffix — honest absence rather than a fabricated rank.
@@ -1702,7 +1709,7 @@ export function StrategyTable({
                         {renderQualifier(col)}
                       </th>
                     ))}
-                    <th className={`sticky top-0 z-20 bg-surface pl-4 pr-8 py-3 text-right ${HEADER_LABEL} text-text-muted`}>Actions</th>
+                    <th className={`sticky top-0 z-20 bg-surface pl-4 pr-8 py-3 text-right ${HEADER_LABEL} text-text-muted${managerRows ? " xl:right-0 xl:z-30 xl:border-l xl:border-border" : ""}`}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2233,7 +2240,7 @@ export function StrategyTable({
                             Behavior-invariant on /discovery and /browse, where
                             the visibility default already guarantees every row
                             is published. */}
-                        <td className="pl-4 pr-8 py-3 text-right group-hover:bg-page/50 transition-colors">
+                        <td className={`pl-4 pr-8 py-3 text-right group-hover:bg-page/50 transition-colors${managerRows ? `${PINNED_ACTIONS} xl:bg-surface` : ""}`}>
                           {/* Phase 170.7 / D-01, 199 / D-02 — owner-list mode: Edit,
                               this row's server-built slot, Mark ownership or
                               Change mark, then Simulate Impact, on ONE
@@ -2437,7 +2444,7 @@ export function StrategyTable({
                         </td>
                         <td className="px-4 py-3" />
                         <td className="px-4 py-3" />
-                        <td className="pl-4 pr-8 py-3 text-right">
+                        <td className={`pl-4 pr-8 py-3 text-right${managerRows ? `${PINNED_ACTIONS} xl:bg-surface-subtle` : ""}`}>
                           {(() => {
                             // Phase 213 (b): `Finish setup →` only where a draft over the
                             // key could sync. Absent `finishSetupEligible` is eligible, so
@@ -2495,7 +2502,8 @@ export function StrategyTable({
               <div
                 aria-hidden="true"
                 data-testid="strategy-table-scroll-cue"
-                className="pointer-events-none absolute inset-y-0 right-0 flex items-end justify-end rounded-r-sm bg-gradient-to-l from-surface to-transparent pb-3 pr-3 pl-12"
+                // With the actions pinned to this edge the fade would cover them.
+                className={`pointer-events-none absolute inset-y-0 right-0 flex items-end justify-end rounded-r-sm bg-gradient-to-l from-surface to-transparent pb-3 pr-3 pl-12${managerRows ? " xl:hidden" : ""}`}
               >
                 <span className="whitespace-nowrap text-caption text-text-muted">
                   Scroll for more columns &rarr;

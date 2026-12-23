@@ -5,8 +5,8 @@
  *
  * Server-renderable and STATIC: it carries no client directive, no state and no
  * live region, it prints, and it renders the same entries whether or not a row
- * uses them. It is a plain square data panel (DESIGN.md), not a card, a details
- * or a tooltip.
+ * uses them. It is a plain square data panel (DESIGN.md). Phase 315: it is folded, because open
+ * it was longer than the table it explains.
  *
  * Five groups, and every term is the REAL component the table renders, never a
  * copy of its classes: HEALTH from `healthWord` and `HEALTH_TONE`; STATUS from
@@ -50,6 +50,7 @@ import {
   healthWord,
   type StrategyHealthKind,
 } from "@/lib/strategy-health";
+import { FOCUS_RING } from "@/lib/design-tokens/focus";
 import { cn } from "@/lib/utils";
 
 /** `Stale (no data since <day>)` carries a per-row date, so its term is the pattern. */
@@ -188,80 +189,84 @@ export function StrategiesLegend() {
       {/* The container host is an ANCESTOR of the grid: a container query
           answers to its ancestor, never to the element it styles. */}
       <div className="@container">
-        <h2
-          id="strategies-legend-heading"
-          className="mb-3 font-mono text-micro font-semibold uppercase tracking-[0.18em] text-text-muted"
-        >
-          Legend
-        </h2>
-        <div
-          data-legend-grid
-          className="grid grid-cols-1 gap-x-8 gap-y-3 @lg:grid-cols-2 @4xl:grid-cols-4"
-        >
-          <LegendGroup title="Health">
-            {HEALTH_LEGEND.map((e) => (
-              <LegendRow
-                key={e.term}
-                term={<span className={cn("text-caption font-semibold", e.tone)}>{e.term}</span>}
-              >
-                {e.definition}
+        <details>
+          <summary className={`cursor-pointer rounded-sm text-text-muted ${FOCUS_RING}`}>
+            <h2
+              id="strategies-legend-heading"
+              className="ml-1 inline font-mono text-micro font-semibold uppercase tracking-[0.18em]"
+            >
+              Legend
+            </h2>
+          </summary>
+          <div
+            data-legend-grid
+            className="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 @lg:grid-cols-2 @4xl:grid-cols-4"
+          >
+            <LegendGroup title="Health">
+              {HEALTH_LEGEND.map((e) => (
+                <LegendRow
+                  key={e.term}
+                  term={<span className={cn("text-caption font-semibold", e.tone)}>{e.term}</span>}
+                >
+                  {e.definition}
+                </LegendRow>
+              ))}
+            </LegendGroup>
+            <LegendGroup title="Status">
+              {STRATEGY_STATUSES.map((status) => (
+                <LegendRow key={status} term={<Badge type="status" label={status} />}>
+                  {STATUS_DEFINITIONS[status]}
+                </LegendRow>
+              ))}
+            </LegendGroup>
+            <LegendGroup title="Tags">
+              {(Object.keys(OWNERSHIP_LABELS) as Array<keyof typeof OWNERSHIP_LABELS>).map((mark) => (
+                <LegendRow key={mark} term={<OwnershipTag mark={mark} />}>
+                  {OWNERSHIP_DEFINITIONS[mark]}
+                </LegendRow>
+              ))}
+              <LegendRow term={<VerifiedCheck />}>
+                Verified via exchange API: the data comes from a read-only exchange key.
               </LegendRow>
-            ))}
-          </LegendGroup>
-          <LegendGroup title="Status">
-            {STRATEGY_STATUSES.map((status) => (
-              <LegendRow key={status} term={<Badge type="status" label={status} />}>
-                {STATUS_DEFINITIONS[status]}
+              <LegendRow term={<ReturnsUnitChip unit="BTC" variant="compact" />}>
+                Returns are measured in BTC, not USD.
               </LegendRow>
-            ))}
-          </LegendGroup>
-          <LegendGroup title="Tags">
-            {(Object.keys(OWNERSHIP_LABELS) as Array<keyof typeof OWNERSHIP_LABELS>).map((mark) => (
-              <LegendRow key={mark} term={<OwnershipTag mark={mark} />}>
-                {OWNERSHIP_DEFINITIONS[mark]}
-              </LegendRow>
-            ))}
-            <LegendRow term={<VerifiedCheck />}>
-              Verified via exchange API: the data comes from a read-only exchange key.
-            </LegendRow>
-            <LegendRow term={<ReturnsUnitChip unit="BTC" variant="compact" />}>
-              Returns are measured in BTC, not USD.
-            </LegendRow>
-          </LegendGroup>
-          <LegendGroup title="Pipeline">
-            {(Object.keys(PIPELINE_CHIPS) as Array<keyof typeof PIPELINE_CHIPS>).map((key) => (
-              <LegendRow
-                key={key}
-                term={
-                  <span className={`${DATA_STATE_CHIP} ${PIPELINE_CHIPS[key].tone}`}>
-                    {PIPELINE_CHIPS[key].label}
-                  </span>
-                }
-              >
-                {PIPELINE_DEFINITIONS[key]}
-              </LegendRow>
-            ))}
-          </LegendGroup>
-          <LegendGroup title="Key pills">
-            {UNTRUSTED_KEY_SYNC_STATUSES.map((status) => (
-              <LegendRow
-                key={status}
-                term={
-                  <AllocatorSyncStatus
-                    pillOnly
-                    subject="strategy-key"
-                    syncStatus={status}
-                    syncError={null}
-                    lastSyncAt={null}
-                    exchange=""
-                  />
-                }
-              >
-                {KEY_PILL_DEFINITIONS[status]}
-              </LegendRow>
-            ))}
-          </LegendGroup>
-        </div>
+            </LegendGroup>
+            <LegendGroup title="Pipeline">
+              {(Object.keys(PIPELINE_CHIPS) as Array<keyof typeof PIPELINE_CHIPS>).map((key) => (
+                <LegendRow
+                  key={key}
+                  term={
+                    <span className={`${DATA_STATE_CHIP} ${PIPELINE_CHIPS[key].tone}`}>
+                      {PIPELINE_CHIPS[key].label}
+                    </span>
+                  }
+                >
+                  {PIPELINE_DEFINITIONS[key]}
+                </LegendRow>
+              ))}
+            </LegendGroup>
+            <LegendGroup title="Key pills">
+              {UNTRUSTED_KEY_SYNC_STATUSES.map((status) => (
+                <LegendRow
+                  key={status}
+                  term={
+                    <AllocatorSyncStatus
+                      pillOnly
+                      subject="strategy-key"
+                      syncStatus={status}
+                      syncError={null}
+                      lastSyncAt={null}
+                      exchange=""
+                    />
+                  }
+                >
+                  {KEY_PILL_DEFINITIONS[status]}
+                </LegendRow>
+              ))}
+            </LegendGroup>
+          </div>
+        </details>
       </div>
     </section>
   );

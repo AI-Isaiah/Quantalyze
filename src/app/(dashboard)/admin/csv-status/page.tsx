@@ -5,6 +5,16 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { DataPanel } from "@/components/ui/DataPanel";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from "@/components/ui/Table";
 import { TrustTierLabel, type TrustTier } from "@/components/strategy/TrustTierLabel";
 import { verificationStatusLabel } from "@/lib/display-labels";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
@@ -93,29 +103,18 @@ export default async function CsvStatusPage() {
         description="Track-record uploads from quant teams, most recent first."
       />
 
-      <div className="bg-white border border-border rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-small">
-            <thead>
-              <tr className="border-b border-border bg-page">
-                {[
-                  "Team Email",
-                  "Strategy Name",
-                  "Status",
-                  "Trust Tier",
-                  "Submitted At",
-                  "Actions",
-                ].map((h) => (
-                  <th
-                    key={h}
-                    className="px-3 py-2 text-left text-micro font-medium uppercase tracking-wider text-text-muted"
-                  >
-                    {h}
-                  </th>
-                ))}
+      <DataPanel flush>
+        <ResponsiveTable label="CSV submissions">
+          <Table aria-label="CSV submissions">
+            <TableHead>
+              <tr>
+                <TableHeaderCell>Strategy</TableHeaderCell>
+                <TableHeaderCell>Status</TableHeaderCell>
+                <TableHeaderCell>Track record</TableHeaderCell>
+                <TableHeaderCell>Factsheet</TableHeaderCell>
               </tr>
-            </thead>
-            <tbody>
+            </TableHead>
+            <TableBody>
               {rows.map((row) => {
                 // PostgREST `!inner` returns either an object or an
                 // array depending on FK shape; normalize to a single
@@ -130,27 +129,26 @@ export default async function CsvStatusPage() {
                   : "—";
                 const submittedAt = formatDayTime(row.created_at);
                 return (
-                  <tr
-                    key={row.id}
-                    className="border-b border-border last:border-b-0 hover:bg-gray-50 transition-colors"
-                  >
-                    <td className="px-3 py-2 text-caption text-text-secondary">
-                      {email}
-                    </td>
-                    <td className="px-3 py-2 text-small text-text-primary">
-                      {strat?.name ?? "—"}
-                    </td>
-                    <td className="px-3 py-2">
+                  <TableRow key={row.id}>
+                    {/* The name and who sent it, the state and when: a phone shows both cells. */}
+                    <TableCell className="min-w-40 [overflow-wrap:anywhere]">
+                      <p>{strat?.name ?? "—"}</p>
+                      <p className="mt-0.5 text-caption text-text-muted">{email}</p>
+                    </TableCell>
+                    <TableCell>
                       <StatusBadge status={row.status} />
-                    </td>
-                    <td className="px-3 py-2">
+                      <p className="mt-1 text-caption text-text-muted whitespace-nowrap">
+                        {submittedAt}
+                      </p>
+                    </TableCell>
+                    <TableCell>
                       {/* The column is CHECK-constrained to the three TrustTier values. */}
-                      <TrustTierLabel trustTier={row.trust_tier as TrustTier} />
-                    </td>
-                    <td className="px-3 py-2 text-caption text-text-muted font-metric whitespace-nowrap">
-                      {submittedAt}
-                    </td>
-                    <td className="px-3 py-2">
+                      <TrustTierLabel
+                        trustTier={row.trust_tier as TrustTier}
+                        className="whitespace-nowrap"
+                      />
+                    </TableCell>
+                    <TableCell className="whitespace-nowrap">
                       {strat?.id && strat.status === "published" ? (
                         <Link
                           href={buildFactsheetHref(strat.id, { key: "admin" })}
@@ -171,24 +169,21 @@ export default async function CsvStatusPage() {
                           {strat?.id ? "Not published" : "—"}
                         </span>
                       )}
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
               {rows.length === 0 && (
                 <tr>
-                  <td
-                    colSpan={6}
-                    className="px-3 py-8 text-center text-small text-text-muted"
-                  >
+                  <TableCell colSpan={4} className="py-8 text-center text-text-muted">
                     No CSV submissions yet.
-                  </td>
+                  </TableCell>
                 </tr>
               )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+            </TableBody>
+          </Table>
+        </ResponsiveTable>
+      </DataPanel>
     </>
   );
 }

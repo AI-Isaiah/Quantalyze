@@ -125,7 +125,7 @@ export function CandidateDetail({
           }
         />
         <Metric
-          label="Concentration"
+          label="Ticket to AUM"
           value={fmtPct(raw.ticket_concentration)}
         />
       </div>
