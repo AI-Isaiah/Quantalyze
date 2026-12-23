@@ -99,7 +99,7 @@ export default async function DiscoveryPage({
         <div
           role="status"
           aria-live="polite"
-          className="mb-6 rounded-lg border border-border bg-card px-4 py-3 text-sm text-text-secondary"
+          className="mb-6 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-text-secondary"
         >
           Watchlist temporarily unavailable — strategies on your watchlist may
           not appear. Refresh to retry.

@@ -6,7 +6,7 @@
  *   1. Sentry.captureException is called with `tags: { digest, correlation_id }`
  *      where correlation_id is read from <meta name="x-correlation-id"> rendered
  *      by src/app/layout.tsx (Plan 2).
- *   2. When the meta tag is absent, correlation_id falls back to null without
+ *   2. When the meta tag is absent, correlation_id falls back to an empty string without
  *      crashing the boundary.
  *   3. When @sentry/nextjs import fails, the .catch() absorbs the failure so
  *      the boundary never throws.
@@ -15,7 +15,7 @@ import { render, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import Error from "./error";
 import NotFound from "./not-found";
-import { DISCOVERY_LANDING_ROUTE, ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
+import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 
 const captureExceptionMock = vi.fn();
 
@@ -45,22 +45,26 @@ describe("[OBSERV-04] src/app/error.tsx Sentry capture with correlation_id tag",
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(captureExceptionMock).toHaveBeenCalledWith(
-      expect.objectContaining({ message: "boom" }),
-      { tags: { digest: "d-1", correlation_id: "cid-x" } },
+    await vi.waitFor(() =>
+      expect(captureExceptionMock).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "boom" }),
+        expect.objectContaining({ tags: { area: "root-error-boundary", digest: "d-1", correlation_id: "cid-x" } }),
+      ),
     );
   });
 
-  it("captures with correlation_id null when meta absent", async () => {
+  it("captures with an empty correlation_id when meta absent", async () => {
     const err = Object.assign(new globalThis.Error("boom"), { digest: "d-2" });
     await act(async () => {
       render(<Error error={err} retry={vi.fn()} />);
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(captureExceptionMock).toHaveBeenCalledWith(
-      expect.anything(),
-      { tags: { digest: "d-2", correlation_id: null } },
+    await vi.waitFor(() =>
+      expect(captureExceptionMock).toHaveBeenCalledWith(
+        expect.anything(),
+        expect.objectContaining({ tags: { area: "root-error-boundary", digest: "d-2", correlation_id: "" } }),
+      ),
     );
   });
 
@@ -80,8 +84,9 @@ describe("[OBSERV-04] src/app/error.tsx Sentry capture with correlation_id tag",
   });
 
   // Phase 199 WR-01: the root boundary catches a /home throw, so its escape link
-  // must not be /home (it would throw again). It leaves to Discovery.
-  it("escape link goes to Discovery, never back into /home, Try again stays first", async () => {
+  // must not be /home (it would throw again). Phase 312: nor Discovery, which sends a
+  // visitor to the login page; /browse opens for everyone.
+  it("escape link goes to /browse, never back into /home, Try again stays first", async () => {
     const err = Object.assign(new globalThis.Error("boom"), { digest: "d-4" });
     const { getAllByRole, getByRole } = render(
       <Error error={err} retry={vi.fn()} />,
@@ -90,8 +95,8 @@ describe("[OBSERV-04] src/app/error.tsx Sentry capture with correlation_id tag",
       await Promise.resolve();
       await Promise.resolve();
     });
-    const escape = getByRole("link", { name: "Go to Discovery" });
-    expect(escape.getAttribute("href")).toBe(DISCOVERY_LANDING_ROUTE);
+    const escape = getByRole("link", { name: "Browse strategies" });
+    expect(escape.getAttribute("href")).toBe("/browse");
     expect(escape.getAttribute("href")).not.toBe(ROLE_HOME_ROUTE);
     const buttons = getAllByRole("button");
     expect(buttons[0].textContent).toBe("Try again");

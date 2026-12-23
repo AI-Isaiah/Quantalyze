@@ -34,15 +34,15 @@ import AllocationsError from "./error";
 import { DISCOVERY_LANDING_ROUTE, ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 
 describe("/allocations/error.tsx — route boundary contract (STATE-02 / ASVS V7)", () => {
-  it("Test 1: renders the 'Something went wrong' heading + recovery copy + retry CTA", () => {
+  it("Test 1: renders the heading + recovery copy + retry CTA", () => {
     const err = Object.assign(new Error("boom"), { digest: "d-1" });
     render(<AllocationsError error={err} retry={vi.fn()} />);
 
     expect(
-      screen.getByRole("heading", { name: /something went wrong/i }),
+      screen.getByRole("heading", { name: "Your allocation could not be loaded" }),
     ).toBeTruthy();
     expect(
-      screen.getByText(/This section encountered an error/i),
+      screen.getByText(/your data is unchanged/i),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: /try again/i }),
@@ -58,22 +58,22 @@ describe("/allocations/error.tsx — route boundary contract (STATE-02 / ASVS V7
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it("Test 3: renders the digest as 'Error ID' but NEVER the error.message (ASVS V7 / T-52-05)", () => {
+  it("Test 3: renders the digest as the reference but NEVER the error.message (ASVS V7 / T-52-05)", () => {
     const err = Object.assign(new Error("SENSITIVE_SERVER_DETAIL_xyz"), {
       digest: "abc123digest",
     });
     render(<AllocationsError error={err} retry={vi.fn()} />);
 
     // The digest (server-log correlation id) IS shown…
-    expect(screen.getByText(/Error ID: abc123digest/)).toBeTruthy();
+    expect(screen.getByText("abc123digest")).toBeTruthy();
     // …but the raw error message must NEVER reach the client boundary.
     expect(screen.queryByText(/SENSITIVE_SERVER_DETAIL_xyz/)).toBeNull();
   });
 
-  it("Test 4: omits the Error ID line when no digest is present", () => {
+  it("Test 4: omits the reference line when no digest is present", () => {
     const err = new Error("boom"); // no digest
     render(<AllocationsError error={err} retry={vi.fn()} />);
-    expect(screen.queryByText(/Error ID:/)).toBeNull();
+    expect(screen.queryByText(/Reference:/)).toBeNull();
   });
 
   it("Test 5: console.error fires with a tagged label + the thrown error on mount", () => {

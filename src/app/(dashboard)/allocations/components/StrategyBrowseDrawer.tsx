@@ -515,7 +515,7 @@ export function StrategyBrowseDrawer({
           bottom: 0,
           width: 620,
           maxWidth: "96vw",
-          background: "var(--surface, white)",
+          background: "var(--color-surface)",
           boxShadow: "-8px 0 20px rgba(0,0,0,0.08)",
           zIndex: 101,
           animation: "bd-slide 220ms ease",

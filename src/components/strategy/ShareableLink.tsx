@@ -443,7 +443,6 @@ export function ShareableLink({
     <Button
       variant={variant === "primary" ? "primary" : "secondary"}
       size={size}
-      className={size === "sm" ? "pointer-coarse:min-h-[44px]" : undefined}
       onClick={
         managing
           ? () => {
