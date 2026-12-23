@@ -32,7 +32,7 @@ import React from "react";
 import { installFetchMock, restoreFetchMock } from "@/test/helpers/fetch";
 import { Badge } from "@/components/ui/Badge";
 import { formatDay } from "@/lib/utils";
-import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
+import { STRATEGY_OWNER_COLUMNS } from "@/lib/constants";
 
 vi.mock("server-only", () => ({}));
 // Phase 199 plan 10 (D-02, CD-12): the page now ranks the owner's rows and
@@ -697,7 +697,7 @@ describe("StrategiesPage — the owner list read (source pins, T-170.7-05 and T-
     // and the wizard-draft lookup), so a bare substring check stays green when
     // the list read loses it. Anchor the filter to the list select's own chain.
     expect(page).toMatch(
-      /\.select\(`\$\{STRATEGY_PUBLIC_COLUMNS\}, api_key_id, strategy_analytics \(\$\{CATEGORY_RANKING_ANALYTICS_COLUMNS\}\)`\)\s*\.eq\("user_id", user\.id\)/,
+      /\.select\(`\$\{STRATEGY_OWNER_COLUMNS\}, api_key_id, strategy_analytics \(\$\{CATEGORY_RANKING_ANALYTICS_COLUMNS\}\)`\)\s*\.eq\("user_id", user\.id\)/,
     );
     // Phase 297: no wildcard item and no `aum` on the strategies side of the select.
     expect(page).not.toContain(".select(`*,");
@@ -719,10 +719,10 @@ describe("StrategiesPage — the owner list read (source pins, T-170.7-05 and T-
       (s) => s.table === "strategies" && s.cols.includes(", strategy_analytics ("),
     );
     expect(list, "the owner list select").toBeDefined();
-    // Phase 297: the strategies side of the select is the public projection plus api_key_id,
+    // Phase 297: the strategies side of the select is the owner projection plus api_key_id,
     // never a wildcard item and never `aum` (the owner's figure comes through the gated read).
     const strategySide = list!.cols.slice(0, list!.cols.indexOf("strategy_analytics ("));
-    expect(strategySide.startsWith(STRATEGY_PUBLIC_COLUMNS)).toBe(true);
+    expect(strategySide.startsWith(STRATEGY_OWNER_COLUMNS)).toBe(true);
     const strategyItems = strategySide.split(",").map((c) => c.trim()).filter(Boolean);
     expect(strategyItems).not.toContain("*");
     expect(strategyItems).not.toContain("aum");

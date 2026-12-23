@@ -287,7 +287,7 @@ class VerificationResult:
       - trust_tier: api_verified | csv_uploaded | self_reported
       - metrics_snapshot / fingerprint: pipeline outputs (None on error
         envelope or before encrypted state)
-      - encrypted_credentials: KEK-wrapped row from services.encryption
+      - encrypted_credentials: always None since Phase 305; kept for the shape
       - errors: list of {code, human_message, debug_context}
       - correlation_id: forwarded from analytics-client.ts seam (Phase 16
         OBSERV-09)

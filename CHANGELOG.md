@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.133.162.75] - 2026-12-23 — Phase 315 APPPAGES (after #1621): the edit form is checked, and the CSV preview says what was done to the file
+
+No migration, no figure moves. Contains #1621 (and with it #1619): merge those first.
+
+### Fixed
+- **The strategy edit form is checked.** It wrote to the database from the browser with no check, so AUM -5, AUM 1e30, a capacity of -1, a 5,000-character leverage and a 60,000-character description were all stored. It now saves through `PATCH /api/strategies/[id]`, which refuses them, and the form says so beside the field before it sends anything. The rules are in one place (`src/lib/strategy-details.ts`), with the wizard's own limits. The route cannot write a name, a status or a key.
+- **A save that fails says what happened.** Offline, the form said "Not authenticated". It now tells apart no connection, an ended session, a strategy that is not yours and a save we could not confirm.
+- **The CSV preview says what was done to the file.** Percent figures are divided by 100 and the step said nothing. It does now, and it also says when dates were re-read as day-first and when a day lost 100% or more. The rules did not change. The service already made two of these notes, but they stopped at the CSV adapter; they now travel inside `preview`.
+- **A long name without spaces no longer hides the figures** in the strategy table. Only such a name gets a fixed width and may break.
+
+### Notes
+- A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
+- An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
+
+## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES: signed-in pages, what failed outright
+
+No migration, no figure moves. Contains #1619 (an archived strategy goes back to review), which changes the same button: merge that one first.
+
+### Fixed
+- **Risk charts are drawn.** Tail risk, Risk decomposition and Alpha/Beta draw their chart at 100% of a height that nothing set, so the tile showed text and an empty or squashed chart. The tile now has a height.
+- **Critical alerts show on phones.** The banner was hidden under 768 px and relied on an email the product does not send. It now shows at every width, grows with a long message, and has a full-size button. A check that failed for any reason says so instead of looking like "no alerts", and a refused acknowledge brings the alert back with a message.
+- **The date-range picker works at 390 px.** Under 640 px it is a sheet at the bottom of the screen with one month, stacked date fields and full-width buttons. From 640 px up it is unchanged.
+- **The graduation gate no longer says YES too early.** It checked the hit rate alone, so one intro with one hit passed. It now needs 20 intros and 40%, shows the progress, and names the third condition in the runbook (5 conversions), which this page cannot count.
+- **A failed read is an error, not "nothing here"**, on the admin pages for deletion requests, users, one user, intro requests and CSV submissions. "0 pending" deletion requests could have hidden a legal deadline. A request whose account is already gone no longer risks breaking the page. An intro without a snapshot shows a dash for its alerts, not 0.
+- **A CSV strategy sent back with feedback can be submitted again.** Only a key on the strategy itself counted as data, so the manager was told to "provide performance data" that was already stored, and the way out led to a page without an upload. A CSV counts as data now, and so do the member keys of a multi-key strategy that is in the list. A multi-key draft made in the wizard is still resumed from the wizard banner.
+- **A refused strategy update says so.** Submit, archive and resubmit dropped the error and closed the dialog, and the founder was told about a submission that was never stored. An update that row security filtered out counts as refused. Refusals, and a founder notice that got an error answer, now reach Sentry.
+
+### Removed
+- "Teams with verified API data get 3x more allocator interviews" and the two sentences like it, in the submit dialog and the strategy form. No source for the figure exists. The dialog now says what a read-only key and a CSV each do, and its CSV button opens the page that takes a CSV.
+
+### Tests
+- 22 new cases fail on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
+
+### Notes
+- `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
+- One part of the same review waits on held PR #1582: hiding the Organizations tab.
+- `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
+
 ## [0.133.162.70] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
 
 No migration, and no figure moves.
@@ -15,6 +53,29 @@ No migration, and no figure moves.
 
 ### Notes
 - The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
+
+## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
+
+**Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
+
+### Security
+- **A profile is read by its owner, and by a manager who received that person's intro request** (`20261223030000_profiles_and_strategy_references.sql`). Visitors read none. A manager's identity still reaches an allocator through the disclosure tier, as before, and never through the profile row.
+- **A signed-in user adds a strategy to a portfolio, or records an outcome on it, only if it is published, their own, or one the founder introduced them to.** One trigger function covers both tables, for a new row and for a row pointed at another strategy.
+- **The stored credential copy on a verification is cleared when its strategy stops using the key** (`20261223040000_clear_stored_credential_copies.sql`). The analytics service no longer writes one: nothing read it, and a verification job finishing after a key change could have stored it again. No browser role reads the column.
+- **Public strategy reads select 23 columns instead of 30**, only the ones a public page uses. The owner's own pages use the new `STRATEGY_OWNER_COLUMNS`.
+
+### Changed
+- The tear sheet reader returns the owner id apart from the strategy, for the server's AUM check only.
+- The compare page types its rows as `PublicStrategy` and no longer reads the key id. The marketing page counts intro requests by `id`.
+
+### Tests
+- New gate `test_profiles_and_strategy_references.sql`, fourteen arms, and five new arms in `test_key_lifecycle_tombstone.sql`, each seen red under its own mutation.
+- The two verification tests in the analytics service pin that the status step stores no credentials.
+- The compile guard pins which columns a public row type declares.
+- Censuses moved: `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432, the `sql-tests` floors 48 -> 49 and 860 -> 879.
+
+### Notes
+- One follow-up migration belongs to this change and lands after this release is deployed.
 
 ## [0.133.162.46] - 2026-12-23 — BASELINE: carried-migrations marker advanced for a data-only migration after the PROD apply of e56e4c31, dump byte-equal
 

@@ -182,7 +182,7 @@ vi.mock("@/components/connect/KeyPermissionBadge", () => ({
     React.createElement("div", { "data-testid": "key-permission-badge" }),
 }));
 
-import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
+import { STRATEGY_OWNER_COLUMNS } from "@/lib/constants";
 import EditStrategyPage from "./page";
 
 const STRATEGY_ID = "13f7b07f-1234-4000-8000-000000000001";
@@ -610,7 +610,7 @@ describe("EditStrategyPage owner AUM read (Phase 297)", () => {
     return calls[calls.length - 1][0].strategy as Record<string, unknown>;
   }
 
-  it("the strategies read names no aum and no wildcard item, opens with the public projection and names api_key_id", async () => {
+  it("the strategies read names no aum and no wildcard item, opens with the owner projection and names api_key_id", async () => {
     strategyDataMock.mockResolvedValue({ data: ownerRow });
     await renderEditPage();
 
@@ -619,7 +619,7 @@ describe("EditStrategyPage owner AUM read (Phase 297)", () => {
     const items = columns.split(",").map((c) => c.trim());
     expect(items).not.toContain("aum");
     expect(items).not.toContain("*");
-    expect(columns.startsWith(STRATEGY_PUBLIC_COLUMNS)).toBe(true);
+    expect(columns.startsWith(STRATEGY_OWNER_COLUMNS)).toBe(true);
     expect(items).toContain("api_key_id");
   });
 
