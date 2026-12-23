@@ -283,7 +283,7 @@ describe("<MatchEvalDashboard> — 201-39 F-11: the weekly table's Week column i
 });
 
 // Phase 315: the gate read YES on the hit rate alone, so one intro with one hit passed it.
-describe("<MatchEvalDashboard> — the graduation gate needs both conditions", () => {
+describe("<MatchEvalDashboard> — the graduation gate claims only what it measured", () => {
   async function gateFor(over: Partial<ReturnType<typeof buildMetrics>>) {
     mountWith(() =>
       Promise.resolve(new Response(JSON.stringify({ ...buildMetrics(), ...over }), { status: 200 })),
@@ -302,8 +302,9 @@ describe("<MatchEvalDashboard> — the graduation gate needs both conditions", (
     expect(gate.textContent).toContain("Not yet");
   });
 
-  it("20 intros at 40% is a pass", async () => {
+  it("20 intros at 40% leaves the conversions to check, which this page cannot count", async () => {
     const gate = await gateFor({ intros_shipped: 20, hits_top_3: 8, hit_rate_top_3: 0.4 });
-    expect(gate.textContent).toContain("Yes");
+    expect(gate.textContent).toContain("Check conversions");
+    expect(gate.textContent).toContain("5 conversions, not counted here");
   });
 });

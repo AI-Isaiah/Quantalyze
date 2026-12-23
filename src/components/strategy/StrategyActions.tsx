@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
 import { Modal } from "@/components/ui/Modal";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 interface StrategyActionsProps {
   strategyId: string;
@@ -20,18 +21,26 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   const [failure, setFailure] = useState<string | null>(null);
   const router = useRouter();
 
-  /** True when the row was updated. A refused update says so and changes nothing else. */
+  /**
+   * True when the row was updated. A refused update says so and changes nothing else.
+   * Row security refuses by matching no row, with no error, so the row is read back.
+   */
   async function updateStatus(newStatus: string, failureText: string): Promise<boolean> {
     setLoading(true);
     setFailure(null);
     const supabase = createClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("strategies")
       .update({ status: newStatus, review_note: null })
-      .eq("id", strategyId);
+      .eq("id", strategyId)
+      .select("id");
     setLoading(false);
-    if (error) {
-      console.error("[StrategyActions] status update failed:", error.message);
+    if (error || !data?.length) {
+      const cause = error?.message ?? "no row matched";
+      console.error("[StrategyActions] status update failed:", cause);
+      captureToSentry(new Error(`strategy status update failed: ${cause}`), {
+        tags: { component: "StrategyActions", stage: newStatus },
+      });
       setFailure(failureText);
       return false;
     }
@@ -54,17 +63,31 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ strategy_id: strategyId }),
-    }).catch((err) =>
-      console.error(
-        "[StrategyActions] founder-submission notify failed:",
-        err?.message ?? err,
-      ),
-    );
+    })
+      .then((res) => {
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+      })
+      .catch((err) => {
+        console.error(
+          "[StrategyActions] founder-submission notify failed:",
+          err?.message ?? err,
+        );
+        captureToSentry(err, {
+          tags: { component: "StrategyActions", stage: "notify-submission" },
+        });
+      });
   }
 
   if (status === "draft") {
     return (
       <>
+        {/* Before the button: this is the last cell of a table that scrolls
+            sideways, so anything after it can be off the screen. */}
+        {failure && (
+          <p role="alert" className="text-caption text-negative">
+            {failure}
+          </p>
+        )}
         <Button
           size="sm"
           onClick={handleSubmitForReview}
@@ -72,18 +95,14 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         >
           {loading ? "Submitting..." : "Submit for Review"}
         </Button>
-        {failure && (
-          <p role="alert" className="text-caption text-negative">
-            {failure}
-          </p>
-        )}
 
         <Modal
           open={showDataGate}
           onClose={() => setShowDataGate(false)}
           title="Connect your data"
         >
-          <div className="space-y-4">
+          {/* The row this dialog sits in is `whitespace-nowrap`, which it inherits. */}
+          <div className="space-y-4 whitespace-normal">
             <p className="text-sm text-text-secondary">
               Before submitting your strategy for review, you need to provide performance data.
             </p>
@@ -145,11 +164,11 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           onClose={() => setConfirmArchive(false)}
           title="Archive Strategy"
         >
-          <p className="text-sm text-text-secondary mb-4">
+          <p className="mb-4 whitespace-normal text-sm text-text-secondary">
             This will remove the strategy from discovery. You can restore it later.
           </p>
           {failure && (
-            <p role="alert" className="mb-4 text-small text-negative">
+            <p role="alert" className="mb-4 whitespace-normal text-small text-negative">
               {failure}
             </p>
           )}
@@ -169,6 +188,11 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   if (status === "archived") {
     return (
       <>
+        {failure && (
+          <p role="alert" className="text-caption text-negative">
+            {failure}
+          </p>
+        )}
         <Button
           size="sm"
           variant="ghost"
@@ -177,11 +201,6 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         >
           Restore to Draft
         </Button>
-        {failure && (
-          <p role="alert" className="text-caption text-negative">
-            {failure}
-          </p>
-        )}
       </>
     );
   }

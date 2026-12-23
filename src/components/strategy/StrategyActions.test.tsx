@@ -56,6 +56,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mockRouterRefresh, push: mockRouterPush }),
 }));
 
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+
 import { StrategyActions } from "./StrategyActions";
 
 const STRATEGY_ID = "11111111-1111-1111-1111-111111111111";
@@ -63,7 +65,7 @@ const STRATEGY_ID = "11111111-1111-1111-1111-111111111111";
 beforeEach(() => {
   vi.clearAllMocks();
   // Default: the supabase update resolves with no error.
-  mockEq.mockResolvedValue({ error: null });
+  mockEq.mockReturnValue({ select: async () => ({ data: [{ id: STRATEGY_ID }], error: null }) });
 });
 
 afterEach(() => {
@@ -189,7 +191,9 @@ describe("<StrategyActions> — M-1152", () => {
 describe("<StrategyActions> — a refused update is shown", () => {
   beforeEach(() => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    mockEq.mockResolvedValue({ error: { message: "row refused" } });
+    mockEq.mockReturnValue({
+      select: async () => ({ data: null, error: { message: "row refused" } }),
+    });
   });
 
   it("a refused submit says so and does not notify the founder", async () => {
@@ -201,6 +205,15 @@ describe("<StrategyActions> — a refused update is shown", () => {
     );
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(mockRouterRefresh).not.toHaveBeenCalled();
+  });
+
+  it("an update that matched no row (row security, no error) is a failure too", async () => {
+    mockEq.mockReturnValue({ select: async () => ({ data: [], error: null }) });
+    const fetchSpy = vi.spyOn(global, "fetch");
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
+    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    expect(fetchSpy).not.toHaveBeenCalled();
   });
 
   it("a refused archive keeps the dialog open with the message in it", async () => {
@@ -219,6 +232,21 @@ describe("<StrategyActions> — a refused update is shown", () => {
     fireEvent.click(screen.getByRole("button", { name: "Restore to Draft" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "The strategy was not restored. Try again.",
+    );
+  });
+});
+
+describe("<StrategyActions> — an unanswered founder notice is reported", () => {
+  it("an HTTP error from the notify route is logged, not taken for success", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(global, "fetch").mockResolvedValue(new Response(null, { status: 429 }));
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
+    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    await waitFor(() =>
+      expect(errorSpy).toHaveBeenCalledWith(
+        "[StrategyActions] founder-submission notify failed:",
+        "HTTP 429",
+      ),
     );
   });
 });

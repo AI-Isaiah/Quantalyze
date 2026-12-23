@@ -39,7 +39,9 @@ interface EvalMetrics {
   missed: MissedRow[];
 }
 
-// Both must hold: a high hit rate on a handful of intros proves nothing.
+// docs/runbooks/match-engine.md: 20+ intros, 40% top-3 and 5+ conversions. This page
+// has no conversion count, so it never says the gate is passed: when the two
+// conditions it can measure hold, it says what is left to check.
 const GATE_HIT_RATE = 0.4;
 const GATE_INTROS = 20;
 
@@ -235,10 +237,10 @@ export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {})
           label="Graduation gate"
           value={
             metrics.hit_rate_top_3 >= GATE_HIT_RATE && metrics.intros_shipped >= GATE_INTROS
-              ? "Yes"
+              ? "Check conversions"
               : "Not yet"
           }
-          subtitle={`${metrics.intros_shipped} of ${GATE_INTROS} intros · top-3 ${(metrics.hit_rate_top_3 * 100).toFixed(0)}% of 40%`}
+          subtitle={`${metrics.intros_shipped} of ${GATE_INTROS} intros · top-3 ${(metrics.hit_rate_top_3 * 100).toFixed(1)}% of 40% · 5 conversions, not counted here`}
         />
       </div>
 

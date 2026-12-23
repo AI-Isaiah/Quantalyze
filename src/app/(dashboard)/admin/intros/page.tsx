@@ -273,7 +273,7 @@ export default async function AdminIntrosPage() {
                           HHI {formatNumber(concentration)}
                         </div>
                         <div className="text-text-secondary font-metric tabular-nums">
-                          Alerts 7d {alerts7d ?? 0}
+                          Alerts 7d {alerts7d ?? "—"}
                         </div>
                       </div>
                     </td>
