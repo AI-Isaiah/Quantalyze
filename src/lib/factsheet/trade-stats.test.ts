@@ -62,6 +62,8 @@ describe("parseTradeStats: the allowlist", () => {
         "avg_duration_days",
         "closed_positions",
         "dollars",
+        "first_fill_at",
+        "last_fill_at",
         "long_count",
         "losers_count",
         "open_positions",
@@ -102,6 +104,18 @@ describe("parseTradeStats: the allowlist", () => {
 });
 
 describe("parseTradeStats: malformed figures read null, never a guess", () => {
+  // Phase 308: the panel names the last fill's day from this field, so a value that is not a date
+  // must read as absent, not as a day nobody traded on.
+  it("keeps the first and last fill instants, and reads anything that is not a date as null", () => {
+    const first = "2026-05-14T08:00:00+00:00";
+    const last = "2026-10-01T22:04:41.758+00:00";
+    const kept = parseTradeStats({ first_fill_at: first, last_fill_at: last }, null, null)!;
+    expect([kept.first_fill_at, kept.last_fill_at]).toEqual([first, last]);
+    for (const bad of ["soon", 5, {}, null, undefined]) {
+      expect(parseTradeStats({ last_fill_at: bad }, null, null)!.last_fill_at).toBeNull();
+    }
+  });
+
   it("win_rate is a fraction in [0, 1]: 0.6 is kept, 60 reads null (V-1)", () => {
     expect(parseTradeStats({ win_rate: 0.6 }, null, null)!.win_rate).toBe(0.6);
     expect(parseTradeStats({ win_rate: 60 }, null, null)!.win_rate).toBeNull();

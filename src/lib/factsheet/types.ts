@@ -714,6 +714,9 @@ export type TradeStats = {
   trade_mix: TradeMixCounts | null;
   /** The stored `trade_mix_approximation` data-quality flag (each fill assigned by its side). */
   trade_mix_approximation: boolean;
+  /** Phase 308: ISO instants of the first and last fill the figures were computed from; null on a row stored before the field. */
+  first_fill_at: string | null;
+  last_fill_at: string | null;
 };
 
 /** Phase 283 (UPKP-02) - one position-snapshot day of the net and gross exposure series (USD notional). */

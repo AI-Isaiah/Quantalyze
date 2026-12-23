@@ -1582,7 +1582,7 @@ def _read_navmtm_flags(existing_flags: Mapping[str, Any], strategy_id: str) -> _
 # kinds it upserts and the kinds it deletes are together exactly this pair.
 _PANEL_SERIES_KINDS: tuple[str, ...] = ("exposure_series", "turnover_series")
 
-# The 31 keys the factsheet's trade panel may read from `strategy_analytics.trade_metrics`. The TS
+# The 33 keys the factsheet's trade panel may read from `strategy_analytics.trade_metrics`. The TS
 # twin is FROZEN_TRADE_METRICS_KEYS in src/lib/metrics-parity-helper.ts;
 # tests/test_trade_panels_writer.py parses that list and asserts the two sets are equal. A producer
 # key that is not on the list (capital_weighted_roi, the nested data_quality_flags,
@@ -1598,6 +1598,7 @@ TRADE_METRICS_ALLOWLIST: frozenset[str] = frozenset({
     "total_fills", "total_volume_usd",
     "gross_volume_usd", "mean_trade_size_usd", "mean_daily_turnover_usd",
     "mean_monthly_turnover_usd",
+    "first_fill_at", "last_fill_at",
 })
 
 
@@ -1878,7 +1879,7 @@ async def _compute_trade_panels(
         def _read_key_holders() -> Any:
             return (
                 supabase.table("strategies")
-                .select("id")
+                .select("id, api_keys(exchange)")
                 .eq("api_key_id", api_key_id)
                 .limit(2)
                 .execute()
@@ -1896,6 +1897,11 @@ async def _compute_trade_panels(
                 len(holders), strategy_id,
             )
             return _shared_key_panels_result()
+        # Phase 308: the venue of the strategy's current key, read with the probe. Both fill reads
+        # below count its fills only. Unknown is a failed probe, never "every venue".
+        exchange = ((holders[0] if holders else {}).get("api_keys") or {}).get("exchange")
+        if not exchange:
+            raise RuntimeError(f"trade panels: the key of {strategy_id} has no readable exchange")
 
         # The trades table stores side / cost / is_maker / timestamp; the volume helpers read
         # `notional_usd` and `filled_at`, so project those two. Total order (timestamp, id): exchange
@@ -1906,7 +1912,8 @@ async def _compute_trade_panels(
                 supabase.table("trades")
                 .select("side, cost, is_maker, timestamp")
                 .eq("strategy_id", strategy_id)
-                .eq("is_fill", True),
+                .eq("is_fill", True)
+                .eq("exchange", exchange),
                 order_by=(("timestamp", False), ("id", False)),
                 truncation_hint=f"trades fills strategy_id={strategy_id}",
             )
@@ -1944,7 +1951,9 @@ async def _compute_trade_panels(
         # The write: it rebuilds `positions` from the fills (and returns {} without writing when the
         # strategy has none).
         stage = _STAGE_RECONSTRUCTION
-        position_metrics = dict(await reconstruct_positions(strategy_id, supabase) or {})
+        position_metrics = dict(
+            await reconstruct_positions(strategy_id, supabase, exchange=exchange) or {}
+        )
 
         stage = _STAGE_SIDE_VOLUME
         positions_list: list[dict[str, Any]] = []
@@ -1983,6 +1992,9 @@ async def _compute_trade_panels(
                 **volume_aggregator,
                 **derived,
                 "trade_mix": _compute_trade_mix(fills, has_maker_taker=has_maker_taker),
+                # The fills are read oldest first.
+                "first_fill_at": fills[0].get("timestamp"),
+                "last_fill_at": fills[-1].get("timestamp"),
             }
             # H-0737: per-trade P&L is read above (R-multiples, SQN) and never persisted.
             merged.pop("realized_pnl_per_trade", None)

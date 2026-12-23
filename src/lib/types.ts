@@ -671,6 +671,9 @@ export interface TradeMetrics {
   // Trade mix breakdown (4-bucket when is_maker is reliably reported on
   // every venue; 2-bucket fallback otherwise).
   trade_mix?: TradeMixBuckets;
+  // Phase 308: ISO instants of the first and last fill the figures were computed from.
+  first_fill_at?: string | null;
+  last_fill_at?: string | null;
 }
 
 /**

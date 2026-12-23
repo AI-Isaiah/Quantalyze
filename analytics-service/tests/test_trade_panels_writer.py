@@ -214,6 +214,8 @@ def _strategy(api_key_id: str | None = KEY, source: str = "wizard") -> dict[str,
     return {
         "id": SID, "user_id": "u", "api_key_id": api_key_id,
         "returns_denominator_config": None, "asset_class": None, "source": source,
+        # the many-to-one embed `api_keys(exchange)` the key probe selects
+        "api_keys": {"exchange": "binance"} if api_key_id else None,
     }
 
 
@@ -610,8 +612,44 @@ def _frozen_trade_metrics_keys() -> set[str]:
 
 def test_allowlist_python_set_equals_the_frozen_typescript_list() -> None:
     frozen = _frozen_trade_metrics_keys()
-    assert len(frozen) == 31, f"parsed {len(frozen)} keys from the TS list: {sorted(frozen)}"
+    assert len(frozen) == 33, f"parsed {len(frozen)} keys from the TS list: {sorted(frozen)}"
     assert analytics_runner.TRADE_METRICS_ALLOWLIST == frozen
+
+
+@pytest.mark.asyncio
+async def test_only_the_current_venues_fills_count_and_the_blob_names_the_first_and_last() -> None:
+    """Phase 308: a strategy that moved to another exchange keeps the old venue's fills in
+    ``trades``. They belong to a key it no longer has, so neither fill reader may count them: not
+    the volume read, not the position matcher. The old venue's fills are older AND newer here, so
+    the two instants prove the filter too."""
+    old_venue = [
+        {**_fill(10, DAY1 - timedelta(days=30), "buy", 1.0, 40_000.0), "exchange": "bybit"},
+        {**_fill(11, DAY3 + timedelta(days=30), "buy", 1.0, 40_000.0), "exchange": "bybit"},
+    ]
+    db = _db(fills=[*_tracer_fills(), *old_venue], snaps=_tracer_snapshots())
+
+    await _run(db)
+
+    tm = db.complete_payload()["trade_metrics"]
+    assert tm["total_fills"] == 2
+    assert tm["gross_volume_usd"] == 2_200.0
+    # the matcher: the one closed round trip, and no open leg from the old venue
+    assert (tm["total_positions"], tm["open_positions"]) == (1, 0)
+    assert len(db.tables["positions"]) == 1
+    assert tm["first_fill_at"] == f"{DAY1.isoformat()}T10:00:00+00:00"
+    assert tm["last_fill_at"] == f"{DAY2.isoformat()}T10:00:00+00:00"
+
+
+@pytest.mark.asyncio
+async def test_a_key_with_no_readable_exchange_stores_nothing() -> None:
+    db = _db(fills=_tracer_fills(), snaps=_tracer_snapshots(),
+             strategy={**_strategy(), "api_keys": None})
+
+    await _run(db)
+
+    payload = db.complete_payload()
+    assert payload["trade_metrics"] is None
+    assert payload["data_quality_flags"]["position_metrics_error"] == "KEY_SHARING_PROBE_FAILED"
 
 
 @pytest.mark.asyncio

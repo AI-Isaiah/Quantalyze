@@ -3,6 +3,7 @@
 import type { ReactNode } from "react";
 import { formatUsd, formatUsdSigned } from "@/lib/dollar-validation";
 import type { TradeDollarFigures, TradeMixCounts, TradeStats } from "@/lib/factsheet/types";
+import { formatDay } from "@/lib/utils";
 import { FULL_HISTORY_NOTE, ScopeNote } from "./AnalyticalPanels";
 import { BaseLeverageNote, useWindowedView } from "./basis-context";
 import { usePayload } from "./factsheet-context";
@@ -28,7 +29,10 @@ import { intl, pct, ratio, signed } from "./format";
  * No value takes a tone: the sign character carries the meaning, and a sign is not a loss.
  */
 
-type StatKey = Exclude<keyof TradeStats, "dollars" | "trade_mix" | "trade_mix_approximation">;
+type StatKey = Exclude<
+  keyof TradeStats,
+  "dollars" | "trade_mix" | "trade_mix_approximation" | "first_fill_at" | "last_fill_at"
+>;
 type Format = (v: number | null) => string;
 
 const pct1: Format = (v) => pct(v, 1);
@@ -188,7 +192,12 @@ function TradeStatisticsFigure() {
         ) : (
           <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Trade statistics</h3>
         )}
-        <p className="text-micro text-text-muted">Computed from the strategy&apos;s trades over the whole record.</p>
+        <p className="text-micro text-text-muted">
+          {/* Phase 308: the fills can end before the record does, so the line names the last one. */}
+          {stats?.last_fill_at
+            ? `Computed from the strategy's trades through ${formatDay(stats.last_fill_at)}.`
+            : "Computed from the strategy's stored trades."}
+        </p>
       </header>
       {stats === undefined || sayWhy !== null ? (
         <SayWhy testId="trades-say-why">{sayWhy ?? ""}</SayWhy>
