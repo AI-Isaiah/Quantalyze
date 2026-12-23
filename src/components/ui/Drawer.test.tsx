@@ -37,7 +37,8 @@ describe("<Drawer>", () => {
     const { onClose, dialog } = setup();
     fireEvent.mouseDown(screen.getByText("Inside"));
     expect(onClose).not.toHaveBeenCalled();
-    fireEvent.mouseDown(dialog);
+    // Default prevented, or the browser takes focus from the opener right after.
+    expect(fireEvent.mouseDown(dialog)).toBe(false);
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(2);
   });

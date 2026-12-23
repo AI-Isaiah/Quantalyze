@@ -292,6 +292,10 @@ describe("Phase 199 role-free escape arm (WR-01-R2)", () => {
     }
   });
 
+  it("the Browse boundary leaves Browse: `/browse` runs the page that failed", () => {
+    expect(code("src/app/browse/error.tsx")).toContain('href: "/"');
+  });
+
   it("the guard detector sees a role-guarded target (Discovery), so the arm above can fail", () => {
     expect(guardedBy(DISCOVERY_PATH)).toEqual(["src/app/(dashboard)/discovery/layout.tsx"]);
   });

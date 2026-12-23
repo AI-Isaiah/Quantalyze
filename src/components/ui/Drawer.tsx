@@ -66,7 +66,10 @@ export function Drawer({
       // The panel fills the dialog's box, so only the backdrop has the dialog itself as
       // target. Mouse DOWN, so a text selection that ends on the backdrop closes nothing.
       onMouseDown={(e) => {
-        if (e.target === e.currentTarget && !busy) onClose();
+        if (e.target !== e.currentTarget || busy) return;
+        // The press's own default would move focus to the page, away from the opener.
+        e.preventDefault();
+        onClose();
       }}
       aria-labelledby={titleId}
       aria-describedby={description != null ? descriptionId : undefined}
