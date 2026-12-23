@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.162.87] - 2026-12-23 — Phase 305 ACCESSLOCK: a new intro request is written by the server only
+
+**Merging applies one migration to TEST and then to PROD.** It changes grants only. **The app version in which `/api/intro` writes with the server's access must be live first**, otherwise every intro request fails.
+
+### Security
+- `anon` and `authenticated` can no longer insert into `contact_requests` (`20261224080000_intro_requests_written_by_the_server.sql`). `/api/intro` is the only way to create a request, so its limits, audit entry and notices always apply. Updates were closed the same way in `20261223010000`. Reading is unchanged, and the insert policy stays as a second layer.
+
+### Tests
+- Arm `CR-INSERT` in `test_direct_database_access.sql` now requires that neither client role can insert any column and that the server still can.
+- `test_contact_requests_insert_intro_authz.sql` and `test_profiles_and_strategy_references.sql` grant the insert inside their own rolled-back transaction, so their arms still reach the policies they prove.
+
 ## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
 
 **Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.

@@ -180,6 +180,9 @@ BEGIN
   -- ===== ARM PR-INTRO-INSERT - an approved allocator still creates an intro request =====
   -- RED-UNDER: put the contact_requests read into the policy itself instead of the helper.
   -- RED-UNDER-M: {"arm":"PR-INTRO-INSERT","apply":[{"kind":"sql","stmt":"ALTER POLICY profiles_read_own_or_intro_requester ON public.profiles USING (id = auth.uid() OR EXISTS (SELECT 1 FROM public.contact_requests cr JOIN public.strategies s ON s.id = cr.strategy_id WHERE cr.allocator_id = profiles.id AND s.user_id = auth.uid()))"}]}
+  -- The client roles hold no INSERT since 20261224080000. The grant is rolled back with this file;
+  -- it lets the insert reach the two policies whose recursion this arm rules out.
+  GRANT INSERT ON TABLE public.contact_requests TO authenticated;
   v_res := pg_temp.pr_try(u_requester, format('INSERT INTO public.contact_requests (allocator_id, strategy_id) VALUES (%L, %L)', u_requester, s_other_pub));
   IF v_res <> 'ok' THEN
     RAISE EXCEPTION 'TEST FAILED (PR-INTRO-INSERT): an approved, attested allocator could not create an intro request (%)', v_res;

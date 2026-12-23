@@ -16,7 +16,7 @@
 --                 verified manager, an admin with the manager role, an unattested
 --                 allocator, a caller naming another allocator_id, and anon
 -- Every refusal is told apart from a grant-layer refusal by its message text and by
--- an up-front check that the client roles hold the table INSERT grant, so a missing
+-- granting the client roles INSERT inside the test's own transaction, so a missing
 -- GRANT cannot pass for a row-level-security refusal. The admit arms prove the caller
 -- can read its own rows inside the policy.
 --
@@ -179,7 +179,9 @@ BEGIN
   IF v_oid IS NULL THEN
     RAISE EXCEPTION 'ARM 0 FAILED (control): public.send_intro_with_decision(uuid, uuid, uuid, uuid, text, uuid) does not exist - this gate has nothing to test and must not skip';
   END IF;
-  -- authenticated holds INSERT per column since 20261223010000; the inserts below name these two.
+  -- The client roles hold no INSERT since 20261224080000, and the policy stays as a second layer.
+  -- Grant it inside this transaction, which rolls back, so the arms below reach the policy.
+  GRANT INSERT ON TABLE public.contact_requests TO anon, authenticated;
   IF NOT (has_column_privilege('authenticated', 'public.contact_requests', 'allocator_id', 'INSERT')
           AND has_column_privilege('authenticated', 'public.contact_requests', 'strategy_id', 'INSERT'))
      OR NOT has_table_privilege('anon', 'public.contact_requests', 'INSERT') THEN
