@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
+
+**Merging applies two migrations to TEST and then to PROD.** They change grants, policies, triggers and one function body. No existing row is changed by the apply itself.
+
+### Security
+- **A profile is read by its owner, and by a manager who received that person's intro request** (`20261223030000_profiles_and_strategy_references.sql`). Visitors read none. A manager's identity still reaches an allocator through the disclosure tier, as before, and never through the profile row.
+- **A signed-in user adds a strategy to a portfolio, or records an outcome on it, only if it is published, their own, or one the founder introduced them to.** One trigger function covers both tables, for a new row and for a row pointed at another strategy.
+- **The stored credential copy on a verification is cleared when its strategy stops using the key, and when the user is erased** (`20261223040000_clear_stored_credential_copies.sql`). The analytics service no longer writes one: nothing read it, and a verification job finishing after a key change could have stored it again. No browser role reads the column. `sanitize_user` is re-based on `20261222230000`.
+- **Public strategy reads select 23 columns instead of 30**, only the ones a public page uses. The owner's own pages use the new `STRATEGY_OWNER_COLUMNS`.
+
+### Changed
+- The tear sheet reader returns the owner id apart from the strategy, for the server's AUM check only.
+- The compare page types its rows as `PublicStrategy` and no longer reads the key id. The marketing page counts intro requests by `id`.
+
+### Tests
+- New gate `test_profiles_and_strategy_references.sql`, fourteen arms, and seven new arms in `test_key_lifecycle_tombstone.sql`, each seen red under its own mutation.
+- The two verification tests in the analytics service pin that the status step stores no credentials.
+- The compile guard pins which columns a public row type declares.
+- Censuses moved: `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1434, the `sql-tests` floors 48 -> 49 and 860 -> 881.
+
+### Notes
+- One follow-up migration belongs to this change and lands after this release is deployed.
+
 ## [0.133.162.42] - 2026-12-23 — Phase 305 ACCESSLOCK PR-1: direct database access is limited to the rows and calls each user needs
 
 Pages and API routes check who is asking. The database API answers on its own rules, and this release brings four of those rules in line with the product.
