@@ -1,5 +1,11 @@
 # Changelog
 
+## [0.133.162.114] - 2026-12-23 — Phase 313: the factsheet's error and "not available" pages look like the rest of the product
+
+### Changed
+- When a factsheet cannot be loaded, or is not published, the reader sees the same page as everywhere else: the Quantalyze name at the top with a link home, one heading, a plain sentence, and what to do next. Both pages had their own older layout and buttons, and no way home.
+- The error page says "This factsheet could not be loaded" instead of "We couldn't render this factsheet".
+- Both pages come from `RouteError` and `StatusPage`. Status codes, the Sentry area name `factsheet-error-boundary` and the way out to `/browse` are unchanged; the Sentry event now also carries the correlation id.
 ## [0.133.162.112] - 2026-12-23 — Phase 313: a client's own allocation is no longer described like a fund for sale
 
 ### Fixed
