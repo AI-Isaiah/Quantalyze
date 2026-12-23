@@ -89,13 +89,15 @@ export function StrategyNameBlock({
         )}
       </div>
       {!canRename && (
-        <p className="mt-2 text-caption text-text-secondary">
-          {NAME_LOCKED_SENTENCE}{" "}
-          <ContactPointerText
-            text={FIXED_DETAILS_SENTENCE}
-            href={contactHref({ topic: "support", strategy: strategyId })}
-          />
-        </p>
+        <div className="mt-2 space-y-1 text-caption text-text-secondary">
+          <p>{NAME_LOCKED_SENTENCE}</p>
+          <p>
+            <ContactPointerText
+              text={FIXED_DETAILS_SENTENCE}
+              href={contactHref({ topic: "support", strategy: strategyId })}
+            />
+          </p>
+        </div>
       )}
       <div className="mt-3 space-y-1 text-caption text-text-secondary">
         <p data-testid="preview-factsheet">{factsheetLine}</p>
