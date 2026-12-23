@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.162.92] - 2026-12-23 — Phase 315 APPPAGES: export my data, an honest answer to a second introduction request, drafts survive a failed sign-out
+
+No migration, no figure moves.
+
+### Added
+- **Profile, Account: "Export my data".** The export has existed as `POST /api/account/export`, but no page called it. The button opens the file. A refusal says why: one export a day and when the next is possible, signed out, or too large.
+
+### Fixed
+- **A declined introduction no longer looks pending when it is asked for again.** `/api/intro` answered 409 without a status and the button showed "Pending review" for every 409. The answer now carries the status of the existing request. If it cannot be read, the page says the request exists and claims no status.
+- **A failed sign-out keeps the drafts and says so.** The browser's saved drafts were removed before the sign-out was known to have worked, and a failure showed nothing. They are now removed after a successful sign-out and before the login page opens, so the next person on the device still finds nothing (T-13-02-01).
+
+### Tests
+- Each fix has cases that fail on the old code: the click calls the route, a 409 with "declined" does not show "Pending review", a failed sign-out leaves a draft in place and a successful one removes it before the redirect.
+
+### Notes
+- Whether someone may ask again after a decline is a product decision and is not changed.
+
 ## [0.133.162.58] - 2026-12-23 — A signed-out change is no longer reported as saved
 
 ### Root cause
