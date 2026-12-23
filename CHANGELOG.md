@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.133.162.66] - 2026-12-23 — Phase 302 plan 04: a healthy small account no longer reads "stale" on screen
+
+**HELD until Phase 155.2 plan 14 is done**, to keep MT5 screens unchanged until then. No migration, no stored figure and no compute changes.
+
+### Fixed
+- **Four freshness labels count a day that was measured without a return row.** A day whose starting balance is under 5% of the account's 30-day peak gets no return on purpose. The labels judged the last return row only, so a healthy small account read stale. They now judge the later of the last return row and the last day the finished run states:
+  - the "Data from" chip on the discovery and browse lists, and the place in the ranking that goes with it
+  - the Health word on the strategies page
+  - the "Track record ends" badge on the lists, the cards and the recommendations page
+  - the freshness chip at the top of a factsheet
+- If the stated days stop, the label goes stale again and dates the last covered day.
+
+### Changed
+- The list chip's tooltip says "The newest day of data is N days old" instead of "The newest return day", because the day may have no return.
+
+### Notes
+- `series_end` keeps its meaning: record length, annualised figures and "Track record through" still end at the last return row. The new `covered_through` exists on a row only when it is later.
+- The ranked lists read one more day from each flags generation. The list of days and the flags object still never reach an anonymous reader.
+- An allocator's own dashboard does not show the factsheet header, so its chip is not affected.
+
+### Tests
+- `covered-through.test.ts` is new. One arm per label in the list table, card grid, strategies page, recommendations page and factsheet tests; all failed before the change.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.

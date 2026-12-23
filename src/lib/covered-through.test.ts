@@ -67,7 +67,10 @@ describe("shapeRowAnalytics hands the last covered day to the freshness labels",
       last_success_computed_at: COMPUTED_AT,
       last_success_last_stated_day: "2026-12-20",
     });
-    expect(shapeRowAnalytics(held, "s-1").covered_through).toBe("2026-12-20");
+    const shaped = shapeRowAnalytics(held, "s-1");
+    expect(shaped.covered_through).toBe("2026-12-20");
+    expect(shaped).not.toHaveProperty("last_stated_day");
+    expect(shaped).not.toHaveProperty("last_success_last_stated_day");
   });
 
   it("reads a row that carries the flags blob instead of the aliases, whole list or nothing", () => {
