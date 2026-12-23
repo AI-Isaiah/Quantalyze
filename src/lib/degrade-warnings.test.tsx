@@ -255,6 +255,16 @@ const SAMPLES = {
   "allocation.first-sync": { args: undefined, labels: [], days: [] },
   // Phase 293 plan 07 (EXPO-03): the decomposition while the capital levels are not known.
   "allocation.risk.decomposition-pending": { args: undefined, labels: [], days: [] },
+  "allocation.risk.no-returns-excluded": {
+    args: { labels: [KEY_A, KEY_B] },
+    labels: [KEY_A, KEY_B],
+    days: [],
+  },
+  "allocation.risk.not-priced-excluded": {
+    args: { labels: [KEY_A, KEY_B], day: FIXTURE_DAY },
+    labels: [KEY_A, KEY_B],
+    days: [FIXTURE_DAY],
+  },
   "allocation.onboarding": { args: undefined, labels: [], days: [] },
   "allocation.alerts-unverified": { args: undefined, labels: [], days: [] },
   "allocation.holdings-unpriced-check-failed": { args: undefined, labels: [], days: [] },
