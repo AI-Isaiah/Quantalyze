@@ -6,7 +6,7 @@ tags: [reconciliation, ops-alert, sentry, fills]
 requires: ["306-01"]
 provides:
   - "a stale_sync report when fills were not synced within the last 24 hours"
-  - "a compared window of 25 hours that ends at the last fill sync, on both sides"
+  - "a compared window that ends where tonight's read stored fills without a hole, on both sides"
   - "one confirmed founder alert per strategy and reconciliation episode"
 affects: [308]
 tech-stack:
@@ -38,7 +38,7 @@ plan_head_after: 13b98dca3f579d2eaad93528347750b23a2fe74b
 
 # Phase 306 Plan 04: reconciliation episodes Summary
 
-The nightly reconciliation compares the 25 hours that end at the last fill sync, calls stopped fill storage stale, and tells the founder once when a strategy's report turns stale or mismatched.
+(As built by this plan. The signal and the window were replaced on 2026-12-23, see the last section.) The nightly reconciliation compares the 25 hours that end at the last fill sync, calls stopped fill storage stale, and tells the founder once when a strategy's report turns stale or mismatched.
 
 `commits: 6` is the measured range. Five are this plan's; `fcbe1acde` belongs to plan 306-03, which ran on the same branch at the same time.
 
@@ -142,3 +142,17 @@ The created file exists and the five commits are on the branch.
 | the stored side ends with the window | the bound removed | 2 failed | passed |
 | a quiet day does not end a stale episode; a long pause starts none | code before the fix | 3 failed | passed |
 | an old clean report vouches for nothing | the age limit removed | 1 failed | passed |
+
+After the independent review (`1fe468334`), same method, 246 passed when green:
+
+| Gate | Neuter | RED | GREEN |
+|---|---|---|---|
+| only a clean report vouches | any status does | 2 failed | passed |
+| the limit is 80 days | 81 days / 79 days | 1 failed / 1 failed | passed |
+| reports of the old job do not vouch | the date removed | 1 failed | passed |
+| an empty account leaves the stale state | every stale state is held | 1 failed | passed |
+| seen and unstored fills are remembered | the carried value removed | 1 failed | passed |
+| a failed position read fails the job | the check removed | 2 failed | passed |
+| its 429 is stamped | the stamp removed | 1 failed | passed |
+
+The verifier repeated these and 12 more in its own copy: 20 of 20 red.

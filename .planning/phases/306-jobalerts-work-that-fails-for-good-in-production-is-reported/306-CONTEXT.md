@@ -117,6 +117,7 @@ This replaces the "last fill sync" signal of D-09 and the 25 h window of D-10. T
 - **Signal:** `_store_fills_since_last` answers the instant through which fills are now stored without a hole, or nothing when it stored none. A whole read answers the job's start time, a Binance read that stopped early answers where it got.
 - **Window:** the 24 h before the run, ending at that instant. An instant older than 24 h, or none, is one `stale_sync` report.
 - **Refused reads are stale, not retried:** truncated, partial, clamped, unknown contract size, a recorded unread span, venue fills with none ever stored, and a Bybit refusal other than the time budget. A failed read of our own stored state fails the job.
-- A strategy with no stored fill and none at its venue is clean, unless its newest report is stale: only a stored fill ends that episode.
-- A clamped read is accepted when the newest report is clean and at most 80 days old. Those days were read while the venue still served them.
+- A strategy with no stored fill is clean when its venue never showed one. When the venue showed fills and none is stored, it stays stale through quiet nights: the report carries that as `unstored_fills`, and only a stored fill ends the episode.
+- A clamped read is accepted when any clean report of the last 80 days exists, also with bad nights since: that night was whole, and tonight's read covers every day after it. Clean reports from before `_STORED_WHOLE_SINCE` (2027-01-01) do not count, because the old job stored nothing. **The deploy must come before that date, or the date must move.**
+- A failed Binance position read fails the job. It was taken for an account without open positions.
 - #1601 merges after #1605.

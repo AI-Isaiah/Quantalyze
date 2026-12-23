@@ -242,6 +242,16 @@ LOW/INFO, not fixed: a failed `fetch_positions` on a cold-start Binance account 
 ## Round 3: the join with #1605 (at `af6f6c780`, re-checked at `c429f5edc`)
 
 - **F1 HIGH:** a quiet day ended the stale episode of a never-stored strategy. Fixed in `c429f5edc`.
-- **F2 MEDIUM:** a strategy idle for about 85 days turned stale for good. Fixed in `c429f5edc`. The re-check, the 308 agent and the coordinator's review each found that the fix trusted a clean report of any age. Fixed in `9282ac852` with an 80-day limit; no reviewer has read that last commit.
+- **F2 MEDIUM:** a strategy idle for about 85 days turned stale for good. Fixed in `c429f5edc`. The re-check, the 308 agent and the coordinator's review each found that the fix trusted a clean report of any age. Fixed in `9282ac852` with an 80-day limit; read by the independent reviewer of round 4.
 - **F3 MEDIUM, F4 MEDIUM:** a Binance symbol with more than about 6,700 fills a day, and an OKX contract delisted before the read, block the nightly store. Both are in #1605's reader, neither occurs on PROD today, both show as stale. Recorded by Phase 308.
 - **F5 MEDIUM, one-time:** a strategy mismatched before the deploy and still mismatched after it sends no alert. Release note: read the reports after the first night.
+
+## Round 4: independent review (at `9282ac852`, re-checked at `1fe468334`)
+
+Two HIGH and three MEDIUM, the first four reproduced by the reviewer. All fixed in `1fe468334`; the re-check found nothing new.
+
+- **HIGH:** one bad night made a strategy that had paused past its venue's reach stale for good.
+- **HIGH:** a clean report of the old job, which stored nothing, vouched for days nobody had read.
+- **MEDIUM:** a strategy without any fill could stay stale for ever after a failed first sync.
+- **MEDIUM:** a failed Binance position read was reported as clean.
+- **MEDIUM:** no test held the 80-day limit; any limit from 1 to 119 days passed.

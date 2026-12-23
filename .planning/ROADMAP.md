@@ -812,7 +812,7 @@ Plans:
 **Depends on:** Phase 304
 **Success Criteria** (what must be TRUE):
 1. A compute job that ends `failed_final` through the worker raises one Sentry event on the ops-alert channel, grouped by job kind and error class. It carries no secret, account number or raw error text. An attempt that will be retried sends nothing, and an MT5 outage that already has its own alert adds no alert per job.
-2. A non-clean reconciliation raises one alert per strategy and episode, whether or not a portfolio holds the strategy, and a repeat of the same state on later nights raises none. The compared window ends at the last fill sync, so a strategy whose fills stopped being stored is reported as stale and not as missing fills.
+2. A non-clean reconciliation raises one alert per strategy and episode, whether or not a portfolio holds the strategy, and a repeat of the same state on later nights raises none. The compared window ends where the night's own read stored fills without a hole, so a strategy whose fills were not stored tonight is reported as stale and not as missing fills. (Reworded 2026-12-23: it said "at the last fill sync", which meant the `sync_trades` job. Since Phase 308 the nightly job stores the fills itself.)
 3. Every line `main.py`, `main_worker.py` and uvicorn write is one-line JSON with `level` and `message`, httpx request lines at INFO are gone, and a test proves the redaction still removes a secret from that output.
 4. The "No process-key attempt" alert no longer exists. A failed process-key attempt raises an alert unless the cause is the user's own input.
 5. The nightly sync and `ops_staleness_check` send Sentry cron check-ins from code, and the exact monitor settings are listed for the coordinating session.
