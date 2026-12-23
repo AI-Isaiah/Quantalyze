@@ -946,7 +946,7 @@ describe("empty and unreadable branches by role (199-10 task 2, UI-SPEC States)"
     expect(controls).toHaveLength(1);
     expect(controls[0].getAttribute("href")).toBe("/strategies/new/wizard");
     expect(screen.getByRole("link", { name: "Resume draft" }).getAttribute("href")).toBe(
-      "/strategies/new/wizard",
+      "/strategies/new/wizard?draft=s-wd",
     );
     expect(screen.queryByRole("link", { name: "Create your first strategy" })).toBeNull();
   });

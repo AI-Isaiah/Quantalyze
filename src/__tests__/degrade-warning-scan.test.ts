@@ -218,8 +218,29 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     reason: "not a warning: the sr-only live-region announcement of the watchlist's state",
   },
   // 199-16: the strategies list surface (Task 3 walks it whole; see `NOT_D04_SUBTREES`).
+  // Phase 315: three loading placeholders and one risk zone; none is a degrade warning.
+  [`${A}/RiskTabPanel.tsx`]: {
+    tripHits: 1,
+    ids: [],
+    reason: "in_progress: the role=status of a tile that is still loading",
+  },
+  [`${A}/components/BridgeDrawer.tsx`]: {
+    tripHits: 1,
+    ids: [],
+    reason: "in_progress: the role=status of the panel while its candidates load",
+  },
+  [`${A}/widgets/risk/VarExpectedShortfall.tsx`]: {
+    tripHits: 1,
+    ids: [],
+    reason: "a value band, not a warning: the word Medium beside a value at risk of 2 to 5%",
+  },
+  [`${LIST_ROOT}/loading.tsx`]: {
+    tripHits: 1,
+    ids: [],
+    reason: "in_progress: the role=status of the page skeleton",
+  },
   [LIST_PAGE]: {
-    tripHits: 3,
+    tripHits: 4,
     ids: [
       "strategies.analytics-failed",
       "strategies.analytics-failed-undated",
@@ -236,7 +257,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "strategies.stale-no-data",
     ],
     reason:
-      "the strategies list page: the row note's Health detail (Analytics failed, Stale, Stale with no data yet, and the unreadable-day sentence), the list-unreadable card, the placeholder-key line and the introductions-unreadable line (a failed contact_requests read, Phase 277 SFH-M3) render registry text through DegradeLine; the key-status line, the untrusted-key line, the share note and the manager empty card keep their shipped JSX and carry their markers. The three trip hits are NOT warnings: the row note's review-feedback paragraph and the wizard-draft banner's Review feedback line (a reviewer's own words, a review state; the UI-SPEC keeps shipped amber surfaces as they are) and the just-submitted line (the announcement of the viewer's own submit)",
+      "the strategies list page: the row note's Health detail (Analytics failed, Stale, Stale with no data yet, and the unreadable-day sentence), the list-unreadable card, the placeholder-key line and the introductions-unreadable line (a failed contact_requests read, Phase 277 SFH-M3) render registry text through DegradeLine; the key-status line, the untrusted-key line, the share note and the manager empty card keep their shipped JSX and carry their markers. The four trip hits are NOT warnings: the row note's review-feedback paragraph and the wizard-draft banner's Review feedback line (a reviewer's own words, a review state; the UI-SPEC keeps shipped amber surfaces as they are) and the just-submitted and just-saved lines (the announcement of the viewer's own submit or save, Phase 315)",
   },
   [LIST_EMPTY_STATE]: {
     tripHits: 0,

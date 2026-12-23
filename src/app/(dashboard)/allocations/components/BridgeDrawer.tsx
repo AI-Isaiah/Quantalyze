@@ -299,6 +299,7 @@ export function BridgeDrawer({
                 Returning to browse also drops the confirm variant, so a stale
                 error never re-appears on the next candidate. */}
             <Button
+              type="button"
               variant="ghost"
               disabled={state.submitting}
               onClick={() => setState({ stage: "browse" })}
@@ -308,6 +309,7 @@ export function BridgeDrawer({
             </Button>
             {selected && onAddToScenario && (
               <Button
+                type="button"
                 variant="secondary"
                 onClick={handleAddToScenario}
                 disabled={state.submitting}
@@ -317,7 +319,7 @@ export function BridgeDrawer({
               </Button>
             )}
             {selected && (
-              <Button onClick={handleSendIntro} disabled={state.submitting}>
+              <Button type="button" onClick={handleSendIntro} disabled={state.submitting}>
                 {state.submitting ? "Recording…" : "Record interest"}
               </Button>
             )}
