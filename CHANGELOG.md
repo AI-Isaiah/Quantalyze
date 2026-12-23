@@ -18,11 +18,13 @@ Between 9 and 22 December, 17 Lighthouse jobs, 9 local-stack boots and 4 downloa
 - **`lighthouse-mobile` no longer waits 7 s for a host that does not resolve.** `/` and `/browse` scored 0.07 on Speed Index in every run, passing or failing. A preload answers their Supabase reads, and the job fails when a read is not answered. The floor rises from 0.82 to 0.95: all four routes scored 1.00 in four runs, and the 7 s wait scores 0.91, which the old floor let through.
 - **The local-stack lane reserves its ports before it boots.** They lie in the range Linux takes outgoing ports from. That such a connection held the port is likely but was never seen; if a boot fails again, the log now shows the holder.
 - **The two CSV event-loop tests wait for an event only a free loop can set** instead of measuring a gap against 0.5 s.
+- **A leaked exchange client no longer turns another Python test red.** A client that one test leaves open is garbage-collected during a later test, and ccxt and asyncio log about it into that test; one such line turned `main` red on 2026-12-23. `tests/conftest.py` drops exactly three messages: ccxt's "requires to release all resources…", and asyncio's "Unclosed connector" and "Unclosed client session". With those lines replayed into every test that captures logs, 58 cases in 38 test functions failed without the filter and none with it.
 
 ### Notes
 - `e2e-seeded` was not split over two runners. Over 55 green runs the median full run would go from 16.1 to 15.7 minutes, because `sql-mutation` and `test-db-drift` end right behind it.
 - The prober's `mt5-ssh-transport` defect stays until the founder replaces the `RAILWAY_API_TOKEN` secret. The first run after the analytics deploy raises one alert for it. Runs between the merge and that deploy cannot deliver, so one "could not be delivered" issue may open and close again.
 - The nightly stays red until Vite and es-toolkit are updated (Phase 305).
+- The test that leaks the client has not been found, so the filter hides that leak in test output.
 - Not fixed here: the mutation step of a full `sql-mutation` run takes 8 to more than 17 minutes depending on the runner, against a fixed ceiling of 20 for the job, so a slow runner cancels it without a defect. It happened on this PR's first run.
 - Closed in `TODOS.md`: `CI-LOCALSTACK-DB-PORT-IN-USE` and "`gitleaks-allowlist.test.ts`'s real-scanner arm is probably skipped in CI". `[CI-LIVE-DB-LANE-GATEWAY-502]` stays open with its second occurrence recorded.
 
