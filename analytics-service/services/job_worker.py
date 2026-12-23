@@ -18775,10 +18775,13 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             def _upsert_dailies(
                 batch: list[dict[str, Any]] = _batch, keep_stored: bool = _keep_stored
             ) -> None:
-                supabase.table("csv_daily_returns").upsert(
-                    batch, on_conflict="strategy_id,date",
-                    **({"ignore_duplicates": True} if keep_stored else {}),
-                ).execute()
+                table = supabase.table("csv_daily_returns")
+                if keep_stored:
+                    table.upsert(
+                        batch, on_conflict="strategy_id,date", ignore_duplicates=True
+                    ).execute()
+                else:
+                    table.upsert(batch, on_conflict="strategy_id,date").execute()
 
             await db_execute(_upsert_dailies)
 

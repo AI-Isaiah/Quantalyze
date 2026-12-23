@@ -1458,13 +1458,14 @@ async def read_marked_equity_usd(
     if options_refusal is not None:
         return options_refusal
     wallet_cmp = wallet
-    if partial.btc_leg is not None:
+    btc_leg = getattr(partial, "btc_leg", None)
+    if btc_leg is not None:
         # Bybit's rule (Phase 301): the anchor counts BTC at the stored close, so the wallet it is
         # compared with does too. Otherwise the check measures the BTC move since midnight.
         close = _finite_float(btc_close)
         if close is None or close <= 0.0:
             return "wallet_unpriced"
-        btc_qty, btc_ticker = partial.btc_leg
+        btc_qty, btc_ticker = btc_leg
         wallet_cmp = wallet + btc_qty * (close - btc_ticker)
     return total, total - wallet, wallet_cmp
 
