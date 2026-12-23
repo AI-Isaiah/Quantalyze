@@ -1025,7 +1025,8 @@ export const DEGRADE_WARNINGS = [
   // Phase 294 KEYREMOVAL (KEY-01, UI-SPEC S8.4): the two lines of the pending-recompute note,
   // one per disconnected, deleted or reconnected key the figures do not include yet. The
   // sentences follow the approved ones, but name the two figures a recompute writes: the glance
-  // panel and Profile show none of them. The closing actions are the shipped ones.
+  // panel and Profile show none of them. They date the last finished recompute, not the figures: it can be
+  // later than the change, and Overview draws neither figure while the history is rebuilding. The closing actions are the shipped ones.
   {
     id: "allocation.recompute.pending",
     surface: "my-allocation",
@@ -1035,7 +1036,7 @@ export const DEGRADE_WARNINGS = [
     text: (a: RecomputeLineArgs): DegradeSegment[] => [
       `Recomputing your allocation's equity curve and factsheet since ${formatDayTime(a.changedAt)}, after `,
       { label: a.label },
-      ` was ${a.action}. Both are from ${formatDayTime(a.figuresAt)}, before that change. New figures replace them when the recompute finishes${a.day === null ? "" : `, and at the latest after the daily recompute that starts at ${a.time} UTC on ${formatDay(a.day)}`}. `,
+      ` was ${a.action}. The last recompute that finished is from ${formatDayTime(a.figuresAt)} and does not fully include that change. Both show new figures when the recompute finishes${a.day === null ? "" : `, and at the latest after the daily recompute that starts at ${a.time} UTC on ${formatDay(a.day)}`}. `,
       { action: "A-OWNER-RELOAD" },
     ],
   },
@@ -1048,7 +1049,7 @@ export const DEGRADE_WARNINGS = [
     text: (a: RecomputeLineArgs): DegradeSegment[] => [
       "The recompute of your allocation's equity curve and factsheet after ",
       { label: a.label },
-      ` was ${a.action} on ${formatDayTime(a.changedAt)} did not finish. Both are from ${formatDayTime(a.figuresAt)}. ${a.day === null ? "" : `The daily recompute at ${a.time} UTC on ${formatDay(a.day)} computes them again. `}`,
+      ` was ${a.action} on ${formatDayTime(a.changedAt)} did not finish. The last recompute that finished is from ${formatDayTime(a.figuresAt)}. ${a.day === null ? "" : `The daily recompute at ${a.time} UTC on ${formatDay(a.day)} computes both again. `}`,
       { action: "A-CONTACT-CHECK" },
     ],
   },

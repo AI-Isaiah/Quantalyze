@@ -233,3 +233,13 @@ Round 3, `gsd-code-reviewer` on the round 2 fixes: both hold, 0 CRITICAL, 0 HIGH
 - **C-01, fixed, awaiting founder.** The recompute note on Holdings was untrue, because Holdings' figures do not come from the recompute. The mount and its test are removed. The payload prop stays, because Overview reads it. The e2e flows check the note on Profile and Overview.
 - **C-02, fixed, awaiting founder.** "its positions leave Holdings" is replaced by a sentence that is true on `main` and after #1562. RED on the shipped sentence: `× is titled 'Remove {key label}?' and says what each action does, dated today in UTC`, `Tests  1 failed | 160 passed (161)`.
 - **Found by the first CI run of the new axe flow, not fixed here.** The Holdings tab fails two axe best-practice rules on markup that is already on `main`: `empty-table-header` (the "Notes" column of the positions table has no text) and `heading-order` (an `h3` follows the page's `h1`). The run scanned Profile, the open dialog, the tombstone row and Overview clean first. This PR no longer changes Holdings, so its flow no longer scans that tab; the two defects need an owner.
+
+## Independent review of the late corrections (2026-12-23)
+
+`gsd-code-reviewer` on `77ed50592..b684deabe`: 0 CRITICAL, 0 HIGH, 4 MEDIUM, all user-facing copy. Holdings, the "keeps listing" sentence and the note's naming of the curve and factsheet were confirmed.
+
+- **M1, fixed.** A draft with key windows keeps its keys even when it has only one, because `api_key_id` stays NULL. The dialog names key windows, not the number of keys.
+- **M2, fixed.** The note could date the figures "before that change" with a time after it (a reconnect and a disconnect close together).
+- **M3, fixed.** While the history is rebuilding, Overview draws neither the curve nor the factsheet, so the note no longer dates them. It dates the last finished recompute.
+- **M4, for the founder.** "its capital leaves AUM" is untrue until #1562 ships. Approved text, not changed; the question is in 294-CONTEXT.md.
+- LOW, recorded: "removed" means a key's credentials, its history can stay as a Deleted row; three docstrings still say "the figures".

@@ -5,7 +5,7 @@
 The screen half of Phase 294 (KEY-01, KEY-02, KEY-03), after the migration (#1563), the draft follow-up (#1573) and the worker and payload half (#1569). It carries the founder's wording answers of 2026-12-23. No migration, no worker code, and no MT5 figure moves (P-12).
 
 ### Added
-- **A note says which key change the allocation's equity curve and factsheet do not include yet** (KEY-01). After a disconnect, a delete or a reconnect it stands under the key on Profile → Exchanges and above the glance panel on Overview. It gives the time of the change, the time both are from, and the next daily run as the latest moment. It says so when the recompute did not finish. When no daily run will recompute the book, it names none.
+- **A note says which key change the allocation's equity curve and factsheet do not include yet** (KEY-01). After a disconnect, a delete or a reconnect it stands under the key on Profile → Exchanges and above the glance panel on Overview. It gives the time of the change, the time of the last recompute that finished, and the next daily run as the latest moment. It says so when the recompute did not finish. When no daily run will recompute the book, it names none.
 - **A deleted key stays listed** (KEY-02) with a `Deleted` chip and "credentials removed · history kept". It offers no Reconnect, Sync now or Update password. Its history switch stays.
 
 ### Changed
@@ -19,7 +19,7 @@ The screen half of Phase 294 (KEY-01, KEY-02, KEY-03), after the migration (#156
 
 ### Fixed
 - A manager, who has no allocation, is not told that an allocation is being recomputed.
-- The wizard's "Delete this draft?" dialog says which API keys go with the draft. It said the linked key is always removed, but a key that has stored positions or that another strategy uses is kept, and so are the keys of a draft with several.
+- The wizard's "Delete this draft?" dialog says which API keys go with the draft. It said the linked key is always removed, but a key that has stored positions or that another strategy uses is kept, and so are the keys of a draft that uses key windows.
 - When the server refuses a delete and the re-check fails too, the dialog says the key was not deleted. It named only the failed check.
 
 ### Tests
@@ -27,7 +27,7 @@ The screen half of Phase 294 (KEY-01, KEY-02, KEY-03), after the migration (#156
 - The unbounded-select, degrade-warning and holdings-reader censuses follow the changed readers.
 
 ### Notes
-- **Four texts await the founder** (`294-CONTEXT.md`), the wizard dialog above among them. The approved dialog said a removed key's "positions leave Holdings"; they stay listed, today and after Phase 292 PR-C (#1562). The approved note also stood on Holdings; its figures come from stored positions, not from the recompute, so the note would be untrue there. For the same reason the note names the equity curve and factsheet instead of "this page".
+- **Four texts await the founder** (`294-CONTEXT.md`), the wizard dialog above among them. The approved dialog said a removed key's "positions leave Holdings"; they stay listed, today and after Phase 292 PR-C (#1562). The approved note also stood on Holdings; its figures come from stored positions, not from the recompute, so the note would be untrue there. For the same reason the note names the equity curve and factsheet instead of "this page". The dialog's "its capital leaves AUM" is also untrue until #1562 ships; it is approved text and unchanged.
 - The disconnect confirm on `/strategies` still says "reflected in past performance" (`294-PR3-REVIEW.md`, WR-08).
 - After the only connected key is removed, Overview shows the connect-a-key card without the note. Profile shows it.
 - **Holdings has two older accessibility defects**, seen in CI while its tab was still in the new axe flow: a table header with no text, and an `h3` directly under the page's `h1`. They are on `main`, not fixed here, and recorded in `294-PR3-REVIEW.md`.

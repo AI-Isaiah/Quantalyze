@@ -1373,7 +1373,7 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
   });
 
   // 294 KEYREMOVAL: the draft route keeps a key another strategy uses or that has holdings,
-  // and never touches a multi-key draft's keys, so "its linked API key will be removed" was false.
+  // and never touches the keys of a draft that uses key windows (its api_key_id is NULL), so "its linked API key will be removed" was false.
   it("says which API keys go with the draft and which are kept", async () => {
     resumeOverrides = { showResumeBanner: true };
     render(<WizardClient initialDraft={DRAFT} />);
@@ -1381,7 +1381,7 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     await waitFor(() => expect(confirmDialogIsOpen()).toBe(true));
     const dialog = screen.getByText(/Delete this draft\?/i).closest("dialog") as HTMLDialogElement;
     expect(dialog.querySelector("p")!.textContent).toBe(
-      "Your draft will be removed. If it has one API key, that key is removed too, unless another strategy uses it or we have stored positions for it. If it has several, they are kept. You will start over from step 1.",
+      "Your draft will be removed. Any API key in it is removed too, unless another strategy uses it, we have stored positions for it, or the draft uses key windows. You will start over from step 1.",
     );
   });
 

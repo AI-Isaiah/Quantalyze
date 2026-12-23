@@ -1339,7 +1339,7 @@ describe("allocation.recompute.*: the S8.4 pending-recompute sentences, word for
     "pending after a key was %s",
     (action) => {
       expect(degradePlainText(degradeSegments("allocation.recompute.pending", { ...args, action }))).toBe(
-        `Recomputing your allocation's equity curve and factsheet since ${CHANGED}, after ${KEY_A} was ${action}. Both are from ${FIGURES}, before that change. New figures replace them when the recompute finishes, and at the latest after the daily recompute that starts at 00:40 UTC on ${NEXT}. Reload this page to see the latest status.`,
+        `Recomputing your allocation's equity curve and factsheet since ${CHANGED}, after ${KEY_A} was ${action}. The last recompute that finished is from ${FIGURES} and does not fully include that change. Both show new figures when the recompute finishes, and at the latest after the daily recompute that starts at 00:40 UTC on ${NEXT}. Reload this page to see the latest status.`,
       );
     },
   );
@@ -1348,7 +1348,7 @@ describe("allocation.recompute.*: the S8.4 pending-recompute sentences, word for
     "failed after a key was %s",
     (action) => {
       expect(degradePlainText(degradeSegments("allocation.recompute.failed", { ...args, action }))).toBe(
-        `The recompute of your allocation's equity curve and factsheet after ${KEY_A} was ${action} on ${CHANGED} did not finish. Both are from ${FIGURES}. The daily recompute at 00:40 UTC on ${NEXT} computes them again. Use the contact form to have it checked.`,
+        `The recompute of your allocation's equity curve and factsheet after ${KEY_A} was ${action} on ${CHANGED} did not finish. The last recompute that finished is from ${FIGURES}. The daily recompute at 00:40 UTC on ${NEXT} computes both again. Use the contact form to have it checked.`,
       );
     },
   );
@@ -1359,7 +1359,7 @@ describe("allocation.recompute.*: the S8.4 pending-recompute sentences, word for
     expect(
       degradePlainText(degradeSegments("allocation.recompute.pending", { ...args, action: "deleted", day: null })),
     ).toBe(
-      `Recomputing your allocation's equity curve and factsheet since ${CHANGED}, after ${KEY_A} was deleted. Both are from ${FIGURES}, before that change. New figures replace them when the recompute finishes. Reload this page to see the latest status.`,
+      `Recomputing your allocation's equity curve and factsheet since ${CHANGED}, after ${KEY_A} was deleted. The last recompute that finished is from ${FIGURES} and does not fully include that change. Both show new figures when the recompute finishes. Reload this page to see the latest status.`,
     );
   });
 
@@ -1367,7 +1367,7 @@ describe("allocation.recompute.*: the S8.4 pending-recompute sentences, word for
     expect(
       degradePlainText(degradeSegments("allocation.recompute.failed", { ...args, action: "deleted", day: null })),
     ).toBe(
-      `The recompute of your allocation's equity curve and factsheet after ${KEY_A} was deleted on ${CHANGED} did not finish. Both are from ${FIGURES}. Use the contact form to have it checked.`,
+      `The recompute of your allocation's equity curve and factsheet after ${KEY_A} was deleted on ${CHANGED} did not finish. The last recompute that finished is from ${FIGURES}. Use the contact form to have it checked.`,
     );
   });
 
