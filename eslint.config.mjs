@@ -110,7 +110,24 @@ const eslintConfig = defineConfig([
       // SEAM-01 true after the merge — the third seam existed for months
       // because routing through the client was a convention, not a mechanism.
       "quantalyze/no-raw-analytics-fetch": "error",
+      // Phase 312 — a colour class or `var(--…)` that names no token draws nothing.
+      "quantalyze/no-undefined-design-token": "error",
     },
+  },
+  // Phase 312 — these files still carry an undefined class, and each one is edited by a
+  // PR that is held until Phase 155.2 passes. The one-word fixes ride a PR stacked on
+  // those; it deletes this block. Do not add a file here.
+  {
+    files: [
+      "src/app/(dashboard)/allocations/ScenarioFlaggedHoldingsList.tsx",
+      "src/app/(dashboard)/allocations/components/DashboardNoteCard.tsx",
+      "src/app/(dashboard)/allocations/components/HoldingsTable.tsx",
+      "src/app/(dashboard)/allocations/components/OpenPositionsTable.tsx",
+      "src/app/(dashboard)/allocations/components/ScenarioComposer.tsx",
+      "src/components/exchanges/AllocatorExchangeManager.tsx",
+      "src/components/exchanges/ExchangesTabContent.tsx",
+    ],
+    rules: { "quantalyze/no-undefined-design-token": "off" },
   },
   // SEAM-01 allowlist — the CLOSED set of files that may legitimately hold the
   // analytics base URL and fetch it directly. THREE paths, and adding a fourth is
@@ -364,6 +381,7 @@ const eslintConfig = defineConfig([
       // assert the rules fire — the rules guard PRODUCTION source, not tests.
       "quantalyze/no-raw-font-px": "off",
       "quantalyze/no-rem-less-clamp": "off",
+      "quantalyze/no-undefined-design-token": "off",
     },
   },
 ]);

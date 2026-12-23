@@ -9,7 +9,7 @@ interface WarningBannerProps {
 export function WarningBanner({ children, className }: WarningBannerProps) {
   return (
     <div
-      className={cn("rounded-lg border border-badge-market-neutral/30 bg-badge-market-neutral/5 px-4 py-3 text-sm text-text-secondary", className)}
+      className={cn("rounded-md border border-warning-border bg-warning-bg px-4 py-3 text-sm text-text-secondary", className)}
     >
       {children}
     </div>

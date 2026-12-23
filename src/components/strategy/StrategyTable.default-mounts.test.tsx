@@ -141,6 +141,10 @@
  * rows), each now reading `?from=strategies`. The fixture was NOT regenerated and the test still has
  * no write or update path. `strategy-table-default-mounts.json` did not move.
  *
+ * NEXT SURGICAL EDIT 2026-12-23 (Phase 312 UIKIT): class strings of three shared parts in BOTH
+ * fixtures, and nothing else moved: `Badge` (4px caps form, one amber tint), `Term` and `Button`
+ * (solid focus ring; the small button's 44px touch height). Substituted by hand, not regenerated.
+ *
  * NEXT SURGICAL EDIT 2026-11-11 (Phase 201 plan 16, D-01, U-06): ONE class of hunk in BOTH fixtures,
  * the two plain headers, and nothing else moved. "Return curve" and "Underwater" were a hover-only
  * Tooltip around the label (`<span class="relative inline-flex"><span>LABEL</span></span>`) and are

@@ -126,7 +126,7 @@ function MandateSnapshotCard({
             {mandate.style_exclusions.map((s) => (
               <span
                 key={s}
-                className="rounded bg-surface-muted px-2 py-0.5 text-fixed-11 text-text-secondary"
+                className="rounded bg-track px-2 py-0.5 text-fixed-11 text-text-secondary"
               >
                 {s}
               </span>

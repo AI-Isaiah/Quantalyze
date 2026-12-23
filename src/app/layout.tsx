@@ -1,7 +1,7 @@
 // Phase 16 / OBSERV-01 + OBSERV-04 — meta carries correlation_id to client
 // error boundaries (Plan 3 src/app/error.tsx + global-error.tsx consumers).
 import type { Metadata, Viewport } from "next";
-import { DM_Sans, Instrument_Serif, Geist_Mono } from "next/font/google";
+import { fontVariables } from "./fonts";
 import "./globals.css";
 import { getCorrelationId, CORRELATION_HEADER } from "@/lib/correlation-id";
 import { PlausibleScript } from "./PlausibleScript";
@@ -14,22 +14,6 @@ import { SOURCE_SENTENCE } from "@/lib/status-surface-copy";
 // a pointless runtime half (`false && null` → `false` → React renders nothing).
 const _CORRELATION_HEADER_DRIFT_GUARD: "x-correlation-id" = CORRELATION_HEADER;
 void _CORRELATION_HEADER_DRIFT_GUARD;
-
-const dmSans = DM_Sans({
-  variable: "--font-dm-sans",
-  subsets: ["latin"],
-});
-
-const instrumentSerif = Instrument_Serif({
-  variable: "--font-instrument-serif",
-  weight: "400",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
 
 export const metadata: Metadata = {
   // The one place the brand suffix and the separator are written (Phase
@@ -84,7 +68,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${dmSans.variable} ${instrumentSerif.variable} ${geistMono.variable} h-full`}
+      className={`${fontVariables} h-full`}
     >
       <head>
         {/* Phase 16 / OBSERV-01: name="x-correlation-id" inlined as a literal

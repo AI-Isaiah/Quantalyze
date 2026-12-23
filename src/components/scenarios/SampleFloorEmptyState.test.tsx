@@ -101,7 +101,7 @@ describe("<SampleFloorEmptyState>", () => {
       <SampleFloorEmptyState verdict={evaluateSampleFloor(30)} feature="stress" />,
     );
     const card = container.querySelector(
-      ".rounded-lg.border.border-border.bg-surface.px-4.py-8.text-center.text-text-muted.text-sm",
+      ".border.border-border.bg-surface.px-4.py-6.text-small.text-text-muted",
     );
     expect(card).not.toBeNull();
   });
