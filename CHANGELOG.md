@@ -10,7 +10,7 @@
   - the Health word on the strategies page
   - the "Track record ends" badge on the lists, the cards and the recommendations page
   - the freshness chip at the top of a factsheet
-- If the stated days stop, the label goes stale again and dates the last covered day.
+- If the stated days stop, the label goes stale again and dates the last covered day. The badge then says "Data ends" and the factsheet chip "Data", because the track record itself ends at the last return, which is the date beside them.
 
 ### Changed
 - The list chip's tooltip says "The newest day of data is N days old" instead of "The newest return day", because the day may have no return.

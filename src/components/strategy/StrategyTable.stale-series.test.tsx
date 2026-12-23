@@ -284,7 +284,7 @@ describe("302 a stated small-balance day keeps a row current", () => {
     mount([makeRow(ID_DORMANT, NAME_DORMANT, { ...dormant().analytics, covered_through: daysAgo(1) }), currentA()]);
     expect(rankCellText(NAME_DORMANT)).toBe("#1");
     expect(within(rowOf(NAME_DORMANT)).queryByText(/^Data from/)).toBeNull();
-    expect(rowOf(NAME_DORMANT).textContent).not.toContain("Track record ends");
+    expect(rowOf(NAME_DORMANT).textContent).not.toMatch(/(Track record|Data) ends/);
   });
 
   it("once the stated days stop, the row is stale and the chip dates the last covered day", () => {
@@ -293,7 +293,10 @@ describe("302 a stated small-balance day keeps a row current", () => {
     expect(within(rowOf(NAME_DORMANT)).getByText("Data from Oct 28, 2026").getAttribute("title")).toContain(
       "is 11 days old",
     );
-    expect(rowOf(NAME_DORMANT).textContent).toContain("Track record ends 11d ago");
+    // The Track cell ends the record at the last RETURN, 30 days ago, so the badge must not call
+    // the covered day the record's end.
+    expect(rowOf(NAME_DORMANT).textContent).toContain("Data ends 11d ago");
+    expect(rowOf(NAME_DORMANT).textContent).not.toContain("Track record ends");
   });
 });
 

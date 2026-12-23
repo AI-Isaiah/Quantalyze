@@ -271,6 +271,7 @@ export default async function RecommendationsPage() {
   // success. The card keeps its figures and says so; same verdict as the factsheet.
   const updatingById = new Map<string, boolean>();
   const seriesEndById = new Map<string, string | null>();
+  const coveredThroughById = new Map<string, string | null>();
   // Phase 167.1.2.2.2 / SC-4, D-07 — the same read also answers "when did the
   // cron last fetch this strategy's trades", off the column the daily
   // `/cron-sync` tick writes. It is the cron's own record, so it is NOT gated
@@ -332,10 +333,12 @@ export default async function RecommendationsPage() {
       const hold = analyticsHold(r);
       computedById.set(r.strategy_id, hold.admitted);
       updatingById.set(r.strategy_id, hold.updating);
-      // Phase 302: a day measured without a return row covers the series for the badge.
+      seriesEndById.set(r.strategy_id, r.series_end ?? null);
+      // Phase 302: a later day measured without a return row covers the series for the badge.
       const flags = effectiveDataQualityFlags(r).flags;
       const lastStated = readTinyBaseDays(flags?.[TINY_BASE_DAYS_FLAG]).at(-1);
-      seriesEndById.set(r.strategy_id, coveredSeriesEnd(r.series_end, lastStated));
+      const covered = coveredSeriesEnd(r.series_end, lastStated);
+      if (covered !== r.series_end) coveredThroughById.set(r.strategy_id, covered);
       tradesFetchedAtById.set(r.strategy_id, r.trades_fetched_at ?? null);
       // Phase 252 plan 03 (W5): the options-book reason comes from the EFFECTIVE flags generation
       // (live flags carrying the success marker, else the last-success snapshot bound to this
@@ -387,6 +390,7 @@ export default async function RecommendationsPage() {
       max_drawdown: number | null;
       computed_at: string | null;
       series_end: string | null;
+      covered_through: string | null;
       trades_fetched_at: string | null;
       // B5: the per-card record verdict. `"null"` for an unverified run or an unknown
       // asset class, so those keep today's plain dash.
@@ -429,6 +433,7 @@ export default async function RecommendationsPage() {
         computed_at: computed ? (row.analytics_computed_at ?? null) : null,
         // Gated like the figures: an unverified run makes no age claim either.
         series_end: computed ? (seriesEndById.get(row.strategy_id) ?? null) : null,
+        covered_through: computed ? (coveredThroughById.get(row.strategy_id) ?? null) : null,
         // NOT gated on `computed` — see `tradesFetchedAtById` above.
         trades_fetched_at: tradesFetchedAtById.get(row.strategy_id) ?? null,
         figure_state: figureState,
@@ -605,6 +610,7 @@ function RecommendationCard({
       max_drawdown: number | null;
       computed_at: string | null;
       series_end: string | null;
+      covered_through: string | null;
       trades_fetched_at: string | null;
       figure_state: FigureState;
       record: FigureRecord;
@@ -639,6 +645,7 @@ function RecommendationCard({
             <SyncBadge
               computedAt={strategy.computed_at}
               seriesEnd={strategy.series_end}
+              coveredThrough={strategy.covered_through}
               // SC-4, D-07 — the cron's record. F3 — the venue is NULL: this
               // read joins no `api_keys` (another manager's keys are hidden by
               // RLS) and `supported_exchanges` is never the source. A recorded

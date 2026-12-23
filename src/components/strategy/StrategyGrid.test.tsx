@@ -177,7 +177,7 @@ describe("StrategyGrid - a stated small-balance day covers the card's series (Ph
     expect(container.textContent).toContain("Track record ends 30d ago");
     row.analytics.covered_through = dayAgo(1);
     rerender(<StrategyGrid strategies={[{ ...row }]} />);
-    expect(container.textContent).not.toContain("Track record ends");
+    expect(container.textContent).not.toMatch(/(Track record|Data) ends/);
     row.analytics.covered_through = dayAgo(9);
     rerender(
       <StrategyGrid
@@ -185,7 +185,8 @@ describe("StrategyGrid - a stated small-balance day covers the card's series (Ph
         seriesVerdicts={new Map([[STRATEGY_ID, { verdict: "stale", ageDays: 9, thresholdDays: 7 }]])}
       />,
     );
-    expect(container.textContent).toContain("Track record ends 9d ago");
+    expect(container.textContent).toContain("Data ends 9d ago");
+    expect(container.textContent).not.toContain("Track record ends");
     const day = new Date(`${dayAgo(9)}T00:00:00Z`).toLocaleDateString("en-US", {
       month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
     });

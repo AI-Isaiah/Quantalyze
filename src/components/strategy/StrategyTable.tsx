@@ -2058,7 +2058,8 @@ export function StrategyTable({
                                    the reads that predate the alias — absent
                                    means unknown, which the resolver caps below
                                    fresh rather than treating as fine. */
-                                seriesEnd={s.analytics.covered_through ?? s.analytics.series_end ?? null}
+                                seriesEnd={s.analytics.series_end ?? null}
+                                coveredThrough={s.analytics.covered_through}
                                 /* Phase 167.1.2.2.2 / SC-4, D-07 — the
                                    trade-fetch claim is the cron's own record,
                                    seen by every viewer (D-06). F3 — the venue

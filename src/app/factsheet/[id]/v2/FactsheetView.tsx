@@ -2017,8 +2017,10 @@ function FreshnessChip({
   // renders, so the chip and the sentence below it can never disagree about
   // where the track record ends.
   // Phase 302: unless the run states a LATER day as measured without a return row. The chip then
-  // judges and dates that day; the sentence below keeps the last day that has a return.
-  const covered = coveredSeriesEnd(resolveSeriesEnd(seriesDates)?.iso, lastStatedDay);
+  // judges and dates that day and calls it "Data"; the sentence below keeps the last day that has
+  // a return.
+  const lastRow = resolveSeriesEnd(seriesDates)?.iso;
+  const covered = coveredSeriesEnd(lastRow, lastStatedDay);
   const seriesEnd = resolveSeriesEnd(covered ? [covered] : []);
   // 169 review WR-04: the series end is a UTC DATE, so its age is whole elapsed
   // days (floor), and the tone is bucketed on the SAME number the date line
@@ -2054,7 +2056,9 @@ function FreshnessChip({
   const seriesIsBinding =
     jobTone !== "neutral" && TONE_RANK[seriesTone] > TONE_RANK[jobTone];
   const tone: FreshnessTone = seriesIsBinding ? seriesTone : jobTone;
-  const subject = seriesIsBinding ? "Track record" : "Computed";
+  // Phase 302: the track record ends at its last return, so a later covered day is "Data".
+  const seriesSubject = covered !== null && covered !== lastRow ? "Data" : "Track record";
+  const subject = seriesIsBinding ? seriesSubject : "Computed";
   const toneColor =
     tone === "fresh" ? "var(--color-positive)" :
     tone === "stale" ? "var(--color-warning, #B45309)" :

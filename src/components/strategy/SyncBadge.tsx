@@ -32,6 +32,12 @@ interface SyncBadgeProps {
    */
   seriesEnd: string | null;
   /**
+   * Phase 302 — the last day MEASURED, passed only when it is later than `seriesEnd` (a day on a
+   * near-empty account has no return row). It is what the badge judges and dates, and the sentence
+   * then says "Data ends", because the track record itself ends at `seriesEnd`.
+   */
+  coveredThrough?: string | null;
+  /**
    * Phase 167.1.2.2.2 / SC-4 — `strategy_analytics.trades_fetched_at`: the last
    * SUCCESSFUL trade fetch, written only by the daily `/cron-sync` tick.
    * REQUIRED for the same reason `seriesEnd` is: a mount that cannot name its
@@ -202,6 +208,7 @@ type SeriesVerdict = keyof typeof SERIES_RANK;
 export function SyncBadge({
   computedAt,
   seriesEnd,
+  coveredThrough,
   tradesFetchedAt,
   tradeFetchVenue,
   exchange,
@@ -219,8 +226,9 @@ export function SyncBadge({
   // verdict alone: `warm` / `stale` / future (flagged) bind, a live series does
   // not. Deliberate, not a stub: the trade fetch has replaced the job as the
   // other fact (D-07), and no second copy of the series ladder is re-derived.
-  const recency = resolveEffectiveRecency(now, seriesEnd, now);
+  const recency = resolveEffectiveRecency(now, coveredThrough ?? seriesEnd, now);
   const seriesEndDate = recency.seriesEndDate;
+  const seriesSubject = coveredThrough ? "Data" : "Track record";
   let seriesVerdict: SeriesVerdict | null = null;
   if (seriesEndDate) {
     seriesVerdict = recency.seriesEndIsFuture
@@ -305,15 +313,15 @@ export function SyncBadge({
 
   if (bound === "series") {
     dot = seriesDot;
-    sentence = <span>Track record ends {seriesAge()}</span>;
+    sentence = <span>{seriesSubject} ends {seriesAge()}</span>;
     if (trade.state === "not_applicable") {
-      title = `Track record ends ${seriesAge()}.${mismatchSuffix}${computedSuffix}`;
+      title = `${seriesSubject} ends ${seriesAge()}.${mismatchSuffix}${computedSuffix}`;
     } else {
       const tradeSentence =
         trade.state === "never"
           ? "No trade fetch recorded yet."
           : `Trades last fetched ${timeAgo(trade.fetchedAt!)}.`;
-      title = `Track record ends ${seriesAge()}. ${tradeSentence}${mismatchSuffix}${computedSuffix}`;
+      title = `${seriesSubject} ends ${seriesAge()}. ${tradeSentence}${mismatchSuffix}${computedSuffix}`;
     }
   } else if (trade.state === "stale") {
     const age = timeAgo(trade.fetchedAt!);

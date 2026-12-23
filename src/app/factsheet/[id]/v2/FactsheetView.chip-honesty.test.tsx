@@ -260,8 +260,11 @@ describe("FreshnessChip — the badge cannot outrun the data (HONEST-02)", () =>
     expect(recencyLineText(live)).toBe(`Track record through ${usDate(ymdDaysAgo(89))}`);
 
     // The stated days stopped 9 days ago: the chip is old again and dates the last covered day.
-    const ended = readChip(renderFactsheet(stated([10, 9])).container);
-    expect(ended.label).toBe("Track record · old");
+    // It says "Data", because the line below ends the track record at the last return.
+    const stopped = renderFactsheet(stated([10, 9])).container;
+    const ended = readChip(stopped);
+    expect(ended.label).toBe("Data · old");
+    expect(recencyLineText(stopped)).toBe(`Track record through ${usDate(ymdDaysAgo(89))}`);
     expect(ended.dateLine).toBe(`${usDate(ymdDaysAgo(9))}(9d)`);
   });
 

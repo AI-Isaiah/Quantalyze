@@ -25,7 +25,7 @@
  * here while /allocations treated the mandate as set, and the reverse.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import React from "react";
 
 vi.mock("server-only", () => ({}));
@@ -587,8 +587,16 @@ describe("SC8 · /recommendations — every recommended record states where its 
     ];
     await renderPage();
     const card = within(cardFor(NAMES[0]));
-    expect(card.queryByText(/Track record ends/)).toBeNull();
+    expect(card.queryByText(/(Track record|Data) ends/)).toBeNull();
     expect(card.queryByText(/^Trades fetched 1h ago$/)).not.toBeNull();
+    cleanup();
+
+    // Once the stated days stop, the badge dates the last covered day and does not call it the record's end.
+    seeded.statusRows = [
+      { ...row, data_quality_flags: { cumulative_method: "geometric", tiny_base_days: [dateDaysAgo(9)] } },
+    ];
+    await renderPage();
+    expect(within(cardFor(NAMES[0])).queryByText(/^Data ends 9d ago$/)).not.toBeNull();
   });
 
   it("AGE2: a series that ended yesterday renders the fresh trade-fetch state (the cron's record, not the compute time)", async () => {
