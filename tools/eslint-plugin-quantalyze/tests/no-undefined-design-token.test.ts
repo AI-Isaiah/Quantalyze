@@ -20,6 +20,8 @@ ruleTester.run("no-undefined-design-token", rule, {
     // Prose is not a class list.
     { code: 'const c = "Download as border-left:3px";' },
     { code: 'const stage = "placeholder-upsert"; const fk = "a to-one embed";' },
+    // SVG attribute names as object keys.
+    { code: 'const a = { "stroke-width": 1, "text-anchor": "end" };' },
     // A name built at run time cannot be judged here.
     { code: "const c = `var(--color-${tone})`;" },
     { code: 'const c = "var(--color-accent) var(--font-mono) var(--radius-md) var(--font-dm-sans)";' },
@@ -32,6 +34,8 @@ ruleTester.run("no-undefined-design-token", rule, {
     { code: 'const c = "focus:border-focus";', errors: [{ messageId: "utility" }] },
     { code: "const c = `x ${y} hover:bg-bg-secondary`;", errors: [{ messageId: "utility" }] },
     { code: 'const c = "read-only:bg-surface-muted/50";', errors: [{ messageId: "utility" }] },
+    // The value beside a key is still judged.
+    { code: 'const c = { "stroke-width": "bg-card" };', errors: [{ messageId: "utility" }] },
     // A fallback hides the missing token, it does not define it.
     { code: 'const c = "var(--surface, white)";', errors: [{ messageId: "variable" }] },
     { code: 'const c = "var(--font-body)";', errors: [{ messageId: "variable" }] },
