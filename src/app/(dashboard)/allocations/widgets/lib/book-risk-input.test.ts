@@ -192,6 +192,49 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
     expect(out.capitalWeightsKnown).toBe(false);
   });
 
+  // The matrix covers every key of the allocation that has returns; the split only
+  // those it can weigh. A key in the first set and not the second has a null weight.
+  describe("with the capital levels known, the allocation decides which keys are in", () => {
+    const setOf = (over: Partial<Record<string, unknown>> = {}) =>
+      bookRiskInput(
+        payload({
+          apiKeys: ["A", "B", "C", "D", "E"].map((id) => ({ id, exchange: "binance", label: id })),
+          perKeyReturnsByApiKeyId: { A: seriesA, C: seriesB, D: seriesA, E: seriesB },
+          contributingApiKeyIds: ["A", "C", "D", "E"],
+          keyTerminals: [terminal("A", 60_000), terminal("B", 30_000), terminal("E", 40_000)],
+          unpricedNativeAccounts: [
+            { apiKeyId: "C", label: "C", kind: "dated", day: "2027-03-15", input: null },
+          ],
+          ...over,
+        }),
+      );
+    const weights = (out: ReturnType<typeof bookRiskInput>) =>
+      Object.fromEntries(out.strategies.map((s) => [s.strategy_id, s.current_weight]));
+
+    it("C (not priced on the latest day) stays, without a weight; D (no capital in the allocation) and B (no returns) do not", () => {
+      expect(weights(setOf())).toEqual({ A: 60_000, C: null, E: 40_000 });
+    });
+
+    it("B and C are listed as left out of the decomposition; D is not", () => {
+      expect(setOf().decompositionExcluded).toEqual({
+        noReturns: ["Binance — B"],
+        notPriced: [{ day: "2027-03-15", labels: ["Binance — C"] }],
+      });
+    });
+
+    it("a key with capital that is not contributing is listed, never dropped without a word", () => {
+      const out = setOf({ contributingApiKeyIds: ["A", "C", "D"] });
+      expect(Object.keys(weights(out))).toEqual(["A", "C"]);
+      expect(out.decompositionExcluded.noReturns).toEqual(["Binance — B", "Binance — E"]);
+    });
+
+    it("capital levels not known: every contributing key with returns, as before, and nothing listed", () => {
+      const out = setOf({ keyTerminals: null });
+      expect(Object.keys(weights(out))).toEqual(["A", "C", "D", "E"]);
+      expect(out.decompositionExcluded).toEqual({ noReturns: [], notPriced: [] });
+    });
+  });
+
   it("a key with an empty series is skipped", () => {
     const out = bookRiskInput(
       perKeyPayload({
