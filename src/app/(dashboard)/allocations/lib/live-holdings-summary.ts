@@ -28,7 +28,10 @@ import {
   holdingEquityContribution,
   holdingEquityIsReported,
   holdingIsPriceGap,
+  type HoldingEquityInput,
+  type HoldingPriceGapInput,
 } from "@/lib/holding-equity";
+import type { KeyTerminal } from "@/lib/aum-breakdown";
 import {
   keyNeedsAttention,
   UNKNOWN_KEY_STATUS_SET_NOUN,
@@ -36,6 +39,31 @@ import {
 } from "@/lib/closed-sets";
 
 type DashboardHolding = MyAllocationDashboardPayload["holdingsSummary"][number];
+
+/** The fields the sum below reads. */
+export type SummedHolding = HoldingEquityInput &
+  HoldingPriceGapInput &
+  Pick<DashboardHolding, "api_key_id" | "holding_type">;
+
+/**
+ * 293 (D2): each key's capital as one row, so the total the composer sizes against and the
+ * weights (`capitalByKeyId`) are the same dollars. A key that reports no holdings rows still
+ * counts at its capital.
+ */
+export function keyCapitalRows(
+  keyTerminals: readonly KeyTerminal[],
+): Pick<Parameters<typeof summarizeLiveHoldings>[0], "toggleByScopeRef" | "holdingsByRef"> {
+  const rows = keyTerminals.map(
+    (t): [string, SummedHolding[]] => [
+      `holding:${t.apiKeyId}`,
+      [{ api_key_id: t.apiKeyId, holding_type: "spot", value_usd: t.levelUsd }],
+    ],
+  );
+  return {
+    toggleByScopeRef: Object.fromEntries(rows.map(([ref]) => [ref, true])),
+    holdingsByRef: new Map(rows),
+  };
+}
 
 /**
  * Phase 167.1.1 D-02 — the two key-state maps `summarizeLiveHoldings` reads,
@@ -256,7 +284,7 @@ export interface LiveHoldingsSummary {
 export function summarizeLiveHoldings(args: {
   toggleByScopeRef: Readonly<Record<string, boolean>>;
   /** 170.4 D-08: every row under a scope ref, from `holdingsByRef`. */
-  holdingsByRef: ReadonlyMap<string, readonly DashboardHolding[]>;
+  holdingsByRef: ReadonlyMap<string, readonly SummedHolding[]>;
   contributingApiKeyIds: readonly string[];
   statusByKeyId: ReadonlyMap<string, string | null>;
   /** Phase 167.1.1 D-02: each key's `disconnected_at`, from `keyStateMapsOf`.
@@ -310,7 +338,7 @@ export function summarizeLiveHoldings(args: {
     excludedTrusted: { amount: 0, count: 0, unavailable: 0 },
     excludedNotConnected: { amount: 0, count: 0, unavailable: 0 },
   };
-  const addTo = (part: LiveHoldingsPart, h: DashboardHolding, equity: number) => {
+  const addTo = (part: LiveHoldingsPart, h: SummedHolding, equity: number) => {
     part.amount += equity;
     part.count += 1;
     // 167.2.1.1.1.1 D-07: a price-gap row's stored 0 is not a known figure either.

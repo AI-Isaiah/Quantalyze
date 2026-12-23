@@ -1,5 +1,6 @@
 import { captureToSentry } from "@/lib/sentry-capture";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
+import { holdingEquityContribution, type HoldingEquityInput } from "@/lib/holding-equity";
 import { compound } from "@/lib/portfolio-math-utils";
 
 /**
@@ -170,6 +171,30 @@ export function allocationAum(
   const last = points[points.length - 1];
   if (!Number.isFinite(last.value)) return null;
   return { usd: last.value, asOfDay: last.date };
+}
+
+/**
+ * 293 (D2): each key's capital in USD, by `api_key_id`: the level the daily compose stored for
+ * it, the same figure "AUM by strategy" prints. The scenario weighs the keys by it. Never the
+ * holdings rows: a key can hold capital and report none (Deribit). `null` terminals mean the
+ * capital is not known, so no key is in the result and the scenario prints no figure.
+ *
+ * `undefined` is a payload that does not carry the field at all. The dashboard always sends it;
+ * only a narrower payload reads its holdings here.
+ */
+export function capitalByKeyId(
+  keyTerminals: readonly KeyTerminal[] | null | undefined,
+  holdings: ReadonlyArray<HoldingEquityInput & { api_key_id?: string | null }>,
+): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (keyTerminals === undefined) {
+    for (const h of holdings) {
+      if (h.api_key_id) out[h.api_key_id] = (out[h.api_key_id] ?? 0) + (holdingEquityContribution(h) ?? 0);
+    }
+    return out;
+  }
+  for (const t of keyTerminals ?? []) out[t.apiKeyId] = t.levelUsd;
+  return out;
 }
 
 export type StrategyRow = {

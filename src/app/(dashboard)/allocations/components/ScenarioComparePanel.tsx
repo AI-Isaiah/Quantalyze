@@ -15,7 +15,7 @@ import {
   type ScenarioDraft,
 } from "../lib/scenario-state";
 import { sanitizeLeverageMap } from "@/lib/leverage";
-import { holdingEquityContribution } from "@/lib/holding-equity";
+import { capitalByKeyId, type KeyTerminal } from "@/lib/aum-breakdown";
 import {
   ScenarioCompareTable,
   type ScenarioColumn,
@@ -88,6 +88,9 @@ export interface ScenarioComparePanelProps {
      */
     bookEntryGateSatisfied?: boolean;
     contributingApiKeyIds?: string[];
+    /** 293 D2 — each key's capital in the allocation, the weights the composer uses. Not
+     *  optional, so the compiler catches a call site that stops passing it. */
+    keyTerminals: KeyTerminal[] | null | undefined;
     /**
      * 188 D-07 — each key's tiny-base days (api_key_id → ISO days), the same field the
      * composer reads. Copied into the compare inputs so every per-key column sits a key
@@ -186,9 +189,8 @@ const NULL_METRICS: ComputedMetrics = {
  * :1710-1718 equityByApiKeyId):
  *   - addedStrategy{Returns,Metadata}Lookup keyed by strategy id (over the union
  *     of every decoded draft's added strategies);
- *   - equityByApiKeyId — per-key equity shares grouped from the live holdings
- *     (the per-key WEIGHT basis; series-space, not a holdings-snapshot engine
- *     input).
+ *   - equityByApiKeyId — each key's capital from the daily compose (the per-key
+ *     WEIGHT basis).
  * No leverage, no fetch.
  */
 function deriveCompareInputs(
@@ -225,18 +227,6 @@ function deriveCompareInputs(
     };
   }
 
-  // P61-BUG-2 — per-key equity shares, grouped by api_key_id. The panel reads
-  // the ONE shared definition (167.1.1.2 D-04): derivative → unrealized_pnl_usd
-  // (value_usd is leveraged NOTIONAL), spot → value_usd. An unreported
-  // derivative P&L is withheld (null) there and its weight stays 0 (`?? 0`),
-  // so no figure on the panel moves (UI-SPEC U-01).
-  const equityByApiKeyId: Record<string, number> = {};
-  for (const h of payload.holdingsSummary) {
-    if (!h.api_key_id) continue;
-    equityByApiKeyId[h.api_key_id] =
-      (equityByApiKeyId[h.api_key_id] ?? 0) + (holdingEquityContribution(h) ?? 0);
-  }
-
   return {
     addedStrategyReturnsLookup,
     addedStrategyMetadataLookup,
@@ -249,7 +239,8 @@ function deriveCompareInputs(
     contributingApiKeyIds: payload.contributingApiKeyIds,
     tinyBaseDaysByApiKeyId: payload.tinyBaseDaysByApiKeyId,
     exchangeByApiKeyId: payload.exchangeByApiKeyId,
-    equityByApiKeyId,
+    // Each key's capital from the daily compose (293 D2), as in the composer.
+    equityByApiKeyId: capitalByKeyId(payload.keyTerminals, payload.holdingsSummary),
     perKeyDailiesGateSatisfied: payload.perKeyDailiesGateSatisfied,
   };
 }

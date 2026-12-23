@@ -6090,6 +6090,30 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     );
   }
 
+  // 293 (D2): key-B reports no holdings rows, as every Deribit key does, and holds 70% of
+  // the capital. By hand each day is 0.7 * 1% - 0.3 * 1% = +0.4%, over 14 days. The
+  // holdings weights gave key-B 0 and the blend was key-A alone, -1% a day.
+  it("weighs a key by its capital in the allocation, also when it reports no holdings rows", () => {
+    const flat = (value: number) => PK_DATES.map((date) => ({ date, value }));
+    const terminal = (apiKeyId: string, levelUsd: number) => ({
+      apiKeyId,
+      levelUsd,
+      pricedThrough: "2026-02-14",
+      readingDay: "2026-02-14",
+      basis: "account_equity" as const,
+    });
+    renderPerKey(
+      makePerKeyPayload({
+        holdingsSummary: [PK_HOLDING_A],
+        perKeyReturnsByApiKeyId: { "key-A": flat(-0.01), "key-B": flat(0.01) },
+        keyTerminals: [terminal("key-A", 30_000), terminal("key-B", 70_000)],
+      }),
+    );
+    expect(lastKpiScenarioMetrics()?.twr).toBeCloseTo(1.004 ** 14 - 1, 6);
+    // The size is the same dollars: 30,000 + 70,000, not key-A's holdings alone.
+    expect(screen.getByTestId("scenario-aum-input")).toHaveValue(100_000);
+  });
+
   // -------------------------------------------------------------------------
   // CONSTIT-01 — per-key sources render as uniform constituent rows in the ONE
   // unified list (no separate "Data sources" section / group).
@@ -13563,12 +13587,12 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     expect(aumInput().value).toBe("460000");
     expect(drawerAum()).toBe(460_000);
     // No divergence yet → no override note.
-    expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+    expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
 
     setAum("500000");
     expect(drawerAum()).toBe(500_000);
     expect(
-      screen.getByText("Overrides live-holdings total $460,000."),
+      screen.getByText("Overrides modelled equity $460,000."),
     ).toBeInTheDocument();
 
     // A holdings VALUE refresh (same symbol/venue/type set → SAME fingerprint,
@@ -13606,7 +13630,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     fireEvent.blur(el);
 
     // (a) No override note — the composer still considers the AUM derived.
-    expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+    expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
     // (b) No manual value reaches the commit drawer, so the commit body (and
     // with it the idempotency request_hash) is unchanged for this caller.
     expect(
@@ -13638,7 +13662,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     setAum("500000");
     expect(drawerAum()).toBe(500_000);
     expect(
-      screen.getByText("Overrides live-holdings total $460,000."),
+      screen.getByText("Overrides modelled equity $460,000."),
     ).toBeInTheDocument();
 
     // Blurring the SAME committed value again changes nothing (and must not
@@ -13648,7 +13672,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     fireEvent.blur(el);
     expect(drawerAum()).toBe(500_000);
     expect(
-      screen.getByText("Overrides live-holdings total $460,000."),
+      screen.getByText("Overrides modelled equity $460,000."),
     ).toBeInTheDocument();
   });
 
@@ -13690,7 +13714,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     // BLUR IS NEVER AN EDIT. No keystroke behind a blur ⇒ the DERIVED size is
     // never converted into a persisted manual OVERRIDE. The harm it prevents is
     // not cosmetic: an override freezes the scenario against later custody
-    // syncs, raises the "Overrides live-holdings total" note for an override
+    // syncs, raises the "Overrides modelled equity" note for an override
     // nobody made, and puts `manual_aum_usd` on the commit body — changing the
     // request bytes and therefore the idempotency `request_hash` for a caller
     // the design deliberately left unchanged (T-151-21).
@@ -13719,7 +13743,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     fireEvent.blur(el);
 
     // Still derived — no override note, no manual value on the wire.
-    expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+    expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
     expect(manualAumOnWire()).toBeUndefined();
 
     // (b) BEHAVIOURAL PROOF: the AUM still TRACKS custody. A frozen override
@@ -13756,7 +13780,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     fireEvent.focus(reseeded);
     fireEvent.blur(reseeded);
     expect(manualAumOnWire()).toBeUndefined();
-    expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+    expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
     // …and the size is still the PRECISE derived sum, not the 79926 on screen.
     expect(drawerAum()).toBeCloseTo(79_926.2152462, 6);
     expect(drawerAum()).not.toBe(79_926);
@@ -13828,7 +13852,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     setAum("50000");
     expect(drawerAum()).toBe(50_000);
     expect(
-      screen.getByText(/Overrides live-holdings total/i),
+      screen.getByText(/Overrides modelled equity/i),
     ).toBeInTheDocument();
     // A manual value also displays whole.
     expect(aumInput().value).toBe("50000");
@@ -13845,7 +13869,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
   // full WR-04 harm reached by a second door:
   //   • the derived size freezes (a later custody sync no longer moves it),
   //   • it freezes QUANTIZED — 39963.1076231 becomes the displayed 39963,
-  //   • "Overrides live-holdings total" appears for an override nobody made,
+  //   • "Overrides modelled equity" appears for an override nobody made,
   //   • `manual_aum_usd` joins the commit body, moving the idempotency
   //     `request_hash` for a caller T-151-21 deliberately left unchanged.
   //
@@ -14001,7 +14025,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
       seed(corrupt);
       expect(aumInput().value).toBe("460000");
       expect(drawerAum()).toBe(460_000);
-      expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+      expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
     }
   });
 
@@ -17306,7 +17330,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("75000");
     const note = screen.getByTestId("scenario-aum-override-note");
     expect(note.textContent).toBe(
-      "Overrides live-holdings total $50,000, which includes $12,345 from keys needing attention.",
+      "Overrides modelled equity $50,000, which includes $12,345 from keys needing attention.",
     );
     // D-08: exactly ONE marker for the one number, and it is the nested one.
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
@@ -17329,7 +17353,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     commitAum("75000");
 
     expect(screen.getByTestId("scenario-aum-override-note").textContent).toBe(
-      "Overrides live-holdings total $50,000.",
+      "Overrides modelled equity $50,000.",
     );
     expect(screen.queryByTestId("scenario-aum-untrusted-note")).toBeNull();
   });
@@ -17470,7 +17494,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("");
     const hint = screen.getByTestId("scenario-aum-required-note");
     expect(hint.textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention.",
+      "Required to size and commit. The modelled equity is -$4,000, which includes $1,000 from keys needing attention.",
     );
     // D-08: ONE marker, nested in the hint as a clause on the total it names.
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
@@ -17484,7 +17508,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(markers[0].hasAttribute("class")).toBe(false);
     // The blank field's accessible description is the hint that explains it.
     expect(aumField()).toHaveAccessibleDescription(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention.",
+      "Required to size and commit. The modelled equity is -$4,000, which includes $1,000 from keys needing attention.",
     );
   });
 
@@ -17730,7 +17754,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     commitAum("75000");
     expect(screen.getByTestId("scenario-aum-override-note").textContent).toBe(
-      "Overrides live-holdings total $50,000, which includes $12,345 from keys needing attention. 1 derivative without reported P&L left out.",
+      "Overrides modelled equity $50,000, which includes $12,345 from keys needing attention. 1 derivative without reported P&L left out.",
     );
     expect(screen.getAllByTestId("scenario-aum-untrusted-note")).toHaveLength(1);
     expect(screen.getAllByTestId("scenario-aum-pnl-missing-note")).toHaveLength(1);
@@ -18037,7 +18061,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     const note = screen.getByTestId("scenario-aum-override-note");
     expect(note.textContent).toBe(
-      "Overrides live-holdings total $50,000. 1 derivative without reported P&L left out.",
+      "Overrides modelled equity $50,000. 1 derivative without reported P&L left out.",
     );
     const nested = screen.getAllByTestId(MISSING_ID);
     expect(nested).toHaveLength(1);
@@ -18047,7 +18071,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     // The override note is already the field's description; the sentence is inside it.
     expect(aumField().getAttribute("aria-describedby")).toBe("scenario-aum-override-note");
     expect(aumField()).toHaveAccessibleDescription(
-      "Overrides live-holdings total $50,000. 1 derivative without reported P&L left out.",
+      "Overrides modelled equity $50,000. 1 derivative without reported P&L left out.",
     );
   });
 
@@ -18059,7 +18083,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("");
     const hint = screen.getByTestId("scenario-aum-required-note");
     expect(hint.textContent).toBe(
-      "Required to size and commit. The live-holdings total is $0. 3 derivatives without reported P&L left out.",
+      "Required to size and commit. The modelled equity is $0. 3 derivatives without reported P&L left out.",
     );
     const nested = screen.getAllByTestId(MISSING_ID);
     expect(nested).toHaveLength(1);
@@ -18067,7 +18091,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(nested[0].hasAttribute("class")).toBe(false);
     expect(aumField().getAttribute("aria-describedby")).toBe("scenario-aum-required-note");
     expect(aumField()).toHaveAccessibleDescription(
-      "Required to size and commit. The live-holdings total is $0. 3 derivatives without reported P&L left out.",
+      "Required to size and commit. The modelled equity is $0. 3 derivatives without reported P&L left out.",
     );
   });
 
@@ -18085,7 +18109,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     expect(aumField().value).toBe("");
     expect(screen.getByTestId("scenario-aum-required-note").textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention. 1 derivative without reported P&L left out.",
+      "Required to size and commit. The modelled equity is -$4,000, which includes $1,000 from keys needing attention. 1 derivative without reported P&L left out.",
     );
     expect(screen.getAllByTestId(MISSING_ID)).toHaveLength(1);
     expect(screen.getAllByTestId("scenario-aum-untrusted-note")).toHaveLength(1);
@@ -18285,7 +18309,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     const note = screen.getByTestId("scenario-aum-override-note");
     expect(note.textContent).toBe(
-      "Overrides live-holdings total $39,963. 1 holding without a price left out.",
+      "Overrides modelled equity $39,963. 1 holding without a price left out.",
     );
     const nested = screen.getAllByTestId(GAP_ID);
     expect(nested).toHaveLength(1);
@@ -18294,7 +18318,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(nested[0].hasAttribute("id")).toBe(false);
     expect(aumField().getAttribute("aria-describedby")).toBe("scenario-aum-override-note");
     expect(aumField()).toHaveAccessibleDescription(
-      "Overrides live-holdings total $39,963. 1 holding without a price left out.",
+      "Overrides modelled equity $39,963. 1 holding without a price left out.",
     );
   });
 
@@ -18309,7 +18333,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("");
     const hint = screen.getByTestId("scenario-aum-required-note");
     expect(hint.textContent).toBe(
-      "Required to size and commit. The live-holdings total is $0. 2 holdings without a price left out.",
+      "Required to size and commit. The modelled equity is $0. 2 holdings without a price left out.",
     );
     const nested = screen.getAllByTestId(GAP_ID);
     expect(nested).toHaveLength(1);
@@ -18319,7 +18343,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(screen.queryByTestId(MISSING_ID)).toBeNull();
     expect(aumField().getAttribute("aria-describedby")).toBe("scenario-aum-required-note");
     expect(aumField()).toHaveAccessibleDescription(
-      "Required to size and commit. The live-holdings total is $0. 2 holdings without a price left out.",
+      "Required to size and commit. The modelled equity is $0. 2 holdings without a price left out.",
     );
   });
 
@@ -18432,7 +18456,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     // State B: the field shows the allocator's own number, and the note that
     // qualifies it (and carries the nested clause) is the description.
     expect(aumField()).toHaveAccessibleDescription(
-      "Overrides live-holdings total $50,000, which includes $12,345 from keys needing attention.",
+      "Overrides modelled equity $50,000, which includes $12,345 from keys needing attention.",
     );
   });
 
@@ -18442,7 +18466,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     commitAum("75000");
     expect(aumField()).toHaveAccessibleDescription(
-      "Overrides live-holdings total $50,000.",
+      "Overrides modelled equity $50,000.",
     );
   });
 
@@ -18554,7 +18578,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("75000");
     const note = screen.getByTestId("scenario-aum-override-note");
     expect(note.textContent).toBe(
-      "Overrides live-holdings total $50,000, which excludes $8,000 from keys needing attention.",
+      "Overrides modelled equity $50,000, which excludes $8,000 from keys needing attention.",
     );
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
     expect(markers).toHaveLength(1);
@@ -18573,7 +18597,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     commitAum("75000");
 
     expect(screen.getByTestId("scenario-aum-override-note").textContent).toBe(
-      "Overrides live-holdings total $50,000, which includes $12,345 and excludes $8,000 from keys needing attention.",
+      "Overrides modelled equity $50,000, which includes $12,345 and excludes $8,000 from keys needing attention.",
     );
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
     expect(markers).toHaveLength(1);
@@ -18644,7 +18668,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     // Non-vacuity: before the commit the live total is named in the hint
     // (State C), and the excludes clause is there.
     expect(screen.getByTestId("scenario-aum-required-note").textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$5,000, which excludes $8,000 from keys needing attention.",
+      "Required to size and commit. The modelled equity is -$5,000, which excludes $8,000 from keys needing attention.",
     );
     commitAum("75000");
     expect(atManualAumOnWire()).toBe(75_000);
@@ -18722,7 +18746,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     commitAum("75000");
 
     expect(screen.getByTestId("scenario-aum-override-note").textContent).toBe(
-      "Overrides live-holdings total $50,000, which includes $12,345 from keys needing attention, and excludes $4,444 from keys with an unknown sync status.",
+      "Overrides modelled equity $50,000, which includes $12,345 from keys needing attention, and excludes $4,444 from keys with an unknown sync status.",
     );
     expect(screen.getAllByTestId("scenario-aum-untrusted-note")).toHaveLength(1);
   });

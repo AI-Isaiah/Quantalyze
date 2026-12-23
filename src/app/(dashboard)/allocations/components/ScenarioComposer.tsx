@@ -176,11 +176,12 @@ import {
   buildPerKeyStrategyForBuilderSet,
   mergeAddedIntoPerKeySet,
 } from "../lib/scenario-adapter";
+import { capitalByKeyId } from "@/lib/aum-breakdown";
 import {
   buildKeyTrustClause,
   capitalizeFirst,
-  holdingEquityContributionLocal,
   holdingsByRef,
+  keyCapitalRows,
   keyStateMapsOf,
   pnlMissingSentence,
   priceGapSentence,
@@ -3098,21 +3099,13 @@ export function ScenarioComposer({
   // added-only set (blank / gate=false). The frozen computeScenario pipeline
   // below is shared by both — the engine set is series-space only (ENGINE-01).
   // -------------------------------------------------------------------------
-  // Per-key equity share (D2): Σ holdingEquityContribution grouped by
-  // api_key_id (mirror queries.ts:2207-2215). Uses the EXPORTED contribution
-  // helper — never re-derives equity from value_usd (derivative notional ≠
-  // equity). This is the RAW weight source; the engine renormalizes (Pitfall 1).
-  // 167.1.1.2 D-06: a derivative whose P&L was not reported is `null` there;
-  // its weight stays 0 (`?? 0`), because weights are not disclosed totals.
-  const equityByApiKeyId = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const h of rawHoldingsSummary) {
-      if (!h.api_key_id) continue;
-      out[h.api_key_id] =
-        (out[h.api_key_id] ?? 0) + (holdingEquityContributionLocal(h) ?? 0);
-    }
-    return out;
-  }, [rawHoldingsSummary]);
+  // Each key's capital from the daily compose (293 D2), the weights of the live
+  // strip and the compare panel too. This is the RAW weight source; the engine
+  // renormalizes (Pitfall 1).
+  const equityByApiKeyId = useMemo(
+    () => capitalByKeyId(payload.keyTerminals, rawHoldingsSummary),
+    [payload.keyTerminals, rawHoldingsSummary],
+  );
 
   // CF-05 — api_key_id → friendly exchange/account label, built from the SAME
   // `payload.apiKeys` + `dataSourceLabel` idiom the per-key constituent rows
@@ -4773,6 +4766,10 @@ export function ScenarioComposer({
   // Blank mode is unaffected: `holdingsSummary` is `[]` there, so this is 0 by
   // construction either way.
   //
+  // 293 (D2): the value basis is each key's capital from the daily compose, here and in
+  // `totalBookEquity` alike. The holdings basis below is the reading of a payload that does
+  // not carry the capital, and the reason both must share one basis.
+  //
   // Review round 3 E1 — the VALUE basis is now `holdingEquityContributionLocal`,
   // not `value_usd`. F2 closed the key-SET divergence; this closes the
   // remaining VALUE-basis one. `totalBookEquity` — the base the NOTIONAL column
@@ -4819,8 +4816,13 @@ export function ScenarioComposer({
   const liveHoldingsSummary = useMemo(
     () =>
       summarizeLiveHoldings({
-        toggleByScopeRef: scenario.draft.toggleByScopeRef,
-        holdingsByRef: holdingsByScopeRef,
+        // 293 D2: sized by the same per-key capital as the weights.
+        ...(entryMode === "book" && payload.keyTerminals !== undefined
+          ? keyCapitalRows(payload.keyTerminals ?? [])
+          : {
+              toggleByScopeRef: scenario.draft.toggleByScopeRef,
+              holdingsByRef: holdingsByScopeRef,
+            }),
         contributingApiKeyIds: payload.contributingApiKeyIds ?? [],
         statusByKeyId: keyStates.statusByKeyId,
         disconnectedAtByKeyId: keyStates.disconnectedAtByKeyId,
@@ -4829,6 +4831,8 @@ export function ScenarioComposer({
         eligibleApiKeyIds: payload.eligibleApiKeyIds,
       }),
     [
+      entryMode,
+      payload.keyTerminals,
       scenario.draft.toggleByScopeRef,
       holdingsByScopeRef,
       payload.contributingApiKeyIds,
@@ -5005,7 +5009,7 @@ export function ScenarioComposer({
     // without touching it used to write `manualAumUsd = liveHoldingsSum` and
     // silently convert a DERIVED size into a persisted manual OVERRIDE: the AUM
     // then froze (a later holdings sync moved the live sum while the scenario
-    // stayed pinned), the "Overrides live-holdings total $X" note appeared for
+    // stayed pinned), the "Overrides modelled equity $X" note appeared for
     // an override nobody made, and the drawer started sending `manual_aum_usd`
     // — changing the commit body bytes, and therefore the idempotency
     // `request_hash`, for a caller the design deliberately left unchanged
@@ -5018,7 +5022,7 @@ export function ScenarioComposer({
     // `liveHoldingsSum = 39963.1076231` the field shows "39963", so an
     // allocator who types 39963 precisely BECAUSE they want the scenario pinned
     // to a round number — so it stops moving when custody syncs — had the write
-    // dropped. No `manualAumUsd`, no "Overrides live-holdings total" note, no
+    // dropped. No `manualAumUsd`, no "Overrides modelled equity" note, no
     // `manual_aum_usd` in the commit body, and the field snapped back to the
     // same text they typed, so it looked like it had worked.
     //
@@ -5759,7 +5763,7 @@ export function ScenarioComposer({
             Required to size and commit.
             {(showUntrustedMarker || pnlMissingCount > 0 || priceGapCount > 0) && (
               <>
-                {" "}The live-holdings total is {formatUsd(liveHoldingsSum)}
+                {" "}The modelled equity is {formatUsd(liveHoldingsSum)}
                 {showUntrustedMarker && (
                   <>
                     , which{" "}
@@ -5798,7 +5802,7 @@ export function ScenarioComposer({
             field shows the live total, so one number never carries two markers
             (D-08). The nested span has no class: it inherits this note's muted
             voice (D-09). With no untrusted holding the text is byte-identical
-            to before: `Overrides live-holdings total $X.`
+            to before: `Overrides modelled equity $X.`
 
             Phase 167.1.1.2 D-06 (UI-SPEC P1 State B): when derivatives were
             left out of the live total, `pnlMissingSentence` follows the closing
@@ -5810,7 +5814,7 @@ export function ScenarioComposer({
             data-testid="scenario-aum-override-note"
             className="text-xs text-text-muted"
           >
-            Overrides live-holdings total {formatUsd(liveHoldingsSum)}
+            Overrides modelled equity {formatUsd(liveHoldingsSum)}
             {showUntrustedMarker && (
               <>
                 , which{" "}

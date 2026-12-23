@@ -114,6 +114,7 @@ import { getOwnPreferences, type AllocatorOwnPreferences } from "./preferences";
 import { displayStrategyName } from "@/lib/strategy-display";
 import { captureToSentry } from "@/lib/sentry-capture";
 import {
+  capitalByKeyId,
   KEY_OMISSIONS_FIELD,
   KEY_OMISSION_REASONS,
   NO_CAPITAL_EXITED_FIELD,
@@ -4046,8 +4047,8 @@ export function emptyLiveBaselineMetrics(
 // curve is never a mixed annualization basis.
 //
 //   D1 — one "strategy" per api_key_id from its csv_daily_returns (date,
-//        daily_return) series; weight = Σ holdingEquityContribution over the
-//        holdings carrying that api_key_id.
+//        daily_return) series; weight = the key's capital from the daily
+//        compose (293 D2, `capitalByKeyId`), never its holdings rows.
 //   D2 — AUM is unchanged: Σ holdingEquityContribution(all holdings). Only
 //        the equity-curve SHAPE + KPIs come from the per-key blend.
 //   D3 — the per-key blend is used IFF EVERY active key has a non-empty
@@ -4089,6 +4090,7 @@ export function liveBaselineMetricsFromPerKeyDailies(
   perKeyReturnsByApiKeyId: Record<string, DailyPoint[]>,
   tinyBaseDaysByApiKeyId: Readonly<Record<string, readonly string[]>> = {},
   exchangeByApiKeyId: Readonly<Record<string, string>> = {},
+  capitalUsdByKeyId: Readonly<Record<string, number>> = capitalByKeyId(undefined, holdingsSummary),
 ): MyAllocationDashboardPayload["liveBaselineMetrics"] {
   // D2: AUM is unchanged — summed from holdings equity contribution, identical
   // to the gate=false emptyDefault branch (`emptyLiveBaselineMetrics`).
@@ -4105,20 +4107,6 @@ export function liveBaselineMetricsFromPerKeyDailies(
     equity: [],
     drawdown: [],
   };
-
-  // D1: per-key WEIGHT = Σ holdingEquityContribution over holdings carrying
-  // that api_key_id. holdingsSummary already carries api_key_id (no new weight
-  // source — same grouping the dashboard already uses).
-  const equityByApiKeyId = new Map<string, number>();
-  for (const h of holdingsSummary) {
-    const keyId = h.api_key_id;
-    if (!keyId) continue;
-    equityByApiKeyId.set(
-      keyId,
-      // A key whose rows are all left out keeps weight 0, as before (D-06).
-      (equityByApiKeyId.get(keyId) ?? 0) + (holdingEquityContribution(h) ?? 0),
-    );
-  }
 
   // Build one StrategyForBuilder per api_key_id whose daily_returns is that
   // key's (date, daily_return) series. Keys with no per-key series cannot
@@ -4139,7 +4127,9 @@ export function liveBaselineMetricsFromPerKeyDailies(
       disclosure_tier: "exploratory",
       strategy_types: [],
       markets: [],
-      start_date: null,
+      // Its first return day, as in the composer's builder: without it the key counts at 0%
+      // with its full weight on the days before it existed.
+      start_date: returns[0].date,
       daily_returns: returns,
       cagr: null,
       sharpe: null,
@@ -4160,15 +4150,14 @@ export function liveBaselineMetricsFromPerKeyDailies(
         : {}),
     });
     selected[apiKeyId] = true;
-    // Clamp negative equity (deeply-losing derivative) to 0 for the weight so
-    // the composite curve isn't distorted by negative-weight slots. A key with
-    // no holdings equity share
-    // (e.g. a connected key holding nothing) gets weight 0, so it contributes
+    // The key's capital (293 D2, `capitalByKeyId`), clamped at 0 so the composite
+    // curve isn't distorted by negative-weight slots. A key with no capital in the
+    // allocation gets weight 0, so it contributes
     // nothing to the WEIGHTED return / equity curve / Sharpe. (Note: a weight-0
     // key is still `selected`, so its series still enters computeScenario's
     // avg_pairwise_correlation → avgRho — avgRho is a correlation across all
     // keys-with-a-series, not weight-filtered.)
-    weights[apiKeyId] = Math.max(0, equityByApiKeyId.get(apiKeyId) ?? 0);
+    weights[apiKeyId] = Math.max(0, capitalUsdByKeyId[apiKeyId] ?? 0);
   }
   if (strategies.length === 0) return emptyDefault;
 
@@ -6367,6 +6356,7 @@ export const getMyAllocationDashboard = cache(
           // 155.2 G2: the venue decides each leg's risk clock. Built from the key
           // rows already loaded above; no extra read.
           Object.fromEntries(apiKeys.map((k) => [k.id, k.exchange])),
+          capitalByKeyId(phase07.keyTerminals ?? null, contributingHoldings),
         )
       : emptyLiveBaselineMetrics(phase07.holdingsSummary);
 

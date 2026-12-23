@@ -1175,6 +1175,8 @@ function ScenarioTabContent(props: MyAllocationDashboardPayload) {
     // phase exists to serve.
     bookEntryGateSatisfied: props.bookEntryGateSatisfied,
     contributingApiKeyIds: props.contributingApiKeyIds,
+    // 293 D2: the same per-key capital the composer weighs by.
+    keyTerminals: props.keyTerminals,
     // 188 D-07: the compare panel and the composer read the same tiny-base days.
     tinyBaseDaysByApiKeyId: props.tinyBaseDaysByApiKeyId,
     // 155.2 G2: the same api_key_id → exchange map the composer builds, so the
