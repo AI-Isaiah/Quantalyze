@@ -68,7 +68,6 @@ describe("<Modal> title tier + close focus-visible lock", () => {
         <p>Body</p>
       </Modal>,
     );
-    const card = screen.getByRole("dialog").firstElementChild!;
-    expect(card).toHaveClass("whitespace-normal", "text-left");
+    expect(screen.getByRole("dialog")).toHaveClass("whitespace-normal", "text-left");
   });
 });
