@@ -61,7 +61,7 @@ export function ExchangesTabContent({
             </div>
             <Link
               href="/allocations"
-              className="text-xs px-3 py-2 rounded-md border border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-bg-secondary"
+              className="text-xs px-3 py-2 rounded-md border border-border bg-surface text-text-secondary hover:text-text-primary hover:bg-page"
             >
               Open My allocation →
             </Link>

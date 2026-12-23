@@ -115,22 +115,10 @@ const eslintConfig = defineConfig([
       "quantalyze/no-undefined-design-token": "error",
     },
   },
-  // Phase 312 — these files still carry such a class, and each one is edited by an open PR
-  // that lands first: those held until Phase 155.2 passes, and the page work of Phase 315
-  // (the last two). Each is cleaned after its PR. Do not add a file here.
+  // Phase 312 — these two still carry such a class. Phase 315 cleans each one and removes its
+  // line. Do not add a file here.
   {
     files: [
-      "src/app/(dashboard)/allocations/ScenarioFlaggedHoldingsList.tsx",
-      "src/app/(dashboard)/allocations/components/DashboardNoteCard.tsx",
-      "src/app/(dashboard)/allocations/components/HoldingsTable.tsx",
-      "src/app/(dashboard)/allocations/components/OpenPositionsTable.tsx",
-      "src/app/(dashboard)/allocations/components/ScenarioComposer.tsx",
-      "src/components/admin/AdminTabs.tsx",
-      "src/components/exchanges/AllocatorExchangeManager.tsx",
-      "src/components/exchanges/ExchangesTabContent.tsx",
-      "src/components/strategy/StrategyTable.tsx",
-      "src/lib/freshness.ts",
-      "src/lib/health-score.ts",
       "src/app/(dashboard)/admin/compute-jobs/page.tsx",
       "src/app/(dashboard)/allocations/widgets/risk/TailRisk.tsx",
     ],

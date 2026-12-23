@@ -318,7 +318,7 @@ describe("WR-06 — a FUTURE series end is suspicious, never 'stale just now'", 
     // property, so the two now answer one input with one colour.
     expect(dotClass(container)).toContain("bg-text-muted");
     // And explicitly not the age colour it used to borrow.
-    expect(dotClass(container)).not.toContain("bg-amber-400");
+    expect(dotClass(container)).not.toContain("bg-warning");
   });
 
   /**
@@ -601,7 +601,7 @@ describe("WR-06 — a FUTURE series end is suspicious, never 'stale just now'", 
     // The chip's muted grey, through the real table mount — see the colour
     // note on "the badge agrees with the factsheet chip" above.
     expect(container.querySelector(".bg-text-muted")).toBeTruthy();
-    expect(container.querySelector(".bg-amber-400")).toBeNull();
+    expect(container.querySelector(".bg-warning")).toBeNull();
   });
 });
 

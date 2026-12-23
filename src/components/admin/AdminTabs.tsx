@@ -569,7 +569,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
 
                   {analytics?.computation_status &&
                     analytics.computation_status !== "complete" && (
-                      <p className="mt-2 text-micro text-amber-600">
+                      <p className="mt-2 text-micro text-warning">
                         {analyticsStatusLabel(analytics.computation_status)}
                       </p>
                     )}

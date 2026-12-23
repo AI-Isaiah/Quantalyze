@@ -157,7 +157,7 @@ import { formatCurrency, formatDay, formatMonth, formatNumber, formatPercent } f
 // (surgical change; migrating them is not this plan's job).
 import { isValidDollar, formatUsd } from "@/lib/dollar-validation";
 import { captureToSentry } from "@/lib/sentry-capture";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import {
   computeHoldingsFingerprint,
   defaultDraftFromHoldings,
@@ -5262,19 +5262,18 @@ export function ScenarioComposer({
               : "Connect a read-only exchange API key to project scenarios from your live allocation — or start from a blank slate and browse strategies to compose one."}
           </p>
           <div className="mt-6 flex items-center justify-center gap-3">
-            <Link
+            <ButtonLink
               href="/profile?tab=exchanges"
-              className="inline-flex items-center rounded-lg bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
             >
               {hasConnectedKeys ? "Manage exchanges →" : "Connect Exchange →"}
-            </Link>
-            <button
+            </ButtonLink>
+            <Button
               type="button"
+              variant="secondary"
               onClick={() => setBrowseOpen(true)}
-              className="inline-flex items-center rounded-lg border border-border px-4 py-2 text-sm font-medium text-text-primary hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
             >
               Browse strategies
-            </button>
+            </Button>
           </div>
         </div>
         <StrategyBrowseDrawer
@@ -5497,7 +5496,7 @@ export function ScenarioComposer({
               tabIndex={entryMode === "book" ? 0 : -1}
               data-testid="scenario-entry-mode-book"
               onClick={() => handleEntryModeSelect("book")}
-              className={`rounded-sm px-3 py-1 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
+              className={`rounded-sm px-3 py-1 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 entryMode === "book"
                   ? "border border-accent text-accent"
                   : "border border-transparent text-text-secondary"
@@ -5513,7 +5512,7 @@ export function ScenarioComposer({
             tabIndex={entryMode === "blank" || !canEnterBook ? 0 : -1}
             data-testid="scenario-entry-mode-blank"
             onClick={() => handleEntryModeSelect("blank")}
-            className={`rounded-sm px-3 py-1 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 ${
+            className={`rounded-sm px-3 py-1 text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
               entryMode === "blank"
                 ? "border border-accent text-accent"
                 : "border border-transparent text-text-secondary"
@@ -5586,7 +5585,7 @@ export function ScenarioComposer({
             onChange={(e) => setNameValue(e.target.value)}
             placeholder="Name this scenario"
             aria-label="Name this scenario"
-            className="min-w-[220px] rounded-md border border-border px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/50"
+            className="min-w-[220px] rounded-md border border-border px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent"
           />
           <Button
             type="button"
@@ -6115,7 +6114,7 @@ export function ScenarioComposer({
                   ? undefined
                   : "The selected strategies share no common period — widen the set or use Full range."
               }
-              className="rounded-md border border-border px-3 py-1.5 text-fixed-13 font-medium text-text-primary transition-colors duration-150 ease-out hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border motion-reduce:transition-none"
+              className="rounded-md border border-border px-3 py-1.5 text-fixed-13 font-medium text-text-primary transition-colors duration-150 ease-out hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border motion-reduce:transition-none"
             >
               Common period (all in)
             </button>
@@ -6138,7 +6137,7 @@ export function ScenarioComposer({
               onClick={() => fullRangeWindow && applyWindow(fullRangeWindow)}
               disabled={!fullRangeWindow}
               aria-disabled={!fullRangeWindow}
-              className="rounded-md border border-border px-3 py-1.5 text-fixed-13 font-medium text-text-primary transition-colors duration-150 ease-out hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border motion-reduce:transition-none"
+              className="rounded-md border border-border px-3 py-1.5 text-fixed-13 font-medium text-text-primary transition-colors duration-150 ease-out hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border motion-reduce:transition-none"
             >
               Full range (some drop out)
             </button>
@@ -6146,7 +6145,7 @@ export function ScenarioComposer({
               type="button"
               onClick={() => setPickerOpen(true)}
               aria-label="Set coverage window"
-              className="rounded-md border border-border px-3 py-1.5 text-fixed-13 font-medium text-text-primary transition-colors duration-150 ease-out hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
+              className="rounded-md border border-border px-3 py-1.5 text-fixed-13 font-medium text-text-primary transition-colors duration-150 ease-out hover:border-accent focus:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
             >
               Set window
             </button>
@@ -7256,7 +7255,7 @@ function AutoExcludedRow({
             type="button"
             data-testid={`auto-excluded-include-${id}`}
             onClick={onInclude}
-            className="min-h-6 inline-flex flex-wrap items-center gap-1 rounded-sm text-fixed-11 font-medium text-accent transition-colors duration-150 ease-out hover:text-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
+            className="min-h-6 inline-flex flex-wrap items-center gap-1 rounded-sm text-fixed-11 font-medium text-accent transition-colors duration-150 ease-out hover:text-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
           >
             {includeCost.movedBound === "start" ? (
               <>
@@ -8280,7 +8279,7 @@ function CompositionList({
                   title="Leverage multiplier (1× = unlevered; excludes borrow cost)"
                   aria-label={`${labelText} leverage multiplier`}
                   onChange={(e) => onSetLeverage(k.id, Number(e.target.value))}
-                  className="w-16 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50 read-only:bg-surface-muted read-only:text-text-muted"
+                  className="w-16 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50 read-only:bg-page read-only:text-text-muted"
                 />
                 {/* WEIGHTS-00 notional — DERIVED read-only text (equity × L),
                     never a weight input. Em-dash when non-derivable.
@@ -8635,7 +8634,7 @@ function CompositionList({
                   title="Leverage multiplier (1× = unlevered; excludes borrow cost)"
                   aria-label={`${a.name} leverage multiplier`}
                   onChange={(e) => onSetLeverage(a.id, Number(e.target.value))}
-                  className="w-16 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50 read-only:bg-surface-muted read-only:text-text-muted"
+                  className="w-16 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50 read-only:bg-page read-only:text-text-muted"
                 />
                 {/* WEIGHTS-00 notional — DERIVED read-only text (equity × L),
                     never a weight input. Em-dash when non-derivable.

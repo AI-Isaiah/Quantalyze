@@ -14,7 +14,7 @@ import {
 } from "react";
 import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { Term } from "@/components/ui/Term";
 import { NowrapWords } from "@/components/ui/NowrapWords";
@@ -2597,13 +2597,12 @@ export function StrategyTable({
                 >
                   Clear
                 </Button>
-                <Link
+                <ButtonLink
                   href={compareHref(selectedIds)}
                   aria-label={`Compare ${selectedIds.length} strategies`}
-                  className="inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 bg-accent text-white hover:bg-accent-hover min-h-[44px] px-4 py-2.5 text-body"
                 >
                   Compare ({selectedIds.length})
-                </Link>
+                </ButtonLink>
               </div>
             </div>
           </div>

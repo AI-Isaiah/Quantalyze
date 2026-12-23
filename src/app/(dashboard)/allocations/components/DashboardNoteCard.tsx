@@ -74,7 +74,7 @@ export function DashboardNoteCard(props: DashboardNoteCardProps) {
         onBlur={handleBlur}
         placeholder="Add a private note about your allocation — markdown supported. Visible only to you."
         rows={6}
-        className="w-full resize-none rounded border border-border p-2 text-body leading-[1.6] focus:border-focus focus:outline-none"
+        className="w-full resize-none rounded border border-border p-2 text-body leading-[1.6] focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent"
       />
       {content ? (
         <div className="mt-3">

@@ -1732,7 +1732,7 @@ export function AllocatorExchangeManager({
         </div>
 
         {activeKeys.length === 0 ? (
-          <div className="rounded-lg border border-dashed border-border bg-bg-secondary p-8 text-center">
+          <div className="rounded-lg border border-dashed border-border bg-page p-8 text-center">
             <p className="text-sm text-text-secondary">
               {isAllocatorRole
                 ? "Upload a read-only API key from Binance, OKX, Bybit, or Deribit to start tracking your positions automatically."
@@ -2084,8 +2084,8 @@ export function AllocatorExchangeManager({
         return (
           <Modal
             open={!!confirmDeleteId}
+            busy={deleteLoading}
             onClose={() => {
-              if (deleteLoading) return;
               setConfirmDeleteId(null);
               setDeleteError(null);
               setDeleteHoldingsCount(null);

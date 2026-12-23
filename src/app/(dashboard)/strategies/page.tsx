@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { StrategyActions } from "@/components/strategy/StrategyActions";
 import { ShareableLink } from "@/components/strategy/ShareableLink";
@@ -68,7 +68,6 @@ import {
 import { withPublishedOrOwner } from "@/lib/visibility";
 import { PendingIntros } from "@/components/strategy/PendingIntros";
 import { readAllPages } from "@/lib/read-all-pages";
-import Link from "next/link";
 import { ContactPointerText } from "@/components/contact/ContactPointerText";
 import { contactHref } from "@/lib/contact";
 import { redirect } from "next/navigation";
@@ -1519,9 +1518,7 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
           isManager ? (
             // Phase 200 D-12: the manager's ONE entry point to add a strategy,
             // straight to the wizard (`/strategies/new` is only a redirect now).
-            <Link href="/strategies/new/wizard">
-              <Button>Add a strategy</Button>
-            </Link>
+            <ButtonLink href="/strategies/new/wizard">Add a strategy</ButtonLink>
           ) : undefined
         }
       />
@@ -1602,11 +1599,9 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
                 </>
               )}
             </div>
-            <Link href="/strategies/new/wizard">
-              <Button size="sm">
-                {wizardDraftRejected ? "Revise & resubmit" : "Resume draft"}
-              </Button>
-            </Link>
+            <ButtonLink href="/strategies/new/wizard" size="sm">
+              {wizardDraftRejected ? "Revise & resubmit" : "Resume draft"}
+            </ButtonLink>
           </div>
         </Card>
       )}
@@ -1651,9 +1646,7 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
                 <p className="text-text-muted mb-4">
                   No published strategies yet — but you have a draft in progress.
                 </p>
-                <Link href="/strategies/new/wizard">
-                  <Button>Resume your draft</Button>
-                </Link>
+                <ButtonLink href="/strategies/new/wizard">Resume your draft</ButtonLink>
               </>
             ) : (
               // D-12 / LEAN-04: no second create control. The header's

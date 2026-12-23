@@ -291,7 +291,7 @@ function badgeBand(container: HTMLElement): Band {
   const dot = container.querySelector("span.rounded-full");
   const cls = dot?.getAttribute("class") ?? "";
   if (cls.includes("bg-positive")) return "green";
-  if (cls.includes("bg-amber-400")) return "amber";
+  if (cls.includes("bg-warning")) return "amber";
   if (cls.includes("bg-negative")) return "red";
   return "other";
 }

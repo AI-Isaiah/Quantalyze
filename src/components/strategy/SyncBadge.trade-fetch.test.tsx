@@ -313,7 +313,7 @@ describe("SyncBadge — D-07: computedAt drives nothing visible", () => {
       );
 
       expect(visibleText(container)).toBe("Track record ends 5d ago");
-      expect(dotClass(container)).toContain("bg-amber-400");
+      expect(dotClass(container)).toContain("bg-warning");
     },
   );
 

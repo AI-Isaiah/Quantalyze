@@ -96,13 +96,13 @@ export function computeHealthScore(
 
 export function healthScoreColor(score: number): string {
   if (score >= 80) return "text-positive";
-  if (score >= 50) return "text-yellow-500";
+  if (score >= 50) return "text-warning";
   return "text-text-muted";
 }
 
 export function healthScoreBg(score: number): string {
-  if (score >= 80) return "bg-positive/10";
-  if (score >= 50) return "bg-yellow-500/10";
+  if (score >= 80) return "bg-positive/5";
+  if (score >= 50) return "bg-warning/5";
   return "bg-page";
 }
 

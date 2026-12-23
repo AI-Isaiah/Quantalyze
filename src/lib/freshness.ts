@@ -624,8 +624,8 @@ export function freshnessLabel(freshness: Freshness): string {
 
 /**
  * Tailwind color tokens keyed by freshness state. Uses the project's
- * `positive` / `negative` custom tokens (per DESIGN.md) plus built-in
- * amber for the "warm" middle state. Kept as string constants so
+ * `positive` / `negative` custom tokens (per DESIGN.md) plus the
+ * `warning` token for the "warm" middle state. Kept as string constants so
  * `className={FRESHNESS_COLORS[freshness].badge}` works out of the box.
  */
 export const FRESHNESS_COLORS: Record<
@@ -635,17 +635,17 @@ export const FRESHNESS_COLORS: Record<
   fresh: {
     dot: "bg-positive",
     badge:
-      "bg-emerald-50 text-emerald-700 border border-emerald-200",
+      "bg-positive/5 text-positive border border-positive/20",
   },
   warm: {
-    dot: "bg-amber-400",
+    dot: "bg-warning",
     badge:
-      "bg-amber-50 text-amber-700 border border-amber-200",
+      "bg-warning/5 text-warning border border-warning/20",
   },
   stale: {
     dot: "bg-negative",
     badge:
-      "bg-rose-50 text-rose-700 border border-rose-200",
+      "bg-negative/4 text-negative border border-negative/20",
   },
 };
 
