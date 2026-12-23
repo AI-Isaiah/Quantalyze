@@ -70,6 +70,7 @@ vi.mock("@/lib/supabase/client", () => ({
 vi.mock("@/lib/for-quants-analytics", () => ({
   trackForQuantsEventClient: vi.fn(),
 }));
+
 vi.mock("@/lib/sentry-capture", () => ({
   captureToSentry: vi.fn(),
 }));
@@ -88,31 +89,7 @@ vi.mock("@/lib/supabase/server", () => ({
       chain.select = () => chain;
       chain.eq = () => chain;
       chain.not = () => chain;
-      // Phase 285.1: no gt/order/limit here. The keyset-paged AUM read moved to the service
-      // role (the admin mock below), so an AUM read on this SESSION client would throw
-      // instead of passing silently.
-      chain.then = (
-        onFulfilled: (v: unknown) => unknown,
-        onRejected?: (e: unknown) => unknown,
-      ) => Promise.resolve({ count: 0, data: [], error: null }).then(onFulfilled, onRejected);
-      return chain;
-    },
-  }),
-}));
-// Phase 285.1 D-06 (2026-12-14): the landing AUM sum is a SERVICE-ROLE read now
-// (`readLandingAum`), and `@/lib/supabase/admin` imports `server-only`, which throws on
-// import under vitest. The admin double answers the keyset-paged AUM read with an empty
-// page, exactly as this file's session double did before.
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => {
-      const chain: Record<string, unknown> = {};
-      chain.select = () => chain;
-      chain.eq = () => chain;
-      chain.not = () => chain;
-      chain.gt = () => chain;
-      chain.order = () => chain;
-      chain.limit = () => chain;
+      // No gt/order/limit here: a paged row read on this anonymous client would throw.
       chain.then = (
         onFulfilled: (v: unknown) => unknown,
         onRejected?: (e: unknown) => unknown,
@@ -156,7 +133,29 @@ const BANNED = [
   "removes the key and the listing",
   "listing removal in a single transaction",
   "delete its strategy from your dashboard in one click",
+  // Phase 314 D-02: the product takes CSV uploads and self-reported records, so a public page
+  // that claims exchange data for everything contradicts the badge on the factsheet.
+  "only platform",
+  "No self-reporting",
+  "directly from exchange",
+  "backed by exchange",
+  "xchange-verified",
+  "xchange-Verified",
+  "independently verifiable",
+  "Verified by Quantalyze",
+  "Verified Strategies",
+  "verified strategies",
 ] as const;
+
+/**
+ * The Privacy Policy still says managers "publish exchange-verified trading strategies". Legal
+ * wording is the founder's to change (314 D-12), so this one hit is named here instead of being
+ * edited. It must stay exactly one: when the sentence is corrected, delete this entry.
+ */
+const FOUNDER_HELD = {
+  phrase: "xchange-verified",
+  file: "src/app/(marketing)/legal/privacy/page.tsx",
+} as const;
 
 /** A raw id shown in place of a name: `Strategy #1a2b3c4d`, `Exploratory #1a2b3c4d`. */
 const RAW_ID_PATTERN = /(Strategy|Exploratory) #[0-9a-f]{8}/;
@@ -191,6 +190,8 @@ const SCAN_ROOTS = [
   "src/app/(marketing)",
   "src/components/marketing",
   "src/components/legal",
+  "src/app/browse",
+  "src/app/portfolio-pdf",
   "scripts/build-security-packet.html",
 ] as const;
 
@@ -206,6 +207,8 @@ const CENSUS_FILES = [
   "src/app/(marketing)/security/page.tsx",
   "src/app/(marketing)/for-quants/page.tsx",
   "src/app/(marketing)/legal/terms/page.tsx",
+  "src/app/browse/page.tsx",
+  "src/app/browse/[slug]/page.tsx",
   "scripts/build-security-packet.html",
 ] as const;
 
@@ -293,7 +296,10 @@ const LINK_FILES = population(LINK_SCAN_ROOTS);
 describe("public-truth source census (192)", () => {
   for (const phrase of BANNED) {
     it(`no public marketing source carries "${phrase}"`, () => {
-      const hits = findHits(BANNED_FILES, phrase);
+      const all = findHits(BANNED_FILES, phrase);
+      const held = all.filter((h) => phrase === FOUNDER_HELD.phrase && h.startsWith(`${FOUNDER_HELD.file}:`));
+      expect(held).toHaveLength(phrase === FOUNDER_HELD.phrase ? 1 : 0);
+      const hits = all.filter((h) => !held.includes(h));
       expect(hits, `"${phrase}" is banned (TRUST-01); remove it at the surface`).toEqual([]);
     });
   }

@@ -119,13 +119,6 @@ const ANON_ROUTE_EXEMPTIONS: Array<{ file: string; select: string; auth: string;
       "Lane B (own-draft probe) runs after auth.getUser() returned a user: the `if (!user)` branch calls notFound() first. It uses the authenticated session client, which keeps SELECT on api_key_id.",
   },
   {
-    file: "src/app/(marketing)/page.tsx",
-    select: "id, aum",
-    auth: "const admin = createAdminClient();",
-    reason:
-      "Phase 285.1 D-06: the landing AUM headline is a SERVICE-ROLE read (`readLandingAum`), not an anonymous one, so the revoke of anon's SELECT on aum does not touch it. withPublishedOnly is its only row control and only the integer sum leaves the server. `auth` is the admin construction line, so the exemption cannot be satisfied by a session-client read that merely sits below an import.",
-  },
-  {
     file: "src/app/api/keys/feeds/route.ts",
     select: "id, name, status, api_key_id",
     auth: "export const GET = withAuth(",

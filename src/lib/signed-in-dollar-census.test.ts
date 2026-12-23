@@ -307,13 +307,6 @@ const KNOWN_TABLES = knownTables();
  */
 const SERVICE_ROLE_EXEMPTIONS: Exemption[] = [
   {
-    file: "src/app/(marketing)/page.tsx",
-    select: "id, aum",
-    auth: "const admin = createAdminClient();",
-    reason:
-      "The landing AUM headline (`readLandingAum`, Phase 285.1 D-06): a service-role read, so the revoke on authenticated and anon does not touch it. withPublishedOnly is its only row control and only the integer sum leaves the server.",
-  },
-  {
     file: "src/lib/factsheet/fetch-and-build-payload.ts",
     select:
       "id, name, codename, disclosure_tier, status, markets, strategy_types, description, subtypes, supported_exchanges, leverage_range, aum, max_capacity, avg_daily_turnover, start_date, benchmark, asset_class, returns_denominator_config, source, api_keys!strategies_api_key_id_fkey ( exchange ), strategy_analytics ( daily_returns, returns_series, computed_at, data_quality_flags, ${BY_BASIS_ALIASES}, computation_status, cumulative_return, volatility, max_drawdown, cagr, sharpe, sortino, calmar, trades_fetched_at, series_provenance, unit_segments, six_month_return, figure_defs_version:metrics_json->figure_defs_version, three_month:metrics_json->three_month, var_1d_95:metrics_json->var_1d_95, cvar:metrics_json->cvar, record_observations:metrics_json->record_observations, cagr_start:metrics_json->cagr_start, cagr_end:metrics_json->cagr_end, trade_metrics )",
