@@ -20,6 +20,7 @@ import pytest
 from services.reconciliation import (
     ReconciliationReport,
     diff_strategy_fills,
+    stale_sync_report,
 )
 
 
@@ -249,3 +250,30 @@ class TestIdMatchWithDisagreement:
         assert report.status == "discrepancies"
         assert report.discrepancy_count == 1
         assert report.discrepancies[0]["kind"] == "mismatch_price"
+
+
+# ---------------------------------------------------------------------------
+# (h) the stale report (Phase 306 D-10)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("last_fill_sync", "stored"),
+    [(NOW - timedelta(days=3), "2026-04-13T12:00:00+00:00"), (None, None)],
+)
+def test_a_stale_report_is_one_stale_sync_entry(last_fill_sync, stored) -> None:
+    """Stopped fill storage is one fact, not one discrepancy per fill."""
+    report = stale_sync_report(STRATEGY_ID, "2026-04-16", last_fill_sync)
+
+    assert report == ReconciliationReport(
+        strategy_id=STRATEGY_ID,
+        report_date="2026-04-16",
+        status="discrepancies",
+        discrepancy_count=1,
+        discrepancies=[
+            {
+                "kind": "stale_sync",
+                "exchange_fill_id": None,
+                "details": {"last_fill_sync": stored},
+            }
+        ],
+    )

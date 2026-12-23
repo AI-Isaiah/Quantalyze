@@ -32,10 +32,9 @@ we emit `mismatch_quantity` / `mismatch_price`. This is structurally
 separate from `id_drift` (same tuple, different id) — ID match with
 disagreeing numbers means something got rewritten.
 
-The `stale_sync` kind is reserved for the caller to emit when the
-exchange side is empty because the last sync is too old — we surface it
-as a valid discrepancy kind but do not classify it ourselves (no signal
-in the two-sided diff).
+The `stale_sync` kind never comes out of the diff: two lists cannot say
+when fills were last read. `stale_sync_report` builds that report, on the
+caller's word that the last fill sync is too old or not known.
 
 Status resolution:
   - zero discrepancies       → 'clean'
@@ -210,8 +209,28 @@ def _summarize(row: dict[str, Any]) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# Public entrypoint
+# Public entrypoints
 # ---------------------------------------------------------------------------
+
+def stale_sync_report(
+    strategy_id: str, report_date: str, last_fill_sync: datetime | None
+) -> ReconciliationReport:
+    """The report of a night on which nothing could be compared, because fills were last
+    synced too long ago (or, with ``last_fill_sync`` None, at no known time)."""
+    return ReconciliationReport(
+        strategy_id=strategy_id,
+        report_date=report_date,
+        status="discrepancies",
+        discrepancy_count=1,
+        discrepancies=[{
+            "kind": "stale_sync",
+            "exchange_fill_id": None,
+            "details": {
+                "last_fill_sync": last_fill_sync.isoformat() if last_fill_sync else None,
+            },
+        }],
+    )
+
 
 def diff_strategy_fills(
     strategy_id: str,

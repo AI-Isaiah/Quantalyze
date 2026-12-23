@@ -19804,39 +19804,18 @@ async def run_poll_allocator_positions_job(job: dict[str, Any]) -> DispatchResul
             pass
 
 
-async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
-    """Compare live exchange fills against stored `trades` rows for the past 24h.
+if TYPE_CHECKING:
+    from services.reconciliation import ReconciliationReport
 
-    Pre-flight: same as sync_trades (strategy + api_key load, circuit
-    breaker, decrypt, exchange create). Then:
-      1. Fetch raw fills from the exchange via services.exchange.fetch_raw_trades
-         (the same seam sync_trades uses — fill-level, not daily aggregates).
-      2. Select `trades` rows for this strategy with is_fill=true and
-         timestamp in the past 24h.
-      3. Call services.reconciliation.diff_strategy_fills to classify
-         each mismatch (two-stage: PRIMARY by fill_id, SECONDARY by tuple
-         with id_drift/N:M review escalation).
-      4. UPSERT the report into reconciliation_reports
-         ON CONFLICT (strategy_id, report_date).
-      5. If the report is non-clean, insert one `sync_failure` alert per
-         portfolio that contains this strategy (dedup'd by migration
-         042's partial unique index on (portfolio_id, alert_type) WHERE
-         acknowledged_at IS NULL).
 
-    On ccxt.RateLimitExceeded (429), stamps api_keys.last_429_at before
-    classifying so the circuit breaker kicks in for subsequent jobs.
-    """
-    ctx = await _exchange_preflight(job, "run_reconcile_strategy_job")
-    if isinstance(ctx, DispatchResult):
-        return ctx
-
-    strategy_id = job["strategy_id"]
-    now = datetime.now(timezone.utc)
-    since = now - timedelta(hours=24)
+async def _reconcile_window(
+    ctx: _ExchangeContext, strategy_id: str, since: datetime, until: datetime
+) -> ReconciliationReport:
+    """Steps 1 to 3 of ``run_reconcile_strategy_job``: fetch, load, diff. Closes the handle."""
     since_iso = since.isoformat()
     since_ms = parse_since_ms(None, preferred=since_iso)
 
-    # Step 1: fetch raw exchange fills (past 24h window).
+    # Step 1: fetch raw exchange fills.
     # NB: `fetch_raw_trades` is imported at module scope (services.exchange);
     # we re-import only `ColdStartSymbolDiscoveryError` here because it is a
     # rarely-raised sentinel. Importing `fetch_raw_trades` locally would shadow
@@ -19940,12 +19919,94 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
     # Step 3: run the pure-function diff.
     from services.reconciliation import diff_strategy_fills
 
-    report = diff_strategy_fills(
+    return diff_strategy_fills(
         strategy_id=strategy_id,
-        date_range=(since, now),
+        date_range=(since, until),
         exchange_fills=exchange_fills,
         db_fills=db_fills,
     )
+
+
+async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
+    """Compare live exchange fills against stored `trades` rows for the past 24h.
+
+    Pre-flight: same as sync_trades (strategy + api_key load, circuit
+    breaker, decrypt, exchange create). Then:
+      1. Fetch raw fills from the exchange via services.exchange.fetch_raw_trades
+         (the same seam sync_trades uses — fill-level, not daily aggregates).
+      2. Select `trades` rows for this strategy with is_fill=true and
+         timestamp in the past 24h.
+      3. Call services.reconciliation.diff_strategy_fills to classify
+         each mismatch (two-stage: PRIMARY by fill_id, SECONDARY by tuple
+         with id_drift/N:M review escalation).
+      4. UPSERT the report into reconciliation_reports
+         ON CONFLICT (strategy_id, report_date).
+      5. If the report is non-clean, insert one `sync_failure` alert per
+         portfolio that contains this strategy (dedup'd by migration
+         042's partial unique index on (portfolio_id, alert_type) WHERE
+         acknowledged_at IS NULL).
+
+    On ccxt.RateLimitExceeded (429), stamps api_keys.last_429_at before
+    classifying so the circuit breaker kicks in for subsequent jobs.
+    """
+    ctx = await _exchange_preflight(job, "run_reconcile_strategy_job")
+    if isinstance(ctx, DispatchResult):
+        return ctx
+
+    strategy_id = job["strategy_id"]
+    now = datetime.now(timezone.utc)
+
+    # When this strategy's fills were last read whole, or None when that is not known. A
+    # failed read raises: it is not "not known". ``load_strategy_fills_reread_bound`` is not
+    # used because it fails open.
+    def _load_last_fill_sync() -> datetime | None:
+        if not _RAW_TRADE_INGESTION_ENABLED:
+            return None
+        done = rows(
+            ctx.supabase.table("compute_jobs")
+            .select("claimed_at")
+            .eq("strategy_id", strategy_id)
+            .eq("kind", "sync_trades")
+            .eq("status", "done")
+            .order("claimed_at", desc=True)
+            .limit(1)
+            .execute()
+        )
+        if not done:
+            return None
+        # A failed or cut fill read leaves its job ``done`` and this row standing.
+        bound = one(
+            ctx.supabase.table("strategy_fills_reread_bounds")
+            .select("unread_from")
+            .eq("strategy_id", strategy_id)
+            .eq("api_key_id", ctx.key_row["id"])
+            .maybe_single()
+            .execute()
+        )
+        times = [done[0].get("claimed_at")] + ([bound.get("unread_from")] if bound else [])
+        try:
+            return min(datetime.fromisoformat(str(t)).astimezone(timezone.utc) for t in times)
+        except ValueError:
+            return None
+
+    until: datetime | None = None  # the end of the compared window; None: nothing to compare
+    try:
+        last_fill_sync = await db_execute(_load_last_fill_sync)
+        if last_fill_sync is not None and now - last_fill_sync <= timedelta(hours=24):
+            until = now
+    finally:
+        if until is None:  # no venue read follows, so nothing else closes the handle
+            try:
+                await aclose_exchange(ctx.exchange)
+            except Exception:  # pragma: no cover - defensive cleanup
+                pass
+
+    if until is None:
+        from services.reconciliation import stale_sync_report
+
+        report = stale_sync_report(strategy_id, now.strftime("%Y-%m-%d"), last_fill_sync)
+    else:
+        report = await _reconcile_window(ctx, strategy_id, until - timedelta(hours=24), until)
 
     # Step 4: UPSERT the report row.
     def _upsert_report() -> None:
@@ -20095,6 +20156,16 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
         f"Strategy {strategy_name} has {report.discrepancy_count} unreconciled "
         f"fills for {report.report_date}."
     )
+    if until is None:
+        read = (
+            f"fills were last read on {last_fill_sync:%Y-%m-%d %H:%M} UTC"
+            if last_fill_sync
+            else "no completed read of its fills is on record"
+        )
+        message = (
+            f"Strategy {strategy_name}: {read}, so the fills for "
+            f"{report.report_date} were not compared."
+        )
 
     if not portfolio_ids:
         return DispatchResult(outcome=DispatchOutcome.DONE)
