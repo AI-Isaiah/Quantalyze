@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.162.115] - 2026-12-23 — Phase 313: the daily calendar can be read on paper
+
+### Fixed
+- On a printed factsheet the month and weekday labels of the Daily Returns Calendar came out at about 5.6 pt. They print at 7 pt or more now, on My allocation too. The screen is unchanged.
+
+### Notes
+- Since v0.133.162.112 the compute date of a factsheet counts whole elapsed days for its colour as well as its text. The limits did not move (green up to 3 days, amber up to 7), but a factsheet computed 3 days and 14 hours ago now reads "fresh (3d)" where it read "stale (4d)". The end of the track record was already judged this way.
+
+### Tests
+- `e2e/factsheet-charts-width.spec.ts` measures the calendar's labels in the print layout, and that the calendar fits the paper.
 ## [0.133.162.114] - 2026-12-23 — Phase 313: the factsheet's error and "not available" pages look like the rest of the product
 
 ### Changed

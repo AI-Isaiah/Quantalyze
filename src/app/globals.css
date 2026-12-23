@@ -543,6 +543,11 @@ svg text {
     height: auto !important;
     min-width: 0 !important;
   }
+  /* The drawing is 770 units wide and its box as narrow as 494 px (My allocation, 1in margins), where
+     14.75 units print at 7.1 pt. */
+  .factsheet-v2-shell .factsheet-v2-calendar text {
+    font-size: 14.75px;
+  }
   .factsheet-v2-shell .factsheet-v2-calendar canvas {
     position: static !important;
     width: 100% !important;
