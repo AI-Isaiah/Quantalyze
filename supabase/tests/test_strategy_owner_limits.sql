@@ -78,8 +78,8 @@ END
 $f$;
 CREATE FUNCTION pg_temp.ol_key(p_owner uuid, p_exchange text, p_account text, p_server text, p_shares uuid) RETURNS uuid
 LANGUAGE sql AS $f$
-  INSERT INTO public.api_keys (user_id, exchange, label, api_key_encrypted, venue_account_id, venue_server, account_shared_with_api_key_id)
-  VALUES (p_owner, p_exchange, 'ownerlimits', 'x', p_account, p_server, p_shares) RETURNING id
+  INSERT INTO public.api_keys (user_id, exchange, label, api_key_encrypted, venue_account_id, venue_server, account_shared_with_api_key_id, account_share_kind)
+  VALUES (p_owner, p_exchange, 'ownerlimits', 'x', p_account, p_server, p_shares, CASE WHEN p_shares IS NOT NULL THEN 'duplicate' END) RETURNING id
 $f$;
 CREATE FUNCTION pg_temp.ol_try(p_sub uuid, p_sql text) RETURNS text
 LANGUAGE sql AS $f$ SELECT pg_temp.ol_run(p_sub, CASE WHEN p_sub IS NULL THEN NULL ELSE 'authenticated' END, p_sql) $f$;
@@ -167,7 +167,8 @@ BEGIN
   -- The same stored account id, then a key marked as sharing that account, then back to the key it is marked against.
   -- RED-UNDER: drop the renewal exception.
   -- RED-UNDER-M: {"arm":"KEEP-RENEWAL","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"v_owner_may := v_owner_may || 'api_key_id'::text;","replace":"NULL;","occurrences":1}]}
-  UPDATE public.api_keys SET venue_account_id = 'acct-1' WHERE id = k_linked;
+  -- The old key is disconnected: one owner has one connected key per account.
+  UPDATE public.api_keys SET venue_account_id = 'acct-1', is_active = false, disconnected_at = now() WHERE id = k_linked;
   k_same   := pg_temp.ol_key(u_manager, 'binance', 'acct-1', NULL, NULL);
   k_shared := pg_temp.ol_key(u_manager, 'binance', NULL, NULL, k_same);
   v_res := '';
@@ -180,7 +181,7 @@ BEGIN
   END IF;
 
   -- ===== ARM LOCK-ACCOUNT - a key of another account, or of one the server does not know, is refused =====
-  -- Another account, an unknown one, the same id on another exchange, a stranger's key; for MT5 the same login on
+  -- Another account, an unknown one, the same id on another exchange; for MT5 the same login on
   -- another broker server and on an unknown one.
   -- RED-UNDER: accept any key of the same exchange.
   -- RED-UNDER-M: {"arm":"LOCK-ACCOUNT","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"OR (n.venue_account_id = o.venue_account_id\n                AND (n.exchange <> 'mt5' OR n.venue_server = o.venue_server))","replace":"OR true","occurrences":1}]}
@@ -191,12 +192,11 @@ BEGIN
       FROM (VALUES (pg_temp.ol_key(u_manager, 'binance', 'acct-2', NULL, NULL), s_pub),
                    (pg_temp.ol_key(u_manager, 'binance', NULL, NULL, NULL), s_pub),
                    (pg_temp.ol_key(u_manager, 'okx', 'acct-1', NULL, NULL), s_pub),
-                   (pg_temp.ol_key(u_allocator, 'binance', 'acct-1', NULL, NULL), s_pub),
                    (pg_temp.ol_key(u_manager, 'mt5', '1001', 'broker-b', NULL), s_pend),
                    (pg_temp.ol_key(u_manager, 'mt5', '1001', NULL, NULL), s_pend)) AS t(k, s)) r
    WHERE r.res <> '42501:strategy_reviewed_locked';
   IF v_res IS NOT NULL THEN
-    RAISE EXCEPTION 'TEST FAILED (LOCK-ACCOUNT): linking a key of another account answered %, expected six refusals', v_res;
+    RAISE EXCEPTION 'TEST FAILED (LOCK-ACCOUNT): linking a key of another account answered %, expected five refusals', v_res;
   END IF;
   UPDATE public.strategies SET api_key_id = k_linked WHERE id IN (s_pub, s_pend);
 

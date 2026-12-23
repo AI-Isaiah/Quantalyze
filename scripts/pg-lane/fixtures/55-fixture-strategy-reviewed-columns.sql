@@ -18,6 +18,7 @@ ALTER TABLE public.strategies
 ALTER TABLE public.api_keys
   ADD COLUMN IF NOT EXISTS venue_account_id               TEXT,
   ADD COLUMN IF NOT EXISTS venue_server                   TEXT,
-  ADD COLUMN IF NOT EXISTS account_shared_with_api_key_id UUID;
+  ADD COLUMN IF NOT EXISTS account_shared_with_api_key_id UUID,
+  ADD COLUMN IF NOT EXISTS account_share_kind             TEXT;
 GRANT SELECT (id, user_id, exchange, venue_account_id, venue_server, account_shared_with_api_key_id) ON public.api_keys TO authenticated;
 ALTER TABLE public.discovery_categories ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE;
