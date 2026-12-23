@@ -5,7 +5,7 @@
  * (NOT viewport — switching tabs hides it via the tabpanel hidden attr).
  *
  *   - diff count chip ("No changes yet" | "1 change" | "N changes")
- *   - delta summary line ("+0.3 Sharpe · −4% Max DD" | "No material change yet.")
+ *   - delta summary line ("+0.3 Sharpe · −4% Max DD" | "The result is about the same.")
  *   - Reset (ghost; hover-destructive) — onResetRequested
  *   - Commit scenario (accent; disabled when diff_count = 0) — onCommitRequested
  *   - role="region" aria-label="Scenario draft summary and actions" landmark
@@ -114,7 +114,7 @@ describe("ScenarioFooter", () => {
     expect(monoEl!.textContent).toMatch(/Sharpe|Max DD/);
   });
 
-  it("T_F5 No deltas above noise floor (all tier=muted) → 'No material change yet.'", () => {
+  it("T_F5 No deltas above noise floor (all tier=muted) → 'The result is about the same.'", () => {
     render(
       <ScenarioFooter
         diffCount={2}
@@ -124,7 +124,15 @@ describe("ScenarioFooter", () => {
       />,
     );
 
-    expect(screen.getByText("No material change yet.")).toBeTruthy();
+    expect(screen.getByText("The result is about the same.")).toBeTruthy();
+  });
+
+  it("no delta at all (no live allocation) → says there is nothing to compare with", () => {
+    render(
+      <ScenarioFooter diffCount={4} deltaSummary={[]} onResetRequested={() => {}} onCommitRequested={() => {}} />,
+    );
+    expect(screen.getByText("Nothing to compare with yet.")).toBeTruthy();
+    expect(screen.queryByText("The result is about the same.")).toBeNull();
   });
 
   it("T_F6 click Reset → onResetRequested fires", () => {

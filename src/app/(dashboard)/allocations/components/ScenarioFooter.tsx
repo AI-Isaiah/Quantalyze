@@ -20,8 +20,9 @@
  * Contract:
  *   - Left: live diff count chip — "{N} changes" / "1 change" / "No changes yet"
  *   - Center: compact delta summary — top 3 non-muted deltas joined by " · "
- *     (Geist Mono / font-mono); falls back to "No material change yet."
- *     when every delta is below the noise floor.
+ *     (Geist Mono / font-mono); falls back to "The result is about the same."
+ *     when every delta is below the noise floor, and to "Nothing to compare
+ *     with yet." when there is no delta.
  *   - Right: ghost Reset (hover-destructive) + accent Commit (disabled when
  *     diff_count = 0).
  *
@@ -45,7 +46,7 @@ export interface ScenarioFooterDeltaItem {
    *   - "muted"    → |Δ| < noise floor (no material change)
    *
    * Footer renders only NON-muted entries in the summary line. When every
-   * entry is muted, the footer falls back to "No material change yet."
+   * entry is muted, the footer falls back to "The result is about the same."
    */
   tier: "positive" | "negative" | "muted";
 }
@@ -113,7 +114,8 @@ export function ScenarioFooter({
   // N-FOOT item (h)). At zero diffs the chip alone says "No changes yet".
   // Mirroring that phrase into this slot was the (h) defect: the empty state
   // printed twice. With diffs:
-  //   - all-muted deltas  → "No material change yet."
+  //   - all-muted deltas  → "The result is about the same."
+  //   - no delta          → "Nothing to compare with yet."
   //   - some non-muted    → top 3 in "{value} {label}" form, each its own
   //                         nowrap span, joined by " · " so wrapping happens
   //                         between items, never inside one
@@ -141,8 +143,13 @@ export function ScenarioFooter({
         </span>
         {hasDiffs && (
           <span className="font-mono text-fixed-13 font-medium tabular-nums text-text-secondary">
+            {/* Phase 315: "4 changes" beside "No material change yet" read as a contradiction. The
+                first counts the edits, this speaks of the result. No delta at all means there is
+                no live allocation (or no figure yet) to compare with. */}
             {mutedOnly
-              ? "No material change yet."
+              ? deltaSummary.length > 0
+                ? "The result is about the same."
+                : "Nothing to compare with yet."
               : summaryItems.map((item, i) => (
                   <span key={item}>
                     {i > 0 ? " · " : null}

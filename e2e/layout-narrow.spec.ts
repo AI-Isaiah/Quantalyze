@@ -198,7 +198,7 @@ test.describe("composed scenario — N-FOOT", () => {
 // Phase 201.1 D-06 / U-10 (POLISHRESIDUALS). The sticky bar's summary group was `flex-1`
 // (`flex: 1 1 0%`) inside a `flex-wrap` row, so the line-breaker counted it as 0px wide, the action
 // group (about 210px) always shared line one with it, and at 390px the summary was left about
-// 100px: "No material change yet." wrapped one word per line. A real basis (14rem) on the summary
+// 100px: the sentence wrapped one word per line. A real basis (14rem) on the summary
 // group makes the actions wrap to a second row at narrow widths and share the line at 768 and up.
 // The widths are spec-local: `VIEWPORTS` is shared with the authed reflow sweep (founder decision,
 // "390px floor") and is not edited here.
@@ -208,7 +208,8 @@ const FOOT_WRAP_VIEWPORTS: { id: string; width: number; height: number }[] = [
   { id: "V768", width: 768, height: 1024 },
   { id: "V1280", width: 1280, height: 800 },
 ];
-const FOOT_SENTENCE = "No material change yet.";
+// The composed book has no live allocation beside it (Phase 315 wording).
+const FOOT_SENTENCE = "Nothing to compare with yet.";
 // The bar sits inside the page's own gutters, and from md the sidebar takes its column too: at a
 // 768px viewport the bar is 396px wide, short of the ~482px a one-row bar needs (14rem summary +
 // gap + ~214px of actions + 32px padding). So 768 is a TWO-row width, not a one-row one. The
