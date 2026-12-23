@@ -509,6 +509,12 @@ svg text {
 /* Print: collapse interactive chrome, single-column body, ensure SVGs print at
    their intrinsic size, force light backgrounds, never split a chart panel. */
 @media print {
+  /* Signed-in pages (DashboardChrome) scroll inside <main>, so paper got the first
+     screen only. Paper takes the whole page, without the bars: a fixed bar repeats on
+     every sheet and covers a line of it. */
+  #main-content { margin-left: 0; overflow: visible; }
+  :has(> #main-content) > :not(#main-content),
+  #main-content > .sticky { display: none; }
   .factsheet-v2-no-print { display: none !important; }
   .factsheet-v2-shell {
     max-width: none !important;

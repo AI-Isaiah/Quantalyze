@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.162.117] - 2026-12-23 — A printed signed-in page is whole, and two CI checks no longer fail by chance
+
+Three small fixes in one run: the printed page belongs to Phase 312, the two CI fixes to Phase 310. No migration, no analytics change, no figure moves.
+
+### Fixed
+- **A printed signed-in page is whole.** Those pages scroll inside their own frame, and paper has no scroll, so only the first screen was printed. The whole page is printed now, without the navigation bars. Public pages print as before.
+- **A CI job no longer fails because one of the runner's own connections holds a port of the test database.** The start script has reserved its ports since #1589, but a connection opened before that keeps its port, and for 60 seconds after it is closed. The script now waits until no such connection is left, at most 3 minutes, and then starts. It failed `main` on 2026-12-23: port 54422 was held by a connection that had closed at most 3 seconds before the ports were reserved.
+- **The self-test of `scripts/ci-apt.sh` no longer fails on a slow runner.** In three scenarios the last simulated attempt had one second. A slow runner did not finish it, and the kill hid the message under test. It failed `main` once on 2026-12-23. Every attempt there now gets at least 3 seconds. How packages are installed does not change.
+
+### Tests
+- `e2e/reflow.spec.ts` prints a long page in the signed-in frame and expects more than two sheets and no bars. It reads the frame's classes from `DashboardChrome.tsx`.
+- `local-stack-lane-wiring.test.ts` runs the start script with a connection that disappears after three looks, and with one that never does. Both were seen red without the wait.
+- With a simulated command that takes 1.3 seconds, the old self-test fails with the message seen on `main`, and the new one passes.
+
 ## [0.133.162.115] - 2026-12-23 — Phase 313: the daily calendar can be read on paper
 
 ### Fixed
