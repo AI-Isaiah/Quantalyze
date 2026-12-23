@@ -1860,7 +1860,7 @@ BEGIN
   -- no history at all, so the loop's link check is the only thing between it and a hard DELETE (the foreign key would silently SET NULL the
   -- surviving strategy's link). After the cron the key is LIVE, with its credentials, and the survivor still links it.
   -- RED-UNDER: make both checks of the sweep loop see a strategies.api_key_id link only on a key WITH a history in migration
-  --            20261224030000, so the three arms above stay green. The key is erased and the surviving strategy loses its link.
+  --            20261224070000, so the three arms above stay green. The key is erased and the surviving strategy loses its link.
   -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224070000_draft_sweeps_keep_older_key.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 2, "nth": 1}, {"kind": "edit", "file": "supabase/migrations/20261224070000_draft_sweeps_keep_older_key.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronstep3strat');

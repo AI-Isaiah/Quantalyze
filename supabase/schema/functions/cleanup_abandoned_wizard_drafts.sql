@@ -13,7 +13,9 @@
 --
 -- WHAT IT DOES. A key older than the draft is never a sweep candidate. create_wizard_strategy inserts the key and the
 -- draft in ONE transaction, so both carry the same created_at, and add_wizard_composite_key creates the draft before or
--- with the key. Only a reused key is older. The discard route has the same rule in the same change
+-- with the key. So an older key is a reused one. One exception, in the safe direction: two overlapping
+-- add_wizard_composite_key calls of one session can stamp a key a few milliseconds before the draft (now() is the
+-- transaction start), and that key is then kept. The discard route has the same rule in the same change
 -- (src/app/api/strategies/draft/[id]/route.ts).
 --
 -- RE-BASED on the newest definition across all migrations, 20261224030000. Step 3 (the per-key loop, its locks and its lock
