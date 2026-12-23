@@ -99,8 +99,8 @@ const CONTROLS: { label: string; path: string; mustContain: string }[] = [
   // Phase 200 gap closure (2026-11-11): the shared dialog primitive's Close.
   {
     label:
-      "Modal header Close (shared by every dialog: 44x44 like ui/Button md, glyph held in place by -my-3 -mr-3)",
-    path: join(REPO, "src/components/ui/Modal.tsx"),
+      "Modal header Close (shared by every dialog and drawer: 44x44 like ui/Button md, glyph held in place by -my-3 -mr-3)",
+    path: join(REPO, "src/components/ui/CloseButton.tsx"),
     mustContain: "inline-flex h-11 w-11 shrink-0 items-center justify-center",
   },
 ];

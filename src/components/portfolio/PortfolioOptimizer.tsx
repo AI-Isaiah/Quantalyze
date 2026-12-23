@@ -118,7 +118,7 @@ function formatMetric(value: number | null, unit: MetricUnit): string {
 // opens the same bubble with the note appended, on a trigger carrying the same `data-term`
 // and the same classes (`PortfolioOptimizer.test.tsx` pins the two classNames equal).
 const TERM_TRIGGER_CLASSES =
-  "cursor-help underline decoration-dotted decoration-1 decoration-text-muted underline-offset-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 print:no-underline";
+  "cursor-help underline decoration-dotted decoration-1 decoration-text-muted underline-offset-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent print:no-underline";
 
 function MetricLabel({
   term,
