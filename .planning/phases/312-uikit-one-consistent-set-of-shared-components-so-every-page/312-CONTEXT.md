@@ -26,6 +26,8 @@ Out: page layouts (315), the factsheet (313), public pages (314), any figure's v
 - **D-10 An error page says what failed, not what is safe.** The first version said "Your data is unchanged". Both reviewers showed it can be false: a page can fail while it reloads after a successful save. A boundary cannot know, so it says nothing about data.
 - **D-11 Three PRs instead of five.** CI capacity: colours, navigation and side panels are one PR after the parts.
 - **D-12 The minus sign is held.** Changing the default breaks tests in #1564, #1604, #1609 and #1618, so it goes with the held follow-up.
+- **D-13 The sidebar starts at 1024px.** DESIGN.md said "desktop only" without a width. The BEFORE pictures of 2026-12-23 show the sidebar taking a third of a 768px screen. DESIGN.md now names the width. Listed as a founder choice.
+- **D-14 `<main>` is positioned.** It is the shell's only scroller. An absolute `sr-only` child that found no positioned ancestor lengthened the document, so the window scrolled on past the footer.
 </decisions>
 
 <canonical_refs>

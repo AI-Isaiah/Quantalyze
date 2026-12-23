@@ -6,8 +6,8 @@ reviewers: [gsd-code-reviewer, silent-failure-hunter]
 status: fixed
 findings:
   critical: 0
-  high: 0
-  medium: 18
+  high: 1
+  medium: 20
 ---
 
 # Phase 312: review
@@ -35,6 +35,15 @@ Re-review of the fixes: clean.
 | Shortcuts wrote decisions behind an open panel (older) | off while a dialog is open |
 | Two request dialogs could be closed while sending (older) | `busy` |
 | A Holdings test pinned the old amber | updated |
+
+## PR-2, dashboard shell and AA follow-up (added after the BEFORE pictures)
+| Finding | Fix |
+|---|---|
+| HIGH: the tone census still pinned the old count for the commit drawer | pin moved |
+| Turning a tablet with the menu open left the page inert | the menu closes at the sidebar width |
+| The percentile badge fell to 4.46:1 on the factsheet's ground | lighter tint, tested on that ground |
+
+Not ours, passed to Phase 314: the filter bar covers the header on `/browse/<category>`.
 
 ## HELD PR, minus sign and held files
 | Finding | Fix |
