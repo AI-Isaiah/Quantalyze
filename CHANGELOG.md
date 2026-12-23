@@ -16,7 +16,7 @@
 - The private link button's own check for the login redirect, which can no longer happen.
 
 ### Tests
-- The proxy test covers the four calls seen on production and the API paths that must never become public. Each changed screen has a test that fails on its old source. Two browser specs that expected the redirect now expect the 401.
+- The proxy test covers the four calls seen on production and the API paths that must never become public. Each changed screen has a test that fails on its old source. Two browser specs that expected the redirect now expect the 401, and the guard on the watchlist spec requires it to check that the proxy sent it.
 
 ### Notes
 - Public API routes, scheduled jobs and the digest never reach this check and are unchanged. `/api/webhooks/resend` is not a public route, so it was already unreachable; it now answers 401 instead of a redirect.
