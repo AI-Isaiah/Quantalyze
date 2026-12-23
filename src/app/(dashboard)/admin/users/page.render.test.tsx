@@ -23,6 +23,8 @@ vi.mock("@/lib/admin", () => ({
   isAdminUser: vi.fn(async () => true),
 }));
 
+const failing = vi.hoisted(() => ({ table: null as string | null }));
+
 const DATA = vi.hoisted(
   () =>
     ({
@@ -45,7 +47,11 @@ vi.mock("@/lib/supabase/admin", () => ({
         builder[method] = () => builder;
       }
       builder.then = (resolve: (v: unknown) => unknown) =>
-        resolve({ data: DATA[table], error: null });
+        resolve(
+          failing.table === table
+            ? { data: null, error: { message: "read failed" } }
+            : { data: DATA[table], error: null },
+        );
       return builder;
     },
   }),
@@ -68,5 +74,15 @@ describe("/admin/users labels", () => {
     // Raw values never render.
     expect(text).not.toContain("quant_manager");
     expect(text).not.toContain("legacy admin");
+  });
+});
+
+// Phase 315: a failed read used to render "No users found." or every user without a role.
+describe("/admin/users - a failed read is an error, never an empty list", () => {
+  it.each(["profiles", "user_app_roles"])("a failed %s read throws to the error page", async (table) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    failing.table = table;
+    await expect(AdminUsersPage()).rejects.toThrow("users query failed");
+    failing.table = null;
   });
 });

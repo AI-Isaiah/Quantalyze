@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
+import { Button } from "@/components/ui/Button";
 
 // Critical-only ack-able banner. Spec: docs/notes/alert-routing-v1.md.
 
@@ -22,6 +23,7 @@ interface AlertBannerProps {
 export function AlertBanner({ portfolioId }: AlertBannerProps) {
   const [alerts, setAlerts] = useState<CriticalAlert[]>([]);
   const [acking, setAcking] = useState(false);
+  const [ackFailed, setAckFailed] = useState(false);
   // True when the most recent fetch returned 5xx — we render a small
   // inline hint so the user knows the critical-alert check failed.
   // 4xx and network errors don't surface (advisory banner; we still
@@ -70,6 +72,7 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
     if (alerts.length === 0 || acking) return;
     const [head, ...rest] = alerts;
     setAcking(true);
+    setAckFailed(false);
 
     // Optimistic: drop the head row immediately. If the POST fails we
     // restore it. The banner's idempotent server route makes the
@@ -81,11 +84,15 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
         `/api/alerts/${encodeURIComponent(head.id)}/acknowledge`,
         { method: "POST" },
       );
-      if (!res.ok && res.status !== 204) {
+      if (!res.ok) {
+        console.error("[AlertBanner] acknowledge failed", { status: res.status });
         setAlerts(previous);
+        setAckFailed(true);
       }
-    } catch {
+    } catch (err) {
+      console.error("[AlertBanner] acknowledge threw", { err });
       setAlerts(previous);
+      setAckFailed(true);
     } finally {
       setAcking(false);
     }
@@ -98,7 +105,7 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
     // assuming "no critical alerts").
     return (
       <p
-        className="hidden md:block mb-2 text-caption text-text-muted"
+        className="mb-2 text-caption text-text-muted"
         role="status"
       >
         <DegradeLine
@@ -116,10 +123,9 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
     <div
       role="alert"
       aria-live="polite"
-      className="hidden md:flex items-center justify-between mb-6 px-6 border-t border-negative bg-[#FEF2F2]"
-      style={{ height: "56px" }}
+      className="mb-6 flex min-h-14 flex-col gap-2 border-t border-negative bg-negative/5 px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4 md:px-6"
     >
-      <div className="flex items-center gap-3 min-w-0">
+      <div className="flex min-w-0 items-center gap-3">
         {/* TYPE-02 (truncation-audit AlertBanner:127) — the critical-alert
             message is meaningful prose; wrap it (`break-words min-w-0`) so the
             text is never silently single-line-clipped. The +N overflow chip
@@ -128,19 +134,26 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
           {head.message}
         </p>
         {extra > 0 && (
-          <span className="shrink-0 rounded bg-[#FECACA] px-2 py-0.5 text-micro tracking-wider uppercase text-text-primary">
+          <span className="shrink-0 rounded bg-negative/20 px-2 py-0.5 text-micro tracking-wider uppercase text-text-primary">
             +{extra} more
           </span>
         )}
       </div>
-      <button
-        type="button"
-        onClick={handleAcknowledge}
-        disabled={acking}
-        className="h-6 min-w-6 text-negative hover:underline disabled:opacity-50 disabled:cursor-not-allowed text-body"
-      >
-        Acknowledge
-      </button>
+      <div className="flex shrink-0 flex-wrap items-center gap-3">
+        {ackFailed && (
+          <p className="text-caption text-text-secondary">
+            The alert could not be acknowledged. Try again.
+          </p>
+        )}
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={handleAcknowledge}
+          disabled={acking}
+        >
+          Acknowledge
+        </Button>
+      </div>
     </div>
   );
 }

@@ -17,18 +17,27 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   const [loading, setLoading] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [showDataGate, setShowDataGate] = useState(false);
+  const [failure, setFailure] = useState<string | null>(null);
   const router = useRouter();
 
-  async function updateStatus(newStatus: string) {
+  /** True when the row was updated. A refused update says so and changes nothing else. */
+  async function updateStatus(newStatus: string, failureText: string): Promise<boolean> {
     setLoading(true);
+    setFailure(null);
     const supabase = createClient();
     const { error } = await supabase
       .from("strategies")
       .update({ status: newStatus, review_note: null })
       .eq("id", strategyId);
     setLoading(false);
+    if (error) {
+      console.error("[StrategyActions] status update failed:", error.message);
+      setFailure(failureText);
+      return false;
+    }
     setConfirmArchive(false);
-    if (!error) router.refresh();
+    router.refresh();
+    return true;
   }
 
   async function handleSubmitForReview() {
@@ -36,7 +45,10 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
       setShowDataGate(true);
       return;
     }
-    await updateStatus("pending_review");
+    // The founder is told only about a submission that was stored.
+    if (!(await updateStatus("pending_review", "The strategy was not submitted. Try again."))) {
+      return;
+    }
     // Notify founder (fire-and-forget)
     fetch("/api/admin/notify-submission", {
       method: "POST",
@@ -60,25 +72,25 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         >
           {loading ? "Submitting..." : "Submit for Review"}
         </Button>
+        {failure && (
+          <p role="alert" className="text-caption text-negative">
+            {failure}
+          </p>
+        )}
 
         <Modal
           open={showDataGate}
           onClose={() => setShowDataGate(false)}
-          title="Connect Your Data"
+          title="Connect your data"
         >
           <div className="space-y-4">
             <p className="text-sm text-text-secondary">
               Before submitting your strategy for review, you need to provide performance data.
             </p>
-            <div className="rounded-lg border border-accent/30 bg-accent/5 p-4">
-              <p className="text-sm font-medium text-text-primary mb-1">
-                Teams with verified API data get 3x more allocator interviews
-              </p>
-              <p className="text-xs text-text-muted">
-                Connecting a read-only exchange API key proves your track record is real.
-                Allocators trust verified data significantly more than self-reported PnL.
-              </p>
-            </div>
+            <p className="text-sm text-text-secondary">
+              A read-only key lets us compute your track record from the exchange. A CSV upload is
+              labelled &ldquo;CSV uploaded&rdquo; on your factsheet.
+            </p>
             <div className="flex flex-col gap-2">
               <Button
                 onClick={() => {
@@ -86,16 +98,16 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
                   router.push(`/strategies/${strategyId}/edit`);
                 }}
               >
-                Connect API Key (recommended)
+                Connect an API key
               </Button>
               <Button
                 variant="secondary"
                 onClick={() => {
                   setShowDataGate(false);
-                  router.push(`/strategies/${strategyId}/edit`);
+                  router.push("/strategies/new/wizard?source=csv");
                 }}
               >
-                Upload CSV instead
+                Start a new strategy from a CSV
               </Button>
               <button
                 onClick={() => setShowDataGate(false)}
@@ -120,7 +132,10 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => setConfirmArchive(true)}
+          onClick={() => {
+            setFailure(null);
+            setConfirmArchive(true);
+          }}
           disabled={loading}
         >
           Archive
@@ -133,11 +148,16 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           <p className="text-sm text-text-secondary mb-4">
             This will remove the strategy from discovery. You can restore it later.
           </p>
+          {failure && (
+            <p role="alert" className="mb-4 text-small text-negative">
+              {failure}
+            </p>
+          )}
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setConfirmArchive(false)}>
               Cancel
             </Button>
-            <Button variant="danger" onClick={() => updateStatus("archived")} disabled={loading}>
+            <Button variant="danger" onClick={() => updateStatus("archived", "The strategy was not archived. Try again.")} disabled={loading}>
               {loading ? "Archiving..." : "Archive"}
             </Button>
           </div>
@@ -148,14 +168,21 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
 
   if (status === "archived") {
     return (
-      <Button
-        size="sm"
-        variant="ghost"
-        onClick={() => updateStatus("draft")}
-        disabled={loading}
-      >
-        Restore to Draft
-      </Button>
+      <>
+        <Button
+          size="sm"
+          variant="ghost"
+          onClick={() => updateStatus("draft", "The strategy was not restored. Try again.")}
+          disabled={loading}
+        >
+          Restore to Draft
+        </Button>
+        {failure && (
+          <p role="alert" className="text-caption text-negative">
+            {failure}
+          </p>
+        )}
+      </>
     );
   }
 

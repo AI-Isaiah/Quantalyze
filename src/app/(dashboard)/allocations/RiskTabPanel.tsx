@@ -37,6 +37,14 @@ const RISK_WIDGETS: readonly WidgetId[] = [
   "correlation-matrix",
 ] as const;
 
+// These three draw their chart with `height="100%"`, which is zero unless an
+// ancestor has a height. The tile owns it, so every chart on this grid has one.
+const CHART_TILES: ReadonlySet<WidgetId> = new Set([
+  "tail-risk",
+  "risk-decomposition",
+  "alpha-beta-decomposition",
+]);
+
 export function RiskTabPanel(props: MyAllocationDashboardPayload) {
   // Every widget reads the book the Overview charts, through the one adapter.
   const data = bookRiskInput(props);
@@ -62,7 +70,7 @@ export function RiskTabPanel(props: MyAllocationDashboardPayload) {
           <div
             key={id}
             data-widget-id={id}
-            className="rounded-lg border border-border bg-surface p-4"
+            className={`rounded-lg border border-border bg-surface p-4 ${CHART_TILES.has(id) ? "h-72" : ""}`}
           >
             <Suspense
               fallback={

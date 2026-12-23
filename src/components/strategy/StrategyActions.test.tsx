@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, within, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
@@ -181,5 +181,57 @@ describe("<StrategyActions> — M-1152", () => {
     expect(
       screen.getByRole("button", { name: "Restore to Draft" }),
     ).toBeInTheDocument();
+  });
+});
+
+// Phase 315: a refused status update used to close the dialog without a word, and the founder was
+// told about a submission that was never stored.
+describe("<StrategyActions> — a refused update is shown", () => {
+  beforeEach(() => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockEq.mockResolvedValue({ error: { message: "row refused" } });
+  });
+
+  it("a refused submit says so and does not notify the founder", async () => {
+    const fetchSpy = vi.spyOn(global, "fetch");
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
+    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The strategy was not submitted. Try again.",
+    );
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(mockRouterRefresh).not.toHaveBeenCalled();
+  });
+
+  it("a refused archive keeps the dialog open with the message in it", async () => {
+    render(<StrategyActions strategyId={STRATEGY_ID} status="published" />);
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
+    const dialog = screen.getByRole("dialog");
+    fireEvent.click(within(dialog).getByRole("button", { name: "Archive" }));
+    expect((await within(dialog).findByRole("alert")).textContent).toBe(
+      "The strategy was not archived. Try again.",
+    );
+    expect(dialog).toHaveAttribute("open");
+  });
+
+  it("a refused restore says so", async () => {
+    render(<StrategyActions strategyId={STRATEGY_ID} status="archived" />);
+    fireEvent.click(screen.getByRole("button", { name: "Restore to Draft" }));
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "The strategy was not restored. Try again.",
+    );
+  });
+});
+
+describe("<StrategyActions> — the data gate states only what the product does", () => {
+  it("makes no claim about interviews and sends a CSV to the page that can take one", () => {
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" />);
+    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).not.toMatch(/3x|interviews|significantly/i);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Start a new strategy from a CSV" }),
+    );
+    expect(mockRouterPush).toHaveBeenCalledWith("/strategies/new/wizard?source=csv");
   });
 });

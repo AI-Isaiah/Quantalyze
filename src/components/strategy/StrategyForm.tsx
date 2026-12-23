@@ -371,15 +371,10 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
       {mode === "create" && (
         <Card>
           <h2 className="text-lg font-semibold text-text-primary mb-4">Data Source</h2>
-          <div className="rounded-lg border border-accent/30 bg-accent/5 p-4 mb-4">
-            <p className="text-sm font-medium text-text-primary mb-1">
-              Teams with verified API data get 3x more allocator interviews
-            </p>
-            <p className="text-xs text-text-muted">
-              Connecting a read-only exchange API key proves your track record is real.
-              Allocators trust verified data significantly more than self-reported PnL.
-            </p>
-          </div>
+          <p className="mb-4 text-sm text-text-secondary">
+            A read-only key lets us compute your track record from the exchange. A CSV upload is
+            labelled &ldquo;CSV uploaded&rdquo; on your factsheet.
+          </p>
           <div className="flex gap-3">
             <Button
               type="button"
@@ -475,16 +470,8 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
       <Modal open={showNoApiWarning} onClose={() => setShowNoApiWarning(false)} title="Connect Your Data">
         <div className="space-y-4">
           <p className="text-sm text-text-secondary">
-            You haven&apos;t connected an API key. Strategies with verified exchange data get significantly more attention from allocators.
+            You haven&apos;t connected an API key. A read-only key lets us compute your track record from the exchange.
           </p>
-          <div className="rounded-lg border border-accent/30 bg-accent/5 p-4">
-            <p className="text-sm font-medium text-text-primary mb-1">
-              Teams with verified API data get 3x more allocator interviews
-            </p>
-            <p className="text-xs text-text-muted">
-              Connecting a read-only exchange API key proves your track record is real.
-            </p>
-          </div>
           <div className="flex flex-col gap-2">
             <Button type="button" onClick={() => { setShowNoApiWarning(false); setShowApiModal(true); }}>
               Connect API Key (recommended)

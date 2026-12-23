@@ -39,6 +39,10 @@ interface EvalMetrics {
   missed: MissedRow[];
 }
 
+// Both must hold: a high hit rate on a handful of intros proves nothing.
+const GATE_HIT_RATE = 0.4;
+const GATE_INTROS = 20;
+
 interface MatchEvalDashboardProps {
   /**
    * When set, scopes all metrics queries to allocators tagged into the
@@ -229,8 +233,12 @@ export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {})
         />
         <Kpi
           label="Graduation gate"
-          value={metrics.hit_rate_top_3 >= 0.4 ? "YES" : "NO"}
-          subtitle="40% top-3 + 20+ intros"
+          value={
+            metrics.hit_rate_top_3 >= GATE_HIT_RATE && metrics.intros_shipped >= GATE_INTROS
+              ? "Yes"
+              : "Not yet"
+          }
+          subtitle={`${metrics.intros_shipped} of ${GATE_INTROS} intros · top-3 ${(metrics.hit_rate_top_3 * 100).toFixed(0)}% of 40%`}
         />
       </div>
 

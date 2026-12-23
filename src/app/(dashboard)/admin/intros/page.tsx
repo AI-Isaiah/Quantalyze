@@ -113,13 +113,19 @@ export default async function AdminIntrosPage() {
   const admin = createAdminClient();
 
   // Pull recent contact_requests; cap to 200 to keep the page bounded.
-  const { data: requestsRaw } = await admin
+  const { data: requestsRaw, error: requestsError } = await admin
     .from("contact_requests")
     .select(
       "id, created_at, status, source, replacement_for, snapshot_status, allocator_id, strategy_id, message, mandate_context, portfolio_snapshot",
     )
     .order("created_at", { ascending: false })
     .limit(200);
+
+  // A failed read must not render as "No intro requests yet".
+  if (requestsError) {
+    console.error("[admin/intros] requests query failed", requestsError);
+    throw new Error("intro requests query failed");
+  }
 
   const rows = (requestsRaw ?? []) as ContactRequestRow[];
 
@@ -139,12 +145,19 @@ export default async function AdminIntrosPage() {
           .from("profiles")
           .select("id, display_name, email, company")
           .in("id", allocatorIds)
-      : Promise.resolve({ data: [] as Array<{ id: string; display_name: string | null; email: string | null; company: string | null }> }),
+      : Promise.resolve({ data: [] as Array<{ id: string; display_name: string | null; email: string | null; company: string | null }>, error: null }),
     strategyIds.length > 0
       ? admin.from("strategies").select("id, name").in("id", strategyIds)
-      : Promise.resolve({ data: [] as StrategyRef[] }),
+      : Promise.resolve({ data: [] as StrategyRef[], error: null }),
   ]);
 
+  if (profilesRes.error || strategiesRes.error) {
+    console.error("[admin/intros] names query failed", {
+      profiles: profilesRes.error,
+      strategies: strategiesRes.error,
+    });
+    throw new Error("intro request names query failed");
+  }
   const profiles = profilesRes.data ?? [];
   const strategies = (strategiesRes.data ?? []) as StrategyRef[];
 

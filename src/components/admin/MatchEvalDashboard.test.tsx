@@ -281,3 +281,29 @@ describe("<MatchEvalDashboard> — 201-39 F-11: the weekly table's Week column i
     }
   });
 });
+
+// Phase 315: the gate read YES on the hit rate alone, so one intro with one hit passed it.
+describe("<MatchEvalDashboard> — the graduation gate needs both conditions", () => {
+  async function gateFor(over: Partial<ReturnType<typeof buildMetrics>>) {
+    mountWith(() =>
+      Promise.resolve(new Response(JSON.stringify({ ...buildMetrics(), ...over }), { status: 200 })),
+    );
+    return (await screen.findByText("Graduation gate")).parentElement as HTMLElement;
+  }
+
+  it("one intro with one hit is not a pass, and the tile shows the progress", async () => {
+    const gate = await gateFor({ intros_shipped: 1, hits_top_3: 1, hit_rate_top_3: 1 });
+    expect(gate.textContent).toContain("Not yet");
+    expect(gate.textContent).toContain("1 of 20 intros");
+  });
+
+  it("enough intros below the hit rate is not a pass", async () => {
+    const gate = await gateFor({ intros_shipped: 20, hits_top_3: 7, hit_rate_top_3: 0.35 });
+    expect(gate.textContent).toContain("Not yet");
+  });
+
+  it("20 intros at 40% is a pass", async () => {
+    const gate = await gateFor({ intros_shipped: 20, hits_top_3: 8, hit_rate_top_3: 0.4 });
+    expect(gate.textContent).toContain("Yes");
+  });
+});
