@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.162.75] - 2026-12-23 — Phase 315 APPPAGES (after #1621): the edit form is checked, and the CSV preview says what was done to the file
+
+No migration, no figure moves. Contains #1621 (and with it #1619): merge those first.
+
+### Fixed
+- **The strategy edit form is checked.** It wrote to the database from the browser with no check, so AUM -5, AUM 1e30, a capacity of -1, a 5,000-character leverage and a 60,000-character description were all stored. It now saves through `PATCH /api/strategies/[id]`, which refuses them, and the form says so beside the field before it sends anything. The rules are in one place (`src/lib/strategy-details.ts`), with the wizard's own limits. The route cannot write a name, a status or a key.
+- **A save that fails says what happened.** Offline, the form said "Not authenticated". It now tells apart no connection, an ended session, a strategy that is not yours and a save we could not confirm.
+- **The CSV preview says what was done to the file.** Percent figures are divided by 100 and the step said nothing. It does now, and it also says when dates were re-read as day-first and when a day lost 100% or more. The rules did not change. The service already made two of these notes, but they stopped at the CSV adapter; they now travel inside `preview`.
+- **A long name without spaces no longer hides the figures** in the strategy table. Only such a name gets a fixed width and may break.
+
+### Notes
+- A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
+- An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
+
 ## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES: signed-in pages, what failed outright
 
 No migration, no figure moves. Contains #1619 (an archived strategy goes back to review), which changes the same button: merge that one first.
