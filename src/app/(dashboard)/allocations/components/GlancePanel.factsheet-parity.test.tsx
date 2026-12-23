@@ -228,6 +228,19 @@ describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)"
     expect(cell("glance-maxdd").className).not.toContain("text-positive");
   });
 
+  it("a trailing year that opens on a loss counts it, in the glance and in the factsheet's range (review WR-01)", async () => {
+    // The trailing year's first day is 2025-12-21, a -10% day. By hand, from its opening level:
+    // 0.90, then 0.90 * 1.05 = 0.945, then 0.945 * 0.98 = 0.9261, so -10.0%. From the first
+    // day's close it would read 0.98 - 1 = -2.0%.
+    const opensOnLoss = series("2025-06-01", "2026-12-20").map(({ date }) => ({
+      date,
+      value: { "2025-12-21": -0.1, "2026-02-01": 0.05, "2026-03-01": -0.02 }[date] ?? 0,
+    }));
+    expect(await factsheetMaxDdAfter(build(opensOnLoss), "2025-12-20")).toBe("-10.0%");
+    render(<AllocationDashboardV2 {...dashboard(opensOnLoss)} />);
+    expect(cell("glance-maxdd").textContent).toBe("-10.0%");
+  });
+
   it("with no live baseline the three figures still print: the per-key blank rule does not govern them", () => {
     render(
       <AllocationDashboardV2
