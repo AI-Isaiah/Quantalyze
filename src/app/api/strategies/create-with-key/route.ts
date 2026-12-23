@@ -591,11 +591,9 @@ async function resolveStrategiesForKey(
   // non-deterministically would be untestable.
   // 225-05 / CONN-01: `name` rides the SAME read (no new query) so the venue
   // fence can name the draft it refuses on.
-  // 225 PR-2 review WR-02: `wizard_session_id` rides the SAME read (no new
-  // query) so the post-validation resolve can recognise the caller's own draft.
   const { data: draftRow, error: draftRowErr } = await supabase
     .from("strategies")
-    .select("id, name, wizard_session_id")
+    .select("id, name")
     .eq("user_id", userId)
     .eq("api_key_id", liveKeyId)
     .eq("source", "wizard")
@@ -620,6 +618,30 @@ async function resolveStrategiesForKey(
   }
 
   if (draftRow?.id) {
+    // 225 PR-2 review WR-02: the draft's `wizard_session_id`, so the
+    // post-validation resolve can recognise the caller's own draft. Phase 305
+    // (2026-12-23): its own service-role read, because client roles are not to
+    // need SELECT on that column. RLS does not apply to it, so the user_id
+    // filter must stay. A failed read, or a row gone since the read above,
+    // answers UNRESOLVED like the draft read's own fault.
+    const { data: sessionRow, error: sessionErr } = await createAdminClient()
+      .from("strategies")
+      .select("wizard_session_id")
+      .eq("id", draftRow.id)
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (sessionErr) {
+      console.error(
+        `[strategies/create-with-key] ${logLabel} draft session read failed:`,
+        scrubSeamError(sessionErr, secrets),
+        sessionErr.code,
+      );
+      return UNRESOLVED;
+    }
+    if (!sessionRow) {
+      console.error(`[strategies/create-with-key] ${logLabel} draft session read found no row`);
+      return UNRESOLVED;
+    }
     return {
       kind: "draft",
       strategy_id: draftRow.id,
@@ -631,8 +653,8 @@ async function resolveStrategiesForKey(
           ? draftRow.name.trim()
           : null,
       wizardSessionId:
-        typeof draftRow.wizard_session_id === "string"
-          ? draftRow.wizard_session_id
+        typeof sessionRow.wizard_session_id === "string"
+          ? sessionRow.wizard_session_id
           : null,
     };
   }
@@ -1619,13 +1641,26 @@ export const POST = withAuth(async (req: NextRequest, user: User) => {
   // `rpcAdmin`'s, and routing it back here would re-open CONNECT-02.
   // (⛔ The composite twin's identical-looking binding WAS deleted, because
   // there the RPC was its only consumer. Do not "mirror" that deletion here.)
+  // ⛔ CORRECTED 2026-12-23 (Phase 305): the idempotency fence no longer uses this
+  // binding. It filters on `wizard_session_id`, on which client roles are not to
+  // need SELECT, so it reads on the service-role client; the other two consumers
+  // are unchanged.
   const supabase = await createClient();
-  const { data: existingDraft, error: existingDraftErr } = await supabase
-    .from("strategies")
-    .select("id, api_key_id")
-    .eq("user_id", user.id)
-    .eq("wizard_session_id", wizard_session_id)
-    .maybeSingle();
+  let existingDraft: { id: string; api_key_id: string | null } | null = null;
+  let existingDraftErr: { code?: string } | null = null;
+  try {
+    // RLS does not apply here: the user_id filter is the ONLY tenant gate and must stay.
+    ({ data: existingDraft, error: existingDraftErr } = await createAdminClient()
+      .from("strategies")
+      .select("id, api_key_id")
+      .eq("user_id", user.id)
+      .eq("wizard_session_id", wizard_session_id)
+      .maybeSingle());
+  } catch (adminErr) {
+    // `createAdminClient()` throws without its credential. Same answer as a failed
+    // read: go on, and the RPC arm below refuses with its named 503.
+    existingDraftErr = adminErr as { code?: string };
+  }
   if (existingDraftErr) {
     // Fence read failed — fall through to the RPC (whose advisory-lock +
     // select-existing fence still dedups, so no duplicate draft results), but

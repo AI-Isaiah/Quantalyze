@@ -130,7 +130,9 @@ vi.mock("@/lib/supabase/server", () => ({
         chain.or = () => chain;
         chain.order = () => chain;
         chain.limit = () => dailiesRangeLimitMock();
-        chain.maybeSingle = () => strategiesMaybeSingleMock();
+        // Phase 305: the strategies re-fetch is the admin client's; the only
+        // maybeSingle left here is the clock-safety guard's analytics read.
+        chain.maybeSingle = async () => ({ data: null, error: null });
         return chain;
       },
     }),
@@ -162,6 +164,11 @@ vi.mock("@/lib/supabase/admin", () => ({
         chain.eq = () => chain;
         chain.is = () => chain;
         chain.select = (_cols: string) => tail();
+        return chain;
+      },
+      // Phase 305: the resolve arm's strategies re-fetch.
+      select: (_cols: string) => {
+        const chain = { eq: () => chain, maybeSingle: () => strategiesMaybeSingleMock() };
         return chain;
       },
       ...adminFromMock(table),

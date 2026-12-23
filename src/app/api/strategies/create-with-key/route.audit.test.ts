@@ -101,6 +101,15 @@ vi.mock("@/lib/supabase/server", () => ({
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: (...args: unknown[]) => rpcMock(...args),
+    // Phase 305: the session idempotency fence reads here; no existing draft.
+    from: () => {
+      const chain = {
+        select: () => chain,
+        eq: () => chain,
+        maybeSingle: async () => ({ data: null, error: null }),
+      };
+      return chain;
+    },
   }),
 }));
 

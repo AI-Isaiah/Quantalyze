@@ -333,8 +333,22 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       if (table === "strategies") {
         return {
-          select: () => ({
-            eq: () => ({
+          select: (columns: string) => ({
+            eq: (column: string, value: unknown) => ({
+              // Phase 305: the draft read (id + user_id, then maybeSingle) is on
+              // this client; its filters land in the same capture as before.
+              eq: (column2: string, value2: unknown) => ({
+                maybeSingle: async () => {
+                  if (!columns.includes("wizard_session_id")) {
+                    throw new Error(`unexpected admin strategies read: ${columns}`);
+                  }
+                  STATE.strategySelectEqFilters.push(
+                    { column, value },
+                    { column: column2, value: value2 },
+                  );
+                  return { data: STATE.strategyRow, error: STATE.strategyError };
+                },
+              }),
               single: async () => ({
                 data: STATE.adminStrategiesError
                   ? null
