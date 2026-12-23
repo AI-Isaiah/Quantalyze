@@ -3368,6 +3368,14 @@ It runs the marker query first and reports counts only.
 
 **Owner / Trigger:** the next dependency update PR. Trigger: a stable vitest release that contains #12161.
 
+### [293-NEW-MT5-ACCOUNT-HIDES-BOOK] — a newly connected MT5 or sFOX account with money hides the allocation until it has two days of returns (booked 2026-12-23)
+
+**Reading.** `run_derive_broker_dailies_job` ends as a permanent failure when such an account holds money and has fewer than two days of returns, before it stores the key's inputs. The compose then has nothing for that key and refuses as incomplete, so the page shows the rebuilding panel. Binance, OKX, Bybit and Deribit accounts are left out by name instead (`returns_too_short`).
+
+**What closes it.** The derive stores the same mark for these venues, but only with proof that the account is new. That failure is also what stops an empty read from a logged-out terminal from passing as a new account, so it cannot simply be loosened.
+
+**Owner / Trigger:** the next phase on the MT5 derive after Phase 155.2. Trigger: an allocator with an allocation connects a new MT5 account.
+
 ### [293-SCENARIO-NO-ROWS-BOOK] — an allocation whose accounts report no holdings rows cannot start a scenario from itself (booked 2026-12-23)
 
 **Reading.** `hasLiveBook` in `ScenarioComposer.tsx` is "there is a holdings row". An allocator with only a Deribit key has capital and returns and no rows, so "From my allocation" is not offered, and the tab says the accounts hold no open positions. The comparison's live column does show that allocation.

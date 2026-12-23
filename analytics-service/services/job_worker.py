@@ -13826,9 +13826,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ),
             "venue": venue,
         }
-        if int(returns.notna().sum()) < 2:
+        if int(returns.notna().sum()) < 2 and len(returns) <= 2 and not _daily_pnl_malformed:
             # 293 (D1): this derive stores no return series, so the compose can tell a new
-            # account from a series that went missing.
+            # account from a series that went missing. A longer series whose days were refused,
+            # or a read that dropped rows, is not a new account: it gets no mark and still
+            # blocks. Two days: the day it was funded, which has no return, and one more.
             _key_inputs_payload["returns_too_short"] = True
         # 167.1.2.2 D-15 — ADDITIVE optional fields; a reader that does not know them, and
         # a row written before them, are both fine (the compose reads a missing field as no
@@ -22109,7 +22111,11 @@ async def run_derive_allocator_equity_job(
             if _withheld is not None:
                 withheld_by_key[api_key_id] = _withheld
             _compare_returns_stamp(api_key_id, payload, returns_by_key, _basis is not None)
-            if payload.get("returns_too_short") is True:
+            # 293 (D1): two days old at most. A key whose derive has failed since keeps this
+            # row, and "not counted yet" must not stand for good.
+            if payload.get("returns_too_short") is True and str(
+                payload.get("anchor_asof") or ""
+            ) >= (datetime.now(timezone.utc) - timedelta(days=2)).isoformat():
                 too_short_keys.add(api_key_id)
             _anchor = payload.get("anchor_usd")
             anchors_by_key[api_key_id] = None if _anchor is None else float(_anchor)
@@ -22816,10 +22822,22 @@ async def run_derive_allocator_equity_job(
     # Each is named with ``day: None`` (SC-6: no day is invented). Counts only in the log.
     _no_history_exempt = 0
     _no_history_dropped = 0
+    # 293 (D1): the accounts some key of the owner has a return day on, by identity token.
+    _accounts_with_history = {
+        identity_tokens.get(str(_id)) for _id in first_return_day
+    } - {None}
+    _not_counted_yet = 0
     for _k in sorted(counted_ids - set(returns_by_key)):
-        if _k in too_short_keys and anchors_by_key.get(_k) is not None:
+        if (
+            _k in too_short_keys
+            and anchors_by_key.get(_k) is not None
+            and identity_tokens.get(str(_k)) not in _accounts_with_history
+        ):
             # 293 (D1): the writer says why there is no series: the account is new. It is not
-            # counted yet and is named, so nothing about it may block the keys that are.
+            # counted yet and is named, so nothing about it may block the keys that are. A new
+            # KEY on an account that already has history is not that: until it has returns the
+            # old key's history is left out too, and the whole account would be gone.
+            _not_counted_yet += 1
             anchors_by_key[_k] = None
             null_anchor_reasons[_k] = "too_short"
             withheld_by_key.pop(_k, None)
@@ -22851,6 +22869,13 @@ async def run_derive_allocator_equity_job(
         else:
             _no_history_exempt += 1
         failing_key_exit_by_key[_k] = (_reason_k, None)
+    if _not_counted_yet:
+        logger.warning(
+            "derive_allocator_equity: allocator %s has %d funded account(s) with fewer than two "
+            "days of returns - left out of the book and named until they have them",
+            allocator_id,
+            _not_counted_yet,
+        )
     if _no_history_exempt or _no_history_dropped:
         logger.warning(
             "derive_allocator_equity: allocator %s has %d failing or refused key(s) with no "

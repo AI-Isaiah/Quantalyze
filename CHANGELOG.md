@@ -6,13 +6,16 @@ Second half of defect D1 of the multi-key check of 2026-12-23. ⛔ It changes a 
 
 ### Changed
 - **An account with money and fewer than two days of returns no longer withholds the whole allocation.** The daily recompute leaves it out, and the list under the AUM names it: "not counted yet, because it has fewer than two days of returns." Until now the page showed no figure at all for those days, because an AUM without a funded account is too low. With this change the AUM is shown without that account, and the page says so.
-- The writer marks such an account when it stores its inputs (`returns_too_short`), so the recompute does not guess the reason. Any other account without a history still withholds the figures.
+- The writer marks such an account when it stores its inputs (`returns_too_short`), so the recompute does not guess the reason. No mark is set for a longer history whose days were refused or for a read that dropped rows, and a mark older than two days no longer counts. These still withhold the figures, and so does a new key on an account that already has a history: until it has returns the old history is left out too.
+- **"Add allocation" says when its AUM leaves out such an account:** "1 account is not counted in it yet."
 
 ### Tests
-- The reason, its place in the recompute and the writer's mark each go red when taken out.
+- The reason, its place in the recompute, the writer's mark and each of the limits above go red when taken out.
 
 ### Notes
-- No stored figure of an existing allocation moves. An allocation that was hidden appears, without the new account, and moves once the account counts. MT5 accounts included.
+- No stored figure of an existing allocation moves. An allocation that was hidden appears, without the new account, and moves once the account counts. An MT5 account that is already in it is part of what appears.
+- It works for a new Binance, OKX or Bybit account, and for a Deribit one with at least one return day. A new MT5 or sFOX account still withholds the figures: their derive stops before it stores anything, which is also what keeps an empty read from a logged-out terminal from being taken for a new account. Booked as `[293-NEW-MT5-ACCOUNT-HIDES-BOOK]`.
+- A funded account that never trades stays named as not counted.
 - Stands on #1564 and on the scenario branch of this phase, which print the omission.
 
 ## [0.133.162.96] - 2026-12-23 — Phase 293 BOOKPERF: a scenario of your allocation weighs each account by its capital

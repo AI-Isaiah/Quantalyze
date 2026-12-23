@@ -1052,6 +1052,7 @@ export function AllocationsTabs(
         heldStrategyIds={heldStrategyIds}
         ownCapitalStrategyIds={ownCapitalStrategyIds}
         aumUsd={aumUsd}
+        uncountedAccounts={(props.keyOmissions ?? []).filter((o) => o.reason === "too_short").length}
         allKeysStale={props.allKeysStale}
         onRecorded={handleFlowRecorded}
         onClose={handleFlowClose}
