@@ -273,7 +273,8 @@ export function WizardClient({
     // belonging to a different key, so when both are present they name the same
     // key — and "Continue with this key" resolves onto that same draft through
     // the server's own idempotent reuse arm.
-    if (preselectKey) return "connect_key";
+    // Not on the CSV branch: it has no such step, so the page stayed empty (Phase 315).
+    if (preselectKey && source !== "csv") return "connect_key";
     // ⭐ THE DRAFT IS CONSULTED FIRST. Before Phase 154 the `source === "csv"`
     // short-circuit sat above this and returned "csv_upload" without ever
     // looking at `initialDraft` — so a CSV draft could never resume (the
