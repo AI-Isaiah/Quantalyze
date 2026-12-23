@@ -970,6 +970,13 @@ A DATED reading: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432
 `SENTINEL_FLOOR` 48 -> 49 and `ARMS_FLOOR` 860 -> 879. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
 not a live constant.
 
+**2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql).** Three twinned arms join
+`test_contact_requests_insert_intro_authz.sql` (15 -> 18): the founder's `send_intro_with_decision` is called with a strategy being
+replaced (`INTRO-REPLACES`) and without one (`INTRO-ADDS`), and each call must leave one request linked to one decision of
+the right kind. `INTRO-CANDIDATE` deletes the match
+batch a decision came from: the decision stays, without the link. `ARMS_FLOOR` 1432 -> 1435 (`FILES_FLOOR` stays 113, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR`
+879 -> 882 (`SENTINEL_FLOOR` stays 49). This entry is history, not a live constant.
+
 **2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql).** One file and nine twinned arms: `test_key_link_race.sql`
 (`KR1` to `KR8`, LANE-ONLY on dblink), two real backends over a key removal racing a strategy link. `KR7` is the defect the migration fixes: the nightly
 draft sweep hard-deleted a history-free key although a link to it had just committed; its twin puts the shipped step back. `KR8`: the sweep
@@ -990,3 +997,4 @@ now edit this migration, because it holds the function's newest body. `-SUBMITTE
 A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1452/0`; the `--file` runs printed `biting: 9` and `biting: 93`.
 `ARMS_FLOOR` 1441 -> 1452 (`FILES_FLOOR` stays 114, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 888 -> 899.
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+⭐ Merged on top of 20261223050000 (+3 INTRO arms): `ARMS_FLOOR` 1452 -> 1455, `sql-tests` `ARMS_FLOOR` 899 -> 902. This entry is history, not a live constant.
