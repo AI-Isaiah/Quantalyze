@@ -1193,6 +1193,34 @@ describe("<AllocatorMatchQueue> - an intro that sent no mail says so", () => {
     expect(screen.getByLabelText(/Your note/)).toHaveValue("Typed by hand");
   });
 
+  it("a recompute that failed behind the panel is shown once the panel closes", async () => {
+    mount(true);
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    // Both answers are held: the failure arrives while the intro is on its way.
+    let failRecompute = () => {};
+    let storeIntro = () => {};
+    const recompute = new Promise<void>((resolve) => (failRecompute = resolve));
+    const intro = new Promise<void>((resolve) => (storeIntro = resolve));
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/recompute")) {
+        await recompute;
+        return new Response("{}", { status: 503 });
+      }
+      if (String(input).includes("/send-intro")) await intro;
+      return answer(input, init);
+    });
+    fireEvent.click((await screen.findAllByRole("button", { name: "Recompute now" }))[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Send intro \u2192" })[0]);
+    await screen.findByRole("combobox", { name: /Underperformer/ });
+    fireEvent.click(screen.getByRole("button", { name: "Send intro" }));
+    await act(async () => failRecompute());
+    const before = queueReads();
+    await act(async () => storeIntro());
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await screen.findAllByRole("button", { name: "Send intro \u2192" });
+    expect(queueReads()).toBe(before + 1);
+  });
+
   it("two intros in a row leave two notes, each naming its strategy", async () => {
     mount(false);
     await sendIntro(0, true);

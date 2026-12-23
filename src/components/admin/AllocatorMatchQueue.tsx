@@ -179,6 +179,12 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
   const [data, setData] = useState<QueueData | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  // The intro panel answers through the callback of the render it was sent from, so it
+  // reads the error of now through a ref.
+  const errorRef = useRef(error);
+  useEffect(() => {
+    errorRef.current = error;
+  }, [error]);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const [recomputing, setRecomputing] = useState(false);
   const [sendIntroFor, setSendIntroFor] = useState<CandidateRow | null>(null);
@@ -949,7 +955,8 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
                 `Intro for ${strategy} recorded. No email went out, so tell ${allocator} and the manager yourself.`,
               ]);
             }
-            load();
+            // An error that came in behind the panel is shown now; its Retry reloads.
+            if (!errorRef.current) load();
           }}
         />
       )}
