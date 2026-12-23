@@ -11,6 +11,7 @@ const state = vi.hoisted(() => ({
   requests: [] as Record<string, unknown>[],
   requestsError: null as { message: string } | null,
   profilesError: null as { message: string } | null,
+  idsAsked: [] as unknown[],
 }));
 
 vi.mock("next/navigation", () => ({
@@ -47,11 +48,13 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: () => {
       const builder: Record<string, unknown> = {};
       builder.select = () => builder;
-      builder.in = () =>
-        Promise.resolve({
+      builder.in = (_column: string, ids: unknown[]) => {
+        state.idsAsked = ids;
+        return Promise.resolve({
           data: [{ id: "user-1", display_name: "Jane", email: "jane@example.com" }],
           error: state.profilesError,
         });
+      };
       return builder;
     },
   }),
@@ -119,4 +122,13 @@ describe("/admin/deletion-requests - a failed read is an error, never an empty l
     state[which] = { message: "read failed" };
     await expect(AdminDeletionRequestsPage()).rejects.toThrow(/query failed/);
   });
+});
+
+// Phase 315 review: the request outlives the account (ON DELETE SET NULL). Asking for a null id is
+// refused by the database, and one such row would take the whole page down.
+it("a request whose account is gone is listed and its null id is never asked for", async () => {
+  state.requests = [request({ id: "req-2", user_id: null }), request({})];
+  await renderPage();
+  expect(state.idsAsked).toEqual(["user-1"]);
+  expect(screen.getAllByRole("row")).toHaveLength(3);
 });

@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
 import { Button } from "@/components/ui/Button";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 // Critical-only ack-able banner. Spec: docs/notes/alert-routing-v1.md.
 
@@ -24,16 +25,12 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
   const [alerts, setAlerts] = useState<CriticalAlert[]>([]);
   const [acking, setAcking] = useState(false);
   const [ackFailed, setAckFailed] = useState(false);
-  // True when the most recent fetch returned 5xx — we render a small
-  // inline hint so the user knows the critical-alert check failed.
-  // 4xx and network errors don't surface (advisory banner; we still
-  // log to console.error for debugging).
+  // True when the most recent check failed for any reason. The banner is the
+  // only signal for a critical alert (the product sends no email), so a check
+  // that failed must never look like "no critical alerts".
   const [fetchFailed, setFetchFailed] = useState(false);
 
-  // Fetch critical alerts on mount. Failures are logged to console.error
-  // so they're visible in browser devtools / Sentry breadcrumbs; only
-  // 5xx responses surface a UI hint (the banner is advisory and we'd
-  // rather under-disclose than show error chrome on transient 4xx).
+  // Fetch critical alerts on mount.
   useEffect(() => {
     let cancelled = false;
     (async () => {
@@ -47,7 +44,7 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
             "[AlertBanner] critical-alert fetch failed",
             { portfolioId, status: res.status },
           );
-          if (!cancelled && res.status >= 500) setFetchFailed(true);
+          if (!cancelled) setFetchFailed(true);
           return;
         }
         const body = (await res.json()) as { alerts?: CriticalAlert[] };
@@ -60,7 +57,7 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
           "[AlertBanner] critical-alert fetch threw",
           { portfolioId, err },
         );
-        // Network error — treat as transient, no UI hint.
+        if (!cancelled) setFetchFailed(true);
       }
     })();
     return () => {
@@ -85,12 +82,11 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
         { method: "POST" },
       );
       if (!res.ok) {
-        console.error("[AlertBanner] acknowledge failed", { status: res.status });
-        setAlerts(previous);
-        setAckFailed(true);
+        throw new Error(`HTTP ${res.status}`);
       }
     } catch (err) {
-      console.error("[AlertBanner] acknowledge threw", { err });
+      console.error("[AlertBanner] acknowledge failed", { err });
+      captureToSentry(err, { tags: { component: "AlertBanner", stage: "acknowledge" } });
       setAlerts(previous);
       setAckFailed(true);
     } finally {
@@ -100,7 +96,7 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
 
   if (alerts.length === 0) {
     if (!fetchFailed) return null;
-    // 5xx fetch failure with no known critical state — show a quiet
+    // A failed check with no known critical state — show a quiet
     // inline hint so the user knows the check itself failed (rather than
     // assuming "no critical alerts").
     return (
@@ -134,7 +130,7 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
           {head.message}
         </p>
         {extra > 0 && (
-          <span className="shrink-0 rounded bg-negative/20 px-2 py-0.5 text-micro tracking-wider uppercase text-text-primary">
+          <span className="shrink-0 rounded-sm border border-border bg-surface px-2 py-0.5 text-micro tracking-wider uppercase text-text-primary">
             +{extra} more
           </span>
         )}

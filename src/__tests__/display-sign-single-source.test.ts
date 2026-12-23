@@ -700,7 +700,7 @@ export const ALLOWLIST: Allowlist = {
   "src/app/(dashboard)/allocations/components/AlertBanner.tsx": {
     R5: {
       count: 2,
-      reason: "The Acknowledge button's danger-styled text and the banner's own `border-negative` top rule on a role=alert critical-alert message (alert chrome, read at line 114); neither prints or tones a figure.",
+      reason: "The banner's own `border-negative` top rule and `bg-negative/5` fill on a role=alert critical-alert message (alert chrome); neither prints or tones a figure.",
     },
   },
   "src/app/(dashboard)/allocations/components/AllocateDialog.tsx": {
@@ -1047,6 +1047,12 @@ export const ALLOWLIST: Allowlist = {
     R5: {
       count: 2,
       reason: "The warning icon beside 'Copy failed' and 'Couldn't create the link'; error icons, no figure.",
+    },
+  },
+  "src/components/strategy/StrategyActions.tsx": {
+    R5: {
+      count: 3,
+      reason: "The three role=alert lines that say a submit, an archive or a resubmission was refused; none prints a figure.",
     },
   },
   "src/components/strategy/StrategyForm.tsx": {

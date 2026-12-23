@@ -84,7 +84,11 @@ export default async function AdminDeletionRequestsPage() {
   // GRANT only to service_role (migration 20260408233236), so the
   // user-scoped client cannot read the email column even with admin RLS.
   const admin = createAdminClient();
-  const userIds = Array.from(new Set(rows.map((r) => r.user_id)));
+  // A deleted account leaves its request behind with a null user_id. A null in
+  // `.in()` is sent as the text "null", which a uuid column refuses.
+  const userIds = Array.from(
+    new Set(rows.map((r) => r.user_id).filter((id): id is string => id !== null)),
+  );
   const { data: profiles, error: profilesError } = userIds.length
     ? await admin
         .from("profiles")

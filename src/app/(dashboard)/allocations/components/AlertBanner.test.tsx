@@ -1,6 +1,8 @@
 import { describe, it, expect, afterEach, vi } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+
 import { AlertBanner } from "./AlertBanner";
 
 // ---------------------------------------------------------------------------
@@ -39,12 +41,18 @@ describe("AlertBanner: the alerts-check failure names its action (read_failure, 
     expect(container.querySelectorAll('[data-degrade-id="allocation.alerts-unverified"]')).toHaveLength(1);
   });
 
-  it("a 4xx is advisory and prints nothing (the shipped under-disclose rule is unchanged)", async () => {
-    stubFetch({ ok: false, status: 403 });
+  // Phase 315: a 4xx or a lost network printed nothing, which reads as "no critical alerts".
+  // The older rule leaned on an email the product does not send.
+  it("a 4xx and a lost network say so too", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
-    const { container } = render(<AlertBanner portfolioId="p1" />);
-    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
-    expect(container.textContent).toBe("");
+    stubFetch({ ok: false, status: 403 });
+    const { unmount } = render(<AlertBanner portfolioId="p1" />);
+    expect((await screen.findByRole("status")).textContent).toContain("Couldn't verify critical alerts.");
+    unmount();
+
+    vi.stubGlobal("fetch", vi.fn().mockRejectedValue(new TypeError("Failed to fetch")));
+    render(<AlertBanner portfolioId="p1" />);
+    expect((await screen.findByRole("status")).textContent).toContain("Couldn't verify critical alerts.");
   });
 
   it("a successful empty read prints nothing", async () => {

@@ -327,3 +327,9 @@ describe("/admin/intros - a failed read is an error, never an empty list", () =>
     },
   );
 });
+
+it("a request without a snapshot shows a dash for its alerts, never a count of zero", async () => {
+  state.rows = [request({ snapshot_status: "failed", portfolio_snapshot: null })];
+  const { container } = render(await AdminIntrosPage());
+  expect(container.textContent).toContain("Alerts 7d —");
+});
