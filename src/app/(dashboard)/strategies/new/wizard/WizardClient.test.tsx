@@ -1424,6 +1424,34 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     );
   });
 
+  it.each([
+    ["a 401 (signed out)", () => Promise.resolve(new Response("{}", { status: 401 }))],
+    ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("a delete refused with %s keeps the dialog open and says the draft is still there", async (_label, answer) => {
+    // Closing the dialog on a failure reads as "deleted" while the draft and
+    // its linked key are still stored.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    resumeOverrides = { showResumeBanner: true };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answer);
+
+    render(<WizardClient initialDraft={DRAFT} />);
+    fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
+    await waitFor(() => expect(confirmDialogIsOpen()).toBe(true));
+    const dialog = screen
+      .getByText(/Delete this draft\?/i)
+      .closest("dialog") as HTMLDialogElement;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" }),
+    );
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The draft was not deleted. If you are signed out, sign in again in another tab, then retry.",
+    );
+    expect(draftDeletes(fetchSpy)).toHaveLength(1);
+    expect(confirmDialogIsOpen()).toBe(true);
+    expect(clearWizardStateMock).not.toHaveBeenCalled();
+  });
+
   // ⚠️ RE-ARGUED 161-04 / WIZERR-02. This slot held "ANTI-REGRESSION — the
   // INTENTIONAL delete path is untouched and still deletes", which pinned that
   // TRAP-4 had not over-corrected by routing `onTryAnotherKey` through the

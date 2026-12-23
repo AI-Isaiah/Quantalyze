@@ -89,7 +89,7 @@ describe("M-1115 — save() returns SaveResult", () => {
     }
   });
 
-  it("401 resolves {ok:false, reason:'auth'}", async () => {
+  it("401 resolves {ok:false, reason:'auth'} and tells the user to sign in, not to try again", async () => {
     (fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce(
       errorResponse(401, { error: "Not authenticated" }),
     );
@@ -103,7 +103,13 @@ describe("M-1115 — save() returns SaveResult", () => {
     expect(saveResult.ok).toBe(false);
     if (!saveResult.ok) {
       expect(saveResult.reason).toBe("auth");
+      expect(saveResult.message).toBe("You are signed out. Sign in again to save.");
     }
+    expect(result.current.saveState).toBe("error");
+    expect(result.current.lastSavedAt).toBeNull();
+    expect(result.current.fieldErrors.mandate_archetype).toBe(
+      "You are signed out. Sign in again to save.",
+    );
   });
 
   it("429 followed by success resolves {ok:true} (retry path)", async () => {
