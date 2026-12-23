@@ -239,7 +239,8 @@ export type ApiKeyUserColumn = (typeof API_KEY_USER_COLUMNS_ARR)[number];
  * migration grants it. A column added to this list therefore needs that grant
  * in the same change.
  *
- * The owner's own reads use `STRATEGY_OWNER_COLUMNS` below.
+ * The owner's own reads add `api_key_id` to this list. `review_note`, which My
+ * Strategies shows, is read there on the service-role client (Phase 305).
  *
  * Phase 285.1 (D-04, 2026-12-14): `aum` is excluded too. Anon will hold no
  * SELECT on it once that phase's PR-B applies, because a dollar-valued column
@@ -281,13 +282,6 @@ export const STRATEGY_PUBLIC_COLUMNS_ARR = [
 
 /** PostgREST projection string derived from the anon-safe strategies tuple. */
 export const STRATEGY_PUBLIC_COLUMNS = STRATEGY_PUBLIC_COLUMNS_ARR.join(", ");
-
-/**
- * The owner's projection: the public list plus `review_note`, which My Strategies
- * shows as review feedback. Use it only on a read scoped to the signed-in owner
- * (`.eq("user_id", <session user id>)`).
- */
-export const STRATEGY_OWNER_COLUMNS = `${STRATEGY_PUBLIC_COLUMNS}, review_note`;
 
 /**
  * The encrypted columns that migration 027 revokes SELECT on for

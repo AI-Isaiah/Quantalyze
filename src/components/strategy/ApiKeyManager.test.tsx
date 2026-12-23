@@ -87,11 +87,8 @@ const apiKeyDeleteMock = vi.fn();
 // a case that means "already gone" has to say so.
 const apiKeyLookupMock = vi.fn();
 // Phase 167.2 / KCS-02: `handleSyncTrades` reads the strategy's pre-enqueue
-// `computed_at` with `from("strategy_analytics").select("computed_at")
-// .eq("strategy_id", …).maybeSingle()`. Extended deliberately (not a catch-all):
-// only that table answers `maybeSingle`, so a baseline read aimed at any other
-// table would throw here and the case asserting the read would go red. The spy
-// receives the table and the strategy id; default answer is a row with no
+// `computed_at`, since Phase 305 through `readSyncStatus` (mocked below). The spy
+// receives the strategy id; default answer is a row with no
 // computed_at. The real evidence gate lives in `SyncProgress`, which this file
 // mocks; it is exercised in ApiKeyManager.poll.test.tsx.
 const analyticsBaselineMock = vi.fn();
@@ -149,16 +146,6 @@ vi.mock("@/lib/supabase/client", () => ({
                     Promise.resolve(
                       linkedReadMock(val) ?? {
                         data: { api_key_id: lastLinkedKeyId },
-                        error: null,
-                      },
-                    ),
-                }
-              : table === "strategy_analytics"
-              ? {
-                  maybeSingle: () =>
-                    Promise.resolve(
-                      analyticsBaselineMock(table, val) ?? {
-                        data: { computed_at: null },
                         error: null,
                       },
                     ),
@@ -225,6 +212,14 @@ vi.mock("@/lib/supabase/client", () => ({
       };
     },
   }),
+}));
+
+// Phase 305: the KCS-02 baseline read. See analyticsBaselineMock above.
+vi.mock("@/lib/sync-status", () => ({
+  readSyncStatus: (strategyId: string) =>
+    Promise.resolve(
+      analyticsBaselineMock(strategyId) ?? { data: { computed_at: null }, error: null },
+    ),
 }));
 
 // 167.2-REVIEW CR-01 / WR-06: before any attempt links or enqueues, the card
@@ -1383,7 +1378,7 @@ describe("ApiKeyManager — SEAMUX-05: both sync call sites observe the HTTP out
       );
     });
     expect(analyticsBaselineMock).toHaveBeenCalledTimes(1);
-    expect(analyticsBaselineMock).toHaveBeenCalledWith("strategy_analytics", "strat-1");
+    expect(analyticsBaselineMock).toHaveBeenCalledWith("strat-1");
     const enqueueCall = fetchMock.mock.calls.findIndex(([url]) => url === "/api/keys/sync");
     expect(enqueueCall).toBeGreaterThanOrEqual(0);
     expect(analyticsBaselineMock.mock.invocationCallOrder[0]).toBeLessThan(

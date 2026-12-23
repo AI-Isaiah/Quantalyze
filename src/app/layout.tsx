@@ -1,7 +1,7 @@
 // Phase 16 / OBSERV-01 + OBSERV-04 — meta carries correlation_id to client
 // error boundaries (Plan 3 src/app/error.tsx + global-error.tsx consumers).
 import type { Metadata, Viewport } from "next";
-import { DM_Sans, Instrument_Serif, Geist_Mono } from "next/font/google";
+import { fontVariables } from "./fonts";
 import "./globals.css";
 import { getCorrelationId, CORRELATION_HEADER } from "@/lib/correlation-id";
 import { PlausibleScript } from "./PlausibleScript";
@@ -15,27 +15,16 @@ import { SOURCE_SENTENCE } from "@/lib/status-surface-copy";
 const _CORRELATION_HEADER_DRIFT_GUARD: "x-correlation-id" = CORRELATION_HEADER;
 void _CORRELATION_HEADER_DRIFT_GUARD;
 
-const dmSans = DM_Sans({
-  variable: "--font-dm-sans",
-  subsets: ["latin"],
-});
-
-const instrumentSerif = Instrument_Serif({
-  variable: "--font-instrument-serif",
-  weight: "400",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
 export const metadata: Metadata = {
   // The one place the brand suffix and the separator are written (Phase
   // 170.1.1 D-06). Child segments export a bare `title`; never `title.absolute`.
   title: { template: "%s — Quantalyze", default: "Quantalyze" },
   description: SOURCE_SENTENCE,
+  // `||`, not `??`: an empty value would throw on every page.
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
+  // No title or description here: Next fills them from each page's own. A page that exports its
+  // own `openGraph` replaces this object, the share image (opengraph-image.png) included.
+  openGraph: { siteName: "Quantalyze", type: "website", locale: "en_US" },
 };
 
 // A11Y-02 / SC#2 — WCAG 1.4.4 Resize Text. Explicit zoom-permissive viewport.
@@ -79,7 +68,7 @@ export default async function RootLayout({
   return (
     <html
       lang="en"
-      className={`${dmSans.variable} ${instrumentSerif.variable} ${geistMono.variable} h-full`}
+      className={`${fontVariables} h-full`}
     >
       <head>
         {/* Phase 16 / OBSERV-01: name="x-correlation-id" inlined as a literal
@@ -99,7 +88,7 @@ export default async function RootLayout({
             renders nothing on `/factsheet-share/*`; everywhere else it emits
             exactly the tag that used to be inlined here. See that file for the
             measured reason `data-exclude` was rejected in favour of omission. */}
-        {plausibleDomain && <PlausibleScript domain={plausibleDomain} />}
+        <PlausibleScript domain={plausibleDomain} />
       </body>
     </html>
   );

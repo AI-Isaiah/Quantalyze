@@ -255,7 +255,18 @@ export async function POST(req: NextRequest) {
 
   if (error) {
     if (error.code === "23505") {
-      return NextResponse.json({ error: "Already requested" }, { status: 409 });
+      // The caller may have been declined since: say where the request stands. A failed read
+      // answers null, and the button then claims no status.
+      const { data: existing } = await supabase
+        .from("contact_requests")
+        .select("status")
+        .eq("allocator_id", user.id)
+        .eq("strategy_id", strategy_id)
+        .maybeSingle();
+      return NextResponse.json(
+        { error: "Already requested", status: existing?.status ?? null },
+        { status: 409 },
+      );
     }
     // A policy refusal is named and reported so it is visible, not a silent 500.
     if (error.code === "42501") {

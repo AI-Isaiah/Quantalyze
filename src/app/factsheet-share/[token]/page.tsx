@@ -11,7 +11,7 @@
 //       SHARE_TOKEN_SECRET, but it is also the one column whose secrecy makes a
 //       destroyed-and-recreated share row unforgeable, so leaking it hands an
 //       attacker the only database-side value they cannot otherwise obtain;
-//   (2) `fetchAndBuildPayload(strategy_id, <identity predicate>)` — the SAME
+//   (2) `fetchAndBuildPayloadWithReason(strategy_id, <identity predicate>)` — the SAME
 //       builder the owner lane calls, invoked DIRECTLY;
 //   (3) `compute_jobs(status, kind, created_at, claimed_at,
 //       member_progress_at:metadata->>member_progress_at)` filtered to
@@ -73,7 +73,7 @@ import { createClient } from "@/lib/supabase/server";
 import { publicIpLimiter, checkLimit, getClientIp } from "@/lib/ratelimit";
 import { verifyShareToken } from "@/lib/strategy-share-token";
 import {
-  fetchAndBuildPayload,
+  fetchAndBuildPayloadWithReason,
   type StrategyVisibility,
 } from "@/lib/factsheet/fetch-and-build-payload";
 import {
@@ -93,6 +93,7 @@ import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
 import { FactsheetView } from "@/app/factsheet/[id]/v2/FactsheetView";
 import { withViewerAum } from "@/lib/factsheet/viewer-aum";
 import { SignUpLine, VisitorHeader } from "@/components/factsheet/VisitorHeader";
+import { LegalFooter } from "@/components/legal/LegalFooter";
 
 /** The registry entry each arm of the share card is (a literal table, so the degrade scan sees the ids). */
 const SHARE_CARD_ENTRY = {
@@ -108,7 +109,7 @@ const SHARE_CARD_ENTRY = {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-/** Where every miss class on this lane ends up (D-08). */
+/** Where every miss class on this lane ends up (D-08). A failed read is not a miss. */
 const GONE_PATH = "/factsheet-share/gone";
 
 /** 32-byte base64url digest, no padding — the shape `deriveShareToken` emits. */
@@ -125,9 +126,8 @@ const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
  * a title is fetched by unauthenticated crawlers and cached by third parties,
  * so naming the strategy here would leak it outside the capability.
  *
- * (The sibling `/scenario-share/[token]` page exports no metadata at all. That
- * is a gap in it, not a pattern to copy: without `robots: "noindex"` a shared
- * link is indexable by default.)
+ * (The sibling `/scenario-share` lane does the same in its `layout.tsx`. A preview
+ * shows the site's one static share image, which names nothing.)
  */
 export const metadata: Metadata = {
   title: "Factsheet",
@@ -216,14 +216,18 @@ async function findShareMatch(token: string): Promise<ShareCandidate | null> {
 
   if (error) {
     // error-absent ≠ legit-absent. A PostgREST error returns {data:null,error}
-    // WITHOUT throwing, and a silent empty candidate set would 410 a LIVE link
-    // with no signal at all. The recipient still gets the uniform miss response
-    // (echoing a DB error would leak schema), but the breadcrumb is logged
-    // server-side, redacted to the message.
+    // WITHOUT throwing, and a silent empty candidate set would tell the holder
+    // of a LIVE link that it is dead. So it throws to the error boundary, which
+    // offers "Try again" (Phase 314 D-06).
+    //
+    // ⛔ The text is FIXED: no cause, no id, no token. This read runs before any
+    // comparison, so every token gets the same error and an outage tells nobody
+    // whether a token exists. The database message stays in the server log, and
+    // `onRequestError` (src/instrumentation.ts) reports the throw, once.
     console.error("[factsheet-share/page] active share read failed", {
       message: error.message,
     });
-    return null;
+    throw new Error("factsheet share read failed");
   }
 
   for (const candidate of data ?? []) {
@@ -379,12 +383,19 @@ export default async function FactsheetSharePage({
   const rl = await checkLimit(publicIpLimiter, `factsheet-share:${ip}`);
   if (!rl.success) {
     return (
-      <main className="mx-auto max-w-3xl px-4 py-16">
-        <EmptyStateCard
-          heading="Please try again shortly"
-          body="Too many requests from your network right now. Wait a moment and reload this page."
-        />
-      </main>
+      <div className="flex min-h-full flex-col">
+        {/* No session read on this path, so the header cannot offer "Sign up". */}
+        <VisitorHeader showSignUp={false} />
+        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-16">
+          <EmptyStateCard
+            heading="Please try again shortly"
+            body="Too many requests from your network right now. Wait a moment and reload this page."
+          />
+        </main>
+        <div className="factsheet-v2-no-print">
+          <LegalFooter />
+        </div>
+      </div>
     );
   }
 
@@ -400,8 +411,8 @@ export default async function FactsheetSharePage({
   // 3. Bounded constant-time scan over ACTIVE rows only.
   const match = await findShareMatch(token);
   if (!match) {
-    // Unknown, revoked, and read-failed all converge here. A holder of a dead
-    // link learns only that it is dead — which they already knew by trying it.
+    // Unknown and revoked converge here (a failed read threw above). A holder of
+    // a dead link learns only that it is dead, which they already knew by trying it.
     console.warn("[factsheet-share/page] no active share matched -> 410");
     redirect(GONE_PATH);
   }
@@ -412,7 +423,13 @@ export default async function FactsheetSharePage({
 
   // 4. The SAME builder the owner lane calls, invoked DIRECTLY — never through
   //    the cached wrapper, which this module cannot reach (see the header).
-  const payload = await fetchAndBuildPayload(match.strategy_id, withTokenBearer);
+  const built = await fetchAndBuildPayloadWithReason(match.strategy_id, withTokenBearer);
+  // A failed read is not "not available yet": retrying can clear it, so it goes to the
+  // error boundary, as on the owner's page. The resolve stage has already reported it.
+  if (built.payload === null && built.reason === "read_error") {
+    throw new Error("factsheet share payload read failed");
+  }
+  const payload = built.payload;
 
   if (!payload) {
     // ⛔ NOT the 410. The token is VALID; the analytics payload simply is not
@@ -434,9 +451,9 @@ export default async function FactsheetSharePage({
         ? "in_progress"
         : "not_available";
     return (
-      <>
+      <div className="flex min-h-full flex-col">
         <VisitorHeader showSignUp={!signedIn} />
-        <main className="mx-auto max-w-3xl px-4 py-16">
+        <main className="mx-auto w-full max-w-3xl flex-1 px-4 py-16">
           {/* Phase 199 plan 18 (D-04): the card keeps its shipped JSX; a wrapper carries the
               registered id of its arm (class recipient: no key, no state). */}
           <div data-degrade-id={SHARE_CARD_ENTRY[arm]}>
@@ -446,7 +463,10 @@ export default async function FactsheetSharePage({
             />
           </div>
         </main>
-      </>
+        <div className="factsheet-v2-no-print">
+          <LegalFooter />
+        </div>
+      </div>
     );
   }
 
@@ -469,6 +489,9 @@ export default async function FactsheetSharePage({
           beforeFooterSlot={signedIn ? undefined : <SignUpLine />}
         />
       </main>
+      <div className="factsheet-v2-no-print">
+        <LegalFooter />
+      </div>
     </>
   );
 }

@@ -187,7 +187,7 @@ function expectedSeven(m: {
     Sharpe: num(m.sharpe),
     Sortino: num(m.sortino),
     Calmar: num(m.calmar),
-    "Max DD": pct(m.max_dd, 1),
+    "Max DD": pct(m.max_dd, 2),
     "Ann. Vol": pct(m.ann_vol, 1),
   };
 }
@@ -221,7 +221,7 @@ describe("an arithmetic composite's selected range shows the arithmetic figures 
     await click("zoom");
     const cells = stripCells();
     expect(cells.CAGR).toBe(pctSigned(cagr, 1));
-    expect(cells["Max DD"]).toBe(pct(maxDd, 1));
+    expect(cells["Max DD"]).toBe(pct(maxDd, 2));
     expect(cells.Calmar).toBe(num(cagr / Math.abs(maxDd)));
   });
 

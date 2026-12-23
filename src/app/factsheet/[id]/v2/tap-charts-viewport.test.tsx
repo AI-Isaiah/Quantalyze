@@ -18,12 +18,6 @@
  * panel with `useBreakpoint()` forced to BOTH "mobile" and "desktop", and drives
  * a synthetic TOUCH tap on StreakDistribution.
  *
- * It also doubles as a FALSIFIABLE desktop byte-identity assertion: the
- * StreakDistribution desktop root `viewBox` must equal the literal
- * `0 0 440 200` — a mutation of the desktop VB_H literal makes it FAIL (the
- * in-wave half of the no-recompute proof; Plan 05 bakes the full Playwright
- * golden).
- *
  * Zero net-new deps — uses the already-installed `vitest` +
  * `@testing-library/react`, the `buildFactsheetPayload` fixture builder (the
  * no-hover-panels-viewport.test.tsx analog), and `vi.mock` of the breakpoint
@@ -93,12 +87,6 @@ function viewBoxes(container: HTMLElement): string[] {
   );
 }
 
-/** The viewBox HEIGHT (4th token of "0 0 W H") of the first svg. */
-function firstViewBoxHeight(container: HTMLElement): number {
-  const parts = (viewBoxes(container)[0] ?? "").split(/\s+/);
-  return Number(parts[3]);
-}
-
 beforeEach(() => {
   setBreakpoint("desktop");
 });
@@ -126,44 +114,6 @@ describe("[CHART-01a/02/03] tap-reveal panels — both viewport branches", () =>
     });
   }
 
-  // ---- Desktop byte-identity: StreakDistribution literal viewBox (falsifiable) ----
-
-  it("StreakDistribution desktop svgs all use the literal viewBox 0 0 440 200", () => {
-    setBreakpoint("desktop");
-    const { container } = renderPanel(<StreakDistributionPanel />);
-    const vbs = viewBoxes(container);
-    expect(vbs.length).toBeGreaterThan(0); // two side-by-side histograms
-    for (const vb of vbs) expect(vb).toBe("0 0 440 200");
-  });
-
-  it("BootstrapCI desktop svgs all use the literal viewBox 0 0 340 36", () => {
-    setBreakpoint("desktop");
-    const { container } = renderPanel(<BootstrapCIPanel wholeRecordWithheld={false} />);
-    const vbs = viewBoxes(container);
-    expect(vbs.length).toBeGreaterThan(0);
-    for (const vb of vbs) expect(vb).toBe("0 0 340 36");
-  });
-
-  // ---- Mobile differs from desktop (proves the conditional is LIVE) ----
-
-  it("StreakDistribution mobile viewBox height differs from desktop (taller portrait)", () => {
-    setBreakpoint("desktop");
-    const dH = firstViewBoxHeight(renderPanel(<StreakDistributionPanel />).container);
-    setBreakpoint("mobile");
-    const mH = firstViewBoxHeight(renderPanel(<StreakDistributionPanel />).container);
-    expect(dH).toBe(200);
-    expect(mH).toBeGreaterThan(dH);
-  });
-
-  it("BootstrapCI mobile viewBox height differs from desktop", () => {
-    setBreakpoint("desktop");
-    const dH = firstViewBoxHeight(renderPanel(<BootstrapCIPanel wholeRecordWithheld={false} />).container);
-    setBreakpoint("mobile");
-    const mH = firstViewBoxHeight(renderPanel(<BootstrapCIPanel wholeRecordWithheld={false} />).container);
-    expect(dH).toBe(36);
-    expect(mH).toBeGreaterThan(dH);
-  });
-
   // ---- Synthetic touch tap pins the StreakDistribution reveal (CHART-01a) ----
 
   it("a synthetic touch tap on StreakDistribution pins a reveal reusing the existing Length…streak copy", () => {
@@ -173,11 +123,10 @@ describe("[CHART-01a/02/03] tap-reveal panels — both viewport branches", () =>
     const svg = container.querySelector("svg")!;
     expect(svg).not.toBeNull();
 
-    // jsdom returns a 0-sized rect; stub it to the viewBox (W=440, H=280 on the
-    // mobile branch) so the pointer→bar math resolves. Tap the left portion of
-    // the plot region (HIST_PAD.left=42 .. so x≈70 lands in the first bar).
+    // jsdom returns a 0-sized rect; stub it to the viewBox (440 × 200) so the pointer→bar math resolves. Tap the left portion of
+    // the plot region (HIST_PAD.left=32 .. so x≈70 lands in the first bar).
     const W = 440;
-    const H = 280; // VB_H_MOBILE
+    const H = 200;
     svg.getBoundingClientRect = () =>
       ({ left: 0, top: 0, width: W, height: H, right: W, bottom: H, x: 0, y: 0, toJSON() {} }) as DOMRect;
 

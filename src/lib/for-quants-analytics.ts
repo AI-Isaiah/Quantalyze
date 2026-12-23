@@ -1,6 +1,7 @@
 "use client";
 
 import type { ForQuantsEvent, ForQuantsEventProps } from "./analytics";
+import { landedOnShareLane } from "./scrub-share-path";
 
 /**
  * Client-side PostHog wrapper. Split from `@/lib/analytics` (which
@@ -27,7 +28,9 @@ export function initForQuantsClient(): Promise<PostHogModule | null> {
   if (_initPromise) return _initPromise;
 
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-  if (!key) {
+  // Never in a document that began on a share link: Back returns to the token
+  // URL, and PostHog posts the current URL on page leave (Phase 314).
+  if (!key || landedOnShareLane()) {
     _initPromise = Promise.resolve(null);
     return _initPromise;
   }

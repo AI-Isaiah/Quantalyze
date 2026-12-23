@@ -34,6 +34,7 @@ import { apiKeyLabelById, dataSourceLabel } from "@/lib/api-key-label";
 import { accountShareNote } from "@/lib/account-share-note";
 import { isComputedAnalytics, isUntrustedKeySyncStatus } from "@/lib/closed-sets";
 import type { KeyFeed } from "@/lib/key-feeds";
+import { readSyncStatus } from "@/lib/sync-status";
 
 interface ApiKeyManagerProps {
   strategyId: string;
@@ -247,8 +248,9 @@ const TERMINAL_REREAD_BOUND_MS = 15_000;
 /**
  * Phase 167.2 / KCS-02 (RESEARCH P4, Q2): how long the pre-enqueue baseline
  * read of `strategy_analytics.computed_at` may take. It is the same class of
- * request as the terminal re-read above (one owner-scoped PostgREST read, and
- * supabase-js sets no timeout of its own), so it takes the same bound. On
+ * request as the terminal re-read above (one owner-scoped read with no timeout
+ * of its own; since Phase 305 through `readSyncStatus`), so it takes the same
+ * bound. On
  * expiry or error the attempt continues with an `"unknown"` baseline: the panel
  * then admits a terminal only after it has read `computing` itself (evidence
  * (a)), and never on a changed `computed_at` (evidence (b)).
@@ -976,7 +978,8 @@ export function ApiKeyManager({
    * run's (see `EvidenceBaseline`). Phase 166.3.1 / D-05 panel: it reads
    * `computation_status` and `computation_error_job_id` in the same row read,
    * because D-05 holds `computed_at` on a failure and the panel's evidence (c)
-   * compares those two. An absent row answers three NULLs, a real value. An
+   * compares those two. Phase 305: through `readSyncStatus`, the owner-only
+   * route the poller reads too. An absent row answers three NULLs, a real value. An
    * error, a throw, or `BASELINE_READ_BOUND_MS` expiring answers `"unknown"` and
    * logs; it never fails the attempt.
    */
@@ -995,15 +998,7 @@ export function ApiKeyManager({
       const bound = new Promise<"timed_out">((resolve) => {
         boundTimer = setTimeout(() => resolve("timed_out"), BASELINE_READ_BOUND_MS);
       });
-      const supabase = createClient();
-      const outcome = await Promise.race([
-        supabase
-          .from("strategy_analytics")
-          .select("computed_at, computation_status, computation_error_job_id")
-          .eq("strategy_id", strategyId)
-          .maybeSingle(),
-        bound,
-      ]);
+      const outcome = await Promise.race([readSyncStatus(strategyId), bound]);
       if (outcome === "timed_out") {
         console.error(
           `[ApiKeyManager] the evidence baseline read did not answer within ${BASELINE_READ_BOUND_MS} ms; continuing with an unknown baseline [strategy_id=${strategyId}]`,

@@ -244,6 +244,9 @@ describe("UIFIX-01: portaled positioning", () => {
 
     // Close → both removed with the SAME handler references.
     fireEvent.mouseLeave(wrapper);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
     expect(
       removeSpy.mock.calls.some((c) => c[0] === "scroll" && c[1] === scrollHandler),
     ).toBe(true);
@@ -291,7 +294,7 @@ describe("UIFIX-01: portaled positioning", () => {
     // On close the association is removed.
     fireEvent.mouseLeave(wrapper);
     act(() => {
-      vi.advanceTimersByTime(0);
+      vi.advanceTimersByTime(100);
     });
     expect(innerTrigger.getAttribute("aria-describedby")).toBeNull();
   });
@@ -332,6 +335,9 @@ describe("Phase 201: function child hands aria-describedby to the focusable elem
     expect(innerSpan.getAttribute("aria-describedby")).toBeNull();
 
     fireEvent.mouseLeave(wrapper);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
     expect(button.getAttribute("aria-describedby")).toBeNull();
   });
 });
@@ -559,5 +565,62 @@ describe("Finding 4: clamp basis (clientWidth) + flip-below bottom clamp", () =>
       rectSpy.mockRestore();
       chSpy.mockRestore();
     }
+  });
+});
+
+// Phase 312 (Q P5): content on hover or focus must be dismissible and hoverable.
+describe("WCAG 1.4.13", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.runOnlyPendingTimers();
+    vi.useRealTimers();
+  });
+
+  function open(ui = <Tooltip content="Definition"><button>info</button></Tooltip>) {
+    render(ui);
+    const wrapper = screen.getByText("info").parentElement!.parentElement!;
+    fireEvent.mouseEnter(wrapper);
+    act(() => {
+      vi.advanceTimersByTime(150);
+    });
+    return wrapper;
+  }
+
+  it("Esc closes the bubble and leaves the key for a drawer around it", () => {
+    open();
+    const esc = new KeyboardEvent("keydown", { key: "Escape", cancelable: true, bubbles: true });
+    act(() => {
+      document.body.dispatchEvent(esc);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(esc.defaultPrevented).toBe(false);
+  });
+
+  it("the pointer can cross the gap onto the bubble, which stays until it leaves", () => {
+    const wrapper = open();
+    fireEvent.mouseLeave(wrapper);
+    act(() => {
+      vi.advanceTimersByTime(60);
+    });
+    fireEvent.mouseEnter(screen.getByRole("tooltip"));
+    act(() => {
+      vi.advanceTimersByTime(1000);
+    });
+    fireEvent.mouseLeave(screen.getByRole("tooltip"));
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+  });
+
+  it("inside a modal dialog the bubble is drawn inside it: the top layer covers the page", () => {
+    open(
+      <dialog open aria-label="Filters">
+        <Tooltip content="Definition"><button>info</button></Tooltip>
+      </dialog>,
+    );
+    expect(screen.getByRole("tooltip").parentElement).toBe(screen.getByRole("dialog"));
   });
 });

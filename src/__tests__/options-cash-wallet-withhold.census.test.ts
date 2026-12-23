@@ -580,8 +580,9 @@ const EXCLUDED: Record<string, string> = {
   "src/app/api/keys/sync/route.ts": "status only",
   "src/app/api/strategies/finalize-wizard/route.ts": "status only",
   "src/lib/finalize-rerun.ts": "status only",
-  "src/hooks/useStrategySyncPoller.ts": "status only",
-  "src/components/strategy/ApiKeyManager.tsx": "status only",
+  // Phase 305: the sync poller's and the key card's status read, now made by this route.
+  "src/app/api/strategies/[id]/sync-status/route.ts": "status only",
+  "src/test/helpers/sync-status-double.ts": "status only", // the wizard tests' stand-in for that read
   "src/lib/founder-lp/readiness.ts": "status only",
   // deferred: blend (CONTEXT defers blend-level handling; this page gates only the blend record).
   "src/app/scenario-share/[token]/page.tsx": "deferred: blend (CONTEXT)",

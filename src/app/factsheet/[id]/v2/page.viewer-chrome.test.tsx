@@ -393,6 +393,14 @@ describe("a reader with no session (ROUTE-02)", () => {
     expect(line.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("ends with the legal links, on screen only", async () => {
+    givenPublished(null);
+    await renderPage();
+    const legal = screen.getByRole("navigation", { name: "Legal" });
+    expect(within(legal).getByRole("link", { name: "Risk Disclaimer" }).getAttribute("href")).toBe("/legal/disclaimer");
+    expect(legal.closest(".print\\:hidden")).not.toBeNull();
+  });
+
   it("reads no note and no profile", async () => {
     givenPublished(null);
     await renderPage();
@@ -559,6 +567,7 @@ describe("a signed-in viewer never sees Sign up on a factsheet route (ROUTE-02)"
     const { container } = await renderPage();
     expect(screen.queryByText(/sign up/i)).toBeNull();
     expect(container.querySelector('a[href="/signup"]')).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Legal" })).toBeNull();
   });
 
   it("the owner's pending page shows no Sign up either", async () => {
@@ -666,15 +675,13 @@ describe("one main landmark beside the chrome (LEAN-02, ROUTE-04)", () => {
     expect(mains[0].contains(bar)).toBe(false);
   });
 
-  it("the not-found and error boundaries (at factsheet/[id]/, SF-05) and the /v2 loading skeleton keep exactly one main each", async () => {
+  it("the not-found and error boundaries (at factsheet/[id]/, SF-05) keep exactly one main each", async () => {
     const { default: NotFound } = await import("../not-found");
     const { default: ErrorBoundary } = await import("../error");
-    const { default: Loading } = await import("./loading");
 
     for (const ui of [
       <NotFound key="nf" />,
-      <ErrorBoundary key="er" error={new Error("boom")} retry={() => {}} reset={() => {}} />,
-      <Loading key="lo" />,
+      <ErrorBoundary key="er" error={new Error("boom")} retry={() => {}} />,
     ]) {
       const { unmount } = render(ui);
       expect(screen.getAllByRole("main"), "each state renders its own single main").toHaveLength(1);

@@ -117,6 +117,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: [], error: null }), // Phase 314 D-01: no trust signal
     from: (table: string) => {
       STATE.observed.tables.push(table);
       const filters: Array<[string, unknown]> = [];
@@ -411,7 +412,7 @@ describe("GET /api/og/factsheet/[id] — signed-out caller (OGPUBLIC)", () => {
     expect(strings).toContain(UNPUBLISHED_NAME);
     expect(strings).toContain("1.87");
     expect(strings).toContain("+43.2%");
-    expect(strings).toContain("-12.3%");
+    expect(strings).toContain("-12.34%");
     expect(res.headers.get("Cache-Control")).toBe(LONG_CACHE);
   });
 

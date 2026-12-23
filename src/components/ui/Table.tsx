@@ -15,8 +15,8 @@
  * cannot manufacture a collision (the caller is responsible for a distinct name,
  * exactly as `ResponsiveTable` requires for its region label).
  *
- * Type/visual (DESIGN.md table pattern): header labels `text-caption`; header
- * row bottom-border; hairline-separated rows with `hover:bg-page/50`. Numeric
+ * Type/visual (DESIGN.md table pattern): header labels in the data-annotation voice,
+ * `TABLE_HEADER_LABEL`, the one StrategyTable uses; header row bottom-border; hairline-separated rows with `hover:bg-page/50`. Numeric
  * cells keep `font-metric tabular-nums` (load-bearing for column alignment under
  * fluid type) via the `numeric` prop on `TableCell`.
  *
@@ -24,7 +24,12 @@
  * No `dangerouslySetInnerHTML`, no `innerHTML` sink, no `@radix-ui` import.
  */
 
+import { FOCUS_RING_INSET } from "@/lib/design-tokens/focus";
+import { eyebrowClassName } from "./Eyebrow";
 import { cn } from "@/lib/utils";
+
+/** The one table-header label. For bespoke tables that cannot use `TableHeaderCell`. */
+export const TABLE_HEADER_LABEL = eyebrowClassName("tight");
 
 /**
  * The semantic `<table>`. Name it via `aria-label`/`aria-labelledby` or a
@@ -75,26 +80,64 @@ export function TableRow({
   );
 }
 
+type SortState = "asc" | "desc" | "none";
+
+const ARIA_SORT = {
+  asc: "ascending",
+  desc: "descending",
+  none: "none",
+} as const;
+
 /**
- * `<th>` — REQUIRES a `scope` (defaults to `"col"`). `scope="row"` supports the
- * future sticky first column (STATE-03). Header labels use `text-caption`.
+ * `<th>` with a `scope` (defaults to `"col"`; `"row"` for a first-column header).
+ * `numeric` right-aligns it over its figures. `onSort` makes the label a button, so
+ * the column sorts from the keyboard; `sort` is that column's current state.
  */
 export function TableHeaderCell({
   scope = "col",
+  numeric = false,
+  sort = "none",
+  onSort,
   className,
+  children,
   ...props
 }: React.ThHTMLAttributes<HTMLTableCellElement> & {
   scope?: "col" | "row";
+  numeric?: boolean;
+  sort?: SortState;
+  onSort?: () => void;
 }) {
   return (
     <th
       scope={scope}
+      aria-sort={onSort ? ARIA_SORT[sort] : undefined}
       className={cn(
-        "px-4 py-2 text-left align-middle text-caption font-medium text-text-muted",
+        "px-4 py-3 align-middle font-normal",
+        TABLE_HEADER_LABEL,
+        numeric ? "text-right" : "text-left",
         className,
       )}
       {...props}
-    />
+    >
+      {onSort ? (
+        <button
+          type="button"
+          onClick={onSort}
+          className={cn(
+            "-mx-1 inline-flex items-center gap-1 rounded-sm px-1 uppercase transition-colors hover:text-text-primary",
+            FOCUS_RING_INSET,
+            sort !== "none" && "text-text-primary",
+          )}
+        >
+          {children}
+          {sort !== "none" && (
+            <span aria-hidden="true">{sort === "asc" ? "↑" : "↓"}</span>
+          )}
+        </button>
+      ) : (
+        children
+      )}
+    </th>
   );
 }
 

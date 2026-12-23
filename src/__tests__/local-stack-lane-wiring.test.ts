@@ -1787,7 +1787,8 @@ describe("run.sh up reserves the lane's ports first, and names the holder when t
   const config = read("supabase/config.toml");
   const ports = [...config.matchAll(/^(?:shadow_)?port = (\d+)$/gm)].map((m) => m[1]);
 
-  function boot(extra: Record<string, string>) {
+  /** `heldFor`: how many looks at the sockets still show the runner's own connection. */
+  function boot(extra: Record<string, string>, heldFor = 1000) {
     const dir = mkdtempSync(join(tmpdir(), "lane-ports-"));
     try {
       const calls = join(dir, "calls");
@@ -1798,9 +1799,10 @@ describe("run.sh up reserves the lane's ports first, and names the holder when t
       stub("supabase", 'case "$*" in *" start"*) exit 9;; esac');
       stub("sysctl", '[ "$1" = "-n" ] && echo 40000; exit 0');
       stub("sudo", 'exec "$@"');
+      stub("sleep", "exit 0");
       stub(
         "ss",
-        `echo 'ESTAB 0 0 10.1.0.4:54422 140.82.112.3:443 users:(("Runner.Worker",pid=42,fd=9))'
+        `[ "$(grep -c '^ss ' "${calls}")" -le ${heldFor} ] && echo 'ESTAB 0 0 10.1.0.4:54422 140.82.112.3:443 users:(("Runner.Worker",pid=42,fd=9))'
 echo 'ESTAB 0 0 10.1.0.4:50000 140.82.112.3:54422 users:(("other",pid=43,fd=9))'`,
       );
       const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, LANE_ENV_FILE: join(dir, "stack-env"), ...extra };
@@ -1825,9 +1827,24 @@ echo 'ESTAB 0 0 10.1.0.4:50000 140.82.112.3:54422 users:(("other",pid=43,fd=9))'
     expect(stderr).not.toContain('"other"');
   });
 
+  it("waits for a connection that had a lane port before the reservation, and starts once it is gone", () => {
+    const { calls } = boot({ GITHUB_ACTIONS: "true" }, 3);
+    const order = calls.map((l) => (/^supabase .* start$/.test(l) ? "start" : l.split(" ")[0]));
+    // Three looks see it and the fourth does not. The last look follows the failed start.
+    expect(order.filter((c) => ["ss", "sleep", "start"].includes(c))).toEqual(
+      ["ss", "sleep", "ss", "sleep", "ss", "sleep", "ss", "start", "ss"],
+    );
+  });
+
+  it("does not wait for ever: after 60 looks the start goes ahead", () => {
+    const { status, calls } = boot({ GITHUB_ACTIONS: "true" });
+    expect(calls.filter((l) => l.startsWith("sleep "))).toHaveLength(60);
+    expect(status).toBe(9);
+  });
+
   it("on a developer's machine it touches no system setting", () => {
     const { status, calls } = boot({ GITHUB_ACTIONS: "" });
     expect(status).toBe(9);
-    expect(calls.filter((l) => /^(sudo|sysctl|ss) /.test(l))).toEqual([]);
+    expect(calls.filter((l) => /^(sudo|sysctl|ss|sleep) /.test(l))).toEqual([]);
   });
 });
