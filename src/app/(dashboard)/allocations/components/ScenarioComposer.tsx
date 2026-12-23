@@ -3685,9 +3685,16 @@ export function ScenarioComposer({
   const blendBasis = useMemo(
     () =>
       blendPeriodsPerYear(
-        engineSet.strategies.filter((s) => engineState.selected[s.id]),
+        // A leg that answered with no returns is not in the blend, so it has no say in its
+        // basis. One that never answered (a failed fetch) still reads 365 (213, decision d).
+        engineSet.strategies.filter(
+          (s) =>
+            engineState.selected[s.id] &&
+            (s.daily_returns.length > 0 ||
+              !(strategyById.has(s.id) || addedReturnsById[s.id] !== undefined)),
+        ),
       ),
-    [engineSet, engineState],
+    [engineSet, engineState, strategyById, addedReturnsById],
   );
 
   // Phase 213 decision (d) / SC-4 — the ONE pending boolean. A leg is pending

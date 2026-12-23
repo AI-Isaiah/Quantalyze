@@ -434,7 +434,10 @@ export function resolveSharedScenario(
   // with asset_class null (:237, `?? null`) — a PROJECTION GAP of the
   // published-rows read, not a traditional leg — and now derives √365, the
   // conservative RISK clock. Only a stated-traditional blend keeps √252.
-  const basis = blendPeriodsPerYear(strategies.filter((s) => selected[s.id]));
+  // A leg without returns is not in the blend, so it has no say in its basis.
+  const basis = blendPeriodsPerYear(
+    strategies.filter((s) => selected[s.id] && s.daily_returns.length > 0),
+  );
   const metrics = computeScenario(strategies, state, dateMapCache, basis);
 
   const portfolioDaily = metrics.portfolio_daily_returns ?? [];

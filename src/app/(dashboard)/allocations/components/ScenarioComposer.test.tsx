@@ -20727,6 +20727,10 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
     [LONG_ID]: series("2024-01-01", 1065, [-0.004, 0.003, 0.002]),
   };
   const COMMON = { start: "2025-11-18", end: "2026-11-30" };
+  // A selected strategy that answers with no returns; set by the one test that uses it.
+  const EMPTY_ID = "31100000-0000-4000-8000-00000000000c";
+  const TRADITIONAL = { [RECENT_ID]: "traditional", [LONG_ID]: "traditional" };
+  let assetClassById: Record<string, string>;
 
   let arrive: Record<string, () => void>;
 
@@ -20736,6 +20740,7 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
     browseOnAdd = null;
     pickerOnApply = null;
     arrive = {};
+    assetClassById = {};
     vi.mocked(StrategyBrowseDrawer).mockImplementation(((props: {
       isOpen: boolean;
       onAdd: (s: unknown) => void;
@@ -20747,7 +20752,7 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
     vi.stubGlobal(
       "fetch",
       vi.fn((url: string) => {
-        const id = [RECENT_ID, LONG_ID].find((x) =>
+        const id = [RECENT_ID, LONG_ID, EMPTY_ID].find((x) =>
           String(url).includes(`/api/strategies/${x}/returns`),
         );
         if (id) {
@@ -20756,7 +20761,11 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
               resolve({
                 ok: true,
                 status: 200,
-                json: async () => ({ daily_returns: SERIES[id], series_state: "available" }),
+                json: async () => ({
+                  daily_returns: SERIES[id] ?? [],
+                  series_state: SERIES[id] ? "available" : "empty",
+                  asset_class: assetClassById[id],
+                }),
               });
           });
         }
@@ -20807,6 +20816,7 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
 
   type Metrics = {
     twr: number | null;
+    sharpe: number | null;
     max_drawdown: number | null;
     n: number;
     effective_start: string | null;
@@ -20815,6 +20825,7 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
   };
   const pick = (m: Metrics) => ({
     twr: m.twr,
+    sharpe: m.sharpe,
     max_drawdown: m.max_drawdown,
     n: m.n,
     start: m.effective_start,
@@ -20824,19 +20835,27 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
 
   /** The same draft through the public page's resolver and the saved-scenario column. */
   function otherReaders(draft: ScenarioDraft) {
-    const shared = resolveSharedScenario({
-      name: "s",
-      draft,
-      schema_version: draft.schema_version,
-      series: [RECENT_ID, LONG_ID].map((id) => ({
-        strategy_id: id,
-        daily_returns: SERIES[id],
-      })),
-    });
+    const shared = resolveSharedScenario(
+      {
+        name: "s",
+        draft,
+        schema_version: draft.schema_version,
+        series: [RECENT_ID, LONG_ID].map((id) => ({
+          strategy_id: id,
+          daily_returns: SERIES[id],
+        })),
+      },
+      assetClassById,
+    );
     if (shared.kind !== "ok") throw new Error(`shared page: ${shared.kind}`);
     const saved = computeMetricsForDraft(draft, {
       addedStrategyReturnsLookup: SERIES,
-      addedStrategyMetadataLookup: {},
+      addedStrategyMetadataLookup: Object.fromEntries(
+        Object.entries(assetClassById).map(([id, asset_class]) => [
+          id,
+          { disclosure_tier: "public" as const, cagr: null, sharpe: null, asset_class },
+        ]),
+      ),
     });
     return { shared: pick(shared.metrics), saved: pick(saved), leftOut: shared.leftOut };
   }
@@ -20857,6 +20876,35 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
     expect(saved).toEqual(author);
     expect(leftOut).toEqual({ names: [], unnamed: 0 });
     expect(screen.queryByTestId("scenario-auto-excluded-group")).not.toBeInTheDocument();
+  });
+
+  // The review of round 3: a strategy that is "not included" still set the day basis, and
+  // without a common window it also sat in the divisor.
+  it("a selected strategy without returns changes no figure on any of the three", async () => {
+    const sharpeNow = () => (lastScenarioMetrics() as unknown as Metrics | undefined)?.sharpe;
+    assetClassById = TRADITIONAL;
+    renderWithBothAdded("no-returns");
+    await deliver(RECENT_ID);
+    await deliver(LONG_ID);
+    await waitFor(() => expect(sharpeNow()).toEqual(expect.any(Number)));
+    const before = pick(lastScenarioMetrics() as unknown as Metrics);
+
+    addStrategy({ id: EMPTY_ID, name: "name-c", markets: [], strategy_types: [] });
+    await deliver(EMPTY_ID);
+    await waitFor(() =>
+      expect(screen.getByTestId("scenario-blend-header")).toHaveTextContent(
+        "1 selected strategy not included",
+      ),
+    );
+    await waitFor(() => expect(sharpeNow()).toBe(before.sharpe));
+    let draft = await persistedDraft("no-returns");
+    await waitFor(async () => {
+      draft = await persistedDraft("no-returns");
+      expect(draft.addedStrategies).toHaveLength(3);
+    });
+    const { shared, saved } = otherReaders(draft);
+    expect(shared).toEqual(before);
+    expect(saved).toEqual(before);
   });
 
   it("a strategy still loading is counted as not included, not listed as outside the window", async () => {
