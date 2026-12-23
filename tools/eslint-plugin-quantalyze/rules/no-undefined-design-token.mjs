@@ -7,7 +7,7 @@
  *
  * It also refuses the two colours that DO draw and should not: a stock Tailwind colour
  * (`text-amber-500`), which is outside the DESIGN.md palette and often below AA, and a
- * transparent accent focus ring, which is below the 3:1 a focus indicator needs.
+ * transparent focus ring, which is below the 3:1 a focus indicator needs.
  *
  * Tailwind itself is the oracle: the candidate is compiled against
  * `src/app/globals.css`, so this rule keeps no list of colours, sizes or sides that
@@ -38,7 +38,7 @@ const system = await loadDesignSystem(CSS, {
 const COLOR_CLASS =
   /^(?:[^\s:]+:)*!?((?:bg|text|border|ring|outline|divide|fill|stroke|accent|caret|decoration|shadow)-[a-z][a-z0-9-]*(?:\/[\d.]+)?)!?$/;
 const STOCK_COLOR = /-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?:\/|$)/;
-const WEAK_RING = /focus(?:-visible)?:ring-accent\/\d/;
+const WEAK_RING = /focus(?:-visible)?:ring-[a-z-]+\/\d/;
 const compiled = new Map();
 function draws(candidate) {
   if (!compiled.has(candidate)) {

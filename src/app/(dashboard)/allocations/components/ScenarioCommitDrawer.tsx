@@ -888,7 +888,7 @@ export function ScenarioCommitDrawer({
                 data-failure-reason={
                   state.kind === "failure" ? state.failureReason : undefined
                 }
-                className="mt-6 rounded-md border border-negative bg-[rgba(220,38,38,0.05)] p-3 text-sm text-negative focus:outline-none focus:ring-2 focus:ring-negative/50"
+                className="mt-6 rounded-md border border-negative bg-negative/4 p-3 text-sm text-negative focus:outline-none focus:ring-2 focus:ring-negative"
               >
                 {/* New tab: an open drawer holds unsaved state. Messages without
                     the pointer phrase pass through unchanged. */}

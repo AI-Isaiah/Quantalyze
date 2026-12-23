@@ -116,8 +116,8 @@ const eslintConfig = defineConfig([
     },
   },
   // Phase 312 — these files still carry such a class, and each one is edited by an open PR
-  // that lands first: those held until Phase 155.2 passes, and the page work of Phases 314
-  // and 315 (the last three). Each is cleaned after its PR. Do not add a file here.
+  // that lands first: those held until Phase 155.2 passes, and the page work of Phase 315
+  // (the last two). Each is cleaned after its PR. Do not add a file here.
   {
     files: [
       "src/app/(dashboard)/allocations/ScenarioFlaggedHoldingsList.tsx",
@@ -133,7 +133,6 @@ const eslintConfig = defineConfig([
       "src/lib/health-score.ts",
       "src/app/(dashboard)/admin/compute-jobs/page.tsx",
       "src/app/(dashboard)/allocations/widgets/risk/TailRisk.tsx",
-      "src/components/strategy/PercentileRankBadge.tsx",
     ],
     rules: { "quantalyze/no-undefined-design-token": "off" },
   },

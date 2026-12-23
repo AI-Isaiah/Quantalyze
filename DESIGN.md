@@ -383,7 +383,8 @@ no inline-string error envelopes. Code-review block enforced by grep at PR-time.
 ### Full-page states
 `StatusPage` (not found, a link that ended) and `RouteError` (every `error.tsx`): mono
 masthead eyebrow, serif title that names what failed, one or two sentences on what
-happened and what is safe, the reference, then the way on. Left aligned. No accent on
+happened, the reference, then the way on. Never a claim about saved data: the page may
+have failed right after a successful save. Left aligned. No accent on
 the words: accent means verified or action. `RouteError` reports to Sentry, because a
 boundary stops the error and nothing above it hears of it.
 

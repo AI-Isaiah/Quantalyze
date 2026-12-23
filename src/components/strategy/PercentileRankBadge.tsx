@@ -1,4 +1,5 @@
 import { cn } from "@/lib/utils";
+import { TONE_CHIP } from "@/lib/design-tokens/tone";
 import { SHORT_TRACK_MARKER, shortTrackMarkerTitle } from "@/lib/figure-gate";
 
 const PERCENTILE_METRIC_LABELS: Record<string, string> = {
@@ -61,10 +62,10 @@ export function PercentileRankBadge({
       data-testid="percentile-rank-badge"
       className={cn(
         "inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-0.5 text-fixed-11 font-medium",
-        tier === "top" && "border-emerald-200 bg-emerald-50 text-emerald-700",
+        tier === "top" && `border-positive/20 ${TONE_CHIP.positive}`,
         tier === "high" && "border-accent/30 bg-accent/5 text-accent",
         tier === "mid" && "border-border bg-page text-text-secondary",
-        tier === "low" && "border-amber-200 bg-amber-50 text-amber-700",
+        tier === "low" && `border-warning/20 ${TONE_CHIP.warning}`,
         className,
       )}
       title={`${metricLabel} is in the ${suffix} percentile${peerText}`}
