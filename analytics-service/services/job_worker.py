@@ -531,6 +531,9 @@ _EUR_RATES_UNREADABLE_MESSAGE: Final[str] = (
 _EUR_FIXING_PENDING_MESSAGE: Final[str] = (
     "derive_broker_dailies: the ECB fixing for a euro balance or flow is not stored yet — retrying"
 )
+_BTC_CLOSE_PENDING_MESSAGE: Final[str] = (
+    "derive_broker_dailies: the stored close for a Bitcoin balance is missing — retrying"
+)
 # Phase 155.1 / criterion 3 of MT5-06 — the server-clock reading could not be written. A
 # fault of OUR database, never a verdict on the key: transient, nothing else written. The text
 # is closed-set and value-free (no row value, no server, no PostgREST text), and carries no
@@ -5473,6 +5476,23 @@ def _tiny_base_days_stored(
     return tiny_base_day_list(realized, None, marked_days)
 
 
+#: The open ends of ``_ranges_outside``: every stored ISO day sorts between them.
+_FIRST_ISO_DAY: Final[str] = "0001-01-01"
+_LAST_ISO_DAY: Final[str] = "9999-12-31"
+
+
+def _ranges_outside(
+    kept: Sequence[tuple[str, str]], start: str, end: str
+) -> list[tuple[str, str]]:
+    """The parts of ``[start, end)`` outside every ``kept`` range, all half-open ISO days."""
+    ranges: list[tuple[str, str]] = []
+    for kept_from, kept_to in sorted(kept):
+        if kept_from > start:
+            ranges.append((start, min(kept_from, end)))
+        start = max(start, kept_to)
+    return [(a, b) for a, b in [*ranges, (start, end)] if a < b]
+
+
 def _reconcile_hull(index_days: Iterable[str], named_days: Iterable[str]) -> tuple[str, str]:
     """The reconcile delete's span: the smallest and largest ISO day over the payload series' days
     and the days this run states as left out.
@@ -5730,6 +5750,9 @@ READ_INCOMPLETE_TOKENS: Final[frozenset[str]] = frozenset(
         # Phase 264 plan 05 (plan check W2): a switch-coin transfer served by an endpoint whose
         # ``balChg`` is not established as an amount in the bill's own currency. Permanent.
         "okx_transfer_coin_amount_unestablished",
+        # Phase 309: a Binance key holds BTC or euro and the day's stored price is not there yet.
+        "btc_close_missing",
+        "eur_rate_missing",
     }
 )
 
@@ -7257,8 +7280,8 @@ async def _read_marked_equity_once_per_day(
     stored-mark read bubbles like every other derive write (the job retries).
 
     ``btc_close`` (Phase 301) is the stored BTC close the derive priced its Bybit anchor with; the
-    Bybit read forwards it so both sides of the wallet check use one BTC price. Binance never
-    receives it. ``eur_rate`` (Phase 291 FX-03) is the ECB rate of the same anchor's euro legs,
+    mark read forwards it so both sides of the wallet check use one BTC price (Binance too since
+    309 FLOWCARRY). ``eur_rate`` (Phase 291 FX-03) is the ECB rate of the same anchor's euro legs,
     forwarded the same way.
     """
     key_id: str = ctx.key_row["id"]
@@ -7315,7 +7338,7 @@ async def _read_marked_equity_once_per_day(
             read_marked_equity_usd(
                 ctx.exchange, venue,
                 supabase=ctx.supabase, allocator_id=ctx.key_row["user_id"], api_key_ids=group_ids,
-                **({"btc_close": btc_close, "eur_rate": eur_rate} if venue == "bybit" else {}),
+                btc_close=btc_close, eur_rate=eur_rate,
             ),
             timeout=_BROKER_CRAWL_TIMEOUT_S,
         )
@@ -11868,16 +11891,21 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # Phase 301 UTAMARK (CONTEXT Q2, W3): a Bybit key's anchor counts its BTC at the stored
             # close and the mark reads the SAME close. The source is built by VENUE, never by
             # ``is_key_mode``: this branch serves key mode and strategy mode, and one key must carry
-            # one anchor. Every other venue's call carries no new argument.
+            # one anchor. Binance reads both by the same rule (309 FLOWCARRY): a deposit in a coin
+            # is a flow, so the coin must be in the anchor. OKX's call carries no new argument.
             _btc_close_source = (
-                _BybitBtcCloseSource(_utc_now(), job.get("id")) if venue == "bybit" else None
+                _BybitBtcCloseSource(_utc_now(), job.get("id"))
+                if venue in _NAV_MARK_MARKED_EQUITY_VENUES else None
             )
             _anchor_kwargs: dict[str, Any] = (
                 {} if _btc_close_source is None else {"btc_close_reader": _btc_close_source.get}
             )
             # Phase 291 FX-03: the anchor's euro legs count at the ECB rate; the mark reads the
             # SAME rate. Built by venue, like the close source.
-            _eur_rate_source = _BybitEurRateSource(_utc_now(), ctx.key_row["id"]) if venue == "bybit" else None
+            _eur_rate_source = (
+                _BybitEurRateSource(_utc_now(), ctx.key_row["id"])
+                if venue in _NAV_MARK_MARKED_EQUITY_VENUES else None
+            )
             if _eur_rate_source is not None:
                 _anchor_kwargs["eur_rate_reader"] = _eur_rate_source.get
             try:
@@ -11928,9 +11956,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         # F3 (SFH): the one trace of the close that never came. The derive completes
                         # (the mark refuses ``wallet_unpriced`` and the anchor is not judged, WR-01).
                         logger.warning(
-                            "derive_broker_dailies: bybit btc close still missing past the cutoff "
+                            "derive_broker_dailies: %s btc close still missing past the cutoff "
                             "(state=missing close_day=%s api_key=%s)",
-                            _btc_close_source.close_day, ctx.key_row["id"],
+                            venue, _btc_close_source.close_day, ctx.key_row["id"],
                         )
                 # Phase 256: drain the live per-coin share the OKX balance response recorded, on the
                 # statement right after the awaited read (a later read on this task would reset it).
@@ -12922,14 +12950,33 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                                 len(_freeze_era.external_flows),
                             )
                 if (
-                    not is_key_mode
+                    venue == "binance"
+                    and _btc_close_source is not None
+                    and _btc_close_source.state == "missing"
+                ):
+                    # 309 FLOWCARRY: the anchor lacks its BTC while a BTC deposit is a flow, the
+                    # euro rule below. In key mode too: Binance has no era frozen at its first mark,
+                    # so nothing else stands between that anchor and the stored returns. Named, as the
+                    # timed-out read above is, or the book carries the key flat or waits for it.
+                    if is_key_mode:
+                        await _name_refused_key("btc_close_missing", None)
+                    return DispatchResult(
+                        outcome=DispatchOutcome.FAILED,
+                        error_message=_BTC_CLOSE_PENDING_MESSAGE,
+                        error_kind="transient",
+                    )
+                if (
+                    (not is_key_mode or venue == "binance")
                     and _eur_rate_source is not None
                     and _eur_rate_source.state == "missing"
                     and not _era_frozen
                 ):
                     # Phase 291 FX-03: the live balance lacks its euro leg while an older euro
                     # flow has its own fixing, so combining would publish an inflated series.
-                    # Key mode goes on: its anchor ladder names or carries the key.
+                    # A Bybit key goes on in key mode: its anchor ladder names or carries it, and its
+                    # days before the first mark are frozen. Binance has no such freeze (309).
+                    if is_key_mode:
+                        await _name_refused_key("eur_rate_missing", None)
                     return DispatchResult(
                         outcome=DispatchOutcome.FAILED,
                         error_message=_EUR_FIXING_PENDING_MESSAGE,
@@ -17316,9 +17363,12 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         # ``total`` is the wallet figure, no uPnL; the reconstruct anchor is the
         # separate mark-to-market basis (Phase 167.2.1.1).
         # Phase 291 FX-03: a euro flow is booked at the ECB rate (the price index below), so a
-        # Bybit member's held euro joins its anchor at the ECB rate too. No close reader: BTC
-        # stays outside this anchor.
-        _eur_source = _BybitEurRateSource(_utc_now(), ctx.key_row["id"]) if venue == "bybit" else None
+        # Bybit or Binance member's held euro joins its anchor at the ECB rate too. No close
+        # reader: BTC stays outside this anchor.
+        _eur_source = (
+            _BybitEurRateSource(_utc_now(), ctx.key_row["id"])
+            if venue in _NAV_MARK_MARKED_EQUITY_VENUES else None
+        )
         _anchor_kwargs: dict[str, Any] = (
             {} if _eur_source is None else {"eur_rate_reader": _eur_source.get}
         )
@@ -18797,17 +18847,61 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     # rows are just as unreadable before the reach, so keeping them is the non-destructive
     # choice. The persist clock is at or after each member's clock, so the floor errs toward
     # keeping (262 D-01's direction). With None the F5(a) wholesale reconcile is unchanged.
-    _okx_floor: str | None = _okx_bills_reach_day(datetime.now(timezone.utc)) if "okx" in venues else None
+    # 309 FLOWCARRY: a Binance or Bybit member keeps the rows its own read left behind, and those are
+    # the days inside its own window only. A row outside every such window goes with the wholesale
+    # reconcile as before. A stored row does not say which key made it, so a removed member's row
+    # inside one stays (TODOS.md, 309-COMPOSITE-REMOVED-MEMBER-ROWS).
+    _persist_now = datetime.now(timezone.utc)
+    _member_floors = {
+        floor_venue: floor_of(_persist_now)
+        for floor_venue, floor_of in (
+            ("okx", _okx_bills_reach_day),
+            ("binance", _binance_write_floor_day),
+            ("bybit", _bybit_write_floor_day),
+        )
+        if floor_venue in venues
+    }
+    _member_venues = {
+        **{_sig.seq: _sig.venue for _sig in member_signals},
+        **{_d["seq"]: _d["venue"] for _d in degraded_members},
+    }
+    _kept_ranges: list[tuple[str, str]] = (
+        [(_FIRST_ISO_DAY, _member_floors["okx"])] if "okx" in _member_floors else []
+    )
+    for _m in members:
+        _m_venue = _member_venues.get(_m["seq"])
+        if _m_venue in ("binance", "bybit"):
+            _m_floor = _member_floors[_m_venue]
+            _m_end = str(_m["window_end"])[:10] if _m.get("window_end") else _m_floor
+            _kept_ranges.append((str(_m["window_start"])[:10], min(_m_end, _m_floor)))
+    _kept_ranges = [(_a, _b) for _a, _b in _kept_ranges if _a < _b]
+    # A day such a member contributes from before its own floor (Bybit's part-read first day, a
+    # marked day whose flows have aged out) fills a missing row and never replaces a stored one.
+    _part_read_days = {
+        ts.date().isoformat()
+        for _seq, _member_series in clipped_cash
+        if (_member_floor := _member_floors.get(_member_venues[_seq])) is not None
+        for ts in _member_series.index
+        if ts.date().isoformat() < _member_floor
+    }
     _UPSERT_CHUNK = 1000
-    for _start in range(0, len(rows_payload), _UPSERT_CHUNK):
-        _batch = rows_payload[_start:_start + _UPSERT_CHUNK]
+    for _keep_stored in (False, True):
+        _rows = [r for r in rows_payload if (str(r["date"]) in _part_read_days) == _keep_stored]
+        for _start in range(0, len(_rows), _UPSERT_CHUNK):
+            _batch = _rows[_start:_start + _UPSERT_CHUNK]
 
-        def _upsert_dailies(batch: list[dict[str, Any]] = _batch) -> None:
-            supabase.table("csv_daily_returns").upsert(
-                batch, on_conflict="strategy_id,date"
-            ).execute()
+            def _upsert_dailies(
+                batch: list[dict[str, Any]] = _batch, keep_stored: bool = _keep_stored
+            ) -> None:
+                table = supabase.table("csv_daily_returns")
+                if keep_stored:
+                    table.upsert(
+                        batch, on_conflict="strategy_id,date", ignore_duplicates=True
+                    ).execute()
+                else:
+                    table.upsert(batch, on_conflict="strategy_id,date").execute()
 
-        await db_execute(_upsert_dailies)
+            await db_execute(_upsert_dailies)
 
     _payload_days = [str(r["date"]) for r in rows_payload]
     _first_day = min(_payload_days)
@@ -18815,7 +18909,6 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
 
     def _reconcile_full_delete(
         first_day: str = _first_day, last_day: str = _last_day,
-        floor: str | None = _okx_floor,
     ) -> None:
         # F5(a): the composite fully OWNS its csv_daily_returns series — an
         # authoritative re-derive replaces it WHOLESALE. Deleting only the NEW
@@ -18827,27 +18920,30 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         # not carry go in the bounded batches below. Together they delete exactly
         # the rows the payload does not carry, so a shrinking re-derive stays
         # idempotent and can't resurrect orphaned days.
-        # Phase 263 SC-2: with a floor, the `lt` statement is skipped when it lies wholly before
-        # the floor and is otherwise bounded below by it; the `gt` statement is bounded below too.
-        if floor is None or first_day > floor:
-            _lt_delete = (
+        # Phase 263 SC-2 and 309: the kept ranges are cut out of both; with none, each side is one
+        # statement with one bound.
+        for _from, _to in _ranges_outside(_kept_ranges, _FIRST_ISO_DAY, first_day):
+            _before = (
                 supabase.table("csv_daily_returns")
                 .delete()
                 .eq("strategy_id", strategy_id)
-                .lt("date", first_day)
+                .lt("date", _to)
             )
-            if floor is not None:
-                _lt_delete = _lt_delete.gte("date", floor)
-            _lt_delete.execute()
-        _gt_delete = (
-            supabase.table("csv_daily_returns")
-            .delete()
-            .eq("strategy_id", strategy_id)
-            .gt("date", last_day)
-        )
-        if floor is not None:
-            _gt_delete = _gt_delete.gte("date", floor)
-        _gt_delete.execute()
+            if _from != _FIRST_ISO_DAY:
+                _before = _before.gte("date", _from)
+            _before.execute()
+        for _from, _to in _ranges_outside(_kept_ranges, last_day, _LAST_ISO_DAY):
+            _after = (
+                supabase.table("csv_daily_returns")
+                .delete()
+                .eq("strategy_id", strategy_id)
+                .gt("date", last_day)
+            )
+            if _from != last_day:
+                _after = _after.gte("date", _from)
+            if _to != _LAST_ISO_DAY:
+                _after = _after.lt("date", _to)
+            _after.execute()
 
     await db_execute(_reconcile_full_delete)
 
@@ -18855,8 +18951,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     # guarded days are absent), so its calendar complement is real and can be
     # long; it goes in bounded `in.(...)` lists (see _RECONCILE_DELETE_IN_BATCH).
     _gap_days = _calendar_days_absent_from(_first_day, _last_day, _payload_days)
-    if _okx_floor is not None:
-        _gap_days = [d for d in _gap_days if d >= _okx_floor]
+    _gap_days = [d for d in _gap_days if not any(_a <= d < _b for _a, _b in _kept_ranges)]
     for _dstart in range(0, len(_gap_days), _RECONCILE_DELETE_IN_BATCH):
         _days = _gap_days[_dstart:_dstart + _RECONCILE_DELETE_IN_BATCH]
 
