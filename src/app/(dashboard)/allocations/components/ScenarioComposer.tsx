@@ -5967,7 +5967,7 @@ export function ScenarioComposer({
                 type="button"
                 onClick={() => deselectOutlier(outlier)}
                 aria-label={`Deselect ${outlier.name}${outlier.isAdded ? "" : " (live holding)"}`}
-                className="rounded-md border border-warning-border bg-surface px-3 py-1.5 text-fixed-13 font-medium text-warning transition-colors duration-150 ease-out hover:border-warning focus:outline-none focus-visible:ring-2 focus-visible:ring-warning/50 motion-reduce:transition-none"
+                className="rounded-md border border-warning-border bg-surface px-3 py-1.5 text-fixed-13 font-medium text-warning transition-colors duration-150 ease-out hover:border-warning focus:outline-none focus-visible:ring-2 focus-visible:ring-warning motion-reduce:transition-none"
               >
                 Deselect {outlier.name}
                 {outlier.isAdded ? "" : " (holding)"}
