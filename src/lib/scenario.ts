@@ -637,7 +637,7 @@ export function computeScenario(
     downsideVol > 0 ? (meanR * periodsPerYear) / downsideVol : null;
 
   // Max drawdown + duration.
-  let peak = cumulative[0];
+  let peak = 1; // the opening level, so a loss on the first day counts
   let maxDD = 0;
   let currentDuration = 0;
   let maxDuration = 0;

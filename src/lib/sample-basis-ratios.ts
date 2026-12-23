@@ -97,7 +97,7 @@ export function sampleBasisRatios(
   // Max drawdown on the cumulative-product wealth curve Πᵢ(1+rᵢ). Basis-invariant
   // (no stdev) → identical under either convention; peak-to-trough, always ≤ 0.
   let c = 1;
-  let peak = -Infinity;
+  let peak = 1; // the opening level, as in scenario.ts
   let maxDD = 0;
   for (let i = 0; i < n; i++) {
     c *= 1 + dailyReturns[i];
