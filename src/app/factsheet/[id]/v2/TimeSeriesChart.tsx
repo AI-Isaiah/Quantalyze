@@ -963,7 +963,8 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     for (const el of svgRef.current?.closest("figure")?.querySelectorAll("figcaption") ?? []) {
       notes.push(el.textContent ?? "");
     }
-    // The masthead marks the sentences that must travel with a figure: conversion, missing and rebuilt days.
+    // The page marks the sentences that must travel with a figure: conversion, missing and rebuilt days.
+    // One of them can be printed in both halves of the rail, so each is taken once.
     const page = svgRef.current?.closest(".factsheet-v2-shell");
     for (const el of page?.querySelectorAll('[data-image-note] p, p[data-image-note]') ?? []) {
       notes.push(el.textContent ?? "");
@@ -982,7 +983,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
               ]
             : [{ name: s.name, color: s.color }],
       ),
-      notes,
+      notes: [...new Set(notes)],
       source: `${formatDay(view.dates[xStart])} – ${formatDay(view.dates[xEnd])} · ${imageSource(payload)}`,
     };
   };

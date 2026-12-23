@@ -618,11 +618,11 @@ export function MetricsColumn({
   const gapDaysInScope = payload.markGapDays?.filter((d) => !selected || (d >= scope.start && d <= scope.end));
   const markGapNote =
     gapDaysInScope && gapDaysInScope.length > 0 ? (
-      <p className="mt-2 text-fixed-11 text-text-muted" data-testid="metrics-mark-gap-note">
+      <p data-image-note className="mt-2 text-caption text-text-muted" data-testid="metrics-mark-gap-note">
         {markGapKpiNote(gapDaysInScope)}
       </p>
     ) : payload.markGapDaysUnavailable ? (
-      <p className="mt-2 text-fixed-11 text-text-muted" data-testid="metrics-mark-gap-unavailable">
+      <p data-image-note className="mt-2 text-caption text-text-muted" data-testid="metrics-mark-gap-unavailable">
         {markGapUnavailableNote()}
       </p>
     ) : null;

@@ -2693,6 +2693,7 @@ function KpiStrip({
           allocator book's note (plan 08). Days only, never an amount (T-188-13). */}
       {(payload.dataQuality?.tinyBaseDays?.length ?? 0) > 0 && (
         <p
+          data-image-note
           data-testid="factsheet-tiny-base-note"
           className="px-3 sm:px-4 py-2 text-caption"
           style={{

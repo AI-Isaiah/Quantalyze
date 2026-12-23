@@ -114,6 +114,7 @@ describe("a downloaded chart", () => {
     const page = {
       ...payload(),
       unrecoveredGaps: [{ from: "2025-05-24", to: "2025-06-30" }],
+      markGapDays: ["2025-03-03"],
       unitSwitch: parseUnitSwitch({ coin: "BTC", last_usd_day: "2025-11-14", first_coin_return_day: "2025-11-15" })!,
     } as FactsheetPayload;
     const { container } = render(<FactsheetView payload={page} viewerNotice="shared_privately" />);
@@ -123,7 +124,7 @@ describe("a downloaded chart", () => {
     const all = texts(new DOMParser().parseFromString(await saved[0].text(), "image/svg+xml")).join(" ").replace(/\s+/g, " ");
     const stated = Array.from(container.querySelectorAll("[data-image-note] p, p[data-image-note]")).map((p) => p.textContent!.replace(/\s+/g, " "));
     expect(stated.length).toBeGreaterThan(1);
-    expect(stated.join(" ")).toContain("May 24, 2025");
+    for (const day of ["May 24, 2025", "Mar 3, 2025"]) expect(stated.join(" ")).toContain(day);
     for (const sentence of stated) expect(all).toContain(sentence);
     expect(all).toContain("Not published on Quantalyze and not reviewed by Quantalyze.");
   });

@@ -169,6 +169,30 @@ test.describe("factsheet charts are read at their real size", () => {
     expect(await page.evaluate(() => (window as unknown as { paper: string | null }).paper)).toBe("0 0 624 280");
   });
 
+  test("the data notes block is shown when a note is in it, and only then, on screen and on paper", async ({ page }) => {
+    // Every missing-day and stale-fetch sentence depends on this CSS rule, which jsdom does not apply.
+    for (const path of ["v2", "tearsheet"]) {
+      await page.goto(`/factsheet/${id}/${path}`);
+      await expect(page.locator("#factsheet-main")).toBeVisible({ timeout: 15_000 });
+      for (const media of ["screen", "print"] as const) {
+        await page.emulateMedia({ media });
+        const shown = await page.getByTestId("data-notes").evaluate((el) => {
+          const display = () => getComputedStyle(el).display;
+          const copy = el.innerHTML;
+          el.querySelectorAll("p").forEach((p) => p.remove());
+          const empty = display();
+          el.lastElementChild!.append(Object.assign(document.createElement("p"), { textContent: "a note" }));
+          const filled = display();
+          const height = el.getBoundingClientRect().height;
+          el.innerHTML = copy;
+          return { empty, filled, tall: height > 10 };
+        });
+        expect(shown, `${path}, ${media}`).toEqual({ empty: "none", filled: "grid", tall: true });
+      }
+      await page.emulateMedia({ media: null });
+    }
+  });
+
   test("the tear sheet PDF numbers its pages with the route's own print options", async ({ page }) => {
     await page.goto(`/factsheet/${id}/tearsheet`);
     await expect(page.locator("#tearsheet-main")).toBeVisible({ timeout: 15_000 });
