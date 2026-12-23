@@ -222,6 +222,7 @@ export default async function EditStrategyPage({
                 strategyName={strategy.name}
                 currentKeyId={strategy.api_key_id ?? null}
                 keyShape={keyShape}
+                strategyStatus={strategy.status}
                 compositeMemberKeyIds={compositeMemberKeyIds}
               />
               {/*

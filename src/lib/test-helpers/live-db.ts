@@ -62,7 +62,11 @@ export async function createTestUser(
   // but we don't want to race the trigger in tests.
   await admin
     .from("profiles")
-    .upsert({ id: data.user.id, display_name: email }, { onConflict: "id" });
+    .upsert(
+      // Approved: an account that waits for approval can create no strategy and no share.
+      { id: data.user.id, display_name: email, manager_status: "verified", allocator_status: "verified" },
+      { onConflict: "id" },
+    );
   return data.user.id;
 }
 

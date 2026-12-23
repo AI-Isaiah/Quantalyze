@@ -188,7 +188,7 @@ beforeEach(async () => {
 describe("landing social-proof stats", () => {
   it("renders every stat and reports nothing when all three reads succeed", async () => {
     await renderHome();
-    expect(statValue("Verified strategies")).toBe("7+");
+    expect(statValue("Published strategies")).toBe("7+");
     expect(statValue("AUM tracked")).toBe("$4.0M");
     expect(statValue("Introductions made")).toBe("3+");
     expect(seeded.sentry).toHaveLength(0);
@@ -210,7 +210,7 @@ describe("landing social-proof stats", () => {
     seeded.adminThrows = true;
     await renderHome();
     expect(statValue("AUM tracked")).toBe("—");
-    expect(statValue("Verified strategies")).toBe("7+");
+    expect(statValue("Published strategies")).toBe("7+");
     expect(statValue("Introductions made")).toBe("3+");
     expect(seeded.sentry).toHaveLength(1);
     expect(seeded.sentry[0].opts).toEqual({
@@ -232,7 +232,7 @@ describe("landing social-proof stats", () => {
     }));
     await renderHome();
     expect(statValue("AUM tracked")).toBe("$2.5M");
-    expect(statValue("Verified strategies")).toBe("7+");
+    expect(statValue("Published strategies")).toBe("7+");
     expect(seeded.sentry).toHaveLength(0);
     // Every page is the published-only, non-null-aum read, keyset-ordered on id.
     const calls = seeded.pages?.calls ?? [];
@@ -257,7 +257,7 @@ describe("landing social-proof stats", () => {
     seeded.aumErrorOnCall = { call: 2, error: TIMEOUT_ERR };
     await renderHome();
     expect(statValue("AUM tracked")).toBe("—");
-    expect(statValue("Verified strategies")).toBe("7+");
+    expect(statValue("Published strategies")).toBe("7+");
     expect(statValue("Introductions made")).toBe("3+");
     expect(seeded.sentry).toHaveLength(1);
     expect(seeded.sentry[0].opts).toEqual({
@@ -269,7 +269,7 @@ describe("landing social-proof stats", () => {
   it("reports a strategies-count 42501 to Sentry, shows the dash, and keeps the other stats", async () => {
     seeded.strategiesCount = { count: null, error: DENIED };
     await renderHome();
-    expect(statValue("Verified strategies")).toBe("—");
+    expect(statValue("Published strategies")).toBe("—");
     expect(statValue("AUM tracked")).toBe("$4.0M");
     expect(statValue("Introductions made")).toBe("3+");
     expect(seeded.sentry).toHaveLength(1);
@@ -283,7 +283,7 @@ describe("landing social-proof stats", () => {
     seeded.aumError = DENIED;
     await renderHome();
     expect(statValue("AUM tracked")).toBe("—");
-    expect(statValue("Verified strategies")).toBe("7+");
+    expect(statValue("Published strategies")).toBe("7+");
     expect(seeded.sentry).toHaveLength(1);
     expect(seeded.sentry[0].opts).toEqual({
       tags: { op: "getSocialProofStats", stat: "aum", code: "42501" },
@@ -305,7 +305,7 @@ describe("landing social-proof stats", () => {
   it("captures a thrown read once and still renders the page with dashes", async () => {
     seeded.strategiesCount = { get count(): number { throw new Error("boom"); }, error: null };
     await renderHome();
-    expect(statValue("Verified strategies")).toBe("—");
+    expect(statValue("Published strategies")).toBe("—");
     expect(statValue("AUM tracked")).toBe("—");
     expect(statValue("Introductions made")).toBe("—");
     expect(seeded.sentry).toHaveLength(1);
@@ -339,7 +339,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
       (c) => typeof c[0] === "string" && c[0].includes("read failed:"),
     );
     expect(statLogs).toHaveLength(3);
-    expect(statValue("Verified strategies")).toBe("—");
+    expect(statValue("Published strategies")).toBe("—");
     expect(statValue("AUM tracked")).toBe("—");
     expect(statValue("Introductions made")).toBe("—");
   });
@@ -416,7 +416,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
     seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
     await renderHome();
-    expect(statValue("Verified strategies")).toBe("—");
+    expect(statValue("Published strategies")).toBe("—");
     expect(statValue("AUM tracked")).toBe("$4.0M");
     expect(statValue("Introductions made")).toBe("3+");
     expect(seeded.sentry).toHaveLength(1);
@@ -509,7 +509,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
       (c) => typeof c[0] === "string" && c[0].includes("[marketing.getSocialProofStats] read threw:"),
     );
     expect(threw).toHaveLength(1);
-    expect(statValue("Verified strategies")).toBe("—");
+    expect(statValue("Published strategies")).toBe("—");
     expect(statValue("AUM tracked")).toBe("—");
     expect(statValue("Introductions made")).toBe("—");
   });
