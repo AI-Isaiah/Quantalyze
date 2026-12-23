@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.43] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 13e66639
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51256656113`, after the PROD apply of merge `13e66639`: sha256 `748929da…` → `3e0c9a80…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 161 → 161, distinct function names 159 → 159, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223010000_tighten_direct_database_access.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.42 → 0.133.162.43.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=369 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 161 — MATCH 158, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51256656113` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51256656113` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.42] - 2026-12-23 — Phase 305 ACCESSLOCK PR-1: direct database access is limited to the rows and calls each user needs
 
 Pages and API routes check who is asking. The database API answers on its own rules, and this release brings four of those rules in line with the product.
