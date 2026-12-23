@@ -4546,8 +4546,11 @@ jobs:
           # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000), one file joined, LANE-ONLY:
           #   test_key_lifecycle_tombstone.sql 77 -> 78 (`ALL 78 ARMS EXECUTED`: KD-SWEEP-CRON-SHARE-BATCH) and test_key_link_race.sql, NEW, 8 arms,
           #   so SENTINEL_FLOOR 47 -> 48 and ARMS_FLOOR 846 -> 855.
+          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224070000), no file joined:
+          #   test_key_lifecycle_tombstone.sql 78 -> 82 (`ALL 82 ARMS EXECUTED`: KD-SWEEP-CRON-OLDER-KEY, -OLDER-MEMBER, -SAME-TIME-KEY,
+          #   -SAME-TIME-MEMBER), so ARMS_FLOOR 855 -> 859.
           # Read off each file's own sentinel, never off this table.
-          #   test_key_lifecycle_tombstone.sql                78
+          #   test_key_lifecycle_tombstone.sql                82
           #   test_key_link_race.sql                           8
           #   test_key_lifecycle_recompute.sql                45
           #   test_authenticated_dollar_columns_revoke.sql    19
@@ -4566,7 +4569,7 @@ jobs:
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
           SENTINEL_FLOOR=48  # files declaring a sentinel
-          ARMS_FLOOR=855     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 78 + 45 + 8
+          ARMS_FLOOR=859     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 82 + 45 + 8
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

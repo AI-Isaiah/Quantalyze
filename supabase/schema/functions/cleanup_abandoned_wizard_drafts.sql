@@ -2,48 +2,35 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261224030000_cron_sweep_locks_key_first.sql
--- 20261224030000_cron_sweep_locks_key_first.sql
+-- source migration: 20261224070000_draft_sweeps_keep_older_key.sql
+-- 20261224070000_draft_sweeps_keep_older_key.sql
 -- ============================================================================
--- Phase 294 KEYREMOVAL (KEY-02), follow-up to 20261221120000.
+-- Phase 294 KEYREMOVAL (KEY-02), follow-up to 20261224030000.
 --
--- THE DEFECT. cleanup_abandoned_wizard_drafts hard-deleted a history-free key in ONE statement (its step 3). The
--- NOT EXISTS link and holdings probes ran on the statement's snapshot, and the row lock came after them. When the
--- owner linked that key to another strategy in an open transaction, the DELETE waited for it, and once the link had
--- committed the key was deleted anyway: a wait on a row that was only share-locked re-checks nothing. The strategy
--- lost its key (ON DELETE SET NULL) or its member (CASCADE), and the credentials cannot be recovered. MEASURED with
--- two sessions on the pg-lane: supabase/tests/test_key_link_race.sql, arm KR7.
+-- THE DEFECT. A draft can sit on a key that was already connected ("Finish setup" on a stored key). When that draft was
+-- discarded or abandoned, the sweep took the key with it: tombstoned with its credentials wiped, or erased when it had no
+-- history. Only a key with holdings was spared, so an account with returns and no stored position lost its credentials.
 --
--- WHAT IT DOES. Steps 3 and 4 become one loop over the candidate keys: check, lock the row, check again, then tombstone
--- it (with a book history) or delete it (without). That is what step 4 already did for a key with a history. One case
--- changes on purpose: a tombstone with no history that is still a candidate is left alone, no longer erased.
+-- WHAT IT DOES. A key older than the draft is never a sweep candidate. create_wizard_strategy inserts the key and the
+-- draft in ONE transaction, so both carry the same created_at, and add_wizard_composite_key creates the draft before or
+-- with the key. Only a reused key is older. The discard route has the same rule in the same change
+-- (src/app/api/strategies/draft/[id]/route.ts).
 --
--- RE-BASED on the newest definition across all migrations, 20261221120000 STEP 15. Steps 1 and 2 are byte-identical.
--- Signature, SECURITY DEFINER, search_path, lock_timeout, comment and ACL are as shipped: CREATE OR REPLACE keeps the
--- comment and the ACL, so neither is restated here.
+-- RE-BASED on the newest definition across all migrations, 20261224030000. Step 3 (the per-key loop, its locks and its lock
+-- order) is byte-identical. Signature, SECURITY DEFINER, search_path, lock_timeout, comment and ACL are as shipped: CREATE
+-- OR REPLACE keeps the comment and the ACL, so neither is restated here. The two new joins read api_keys and lock nothing.
 --
--- LOCK ORDER: strategies first, then api_keys. The sweep deletes the abandoned drafts first and locks their keys second,
--- one at a time in id order. A single link (UPDATE strategies SET api_key_id) holds its strategy row before its trigger
--- share-locks the key: the same order. The draft discard is two transactions (the strategy, then the key), so it never
--- holds one while it waits for the other. A key in use is never locked, so a save on a strategy that already holds the
--- key does not meet the sweep. What is left is as old as the sweep: a save that adds two or more of the candidate keys to
--- another composite in the other order, or that edits an abandoned draft in the moment the sweep deletes it. PostgreSQL
--- then ends one of the two transactions; when that is the sweep, it rolls back and runs again the next day.
---
--- A KEY THAT IS NOT SWEPT. A key left alone because it feeds a strategy or carries holdings is in use, and it becomes a
--- candidate again if that strategy is itself an abandoned draft one day. When a row lock is not granted within
--- lock_timeout (3s) the whole call fails and rolls back, the draft deletes included, so the next daily run finds the
--- same drafts and keys again.
+-- WHAT STAYS. The key keeps its credentials and goes on syncing as before the draft. It can be removed on Profile ->
+-- Exchanges. A key that came with an earlier draft and outlived it is older than a later draft too, so it is kept.
 --
 -- No table, policy, grant or row changes, and nothing here reads data at apply time, so a schema-only database applies
 -- this file as cleanly as PROD. No figure moves (P-12).
 -- Transaction style: NO explicit transaction statements (Supabase wraps each migration).
 --
 -- VAC-04 ACKNOWLEDGEMENT, the `live` column of
---   node scripts/sql-body-normalize.mjs --diff-bodies <new snapshot> <origin/main snapshot>
--- for cleanup_abandoned_wizard_drafts. It is origin/main's body standing in for PROD, and is earned only if VAC-04 on
--- the PR reports the same hash.
--- prod-body-ack: 0ee9b26035a95e1f737c986e2dba75030a6277a5807adbf886c6f056454d0dbe
+--   node scripts/sql-body-normalize.mjs --diff-bodies <new snapshot> <live snapshot>
+-- for cleanup_abandoned_wizard_drafts. `live` is PROD once 20261224030000 has applied there, which must come first.
+-- prod-body-ack: fd00b6e6f053a5e77711231cb7bb76c23f42aceb8caad3abf3d25b354173eeb0
 -- ============================================================================
 
 CREATE OR REPLACE FUNCTION public.cleanup_abandoned_wizard_drafts()
@@ -54,11 +41,14 @@ AS $$
 DECLARE v_candidate_keys uuid[];
   v_key uuid;
 BEGIN
-  -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys.
+  -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys. In both steps a key is a candidate only
+  --    when it is NOT OLDER than the draft: a key that was connected before the draft is the owner's account, not a
+  --    leftover of the draft. A key created with its draft has the same created_at (one transaction), so it still is one.
   SELECT array_agg(DISTINCT sk.api_key_id)
     INTO v_candidate_keys
     FROM strategy_keys sk
     JOIN strategies s ON s.id = sk.strategy_id
+    JOIN api_keys k ON k.id = sk.api_key_id AND k.created_at >= s.created_at
    WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
      AND s.created_at < now() - interval '7 days';
 
@@ -67,12 +57,13 @@ BEGIN
     DELETE FROM strategies
      WHERE source='wizard' AND status='draft' AND review_note IS NULL
        AND created_at < now() - interval '7 days'
-     RETURNING id, api_key_id
+     RETURNING id, api_key_id, created_at
   )
   SELECT count(*)::int,
-         COALESCE(v_candidate_keys, '{}') || COALESCE(array_remove(array_agg(api_key_id), NULL), '{}')
+         COALESCE(v_candidate_keys, '{}') || COALESCE(array_remove(array_agg(k.id), NULL), '{}')
     INTO deleted_drafts, v_candidate_keys
-    FROM doomed;
+    FROM doomed d
+    LEFT JOIN api_keys k ON k.id = d.api_key_id AND k.created_at >= d.created_at;
 
   -- 3. Sweep the candidate keys one by one, in id order: skip a key that is in use, LOCK the row of any other, check it
   --    AGAIN, then remove it. A link (strategies.api_key_id or a strategy_keys row) and a holdings row each take a share

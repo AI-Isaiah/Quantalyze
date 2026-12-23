@@ -961,3 +961,11 @@ A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1408
 `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1408 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 47 -> 48 and `ARMS_FLOOR` 846 -> 855
 (the new file is LANE-ONLY and is counted by its declared sentinel).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224070000_draft_sweeps_keep_older_key.sql`).** Four arms join `test_key_lifecycle_tombstone.sql` (78 -> 82):
+`KD-SWEEP-CRON-OLDER-KEY` and `-OLDER-MEMBER` (a key connected before the abandoned draft is kept) and `KD-SWEEP-CRON-SAME-TIME-KEY`
+and `-SAME-TIME-MEMBER` (a key created in the draft's own transaction is still swept). The cron-sweep twins and those of `KR6` to `KR8`
+now edit this migration, because it holds the function's newest body.
+A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1412/0`; the `--file` runs printed `biting: 8` and `biting: 82`.
+`ARMS_FLOOR` 1408 -> 1412 (`FILES_FLOOR` stays 112, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 855 -> 859.
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

@@ -185,7 +185,7 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
   // guardrail that prevents a misfire on a published strategy.
   const { data: draft } = await supabase
     .from("strategies")
-    .select("id, api_key_id, source, status")
+    .select("id, api_key_id, source, status, created_at")
     .eq("id", id)
     .eq("user_id", userId)
     .eq("source", "wizard")
@@ -236,20 +236,30 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
   // another strategy that happened to share the same key.
   //
   // 294 KEYREMOVAL: a draft can sit on a key that is already connected ("Finish setup" on a
-  // stored key). A key with holdings is that owner's connected account, not a leftover of this
-  // draft, so it is never swept. The RPC holds the same rule; here a failed check also keeps
-  // the key.
+  // stored key). A key that is older than the draft, or that has holdings, is that owner's connected
+  // account, not a leftover of this draft, so it is never swept. A key created with its draft has
+  // the same created_at (one transaction). A failed check also keeps the key. The nightly
+  // cleanup_abandoned_wizard_drafts() holds the same two rules.
   let keepKey = false;
   if (draft.api_key_id) {
-    const { data: held, error: heldErr } = await supabase
-      .from("allocator_holdings")
-      .select("id")
-      .eq("api_key_id", draft.api_key_id)
-      .limit(1);
-    if (heldErr) {
-      console.warn("[strategies/draft DELETE] holdings check failed (key kept):", heldErr);
+    const [older, held] = await Promise.all([
+      supabase
+        .from("api_keys")
+        .select("id")
+        .eq("id", draft.api_key_id)
+        .lt("created_at", draft.created_at)
+        .limit(1),
+      supabase
+        .from("allocator_holdings")
+        .select("id")
+        .eq("api_key_id", draft.api_key_id)
+        .limit(1),
+    ]);
+    const checkErr = older.error ?? held.error;
+    if (checkErr) {
+      console.warn("[strategies/draft DELETE] key checks failed (key kept):", checkErr);
     }
-    keepKey = heldErr !== null || held.length > 0;
+    keepKey = !!checkErr || !!older.data?.length || !!held.data?.length;
   }
   if (draft.api_key_id && !keepKey) {
     const keyToRevoke = draft.api_key_id;

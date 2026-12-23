@@ -34,7 +34,7 @@ const STATE = vi.hoisted(() => ({
   user: null as { id: string } | null,
   // Strategy lookup result. null models RLS-hidden or absent row.
   draftRow: null as
-    | { id: string; user_id: string; source: string; status: string; api_key_id: string | null }
+    | { id: string; user_id: string; source: string; status: string; api_key_id: string | null; created_at?: string }
     | null,
   // Captured DELETE filter chain (so we can confirm user_id scoping).
   strategiesDeleteCalls: [] as Array<{ column: string; value: unknown }>,
@@ -52,6 +52,9 @@ const STATE = vi.hoisted(() => ({
   // 294: the holdings rows of the draft's key, and a failed read of them.
   holdings: [] as Array<{ id: string; api_key_id: string }>,
   holdingsError: null as { message: string } | null,
+  // 294: the draft's key with its age, and a failed read of it.
+  keys: [] as Array<{ id: string; created_at: string }>,
+  keysError: null as { message: string } | null,
   // Captured audit emissions.
   auditCalls: [] as Array<{ action: string; entity_id: unknown }>,
   // 297 DOLLARREAD: the select string the GET issued, and the gated aum answer. `undefined`
@@ -140,6 +143,26 @@ vi.mock("@/lib/supabase/server", () => ({
         };
         return chain;
       }
+      if (table === "api_keys") {
+        // As PostgREST: the filters run in the database, on instants.
+        let rows = STATE.keys;
+        const chain = {
+          select: () => chain,
+          eq: (_column: "id", value: string) => {
+            rows = rows.filter((r) => r.id === value);
+            return chain;
+          },
+          lt: (_column: "created_at", value: string) => {
+            rows = rows.filter((r) => Date.parse(r.created_at) < Date.parse(value));
+            return chain;
+          },
+          limit: async (n: number) =>
+            STATE.keysError
+              ? { data: null, error: STATE.keysError }
+              : { data: rows.slice(0, n), error: null },
+        };
+        return chain;
+      }
       throw new Error(`unexpected from(${table})`);
     },
   }),
@@ -198,6 +221,8 @@ beforeEach(() => {
   STATE.apiKeyRevokeError = null;
   STATE.holdings = [];
   STATE.holdingsError = null;
+  STATE.keys = [];
+  STATE.keysError = null;
   STATE.auditCalls = [];
   STATE.getSelectColumns = null;
   STATE.gatedAnswer = undefined;
@@ -588,6 +613,35 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
     expect(STATE.rpcCalls).toEqual([]);
     expect(STATE.auditCalls.map((c) => c.action)).toEqual(["strategy.delete"]);
     expect(recompose.recomposeSweptBooks).not.toHaveBeenCalled();
+    warnSpy.mockRestore();
+  });
+
+  it.each([
+    ["the key was connected before the draft", "2026-10-01T09:59:59Z", null, false],
+    ["the age check failed", "2026-10-01T10:00:00Z", { message: "read blew up" }, false],
+    ["the key was created with the draft", "2026-10-01T10:00:00Z", null, true],
+  ])("294: %s (created %s)", async (_name, keyCreatedAt, keysError, removed) => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "wizard",
+      status: "draft",
+      api_key_id: API_KEY_ID,
+      created_at: "2026-10-01T10:00:00Z",
+    };
+    STATE.keys = [{ id: API_KEY_ID, created_at: keyCreatedAt }];
+    STATE.keysError = keysError;
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { DELETE } = await import("./route");
+    const res = await DELETE(makeDeleteReq(), makeCtx());
+
+    expect(res.status).toBe(200);
+    expect(STATE.rpcCalls.map((c) => c.fn)).toEqual(removed ? ["delete_api_key_if_unreferenced"] : []);
+    expect(STATE.auditCalls.map((c) => c.action)).toEqual(
+      removed ? ["strategy.delete", "api_key.revoke"] : ["strategy.delete"],
+    );
     warnSpy.mockRestore();
   });
 

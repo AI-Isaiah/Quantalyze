@@ -1,0 +1,79 @@
+-- ============================================================================
+-- ROLLBACK for 20261224070000_draft_sweeps_keep_older_key.sql
+-- Phase 294 KEYREMOVAL (KEY-02).
+-- ============================================================================
+-- Manual, off the auto-apply path: CI does not apply rollbacks, and nothing runs this
+-- file unless a person does, after the marker query below has named the database.
+--
+-- WHAT IT UNDOES. It puts back the body of public.cleanup_abandoned_wizard_drafts() that
+-- 20261224030000 shipped, byte for byte. The comment and the ACL never changed.
+--
+-- WHAT ROLLING BACK COSTS. The nightly sweep can again take a key that was connected before
+-- the abandoned draft that used it. The credentials are lost.
+--
+-- THE MIGRATION LEDGER ROW IS LEFT IN PLACE. To re-apply the migration, delete the row for
+-- version 20261224070000 in the same change that re-applies it.
+--
+-- Before running, name the database:
+--   SELECT shobj_description(oid, 'pg_database') AS which_database
+--     FROM pg_database WHERE datname = current_database();
+-- ============================================================================
+
+BEGIN;
+
+CREATE OR REPLACE FUNCTION public.cleanup_abandoned_wizard_drafts()
+  RETURNS TABLE(deleted_drafts int, swept_keys int)
+  LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog
+  SET lock_timeout = '3s'
+AS $$
+DECLARE v_candidate_keys uuid[];
+  v_key uuid;
+BEGIN
+  -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys.
+  SELECT array_agg(DISTINCT sk.api_key_id)
+    INTO v_candidate_keys
+    FROM strategy_keys sk
+    JOIN strategies s ON s.id = sk.strategy_id
+   WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
+     AND s.created_at < now() - interval '7 days';
+
+  -- 2. Atomic single DELETE of the drafts; RETURNING adds single-key api_key_ids.
+  WITH doomed AS (
+    DELETE FROM strategies
+     WHERE source='wizard' AND status='draft' AND review_note IS NULL
+       AND created_at < now() - interval '7 days'
+     RETURNING id, api_key_id
+  )
+  SELECT count(*)::int,
+         COALESCE(v_candidate_keys, '{}') || COALESCE(array_remove(array_agg(api_key_id), NULL), '{}')
+    INTO deleted_drafts, v_candidate_keys
+    FROM doomed;
+
+  -- 3. Sweep the candidate keys one by one, in id order: skip a key that is in use, LOCK the row of any other, check it
+  --    AGAIN, then remove it. A link (strategies.api_key_id or a strategy_keys row) and a holdings row each take a share
+  --    lock on the key row, so one still in flight makes the lock wait, and the second check, a new statement with a fresh
+  --    snapshot, sees it once it has committed. The first check only keeps the sweep from locking a key it would keep. A
+  --    key with a book history is tombstoned, never erased (Phase 294, KEY-02); one without is hard-deleted. A tombstone
+  --    is left as it is. Each key is locked by its own statement: a FOR UPDATE cursor over all of them silently drops a
+  --    row that an earlier delete in this loop changed (account_shared_with_api_key_id is ON DELETE SET NULL).
+  swept_keys := 0;
+  FOR v_key IN
+    SELECT DISTINCT c FROM unnest(v_candidate_keys) AS c ORDER BY c
+  LOOP
+    CONTINUE WHEN public._api_key_feeds_strategy(v_key)
+       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);
+    PERFORM 1 FROM api_keys k WHERE k.id = v_key AND k.deleted_at IS NULL FOR UPDATE OF k;
+    CONTINUE WHEN NOT FOUND;
+    CONTINUE WHEN public._api_key_feeds_strategy(v_key)
+       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);
+    IF public._api_key_has_history(v_key) THEN
+      PERFORM public._tombstone_api_key(v_key);
+    ELSE
+      DELETE FROM api_keys WHERE id = v_key;
+    END IF;
+    swept_keys := swept_keys + 1;
+  END LOOP;
+  RETURN NEXT;
+END $$;
+
+COMMIT;
