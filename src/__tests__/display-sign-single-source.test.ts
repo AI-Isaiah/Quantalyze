@@ -723,8 +723,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/MandateQuickSetCard.tsx": {
     R5: {
-      count: 1,
-      reason: "The role=alert line for a failed mandate quick-set save, an error sentence.",
+      count: 2,
+      reason: "Two role=alert error sentences: a limit outside the range the server accepts, and a failed mandate save.",
     },
   },
   "src/app/(dashboard)/allocations/components/MonteCarloBandChart.tsx": {
@@ -747,8 +747,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/SavedScenariosList.tsx": {
     R5: {
-      count: 6,
-      reason: "Error and destructive-action styles: the load-error banner (its text and its `border-negative/40`, read at line 468), rename error, the Delete button, the copy-failed alert, a role=alert line; none prints a figure.",
+      count: 7,
+      reason: "Error and destructive-action styles: the load-error banner (its text and its `border-negative/40`), rename error, the Delete button and its confirmation, the copy-failed alert, a role=alert line; none prints a figure.",
     },
   },
   "src/app/(dashboard)/allocations/components/ScenarioCommitDrawer.tsx": {
