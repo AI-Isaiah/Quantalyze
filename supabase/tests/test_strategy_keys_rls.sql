@@ -16,7 +16,7 @@
 --     and a dangling api_key reference;
 --   * the window CHECK rejects an empty half-open interval (window_end = start);
 --   * the (strategy_id, seq) unique index rejects a duplicate seq;
---   * the RLS WITH CHECK blocks writing a row owned by another tenant.
+--   * a tenant writes no row directly: set_wizard_composite_members is the one writer.
 --
 -- pgTAP is NOT installed (CLAUDE.md). Plain PL/pgSQL `DO $$ ... $$` with
 -- RAISE EXCEPTION on failure / RAISE NOTICE on pass, mirroring the other
@@ -47,7 +47,7 @@
 -- Supabase's bootstrap default privileges, `anon` never held a grant on a table a
 -- migration creates, so this migration's `REVOKE ALL … FROM anon` would be a no-op
 -- and RLS 4 would pass for a reason unrelated to the migration.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","supabase/migrations/20260710120000_strategy_keys.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql"]}
 
 -- --------------------------------------------------------------------------
 -- Defensive pre-clean (a prior aborted run may have committed synthetic rows).
@@ -262,69 +262,22 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (RLS 2b): tenant B sees % of tenant A''s rows, expected 0 — CROSS-TENANT LEAK', row_cnt;
   END IF;
 
-  -- ----- RLS 2c: POSITIVE CONTROL — a tenant CAN write its own coherent row --
-  -- Without this, a policy that blocks ALL client writes (WITH CHECK false, or an
-  -- INSERT-less FOR SELECT policy → default-deny) would pass every negative arm
-  -- while breaking every legitimate write. Still authenticated as tenant B: a
-  -- fully coherent B-owned member (owner_id=B, key_b, strat_b) MUST succeed.
+  -- ----- RLS 2c: a tenant writes NO row directly, not even a coherent one ------
+  -- set_wizard_composite_members is the one writer. It accepts drafts only and runs with its owner's rights, so
+  -- the client role lost INSERT, UPDATE and DELETE in migration 20261224074000. The policy's WITH CHECK has had no
+  -- client writer since then; the two arms that held it (RLS 3 and RLS 3b) went with the grant.
+  -- RED-UNDER: GRANT INSERT on the table TO authenticated. The coherent row is then accepted.
+  -- RED-UNDER-M: {"arm":"RLS 2c","apply":[{"kind":"sql","stmt":"GRANT INSERT ON TABLE public.strategy_keys TO authenticated"}]}
+  raised := FALSE;
   BEGIN
     INSERT INTO strategy_keys (strategy_id, api_key_id, owner_id, window_start, window_end, seq)
     VALUES (strat_b, key_b, uid_b, '2026-07-01', NULL, 3);
-  EXCEPTION WHEN OTHERS THEN
-    RESET ROLE;
-    RAISE EXCEPTION 'TEST FAILED (RLS 2c): tenant B could NOT write its own coherent row — policy blocks all client writes (got: %)', SQLERRM;
-  END;
-
-  -- ----- RLS 3: WITH CHECK blocks writing another tenant's row ----------
-  -- Still authenticated as tenant B. A coherent row (owner_id=B, key_b, strat_b)
-  -- passes the trigger, but owner_id=A would violate WITH CHECK. Here we prove B
-  -- cannot write a row owned by A (owner_id=A) — the trigger fires first on the
-  -- owner-mismatch, or WITH CHECK blocks it; either way it MUST fail.
-  raised := FALSE;
-  BEGIN
-    INSERT INTO strategy_keys (strategy_id, api_key_id, owner_id, window_start, window_end, seq)
-    VALUES (strat_b, key_b, uid_a, '2026-05-01', NULL, 1);
-  EXCEPTION WHEN OTHERS THEN
-    raised := TRUE; err_msg := SQLERRM;
+  EXCEPTION WHEN insufficient_privilege THEN
+    raised := TRUE;
   END;
   IF NOT raised THEN
     RESET ROLE;
-    RAISE EXCEPTION 'TEST FAILED (RLS 3): tenant B wrote a row with owner_id = tenant A — WITH CHECK / trigger not enforcing owner';
-  END IF;
-
-  -- ----- RLS 3b: WITH CHECK in ISOLATION (trigger must NOT be what blocks) ---
-  -- Still authenticated as tenant B. A FULLY COHERENT tenant-A triple
-  -- (owner_id=A, key_a owned by A, strat_a owned by A) PASSES the owner-coherence
-  -- trigger (all three equal A), so the ONLY thing that can reject it is the RLS
-  -- WITH CHECK (owner_id = auth.uid() = B). This pins WITH CHECK independently of
-  -- the trigger — Arm RLS 3 above is masked by the trigger's '%must match%' arm.
-  -- RED-UNDER: widen the strategy_keys_owner policy's WITH CHECK clause in
-  --            migration 20260710120000 to `WITH CHECK (true)`, leaving USING and
-  --            the owner-coherence trigger untouched.
-  -- ⚠️ The twin names RLS 3b, not RLS 3: RLS 3's own write is blocked by the
-  --    trigger's '%must match%' arm even with WITH CHECK gone — which is the
-  --    masking this sub-arm exists to defeat, and why the coherent A-triple is the
-  --    only write that isolates WITH CHECK.
-  -- RED-UNDER-M: {"arm":"RLS 3b","apply":[{"kind":"edit","file":"supabase/migrations/20260710120000_strategy_keys.sql","find":"  WITH CHECK (owner_id = auth.uid())","replace":"  WITH CHECK (true)","occurrences":1}]}
-  raised := FALSE;
-  BEGIN
-    INSERT INTO strategy_keys (strategy_id, api_key_id, owner_id, window_start, window_end, seq)
-    VALUES (strat_a, key_a, uid_a, '2026-06-01', NULL, 5);
-  EXCEPTION WHEN OTHERS THEN
-    raised := TRUE; err_msg := SQLERRM;
-  END;
-  IF NOT raised THEN
-    RESET ROLE;
-    RAISE EXCEPTION 'TEST FAILED (RLS 3b): tenant B inserted a coherent tenant-A row — RLS WITH CHECK missing or asymmetric with USING';
-  END IF;
-  IF err_msg LIKE '%must match%' OR err_msg LIKE '%cross-tenant%' THEN
-    RESET ROLE;
-    RAISE EXCEPTION 'TEST FAILED (RLS 3b): coherent A-triple was blocked by the owner-coherence TRIGGER (%), not WITH CHECK — WITH CHECK is not independently proven', err_msg;
-  END IF;
-  -- Positively confirm the block is the RLS WITH CHECK, not some unrelated error.
-  IF err_msg NOT LIKE '%row-level security%' THEN
-    RESET ROLE;
-    RAISE EXCEPTION 'TEST FAILED (RLS 3b): coherent A-triple was blocked by neither the trigger nor WITH CHECK (got: %)', err_msg;
+    RAISE EXCEPTION 'TEST FAILED (RLS 2c): tenant B wrote a strategy_keys row directly, expected a 42501 refusal. A composite''s members decide its figures and are written by set_wizard_composite_members alone';
   END IF;
 
   RESET ROLE;

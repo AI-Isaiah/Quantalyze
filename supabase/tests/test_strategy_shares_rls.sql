@@ -58,7 +58,7 @@
 -- executes on every push: it mutates COPIES, requires the FIRST `TEST FAILED (…)`
 -- to name that arm, and restores GREEN. The schema is scripts/mutation-runner/
 -- GRAMMAR.md. The line below declares what the lane applies before this gate.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql"]}
 --
 -- WHAT THIS FILE ASSERTS (content-by-field; a 200 / a row count proves nothing)
 -- ---------------------------------------------------------------------------
@@ -284,6 +284,8 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_a, 'strategy-shares owner a', 'test-strategy-shares-owner-a@quantalyze.test', 'manager')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_a;
   INSERT INTO strategies (user_id, name, status, strategy_types, subtypes, markets, supported_exchanges)
   VALUES (uid_a, 'strategy-shares A strategy', 'private', '{}', '{}', '{}', ARRAY['binance'])
   RETURNING id INTO strat_a;
@@ -339,6 +341,8 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_b, 'strategy-shares owner b', 'test-strategy-shares-owner-b@quantalyze.test', 'manager')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_b;
   INSERT INTO strategies (user_id, name, status, strategy_types, subtypes, markets, supported_exchanges)
   VALUES (uid_b, 'strategy-shares B strategy', 'private', '{}', '{}', '{}', ARRAY['binance'])
   RETURNING id INTO strat_b;

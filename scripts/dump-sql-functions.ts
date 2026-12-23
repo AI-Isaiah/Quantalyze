@@ -397,6 +397,24 @@ export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
   // day) are DELETED: the re-dump taken after 20261223030000 and 20261223040000 applied to PROD landed
   // as v0.133.162.48, and the gate then reported each one `ratchet-stale`.
   {
+    name: "guard_reviewed_strategy_columns",
+    side: "snapshot-only",
+    capturedAt: "2026-12-23",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 305 ACCESSLOCK defines the trigger function that fixes the reviewed strategy columns in migration 20261224074000_reviewed_strategy_columns_locked.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
+  {
+    name: "require_approved_caller",
+    side: "snapshot-only",
+    capturedAt: "2026-12-23",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 305 ACCESSLOCK defines the approval trigger function in migration 20261224075000_approval_before_strategy_and_share.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
+  {
     name: "stamp_strategy_draft_edit",
     side: "snapshot-only",
     capturedAt: "2026-12-23",

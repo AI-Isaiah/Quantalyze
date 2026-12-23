@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, act, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { ApiKeyManager as RealApiKeyManager } from "./ApiKeyManager";
 import { TRUSTED_OR_NEUTRAL_KEY_SYNC_STATUSES } from "@/lib/closed-sets";
 
@@ -3196,6 +3196,61 @@ describe("ApiKeyManager — KCS-23 composite key card", () => {
 // (one account behind several logins is intended), so there is nothing to
 // clean up. A composite_member pair (D-04) is legitimate and shows nothing.
 // ---------------------------------------------------------------------------
+describe("ApiKeyManager — the linked key is fixed while a strategy is published or in review (Phase 305)", () => {
+  async function renderStatus(strategyStatus?: string) {
+    selectResultMock.mockReturnValue({
+      data: ["a", "b"].map((k) => ({
+        id: `key-${k}`,
+        exchange: "binance",
+        label: `Synthetic Key ${k}`,
+        is_active: true,
+        sync_status: "complete",
+        last_sync_at: null,
+        account_balance_usdt: null,
+        created_at: "2026-01-01T00:00:00.000Z",
+        sync_error: null,
+        last_429_at: null,
+        disconnected_at: null,
+      })),
+      error: null,
+    });
+    await act(async () => {
+      render(
+        <ApiKeyManager
+          strategyName="Synthetic strategy"
+          strategyId="strat-1"
+          currentKeyId="key-a"
+          strategyStatus={strategyStatus}
+        />,
+      );
+    });
+    await screen.findByRole("button", { name: "Resync" });
+  }
+
+  it.each([
+    ["published", /^This strategy is published, so its key is fixed\./],
+    ["pending_review", /^This strategy is in review, so its key is fixed/],
+  ])("%s: no Change key…, the reason instead, and Resync stays", async (status, reason) => {
+    await renderStatus(status);
+    expect(screen.queryByRole("button", { name: "Change key…" })).not.toBeInTheDocument();
+    expect(screen.getByText(reason)).toBeInTheDocument();
+  });
+
+  it("each fixed state names a way to get the change made", async () => {
+    await renderStatus("published");
+    expect(screen.getByText(/archive the strategy on the Strategies page, change the key here and submit it for review again\.$/)).toBeInTheDocument();
+    cleanup();
+    await renderStatus("pending_review");
+    expect(screen.getByRole("link", { name: "contact form" })).toHaveAttribute("href", "/contact?topic=support&strategy=strat-1");
+  });
+
+  it.each(["draft", "archived", "private"])("%s: Change key… is offered", async (status) => {
+    await renderStatus(status);
+    expect(screen.getByRole("button", { name: "Change key…" })).toBeInTheDocument();
+    expect(screen.queryByText(/so its key is fixed/)).not.toBeInTheDocument();
+  });
+});
+
 describe("ApiKeyManager — duplicate-account note (167.1.2 plan 04)", () => {
   function row(overrides: Record<string, unknown>) {
     return {

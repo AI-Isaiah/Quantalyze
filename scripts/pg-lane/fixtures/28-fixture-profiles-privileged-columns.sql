@@ -46,3 +46,6 @@ BEGIN
   END IF;
 END
 $fixture$;
+-- Production's default (baseline.sql, profiles.role). Without it a user seeded without a role has none, and
+-- require_approved_caller (Phase 305) reads the role.
+ALTER TABLE public.profiles ALTER COLUMN role SET DEFAULT 'manager';

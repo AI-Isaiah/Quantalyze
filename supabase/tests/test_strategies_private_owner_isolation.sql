@@ -64,7 +64,7 @@
 -- production. MEASURED without it: the file still printed ALL PASS while GUARD 6
 -- and GUARD 7 were refused by the GRANT layer with the same 42501 those arms read
 -- as trigger proof, and `anon` held no SELECT at all — three vacuous passes.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20260716130000_strategies_status_private.sql","supabase/migrations/20260716130500_finalize_terminal_status_param.sql","supabase/migrations/20260716131000_guard_strategies_publish_transition.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20260716130000_strategies_status_private.sql","supabase/migrations/20260716130500_finalize_terminal_status_param.sql","supabase/migrations/20260716131000_guard_strategies_publish_transition.sql"]}
 
 -- --------------------------------------------------------------------------
 -- Defensive pre-clean (a prior aborted run may have committed synthetic rows).
@@ -98,6 +98,8 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_a, 'contrib-private owner a', 'test-contrib-private-owner-a@quantalyze.test', 'allocator')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_a;
 
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (uid_b, '00000000-0000-0000-0000-000000000000',
@@ -105,6 +107,8 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_b, 'contrib-private owner b', 'test-contrib-private-owner-b@quantalyze.test', 'allocator')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_b;
 
   -- Owner A's private strategy. This INSERT is the CHECK-widen probe: it throws
   -- 23514 (check_violation) if migration 20260716130000 is not applied.

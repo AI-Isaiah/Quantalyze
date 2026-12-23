@@ -57,7 +57,7 @@
 -- runs. ⚠️ 20260712120000 is the LAST-defining migration of
 -- set_wizard_composite_members (20260710180000 creates it first), so every twin
 -- here targets THAT one — the CREATE OR REPLACE re-base rule.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260712120000_wizard_composite_members_invalidate_analytics.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260712120000_wizard_composite_members_invalidate_analytics.sql"]}
 
 BEGIN;
 
@@ -91,6 +91,8 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_a, 'wizcomp mem a', 'test-wizcomp-mem-' || uid_a || '@quantalyze.test', 'manager')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_a;
 
   INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted)
   VALUES (uid_a, 'binance', 'mem k1', 'x') RETURNING id INTO key1;
@@ -118,6 +120,8 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_b, 'wizcomp mem b', 'test-wizcomp-mem-' || uid_b || '@quantalyze.test', 'manager')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_b;
   INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted)
   VALUES (uid_b, 'binance', 'mem b key', 'x') RETURNING id INTO key_b;
 

@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { RenameStrategyDialog } from "@/components/strategy/RenameStrategyDialog";
+import { ContactPointerText } from "@/components/contact/ContactPointerText";
+import { contactHref } from "@/lib/contact";
 import type { Strategy } from "@/lib/types";
 
 /**
@@ -28,6 +30,10 @@ const RENAMEABLE_STATUSES: ReadonlyArray<Strategy["status"]> = [
 
 export const NAME_LOCKED_SENTENCE =
   "Names can change only while a strategy is private or a draft. An admin reviews the name before publication.";
+
+/** Phase 305: what else is fixed, and the one way to ask for a change. No control in the app changes these. */
+export const FIXED_DETAILS_SENTENCE =
+  "The asset class, how returns are calculated and the data source are fixed too. To ask for a change to one of these or to the name, use the contact form.";
 
 export function StrategyNameBlock({
   strategyId,
@@ -84,7 +90,11 @@ export function StrategyNameBlock({
       </div>
       {!canRename && (
         <p className="mt-2 text-caption text-text-secondary">
-          {NAME_LOCKED_SENTENCE}
+          {NAME_LOCKED_SENTENCE}{" "}
+          <ContactPointerText
+            text={FIXED_DETAILS_SENTENCE}
+            href={contactHref({ topic: "support", strategy: strategyId })}
+          />
         </p>
       )}
       <div className="mt-3 space-y-1 text-caption text-text-secondary">

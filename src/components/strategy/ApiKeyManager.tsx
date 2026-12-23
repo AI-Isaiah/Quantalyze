@@ -54,6 +54,11 @@ interface ApiKeyManagerProps {
    */
   keyShape?: "single" | "composite" | "unknown";
   /**
+   * Phase 305: `strategies.status`. The database refuses a change of the linked key while a
+   * strategy is published or in review, so the card offers none and says what to do instead.
+   */
+  strategyStatus?: string;
+  /**
    * 167.2-REVIEW CR-02: on a composite, the ids of its `strategy_keys`
    * members, read by the edit page. The card then lists ONLY these keys, so
    * KCS23-COMPOSITE ("reads from every key below") is true of the list as
@@ -423,6 +428,7 @@ export function ApiKeyManager({
   strategyName,
   currentKeyId,
   keyShape = "single",
+  strategyStatus,
   compositeMemberKeyIds,
 }: ApiKeyManagerProps) {
   /**
@@ -879,7 +885,9 @@ export function ApiKeyManager({
   const changeKeyCandidates = linkControlsAllowed
     ? keys.filter((k) => k.id !== currentKeyId)
     : [];
-  const showChangeKey = firstReadSettled && changeKeyCandidates.length > 0;
+  const keyLocked = strategyStatus === "published" || strategyStatus === "pending_review";
+  const canPickKey = firstReadSettled && changeKeyCandidates.length > 0;
+  const showChangeKey = canPickKey && !keyLocked;
   const changeKeyBlocked = !!syncingKeyId;
 
   const panelSubjectUntrusted = isUntrustedKeySyncStatus(
@@ -1429,6 +1437,19 @@ export function ApiKeyManager({
           )}
         </div>
       </div>
+
+      {canPickKey && keyLocked && (
+        <p className="text-xs text-text-muted">
+          {strategyStatus === "published" ? (
+            "This strategy is published, so its key is fixed. To use another key, archive the strategy on the Strategies page, change the key here and submit it for review again."
+          ) : (
+            <ContactPointerText
+              text="This strategy is in review, so its key is fixed until the review is done. To change it sooner, use the contact form."
+              href={supportContactHref}
+            />
+          )}
+        </p>
+      )}
 
       {/* Phase 200 D-07 / D-01: every other account key, each with what it
           feeds. A pick opens plan 06's confirm and writes nothing; only that

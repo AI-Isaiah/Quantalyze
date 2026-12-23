@@ -610,8 +610,12 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * 20261224055000_draft_sweep_spares_submitted_and_older_key.sql): one function was really added,
  * the trigger function `stamp_strategy_draft_edit`. It is not on PROD yet (recorded as a dated
  * `snapshot-only` row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by the re-dump).
+ *
+ * RAISED 165 -> 167 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224074000 and
+ * 20261224075000): two ADDITIONS, the trigger functions `guard_reviewed_strategy_columns` and
+ * `require_approved_caller`. Not on PROD yet (two dated `snapshot-only` rows in NAME_SET_RATCHET).
  */
-export const COMPARED_FLOOR = 165;
+export const COMPARED_FLOOR = 167;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**
