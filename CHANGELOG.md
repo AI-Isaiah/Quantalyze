@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.57] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
+
+No migration, and no figure moves.
+
+### Fixed
+- **Restoring an archived strategy can no longer get it deleted.** "Restore to Draft" wrote `status='draft'` and cleared the review note. A strategy made in the wizard keeps `source='wizard'`, so the nightly `cleanup_abandoned_wizard_drafts()` took it for an abandoned draft and deleted it, often the same night, because it counts from the creation date. Its API key could go with it. The manager's list hides such drafts too, so the row was gone at once, and the database refuses to submit one from the list.
+  - The button on an archived strategy is now "Submit for Review". It writes `pending_review`: the row stays in the list, the cleanup cannot match it, and an admin approves it before it is published again.
+  - Production had no archived wizard strategy and no draft when this was found, so nothing was lost or is waiting to be deleted.
+- **The archive dialog promises what happens:** "This removes the strategy from discovery. It stays in your list, and you can submit it for review again." It said "You can restore it later."
+- **A failed save says so.** Submitting or archiving a strategy hid a refused save: the button went back to normal, and the founder was still told to review it. It now shows "Not saved. Please try again.", sends no notice, and the archive dialog stays open.
+- **Dialogs opened from a table row keep their text inside the card.** They inherited `nowrap` and right alignment from the row (`ui/Modal.tsx`), so the longer archive sentence would have run out of the dialog.
+
+### Tests
+- `StrategyActions.test.tsx`: five new cases, all red on the old code. `Modal.test.tsx`: the text reset, red without it.
+- The strategies row in the MT5 capture fixture gains `draft_edited_at`. The re-dump of v0.133.162.56 brought that column into the baseline, and `test_mt5_parity_capture.py` compares the two, so the `python` job was red on every branch from current main.
+
+### Notes
+- The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
+
 ## [0.133.162.56] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 001cfa60
 
 ### Changed
