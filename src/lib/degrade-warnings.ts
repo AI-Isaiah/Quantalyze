@@ -1093,6 +1093,19 @@ export const DEGRADE_WARNINGS = [
     scope: "none",
     action: null,
   },
+  // Phase 293 plan 07 (EXPO-03; 288 S7): the stored curve carries no per-key capital levels
+  // yet, so there is nothing to weigh the keys by. No key and no day to name, and the daily
+  // recompute needs nothing from the reader, so it is `in_progress` like the entry above.
+  {
+    id: "allocation.risk.decomposition-pending",
+    surface: "my-allocation",
+    class: "in_progress",
+    scope: "none",
+    action: null,
+    text: (): DegradeSegment[] => [
+      "The risk decomposition appears after the next daily recompute.",
+    ],
+  },
   {
     id: "allocation.onboarding",
     surface: "my-allocation",

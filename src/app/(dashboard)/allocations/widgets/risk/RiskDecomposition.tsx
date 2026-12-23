@@ -11,8 +11,10 @@ import {
   Cell,
 } from "recharts";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
 import { CHART_TEXT_MUTED } from "@/components/charts/chart-tokens";
+import { degradeSegments } from "@/lib/degrade-warnings";
 import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
 import { normalizeDailyReturns } from "@/lib/portfolio-math-utils";
 import { formatPercent } from "@/lib/utils";
@@ -103,6 +105,7 @@ interface StrategyData {
 
 function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & BaseWidgetProps) {
   const chartData = useMemo(() => {
+    const capitalKnown = data?.capitalWeightsKnown === true;
     const strategies: StrategyData[] = [];
     if (data?.strategies && Array.isArray(data.strategies)) {
       for (const s of data.strategies) {
@@ -111,7 +114,9 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
         );
         if (dr.length === 0) continue;
         // No capital level, no weight: the key is left out, never weighed at 0.
-        const weight = s?.current_weight;
+        // One strategy needs no level: with none known, every weight is 1 and
+        // two or more of them are refused below.
+        const weight = capitalKnown ? s?.current_weight : 1;
         if (weight == null) continue;
 
         // Phase 169.4 D-75: the FULL label, never cut in code. A cut collapsed
@@ -136,17 +141,19 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
       }
     }
 
-    if (strategies.length === 0) return [];
+    if (!capitalKnown && strategies.length > 1) return "pending";
+
+    const totalWeight = strategies.reduce((s, st) => s + st.weight, 0);
+    const usable =
+      Number.isFinite(totalWeight) &&
+      totalWeight > 0 &&
+      strategies.every((s) => s.weight >= 0);
+    if (!usable) return [];
 
     // One order for the bars and the table: capital share first, then the label.
     strategies.sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
 
-    // Normalize weights
-    const totalWeight = strategies.reduce((s, st) => s + st.weight, 0);
-    const weights =
-      totalWeight > 0
-        ? strategies.map((s) => s.weight / totalWeight)
-        : strategies.map(() => 1 / strategies.length);
+    const weights = strategies.map((s) => s.weight / totalWeight);
 
     // Collect all dates
     const allDates = new Set<string>();
@@ -170,13 +177,20 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
     }));
   }, [data]);
 
-  if (chartData.length === 0) {
+  if (chartData === "pending" || chartData.length === 0) {
     return (
       <div
         className="flex h-full items-center justify-center text-sm"
         style={{ color: "#64748B" }}
       >
-        No strategy data for risk decomposition
+        {chartData === "pending" ? (
+          <DegradeLine
+            id="allocation.risk.decomposition-pending"
+            segments={degradeSegments("allocation.risk.decomposition-pending", undefined)}
+          />
+        ) : (
+          "No strategy data for risk decomposition"
+        )}
       </div>
     );
   }
