@@ -106,22 +106,6 @@ Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to n
 - Colours outside the palette, the chart palette, navigation, and the hand-made side panels follow in the next PRs of this phase.
 - Found in the review of this PR and fixed: a second Esc closed a dialog during a request; a press on the backdrop lost keyboard focus; the sign-in error page did not fit its column.
 
-## [0.133.162.70] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
-
-No migration, and no figure moves.
-
-### Fixed
-- **Restoring an archived strategy can no longer get it deleted.** "Restore to Draft" wrote `status='draft'` and cleared the review note. A strategy made in the wizard keeps `source='wizard'`, so the nightly `cleanup_abandoned_wizard_drafts()` took it for an abandoned draft and deleted it, often the same night, because it counts from the creation date. Its API key could go with it. The manager's list hides such drafts too, so the row was gone at once, and the database refuses to submit one from the list.
-  - The button on an archived strategy is now "Submit for Review". It writes `pending_review`: the row stays in the list, the cleanup cannot match it, and an admin approves it before it is published again.
-  - Production had no archived wizard strategy and no draft when this was found, so nothing was lost or is waiting to be deleted.
-- **The archive dialog promises what happens:** "This removes the strategy from discovery. It stays in your list, and you can submit it for review again." It said "You can restore it later."
-
-### Tests
-- `StrategyActions.test.tsx`: both cases were red on the old code.
-
-### Notes
-- The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
-
 ## [0.133.162.72] - 2026-12-23 — A signed-out change is no longer reported as saved
 
 ### Root cause
@@ -142,6 +126,24 @@ No migration, and no figure moves.
 
 ### Notes
 - Public API routes, scheduled jobs and the digest never reach this check and are unchanged. `/api/webhooks/resend` is not a public route, so it was already unreachable; it now answers 401 instead of a redirect.
+
+## [0.133.162.70] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
+
+No migration, and no figure moves.
+
+### Fixed
+- **Restoring an archived strategy can no longer get it deleted.** "Restore to Draft" wrote `status='draft'` and cleared the review note. A strategy made in the wizard keeps `source='wizard'`, so the nightly `cleanup_abandoned_wizard_drafts()` took it for an abandoned draft and deleted it, often the same night, because it counts from the creation date. Its API key could go with it. The manager's list hides such drafts too, so the row was gone at once, and the database refuses to submit one from the list.
+  - The button on an archived strategy is now "Submit for Review". It writes `pending_review`: the row stays in the list, the cleanup cannot match it, and an admin approves it before it is published again.
+  - Production had no archived wizard strategy and no draft when this was found, so nothing was lost or is waiting to be deleted.
+- **The archive dialog promises what happens:** "This removes the strategy from discovery. It stays in your list, and you can submit it for review again." It said "You can restore it later."
+- **A failed save says so.** Submitting or archiving a strategy hid a refused save: the button went back to normal, and the founder was still told to review it. It now shows "Not saved. Please try again.", sends no notice, and the archive dialog stays open.
+
+### Tests
+- `StrategyActions.test.tsx`: five new cases, all red on the old code.
+
+### Notes
+- Three `NAME_SET_RATCHET` rows (`scripts/dump-sql-functions.ts`) are deleted: the re-dump v0.133.162.48 carries those functions, and `snapshot-drift` asks for it.
+- The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
 
 ## [0.133.162.48] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 9a0ca10e
 

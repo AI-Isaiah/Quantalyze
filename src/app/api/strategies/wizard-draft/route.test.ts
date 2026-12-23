@@ -133,6 +133,7 @@ function leakyDraftRow(overrides: Record<string, unknown> = {}) {
     max_capacity: 5000,
     api_key_id: API_KEY_ID,
     asset_class: "crypto",
+    wizard_session_id: "session-of-the-draft",
     // The ORDER key — selected, but deliberately NOT part of InitialDraft.
     created_at: "2026-08-01T00:00:00Z",
     // Planted ciphertext (worst-case over-broad read).
@@ -182,6 +183,9 @@ describe("GET /api/strategies/wizard-draft — happy path", () => {
         max_capacity: 5000,
         api_key_id: API_KEY_ID,
         asset_class: "crypto",
+        // The overlay resumes a multi-key draft under its own token; without it the next
+        // key starts a second draft (Phase 315).
+        wizard_session_id: "session-of-the-draft",
       },
       kind: "api",
     });

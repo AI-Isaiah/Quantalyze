@@ -106,6 +106,7 @@ export const GET = withAuth(async (_req: NextRequest, user: User) => {
           max_capacity: draft.max_capacity,
           api_key_id: draft.api_key_id,
           asset_class: draft.asset_class,
+          wizard_session_id: draft.wizard_session_id ?? null,
         },
         kind,
       },
