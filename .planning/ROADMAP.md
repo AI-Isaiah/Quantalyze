@@ -819,11 +819,14 @@ Plans:
 5. The 64 missing days are copied from the twin by a guarded migration that refuses unless both sides are exactly as measured, with a dry-run query and the before and after of the headline figures.
 6. Beta, alpha and correlation use the headline span in the Python service and in `comparator-block.ts`, and a tiny-base day is unpaired, in a PR held until 155.2 passes.
 7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 4 plans
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [ ] 308-01-PLAN.md — correlations: floor, coverage, December prices (#1584; S&P in #1587, held until 155.2 passes)
+- [ ] 308-02-PLAN.md — trades: funding is not a trade, one venue, new fills every night (#1605)
+- [ ] 308-03-PLAN.md — the 64 missing days of one pending OKX strategy (#1588)
+- [ ] 308-04-PLAN.md — benchmark figures over the headline's days (#1597, held until 155.2 passes)
 
 ---
 
