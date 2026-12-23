@@ -18,10 +18,10 @@ A guarded copy from the twin on the same OKX account. The dry run on PROD on 202
 
 The before column reproduces the stored figures to 15 digits. No MT5 figure moves.
 
-## PROOF-01, overview
+## Tests
 `copy-sparse-twin-days-sql-exec.test.ts` runs the real files on a throwaway PostgreSQL: 8 passed. Five changed states (a changed twin value, a changed target row, a missing day too few or too many, an absent strategy) each write nothing. The same arms passed with PROD's exact bytes.
 
-## PROOF-01, verbatim
+## PROOF-01
 Each edit was made on a file with a byte copy beside it. The file was put back with `cp` and `cmp` was silent. Long lines are cut where the log cut them.
 
 **supabase/migrations/20261223020000_copy_sparse_twin_days.sql**
