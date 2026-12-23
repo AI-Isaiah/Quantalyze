@@ -3,6 +3,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { unstable_cache } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { isAdminUser } from "@/lib/admin";
 import { withPublishedOnly, withPublishedOrOwner } from "@/lib/visibility";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { displayStrategyName, publicNamePreview } from "@/lib/strategy-display";
@@ -23,6 +25,7 @@ import {
   fetchAndBuildPayloadWithReason,
   type NotBuildableDetail,
   type NotBuildableReason,
+  type StrategyVisibility,
 } from "@/lib/factsheet/fetch-and-build-payload";
 import type { FactsheetPayload, PeerRanks, TrustTierKind } from "@/lib/factsheet/types";
 import { parseReturnsUnit } from "@/lib/factsheet/returns-unit";
@@ -71,16 +74,28 @@ import {
   type StrategyShape,
 } from "@/lib/strategy-shape";
 import { isAuthSessionMissingError, type SupabaseClient } from "@supabase/supabase-js";
-import { FactsheetView, OwnerUnpublishedPanel } from "./FactsheetView";
+import { AdminReviewNotice, FactsheetView, OwnerUnpublishedPanel } from "./FactsheetView";
 import type { ReactNode } from "react";
 import { ViewerBar } from "@/components/factsheet/ViewerBar";
 import { SignUpLine, VisitorHeader } from "@/components/factsheet/VisitorHeader";
 import { StrategyNoteCard } from "@/components/notes/StrategyNoteCard";
 import { backTargetFor, parseOrigin } from "@/lib/factsheet/origin";
-import { resolveFactsheetViewer } from "@/lib/factsheet/viewer";
+import { resolveFactsheetViewer, type FactsheetViewer } from "@/lib/factsheet/viewer";
 import { ContactPointerText } from "@/components/contact/ContactPointerText";
 import { contactHref } from "@/lib/contact";
 import { isUuid } from "@/lib/utils";
+
+/**
+ * 311 D-08 — the ONE status an admin may open without owning the row: the admin review
+ * queue's own membership (`status = 'pending_review'`, admin/page.tsx). A draft, a private
+ * contribution and an archived strategy stay the same 404 for an admin as for anyone.
+ * Never use this without an `isAdminUser` answer for the same request.
+ */
+const withPendingReviewOnly: StrategyVisibility = (query) =>
+  (query as { eq(column: "status", value: "pending_review"): typeof query }).eq(
+    "status",
+    "pending_review",
+  );
 
 /**
  * Phase 167.2 / KCS-09 — the owner state line's colour, by the tone its copy
@@ -572,7 +587,7 @@ export default async function FactsheetV2Page({
     }
   };
   let signature = signRes.data;
-  let lane: "public" | "owner" = "public";
+  let lane: "public" | "owner" | "admin_review" = "public";
   let ownerUid: string | null = null;
   // Phase 150 / OWN-03 — the owner's capital mark, read on the OWNER PROBE only
   // and held in a lane-local variable rather than on `signature`.
@@ -674,7 +689,30 @@ export default async function FactsheetV2Page({
         tags: { route: "factsheet/v2/page", stage: "owner-probe" },
       });
     }
-    if (!ownRow) {
+    // 311 D-08 — LANE C: an admin reads a strategy that waits for review, from the
+    // review card's "View factsheet". Decided per request, for the session user, BEFORE
+    // any service-role client exists; the admin check never depends on whether the row
+    // exists, so a non-admin learns nothing. Built directly below, like the owner lane:
+    // this render neither reads nor writes the shared cache.
+    let reviewRow: typeof signRes.data = null;
+    if (!ownRow && (await isAdminUser(supabase, user))) {
+      const { data, error: reviewError } = await withPendingReviewOnly(
+        createAdminClient()
+          .from("strategies")
+          .select("id, user_id, name, codename, disclosure_tier, strategy_analytics ( computed_at, computation_status, trades_fetched_at, series_provenance )")
+          .eq("id", id),
+      ).maybeSingle();
+      if (reviewError) {
+        console.error("[factsheet/v2/page] admin review probe error:", reviewError);
+        captureToSentry(reviewError, {
+          tags: { route: "factsheet/v2/page", stage: "admin-review-probe" },
+        });
+      }
+      // The service-role client is untyped, so it infers the to-one embed as an array.
+      reviewRow = data as unknown as typeof signRes.data;
+    }
+    const laneRow = ownRow ?? reviewRow;
+    if (!laneRow) {
       // The SAME notFound() an anonymous visitor gets. A non-owner authed
       // viewer, an anonymous viewer and a genuinely missing id are
       // indistinguishable from the outside (T-148-04).
@@ -689,7 +727,8 @@ export default async function FactsheetV2Page({
       });
       notFound();
     }
-    signature = ownRow;
+    signature = laneRow;
+    if (reviewRow) lane = "admin_review";
     // WR-01: the owner lane (and its "Unpublished — only you can see this"
     // banner) is gated on the ROW's status, not on which probe resolved the
     // row. A PUBLISHED row can legitimately arrive here — a transient Lane A
@@ -699,7 +738,7 @@ export default async function FactsheetV2Page({
     // would be a false disclosure statement. lane stays "public" for a
     // published row: `buildFactsheetPayloadCached` serves it below and no
     // banner renders.
-    if (ownRow.status !== "published") {
+    if (ownRow && ownRow.status !== "published") {
       lane = "owner";
       ownerUid = user.id;
       // Read through the closed-set predicate rather than casting: the column
@@ -817,6 +856,10 @@ export default async function FactsheetV2Page({
   let payload: FactsheetPayload | null;
   if (ownerBuild) {
     payload = ownerBuild.payload;
+  } else if (lane === "admin_review") {
+    // ⛔ Direct, for the owner arm's reason: an unpublished payload must never reach
+    // `buildFactsheetPayloadCached`, whose entry anonymous readers are served.
+    payload = (await fetchAndBuildPayloadWithReason(id, withPendingReviewOnly)).payload;
   } else {
     try {
       payload = await buildFactsheetPayloadCached(id, computedAt, tradesFetchedAtKey, provenanceKey, computationStatus);
@@ -839,7 +882,8 @@ export default async function FactsheetV2Page({
       hint: "buildFactsheetPayload returned null — check (a) admin client visibility on strategies row, (b) strategy_analytics.daily_returns shape, (c) series clipped to BENCH_START/BENCH_END (2023-04-26 onward) has at least 2 points",
     });
     // The strategy passed the signature gate (published, or the viewer's own
-    // draft on the owner lane) but its analytics payload couldn't be built.
+    // draft on the owner lane, or a row an admin reviews) but its analytics
+    // payload couldn't be built.
     // Render a placeholder rather than hard-404'ing: the computation may be
     // in progress, may have failed, or may never have run (KCS-09 states which
     // on the owner lane; the public lane says one neutral sentence). Hard-404
@@ -961,10 +1005,13 @@ export default async function FactsheetV2Page({
     // always holds a session), the visitor header for one with no session. The
     // published lane reads its session here, after the lane decision.
     if (sessionUser === undefined) sessionUser = await readViewerSession();
-    const pendingViewer = await resolveFactsheetViewer(
-      supabase as unknown as SupabaseClient,
-      sessionUser,
-      signature.user_id,
+    const pendingViewer = viewerForLane(
+      await resolveFactsheetViewer(
+        supabase as unknown as SupabaseClient,
+        sessionUser,
+        signature.user_id,
+      ),
+      lane,
     );
     return (
       <>
@@ -993,6 +1040,7 @@ export default async function FactsheetV2Page({
             owner is MOST likely to share the URL. Same exported component as
             the full render (single-sourced UI-SPEC copy), first child so the
             disclosure precedes any document content (UI-SPEC:97). */}
+        {lane === "admin_review" && <AdminReviewNotice />}
         {lane === "owner" && (
           <OwnerUnpublishedPanel
             strategyId={signature.id}
@@ -1135,7 +1183,7 @@ export default async function FactsheetV2Page({
   // the allocator mounts carry none, and the JSON-LD below is built from `payloadWithTrust`, so it
   // is unchanged.
   const peerRanksRead: Promise<PeerRanks | null> =
-    lane === "owner" ? Promise.resolve(null) : readPeerRanks(supabase as unknown as SupabaseClient, id);
+    lane !== "public" ? Promise.resolve(null) : readPeerRanks(supabase as unknown as SupabaseClient, id);
 
   // 194 D-22: AUM follows D-06 on the public factsheet. Only a signed-in allocator or the
   // strategy's own manager sees the AUM chip, and the JSON-LD (which a crawler reads
@@ -1148,10 +1196,13 @@ export default async function FactsheetV2Page({
   // published probe missed; otherwise it is read here, after the lane decision
   // and the payload build, so the published-first lane order is untouched.
   if (sessionUser === undefined) sessionUser = await readViewerSession();
-  const viewer = await resolveFactsheetViewer(
-    supabase as unknown as SupabaseClient,
-    sessionUser,
-    signature.user_id,
+  const viewer = viewerForLane(
+    await resolveFactsheetViewer(
+      supabase as unknown as SupabaseClient,
+      sessionUser,
+      signature.user_id,
+    ),
+    lane,
   );
   // Phase 283 CR-01: the viewer's right to AUM-class figures (dollar trade stats, USD exposure)
   // is decided regardless of whether this strategy stores an AUM; only the chip and JSON-LD
@@ -1162,7 +1213,7 @@ export default async function FactsheetV2Page({
   const showAum = payloadWithTrust.aum != null && canSeeAum;
 
   const payloadForView: FactsheetPayload =
-    lane === "owner" ? payloadWithTrust : withPeerRanks(payloadWithTrust, await peerRanksRead);
+    lane !== "public" ? payloadWithTrust : withPeerRanks(payloadWithTrust, await peerRanksRead);
 
   // Phase 196 (D-05, OQ-6): what renders between the document and its footer.
   // A reader with no session gets the sign-up line. A signed-in viewer on the
@@ -1255,7 +1306,12 @@ export default async function FactsheetV2Page({
         // 194 D-22 — a per-request render prop like the lane props below: the cached payload
         // carries `aum` for everyone, and this viewer decision is what shows the chip.
         showAum={showAum}
-        viewerNotice={lane === "owner" ? "owner_unpublished" : undefined}
+        viewerNotice={
+          lane === "owner" ? "owner_unpublished" : lane === "admin_review" ? "admin_review" : undefined
+        }
+        // 311 D-08: every URL this page could hand out (share, print view, compare) is a 404
+        // for its reader until the strategy is published, so the admin gets none of them.
+        recipientShare={lane === "admin_review"}
         ownershipMark={lane === "owner" ? ownershipMark : undefined}
         // Phase 164 / SHARE-04 — a lane-derived render prop under the same
         // rule as the ones above. Its PRESENCE is the "this row is unpublished and
@@ -1270,6 +1326,19 @@ export default async function FactsheetV2Page({
       </main>
     </>
   );
+}
+
+/**
+ * 311 D-08 — on the admin review lane the viewer bar keeps its back link and offers
+ * nothing else: a strategy that is not published can be neither allocated to nor introduced.
+ */
+function viewerForLane(
+  viewer: FactsheetViewer,
+  lane: "public" | "owner" | "admin_review",
+): FactsheetViewer {
+  return lane === "admin_review" && viewer.kind === "signed_in"
+    ? { ...viewer, canAllocate: false, needsAttestation: false }
+    : viewer;
 }
 
 /**
