@@ -4,6 +4,7 @@ import { Suspense } from "react";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { WIDGET_COMPONENTS, type WidgetId } from "./widgets";
 import { bookRiskInput } from "./widgets/lib/book-risk-input";
+import { DataPanel } from "@/components/ui/DataPanel";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { formatDay } from "@/lib/utils";
 
@@ -64,25 +65,13 @@ export function RiskTabPanel(props: MyAllocationDashboardPayload) {
       {RISK_TILES.map(({ id, title, unit, chart, dated }) => {
         const Component = WIDGET_COMPONENTS[id];
         return (
-          <section
+          <DataPanel
             key={id}
             data-widget-id={id}
-            aria-labelledby={`risk-tile-${id}`}
-            className="flex min-w-0 flex-col border border-border bg-surface"
+            eyebrow={title}
+            stamp={`${unit}${dated && lastDay ? ` · to ${formatDay(lastDay)}` : ""}`}
           >
-            <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pt-3">
-              <h3
-                id={`risk-tile-${id}`}
-                className="text-micro font-mono uppercase tracking-[0.18em] text-text-muted"
-              >
-                {title}
-              </h3>
-              <p className="text-micro font-mono text-text-muted">
-                {unit}
-                {dated && lastDay ? ` · to ${formatDay(lastDay)}` : ""}
-              </p>
-            </div>
-            <div className={`p-4 ${chart ? "h-64" : "min-h-40 flex-1"}`}>
+            <div className={chart ? "h-56" : "min-h-32"}>
               <Suspense
                 fallback={
                   <div className="h-full" role="status">
@@ -101,7 +90,7 @@ export function RiskTabPanel(props: MyAllocationDashboardPayload) {
                 />
               </Suspense>
             </div>
-          </section>
+          </DataPanel>
         );
       })}
     </div>

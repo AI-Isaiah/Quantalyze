@@ -21,7 +21,7 @@ describe("RiskTabPanel", () => {
     (id) => {
       const { container } = render(<RiskTabPanel {...({} as MyAllocationDashboardPayload)} />);
       const tile = container.querySelector(`[data-widget-id="${id}"]`);
-      expect(tile?.lastElementChild?.className).toMatch(/(^|\s)h-\d+(\s|$)/);
+      expect(tile?.lastElementChild?.firstElementChild?.className).toMatch(/(^|\s)h-\d+(\s|$)/);
     },
   );
 
