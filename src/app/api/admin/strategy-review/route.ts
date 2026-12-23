@@ -52,6 +52,9 @@ function isReadFailure(err: { code?: string } | null | undefined): boolean {
 // long after created_at (supabase/migrations/20260515113853_retention_crons_safe.sql,
 // `interval '30 days'`). Keep the two equal.
 const DONE_JOB_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+// `retention_compute_jobs_failed` keeps failed rows this long
+// (20260515210200_retention_crons_high_hardening.sql, `interval '90 days'`).
+const FAILED_JOB_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
 
 // Handler body inlined (rather than wrapped via withAdminAuth) so we run a
 // single createClient + getUser + isAdminUser round-trip per request.
@@ -461,13 +464,18 @@ export async function POST(req: NextRequest) {
       }
       // A missing row is a finished stitch only when retention explains it: the
       // analytics are computed, the stitch itself stamped them, and they are
-      // older than the retention. Any other missing row, and every non-done
-      // state, blocks publish. A null computed_at parses to NaN, so it blocks too.
+      // older than the done-job retention. They must also be younger than the
+      // failed-job retention: a ledger refresh that failed later leaves these
+      // columns alone, and only its own row still tells. Any other missing row,
+      // and every non-done state, blocks publish. A null computed_at parses to
+      // NaN, so it blocks too.
+      const analyticsAgeMs = Date.now() - Date.parse(recheckAnalytics?.computed_at ?? "");
       const doneJobExpired =
         latestStitchJob === null &&
         isComputedAnalytics(recheckAnalytics?.computation_status) &&
         recheckAnalytics?.series_completeness === "composite_stitched" &&
-        Date.now() - Date.parse(recheckAnalytics.computed_at ?? "") > DONE_JOB_RETENTION_MS;
+        analyticsAgeMs > DONE_JOB_RETENTION_MS &&
+        analyticsAgeMs < FAILED_JOB_RETENTION_MS;
       // Least-disclosure message (no job ids / internals), matching the sibling
       // 409s above.
       if (latestStitchJob?.status !== "done" && !doneJobExpired) {

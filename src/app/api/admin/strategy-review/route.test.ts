@@ -887,7 +887,8 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
 
   // WHY: the retention cron deletes `done` jobs after 30 days. Without this, a
   // composite that waits longer for review can never be approved. The missing row
-  // counts as finished only when all three facts on the analytics row say so.
+  // counts as finished only when the analytics row says so, and only while a stitch
+  // that failed later would still have its own row (failed jobs stay 90 days).
   describe("PUB-01: the done stitch job was deleted by retention", () => {
     const DAY_MS = 24 * 60 * 60 * 1000;
     const daysAgo = (days: number) => ({
@@ -908,10 +909,14 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
       updateAffected: [{ id: "strat-1" }],
     };
 
-    it.each(["complete", "complete_with_warnings"] as const)(
-      "%s, stitched, computed 31 days ago -> 200",
-      async (recheckStatus) => {
-        const tracker = mockAdminClient({ ...EXPIRED, recheckStatus });
+    it.each([
+      ["complete", 31],
+      ["complete_with_warnings", 31],
+      ["complete", 89],
+    ] as const)(
+      "%s, stitched, computed %i days ago -> 200",
+      async (recheckStatus, days) => {
+        const tracker = mockAdminClient({ ...EXPIRED, recheckStatus, recheckEvidence: daysAgo(days) });
         const res = await postApprove();
         expect(res.status).toBe(200);
         expect(tracker.publishUpdateIssued).toBe(true);
@@ -922,6 +927,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
       ["analytics are being recomputed over a stored result", { recheckStatus: "computing" }],
       ["the series was not stamped by the stitch", { mockSeriesCompleteness: "user_supplied" }],
       ["the analytics are younger than the retention", { recheckEvidence: daysAgo(29) }],
+      ["a later failed stitch may have been deleted too", { recheckEvidence: daysAgo(91) }],
       ["computed_at is null", { recheckEvidence: { ...daysAgo(31), computed_at: null } }],
       ["the job row exists and failed", { latestStitchJobStatus: "failed_final" }],
       ["the job row exists and is running", { latestStitchJobStatus: "running" }],
