@@ -25,8 +25,7 @@ Published factsheets printed correlations from price files that ended in May 202
 - The factsheet payload cache version goes from v35 to v36, so no page keeps the old figures for an hour after the deploy.
 
 ### Tests
-- Four `svg-chart-parity` goldens were re-baked by CI's `bake_svg_goldens` dispatch (`full-page-desktop`, `full-page-ultrawide-2560`, `correlations-matrix-desktop`, `daily-returns-heatmap-desktop`). The heatmap's cells are unchanged: the new list above it moves its capture by one pixel.
-- Three screenshot baselines are re-baked by the CI bake run `51208110294`: the two full-page images, taller by the five new lines, and the desktop matrix, moved by a fraction of a pixel with every number unchanged. The correlation drawing itself is byte-identical.
+- Four screenshot baselines are re-baked by the CI bake run `51208110294`: the two full-page images, taller by the five new lines, and the desktop matrix and heatmap, moved by a pixel or less with every number and cell unchanged. The heatmap's cut-off last month label was already dropped on main; its baseline had not followed. The correlation drawing itself is byte-identical.
 - The allocator overview's two recorded chart readings carry the corrected correlation values, taken from CI's own reading.
 
 ### Notes
