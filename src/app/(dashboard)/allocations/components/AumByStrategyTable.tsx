@@ -5,9 +5,10 @@ import { returnYtd, type StrategyRow } from "@/lib/aum-breakdown";
 import { degradePlainText, degradeSegments } from "@/lib/degrade-warnings";
 import { venueLabel } from "@/lib/display-labels";
 import { formatUsd } from "@/lib/dollar-validation";
+import type { KeyContribution } from "@/lib/book-performance";
 import type { KeyFeed } from "@/lib/key-feeds";
 import type { FailingKeyExit } from "@/lib/queries";
-import { signTone } from "@/lib/factsheet/display-sign";
+import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
 import { formatDay, formatPercent } from "@/lib/utils";
 
 /**
@@ -32,6 +33,11 @@ import { formatDay, formatPercent } from "@/lib/utils";
  * (q7-asof); a key named in `failing_key_exits` that also holds a terminal (so S3 says nothing
  * of it) gets a muted line under its row, the shipped failing-key sentence for its exit
  * (q9-s2line, no new copy).
+ *
+ * Contribution YTD (293 UI-SPEC S2, PERF-01) prints the stored contributions and their sum;
+ * nothing here recomputes one. The Total sums every stored entry, keys without a row included,
+ * because that sum is the book's YTD TWR. No stored list (a payload written before 293): no
+ * column (OI-9).
  */
 
 /** The founder's sr-only reason for a Return YTD dash (q6-copy). */
@@ -44,6 +50,10 @@ const toneClass = (v: number | null): string => {
   const tone = signTone(v, 1, 100);
   return tone === "positive" ? "text-positive" : tone === "negative" ? "text-negative" : "";
 };
+
+/** A contribution in points: `+3.2 pts`. A value that rounds to zero prints `0.0 pts`. */
+const formatPoints = (v: number | null): string =>
+  formatFixedSigned(v, { dp: 1, scale: 100, suffix: " pts", plus: true });
 
 /**
  * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2): the venue, the key's account
@@ -108,6 +118,14 @@ function ReturnYtdCell({
   );
 }
 
+function ContributionCell({ value }: { value: number | null }) {
+  return (
+    <span data-testid="aum-contribution-ytd" className={toneClass(value)}>
+      {formatPoints(value)}
+    </span>
+  );
+}
+
 /**
  * q9-s2line: the shipped failing-key sentence for a key that holds a terminal, muted, under its
  * row. An undated exit prints nothing: the sentence needs a day, and a key with no return day
@@ -137,6 +155,7 @@ export function AumByStrategyTable({
   apiKeys = [],
   keyFeedsByApiKeyId = {},
   failingKeyExits = [],
+  keyContributions = null,
 }: {
   aum: { usd: number; asOfDay: string };
   rows: StrategyRow[];
@@ -152,11 +171,18 @@ export function AumByStrategyTable({
    * filters, as for S3). A dated exit for a key with a row here prints its shipped sentence.
    */
   failingKeyExits?: ReadonlyArray<FailingKeyExit>;
+  /** The stored per-key YTD contributions; null when the payload carries none. */
+  keyContributions?: ReadonlyArray<KeyContribution> | null;
 }) {
   const headingId = useId();
   if (rows.length === 0) return null;
   const keyById = new Map(apiKeys.map((k) => [k.id, k]));
   const exitById = new Map(failingKeyExits.map((e) => [e.apiKeyId, e]));
+
+  const contributionById = new Map(
+    (keyContributions ?? []).map((c) => [c.apiKeyId, c.contributionYtd]),
+  );
+  const totalContribution = (keyContributions ?? []).reduce((acc, c) => acc + c.contributionYtd, 0);
 
   const share = (capital: number): string =>
     aum.usd > 0 ? formatPercent(capital / aum.usd, 1, { signed: false }) : "—";
@@ -203,6 +229,11 @@ export function AumByStrategyTable({
                 <th scope="col" className="px-4 py-3 text-right font-semibold">
                   Return YTD
                 </th>
+                {keyContributions !== null && (
+                  <th scope="col" className="px-4 py-3 text-right font-semibold">
+                    Contribution YTD
+                  </th>
+                )}
                 <th scope="col" className="px-4 py-3 text-right font-semibold">
                   Priced through
                 </th>
@@ -277,6 +308,11 @@ export function AumByStrategyTable({
                     <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
                       <ReturnYtdCell value={ytd?.value ?? null} fromDay={ytd?.fromDay ?? null} />
                     </td>
+                    {keyContributions !== null && (
+                      <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
+                        <ContributionCell value={contributionById.get(r.apiKeyId) ?? null} />
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
                       {r.pricedThrough === null ? "—" : formatDay(r.pricedThrough)}
                     </td>
@@ -301,6 +337,11 @@ export function AumByStrategyTable({
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
                   <ReturnYtdCell value={totalYtdTwr} fromDay={null} />
                 </td>
+                {keyContributions !== null && (
+                  <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
+                    <ContributionCell value={totalContribution} />
+                  </td>
+                )}
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
                   {formatDay(aum.asOfDay)}
                 </td>

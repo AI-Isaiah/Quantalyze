@@ -369,6 +369,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           perKeyReturnsByApiKeyId={props.perKeyReturnsByApiKeyId ?? {}}
           // The Total's Return YTD is the glance's YTD TWR, at the same 1 decimal.
           totalYtdTwr={glanceFigures.ytd}
+          keyContributions={props.keyContributions ?? null}
           apiKeys={apiKeys ?? []}
           keyFeedsByApiKeyId={keyFeedsByApiKeyId}
           failingKeyExits={isRebuilding ? [] : unnamedExits}
