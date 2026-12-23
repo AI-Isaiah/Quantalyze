@@ -34,7 +34,7 @@ import type { DailyPrice, DailyReturn, FactsheetPayload } from "@/lib/factsheet/
 import { applyHeadlineBasis } from "@/lib/factsheet/composite-read-path";
 import { FactsheetProvider, useXRange } from "./factsheet-context";
 import { BasisProvider, useBasis, type Basis } from "./basis-context";
-import { MetricsColumn, headlineCoverageNote, isHeadlineWithheld } from "./MetricsColumn";
+import { MetricsColumn, headlineCoverageNote, isHeadlineWithheld, yearRowLabel } from "./MetricsColumn";
 import { FactsheetBody } from "./FactsheetView";
 import { WHEEL_SETTLE_MS } from "./TimeSeriesChart";
 import { ownerStateLine } from "@/lib/status-surface-copy";
@@ -1350,7 +1350,7 @@ describe("D-15 extended again: Dash all of them", () => {
 
     it("WR-01 (superseded by Phase 237 FACT-01, Q2): the old last-year dash is gone; on a clean row the last year still carries the Year-to-date digits, on a Withheld row neither panel prints a row", () => {
       const ytd = (c: HTMLElement) => {
-        const cell = readCell(c, { id: "ytd", panel: "Returns", row: "Year-to-date", col: 1 });
+        const cell = readCell(c, { id: "ytd", panel: "Returns", row: yearRowLabel(payloadWithComparator(CLEAN).strategyMetrics.end), col: 1 });
         if ("error" in cell) throw new Error(cell.error);
         return cell.text;
       };

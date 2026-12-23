@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES PR-1: signed-in and admin pages, what failed outright or misled
+## [0.133.162.95] - 2026-12-23 — Phase 315 APPPAGES PR-1: signed-in and admin pages, what failed outright or misled
 
 No migration, no figure moves.
 
@@ -10,8 +10,7 @@ No migration, no figure moves.
 - **The date-range picker works at 390 px.** Under 640 px it is a sheet at the bottom of the screen with one month, stacked date fields and full-width buttons. From 640 px up it is unchanged.
 - **The graduation gate no longer says YES too early.** It checked the hit rate alone, so one intro with one hit passed. It now needs 20 intros and 40%, shows the progress, and names the third condition in the runbook (5 conversions), which this page cannot count.
 - **A failed read is an error, not "nothing here"**, on the admin pages for deletion requests, users, one user, intro requests and CSV submissions. "0 pending" deletion requests could have hidden a legal deadline. A request whose account is already gone no longer risks breaking the page. An intro without a snapshot shows a dash for its alerts, not 0.
-- **A CSV strategy sent back with feedback can be submitted again.** Only a key on the strategy itself counted as data, so the manager was told to "provide performance data" that was already stored, and the way out led to a page without an upload. A CSV counts as data now, and so do the member keys of a multi-key strategy that is in the list. A multi-key draft made in the wizard is still resumed from the wizard banner.
-- **A refused strategy update says so.** Submit, archive and resubmit dropped the error and closed the dialog, and the founder was told about a submission that was never stored. An update that row security filtered out counts as refused. Refusals, and a founder notice that got an error answer, now reach Sentry.
+- **A refused strategy update reaches Sentry**, and so does a founder notice that got an error answer. The page itself has said "Not saved" since #1619.
 - **A review note cannot go to the wrong manager.** The reject window kept a cancelled note for the next strategy and did not say which strategy it was about. It names the strategy, and the note is dropped when it closes. A refused rejection shows inside the window, not behind it.
 - **The match engine switch says when a change could not be confirmed**, and reads the state again. The page ignored the answer.
 - Deletion requests: the approve and reject questions name the person.
@@ -31,7 +30,7 @@ No migration, no figure moves.
 - "Teams with verified API data get 3x more allocator interviews" and the two sentences like it, in the submit dialog and the strategy form. No source for the figure exists. The dialog now says what a read-only key and a CSV each do, and its CSV button opens the page that takes a CSV.
 
 ### Tests
-- 22 new cases fail on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
+- Each fix has a case that fails on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
 - The long-book desktop reading (`narrowcharts-longlabels-desktop-1280.json`) gains its 22nd chart, the Alpha/Beta chart that had no height before. The other 21 are unchanged. The entry is taken from the CI log.
 
 ### Notes
@@ -40,6 +39,85 @@ No migration, no figure moves.
 - `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
 - A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
 - An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
+
+## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
+
+#1606 is Phase 311 ROLEWALK PR-3, from the production role walk of 2026-12-22, problem 9. #1638 is Phase 305 ACCESSLOCK step 1. Both were reviewed and green on their own. The resubmission fix is from Phase 315 APPPAGES and was reviewed on its own. All three share one CI run here. No migration, no figure moves. No mail provider is chosen and no sender is added.
+
+### Fixed (#1606)
+- **Four promises are replaced by what really happens.** Both wizard submit steps say the listing's status on the Strategies page changes from Pending review to Published. The account-deletion receipt says the request is reviewed and may be turned down, keeps the 30 days for an approved one, says no email is sent, and says what to do when the account still works after 30 days. The tear sheet says the manager sees the request on their Strategies page and that the answer appears on the factsheet.
+- **An admin is told when no mail went out**, with the person's name and address, after approving an account, approving or sending back a strategy, answering an intro request, and sending an intro from the match queue. The account-approval routes already returned that warning and no screen read it. `strategy-review` and `intro-request` return it now too. The notes sit above the tabs, so they survive the row's removal and a tab switch. The match queue reads `email_configured`: the panel says no email went out, beside a missing audit record if there is one, and after "Done" a note naming the strategy and the allocator stays above the queue.
+- **A repeated intro no longer reads "already sent"** when no mail ever went out for it. It says the intro is recorded and that both sides must be told.
+- **Rejecting a deletion request** says the person gets no notice.
+- **A new deletion request within 24 hours of a rejection is recorded.** It was answered as "already pending" and nobody ever saw it.
+
+### Fixed (Phase 315)
+- **"Submit for Review" on a CSV strategy that came back with feedback** sends it to review with the data it already has. It opened "Connect Your Data" and asked for an API key, so the strategy could never go back. The list counted only a key on the strategy's own row as data (`strategies/page.tsx`).
+- **A strategy built from several keys** had the same fault and can be submitted again too. When the read of its keys fails, that is not taken as proof that it has no data.
+- Not changed: a strategy with no key and no CSV is still asked for its data, the review feedback stays visible until the strategy is submitted, and an archived strategy goes back to review as before.
+
+### Changed (#1638)
+- `POST /api/strategies/csv-finalize` saves the category, the asset class and the other submitted details with the service client. It used the owner's own client on a strategy that is already in review. The owner condition is unchanged, the strategy still comes from the caller's own submission, and the write now also requires the status the strategy had when it was read. A strategy that was published in between is not touched and the user is asked to submit again.
+
+### Tests
+- `no-email-promise-in-copy.test.ts` fails when a user-facing string promises a mail in the common phrasings. On the old code it names all four sentences.
+- `csv-finalize-cross-submission-merge.test.ts`: a strategy published after the read is not touched. The route's test doubles expect the write on the service client; one on the owner's client fails.
+- `page.merged.test.tsx`: a CSV and a multi-key draft may be submitted, a draft with no data may not, and a failed key read does not block. The first and the last case fail on the old code.
+
+### Notes
+- Supabase's own mails (sign-up confirmation, password reset, email change) are not touched.
+- If a sender is ever configured, a single failed send after an approval, an intro answer or a match-queue intro still produces no warning. It cannot happen today, because no sender exists.
+- This ships before the database rule that fixes the reviewed columns, so a CSV submission keeps its details whichever of the two is live first.
+- A CSV strategy without stored daily figures can be submitted, as the wizard allows, but not approved: the approval still refuses it.
+
+## [0.133.162.90] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 6e8fb817
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51340802124`, after the PROD apply of merge `6e8fb817`: sha256 `ee4d5008…` → `c128b492…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 165 → 165, distinct function names 163 → 163, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056000_bridge_outcomes_stay_valid_and_owned.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.89 → 0.133.162.90.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=376 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 165 — MATCH 162, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51340802124` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51340802124` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.89] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held one outcome on 2026-12-23, and it meets the new constraints.
+
+### Fixed
+- **Deleting a decision to remove or change a holding no longer fails with 23514.** Such a decision names no strategy, so the delete left an outcome with neither. The former decision's id now counts, and the outcome stays.
+- **A stored outcome no longer becomes invalid by its age.** The 365-day limit counted from today, so once an outcome's date was a year old, deleting its decision or changing any column failed with 23514. The limit now counts from the day of recording. The outcome route still counts from today, so posting an old outcome again is refused there; the page offers no such edit.
+- **A measured delta does not follow an outcome to another strategy or decision.** The row is measured again instead of showing one strategy with another's result.
+
+### Security
+- **A signed-in allocator writes only the nine columns the outcome route sends**, by grant. Before, a direct database call could write its own measured deltas or the duplicate-guard key. `anon` writes nothing.
+
+### Tests
+- Four new twinned arms, `OD9` to `OD12`, in `test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12); each goes red on its own mutation. `ARMS_FLOOR` 1455 -> 1459, and the `sql-tests` anti-skip floor 902 -> 906.
+
+### Notes
+- Closed in `TODOS.md`: `164.9.3.1-VOLUNTARY-REMOVE-23514` and `164.9.3.1-HOLDING-REF-DIRECT-UPDATE`. Booked: `309-OUTCOME-EDIT-DATE-LIMIT`, the route's own date limit.
+- The dated `stamp_strategy_draft_edit` row in `NAME_SET_RATCHET` is deleted: its re-dump is on main.
+- The rollback is `supabase/migrations/down/20261224056000-rollback.sql`.
+
+## [0.133.162.88] - 2026-12-23 — Phase 313: a finished year is named, so 1 January does not show 2026's return as "Year-to-date"
+
+A year-to-date figure covers the calendar year of the record's last return day. On 1 January, before the first return of the new year, that is the whole of 2026, and the page still called it "Year-to-date". The same label already stood on every strategy whose record ended in an earlier year. No figure changes: only the label follows the clock (UTC), by the rule the month row has had since Phase 170.
+
+### Fixed
+- **The factsheet's year row** reads "Last year (2026)" once the year is over, and "Final year (2024)" for a record that stopped two or more years ago (`yearRowLabel` in `MetricsColumn.tsx`). The tear sheet, both PDFs, the scenario's factsheet and the allocation's factsheet print the same row.
+- **The equity chart's YTD button and the return beside it** read "2026" while the year they show is over, on My allocation and on a shared scenario.
+
+### Tests
+- `src/__tests__/year-end-labels.test.tsx` holds the clock at 31 December 23:59, 1 January 00:01 and 2 January, with returns worked out by hand (+6.59% for 2026, +3.00% for one day of 2027). On the old code 9 of its 15 checks fail.
+- Tests that pinned "Year-to-date" on records from 2024 and 2025 ask for the label by the rule.
+
+### Notes
+- Not changed: "YTD TWR" on My allocation and in the scenario. Its figure covers the whole stored history, not a year, so naming a year would be a new false claim. The figure is fixed in #1609 and #1604, and the year is named after that. The "Return YTD" and "Contribution YTD" columns of the AUM table (#1564, #1609) need the year named too.
+- A PDF made on 31 December can be served from the cache for up to 25 hours into the new year.
 
 ## [0.133.162.59] - 2026-12-23 — Phase 310 CISTABLE: test recordings use made-up account values
 

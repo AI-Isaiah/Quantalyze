@@ -685,7 +685,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // did not apply the new note (was_already_sent=true → RPC returned the
       // old row unchanged, note was silently dropped).
       note_applied: !wasAlreadySent,
-      // Without a mail provider nobody is notified; the panel says so.
+      // Without a mail provider nobody is notified; the panel says so, also on a
+      // repeat: no mail ever went out for this intro.
       email_configured: isEmailConfigured(),
     },
     { headers: NO_STORE_HEADERS },
