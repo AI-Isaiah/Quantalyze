@@ -664,6 +664,33 @@ export function ScenarioCommitDrawer({
       return;
     }
 
+    // 293 (D2): the allocation's AUM stopped being available after the page loaded. The route
+    // refuses with its reason and no `recorded`.
+    if (
+      res.status === 422 &&
+      raw !== null &&
+      typeof raw === "object" &&
+      (raw as { error?: unknown }).error === "AUM unavailable"
+    ) {
+      if (controller.signal.aborted) return;
+      setState({
+        kind: "failure",
+        failureReason: "generic",
+        response: {
+          recorded: 0,
+          errors: [
+            {
+              index: -1,
+              error:
+                (raw as { detail?: string }).detail ??
+                "Your AUM is not available, so this scenario cannot be sized.",
+            },
+          ],
+        },
+      });
+      return;
+    }
+
     const isValidShape =
       raw !== null &&
       typeof raw === "object" &&

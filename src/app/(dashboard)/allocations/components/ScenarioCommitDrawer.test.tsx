@@ -584,6 +584,38 @@ describe("T_D10 — fetch fires the right URL/body on pre-flight Submit", () => 
     vi.unstubAllGlobals();
   });
 
+  // 293 (D2): the AUM became unavailable after the page loaded. The route keeps "Nothing was
+  // recorded" out of its reason on purpose (a retry of a send that landed), so the drawer must too.
+  it("prints the route's reason when the AUM is not available any more", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: "AUM unavailable",
+              detail: "Your AUM is not available, so this allocation cannot be sized.",
+            }),
+            { status: 422, headers: { "content-type": "application/json" } },
+          ),
+      ),
+    );
+    render(
+      <ScenarioCommitDrawer isOpen onClose={NOOP} diffs={[VA_DIFF]} onSubmitSuccess={NOOP} sizedOnAllocationAum />,
+    );
+    fillRequiredInputs([VA_DIFF]);
+    fireEvent.click(screen.getByTestId("commit-drawer-submit"));
+    const preflightBtns = screen.getAllByRole("button", { name: /^Submit$/i });
+    fireEvent.click(preflightBtns[preflightBtns.length - 1]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const banner = screen.getByTestId("commit-drawer-error");
+    expect(banner).toHaveTextContent("Your AUM is not available");
+    expect(banner).not.toHaveTextContent(/malformed|no decisions were recorded/i);
+    vi.unstubAllGlobals();
+  });
+
   // D-04 / D-18: when the 409 carries only the machine code (no detail, no
   // error), the drawer's own fallback names the holdings and the scenario, and
   // the machine code (`portfolio_fingerprint_stale`) never reaches the user.

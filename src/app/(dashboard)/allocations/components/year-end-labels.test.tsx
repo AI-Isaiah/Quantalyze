@@ -44,11 +44,12 @@ const ROW: StrategyRow = {
 };
 
 describe.each([
-  { name: "31 Dec 23:59Z, data to 30 Dec", now: "2026-12-31T23:59:00Z", end: "2026-12-30", year: "YTD", figure: "+4.5%" },
-  { name: "1 Jan 00:01Z, data to 30 Dec", now: "2027-01-01T00:01:00Z", end: "2026-12-30", year: "2026", figure: "+4.5%" },
-  { name: "2 Jan, data to 31 Dec", now: "2027-01-02T09:00:00Z", end: "2026-12-31", year: "2026", figure: "+4.5%" },
-  { name: "2 Jan, data to 1 Jan", now: "2027-01-02T09:00:00Z", end: "2027-01-01", year: "YTD", figure: "+3.0%" },
-])("$name", ({ now, end, year, figure }) => {
+  { name: "31 Dec 23:59Z, data to 30 Dec", now: "2026-12-31T23:59:00Z", end: "2026-12-30", year: "YTD", tile: "YTD TWR", figure: "+4.5%" },
+  { name: "1 Jan 00:01Z, data to 30 Dec", now: "2027-01-01T00:01:00Z", end: "2026-12-30", year: "2026", tile: "Last year (2026)", figure: "+4.5%" },
+  { name: "2 Jan, data to 31 Dec", now: "2027-01-02T09:00:00Z", end: "2026-12-31", year: "2026", tile: "Last year (2026)", figure: "+4.5%" },
+  { name: "a record that stopped two years ago", now: "2028-03-01T00:00:00Z", end: "2026-12-31", year: "2026", tile: "Final year (2026)", figure: "+4.5%" },
+  { name: "2 Jan, data to 1 Jan", now: "2027-01-02T09:00:00Z", end: "2027-01-01", year: "YTD", tile: "YTD TWR", figure: "+3.0%" },
+])("$name", ({ now, end, year, tile, figure }) => {
   beforeEach(() => void vi.setSystemTime(new Date(now)));
 
   it("the glance's return names the year it covers", () => {
@@ -63,7 +64,7 @@ describe.each([
         strategyRows={null}
       />,
     );
-    expect(screen.getByText(`${year} TWR`)).toBeInTheDocument();
+    expect(screen.getByText(tile)).toBeInTheDocument();
     expect(screen.getByTestId("glance-ytd").textContent).toBe(figure);
   });
 

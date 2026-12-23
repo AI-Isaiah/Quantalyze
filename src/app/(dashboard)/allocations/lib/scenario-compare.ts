@@ -237,6 +237,8 @@ export function computeDraftColumn(
     const eligibleOnly = Object.fromEntries(
       Object.entries(all).filter(([id]) => eligible.has(id)),
     );
+    // 293 (D2): no key of this scenario counts today, so its added strategies alone are not it.
+    const noMemberCounts = Object.keys(eligibleOnly).length === 0;
     adapterOutput = mergeAddedIntoPerKeySet(
       buildPerKeyStrategyForBuilderSet(
         eligibleOnly,
@@ -252,7 +254,7 @@ export function computeDraftColumn(
         // 155.2 G2: the venue decides each leg's risk clock, as in the composer.
         liveInputs.exchangeByApiKeyId ?? {},
       ),
-      draft.addedStrategies,
+      noMemberCounts ? [] : draft.addedStrategies,
       liveInputs.addedStrategyReturnsLookup as Record<
         StrategyForBuilderId,
         DailyPoint[]
