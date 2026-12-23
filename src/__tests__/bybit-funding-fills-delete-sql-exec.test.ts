@@ -1,8 +1,8 @@
 /**
- * Phase 308: the migration that deletes Bybit funding settlements stored as trades, EXECUTED on a
- * throwaway local PostgreSQL cluster against the baseline's own `trades` table. It is a permanent
- * delete that applies to PROD on merge, so this proves the predicate takes exactly those rows and
- * leaves every other fill (a Trade, a Delivery, another venue, a daily row) in place.
+ * Phase 308: the migration that removes Bybit funding settlements stored as trades, and its
+ * rollback, EXECUTED on a throwaway local PostgreSQL cluster against the baseline's own `trades` and
+ * `funding_fees` tables. It deletes rows on PROD on merge, so this proves three things: it takes
+ * exactly those rows, it takes none it has not saved first, and the rollback restores every column.
  *
  * Same mechanism as `oneaccountonce-delete-sql-exec.test.ts`: `scripts/pg-lane/run.sh --print-pgbin`
  * names the binaries, the cluster is socket-only, and no database URL is read from the environment.
@@ -13,7 +13,8 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const REPO = process.cwd();
-const MIGRATION = join(REPO, "supabase/migrations/20261223030000_drop_bybit_funding_rows_stored_as_fills.sql");
+const MIGRATION = join(REPO, "supabase/migrations/20261224020000_drop_bybit_funding_rows_stored_as_fills.sql");
+const ROLLBACK = join(REPO, "supabase/migrations/down/20261224020000-rollback.sql");
 const BASELINE = readFileSync(join(REPO, "supabase/schema/baseline.sql"), "utf8");
 
 let pgbin = "";
@@ -46,9 +47,14 @@ beforeAll(() => {
   );
   started = true;
   spawnSync(join(pgbin, "pg_ctl"), ["-D", data, "-l", join(root, "pg.log"), "-w", "-t", "30", "start"], { env, stdio: "ignore" });
-  const ddl = BASELINE.match(/CREATE TABLE IF NOT EXISTS "public"\."trades" \([\s\S]*?\n\);/);
-  if (!ddl) throw new Error("the baseline has no trades table");
-  psql(ddl[0]);
+  for (const table of ["trades", "funding_fees"]) {
+    const ddl = BASELINE.match(new RegExp(`CREATE TABLE IF NOT EXISTS "public"\\."${table}" \\([\\s\\S]*?\\n\\);`));
+    if (!ddl) throw new Error(`the baseline has no ${table} table`);
+    psql(ddl[0]);
+  }
+  const dedup = BASELINE.match(/CREATE UNIQUE INDEX "trades_dedup_fill" [^;]*;/);
+  if (!dedup) throw new Error("the baseline has no trades_dedup_fill index");
+  psql(dedup[0]);
 }, 120000);
 
 afterAll(() => {
@@ -58,23 +64,44 @@ afterAll(() => {
 
 const ids = () => psql(`SELECT exchange_fill_id FROM public.trades ORDER BY 1;`).trim().split("\n");
 
-it("deletes exactly the Bybit fills whose execType is Funding, and re-running deletes nothing", () => {
-  const row = (id: string, exchange: string, isFill: boolean, raw: string) =>
-    `('00000000-0000-4000-8000-000000000001', '${exchange}', 'BTCUSDT', 'buy', 1, 1, now(), '${id}', ${isFill}, ${raw})`;
-  psql(`INSERT INTO public.trades (strategy_id, exchange, symbol, side, price, quantity, timestamp, exchange_fill_id, is_fill, raw_data) VALUES
+/** Every column of every row of both tables, as text. */
+const contents = () =>
+  psql(`SELECT 't', t::text FROM public.trades t UNION ALL SELECT 'f', f::text FROM public.funding_fees f ORDER BY 1, 2;`);
+
+it("moves exactly the Bybit funding rows into their funding_fees row, and the rollback restores every column", () => {
+  const S = "00000000-0000-4000-8000-000000000001";
+  const fill = (id: string, exchange: string, symbol: string, isFill: boolean, raw: string) =>
+    `('${S}', '${exchange}', '${symbol}', 'sell', 0.55628, 5184.0, -0.14418777, 'USDT', '2026-05-14T20:00:00.123456Z',
+      'fill', 'order-1', '${id}', ${isFill}, false, 2883.75552, ${raw})`;
+  const fee = (symbol: string, amount: string, at = "2026-05-14T20:00:00.123456Z") =>
+    `('${S}', 'bybit', '${symbol}', ${amount}, 'USDT', '${at}', '${symbol}', '{"type":"SETTLEMENT"}')`;
+  psql(`INSERT INTO public.trades (strategy_id, exchange, symbol, side, price, quantity, fee, fee_currency, timestamp,
+      order_type, exchange_order_id, exchange_fill_id, is_fill, is_maker, cost, raw_data) VALUES
     ${[
-      row("bybit-funding", "bybit", true, `'{"execType":"Funding"}'`),
-      row("bybit-trade", "bybit", true, `'{"execType":"Trade"}'`),
-      row("bybit-delivery", "bybit", true, `'{"execType":"Delivery"}'`),
-      row("bybit-no-type", "bybit", true, `'{}'`),
-      row("bybit-no-raw", "bybit", true, "NULL"),
-      row("bybit-daily-row", "bybit", false, `'{"execType":"Funding"}'`),
-      row("okx-funding", "okx", true, `'{"execType":"Funding"}'`),
-    ].join(",\n    ")};`);
-  const kept = ["bybit-daily-row", "bybit-delivery", "bybit-no-raw", "bybit-no-type", "bybit-trade", "okx-funding"];
+      fill("bybit-funding", "bybit", "AUSDT", true, `'{"execType":"Funding"}'`),
+      fill("bybit-funding-no-settlement", "bybit", "BUSDT", true, `'{"execType":"Funding"}'`),
+      fill("bybit-funding-other-amount", "bybit", "CUSDT", true, `'{"execType":"Funding"}'`),
+      fill("bybit-funding-other-time", "bybit", "DUSDT", true, `'{"execType":"Funding"}'`),
+      fill("bybit-trade", "bybit", "AUSDT", true, `'{"execType":"Trade"}'`),
+      fill("bybit-delivery", "bybit", "AUSDT", true, `'{"execType":"Delivery"}'`),
+      fill("bybit-no-type", "bybit", "AUSDT", true, `'{}'`),
+      fill("bybit-no-raw", "bybit", "AUSDT", true, "NULL"),
+      fill("bybit-daily-row", "bybit", "AUSDT", false, `'{"execType":"Funding"}'`),
+      fill("okx-funding", "okx", "AUSDT", true, `'{"execType":"Funding"}'`),
+    ].join(",\n    ")};
+    INSERT INTO public.funding_fees (strategy_id, exchange, symbol, amount, currency, timestamp, match_key, raw_data) VALUES
+    ${[fee("AUSDT", "0.14418777"), fee("CUSDT", "0.2"), fee("DUSDT", "0.14418777", "2026-05-14T21:00:00Z")].join(",\n    ")};`);
+  const before = contents();
+  const kept = ids().filter((id) => id !== "bybit-funding");
 
   psql(readFileSync(MIGRATION, "utf8"));
   expect(ids()).toEqual(kept);
+  const after = contents();
   psql(readFileSync(MIGRATION, "utf8"));
-  expect(ids()).toEqual(kept);
+  expect(contents()).toBe(after);
+
+  psql(readFileSync(ROLLBACK, "utf8"));
+  expect(contents()).toBe(before);
+  psql(readFileSync(ROLLBACK, "utf8"));
+  expect(contents()).toBe(before);
 });

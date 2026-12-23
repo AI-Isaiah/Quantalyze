@@ -10,7 +10,7 @@ The Trades & positions panel said it covered the whole record, but fills were st
 - **The nightly `reconcile_strategy` job already read new fills and threw them away** after comparing them.
 
 ### Fixed
-- The Bybit reader leaves funding payments out. Migration `20261223030000_drop_bybit_funding_rows_stored_as_fills.sql` deletes the stored ones, by shape and never by id. Funding amounts live in `funding_fees` and are not touched.
+- The Bybit reader leaves funding payments out. Migration `20261224020000_drop_bybit_funding_rows_stored_as_fills.sql` removes the stored ones, by shape and never by id. Each settlement is also in `funding_fees` with the same time and amount. The migration saves the whole trades row inside that `funding_fees` row first, deletes only what it saved, and the rollback file restores every column.
 - The panel and the position matcher count only fills of the venue of the strategy's current key. If that venue cannot be read, the panel says it could not be computed instead of counting every venue.
 
 ### Added
@@ -28,7 +28,7 @@ The Trades & positions panel said it covered the whole record, but fills were st
 
 ### Notes
 - **No headline return, risk figure or MT5 figure moves.** Fills feed only this panel, the trade counts in the admin review and the wizard's trade gate. MT5 stores no fills.
-- **After the Railway deploy, count the Bybit `Funding` fills on PROD once and run the migration's DELETE again if any are left.** The migration applies before the new worker is live, so a sync in between could store some again.
+- **After the Railway deploy, count the Bybit `Funding` fills on PROD once and run the migration's statement again if any are left.** The migration applies before the new worker is live, so a sync in between could store some again.
 - Known limits: a Binance symbol opened and closed between two daily snapshots is never found; an OKX backlog above 10,000 fills per instrument type stores nothing and logs an error every night; two venue accounts on the same exchange cannot be told apart, because `trades` carries no key id.
 - The open count is still worked out from fills, so a position that was already open when the stored fills begin can be wrong. Taking the count from the venue's own position snapshot is a founder decision.
 
