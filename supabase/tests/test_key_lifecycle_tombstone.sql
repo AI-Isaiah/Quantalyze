@@ -64,14 +64,16 @@
 --                       hard-deletes a history-free one.
 --   KD-SWEEP-CRON-SPARE-STRATEGIES, KD-SWEEP-CRON-SPARE-SK, KD-SWEEP-CRON-SPARE-HOLDINGS (PR1 review WR-02) the cron leaves a key with history LIVE
 --                       (deleted_at NULL, credentials kept: a tombstone also keeps its row) when a surviving strategy links it, a surviving
---                       composite lists it, or it carries holdings. Since migration 20261223050000 one check per key, after its row lock,
---                       decides all three.
+--                       composite lists it, or it carries holdings. Each twin edits both checks of the loop (before and after the
+--                       row lock), because either one alone still spares the key.
 --   KD-SWEEP-CRON-NOHIST-STRATEGIES, -SK, -HOLDINGS (PR1 review round 2, R2-01) the history-FREE twins of the three arms above: the hard
 --                       delete spares a key that a surviving strategy links, a surviving composite lists, or that carries holdings.
 --                       Each twin blinds the check for history-free keys only, so the three arms above stay green under it.
 --   KD-SWEEP-CRON-RECHECK-LINK (PR1 review round 2, R2-03) a link written AFTER the sweep cursor opened (a test-local AFTER UPDATE
---                       trigger links the second candidate when the first is tombstoned) still spares the key: only the loop's own
---                       check, which reads a fresh snapshot, can see it. The two-backend race is test_key_link_race.sql.
+--                       trigger links the second candidate when the first is tombstoned) still spares the key: only a check
+--                       inside the loop, which reads a fresh snapshot, can see it. The two-backend race is test_key_link_race.sql.
+--   KD-SWEEP-CRON-SHARE-BATCH (migration 20261223050000) a run over more than ten candidates also sweeps a key whose account-share
+--                       marker an earlier delete of the same run cleared.
 --   ACL-HAS-HISTORY-PUBLIC, -ANON, -AUTH, -SVC (plan 05) nobody holds EXECUTE on the private history predicate.
 --
 -- WHY THE ARMS ARE IN THIS ORDER (each twin must make ITS arm the first failure):
@@ -1794,9 +1796,9 @@ BEGIN
   -- strategy of the same owner links that key through strategies.api_key_id. The key is a sweep candidate with a history,
   -- so only the sweep loop's link check keeps it: after the cron it is still LIVE (deleted_at NULL, credentials kept),
   -- not merely still present, because a tombstone also leaves a row behind.
-  -- RED-UNDER: make the sweep loop's link check forget strategies.api_key_id in migration 20261223050000. The cron then
+  -- RED-UNDER: make both link checks of the sweep loop forget strategies.api_key_id in migration 20261223050000. The cron then
   --            tombstones a key a live strategy points at and wipes the strategy's credentials.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n", "occurrences": 2, "nth": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronsparestrat');
   PERFORM pg_temp.kd_seed_one(u_a, k_a, 'csv');
@@ -1814,9 +1816,9 @@ BEGIN
   -- ===== ARM KD-SWEEP-CRON-SPARE-SK - the cron never tombstones a key a composite still lists ===========
   -- The same shape with a composite: the key is a member (a strategy_keys row) of a SURVIVING strategy as well as of the
   -- doomed draft, which is the published-composite case the sweep exists to protect. After the cron the key is live.
-  -- RED-UNDER: make the sweep loop's link check forget strategy_keys in migration 20261223050000. The cron then wipes
+  -- RED-UNDER: make both link checks of the sweep loop forget strategy_keys in migration 20261223050000. The cron then wipes
   --            the credentials of a key a composite still lists.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-SK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key)\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-SK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key)\n", "occurrences": 2, "nth": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key)\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronsparesk');
   PERFORM pg_temp.kd_seed_one(u_a, k_a, 'csv');
@@ -1834,9 +1836,9 @@ BEGIN
   -- ===== ARM KD-SWEEP-CRON-SPARE-HOLDINGS - the cron never tombstones a key that carries holdings =======
   -- A candidate key with a history AND an allocator_holdings row (kd_seed_history writes both) is left live: the sweep
   -- loop's holdings check spares it. After the cron the key is live and its holdings are intact.
-  -- RED-UNDER: drop the holdings check from the sweep loop in migration 20261223050000. The cron then tombstones a key
+  -- RED-UNDER: drop both holdings checks from the sweep loop in migration 20261223050000. The cron then tombstones a key
   --            with holdings.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) THEN\n", "replace": "       OR FALSE THEN\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);\n", "replace": "       OR FALSE;\n", "occurrences": 2, "nth": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);\n", "replace": "       OR FALSE;\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronsparehold');
   PERFORM pg_temp.kd_seed_history(u_a, k_a, true, false);
@@ -1855,9 +1857,9 @@ BEGIN
   -- KD-SWEEP-CRON-SPARE-STRATEGIES: an abandoned wizard draft and a SURVIVING draft of the same owner both link a key that has
   -- no history at all, so the loop's link check is the only thing between it and a hard DELETE (the foreign key would silently SET NULL the
   -- surviving strategy's link). After the cron the key is LIVE, with its credentials, and the survivor still links it.
-  -- RED-UNDER: make the sweep loop see a strategies.api_key_id link only on a key WITH a history in migration
+  -- RED-UNDER: make both checks of the sweep loop see a strategies.api_key_id link only on a key WITH a history in migration
   --            20261223050000, so the three arms above stay green. The key is erased and the surviving strategy loses its link.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 2, "nth": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronstep3strat');
   PERFORM pg_temp.kd_old_draft(u_a, k_a, false);
@@ -1873,9 +1875,9 @@ BEGIN
   -- ===== ARM KD-SWEEP-CRON-NOHIST-SK - the cron's hard delete never erases a history-free key a composite still lists =====
   -- (Review round 2, R2-01.) The strategy_keys shape of the arm above: the key is a member of an abandoned draft AND of a
   -- surviving draft composite, with no history. The foreign key CASCADEs, so a hard delete would drop the survivor's member row.
-  -- RED-UNDER: make the sweep loop see a strategy_keys row only on a key WITH a history in migration 20261223050000. The
+  -- RED-UNDER: make both checks of the sweep loop see a strategy_keys row only on a key WITH a history in migration 20261223050000. The
   --            key is erased and the surviving composite loses a member.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-SK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-SK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 2, "nth": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronstep3sk');
   PERFORM pg_temp.kd_old_draft(u_a, k_a, true);
@@ -1892,9 +1894,9 @@ BEGIN
   -- (Review round 2, R2-01.) A holdings row is not a history (_api_key_has_history ignores it), and the holdings foreign key is
   -- RESTRICT, so a hard delete of such a key would abort the WHOLE cron with 23503. After the cron the key is live, its holdings
   -- are intact and the call raised nothing.
-  -- RED-UNDER: make the sweep loop see holdings only on a key WITH a history in migration 20261223050000. The delete raises
+  -- RED-UNDER: make both checks of the sweep loop see holdings only on a key WITH a history in migration 20261223050000. The delete raises
   --            23503 and the whole sweep aborts.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) THEN\n", "replace": "       OR (EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) AND public._api_key_has_history(v_key)) THEN\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);\n", "replace": "       OR (EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) AND public._api_key_has_history(v_key));\n", "occurrences": 2, "nth": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);\n", "replace": "       OR (EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) AND public._api_key_has_history(v_key));\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronstep3hold');
   INSERT INTO public.allocator_holdings
@@ -1914,12 +1916,12 @@ BEGIN
   -- statement after the row lock. This arm plays the attach that lands between the two: two
   -- abandoned-draft keys of one owner carry a history, and a test-local AFTER UPDATE trigger on api_keys, fired by the
   -- FIRST tombstone, links the OTHER (still live) key to a surviving draft strategy. The cursor's snapshot predates that
-  -- link, so only the loop's _api_key_feeds_strategy can see it. One session, no second backend: the trigger is the
+  -- link, so only a check made inside the loop can see it. One session, no second backend: the trigger is the
   -- interleaving. It guards itself: it links only a key that is still live, so the second tombstone (under the twin) finds
   -- no one to link. Exactly one key ends tombstoned and the other live and linked.
-  -- RED-UNDER: move the link check from the sweep loop into its cursor in migration 20261223050000 (two edits), so it runs
+  -- RED-UNDER: move the link check from the sweep loop into its cursor in migration 20261223050000 (three edits), so it runs
   --            before the first key is handled. The second candidate is then tombstoned although a strategy links it.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-RECHECK-LINK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       AND k.deleted_at IS NULL\n     ORDER BY k.id\n", "replace": "       AND k.deleted_at IS NULL\n       AND NOT public._api_key_feeds_strategy(k.id)\n     ORDER BY k.id\n", "occurrences": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF FALSE\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-RECHECK-LINK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    SELECT DISTINCT c FROM unnest(v_candidate_keys) AS c ORDER BY c\n", "replace": "    SELECT DISTINCT c FROM unnest(v_candidate_keys) AS c WHERE NOT public._api_key_feeds_strategy(c) ORDER BY c\n", "occurrences": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN FALSE\n", "occurrences": 2, "nth": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n", "replace": "    CONTINUE WHEN FALSE\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'recheckone');
   k_b := pg_temp.kd_key(u_a, 'rechecktwo');
@@ -1959,6 +1961,27 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KD-SWEEP-CRON-RECHECK-LINK): a key that a strategy linked after the sweep cursor opened was tombstoned anyway (cron answer %, expected swept 1; tombstoned keys of the two candidates %, expected 1; live keys with credentials %, expected 1; the survivor strategy links a live key %, expected 1).', v_res, v_n, v_jobs, v_inflight;
   END IF;
 
+  -- ===== ARM KD-SWEEP-CRON-SHARE-BATCH - a key changed by an earlier delete of the same run is still swept =====
+  -- Twelve abandoned drafts hold twelve history-free keys of one owner, and the key with the highest id is marked as a
+  -- duplicate of the one with the lowest. The sweep deletes in id order, so its first delete clears that marker (ON DELETE
+  -- SET NULL) and changes the last key's row. Twelve, because a PL/pgSQL cursor reads ten rows ahead: with one FOR UPDATE
+  -- cursor the last key's row lock would come after the change, and PostgreSQL then drops the row without an error. The key
+  -- would keep its credentials for good, because the draft that made it a candidate is gone.
+  -- RED-UNDER: read the candidates with one FOR UPDATE cursor in migration 20261223050000. The last key is then left behind.
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SHARE-BATCH", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    SELECT DISTINCT c FROM unnest(v_candidate_keys) AS c ORDER BY c\n", "replace": "    SELECT k.id FROM api_keys k WHERE k.id = ANY(v_candidate_keys) AND k.deleted_at IS NULL ORDER BY k.id FOR UPDATE OF k\n", "occurrences": 1}]}
+  u_a := pg_temp.kd_user();
+  FOR v_n IN 1..12 LOOP
+    PERFORM pg_temp.kd_old_draft(u_a, pg_temp.kd_key(u_a, 'cronbatch' || v_n), false);
+  END LOOP;
+  UPDATE public.api_keys SET account_shared_with_api_key_id = (SELECT id FROM public.api_keys WHERE user_id = u_a ORDER BY id LIMIT 1),
+                             account_share_kind = 'duplicate'
+   WHERE id = (SELECT id FROM public.api_keys WHERE user_id = u_a ORDER BY id DESC LIMIT 1);
+  v_res := pg_temp.kd_cron();
+  SELECT count(*) INTO v_n FROM public.api_keys WHERE user_id = u_a;
+  IF v_res ->> 'sqlstate' IS NOT NULL OR (v_res ->> 'swept') IS DISTINCT FROM '12' OR v_n <> 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (KD-SWEEP-CRON-SHARE-BATCH): the cron did not sweep all twelve history-free keys of twelve abandoned drafts in one run (cron answer %, expected swept 12; keys left % expected 0).', v_res, v_n;
+  END IF;
+
   -- ===== ARM ACL-HAS-HISTORY-PUBLIC - PUBLIC holds no EXECUTE on the private predicate ===============
   -- Read by catalogue, never by a refused call.
   -- RED-UNDER: on the live database GRANT EXECUTE on the predicate TO PUBLIC (a post-apply `sql` step).
@@ -1994,7 +2017,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (ACL-HAS-HISTORY-SVC): service_role holds EXECUTE on public._api_key_has_history. Only the two definer sweeps call it, and they run as the owner.';
   END IF;
 
-  RAISE NOTICE 'ALL 77 ARMS EXECUTED (FN-ONE-DELETE, FN-ARGS-DELETE, FN-SECDEF-DELETE, FN-PATH-DELETE, FN-LOCKTIMEOUT-DELETE, ACL-DELETE-PUBLIC, ACL-DELETE-ANON, ACL-DELETE-AUTH, ACL-DELETE-SVC, ACL-TOMBSTONE-PUBLIC, ACL-TOMBSTONE-ANON, ACL-TOMBSTONE-AUTH, ACL-TOMBSTONE-SVC, COL-DELETED-AT, ACL-TABLE-DELETE-AUTH, ACL-TABLE-DELETE-ANON, KD-TOMBSTONE-SHAPE, KD-HISTORY-KEPT, KD-NO-LAST-KEY-WIPE, KD-ENQUEUE, KD-IDEMPOTENT, KD-SET-DEPARTED, KD-INCLUDE-ARG, KD-OWNER, KD-DISCONNECT-NOOP, KD-CHECK-CRED-REQUIRED, KD-CHECK-DEPARTED, KD-CHECK-NO-CRED, KD-SANITIZE-HOLDINGS, KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, KD-SANITIZE-DERIVED-FAMILIES, KD-SANITIZE-DERIVED-CONTROL, KD-ERASED-WRITE-DROPPED, KD-ERASED-WRITE-LIVE-NAME, KD-ERASED-WRITE-RENAMED, KD-ERASED-WRITE-LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, KD-SANITIZE-SCENARIOS-CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS, KD-ERASURE-SANITIZE, KD-ERASURE-AUTH, KD-SLOT-FREED, KD-LINKED-SINGLE, KD-LINKED-COMPOSITE, KD-LINKED-ROLES, KD-LINKED-NO-NAME, KD-LINKED-DISCONNECT-OK, KD-LINK-TOMBSTONE-STRATEGIES, KD-LINK-TOMBSTONE-SK, KD-LINK-UNRELATED-UPDATE, KD-PREDICATE-PARITY, KD-RECONNECT-REFUSED, KD-SWEEP-IFUNREF-HISTORY, KD-SWEEP-IFUNREF-NOHISTORY, KD-SWEEP-IFUNREF-LINKED, KD-SWEEP-IFUNREF-OWNER, KD-SWEEP-IFUNREF-TOMBSTONE, KD-SWEEP-IFUNREF-HOLDINGS, KD-HISTORY-NAV, KD-HISTORY-KEYINPUTS, KD-SWEEP-NO-ENQUEUE, KD-SWEEP-CRON-HISTORY, KD-SWEEP-CRON-NOHISTORY, KD-SWEEP-CRON-SPARE-STRATEGIES, KD-SWEEP-CRON-SPARE-SK, KD-SWEEP-CRON-SPARE-HOLDINGS, KD-SWEEP-CRON-NOHIST-STRATEGIES, KD-SWEEP-CRON-NOHIST-SK, KD-SWEEP-CRON-NOHIST-HOLDINGS, KD-SWEEP-CRON-RECHECK-LINK, ACL-HAS-HISTORY-PUBLIC, ACL-HAS-HISTORY-ANON, ACL-HAS-HISTORY-AUTH, ACL-HAS-HISTORY-SVC): delete_allocator_api_key is one three-argument SECURITY DEFINER function with the pinned search_path and lock_timeout and the shipped argument names, PUBLIC and anon hold no EXECUTE on it while authenticated and service_role do, no API role holds EXECUTE on the private writer, authenticated reads deleted_at, a delete leaves a credential-free tombstone with its identity intact, keeps every history row including when it was the last key, enqueues one compose, is idempotent, stores the history choice, refuses a non-owner, leaves disconnect a no-op and the include switch working, the three CHECKs refuse a credential-less live row, a revived tombstone and a re-credentialled tombstone, and account erasure through sanitize_user and through auth.users still removes a tombstone with its history while a tombstone frees its venue-account slot, and a reconnect of a tombstone is refused 55000 KEY_DELETED with nothing changed or queued (KD-RECONNECT-REFUSED), and the draft route''s sweep (delete_api_key_if_unreferenced) tombstones a key with a key-mode history row, keeping its credentials wiped and its history, instead of erasing it (KD-SWEEP-IFUNREF-HISTORY), and the same sweep still hard-deletes a history-free key and leaves a strategy-linked key, another user''s key and an existing tombstone alone (KD-SWEEP-IFUNREF-NOHISTORY, -LINKED, -OWNER, -TOMBSTONE), a key whose only history is a nav mark or a key_inputs row is tombstoned (KD-HISTORY-NAV, KD-HISTORY-KEYINPUTS), neither sweep queues a compose (KD-SWEEP-NO-ENQUEUE), the cron tombstones an abandoned draft''s key with history and still hard-deletes a history-free one (KD-SWEEP-CRON-HISTORY, KD-SWEEP-CRON-NOHISTORY), and leaves a key with history live when a surviving strategy links it, a surviving composite lists it or it carries holdings (KD-SWEEP-CRON-SPARE-*), leaves a key WITHOUT history live in the same three cases (KD-SWEEP-CRON-NOHIST-*), spares a key that a strategy linked after the sweep cursor opened (KD-SWEEP-CRON-RECHECK-LINK), and no API role holds EXECUTE on the private history predicate (ACL-HAS-HISTORY-*), and sanitize_user erases a user whose key has holdings (KD-SANITIZE-HOLDINGS), a tombstone and a live key with holdings included (KD-ERASURE-SANITIZE)';
+  RAISE NOTICE 'ALL 78 ARMS EXECUTED (FN-ONE-DELETE, FN-ARGS-DELETE, FN-SECDEF-DELETE, FN-PATH-DELETE, FN-LOCKTIMEOUT-DELETE, ACL-DELETE-PUBLIC, ACL-DELETE-ANON, ACL-DELETE-AUTH, ACL-DELETE-SVC, ACL-TOMBSTONE-PUBLIC, ACL-TOMBSTONE-ANON, ACL-TOMBSTONE-AUTH, ACL-TOMBSTONE-SVC, COL-DELETED-AT, ACL-TABLE-DELETE-AUTH, ACL-TABLE-DELETE-ANON, KD-TOMBSTONE-SHAPE, KD-HISTORY-KEPT, KD-NO-LAST-KEY-WIPE, KD-ENQUEUE, KD-IDEMPOTENT, KD-SET-DEPARTED, KD-INCLUDE-ARG, KD-OWNER, KD-DISCONNECT-NOOP, KD-CHECK-CRED-REQUIRED, KD-CHECK-DEPARTED, KD-CHECK-NO-CRED, KD-SANITIZE-HOLDINGS, KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, KD-SANITIZE-DERIVED-FAMILIES, KD-SANITIZE-DERIVED-CONTROL, KD-ERASED-WRITE-DROPPED, KD-ERASED-WRITE-LIVE-NAME, KD-ERASED-WRITE-RENAMED, KD-ERASED-WRITE-LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, KD-SANITIZE-SCENARIOS-CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS, KD-ERASURE-SANITIZE, KD-ERASURE-AUTH, KD-SLOT-FREED, KD-LINKED-SINGLE, KD-LINKED-COMPOSITE, KD-LINKED-ROLES, KD-LINKED-NO-NAME, KD-LINKED-DISCONNECT-OK, KD-LINK-TOMBSTONE-STRATEGIES, KD-LINK-TOMBSTONE-SK, KD-LINK-UNRELATED-UPDATE, KD-PREDICATE-PARITY, KD-RECONNECT-REFUSED, KD-SWEEP-IFUNREF-HISTORY, KD-SWEEP-IFUNREF-NOHISTORY, KD-SWEEP-IFUNREF-LINKED, KD-SWEEP-IFUNREF-OWNER, KD-SWEEP-IFUNREF-TOMBSTONE, KD-SWEEP-IFUNREF-HOLDINGS, KD-HISTORY-NAV, KD-HISTORY-KEYINPUTS, KD-SWEEP-NO-ENQUEUE, KD-SWEEP-CRON-HISTORY, KD-SWEEP-CRON-NOHISTORY, KD-SWEEP-CRON-SPARE-STRATEGIES, KD-SWEEP-CRON-SPARE-SK, KD-SWEEP-CRON-SPARE-HOLDINGS, KD-SWEEP-CRON-NOHIST-STRATEGIES, KD-SWEEP-CRON-NOHIST-SK, KD-SWEEP-CRON-NOHIST-HOLDINGS, KD-SWEEP-CRON-RECHECK-LINK, KD-SWEEP-CRON-SHARE-BATCH, ACL-HAS-HISTORY-PUBLIC, ACL-HAS-HISTORY-ANON, ACL-HAS-HISTORY-AUTH, ACL-HAS-HISTORY-SVC): delete_allocator_api_key is one three-argument SECURITY DEFINER function with the pinned search_path and lock_timeout and the shipped argument names, PUBLIC and anon hold no EXECUTE on it while authenticated and service_role do, no API role holds EXECUTE on the private writer, authenticated reads deleted_at, a delete leaves a credential-free tombstone with its identity intact, keeps every history row including when it was the last key, enqueues one compose, is idempotent, stores the history choice, refuses a non-owner, leaves disconnect a no-op and the include switch working, the three CHECKs refuse a credential-less live row, a revived tombstone and a re-credentialled tombstone, and account erasure through sanitize_user and through auth.users still removes a tombstone with its history while a tombstone frees its venue-account slot, and a reconnect of a tombstone is refused 55000 KEY_DELETED with nothing changed or queued (KD-RECONNECT-REFUSED), and the draft route''s sweep (delete_api_key_if_unreferenced) tombstones a key with a key-mode history row, keeping its credentials wiped and its history, instead of erasing it (KD-SWEEP-IFUNREF-HISTORY), and the same sweep still hard-deletes a history-free key and leaves a strategy-linked key, another user''s key and an existing tombstone alone (KD-SWEEP-IFUNREF-NOHISTORY, -LINKED, -OWNER, -TOMBSTONE), a key whose only history is a nav mark or a key_inputs row is tombstoned (KD-HISTORY-NAV, KD-HISTORY-KEYINPUTS), neither sweep queues a compose (KD-SWEEP-NO-ENQUEUE), the cron tombstones an abandoned draft''s key with history and still hard-deletes a history-free one (KD-SWEEP-CRON-HISTORY, KD-SWEEP-CRON-NOHISTORY), and leaves a key with history live when a surviving strategy links it, a surviving composite lists it or it carries holdings (KD-SWEEP-CRON-SPARE-*), leaves a key WITHOUT history live in the same three cases (KD-SWEEP-CRON-NOHIST-*), spares a key that a strategy linked after the sweep cursor opened (KD-SWEEP-CRON-RECHECK-LINK), and no API role holds EXECUTE on the private history predicate (ACL-HAS-HISTORY-*), and sanitize_user erases a user whose key has holdings (KD-SANITIZE-HOLDINGS), a tombstone and a live key with holdings included (KD-ERASURE-SANITIZE)';
 END $$;
 
 ROLLBACK;

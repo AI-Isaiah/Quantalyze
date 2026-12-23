@@ -234,9 +234,9 @@ const SQL_CENSUS: CensusMap = {
   "supabase/schema/functions/cleanup_abandoned_wizard_drafts.sql": {
     cls: "existence-or-count",
     calls: 0,
-    names: 1,
+    names: 2,
     reason:
-      "one existence probe (exists (select 1 ... where h.api_key_id = ...)) in the sweep loop, after the key's row lock (Phase 294, migration 20261223050000), so a key that holds rows is never deleted or tombstoned by the sweep; no level is read",
+      "two existence probes (exists (select 1 ... where h.api_key_id = ...)) in the sweep loop, before and after the key's row lock (Phase 294, migration 20261223050000), so a key that holds rows is never deleted or tombstoned by the sweep; no level is read",
   },
   "supabase/schema/functions/delete_api_key_if_unreferenced.sql": {
     cls: "existence-or-count",

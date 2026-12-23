@@ -1161,8 +1161,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql): 1378 -> 1379, the +1 twinned arm KD-SWEEP-IFUNREF-HOLDINGS (one `edit` step) in test_key_lifecycle_tombstone.sql.
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql): 1379 -> 1386, the +7 twinned arms R1 to R7 (one `edit` step each) in test_ops_staleness_check.sql.
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 1386 -> 1399, the +13 twinned arms KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, -FAMILIES, -CONTROL, KD-ERASED-WRITE-DROPPED, -LIVE-NAME, -RENAMED, -LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, -CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS in test_key_lifecycle_tombstone.sql.
-    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql): 1399 -> 1406, the +7 twinned arms KR1 to KR7 of the new test_key_link_race.sql.
-    expect(armsSeen).toBe(1406);
+    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql): 1399 -> 1408, the +8 twinned arms KR1 to KR8 of the new test_key_link_race.sql and KD-SWEEP-CRON-SHARE-BATCH in test_key_lifecycle_tombstone.sql.
+    expect(armsSeen).toBe(1408);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1260,8 +1260,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql): 1441 -> 1442, the +1 twinned arm KD-SWEEP-IFUNREF-HOLDINGS (one `edit` step) in test_key_lifecycle_tombstone.sql.
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql): 1442 -> 1449, the +7 twinned arms R1 to R7 (one `edit` step each) in test_ops_staleness_check.sql.
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 1449 -> 1460, the eleven `edit` twins of the thirteen new arms (the twins of KD-LIFECYCLE-KEEPS-DERIVED and KD-ERASED-SCENARIO-DROPPED are `sql` steps, which are not file steps).
-    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql): 1460 -> 1464: +7 `edit` steps in the new test_key_link_race.sql, and -3 net in test_key_lifecycle_tombstone.sql, whose cron-sweep twins now edit one loop (four layered twins lose their second edit, KD-SWEEP-CRON-RECHECK-LINK gains one).
-    expect(stepsSeen).toBe(1464);
+    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql): 1460 -> 1473: +8 `edit` steps in the new test_key_link_race.sql, and +5 net in test_key_lifecycle_tombstone.sql (52 -> 57), whose cron-sweep twins now edit one loop with two checks and which gains KD-SWEEP-CRON-SHARE-BATCH.
+    expect(stepsSeen).toBe(1473);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2273,8 +2273,8 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql): 1441 -> 1442, the +1 twinned arm KD-SWEEP-IFUNREF-HOLDINGS (one `edit` step) in test_key_lifecycle_tombstone.sql.
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql): 1442 -> 1449, the +7 twinned arms R1 to R7 (one `edit` step each) in test_ops_staleness_check.sql.
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 1449 -> 1460, the eleven `edit` twins of the thirteen new arms (the twins of KD-LIFECYCLE-KEEPS-DERIVED and KD-ERASED-SCENARIO-DROPPED are `sql` steps, which are not file steps).
-    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql): 1460 -> 1464: +7 `edit` steps in the new test_key_link_race.sql, and -3 net in test_key_lifecycle_tombstone.sql, whose cron-sweep twins now edit one loop (four layered twins lose their second edit, KD-SWEEP-CRON-RECHECK-LINK gains one).
-    expect(needles.length).toBe(1464);
+    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql): 1460 -> 1473: +8 `edit` steps in the new test_key_link_race.sql, and +5 net in test_key_lifecycle_tombstone.sql (52 -> 57), whose cron-sweep twins now edit one loop with two checks and which gains KD-SWEEP-CRON-SHARE-BATCH.
+    expect(needles.length).toBe(1473);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });
@@ -3137,7 +3137,7 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       // ⭐ ADDED 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): the key-lifecycle recompute gate (38 twinned arms) and the tombstone delete gate (56 twinned arms) for migration 20261221120000. PR1 review fixes: 44 and 59, round 2: 45 and 63.
       "test_key_lifecycle_recompute.sql",
       "test_key_lifecycle_tombstone.sql",
-      // ⭐ ADDED 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql): the LANE-ONLY two-backend gate over a key removal racing a strategy link (7 arms).
+      // ⭐ ADDED 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql): the LANE-ONLY two-backend gate over a key removal racing a strategy link (8 arms).
       "test_key_link_race.sql",
       "test_ledger_refresh_composite_arm.sql",
       "test_ledger_refresh_fanout.sql",

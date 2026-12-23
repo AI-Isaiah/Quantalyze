@@ -28,6 +28,7 @@
 --   KR5  a strategy links the key, then the discard of a draft on it sweeps the key.
 --   KR6  a strategy links a key WITH a history, then the nightly sweep reaches it.
 --   KR7  a strategy links a key with NO history, then the nightly sweep reaches it.
+--   KR8  another session holds a key that is in use while the nightly sweep runs.
 --
 -- LANE-ONLY: {"object":"dblink","fixture":"scripts/pg-lane/fixtures/36-fixture-dblink.sql","job":"sql-mutation","reason":"Every arm drives two dblink sessions back into the database it runs in; that needs committed seed rows and a trust-auth superuser loopback connection, which the local Supabase stack behind sql-tests does not give without a password in a committed file, and the dblink extension is not in the schema of record. The arms execute and are mutation-checked twin-by-twin on the pg-lane under sql-mutation."}
 -- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/36-fixture-dblink.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/08-fixture-scenario-shares.sql","supabase/migrations/20260621120000_scenarios_table_and_rls.sql","supabase/migrations/20260622120000_scenario_shares_and_read_rpc.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","scripts/pg-lane/fixtures/41-fixture-api-keys-user-id-fk.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql"]}
@@ -43,7 +44,7 @@ CREATE TEMP TABLE key_link_race_seed (
 
 -- ----- SEED (COMMITTED) ---------------------------------------------------
 -- One owner, one live key and one unlinked strategy per arm. The discard arm and the history arm of the sweep seed a
--- book history, so a wrong removal there is a tombstone. The two sweep arms also seed the abandoned draft that makes
+-- book history, so a wrong removal there is a tombstone. The sweep arms also seed the abandoned draft that makes
 -- the key a candidate; it is written directly before its arm runs, because one sweep takes every abandoned draft.
 DO $$
 DECLARE
@@ -52,7 +53,7 @@ DECLARE
   v_key uuid;
   v_str uuid;
 BEGIN
-  FOREACH v_arm IN ARRAY ARRAY['KR1', 'KR2', 'KR3', 'KR4', 'KR5', 'KR6', 'KR7'] LOOP
+  FOREACH v_arm IN ARRAY ARRAY['KR1', 'KR2', 'KR3', 'KR4', 'KR5', 'KR6', 'KR7', 'KR8'] LOOP
     v_uid := gen_random_uuid();
     INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
     VALUES (v_uid, '00000000-0000-0000-0000-000000000000', 'test-keyrace-' || v_uid || '@quantalyze.test', now(), now());
@@ -222,8 +223,8 @@ BEGIN
     FROM key_link_race_seed s WHERE s.arm = 'KR6';
 END
 $$;
--- RED-UNDER: the sweep loop in 20261223050000 no longer locks the key row, so its checks run before the link has committed.
--- RED-UNDER-M: {"arm":"KR6","apply":[{"kind":"edit","file":"supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql","find":"     ORDER BY k.id\n       FOR UPDATE OF k\n","replace":"     ORDER BY k.id\n","occurrences":1}]}
+-- RED-UNDER: the sweep loop in 20261223050000 no longer locks the key row, so its second check also runs before the link has committed.
+-- RED-UNDER-M: {"arm":"KR6","apply":[{"kind":"edit","file":"supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql","find":" AND k.deleted_at IS NULL FOR UPDATE OF k;","replace":" AND k.deleted_at IS NULL;","occurrences":1}]}
 DO $$
 DECLARE
   t record;
@@ -266,8 +267,35 @@ BEGIN
 END
 $$;
 
+-- ===== ARM KR8 - the nightly sweep does not wait for a key that is in use =====
+-- A live strategy already holds the key when the draft on it is abandoned, and another session share-locks the key row, as
+-- any save of that strategy's key does. The sweep must pass it by without waiting: a lock it does not need can time the
+-- whole sweep out, and can deadlock with a save that takes two such keys in the other order.
 DO $$
 BEGIN
-  RAISE NOTICE 'ALL 7 ARMS EXECUTED (KR1, KR2, KR3, KR4, KR5, KR6, KR7)';
+  UPDATE strategies s SET api_key_id = r.key_id FROM key_link_race_seed r WHERE r.arm = 'KR8' AND s.id = r.strategy_id;
+  INSERT INTO strategies (user_id, name, api_key_id, source, status, created_at)
+  SELECT s.owner_id, 'abandoned ' || s.arm, s.key_id, 'wizard', 'draft', now() - interval '30 days'
+    FROM key_link_race_seed s WHERE s.arm = 'KR8';
+END
+$$;
+-- RED-UNDER: remove the first check from the sweep loop in 20261223050000, so the key is locked before it is judged.
+-- RED-UNDER-M: {"arm":"KR8","apply":[{"kind":"edit","file":"supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql","find":"    CONTINUE WHEN public._api_key_feeds_strategy(v_key)\n       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);\n","replace":"","occurrences":2,"nth":1}]}
+DO $$
+DECLARE
+  t record;
+BEGIN
+  SELECT * INTO t FROM pg_temp.key_link_race('KR8',
+    'SELECT id::text FROM api_keys WHERE id = %1$L FOR SHARE',
+    'SELECT cleanup_abandoned_wizard_drafts()::text', true);
+  IF t.waited OR NOT (t.live AND t.linked) THEN
+    RAISE EXCEPTION 'TEST FAILED (KR8): the sweep must leave a key that a live strategy holds alone without waiting for its row lock. Read: waited %, answer %, live %, linked %.', t.waited, t.answer, t.live, t.linked;
+  END IF;
+END
+$$;
+
+DO $$
+BEGIN
+  RAISE NOTICE 'ALL 8 ARMS EXECUTED (KR1, KR2, KR3, KR4, KR5, KR6, KR7, KR8)';
 END
 $$;

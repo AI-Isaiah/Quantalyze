@@ -9,20 +9,21 @@
 -- lost its key (ON DELETE SET NULL) or its member (CASCADE), and the credentials cannot be recovered. MEASURED with
 -- two sessions on the pg-lane: supabase/tests/test_key_link_race.sql, arm KR7.
 --
--- WHAT IT DOES. Steps 3 and 4 become one loop over the candidate keys: lock the row, then check it, then tombstone it
--- (with a book history) or delete it (without). That is what step 4 already did for a key with a history.
+-- WHAT IT DOES. Steps 3 and 4 become one loop over the candidate keys: check, lock the row, check again, then tombstone
+-- it (with a book history) or delete it (without). That is what step 4 already did for a key with a history. One case
+-- changes on purpose: a tombstone with no history that is still a candidate is left alone, no longer erased.
 --
 -- RE-BASED on the newest definition across all migrations, 20261221120000 STEP 15. Steps 1 and 2 are byte-identical.
 -- Signature, SECURITY DEFINER, search_path, lock_timeout, comment and ACL are as shipped: CREATE OR REPLACE keeps the
 -- comment and the ACL, so neither is restated here.
 --
--- LOCK ORDER: strategies first, then api_keys. The sweep deletes the abandoned drafts first and locks their
--- keys second, in key id order. A single link (UPDATE strategies SET api_key_id) holds its strategy row before its
--- trigger share-locks the key: the same order. The draft discard is two transactions (the strategy, then the key), so
--- it never holds one while it waits for the other. A member write (strategy_keys) share-locks the key and then takes
--- the foreign key's lock on its strategy, which meets the sweep only when the owner edits an abandoned draft at the
--- moment the sweep deletes that draft. That case is as old as the sweep and this file does not change it: PostgreSQL
--- ends one of the two transactions.
+-- LOCK ORDER: strategies first, then api_keys. The sweep deletes the abandoned drafts first and locks their keys second,
+-- one at a time in id order. A single link (UPDATE strategies SET api_key_id) holds its strategy row before its trigger
+-- share-locks the key: the same order. The draft discard is two transactions (the strategy, then the key), so it never
+-- holds one while it waits for the other. A key in use is never locked, so a save on a strategy that already holds the
+-- key does not meet the sweep. What is left is as old as the sweep: a save that adds two or more of the candidate keys to
+-- another composite in the other order, or that edits an abandoned draft in the moment the sweep deletes it. PostgreSQL
+-- then ends one of the two transactions; when that is the sweep, it rolls back and runs again the next day.
 --
 -- A KEY THAT IS NOT SWEPT. A key left alone because it feeds a strategy or carries holdings is in use, and it becomes a
 -- candidate again if that strategy is itself an abandoned draft one day. When a row lock is not granted within
@@ -68,24 +69,23 @@ BEGIN
     INTO deleted_drafts, v_candidate_keys
     FROM doomed;
 
-  -- 3. Sweep the candidate keys one by one: LOCK the row, THEN check it, then remove it. A link (strategies.api_key_id
-  --    or a strategy_keys row) and a holdings row each take a share lock on the key row, so one still in flight makes
-  --    this lock wait, and the checks below, new statements with a fresh snapshot, see it once it has committed. A key
-  --    that feeds a strategy or carries holdings is left alone. A key with a book history is tombstoned, never erased
-  --    (Phase 294, KEY-02); one without is hard-deleted. A tombstone is not a candidate.
+  -- 3. Sweep the candidate keys one by one, in id order: skip a key that is in use, LOCK the row of any other, check it
+  --    AGAIN, then remove it. A link (strategies.api_key_id or a strategy_keys row) and a holdings row each take a share
+  --    lock on the key row, so one still in flight makes the lock wait, and the second check, a new statement with a fresh
+  --    snapshot, sees it once it has committed. The first check only keeps the sweep from locking a key it would keep. A
+  --    key with a book history is tombstoned, never erased (Phase 294, KEY-02); one without is hard-deleted. A tombstone
+  --    is left as it is. Each key is locked by its own statement: a FOR UPDATE cursor over all of them silently drops a
+  --    row that an earlier delete in this loop changed (account_shared_with_api_key_id is ON DELETE SET NULL).
   swept_keys := 0;
   FOR v_key IN
-    SELECT k.id
-      FROM api_keys k
-     WHERE k.id = ANY(v_candidate_keys)
-       AND k.deleted_at IS NULL
-     ORDER BY k.id
-       FOR UPDATE OF k
+    SELECT DISTINCT c FROM unnest(v_candidate_keys) AS c ORDER BY c
   LOOP
-    IF public._api_key_feeds_strategy(v_key)
-       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) THEN
-      CONTINUE;
-    END IF;
+    CONTINUE WHEN public._api_key_feeds_strategy(v_key)
+       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);
+    PERFORM 1 FROM api_keys k WHERE k.id = v_key AND k.deleted_at IS NULL FOR UPDATE OF k;
+    CONTINUE WHEN NOT FOUND;
+    CONTINUE WHEN public._api_key_feeds_strategy(v_key)
+       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);
     IF public._api_key_has_history(v_key) THEN
       PERFORM public._tombstone_api_key(v_key);
     ELSE

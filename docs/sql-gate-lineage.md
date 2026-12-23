@@ -951,10 +951,13 @@ A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399
 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 833 -> 846 (`SENTINEL_FLOOR` stays 47).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
 
-**2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql).** One file and seven twinned arms: `test_key_link_race.sql`
-(`KR1` to `KR7`, LANE-ONLY on dblink), two real backends over a key removal racing a strategy link. `KR7` is the defect the migration fixes: the nightly
-draft sweep hard-deleted a history-free key although a link to it had just committed; its twin puts the shipped step back. The nine
+**2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000_cron_sweep_locks_key_first.sql).** One file and nine twinned arms: `test_key_link_race.sql`
+(`KR1` to `KR8`, LANE-ONLY on dblink), two real backends over a key removal racing a strategy link. `KR7` is the defect the migration fixes: the nightly
+draft sweep hard-deleted a history-free key although a link to it had just committed; its twin puts the shipped step back. `KR8`: the sweep
+does not wait for a key in use. `KD-SWEEP-CRON-SHARE-BATCH` (`test_key_lifecycle_tombstone.sql` 77 -> 78): a key whose row an earlier delete of the same
+run changed is still swept. The nine
 `KD-SWEEP-CRON-*` twins and `KD-SWEEP-NO-ENQUEUE` of `test_key_lifecycle_tombstone.sql` now edit this migration, because it holds the function's newest body.
-A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1406/0`; the `--file` runs printed `biting: 7` and `biting: 77`.
-`FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1406 (`WAIVED_CEILING` 0). The `sql-tests` floors do not move: the file is LANE-ONLY.
+A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1408/0`; the `--file` runs printed `biting: 8` and `biting: 78`.
+`FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1408 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 846 -> 847
+(`SENTINEL_FLOOR` stays 47: the new file is LANE-ONLY).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
