@@ -5,7 +5,7 @@ import { formatPercent, formatNumber, cn } from "@/lib/utils";
 import { getMetricLabel, LABEL_COLORS } from "@/lib/metric-labels";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
-import type { Strategy, StrategyAnalytics } from "@/lib/types";
+import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import {
   ANNUALIZED_KEYS,
   SHORT_TRACK_MARKER,
@@ -21,7 +21,7 @@ import { HoldingFactsheet } from "./HoldingFactsheet";
 
 interface StrategyItem {
   kind: "strategy";
-  strategy: Strategy;
+  strategy: PublicStrategy;
   analytics: StrategyAnalytics;
   /**
    * 194 D-15: the strategy's TOTAL record (span, stored observation count, crypto), built

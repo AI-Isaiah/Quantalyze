@@ -133,7 +133,7 @@ async function getSocialProofStats(): Promise<SocialProofStats> {
     const supabase = await createClient();
     const [strategyRes, introRes, aumRes] = await Promise.all([
       withPublishedOnly(supabase.from("strategies").select("id", { count: "exact", head: true })),
-      supabase.from("contact_requests").select("*", { count: "exact", head: true }),
+      supabase.from("contact_requests").select("id", { count: "exact", head: true }),
       // Phase 285.1 D-06: summed by the service role (see `readLandingAum`), never as anon.
       readLandingAum(),
     ]);
