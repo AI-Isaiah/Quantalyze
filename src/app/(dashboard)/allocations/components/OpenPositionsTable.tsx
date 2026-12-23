@@ -204,7 +204,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
   const dustHiddenCount = rows.length - shownRows.length;
 
   return (
-    <section className="mt-6 border border-border bg-surface">
+    <section className="@container mt-6 border border-border bg-surface">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
           Open Positions
@@ -212,6 +212,11 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
         <span className="text-xs text-text-muted">
           Derivative positions — only unrealized P&amp;L contributes to equity
         </span>
+        {shownRows.length > 0 ? (
+          <p aria-hidden="true" className="w-full text-caption text-text-muted @3xl:hidden">
+            Scroll for more columns →
+          </p>
+        ) : null}
       </div>
 
       {rows.length === 0 ? (

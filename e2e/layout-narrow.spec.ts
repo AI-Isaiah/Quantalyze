@@ -662,7 +662,7 @@ test.describe("constituent rows — N-SCN", () => {
   );
 
   for (const vp of VIEWPORTS.filter((v) => v.width < MD_PX)) {
-    test(`${vp.id}: Strategies and weights scrolls inside itself and the page does not`, async ({
+    test(`${vp.id}: every weight field is in view and nothing scrolls sideways`, async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -673,7 +673,16 @@ test.describe("constituent rows — N-SCN", () => {
         region,
         `${vp.id}: Strategies and weights region missing`,
       ).toBeVisible({ timeout: 10_000 });
-      await assertScrollsInside(region, `${vp.id} Strategies and weights`);
+      // Phase 315: the rows wrap. They used to scroll, which hid the weight fields.
+      const box = await boxOf(region, `${vp.id} Strategies and weights`);
+      const fields = region.locator('input[type="number"]');
+      const count = await fields.count();
+      expect(count, `${vp.id}: no weight fields found`).toBeGreaterThan(0);
+      for (let i = 0; i < count; i++) {
+        const b = await boxOf(fields.nth(i), `${vp.id} weight field ${i}`);
+        expect(b.x, `${vp.id}: field ${i} starts left of the card`).toBeGreaterThanOrEqual(box.x - 1);
+        expect(b.x + b.width, `${vp.id}: field ${i} is cut`).toBeLessThanOrEqual(box.x + box.width + 1);
+      }
       await assertNoReflow(page, ALLOC_ANCHOR);
     });
   }

@@ -6805,7 +6805,13 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
       });
       expect(region).toContainElement(list);
       expect(region.tabIndex).toBe(0);
-      expect(list.className).toContain("min-w-max");
+      // Phase 315: one fixed line only where the card has room for it. Below that
+      // the fields wrap under the name, because the weight field lay out of view.
+      expect(region.className).toContain("@container");
+      expect(list.className).toMatch(/(^| )@3xl:min-w-max( |$)/);
+      expect(list.className).not.toMatch(/(^| )min-w-max( |$)/);
+      const weight = within(list).getAllByLabelText(/ weight$/)[0];
+      expect(weight.parentElement).toHaveTextContent(/^Weight/);
       expect(list.className).toContain("grid");
       expect(list.className).toContain("gap-2");
     });
