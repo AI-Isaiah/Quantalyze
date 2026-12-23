@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.133.162.81] - 2026-12-23 — The hourly production check can read the MT5 terminal again, and says why when it cannot
+
+No figure moves (P-12), no migration, nothing on the gateway or in Railway changes.
+
+### Root cause
+- **The check's command could not find its Python package.** The gateway image installs `mt5linux` for the user whose home is `/config`. The command that `railway ssh` runs there no longer gets `/config` as its home, so Python stopped with `No module named 'mt5linux'` before it reached the terminal. Measured 2026-12-23 with the check's own command: exit 1 without the home, a normal answer (`initialize=true`, `connected=true`, `trade_allowed=true`) with it.
+- **A rejected token hid this.** The last good answer is from 2026-10-20 12:25Z; every probe run sampled from 2026-10-21 on stopped at "Unauthorized". The token was replaced on 2026-12-23, and the next run (`51318887781`) got further and failed on the package.
+- The run of 2026-12-14 22:04Z that showed no MT5 defect never asked: it was a manifest capture, which skips the probe step.
+
+### Fixed
+- The MT5 check runs its command with `HOME=/config`.
+- **A failure with an empty stderr now shows what came back on stdout:** the first line, and the last one when it differs, because Python names its error on the last line. The pinned Railway CLI prints the remote command's errors on stdout, so run `51318887781` said only `stderr: <empty>`. The token is redacted from stdout as well, and each line is cut at 200 characters.
+- The advice printed with that defect says that a python or shell error on stdout means the command ran and the token is fine.
+
+### Tests
+- `src/__tests__/prod-prober-ssh-output.test.ts` drives the real seam and the MT5 check with a fake `railway` command. The stdout tests and the home test are red on the old code. The prober's own self-test also requires the home.
+
+### Notes
+- The Railway CLI stays at 4.36.1. Its connection still works, and versions from 4.43.0 on need a registered SSH key.
+- `scripts/mt5-diag.sh` builds the same command without the home and is not changed here.
+
 ## [0.133.162.56] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 001cfa60
 
 ### Changed
