@@ -1038,6 +1038,18 @@ export const DEGRADE_WARNINGS = [
     ],
   },
   {
+    id: "allocation.not-in-aum.too-short",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-WAIT-SYNC",
+    text: (a: { label: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      ": not counted yet, because it has fewer than two days of returns. ",
+      { action: "A-WAIT-SYNC" },
+    ],
+  },
+  {
     id: "allocation.not-in-aum.no-capital",
     surface: "my-allocation",
     class: "degrade",

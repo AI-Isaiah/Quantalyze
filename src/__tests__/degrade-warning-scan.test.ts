@@ -177,6 +177,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "allocation.not-in-aum.not-computable",
       "allocation.not-in-aum.revoked",
       "allocation.not-in-aum.sign-in-failed",
+      "allocation.not-in-aum.too-short",
       "allocation.not-in-aum.unit",
       "allocation.unpriced-whole",
     ],

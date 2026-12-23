@@ -13826,6 +13826,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ),
             "venue": venue,
         }
+        if int(returns.notna().sum()) < 2:
+            # 293 (D1): this derive stores no return series, so the compose can tell a new
+            # account from a series that went missing.
+            _key_inputs_payload["returns_too_short"] = True
         # 167.1.2.2 D-15 — ADDITIVE optional fields; a reader that does not know them, and
         # a row written before them, are both fine (the compose reads a missing field as no
         # dropped-day P&L and composes as before). No payload version exists on this row,
@@ -21841,6 +21845,7 @@ async def run_derive_allocator_equity_job(
     # returns axis is gated dust-omit vs real-failure-degrade (never silently
     # omitted → a trustworthy partial curve).
     null_anchor_reasons: dict[str, str] = {}
+    too_short_keys: set[str] = set()
     key_inputs_ids: set[str] = set()
     # SFH-R2-03: a stitch source's flows, when its key_inputs row is usable.
     source_flows: dict[str, list[ExternalFlow]] = {}
@@ -22104,6 +22109,8 @@ async def run_derive_allocator_equity_job(
             if _withheld is not None:
                 withheld_by_key[api_key_id] = _withheld
             _compare_returns_stamp(api_key_id, payload, returns_by_key, _basis is not None)
+            if payload.get("returns_too_short") is True:
+                too_short_keys.add(api_key_id)
             _anchor = payload.get("anchor_usd")
             anchors_by_key[api_key_id] = None if _anchor is None else float(_anchor)
             if _anchor is None:
@@ -22810,6 +22817,16 @@ async def run_derive_allocator_equity_job(
     _no_history_exempt = 0
     _no_history_dropped = 0
     for _k in sorted(counted_ids - set(returns_by_key)):
+        if _k in too_short_keys and anchors_by_key.get(_k) is not None:
+            # 293 (D1): the writer says why there is no series: the account is new. It is not
+            # counted yet and is named, so nothing about it may block the keys that are.
+            anchors_by_key[_k] = None
+            null_anchor_reasons[_k] = "too_short"
+            withheld_by_key.pop(_k, None)
+            stamp_mismatch_days_by_key.pop(_k, None)
+            if no_capital_stored is not None:
+                no_capital_stored.anchors[_k] = None
+                no_capital_stored.null_reasons[_k] = "too_short"
         _row_k = rows_by_id.get(_k)
         if _row_k is None or (working_holder_predicate(_row_k) and _k not in marked_ids):
             continue
@@ -23208,7 +23225,7 @@ async def run_derive_allocator_equity_job(
             and all(
                 (a is not None and k not in returns_by_key)
                 or (a is None and null_anchor_reasons.get(k) in ("native_unit", "native_unpriced"))
-                or (a is None and k not in returns_by_key and null_anchor_reasons.get(k) == "dust")
+                or (a is None and k not in returns_by_key and null_anchor_reasons.get(k) in ("dust", "too_short"))
                 for k, a in anchors_by_key.items()
             )
         ):

@@ -40,6 +40,7 @@ export const NO_CAPITAL_EXITED_FIELD = "no_capital_exited_keys";
  */
 export const KEY_OMISSION_REASONS = [
   "dust",
+  "too_short",
   "nonpositive",
   "balance_error",
   "nonfinite",

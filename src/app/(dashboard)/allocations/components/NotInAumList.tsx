@@ -101,6 +101,7 @@ const DEPARTED_LINE: Record<DepartedHistoryReason, DepartedLineId | "awaiting"> 
  */
 type OmissionLine =
   | "allocation.not-in-aum.dust"
+  | "allocation.not-in-aum.too-short"
   | "allocation.not-in-aum.unit"
   | "allocation.not-in-aum.balance-failed"
   | "allocation.not-in-aum.not-computable"
@@ -108,6 +109,7 @@ type OmissionLine =
 
 const OMISSION_LINE: Record<KeyOmissionReason, OmissionLine | "awaiting"> = {
   dust: "allocation.not-in-aum.dust",
+  too_short: "allocation.not-in-aum.too-short",
   nonpositive: "awaiting",
   balance_error: "allocation.not-in-aum.balance-failed",
   nonfinite: "allocation.not-in-aum.not-computable",
@@ -342,6 +344,7 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
               segments: degradeSegments("allocation.not-in-aum.not-computable", { label }),
             };
       }
+      case "allocation.not-in-aum.too-short":
       case "allocation.not-in-aum.balance-failed":
       case "allocation.not-in-aum.not-computable":
         return { id: lineId, segments: degradeSegments(lineId, { label }) };

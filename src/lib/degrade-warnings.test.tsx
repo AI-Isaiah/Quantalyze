@@ -171,6 +171,11 @@ const SAMPLES = {
     labels: [KEY_A],
     days: [],
   },
+  "allocation.not-in-aum.too-short": {
+    args: { label: KEY_A },
+    labels: [KEY_A],
+    days: [],
+  },
   "allocation.not-in-aum.not-computable": {
     args: { label: KEY_A },
     labels: [KEY_A],

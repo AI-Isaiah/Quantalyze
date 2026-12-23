@@ -92,6 +92,20 @@ const textOf = (lines: ReturnType<typeof notInAumLines>) =>
 describe("289-08 S3: Not in AUM (BAUM-03)", () => {
   afterEach(() => cleanup());
 
+  it("a new account with under two return days is named as not counted yet (293 D1)", () => {
+    const { container } = render(
+      <NotInAumList
+        {...input({
+          apiKeys: [key("k2", { label: "Desk" })],
+          keyOmissions: [omit("k2", "too_short")],
+        })}
+      />,
+    );
+    expect(container.querySelector("p[data-degrade-id]")?.textContent).toBe(
+      `Bybit — Desk: not counted yet, because it has fewer than two days of returns. ${ACT_WAIT_SYNC}`,
+    );
+  });
+
   it("tracer: a key whose balance read failed is named, with the eyebrow, one muted <p> and no role", () => {
     const { container } = render(
       <NotInAumList
@@ -451,6 +465,7 @@ const PINNED_DEPARTED_REASONS = [
 ];
 const PINNED_OMISSION_REASONS = [
   "dust",
+  "too_short",
   "nonpositive",
   "balance_error",
   "nonfinite",
@@ -482,7 +497,7 @@ describe("289-08 S3: every reachable reason is a registry line or a named awaiti
   const compose = readRaw("analytics-service", "services", "allocator_equity_compose.py");
   const departedSource = readRaw("src", "lib", "departed-history.ts");
 
-  it("the Python omission set resolves to the seven pinned tokens, and the TS tuple and the table are the same set", () => {
+  it("the Python omission set resolves to the eight pinned tokens, and the TS tuple and the table are the same set", () => {
     const python = pythonSetTokens(compose, "KEY_OMISSION_REASONS");
     expect([...python].sort()).toEqual([...PINNED_OMISSION_REASONS].sort());
     expect([...KEY_OMISSION_REASONS].sort()).toEqual([...PINNED_OMISSION_REASONS].sort());

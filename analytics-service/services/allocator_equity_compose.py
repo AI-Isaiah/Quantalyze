@@ -96,6 +96,7 @@ _FAILING_KEY_EXITED = "failing_key_exited"
 KEY_OMISSION_REASONS: frozenset[str] = frozenset(
     {
         "dust",
+        "too_short",
         "nonpositive",
         "balance_error",
         "nonfinite",
@@ -842,6 +843,8 @@ def compose_allocator_equity(
     # whose live equity read failed) is in NONE of the three buckets above → it
     # would be silently omitted → a trustworthy partial curve over the rest. Gate it
     # on the epilogue's anchor_null_reason:
+    #   'too_short' → OMIT BY NAME (293 D1: a new account with under two return days is
+    #             not counted yet; it must not hide the book its owner already has).
     #   'dust'  → SILENTLY OMIT (materiality — an immaterial dust key must not pin
     #             the whole allocator to legacy forever; matches why M2 nulls dust).
     #   else / MISSING token → real-capital read failure (balance_error / nonpositive
@@ -857,8 +860,8 @@ def compose_allocator_equity(
         and k not in omitted_by_name
     ]
     for k in null_anchor_without_returns:
-        if _null_reasons.get(k) == "dust":
-            continue  # materiality: omit silently, no degrade reason
+        if _null_reasons.get(k) in ("dust", "too_short"):
+            continue  # left out by name in ``key_omissions``, no degrade reason
         reasons.add(DegradeReason.NO_ANCHOR)
         reasons.add(DegradeReason.MISSING_SERIES)
         reasons.add(DegradeReason.DROPPED_KEY)
