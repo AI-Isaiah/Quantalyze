@@ -211,7 +211,7 @@ describe("the page does not wait for its figures (Phase 310)", () => {
     await act(async () => {
       render(page);
     });
-    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Quant Strategies");
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Quant strategies");
     for (const label of ["Published strategies", "AUM tracked", "Introductions made"]) {
       expect(statValue(label)).toBe("—");
     }
