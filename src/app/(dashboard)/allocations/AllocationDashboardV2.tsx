@@ -274,6 +274,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
   // Phase 293 plan 05 (PERF-01): the glance and the S2 Total read the payload the
   // factsheet renders. The trailing-year figure re-runs the series derive, so once per payload.
   const glanceFigures = useMemo(() => bookGlanceFigures(factsheetPayload), [factsheetPayload]);
+  const equityChartData = useMemo(() => ({ ...props, factsheetPayload }), [props, factsheetPayload]);
 
   // Phase 170.4 plan 04 (D-04, D-09): this early return no longer shadows the
   // rebuilding state. With an eligible key the rebuilding panel wins ("rebuilding"
@@ -323,7 +324,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         // it through equityChartWidgetDataSchema, so the payload passes as-is
         // (the prior `as unknown as Record<string, unknown>` double-cast is gone).
         // H-0076: width/height omitted — the chart sizes via ResponsiveContainer.
-        data={props}
+        data={equityChartData}
         timeframe="1YTD"
       />
     </section>

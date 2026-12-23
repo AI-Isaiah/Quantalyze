@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.133.162.69] - 2026-12-23 — Phase 293 BOOKPERF PR-D: the return beside the equity curve no longer counts deposits and withdrawals
+
+Fourth PR of Phase 293 BOOKPERF, milestone v1.25 PORTFOLIO (PERF-01, PROOF-01). It changes `src/` and `TODOS.md` only, with no migration, workflow or analytics-service file. It stands on PR-B (#1609) and PR-C (#1612).
+
+### Fixed
+- **The return printed beside the Overview's equity curve is a return.** It divided the last account level of the period by the first, so a deposit read as a gain and a withdrawal as a loss, and its YTD could disagree with the YTD TWR above it. It now reads the factsheet payload the glance reads. 3M, 6M, YTD, 1Y and ALL print the digits of the factsheet's own rows; 1M and a custom range compound the same daily returns.
+
+### Changed
+- **A period the record does not cover prints a dash with its reason for screen readers** ("No return to show for this period."). It used to print the return since the first day under the longer label. The factsheet already prints a dash there. The chart opens on 6M, so an allocation with less than six months of record opens on a dash; ALL prints its whole return.
+- 3M and 6M follow the factsheet's windows, 91 and 182 days. The chart still draws 90 and 180.
+
+### Tests
+- A dashboard test with a deposit and a withdrawal compares every period with returns compounded by hand and with the factsheet's rows. It failed first: 1M printed -12.62% where the return is +4.16%. The fixture's curve starts one day before its first return, as the stored book does.
+- Every guard was shown RED on a neutered copy, restored byte for byte and run GREEN. The records are in the plan 05 summary.
+
+### Notes
+- **Which figures move at merge, and for whom.** This one figure, for every allocation with deposits or withdrawals in the period, MT5 keys included, and for every allocation younger than the period. No stored figure changes.
+- **Not changed:** the drawn line and its hover text still show the account level as a percentage, so after a deposit the line's end and the return beside it can differ. The shared Scenario page is not affected; its curve is a projection without flows.
+- **New copy to confirm (founder):** "No return to show for this period."
+- `TODOS.md`: opens `[293-VITEST-PARTIAL-MOCK]`, closes nothing.
+- Merge after #1564, #1609 and #1612, once Phase 155.2 passes.
+
 ## [0.133.162.63] - 2026-12-23 — Phase 293 BOOKPERF PR-C: the risk decomposition weighs each strategy by its capital
 
 Third PR of Phase 293 BOOKPERF, milestone v1.25 PORTFOLIO (EXPO-03, PROOF-01), plans 07 and 08. It changes `src/` only, with no migration, workflow or analytics-service file. It is separate from the phase's PR-B so that reverting one does not take the other along. ⛔ **HELD under P-12, and stacked on the Phase 289 UI PR (#1564):** it is not merged until Phase 155.2 LIVEPARITY passes and #1564 is on main.
