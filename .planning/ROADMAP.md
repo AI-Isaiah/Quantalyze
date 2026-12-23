@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 315: APPPAGES — the signed-in pages work in every state, on a phone too** - Booked 2026-12-23 from the frontend production-readiness review (founder: "Not just working, but beautiful frontend"): the allocator, manager and admin pages; shared components come from Phase 312
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -802,7 +803,17 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 315. APPPAGES | 0/? | Not started | - |
 
+### Phase 315: APPPAGES — the signed-in pages work in every state, on a phone too
+
+**Goal:** The pages a signed-in allocator, manager or admin uses show the right thing in every state (loaded, empty, loading, failed read, failed action), can be used at 390 px, and look like one product with GlancePanel, StrategyTable and the Security page. No figure changes.
+**Requirements**: TBD
+**Depends on:** Nothing
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD — plans not listed yet
 
 ---
 
