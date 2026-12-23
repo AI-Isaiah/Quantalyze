@@ -715,12 +715,6 @@ export const ALLOWLIST: Allowlist = {
       reason: "Form validation message (`{error}`), a sentence, not a figure.",
     },
   },
-  "src/app/(dashboard)/allocations/components/BridgeDrawer.tsx": {
-    R5: {
-      count: 1,
-      reason: "The role=alert line for a failed bridge action (`state.error`), an error sentence.",
-    },
-  },
   "src/app/(dashboard)/allocations/components/MandateQuickSetCard.tsx": {
     R5: {
       count: 1,
@@ -753,8 +747,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/ScenarioCommitDrawer.tsx": {
     R5: {
-      count: 8,
-      reason: "The commit-failure banner (text, `border-negative` and the `focus:ring-negative/50` focus ring), the 'Holdings removed' notice box (`border-negative/30 bg-negative/5` around a count and a sentence, lines 890-897) and three per-step 'Couldn't record' role=alert lines; alert chrome, no figure's sign.",
+      count: 5,
+      reason: "The commit-failure banner (text, `border-negative` and the `focus:ring-negative/50` focus ring), the 'Holdings removed' notice box (`border-negative/30 bg-negative/5` around a count and a sentence); alert chrome, no figure's sign.",
     },
     R6: {
       count: 1,
