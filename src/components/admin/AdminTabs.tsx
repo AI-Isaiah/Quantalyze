@@ -425,13 +425,6 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
   const [rejectNote, setRejectNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  // The note is about one strategy, so it never outlives its window.
-  function closeReject() {
-    setRejectId(null);
-    setRejectNote("");
-    setError(null);
-  }
-
   async function approve(id: string) {
     setLoading(id);
     setError(null);
@@ -479,6 +472,13 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
     } finally {
       setLoading(null);
     }
+  }
+
+  // The note is about one strategy, so it never outlives its window.
+  function closeReject() {
+    setRejectId(null);
+    setRejectNote("");
+    setError(null);
   }
 
   if (strategies.length === 0) {
