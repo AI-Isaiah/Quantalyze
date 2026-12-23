@@ -845,13 +845,25 @@ class _FakeRetentionDB:
     like the live table. Used by F2 regression + the retained invariant tests.
     """
 
-    def __init__(self, rows: dict[str, int]):
+    def __init__(self, rows: dict[str, int], decided: tuple[str | None, ...] = ()):
         # rows: id -> computed_at sort key (higher = newer)
         self._rows = dict(rows)
+        # decided: the batch each match decision came from (None: names no candidate)
+        self._decided = decided
         self.select_ranges: list[tuple[bool, int, int]] = []  # (desc, start, end)
         self.delete_chunks: list[list[str]] = []
 
     def table(self, name):
+        if name == "match_decisions":
+            decisions = MagicMock()
+            chain = decisions.select.return_value.eq.return_value
+            chain.order.return_value.range.return_value.execute.return_value = MagicMock(
+                data=[
+                    {"id": f"d-{n}", "match_candidates": {"batch_id": b} if b else None}
+                    for n, b in enumerate(self._decided)
+                ]
+            )
+            return decisions
         assert name == "match_batches"
         return self
 
@@ -921,6 +933,17 @@ class TestRetentionSweep:
         # Only the oldest 3 ids were ever handed to DELETE.
         all_deleted = [i for chunk in db.delete_chunks for i in chunk]
         assert set(all_deleted) == {"id-0", "id-1", "id-2"}
+
+    def test_keeps_a_batch_a_decision_came_from(self, monkeypatch):
+        """match_eval ranks each introduction against the batch before it. Deleting
+        that batch would count the introduction as a miss and lower the hit rate."""
+        from routers import match as match_mod
+
+        db = _FakeRetentionDB({f"id-{i}": i for i in range(10)}, decided=("id-1", None))
+        monkeypatch.setattr(match_mod, "get_supabase", lambda: db)
+
+        assert match_mod._retention_sweep("alloc-1", keep=7) == 2
+        assert set(db._rows) == {"id-1"} | {f"id-{i}" for i in range(3, 10)}
 
     def test_returns_zero_when_below_keep(self, monkeypatch):
         from routers import match as match_mod

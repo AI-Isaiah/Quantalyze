@@ -1210,6 +1210,7 @@ export function WizardClient({
   );
 
   const handleDeleteDraft = useCallback(async () => {
+    setDeleteFailed(false);
     if (!strategyId) {
       // No server draft yet; just clear local state.
       clearWizardState();
@@ -1368,6 +1369,7 @@ export function WizardClient({
    * confirmation. `handleDeleteDraft` has exactly one caller as a result.
    */
   const handleStartFresh = useCallback(() => {
+    setDeleteFailed(false);
     setConfirmDelete(true);
   }, []);
 
@@ -1588,7 +1590,7 @@ export function WizardClient({
                   //     honest: the draft IS current state, and the neutral
                   //     dedup strip (WIZCONT-02) says so on screen.
                   //   · DIFFERENT key ⇒ the normal create path runs. The old
-                  //     draft ages into the existing ≥7-day nightly sweep or the
+                  //     draft ages into the existing 30-day nightly sweep or the
                   //     user's own explicit delete.
                   //     ⛔ CORRECTED 2026-11-14 (213 KEYFLOW, CR-02) — the
                   //     DIFFERENT-key bullet above is FALSE at HEAD. The F6
@@ -1985,8 +1987,10 @@ export function WizardClient({
         title="Delete this draft?"
       >
         <p className="text-body text-text-secondary">
-          Your draft and its linked API key will be removed. You will start over
-          from step 1.
+          Your draft will be removed. Any API key in it is removed too, unless
+          you connected it before this draft, another strategy uses it, we have
+          stored positions for it, or the draft uses key windows. You will start
+          over from step 1.
         </p>
         {deleteState === "failed" && (
           <div className="mt-3">
