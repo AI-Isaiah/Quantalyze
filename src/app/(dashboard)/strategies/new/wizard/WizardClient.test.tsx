@@ -112,6 +112,8 @@ const SYNC_SNAPSHOT = {
   computedAt: null,
 };
 
+const syncOverride = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+
 vi.mock("./steps/SyncPreviewStep", () => ({
   SyncPreviewStep: (props: {
     wizardSessionId: string;
@@ -133,7 +135,7 @@ vi.mock("./steps/SyncPreviewStep", () => ({
       <button
         type="button"
         data-testid="sync-complete"
-        onClick={() => props.onComplete(SYNC_SNAPSHOT)}
+        onClick={() => props.onComplete({ ...SYNC_SNAPSHOT, ...syncOverride.value })}
       >
         Complete sync
       </button>
@@ -288,9 +290,11 @@ const METADATA_DRAFT_STUB = {
 vi.mock("./steps/MetadataStep", () => ({
   MetadataStep: (props: {
     showCapitalQuestion?: boolean;
+    serverAssetClass: string | null;
     onComplete?: (draft: typeof METADATA_DRAFT_STUB) => void;
   }) => (
     <div data-testid="mock-metadata-step">
+      <span data-testid="metadata-server-asset-class">{String(props.serverAssetClass)}</span>
       <span data-testid="metadata-show-capital-question">
         {String(props.showCapitalQuestion ?? false)}
       </span>
@@ -1203,6 +1207,23 @@ describe("[110-03] WizardClient — contribution-mode terminal paths", () => {
     );
   });
 
+  // 311 D-11 — finalize-wizard ignores the picker on this branch, so the step must be
+  // handed the class the server will store or Review names a day basis nobody stores.
+  it.each([
+    ["a composite", { exchange: null, composite: { members: [] } }, "crypto"],
+    ["a single MT5 key", { exchange: "mt5" }, "traditional"],
+    ["a single crypto key", { exchange: "okx" }, "crypto"],
+  ])("[311 D-11] hands MetadataStep the class the server stores for %s", async (_n, snapshot, expected) => {
+    syncOverride.value = snapshot;
+    try {
+      render(<WizardClient initialDraft={DRAFT} />);
+      fireEvent.click(await screen.findByTestId("sync-complete"));
+      expect(await screen.findByTestId("metadata-server-asset-class")).toHaveTextContent(expected);
+    } finally {
+      syncOverride.value = {};
+    }
+  });
+
   // ── Phase 150 / OWN-03 D-07 — the capital question's RENDER GATE ─────────
   //
   // MetadataStep's own spec proves what the step does with each value of
@@ -1370,6 +1391,19 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
       "Nothing may be destroyed before the user confirms.",
     ).toHaveLength(0);
     expect(clearWizardStateMock).not.toHaveBeenCalled();
+  });
+
+  // 294 KEYREMOVAL: the draft route keeps a key that is older than the draft, that another strategy uses or that has
+  // holdings, and never touches the keys of a draft that uses key windows (its api_key_id is NULL).
+  it("says which API keys go with the draft and which are kept", async () => {
+    resumeOverrides = { showResumeBanner: true };
+    render(<WizardClient initialDraft={DRAFT} />);
+    fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
+    await waitFor(() => expect(confirmDialogIsOpen()).toBe(true));
+    const dialog = screen.getByText(/Delete this draft\?/i).closest("dialog") as HTMLDialogElement;
+    expect(dialog.querySelector("p")!.textContent).toBe(
+      "Your draft will be removed. Any API key in it is removed too, unless you connected it before this draft, another strategy uses it, we have stored positions for it, or the draft uses key windows. You will start over from step 1.",
+    );
   });
 
   it("cancelling leaves the draft AND the way back to it intact", async () => {

@@ -379,11 +379,13 @@ describe("anon strategies live probe - the real public readers as a signed-out v
       // Lane A is inline in the page component and not exported. Two selects in
       // the file carry `trades_fetched_at, series_provenance`: Lane A and Lane B,
       // and Lane B names api_key_id (it runs after auth.getUser returned a user).
-      // Lane A is the one that does not.
+      // Lane A is the one that does not. The admin review lane (Phase 311) reads the
+      // same list with the service role, so the lists are counted, not the selects.
       const lanes = strategiesSelectLiterals("../app/factsheet/[id]/v2/page.tsx").filter(
         (l) => l.literal.includes("trades_fetched_at, series_provenance") && !l.literal.includes("api_key_id"),
       );
-      expect(lanes, "exactly one api_key_id-free select with the Lane A fragment").toHaveLength(1);
+      const lists = new Set(lanes.map((l) => l.literal));
+      expect(lists.size, "exactly one api_key_id-free select list with the Lane A fragment").toBe(1);
       const { data, error } = await anonClient()
         .from("strategies")
         .select(lanes[0].literal)

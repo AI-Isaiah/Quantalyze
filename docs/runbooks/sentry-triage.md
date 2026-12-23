@@ -85,6 +85,7 @@ by `src/lib/founder-alert.ts`.
 | `process_key_error_rate_warn` | Watch the `/api/process-key` error rate |
 | `process_key_no_attempts` | Check that `/api/process-key` is still being reached |
 | `lp_report_failed` | Find the failed run by its `correlation_id` in the Vercel log |
+| `factsheet_prices_stale` | Run `node scripts/refresh-factsheet-prices.mjs` and ship the changed files; sent once a month until then |
 
 A stored row that cannot be read is sent as `founder_alert=unreadable`.
 
