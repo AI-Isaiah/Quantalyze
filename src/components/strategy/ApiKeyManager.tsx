@@ -903,6 +903,14 @@ export function ApiKeyManager({
       )
     : [];
   const showChangeKey = firstReadSettled && changeKeyCandidates.length > 0;
+  // Without a stored account no new key can ever match (sFOX, or a key that died before it was stamped).
+  const accountKnown =
+    !!currentKey?.venue_account_id || !!currentKey?.account_shared_with_api_key_id || changeKeyCandidates.length > 0;
+  const profileKeysLink = (
+    <Link href={PROFILE_KEYS_HREF} className="text-accent underline underline-offset-4">
+      your API keys
+    </Link>
+  );
   const changeKeyBlocked = !!syncingKeyId;
 
   const panelSubjectUntrusted = isUntrustedKeySyncStatus(
@@ -1453,25 +1461,38 @@ export function ApiKeyManager({
         </div>
       </div>
 
-      {firstReadSettled && linkControlsAllowed && currentKeyId && keyLocked && (
+      {firstReadSettled && linkControlsAllowed && keyLocked && (
         <div className="space-y-1 text-xs text-text-muted">
           <p>
-            {strategyStatus === "published" ? "This strategy is published" : "This strategy is in review"}, so it stays
-            on its exchange account.{" "}
-            {currentKey?.exchange === "mt5"
-              ? "If the password has changed, update it in "
-              : "If the key has expired, add a new key of the same account in "}
-            <Link href="/profile?tab=exchanges" className="text-accent underline underline-offset-4">
-              your API keys
-            </Link>
-            {currentKey?.exchange === "mt5" ? "." : " and pick it here with “Change key…”."}
+            {strategyStatus === "published" ? "This strategy is published" : "This strategy is in review"}
+            {currentKeyId ? ", so it stays on its exchange account." : ", so no key can be linked to it now."}
+            {currentKey && currentKey.exchange !== "mt5" && !accountKnown && (
+              <>
+                {" "}
+                <ContactPointerText
+                  text="We do not have this key's exchange account on record, so the key cannot be replaced here. To replace it, use the contact form."
+                  href={supportContactHref}
+                />
+              </>
+            )}
+            {currentKey?.exchange === "mt5" && (
+              <> If the password has changed, update it in {profileKeysLink}.</>
+            )}
+            {currentKey && currentKey.exchange !== "mt5" && accountKnown && (
+              <>
+                {" "}
+                If the key has expired, add a new key of the same account in {profileKeysLink} and pick it here with
+                “Change key…”. If the new key is refused because the account is already connected, the old key is not
+                marked as expired yet. Try again the next day.
+              </>
+            )}
           </p>
           <p>
             {strategyStatus === "published" ? (
-              "To use a different account, archive the strategy on the Strategies page, change the key here and submit it for review again."
+              `To use ${currentKeyId ? "a different account" : "a key"}, archive the strategy on the Strategies page, change the key here and submit it for review again.`
             ) : (
               <ContactPointerText
-                text="To use a different account before the review is done, use the contact form."
+                text={`To use ${currentKeyId ? "a different account" : "a key"} before the review is done, use the contact form.`}
                 href={supportContactHref}
               />
             )}

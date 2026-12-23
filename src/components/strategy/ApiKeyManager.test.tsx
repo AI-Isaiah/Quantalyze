@@ -3198,7 +3198,12 @@ describe("ApiKeyManager — KCS-23 composite key card", () => {
 // ---------------------------------------------------------------------------
 describe("ApiKeyManager — a published or pending strategy keeps its exchange account (Phase 305)", () => {
   type Extra = Record<string, unknown>;
-  async function renderStatus(strategyStatus: string | undefined, a: Extra = {}, b: Extra = {}) {
+  async function renderStatus(
+    strategyStatus: string | undefined,
+    a: Extra = {},
+    b: Extra = {},
+    currentKeyId: string | null = "key-a",
+  ) {
     selectResultMock.mockReturnValue({
       data: [a, b].map((extra, i) => ({
         id: `key-${"ab"[i]}`,
@@ -3224,12 +3229,12 @@ describe("ApiKeyManager — a published or pending strategy keeps its exchange a
         <ApiKeyManager
           strategyName="Synthetic strategy"
           strategyId="strat-1"
-          currentKeyId="key-a"
+          currentKeyId={currentKeyId}
           strategyStatus={strategyStatus}
         />,
       );
     });
-    await screen.findByRole("button", { name: "Resync" });
+    if (currentKeyId) await screen.findByRole("button", { name: "Resync" });
   }
   const changeKey = () => screen.queryByRole("button", { name: "Change key…" });
 
@@ -3268,9 +3273,22 @@ describe("ApiKeyManager — a published or pending strategy keeps its exchange a
     });
 
     it("says how to renew an expired key", async () => {
-      await renderStatus(status);
+      await renderStatus(status, { venue_account_id: "1" });
       expect(screen.getByText(/If the key has expired, add a new key of the same account in/)).toBeInTheDocument();
+      expect(screen.getByText(/already connected, the old key is not marked as expired yet/)).toBeInTheDocument();
       expect(screen.getByRole("link", { name: "your API keys" })).toHaveAttribute("href", "/profile?tab=exchanges");
+    });
+
+    it("does not promise a renewal when the key's account is unknown", async () => {
+      await renderStatus(status);
+      expect(screen.getByText(/We do not have this key's exchange account on record/)).toBeInTheDocument();
+      expect(screen.queryByText(/If the key has expired/)).not.toBeInTheDocument();
+    });
+
+    it("says why no key can be linked when there is none", async () => {
+      await renderStatus(status, {}, {}, null);
+      expect(changeKey()).not.toBeInTheDocument();
+      expect(await screen.findByText(/so no key can be linked to it now\./)).toBeInTheDocument();
     });
   });
 
@@ -3286,7 +3304,7 @@ describe("ApiKeyManager — a published or pending strategy keeps its exchange a
       screen.getByText(/archive the strategy on the Strategies page, change the key here and submit it for review again\.$/),
     ).toBeInTheDocument();
     cleanup();
-    await renderStatus("pending_review");
+    await renderStatus("pending_review", { venue_account_id: "1" });
     expect(screen.getByRole("link", { name: "contact form" })).toHaveAttribute(
       "href",
       "/contact?topic=support&strategy=strat-1",
