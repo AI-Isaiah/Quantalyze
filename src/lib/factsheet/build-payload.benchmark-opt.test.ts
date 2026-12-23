@@ -38,6 +38,8 @@ const gen = vi.hoisted(() => {
   return { addDays, dow, closes, SYN_SPX: closes("2025-11-03", "2026-06-05", true, 777) };
 });
 
+vi.mock("server-only", () => ({}));
+
 // The ONE seam for the synthetic SPX shape (weekday closes only): SPX_DAILY is
 // replaced, BTC_DAILY / ETH_DAILY / GLD_DAILY / IEF_DAILY stay the real fixtures.
 vi.mock("@/lib/factsheet/benchmarks", async (importOriginal) => ({
@@ -47,6 +49,7 @@ vi.mock("@/lib/factsheet/benchmarks", async (importOriginal) => ({
 
 import { buildFactsheetPayload } from "./build-payload";
 import type { BenchmarkPricesOpt } from "./build-payload";
+import { singleKeyDataQuality } from "./composite-read-path";
 import { alignCoveredReturns, CALENDAR_7D, CALENDAR_WEEKDAY } from "./align";
 import { compute } from "./compute";
 import { jointMetrics } from "./joint";
@@ -371,32 +374,43 @@ describe("169.5-01 D-59: a comparator's summary annualizes on the smaller of the
 
 /**
  * Phase 308. The strategy earns exactly 0.75 of BTC's move over every interval of the headline
- * span, so beta is 0.75 by construction. After a gap of more than one absent day the span's first
- * return may cover several days, and the payload cannot tell: pairing it with BTC's one-day move
- * (here +1% for a four-day +8%) would report a beta nobody earned.
+ * span, so beta is 0.75 by construction. Once marks cover absent days, the span's first return may
+ * cover several of them, and the payload cannot tell: pairing it with BTC's one-day move (here +1%
+ * for a five-day move) would report a beta nobody earned. Before marks, absent days are guard days.
  */
 describe("Phase 308: the first pair of a headline span after a break", () => {
   const before = days("2026-01-01", "2026-03-31");
   const after = days("2026-04-05", "2026-04-25");
 
-  function beta(gap: string[]) {
+  function joint(gap: string[], first: number, marks_covered_from?: string) {
     const btcMove = (d: string) => (after.includes(d) && d !== after[0] ? (dow(d) % 2 ? 0.01 : -0.01) : 0.01);
     let c = 100;
     const btc = days("2025-12-31", "2026-04-25").map((date) => ({ date, close: (c *= 1 + btcMove(date)) }));
     const dates = [...before, ...days("2026-04-01", "2026-04-04").filter((d) => !gap.includes(d)), ...after];
     const rows = dates.map((date) => ({
       date,
-      value: date < after[0] ? 0.002 : date === after[0] && gap.length > 1 ? 0.06 : 0.75 * btcMove(date),
+      value: date < after[0] ? 0.002 : date === after[0] ? first : 0.75 * btcMove(date),
     }));
     const p = buildFactsheetPayload(STRATEGY, rows, {
       benchmarkPrices: opt(btc),
-      dataQuality: { composite: false, insufficientWindow: false, twrChainBroken: true, headlineCoversFrom: after[0] },
+      dataQuality: { ...singleKeyDataQuality({ twr_chain_broken: true, marks_covered_from }), headlineCoversFrom: after[0] },
     })!;
     return p.comparators.btc.joint!;
   }
 
-  it("is left out after a longer gap, and kept when only the guard day is absent", () => {
-    expect(beta(["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"]).beta).toBeCloseTo(0.75, 10);
-    expect(beta(["2026-04-04"]).beta).toBeCloseTo(0.75, 10);
+  const LONG = ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"];
+  /** 21 span days, 20 day-to-day moves: the odd one out shows whether the first pair counts. */
+  const odd = 0.05;
+
+  it("is left out when a mark may cover the gap", () => {
+    expect(joint(LONG, odd, "2026-04-02").beta).toBeCloseTo(0.75, 10);
+  });
+
+  it("is kept after guard days alone, however many", () => {
+    const unmarked = joint(LONG, odd).beta;
+    expect(unmarked).not.toBeCloseTo(0.75, 3);
+    expect(joint(LONG, odd, "2026-04-20").beta).toBe(unmarked);
+    // One absent day is the guard day itself, marks or not.
+    expect(joint(["2026-04-04"], odd, "2026-01-10").beta).toBe(unmarked);
   });
 });

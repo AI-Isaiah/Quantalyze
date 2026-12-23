@@ -1136,6 +1136,12 @@ export type FactsheetCommon = {
      */
     tinyBaseDays?: string[];
     /**
+     * Phase 308 — single-key only: `data_quality_flags.marks_covered_from`, the first day whose
+     * absence a later mark covers. The build reads it to tell a headline span's first return that
+     * covers several days from one that follows guard days. Never shown.
+     */
+    marksCoveredFrom?: string;
+    /**
      * Phase 164.6.6.2.3 (D-15, founder 2026-10-12, silent-failure hunt F1) — single-key
      * only, present only when true: `data_quality_flags.flow_timing_day_level_large`. At
      * least one MEASURED day-level flow day carried a deposit or withdrawal at least as

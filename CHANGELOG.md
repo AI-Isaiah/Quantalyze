@@ -16,7 +16,7 @@ When a strategy's chain of returns breaks, its headline starts after the break. 
 ### Notes
 - **MT5 figures move**: alpha, beta, correlation and the figures built on them, for MT5 strategies with a break or a tiny-base stretch. Examples of beta, measured 2026-12-22: 0.115 to 0.397, 0.174 to 0.227, 0.146 to 0.190, 0.154 to 0.201. Cumulative return, CAGR, Sharpe, volatility and drawdown do not move. That is why this waits for Phase 155.2 (P-12).
 - A strategy without a break and without tiny-base days keeps every figure, bit for bit. No published strategy has a break today (PROD, 2026-12-23).
-- When more than one day is missing before the first headline day, the factsheet cannot tell whether that day's return covers them, so it leaves that one pair out. The analytics service can tell and keeps it.
+- When a later mark covers days before the first headline day, that day's return may span several days. The analytics service pairs it with the benchmark's move over the same days; the factsheet cannot see which days those are, so it leaves that one pair out. No strategy on PROD is in this case today.
 - Not changed: a guard day in the middle of the record still gives one multi-day pair in the whole-record panels (Cross-Asset Correlation, rolling beta and correlation), and the USD view of a Bitcoin-unit account still applies Bitcoin's multi-day move after a tiny-base stretch.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation

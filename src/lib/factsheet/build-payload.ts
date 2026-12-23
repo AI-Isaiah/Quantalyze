@@ -455,6 +455,8 @@ export function deriveSeriesBundle(
      * pairing rule of `alignCoveredReturns`. Every bundle and every re-derive passes them.
      */
     tinyBaseDays?: readonly string[];
+    /** Phase 308: `dataQuality.marksCoveredFrom`. Read only beside `headlineCoversFrom`. */
+    marksCoveredFrom?: string;
     /**
      * 194 D-15 (2026-11-07): the strategy's TOTAL record, the same object at every call
      * site (the payload's `figureRecord`; `view.figureRecord` in the browser re-derives).
@@ -533,11 +535,14 @@ export function deriveSeriesBundle(
   const from = args.headlineCoversFrom;
   const spanAl =
     from != null ? alignComparators(dates.filter((d) => d >= from), args.benchmarkPrices, args.tinyBaseDays) : null;
-  // One absent day before the span is the guard day itself. After a longer gap the first return may
-  // be a stored mark that covers several absent days (the engine keeps the guard rows and compounds
-  // the benchmark over those days; this series has no row for either), so its pair is left out.
+  // Once marks cover the absent days, the span's first return may be a mark over several of them.
+  // The engine compounds the benchmark over those days; this series cannot tell them from the guard
+  // days, which have no row either, so that one pair is left out. One absent day is the guard day.
   const spanStart = from != null ? dates.findIndex((d) => d >= from) : -1;
-  if (spanAl && spanStart > 0 && Date.parse(dates[spanStart]) - Date.parse(dates[spanStart - 1]) > 2 * 86_400_000) {
+  if (
+    spanAl && spanStart > 0 && args.marksCoveredFrom != null && args.marksCoveredFrom < dates[spanStart] &&
+    Date.parse(dates[spanStart]) - Date.parse(dates[spanStart - 1]) > 2 * 86_400_000
+  ) {
     for (const a of Object.values(spanAl)) if (a) a.paired[0] = false;
   }
 
@@ -1066,6 +1071,7 @@ function buildFromBuildableSeries(
     // B19: a Dated row's comparators also carry the summary over the same suffix.
     headlineCoversFrom: suffixStart,
     tinyBaseDays: opts?.dataQuality?.tinyBaseDays,
+    marksCoveredFrom: opts?.dataQuality?.marksCoveredFrom,
     figureRecord: totalRecord,
   });
 

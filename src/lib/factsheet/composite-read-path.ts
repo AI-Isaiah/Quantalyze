@@ -20,6 +20,7 @@ import { captureToSentry } from "@/lib/sentry-capture";
 import { attributionBasisFromConfig } from "@/lib/composite/compositeAttribution";
 import { isComputedAnalytics, isRankableAnalyticsRow } from "@/lib/closed-sets";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
+import { parseMarksStart } from "@/lib/nav-marks-start";
 import { EXPOSURE_SERIES_KIND, TURNOVER_SERIES_KIND } from "./panel-series";
 
 /** The parsed, defensively-coerced form of an `mtm_daily_returns` series row. */
@@ -699,6 +700,7 @@ export function singleKeyDataQuality(
         flow_timing_day_level?: unknown;
         flow_timing_day_level_large?: unknown;
         tiny_base_days?: unknown;
+        marks_covered_from?: unknown;
         position_metrics_failed?: unknown;
         panel_inverse_leg_unsupported?: unknown;
       }
@@ -709,6 +711,7 @@ export function singleKeyDataQuality(
   // distinct ascending days of a list it accepts WHOLE and `[]` for anything else, so a
   // malformed list names no day and prints no note (T-188-12).
   const tinyBaseDays = readTinyBaseDays(dqf?.tiny_base_days);
+  const marksCoveredFrom = parseMarksStart(dqf?.marks_covered_from);
   if (
     tinyBaseDays.length === 0 &&
     dqf?.tiny_base_days != null &&
@@ -743,6 +746,7 @@ export function singleKeyDataQuality(
     // Phase 188 (D-02, D-06): the days left out because the account was nearly empty, named by
     // a muted note. Present only when non-empty, so a clean row's opt is unchanged.
     ...(tinyBaseDays.length > 0 ? { tinyBaseDays } : {}),
+    ...(marksCoveredFrom !== null ? { marksCoveredFrom } : {}),
     // Phase 286 (SFH-M5): the trade-panel writer failed on the last compute. Present only when
     // true, under the same strict coercion, so a clean row's opt is unchanged.
     ...(dqf?.position_metrics_failed === true ? { positionMetricsFailed: true } : {}),
