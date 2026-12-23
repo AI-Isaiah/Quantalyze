@@ -116,6 +116,10 @@ export const syncProgressLimiter = makeLimiter(60, "60 s");
 // 10/minute per IP — public GETs (PDF routes) exposed to crawlers and scrapers.
 export const publicIpLimiter = makeLimiter(10, "60 s");
 
+// 10/hour in total — founder alerts for contact messages flagged as possible spam
+// (one shared key, not per caller). The messages themselves are always stored.
+export const flaggedLeadAlertLimiter = makeLimiter(10, "3600 s");
+
 // 20/minute per IP — admin actions that burst during normal use (match recompute,
 // partner imports).
 export const adminActionLimiter = makeLimiter(20, "60 s");

@@ -328,7 +328,7 @@ export const CHART_COLORS = {
 // inferred type and creating a rogue sidebar sub-group at runtime.
 export type DiscoveryGroup = "Digital Assets" | "TradFi";
 export const DISCOVERY_CATEGORIES = [
-  { slug: "crypto-sma", name: "Crypto SMA", group: "Digital Assets", description: "Separately Managed Accounts for crypto quantitative strategies. Verified performance from exchange APIs." },
+  { slug: "crypto-sma", name: "Crypto SMA", group: "Digital Assets", description: "Separately Managed Accounts for crypto quantitative strategies." },
   { slug: "cfd", name: "CFD", group: "Digital Assets", description: "Contract-for-difference strategies across major crypto pairs." },
   { slug: "emerging-crypto", name: "Emerging Crypto", group: "Digital Assets", description: "Early-stage strategies on newer tokens and protocols." },
   { slug: "crypto-decks", name: "Crypto Decks", group: "Digital Assets", description: "Curated bundles of crypto strategies for diversified allocation." },

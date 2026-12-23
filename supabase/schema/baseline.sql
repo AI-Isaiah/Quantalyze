@@ -8456,6 +8456,52 @@ COMMENT ON FUNCTION "public"."guard_allocation_requires_own_capital"() IS 'OWN-0
 
 
 
+CREATE OR REPLACE FUNCTION "public"."guard_reviewed_strategy_columns"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  -- What the owner still edits: the state itself, what the edit form saves, the contact address and the ownership mark.
+  -- draft_edited_at belongs to its own trigger.
+  v_owner_may text[] := ARRAY[
+    'status', 'review_note', 'description', 'category_id', 'strategy_types', 'subtypes', 'markets',
+    'supported_exchanges', 'leverage_range', 'aum', 'max_capacity', 'public_contact_email', 'capital_ownership',
+    'draft_edited_at'];
+BEGIN
+  IF current_user NOT IN ('authenticated', 'anon') THEN
+    RETURN NEW;
+  END IF;
+  -- Key renewal: another key of the same exchange account, by what the server stored on both keys.
+  IF NEW.api_key_id IS DISTINCT FROM OLD.api_key_id AND EXISTS (
+    SELECT 1
+      FROM public.api_keys o
+      JOIN public.api_keys n ON n.user_id = o.user_id AND n.exchange = o.exchange
+     WHERE o.id = OLD.api_key_id AND n.id = NEW.api_key_id AND o.user_id = OLD.user_id
+       AND (COALESCE(n.account_shared_with_api_key_id, n.id) = COALESCE(o.account_shared_with_api_key_id, o.id)
+            -- An MT5 login names an account only together with its broker server.
+            OR (n.venue_account_id = o.venue_account_id
+                AND (n.exchange <> 'mt5' OR n.venue_server = o.venue_server)))) THEN
+    v_owner_may := v_owner_may || 'api_key_id'::text;
+  END IF;
+  IF OLD.status IN ('published', 'pending_review')
+     AND (to_jsonb(NEW) - v_owner_may IS DISTINCT FROM to_jsonb(OLD) - v_owner_may
+          -- An empty category means "never classified": the CSV route then writes the asset class for the owner.
+          OR (OLD.category_id IS NOT NULL AND NEW.category_id IS NULL)) THEN
+    RAISE EXCEPTION 'this strategy is published or in review; archive it to change this'
+      USING ERRCODE = 'insufficient_privilege', HINT = 'strategy_reviewed_locked';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."guard_reviewed_strategy_columns"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."guard_reviewed_strategy_columns"() IS 'While a strategy is published or pending review, a client role changes only the columns listed in the function, and the linked key only to another key of the same exchange account. Phase 305.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."guard_strategies_publish_transition"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO 'public', 'pg_catalog'
@@ -11441,6 +11487,36 @@ ALTER FUNCTION "public"."request_allocator_holdings_sync"("p_api_key_id" "uuid")
 
 
 COMMENT ON FUNCTION "public"."request_allocator_holdings_sync"("p_api_key_id" "uuid") IS 'Authenticated wrapper for a holdings sync request. Returns {already_inflight: true, next_attempt_at} when a poll_allocator_positions job for the key is already pending, running or done_pending_children; otherwise enqueues one and returns {ok: true, job_id}. Raises 42501 for an unauthenticated caller or a key the caller does not own, and P0001 api_key_disconnected for a soft-disconnected key. Phase 164.9.1: restores migration 067''s in-flight look-up and migration 075''s disconnected-key refusal. Phase 176 D-04: it no longer enqueues a reconstruct_allocator_history job; the history reconstruct is retired.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."require_approved_caller"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_caller UUID := auth.uid();
+BEGIN
+  IF v_caller IS NOT NULL
+     AND NOT EXISTS (
+       SELECT 1 FROM public.profiles p
+        WHERE p.id = v_caller
+          AND (p.is_admin
+               OR (p.role = 'allocator' AND p.allocator_status = 'verified')
+               OR (p.role = 'manager' AND p.manager_status = 'verified')
+               OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified'))) THEN
+    RAISE EXCEPTION 'this account is waiting for approval'
+      USING ERRCODE = 'insufficient_privilege', HINT = 'account_not_approved';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."require_approved_caller"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."require_approved_caller"() IS 'A signed-in caller needs an approved account, by the rule of isProfileApproved(). On INSERT of strategies, and when a strategy share is created or switched on again. Phase 305.';
 
 
 
@@ -18865,6 +18941,10 @@ CREATE OR REPLACE TRIGGER "csv_daily_returns_owner_coherence" BEFORE INSERT OR U
 
 
 
+CREATE OR REPLACE TRIGGER "guard_reviewed_strategy_columns_trigger" BEFORE UPDATE ON "public"."strategies" FOR EACH ROW EXECUTE FUNCTION "public"."guard_reviewed_strategy_columns"();
+
+
+
 CREATE OR REPLACE TRIGGER "guard_strategies_publish_transition_trigger" BEFORE INSERT OR UPDATE ON "public"."strategies" FOR EACH ROW EXECUTE FUNCTION "public"."guard_strategies_publish_transition"();
 
 
@@ -18929,6 +19009,10 @@ CREATE OR REPLACE TRIGGER "strategies_reject_sentinel" BEFORE INSERT OR UPDATE O
 
 
 
+CREATE OR REPLACE TRIGGER "strategies_require_approved_caller" BEFORE INSERT ON "public"."strategies" FOR EACH ROW EXECUTE FUNCTION "public"."require_approved_caller"();
+
+
+
 CREATE OR REPLACE TRIGGER "strategy_analytics_drop_stale_error_provenance_trigger" BEFORE UPDATE ON "public"."strategy_analytics" FOR EACH ROW EXECUTE FUNCTION "public"."strategy_analytics_drop_stale_error_provenance"();
 
 
@@ -18962,6 +19046,10 @@ CREATE OR REPLACE TRIGGER "strategy_keys_owner_coherence" BEFORE INSERT OR UPDAT
 
 
 CREATE OR REPLACE TRIGGER "strategy_shares_monotonic_generation" BEFORE INSERT OR UPDATE ON "public"."strategy_shares" FOR EACH ROW EXECUTE FUNCTION "public"."strategy_shares_enforce_monotonic_generation"();
+
+
+
+CREATE OR REPLACE TRIGGER "strategy_shares_require_approved_caller" BEFORE INSERT OR UPDATE OF "revoked_at" ON "public"."strategy_shares" FOR EACH ROW WHEN (("new"."revoked_at" IS NULL)) EXECUTE FUNCTION "public"."require_approved_caller"();
 
 
 
@@ -21192,6 +21280,11 @@ GRANT ALL ON FUNCTION "public"."guard_allocation_requires_own_capital"() TO "ser
 
 
 
+REVOKE ALL ON FUNCTION "public"."guard_reviewed_strategy_columns"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."guard_reviewed_strategy_columns"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."guard_strategies_publish_transition"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."guard_strategies_publish_transition"() TO "service_role";
 
@@ -21402,6 +21495,11 @@ GRANT ALL ON FUNCTION "public"."renew_mt5_terminal_lease"("p_terminal_digest" "t
 REVOKE ALL ON FUNCTION "public"."request_allocator_holdings_sync"("p_api_key_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."request_allocator_holdings_sync"("p_api_key_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."request_allocator_holdings_sync"("p_api_key_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."require_approved_caller"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."require_approved_caller"() TO "service_role";
 
 
 
@@ -22409,7 +22507,7 @@ GRANT ALL ON TABLE "public"."strategy_analytics_series" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategy_keys" TO "authenticated";
+GRANT SELECT,REFERENCES ON TABLE "public"."strategy_keys" TO "authenticated";
 GRANT ALL ON TABLE "public"."strategy_keys" TO "service_role";
 
 

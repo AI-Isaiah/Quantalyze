@@ -203,10 +203,10 @@ export async function proxy(request: NextRequest) {
       const safePath =
         safeRedirectPath(request.nextUrl.searchParams.get("redirect")) ??
         ROLE_HOME_ROUTE;
-      const url = request.nextUrl.clone();
-      url.pathname = safePath;
-      url.searchParams.delete("redirect");
-      return NextResponse.redirect(url);
+      // `safePath` can carry a query (`/compare?ids=...`), so it is resolved as
+      // an address, the way `safeRedirectPath` judged it. Written into
+      // `pathname`, its `?` would be escaped.
+      return NextResponse.redirect(new URL(safePath, request.url));
     }
   }
 
