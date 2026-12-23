@@ -360,44 +360,59 @@ ETH = {"wallet": {"USDT": 50.0, "ETH": 2.0}, "tickers": {"ETH": 3000.0}}
         ),
         # 100,000 USD came in, no return day, and 50 are left: the rest is in a wallet we do not read.
         pytest.param("binance", {"wallet": {"USDT": 50.0}}, None, 100_000.0, NOT_COUNTED, id="moved_away"),
-        # With a history the book is held, as before. Naming the key would drop its past in silence.
-        pytest.param("binance", ETH, "tonight", 0.0, ("dust", "held: dropped_key"), id="history_read_tonight"),
-        pytest.param("binance", ETH, "stored", 0.0, ("dust", "held: dropped_key"), id="history_stored_long_ago"),
+        # A mark or a single return day is no history: the book reads stored returns only.
+        pytest.param("binance", ETH, "mark", 0.0, NOT_COUNTED, id="a_mark_and_no_return"),
+        pytest.param("binance", ETH, "one_day", 0.0, NOT_COUNTED, id="one_return_day_never_stored"),
+        # With stored returns the book is held, as before: naming the key would drop its past.
+        pytest.param("binance", ETH, "stored", 0.0, ("dust", "held: dropped_key"), id="stored_returns"),
     ],
 )
 async def test_a_small_balance_is_dust_only_when_nothing_says_the_account_holds_more(
     venue: str, account: dict[str, Any], history: str | None, flow: float, expected: tuple[str, str]
 ) -> None:
     """The anchor reads 50 USD in every case: it counts stable coins, BTC and euro only."""
+    from datetime import timedelta
     from unittest.mock import MagicMock, patch
 
-    from tests.test_nav_marks_l4_read import _MAKE, KEY, FakeDb, _derive
+    from tests.test_nav_marks_l4_read import _MAKE, KEY, T_0010, FakeDb, _derive
 
     reason, says = expected
     meta = {"used_heuristic_capital": False, "series_completeness": "fill_derived_unproven"}
-    series = _wiped_out() if history == "tonight" else _no_returns()
+    series = _wiped_out() if history == "one_day" else _no_returns()
     deposit = [ExternalFlow(utc_day_iso="2026-02-27", usd_signed=flow)] if flow else []
-    _result, capture, _combine = await _derive(
-        FakeDb(),
-        _MAKE[venue](**{"positions": [], **account}),
-        venue=venue,
-        derive_usdt=50.0,
-        extra_patches=[
-            patch(
-                "services.broker_dailies.combine_realized_and_funding",
-                new=MagicMock(return_value=(series, meta)),
-            ),
-            patch("services.ccxt_flows.ccxt_rows_to_dated_flows", new=lambda *a, **k: list(deposit)),
-            patch("services.job_worker._has_stored_return", new=lambda *a: history == "stored"),
-        ],
-    )
+    db = FakeDb()
+
+    async def _night(nights_ago: int, usdt: float, held: dict[str, Any]) -> dict[str, Any]:
+        _result, capture, _combine = await _derive(
+            db,
+            _MAKE[venue](**{"positions": [], **held}),
+            venue=venue,
+            derive_usdt=usdt,
+            now=T_0010 - timedelta(days=nights_ago),
+            extra_patches=extra,
+        )
+        return capture
+
+    extra = [
+        patch(
+            "services.broker_dailies.combine_realized_and_funding",
+            new=MagicMock(return_value=(series, meta)),
+        ),
+        patch("services.ccxt_flows.ccxt_rows_to_dated_flows", new=lambda *a, **k: list(deposit)),
+        patch("services.job_worker._has_stored_return", new=lambda *a: history == "stored"),
+    ]
+    if history == "mark":
+        await _night(1, 10_000.0, {"wallet": {"USDT": 10_000.0}})
+        assert len(db.marks) == 1
+    capture = await _night(0, 50.0, account)
+    assert not [u for u in capture["upserts"] if u[0] == "csv_daily_returns"]
     payload = next(
         u[1]["payload"] for u in capture["upserts"]
         if u[0] == "allocator_equity_derived" and u[1]["kind"] == "key_inputs:" + KEY
     )
     assert (payload["anchor_usd"], payload["anchor_null_reason"]) == (None, reason)
     book = _book_beside({**STORED_AS_EMPTY, "payload": payload})
-    if history:
+    if history == "stored":
         book.rows["csv_daily_returns"] += [
             {"api_key_id": "key-A", "allocator_id": _SC2_ALLOC, "date": f"2026-06-0{n}", "daily_return": 0.0}
             for n in (1, 2, 3)

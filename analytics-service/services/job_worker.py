@@ -14097,13 +14097,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # 309: this anchor counts stable coins, BTC and euro in the wallets we read. The account
             # may hold more: the mark's whole wallet was refused or is above the floor, or more
             # money came in than is left. Then it is left out BY NAME, never as dust, which no page
-            # shows. Only without a history: a key with return days or marks holds the book as dust
-            # (``dropped_key``), and naming it would drop its past from a book that looks complete.
+            # shows. Only without a stored return, the rows the compose reads (tonight's are written
+            # by now): with one, dust holds the book (``dropped_key``), and naming the key would drop
+            # its past from a book that looks complete.
             if (
                 venue in _NAV_MARK_MARKED_EQUITY_VENUES
                 and _anchor_mark is None
-                and not _stored_marks
-                and not returns.notna().any()
                 and (
                     isinstance(_marked_equity_read, str)
                     or (_marked_equity_read is not None and _marked_equity_read[2] > DUST_NAV_FLOOR)
