@@ -119,8 +119,6 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
   const cmp = view.comparators[cmpKey];
 
   const { ref: widthRef, width, withWidth } = useChartWidth(INITIAL_W);
-  const height = config.height ?? 280;
-  const plotH = height - PAD.top - PAD.bottom;
 
   const [scale, setScale] = useState<"log" | "linear">(config.defaultScale);
   const [muted, setMuted] = useState<Set<number>>(() => new Set());
@@ -204,6 +202,20 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     if (nonCashDrawn) return null;
     return resolveUnitSwitchChart(config, view, cmp, xRange);
   }, [config, view, cmp, xRange, basis, payload.seriesByBasis]);
+
+  // The second to fourth rows of text at the top of the plot ("recorded equity from" at +24, the unit
+  // codes at +37 and +50) have their own room: the curves are drawn below it and the chart is taller by
+  // it, so a label is never printed across a line. The first row (+11) fits in the scale's own margin.
+  // The room follows the record, not the visible window, so panning does not change the height.
+  const labelRoom = unitSwitchChart
+    ? 56
+    : config.marksStart && payload.marksSince != null
+      ? 30
+      : 0;
+  const height = (config.height ?? 280) + labelRoom;
+  const plotH = height - PAD.top - PAD.bottom;
+  const curveTop = PAD.top + labelRoom;
+  const curveH = plotH - labelRoom;
 
   // Rebase-on-zoom requires xStart so resolveSeries can divide by series[xStart].
   const series = useMemo<ResolvedSeries[]>(
@@ -331,9 +343,9 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
       const useLog = config.scalable && scale === "log";
       if (useLog && v <= 0) return PAD.top + plotH;
       const tv = useLog ? Math.log(v) : v;
-      return PAD.top + (1 - (tv - yDomain[0]) / (yDomain[1] - yDomain[0])) * plotH;
+      return curveTop + (1 - (tv - yDomain[0]) / (yDomain[1] - yDomain[0])) * curveH;
     },
-    [yDomain, scale, config.scalable, plotH],
+    [yDomain, scale, config.scalable, plotH, curveTop, curveH],
   );
 
   // Warmup band SVG subtree — memoized to avoid rebuilding the <defs><pattern>
@@ -772,7 +784,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
         };
       } else if (vbX < padLeft) {
         // Anchor the data value under the cursor and stretch around it.
-        const ratio = 1 - (vbY - PAD.top) / plotH;
+        const ratio = 1 - (vbY - curveTop) / curveH;
         const useLog = config.scalable && scale === "log";
         const v = yDomain[0] + ratio * (yDomain[1] - yDomain[0]);
         yDragRef.current = {
@@ -785,7 +797,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
         panRef.current = { startX: e.clientX, startRange: xRange };
       }
     },
-    [xRange, yDomain, width, padLeft, plotH, plotW, scale, config.scalable, height, xStart, xSpan, holdRange],
+    [xRange, yDomain, width, padLeft, plotH, curveTop, curveH, plotW, scale, config.scalable, height, xStart, xSpan, holdRange],
   );
 
   const onPointerUp = useCallback((e: ReactPointerEvent<SVGSVGElement>) => {

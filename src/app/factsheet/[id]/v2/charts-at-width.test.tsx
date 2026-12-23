@@ -239,3 +239,31 @@ describe("data gap labels", () => {
     expect(labels([200, 345, 500])).toBe(3);
   });
 });
+
+describe("a chart's labels have their own room above the curves", () => {
+  /** The highest point a curve reaches, the labels printed at the plot's top, and the curves' own space. */
+  function room(key: string, extra: Partial<FactsheetPayload>) {
+    boxW = 932;
+    const config = CHART_CONFIGS.find((c) => c.key === key)!;
+    const { container } = mount(<TimeSeriesChart config={config} />, { ...TWO_YEARS, ...extra });
+    const plot = container.querySelector("clipPath rect")!;
+    const bottom = Number(plot.getAttribute("y")) + Number(plot.getAttribute("height"));
+    const curves = [...container.querySelectorAll('path[stroke^="var(--color-"]')].flatMap((p) =>
+      [...(p.getAttribute("d") ?? "").matchAll(/[ML] -?[\d.]+ (-?[\d.]+)/g)].map((m) => Number(m[1])),
+    );
+    expect(curves.length).toBeGreaterThan(100);
+    const labels = [...container.querySelectorAll("svg g[pointer-events='none'] text")]
+      .filter((t) => /RECORDED/i.test(t.textContent ?? ""))
+      .map((t) => Number(t.getAttribute("y")));
+    return { top: Math.min(...curves), labels, curveSpace: bottom - Math.min(...curves) };
+  }
+
+  it("keeps the recorded-equity label off the curves and does not squeeze them", () => {
+    const plain = room("cumulative", {});
+    cleanup();
+    const marked = room("cumulative", { marksSince: TWO_YEARS.dates[600] });
+    expect(marked.labels).toHaveLength(1);
+    expect(marked.top).toBeGreaterThan(marked.labels[0]);
+    expect(marked.curveSpace).toBeCloseTo(plain.curveSpace, 0);
+  });
+});
