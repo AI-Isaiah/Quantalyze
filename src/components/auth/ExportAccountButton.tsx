@@ -2,12 +2,13 @@
 
 import { useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { parseRetryAfterSeconds } from "@/lib/retry/retry-after";
 
 /** What the route's refusals mean to the person, by status and code. */
-function refusal(status: number, body: { code?: string }, retryAfter: string | null): string {
+function refusal(status: number, body: { code?: string }, retryAfterSeconds: number | null): string {
   if (status === 401) return "You are signed out. Sign in again, then export your data.";
   if (status === 429) {
-    const hours = Math.ceil(Number(retryAfter) / 3600);
+    const hours = Math.ceil((retryAfterSeconds ?? 0) / 3600);
     return hours > 0
       ? `You can export your data once a day. Try again in ${hours} ${hours === 1 ? "hour" : "hours"}.`
       : "You can export your data once a day. Try again tomorrow.";
@@ -34,7 +35,7 @@ export function ExportAccountButton() {
         setUrl(body.signed_url);
         window.location.assign(body.signed_url);
       } else {
-        setError(refusal(res.status, body, res.headers.get("Retry-After")));
+        setError(refusal(res.status, body, parseRetryAfterSeconds(res.headers)));
       }
     } catch {
       setError("We could not reach the server. Check your connection and try again.");
