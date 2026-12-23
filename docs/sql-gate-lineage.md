@@ -999,9 +999,16 @@ A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1452
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
 ⭐ Merged on top of 20261223050000 (+3 INTRO arms): `ARMS_FLOOR` 1452 -> 1455, `sql-tests` `ARMS_FLOOR` 899 -> 902. This entry is history, not a live constant.
 
+**2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql).** Four twinned arms in
+`test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12): an outcome keeps its deleted voluntary decision instead of raising 23514
+(`OD9`), a signed-in caller writes only the nine columns the outcome route sends (`OD10`), an outcome never becomes invalid by its age
+(`OD11`), and a measured delta does not follow an outcome to another strategy (`OD12`). A DATED reading: the `--file` run of the gate
+printed `arms: 12/12/0`, `biting: 12`. `ARMS_FLOOR` 1455 -> 1459 (`FILES_FLOOR` 114, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`ARMS_FLOOR` 902 -> 906. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
 ⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224056200_blocked_draft_does_not_stop_the_sweep.sql`).** Six arms join `test_key_lifecycle_tombstone.sql` (93 -> 99):
 `KD-SWEEP-CRON-BLOCKED` (one draft that a foreign key refuses to let go does not keep the drafts of another owner) `-BLOCKED-REPORT` (the
 sweep names that draft) `-OWNER-CAP` (one run takes at most 50 drafts of one owner) `-CAP-TURN` (not the same 50 every night) `-KEY-INDEX` (a key is looked up by index) and `-NO-FULL-READ` (the planner uses it). New lane fixture `53-fixture-allocation-events.sql`. The cron-sweep twins and those of `KR6` to `KR9` now edit this migration.
-A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1465/0`. `ARMS_FLOOR` 1455 -> 1465 (`FILES_FLOOR` stays 114, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 902 -> 912.
+A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1469/0`. `ARMS_FLOOR` 1459 -> 1469 (`FILES_FLOOR` stays 114, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 906 -> 916.
 Four more join `test_key_link_race.sql` (9 -> 13): `KR10` (a draft too heavy for the statement timeout is kept and named), `KR11` (no further draft after 4 seconds) `KR12` (slow drafts of one owner do not come first every night) and `KR13` (a late run still tries one draft).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

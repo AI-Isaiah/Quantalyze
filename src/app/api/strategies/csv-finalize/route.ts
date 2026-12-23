@@ -2233,9 +2233,9 @@ type CsvMetadataUpdateResult =
   | { kind: "raced" };
 
 async function applyCsvMetadataUpdate(
-  supabase: SupabaseClient,
   strategyId: string,
   userId: string,
+  expectedStatus: string,
   metadataRaw: unknown,
   opts: { correlationId: string },
 ): Promise<CsvMetadataUpdateResult> {
@@ -2292,13 +2292,19 @@ async function applyCsvMetadataUpdate(
   // rows a raced-out writer is byte-identical to the winner and would be handed
   // `applied`: the BL-01 false receipt again, reached by a new route. Row count
   // observed, exactly as the deletion-request approve/reject CAS does it.
+  //
+  // Phase 305: the service role writes this, not the caller's client, so that the write does not depend on what an
+  // owner may change in a strategy that is already in review. The strategy id comes from the caller's own finalize
+  // call, and the owner predicate below stays. The status predicate keeps this client off a row that was published
+  // after the read that chose it.
   // @audit-skip: see the wizard-continuation rationale above this comment
   // block — SECURITY DEFINER row created milliseconds ago, ADR-0023.
-  const { data: casRows, error: updateError } = await supabase
+  const { data: casRows, error: updateError } = await createAdminClient()
     .from("strategies")
     .update(updatePayload)
     .eq("id", strategyId)
     .eq("user_id", userId)
+    .eq("status", expectedStatus)
     .is("category_id", null)
     .select("id");
   if (updateError) {
@@ -2864,9 +2870,9 @@ async function unifiedCsvFinalizeHandler(args: {
   // sentence and one working next step.
   if (outcome.fresh || outcome.fillClassification) {
     const metaResult = await applyCsvMetadataUpdate(
-      supabase,
       outcome.strategyId,
       args.userId,
+      args.terminalStatus,
       args.metadataRaw,
       { correlationId: args.correlationId },
     );
