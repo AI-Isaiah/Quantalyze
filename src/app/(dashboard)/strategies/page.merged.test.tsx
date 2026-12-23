@@ -1532,7 +1532,7 @@ describe("the Stale detail names the day and the viewer's action (199-16 Task 2,
     state.strategies = [{ ...healthRow("s-csv", 40, "crypto"), source: "csv" }];
     const { unmount } = render(await renderToElement());
     const line = detailOf("Strategy s-csv", "strategies.stale") as HTMLElement;
-    expect(line.textContent).toBe(`No new data since ${staleDay()}. Upload a newer CSV to extend the record.`);
+    expect(line.textContent).toBe(`No new data since ${staleDay()}. To add days, upload the whole file as a new strategy.`);
     expect(line.querySelector('a[href="/strategies/new/wizard?source=csv"]')).not.toBeNull();
     unmount();
 

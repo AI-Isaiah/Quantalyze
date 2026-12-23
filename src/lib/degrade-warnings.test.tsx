@@ -1074,7 +1074,7 @@ describe("strategies.stale, strategies.stale-no-data, strategies.key-problem (19
     expect(e.scope).toBe("day");
     expect(e.surface).toBe("strategies-list");
     expect(degradePlainText(degradeSegments("strategies.stale", { day: FIXTURE_DAY, action: "A-CSV" }))).toBe(
-      "No new data since Oct\u00a03,\u00a02026. Upload a newer CSV to extend the record.",
+      "No new data since Oct\u00a03,\u00a02026. To add days, upload the whole file as a new strategy.",
     );
     // The four ways it can end: a CSV upload, the edit page, the Exchanges page (CD-11), the contact form.
     expect([...(e.actions ?? [])].sort()).toEqual(["A-CONTACT-CHECK", "A-CSV", "A-EDIT", "A-EXCHANGES-KEY"]);

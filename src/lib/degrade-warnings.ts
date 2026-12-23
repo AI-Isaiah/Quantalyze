@@ -142,9 +142,10 @@ export const ACTION_SENTENCES = {
     phrase: "edit page",
   },
   "A-CSV": {
-    sentence: "Upload a newer CSV to extend the record.",
+    // Phase 315: no upload extends a stored record; the link starts a new strategy.
+    sentence: "To add days, upload the whole file as a new strategy.",
     link: "csv",
-    phrase: "Upload a newer CSV",
+    phrase: "upload the whole file as a new strategy",
   },
   "A-CONTACT-CHECK": {
     sentence: "Use the contact form to have it checked.",
