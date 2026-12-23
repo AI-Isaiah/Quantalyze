@@ -204,6 +204,8 @@ flipping `SMOOTHED_MTM_ENABLED` ON can never sink a healthy book's cash+MTM fact
    **Trigger:** the first OKX composite member (PROD has none, re-measured 2026-12-01).
    **Owner:** a follow-up phase.
 
+- **[306-WIZARD-BROWSER-CHECK]** (logged 2026-12-23, Phase 306 JOBALERTS; owner: a future phase). Nothing notices when the add-strategy wizard breaks in the browser before it submits. The hourly production prober checks the analytics service, and the founder alert `process_key_failed` needs an attempt that reached our server. The fix is a scheduled browser run through the wizard on PROD, with a test user, that alerts the founder when it cannot submit. **Trigger:** the first customer.
+
 ---
 
 ## 👤 FOUNDER OPS — founder actions, not phase work

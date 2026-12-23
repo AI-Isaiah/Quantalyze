@@ -30,21 +30,11 @@ import structlog
 load_dotenv(Path(__file__).parent / ".env.qa-local")
 load_dotenv()
 
-# Root logging config. FastAPI / uvicorn don't configure the root logger,
-# so any `logging.getLogger(...).info(...)` from our code silently drops
-# on stdout. Explicit basicConfig here guarantees worker-loop events
-# ("Worker starting as ...", "Claimed N jobs", "Job X done") land in
-# Railway's deploy log stream alongside uvicorn's access log. LOG_LEVEL
-# env var lets ops bump to DEBUG without a code change.
-logging.basicConfig(
-    level=os.getenv("LOG_LEVEL", "INFO").upper(),
-    format="%(asctime)s %(name)s %(levelname)s %(message)s",
-)
-
-# Phase 16 / OBSERV-02 + OBSERV-09: configure structlog ONCE at process startup
-# (idempotent), and import the CorrelationMiddleware so we can mount it BEFORE
-# CORSMiddleware below. structlog wraps stdlib logging — coexists with
-# logging.basicConfig() above; both can emit at the same time.
+# Logging setup, before anything of ours can log. configure_stdlib_logging sends
+# every stdlib line (ours and uvicorn's) to stdout as one line of JSON, so Railway
+# reads the real severity. The LOG_LEVEL env var lets ops bump to DEBUG without a
+# code change. configure_logging sets up structlog and the redaction of every
+# stdlib record; CorrelationMiddleware is mounted before CORSMiddleware below.
 #
 # OPS-05 (Phase 163) — this block is HOISTED ABOVE every first-party import
 # below, and that ordering is now a gate
@@ -61,8 +51,10 @@ logging.basicConfig(
 from services.logging_config import (
     CorrelationMiddleware,
     configure_logging,
+    configure_stdlib_logging,
 )
 
+configure_stdlib_logging(os.getenv("LOG_LEVEL", "INFO").upper())
 configure_logging()
 
 from routers import cron, exchange, internal, match, optimizer, portfolio, simulator, csv

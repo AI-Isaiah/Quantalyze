@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.162.120] - 2026-12-23 — Phase 306 JOBALERTS: a job that fails for good is reported once, and a real error can be told from a routine log line
+
+Booked from the production hunt of 2026-12-22. Measured on PROD: 72 compute jobs ended `failed_final` in 30 days with no alert, and Railway tagged 109,162 lines as errors in 7 days, of which 97 were errors.
+
+Alerts and logs of the analytics service only. No migration, no page changes, no stored data is touched and no figure moves, MT5 included. The reconciliation alert of this phase is built on the nightly fill storage of #1605 and ships after it, in its own PR.
+
+### Added
+- **A compute job that fails for good raises one Sentry event** (`services/job_failure_alert.py`). It goes out only after the failed mark is stored, by the queue's own finality rule, so an attempt that will run again sends nothing. Events group by job kind and error class. The class is a fixed name, the leading words of our own message, or an eight-character hash. Raw venue text never leaves the process: signed urls, ids, the example symbol of a Binance failure and the cut end of a long venue page are dropped before hashing, so one fault is one issue.
+- **No alert per job during a reported MT5 outage.** A transient failure of a job that signs in to the terminal is silent while the outage page is open. Anything that cannot be read sends the alert.
+- **Sentry cron check-ins** for the nightly sync (`cron-sync`) and the hourly staleness check (`ops-staleness-check`), sent from code (`services/cron_checkins.py`). This is the first check from outside the database that the schedules run.
+- **A process-key attempt whose audit row could not be written raises one Sentry event**, at most one an hour. The error-rate alerts count these rows, and until now a failed write was only a warning in the log. The event names the error class and nothing about the user or the request. An attempt without a user, such as the landing-page check, never has a row and sends nothing.
+
+### Changed
+- **Every log line is one-line JSON with `level` and `message`**, in `main.py`, `main_worker.py`, uvicorn, structlog and Python warnings, so Railway tags the real severity. httpx writes from WARNING up.
+
+### Tests
+- Redaction is proven in a fresh interpreter: a credential in a message, an argument, an access path and a traceback is absent from both output streams.
+- Every gate was seen red on pre-fix code or a neutered copy, then green.
+
+### Notes
+- **Two things to set up in Sentry**, listed in `docs/runbooks/sentry-triage.md`: an alert rule on the tag `monitor.slug`, and room for two cron monitors in the plan. The monitors create themselves on the first check-in. Until the rule exists, a missed run notifies nobody.
+- **Known limits.** A job ended by the hourly orphan reaper raises no alert; the runbook has the query. A Python warning raised while `main_worker.py` imports its modules is still plain text. Attempts without a user are not in the error-rate alerts' count, as before.
+- Booked in `TODOS.md`: `[306-WIZARD-BROWSER-CHECK]`, a scheduled browser run through the wizard, once there are customers.
+
 ## [0.133.162.117] - 2026-12-23 — A printed signed-in page is whole, and two CI checks no longer fail by chance
 
 Three small fixes in one run: the printed page belongs to Phase 312, the two CI fixes to Phase 310. No migration, no analytics change, no figure moves.
