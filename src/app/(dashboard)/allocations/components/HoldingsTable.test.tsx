@@ -330,7 +330,7 @@ describe("HoldingsTable — note icon column + expandable sub-row (08-04 / MANAG
     const icon = screen.getByRole("button", {
       name: "Add note for ETH spot",
     });
-    expect(icon.className).toContain("#D97706");
+    expect(icon.className).toContain("text-warning");
   });
 
   it("T16: clicking the icon toggles the inline expandable sub-row open/closed", async () => {
