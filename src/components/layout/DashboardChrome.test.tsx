@@ -341,6 +341,36 @@ describe("DashboardChrome — a drawer link closes the drawer (UPKP-01, replaces
  * The content container is the direct child <div> of the labeled <main> that
  * holds the page children (the `mx-auto max-w-* px-4 …` wrapper).
  */
+describe("DashboardChrome — the shell at tablet width and its one scroller (Phase 312)", () => {
+  it("the sidebar, its gutter, the top bar and the bottom bar all switch at lg", () => {
+    navState.pathname = "/allocations";
+    render(
+      <DashboardChrome isAllocator={true} populatedSlugs={[]}>
+        <div>page</div>
+      </DashboardChrome>,
+    );
+    // One left at md shows two navigations, or none, between 768 and 1023px.
+    const main = screen.getByRole("main", { name: "Dashboard content" });
+    expect(main).toHaveClass("lg:ml-[260px]", "lg:pb-0");
+    expect(main.previousElementSibling).toHaveClass("hidden", "lg:block");
+    expect(screen.getByRole("navigation", { name: "Primary mobile" })).toHaveClass("lg:hidden");
+    expect(screen.getByRole("button", { name: "Open menu" }).parentElement).toHaveClass("lg:hidden");
+  });
+
+  it.each(["/strategies", "/admin/match/a1"])(
+    "%s: main is positioned, so an sr-only child cannot lengthen the document",
+    (pathname) => {
+      navState.pathname = pathname;
+      render(
+        <DashboardChrome isAdmin populatedSlugs={[]}>
+          <div>page</div>
+        </DashboardChrome>,
+      );
+      expect(screen.getByRole("main")).toHaveClass("relative", "overflow-y-auto");
+    },
+  );
+});
+
 describe("DashboardChrome — wide fluid-fill variant (Phase 52)", () => {
   function contentContainerFor(pathname: string) {
     navState.pathname = pathname;

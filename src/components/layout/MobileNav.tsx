@@ -56,7 +56,7 @@ export function MobileNav({
     <nav
       aria-label="Primary mobile"
       inert={inert}
-      className="fixed bottom-0 left-0 right-0 z-30 flex min-h-16 border-t border-border bg-surface md:hidden"
+      className="fixed bottom-0 left-0 right-0 z-30 flex min-h-16 border-t border-border bg-surface lg:hidden"
     >
       <div className="flex flex-1">
         {items.map((item) => {

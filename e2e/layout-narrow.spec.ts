@@ -70,8 +70,9 @@ const ALLOC_ANCHOR = 'h1:has-text("My allocation")';
 const TABLIST = '[role="tablist"][aria-label="Allocation surfaces"]';
 // ResponsiveTable prefixes its hint, so match the name, not the whole string.
 const CONSTITUENT = { name: /^Strategies and weights/ };
-// Tailwind md. Below it the bottom nav is in the layout; at and above it is not.
 const MD_PX = 768;
+// Tailwind lg. Below it the bottom nav is in the layout; from it the sidebar is.
+const RAIL_PX = 1024;
 
 async function boxOf(locator: import("@playwright/test").Locator, label: string): Promise<Rect> {
   const count = await locator.count();
@@ -164,7 +165,7 @@ test.describe("composed scenario — N-FOOT", () => {
       await expect(footer, `${vp.id}: scenario footer region missing`).toBeVisible();
       await assertChildrenInside(page, footer, `${vp.id} N-FOOT children`);
 
-      if (vp.width < MD_PX) {
+      if (vp.width < RAIL_PX) {
         const footerBox = await boxOf(footer, `${vp.id} footer`);
         const navBox = await boxOf(page.locator(NAV), `${vp.id} Primary mobile`);
         expect(
@@ -209,13 +210,9 @@ const FOOT_WRAP_VIEWPORTS: { id: string; width: number; height: number }[] = [
   { id: "V1280", width: 1280, height: 800 },
 ];
 const FOOT_SENTENCE = "No material change yet.";
-// The bar sits inside the page's own gutters, and from md the sidebar takes its column too: at a
-// 768px viewport the bar is 396px wide, short of the ~482px a one-row bar needs (14rem summary +
-// gap + ~214px of actions + 32px padding). So 768 is a TWO-row width, not a one-row one. The
-// UI-SPEC's "at 768px the bar is one row, as at HEAD" is wrong on the numbers: at HEAD the summary
-// was squeezed to about 138px there and the sentence wrapped, the same defect. One row starts
-// somewhere above 768 and holds at 1280.
-const FOOT_TWO_ROW_MAX_PX = 768;
+// A one-row bar needs ~482px (14rem summary + gap + ~214px of actions + 32px padding). Since the
+// sidebar starts at 1024px (Phase 312), the bar has the page's full width at 768: one row.
+const FOOT_TWO_ROW_MAX_PX = 390;
 
 test.describe("composed scenario — N-FOOT narrow", () => {
   test.skip(

@@ -1305,7 +1305,7 @@ describe("StrategyTable — N-TABLE sticky header and whole words (170-10)", () 
     expect(bar).not.toBeNull();
     const tokens = bar!.className.split(/\s+/);
     expect(tokens).toContain("top-12");
-    expect(tokens).toContain("md:top-0");
+    expect(tokens).toContain("lg:top-0");
     expect(tokens).not.toContain("top-0");
   });
 });
