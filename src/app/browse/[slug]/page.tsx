@@ -19,7 +19,7 @@ export async function generateMetadata({
   const cat = DISCOVERY_CATEGORIES.find((c) => c.slug === slug);
   if (!cat) notFound();
   return {
-    title: `${cat.name} — Browse Verified Strategies`,
+    title: `${cat.name} strategies`,
     description: cat.description,
   };
 }

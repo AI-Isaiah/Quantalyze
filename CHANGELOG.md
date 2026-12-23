@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.99] - 2026-12-23 — Phase 314 PUBLICFACE: public pages no longer claim that every record is exchange-verified
+
+Text only. No layout, figure or data read changes.
+
+### Fixed
+- **"No self-reporting", "the only platform where performance data comes directly from exchange APIs" and their relatives are gone** from the home page, Browse and its Crypto SMA category, the site description, the sign-up form and the retired report page. The product also lists CSV uploads and self-reported records, and the factsheet says so. These pages now say that each track record states its source: exchange API, CSV upload or self-reported.
+- The home page's strategy count is labelled "Published strategies", which is what it counts.
+
+### Tests
+- `public-truth-census` bans the old claims on public pages, Browse and the category sentences now included.
+
+### Notes
+- Five legal sentences make the same claim and stay until the founder rules on them: one in the Privacy Policy, two in the Risk Disclaimer, one in the Terms and one in the investor attestation. The census names each with an exact count.
+- The wording is that of the larger PR #1633, brought forward. That PR also replaces the sample factsheet's "verified" badge and the home page's other figures.
+
 ## [0.133.162.90] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 6e8fb817
 
 ### Changed
