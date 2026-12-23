@@ -748,6 +748,18 @@ const LANE_ONLY_SITES: readonly { file: string; object: string; fixture: string;
       "(Phase 164.9.3.1).",
   },
   {
+    file: "test_key_link_race.sql",
+    object: "dblink",
+    fixture: "scripts/pg-lane/fixtures/36-fixture-dblink.sql",
+    why:
+      "Every arm drives two dblink sessions back into the database it runs in: one holds a key " +
+      "removal or a strategy link uncommitted while the other runs. That needs COMMITTED seed rows " +
+      "and a trust-auth superuser loopback connection, which the local Supabase stack behind " +
+      "sql-tests does not give without a password in a committed file, and the dblink extension is " +
+      "not in the schema of record. Its arms execute and are mutation-checked twin-by-twin on the " +
+      "pg-lane under sql-mutation (Phase 294).",
+  },
+  {
     file: "test_mark_rpc_bridge_advisory_lock.sql",
     object: "dblink",
     fixture: "scripts/pg-lane/fixtures/36-fixture-dblink.sql",

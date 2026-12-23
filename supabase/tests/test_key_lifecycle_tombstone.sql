@@ -64,14 +64,14 @@
 --                       hard-deletes a history-free one.
 --   KD-SWEEP-CRON-SPARE-STRATEGIES, KD-SWEEP-CRON-SPARE-SK, KD-SWEEP-CRON-SPARE-HOLDINGS (PR1 review WR-02) the cron leaves a key with history LIVE
 --                       (deleted_at NULL, credentials kept: a tombstone also keeps its row) when a surviving strategy links it, a surviving
---                       composite lists it, or it carries holdings. Each twin is LAYERED: the cursor clause and the matching in-loop re-check
---                       go together, because the re-check alone still spares the key.
---   KD-SWEEP-CRON-NOHIST-STRATEGIES, -SK, -HOLDINGS (PR1 review round 2, R2-01) the history-FREE twins of the three arms above: step 3's own
---                       hard delete spares a key that a surviving strategy links, a surviving composite lists, or that carries holdings.
---                       Step 4 never sees a key without a history, so these are the only arms that hold step 3's three probes.
---   KD-SWEEP-CRON-RECHECK-LINK (PR1 review round 2, R2-03) a link committed AFTER the step-4 cursor opened (a test-local AFTER UPDATE
---                       trigger links the second candidate when the first is tombstoned) still spares the key: only the loop's re-check
---                       of _api_key_feeds_strategy, which reads a fresh snapshot, can see it.
+--                       composite lists it, or it carries holdings. Since migration 20261223050000 one check per key, after its row lock,
+--                       decides all three.
+--   KD-SWEEP-CRON-NOHIST-STRATEGIES, -SK, -HOLDINGS (PR1 review round 2, R2-01) the history-FREE twins of the three arms above: the hard
+--                       delete spares a key that a surviving strategy links, a surviving composite lists, or that carries holdings.
+--                       Each twin blinds the check for history-free keys only, so the three arms above stay green under it.
+--   KD-SWEEP-CRON-RECHECK-LINK (PR1 review round 2, R2-03) a link written AFTER the sweep cursor opened (a test-local AFTER UPDATE
+--                       trigger links the second candidate when the first is tombstoned) still spares the key: only the loop's own
+--                       check, which reads a fresh snapshot, can see it. The two-backend race is test_key_link_race.sql.
 --   ACL-HAS-HISTORY-PUBLIC, -ANON, -AUTH, -SVC (plan 05) nobody holds EXECUTE on the private history predicate.
 --
 -- WHY THE ARMS ARE IN THIS ORDER (each twin must make ITS arm the first failure):
@@ -122,7 +122,7 @@
 -- the real sanitize_user and its dependencies, and this migration LAST. Catalogue and ACL twins are
 -- post-apply `sql` steps (an `edit` of the migration would trip its own verify block during the apply);
 -- behaviour twins are `edit` steps on the function bodies, because the verify block asserts no body text.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/08-fixture-scenario-shares.sql","supabase/migrations/20260621120000_scenarios_table_and_rls.sql","supabase/migrations/20260622120000_scenario_shares_and_read_rpc.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","scripts/pg-lane/fixtures/41-fixture-api-keys-user-id-fk.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/08-fixture-scenario-shares.sql","supabase/migrations/20260621120000_scenarios_table_and_rls.sql","supabase/migrations/20260622120000_scenario_shares_and_read_rpc.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","scripts/pg-lane/fixtures/41-fixture-api-keys-user-id-fk.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql"]}
 
 BEGIN;
 
@@ -1725,9 +1725,9 @@ BEGIN
   -- creates a compute_jobs row for the allocator or the key, and neither raises: the cron has no auth.uid(), so an
   -- enqueue there would be refused, and the 00:40 UTC recompute reads the departure (phase-agent decision).
   -- This arm runs BEFORE the cron arms that also call the cron, so the twin below names it first.
-  -- RED-UNDER: add an allocator-compose enqueue to the cron's tombstone step in migration 20261221120000. With no
+  -- RED-UNDER: add an allocator-compose enqueue to the cron's sweep loop in migration 20261223050000. With no
   --            caller identity the helper's enqueue is refused (or a row appears): either way this arm fails.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-NO-ENQUEUE", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "      swept_keys := swept_keys + 1;\n", "replace": "      swept_keys := swept_keys + 1;\n      PERFORM public._enqueue_lifecycle_recompute('derive_allocator_equity', (SELECT k2.user_id FROM public.api_keys k2 WHERE k2.id = v_tomb_key));\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-NO-ENQUEUE", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    swept_keys := swept_keys + 1;\n", "replace": "    swept_keys := swept_keys + 1;\n    PERFORM public._enqueue_lifecycle_recompute('derive_allocator_equity', (SELECT k2.user_id FROM public.api_keys k2 WHERE k2.id = v_key));\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   u_b := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'noenqueueifunref');
@@ -1748,9 +1748,9 @@ BEGIN
   -- An abandoned wizard composite draft (eight days old, wizard, draft, no review note) holds a key with a key-mode
   -- csv_daily_returns row. After cleanup_abandoned_wizard_drafts() the draft is gone, the key is a TOMBSTONE (not
   -- erased) and its history row survives. A control key on a one-day-old draft is untouched.
-  -- RED-UNDER: remove the history exclusion from the cron's hard delete (step 3) in migration 20261221120000. The key
+  -- RED-UNDER: make the sweep loop's history branch never true in migration 20261223050000. The key
   --            is then erased and the cascade takes its history row.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-HISTORY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND NOT public._api_key_has_history(k.id)\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-HISTORY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_has_history(v_key) THEN\n", "replace": "    IF FALSE THEN\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronhistory');
   k_b := pg_temp.kd_key(u_a, 'croncontrol');
@@ -1775,9 +1775,9 @@ BEGIN
   -- ===== ARM KD-SWEEP-CRON-NOHISTORY - the cron still hard-deletes a history-free key ================
   -- Two abandoned drafts hold history-free keys, one as a composite member and one as the single-key link. After the
   -- cron both keys are gone (nothing to keep), which also proves both candidate-capture paths still reach the sweep.
-  -- RED-UNDER: make the cron's hard delete take nothing and its tombstone step take every candidate in migration
-  --            20261221120000 (two edits). The history-free keys then survive as tombstones.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHISTORY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND NOT public._api_key_has_history(k.id)\n", "replace": "       AND FALSE\n", "occurrences": 1}, {"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND public._api_key_has_history(k.id)\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER: make the sweep loop's history branch always true in migration 20261223050000. The
+  --            history-free keys then survive as tombstones.
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHISTORY", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_has_history(v_key) THEN\n", "replace": "    IF TRUE THEN\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronplaincomposite');
   k_b := pg_temp.kd_key(u_a, 'cronplainsingle');
@@ -1792,12 +1792,11 @@ BEGIN
   -- ===== ARM KD-SWEEP-CRON-SPARE-STRATEGIES - the cron never tombstones a key a strategy still links =====
   -- (Review WR-02.) An abandoned wizard draft holds a key that carries a key-mode csv_daily_returns row, and a SURVIVING
   -- strategy of the same owner links that key through strategies.api_key_id. The key is a sweep candidate with a history,
-  -- so only the strategies probe of step 4 keeps it: after the cron it is still LIVE (deleted_at NULL, credentials kept),
+  -- so only the sweep loop's link check keeps it: after the cron it is still LIVE (deleted_at NULL, credentials kept),
   -- not merely still present, because a tombstone also leaves a row behind.
-  -- RED-UNDER: LAYERED twin, two edits of migration 20261221120000: drop the strategies NOT EXISTS from step 4's cursor AND
-  --            the strategy-link re-check inside its loop (the re-check alone would still spare the key). The cron then
+  -- RED-UNDER: make the sweep loop's link check forget strategies.api_key_id in migration 20261223050000. The cron then
   --            tombstones a key a live strategy points at and wipes the strategy's credentials.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND public._api_key_has_history(k.id)\n", "replace": "       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND public._api_key_has_history(k.id)\n", "occurrences": 1}, {"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "    IF public._api_key_feeds_strategy(v_tomb_key)\n", "replace": "    IF FALSE\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronsparestrat');
   PERFORM pg_temp.kd_seed_one(u_a, k_a, 'csv');
@@ -1815,10 +1814,9 @@ BEGIN
   -- ===== ARM KD-SWEEP-CRON-SPARE-SK - the cron never tombstones a key a composite still lists ===========
   -- The same shape with a composite: the key is a member (a strategy_keys row) of a SURVIVING strategy as well as of the
   -- doomed draft, which is the published-composite case the sweep exists to protect. After the cron the key is live.
-  -- RED-UNDER: LAYERED twin, two edits of migration 20261221120000: drop the strategy_keys NOT EXISTS from step 4's
-  --            cursor AND the strategy-link re-check inside its loop. The cron then wipes the credentials of a key a
-  --            composite still lists.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-SK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND public._api_key_has_history(k.id)\n", "replace": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND public._api_key_has_history(k.id)\n", "occurrences": 1}, {"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "    IF public._api_key_feeds_strategy(v_tomb_key)\n", "replace": "    IF FALSE\n", "occurrences": 1}]}
+  -- RED-UNDER: make the sweep loop's link check forget strategy_keys in migration 20261223050000. The cron then wipes
+  --            the credentials of a key a composite still lists.
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-SK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key)\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronsparesk');
   PERFORM pg_temp.kd_seed_one(u_a, k_a, 'csv');
@@ -1834,11 +1832,11 @@ BEGIN
   END IF;
 
   -- ===== ARM KD-SWEEP-CRON-SPARE-HOLDINGS - the cron never tombstones a key that carries holdings =======
-  -- A candidate key with a history AND an allocator_holdings row (kd_seed_history writes both) is left live: step 4 spares
-  -- it on the same predicate as step 3. After the cron the key is live and its holdings are intact.
-  -- RED-UNDER: LAYERED twin, two edits of migration 20261221120000: drop the allocator_holdings NOT EXISTS from step 4's
-  --            cursor AND the holdings re-check inside its loop. The cron then tombstones a key with holdings.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND public._api_key_has_history(k.id)\n", "replace": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND public._api_key_has_history(k.id)\n", "occurrences": 1}, {"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_tomb_key) THEN\n", "replace": "       OR FALSE THEN\n", "occurrences": 1}]}
+  -- A candidate key with a history AND an allocator_holdings row (kd_seed_history writes both) is left live: the sweep
+  -- loop's holdings check spares it. After the cron the key is live and its holdings are intact.
+  -- RED-UNDER: drop the holdings check from the sweep loop in migration 20261223050000. The cron then tombstones a key
+  --            with holdings.
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-SPARE-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) THEN\n", "replace": "       OR FALSE THEN\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronsparehold');
   PERFORM pg_temp.kd_seed_history(u_a, k_a, true, false);
@@ -1852,14 +1850,14 @@ BEGIN
   END IF;
 
   -- ===== ARM KD-SWEEP-CRON-NOHIST-STRATEGIES - the cron's hard delete never erases a history-free key a strategy still links =====
-  -- (Review round 2, R2-01.) Step 4 and its re-check only see keys WITH a history, so step 3's own three probes were held by
+  -- (Review round 2, R2-01.) The three arms above only use keys WITH a history, so the hard delete's own checks were held by
   -- no assertion once the orphan-sweep gate gave its spared keys a history. This arm is the history-FREE twin of
   -- KD-SWEEP-CRON-SPARE-STRATEGIES: an abandoned wizard draft and a SURVIVING draft of the same owner both link a key that has
-  -- no history at all, so step 3 is the only thing between it and a hard DELETE (the foreign key would silently SET NULL the
+  -- no history at all, so the loop's link check is the only thing between it and a hard DELETE (the foreign key would silently SET NULL the
   -- surviving strategy's link). After the cron the key is LIVE, with its credentials, and the survivor still links it.
-  -- RED-UNDER: drop the strategies NOT EXISTS from step 3's hard delete in migration 20261221120000. The key is erased and
-  --            the surviving strategy loses its link.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND NOT public._api_key_has_history(k.id)\n", "replace": "       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND NOT public._api_key_has_history(k.id)\n", "occurrences": 1}]}
+  -- RED-UNDER: make the sweep loop see a strategies.api_key_id link only on a key WITH a history in migration
+  --            20261223050000, so the three arms above stay green. The key is erased and the surviving strategy loses its link.
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-STRATEGIES", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronstep3strat');
   PERFORM pg_temp.kd_old_draft(u_a, k_a, false);
@@ -1875,9 +1873,9 @@ BEGIN
   -- ===== ARM KD-SWEEP-CRON-NOHIST-SK - the cron's hard delete never erases a history-free key a composite still lists =====
   -- (Review round 2, R2-01.) The strategy_keys shape of the arm above: the key is a member of an abandoned draft AND of a
   -- surviving draft composite, with no history. The foreign key CASCADEs, so a hard delete would drop the survivor's member row.
-  -- RED-UNDER: drop the strategy_keys NOT EXISTS from step 3's hard delete in migration 20261221120000. The key is erased and
-  --            the surviving composite loses a member.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-SK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND NOT public._api_key_has_history(k.id)\n", "replace": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND NOT public._api_key_has_history(k.id)\n", "occurrences": 1}]}
+  -- RED-UNDER: make the sweep loop see a strategy_keys row only on a key WITH a history in migration 20261223050000. The
+  --            key is erased and the surviving composite loses a member.
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-SK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF EXISTS (SELECT 1 FROM strategies s WHERE s.api_key_id = v_key)\n       OR (EXISTS (SELECT 1 FROM strategy_keys sk WHERE sk.api_key_id = v_key) AND public._api_key_has_history(v_key))\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronstep3sk');
   PERFORM pg_temp.kd_old_draft(u_a, k_a, true);
@@ -1894,9 +1892,9 @@ BEGIN
   -- (Review round 2, R2-01.) A holdings row is not a history (_api_key_has_history ignores it), and the holdings foreign key is
   -- RESTRICT, so a hard delete of such a key would abort the WHOLE cron with 23503. After the cron the key is live, its holdings
   -- are intact and the call raised nothing.
-  -- RED-UNDER: drop the allocator_holdings NOT EXISTS from step 3's hard delete in migration 20261221120000. The delete raises
+  -- RED-UNDER: make the sweep loop see holdings only on a key WITH a history in migration 20261223050000. The delete raises
   --            23503 and the whole sweep aborts.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND NOT public._api_key_has_history(k.id)\n", "replace": "       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT public._api_key_has_history(k.id)\n", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-NOHIST-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) THEN\n", "replace": "       OR (EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key) AND public._api_key_has_history(v_key)) THEN\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'cronstep3hold');
   INSERT INTO public.allocator_holdings
@@ -1912,16 +1910,16 @@ BEGIN
   END IF;
 
   -- ===== ARM KD-SWEEP-CRON-RECHECK-LINK - a link committed after the cursor opened still spares the key =====
-  -- (Review round 2, R2-03.) Step 4's cursor judges every candidate against the snapshot it opened with, and its loop
-  -- re-reads the link in a NEW statement after the row lock. This arm plays the attach that lands between the two: two
+  -- (Review round 2, R2-03.) The sweep's cursor reads the candidates once, and its loop checks each one in a NEW
+  -- statement after the row lock. This arm plays the attach that lands between the two: two
   -- abandoned-draft keys of one owner carry a history, and a test-local AFTER UPDATE trigger on api_keys, fired by the
   -- FIRST tombstone, links the OTHER (still live) key to a surviving draft strategy. The cursor's snapshot predates that
-  -- link, so only the re-check's _api_key_feeds_strategy can see it. One session, no second backend: the trigger is the
+  -- link, so only the loop's _api_key_feeds_strategy can see it. One session, no second backend: the trigger is the
   -- interleaving. It guards itself: it links only a key that is still live, so the second tombstone (under the twin) finds
   -- no one to link. Exactly one key ends tombstoned and the other live and linked.
-  -- RED-UNDER: replace the strategy-link half of the re-check inside step 4's loop with FALSE in migration 20261221120000.
-  --            The second candidate is then tombstoned although a strategy links it.
-  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-RECHECK-LINK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261221120000_key_lifecycle_tombstone.sql", "find": "    IF public._api_key_feeds_strategy(v_tomb_key)\n", "replace": "    IF FALSE\n", "occurrences": 1}]}
+  -- RED-UNDER: move the link check from the sweep loop into its cursor in migration 20261223050000 (two edits), so it runs
+  --            before the first key is handled. The second candidate is then tombstoned although a strategy links it.
+  -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-RECHECK-LINK", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "       AND k.deleted_at IS NULL\n     ORDER BY k.id\n", "replace": "       AND k.deleted_at IS NULL\n       AND NOT public._api_key_feeds_strategy(k.id)\n     ORDER BY k.id\n", "occurrences": 1}, {"kind": "edit", "file": "supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql", "find": "    IF public._api_key_feeds_strategy(v_key)\n", "replace": "    IF FALSE\n", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'recheckone');
   k_b := pg_temp.kd_key(u_a, 'rechecktwo');

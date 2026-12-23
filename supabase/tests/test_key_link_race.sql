@@ -1,0 +1,273 @@
+-- ==========================================================================
+-- Phase 294 KEYREMOVAL (KEY-02, KEY-03): a key removal racing a strategy link, proven with TWO REAL BACKENDS.
+--
+-- WHAT IS UNDER TEST. Three paths remove a key: the owner's delete (delete_allocator_api_key), the discard of a wizard
+-- draft (delete_api_key_if_unreferenced) and the nightly sweep of abandoned drafts (cleanup_abandoned_wizard_drafts).
+-- Two paths link one: strategies.api_key_id and a strategy_keys member row. Whichever transaction gets the key row
+-- first must win: either the link is refused (KEY_DELETED), or the removal is refused or leaves the key alone. No order
+-- may leave a strategy on a key that has no credentials, or without the key it was just given.
+--
+-- HOW. The shape of test_mark_rpc_bridge_advisory_lock.sql: session a runs its statement in an open transaction,
+-- session b sends the other one, this session polls pg_locks until b waits, then a commits and b's answer and the final
+-- rows are read. Plain PL/pgSQL, RAISE EXCEPTION on failure. pgTAP is not installed and no psql meta-command is used.
+--
+-- NOT COVERED: a removal that goes first in the discard and sweep paths. The link then meets the same two triggers
+-- that KR1 and KR2 hold.
+--
+-- NO BEGIN/ROLLBACK WRAPPER, by necessity: b cannot see uncommitted seeds. Acceptable only because this file is
+-- LANE-ONLY and every lane run boots a fresh cluster. Identities are raised only in this session's DO bodies.
+--
+-- SETUP identities (<arm>-SETUP) come after the outcome and make a green arm mean something: b really waited for a. The
+-- outcome is read first because a twin that removes a lock can also remove the wait.
+--
+-- ARMS, in file order, which is what makes each twin's FIRST failure its own arm:
+--   KR1  a delete holds the key, then a strategy links it.
+--   KR2  a delete holds the key, then a composite adds it as a member.
+--   KR3  a strategy links the key, then a delete runs.
+--   KR4  a composite adds the key as a member, then a delete runs.
+--   KR5  a strategy links the key, then the discard of a draft on it sweeps the key.
+--   KR6  a strategy links a key WITH a history, then the nightly sweep reaches it.
+--   KR7  a strategy links a key with NO history, then the nightly sweep reaches it.
+--
+-- LANE-ONLY: {"object":"dblink","fixture":"scripts/pg-lane/fixtures/36-fixture-dblink.sql","job":"sql-mutation","reason":"Every arm drives two dblink sessions back into the database it runs in; that needs committed seed rows and a trust-auth superuser loopback connection, which the local Supabase stack behind sql-tests does not give without a password in a committed file, and the dblink extension is not in the schema of record. The arms execute and are mutation-checked twin-by-twin on the pg-lane under sql-mutation."}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/36-fixture-dblink.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/08-fixture-scenario-shares.sql","supabase/migrations/20260621120000_scenarios_table_and_rls.sql","supabase/migrations/20260622120000_scenario_shares_and_read_rpc.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","scripts/pg-lane/fixtures/41-fixture-api-keys-user-id-fk.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql"]}
+
+CREATE EXTENSION IF NOT EXISTS dblink;
+
+CREATE TEMP TABLE key_link_race_seed (
+  arm         text PRIMARY KEY,
+  owner_id    uuid NOT NULL,
+  key_id      uuid NOT NULL,
+  strategy_id uuid NOT NULL
+);
+
+-- ----- SEED (COMMITTED) ---------------------------------------------------
+-- One owner, one live key and one unlinked strategy per arm. The discard arm and the history arm of the sweep seed a
+-- book history, so a wrong removal there is a tombstone. The two sweep arms also seed the abandoned draft that makes
+-- the key a candidate; it is written directly before its arm runs, because one sweep takes every abandoned draft.
+DO $$
+DECLARE
+  v_arm text;
+  v_uid uuid;
+  v_key uuid;
+  v_str uuid;
+BEGIN
+  FOREACH v_arm IN ARRAY ARRAY['KR1', 'KR2', 'KR3', 'KR4', 'KR5', 'KR6', 'KR7'] LOOP
+    v_uid := gen_random_uuid();
+    INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
+    VALUES (v_uid, '00000000-0000-0000-0000-000000000000', 'test-keyrace-' || v_uid || '@quantalyze.test', now(), now());
+    INSERT INTO profiles (id, display_name, email)
+    VALUES (v_uid, 'key race ' || v_uid, 'test-keyrace-' || v_uid || '@quantalyze.test')
+    ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name, email = EXCLUDED.email;
+    INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted, is_active)
+    VALUES (v_uid, 'okx', 'key race ' || v_arm, 'enc-key', true) RETURNING id INTO v_key;
+    INSERT INTO strategies (user_id, name) VALUES (v_uid, 'key race ' || v_arm) RETURNING id INTO v_str;
+    IF v_arm IN ('KR5', 'KR6') THEN
+      INSERT INTO csv_daily_returns (api_key_id, allocator_id, date, daily_return)
+      VALUES (v_key, v_uid, current_date - 1, 0.01);
+    END IF;
+    INSERT INTO key_link_race_seed VALUES (v_arm, v_uid, v_key, v_str);
+  END LOOP;
+END
+$$;
+
+-- Runs one race: p_first in session a, left open; p_second in session b; a commits; b answers. %1$, %2$ and %3$ in a
+-- statement are the key, the strategy and the owner. p_second_as_service runs b without a signed-in user, as the cron
+-- does. It raises no arm: it returns what happened.
+CREATE FUNCTION pg_temp.key_link_race(p_arm text, p_first text, p_second text, p_second_as_service boolean)
+RETURNS TABLE (waited boolean, answer text, live boolean, tomb boolean, linked boolean)
+LANGUAGE plpgsql AS $f$
+DECLARE
+  cs       text := format('host=127.0.0.1 port=%s dbname=%s user=%s',
+                          current_setting('port'), current_database(), current_user);
+  r        key_link_race_seed;
+  v_claims text;
+  v_pid    int;
+  v_rows   text;
+BEGIN
+  SELECT * INTO STRICT r FROM key_link_race_seed s WHERE s.arm = p_arm;
+  v_claims := json_build_object('sub', r.owner_id, 'role', 'authenticated')::text;
+  PERFORM dblink_connect('kr_a', cs);
+  PERFORM dblink_connect('kr_b', cs);
+  PERFORM * FROM dblink('kr_a', format('SELECT set_config(%L, %L, false)', 'request.jwt.claims', v_claims)) AS x(v text);
+  IF NOT p_second_as_service THEN
+    PERFORM * FROM dblink('kr_b', format('SELECT set_config(%L, %L, false)', 'request.jwt.claims', v_claims)) AS x(v text);
+  END IF;
+  SELECT pid INTO v_pid FROM dblink('kr_b', 'SELECT pg_backend_pid()') AS x(pid int);
+
+  PERFORM dblink_exec('kr_a', 'BEGIN');
+  PERFORM * FROM dblink('kr_a', format(p_first, r.key_id, r.strategy_id, r.owner_id)) AS x(v text);
+  PERFORM dblink_send_query('kr_b', format(p_second, r.key_id, r.strategy_id, r.owner_id));
+  -- Bounded well under the 3 s lock_timeout of the removals, and it stops at the first ungranted lock.
+  FOR i IN 1..40 LOOP
+    EXIT WHEN EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = v_pid AND NOT l.granted);
+    PERFORM pg_sleep(0.05);
+  END LOOP;
+  waited := EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = v_pid AND NOT l.granted);
+  PERFORM dblink_exec('kr_a', 'COMMIT');
+
+  SELECT string_agg(x.v, ',') INTO v_rows FROM dblink_get_result('kr_b', false) AS x(v text);
+  answer := COALESCE(v_rows, dblink_error_message('kr_b'));
+  PERFORM dblink_disconnect('kr_a');
+  PERFORM dblink_disconnect('kr_b');
+
+  live   := EXISTS (SELECT 1 FROM api_keys k WHERE k.id = r.key_id AND k.deleted_at IS NULL AND k.api_key_encrypted IS NOT NULL);
+  tomb   := EXISTS (SELECT 1 FROM api_keys k WHERE k.id = r.key_id AND k.deleted_at IS NOT NULL);
+  linked := EXISTS (SELECT 1 FROM strategies s WHERE s.id = r.strategy_id AND s.api_key_id = r.key_id)
+         OR EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = r.strategy_id AND m.api_key_id = r.key_id);
+  RETURN NEXT;
+END
+$f$;
+
+-- ===== ARM KR1 - a delete holds the key, then a strategy links it =====
+-- RED-UNDER: the locking read of check_strategy_api_key_ownership in 20261221120000 becomes a plain read, so the link passes on the row version from before the tombstone.
+-- RED-UNDER-M: {"arm":"KR1","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"     AND k.user_id = NEW.user_id\n     FOR SHARE;","replace":"     AND k.user_id = NEW.user_id;","occurrences":1}]}
+DO $$
+DECLARE
+  t record;
+BEGIN
+  SELECT * INTO t FROM pg_temp.key_link_race('KR1',
+    'SELECT delete_allocator_api_key(%1$L)::text',
+    'UPDATE strategies SET api_key_id = %1$L WHERE id = %2$L RETURNING id::text', false);
+  IF NOT (t.tomb AND NOT t.linked) OR position('KEY_DELETED' IN t.answer) = 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (KR1): The key must be a tombstone and the strategy must not hold it: a strategy must never point at a key that has no credentials. The second session must be refused with KEY_DELETED. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
+  END IF;
+  IF NOT t.waited THEN
+    RAISE EXCEPTION 'TEST FAILED (KR1-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+  END IF;
+END
+$$;
+
+-- ===== ARM KR2 - a delete holds the key, then a composite adds it as a member =====
+-- RED-UNDER: the locking read of enforce_strategy_keys_owner_coherence in 20261221120000 becomes a plain read.
+-- RED-UNDER-M: {"arm":"KR2","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"FROM api_keys WHERE id = NEW.api_key_id FOR SHARE;","replace":"FROM api_keys WHERE id = NEW.api_key_id;","occurrences":1}]}
+DO $$
+DECLARE
+  t record;
+BEGIN
+  SELECT * INTO t FROM pg_temp.key_link_race('KR2',
+    'SELECT delete_allocator_api_key(%1$L)::text',
+    'INSERT INTO strategy_keys (strategy_id, api_key_id, owner_id, seq, window_start) VALUES (%2$L, %1$L, %3$L, 1, current_date - 30) RETURNING id::text', false);
+  IF NOT (t.tomb AND NOT t.linked) OR position('KEY_DELETED' IN t.answer) = 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (KR2): The key must be a tombstone and the strategy must not hold it: a strategy must never point at a key that has no credentials. The second session must be refused with KEY_DELETED. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
+  END IF;
+  IF NOT t.waited THEN
+    RAISE EXCEPTION 'TEST FAILED (KR2-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+  END IF;
+END
+$$;
+
+-- ===== ARM KR3 - a strategy links the key, then a delete runs =====
+-- RED-UNDER: delete_allocator_api_key in 20261221120000 reads the key row without locking it, so its link check runs before the link has committed.
+-- RED-UNDER-M: {"arm":"KR3","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"   WHERE id = p_api_key_id\n     AND user_id = v_uid\n     FOR UPDATE;","replace":"   WHERE id = p_api_key_id\n     AND user_id = v_uid;","occurrences":1}]}
+DO $$
+DECLARE
+  t record;
+BEGIN
+  SELECT * INTO t FROM pg_temp.key_link_race('KR3',
+    'UPDATE strategies SET api_key_id = %1$L WHERE id = %2$L RETURNING id::text',
+    'SELECT delete_allocator_api_key(%1$L)::text', false);
+  IF NOT (t.live AND t.linked) OR position('KEY_LINKED_TO_STRATEGY' IN t.answer) = 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (KR3): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. The second session must be refused with KEY_LINKED_TO_STRATEGY. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
+  END IF;
+  IF NOT t.waited THEN
+    RAISE EXCEPTION 'TEST FAILED (KR3-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+  END IF;
+END
+$$;
+
+-- ===== ARM KR4 - a composite adds the key as a member, then a delete runs =====
+-- RED-UNDER: the one link predicate in 20261221120000 forgets strategy_keys.
+-- RED-UNDER-M: {"arm":"KR4","apply":[{"kind":"edit","file":"supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","find":"      OR EXISTS (SELECT 1 FROM public.strategy_keys sk WHERE sk.api_key_id = p_api_key_id);","replace":";","occurrences":1}]}
+DO $$
+DECLARE
+  t record;
+BEGIN
+  SELECT * INTO t FROM pg_temp.key_link_race('KR4',
+    'INSERT INTO strategy_keys (strategy_id, api_key_id, owner_id, seq, window_start) VALUES (%2$L, %1$L, %3$L, 1, current_date - 30) RETURNING id::text',
+    'SELECT delete_allocator_api_key(%1$L)::text', false);
+  IF NOT (t.live AND t.linked) OR position('KEY_LINKED_TO_STRATEGY' IN t.answer) = 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (KR4): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. The second session must be refused with KEY_LINKED_TO_STRATEGY. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
+  END IF;
+  IF NOT t.waited THEN
+    RAISE EXCEPTION 'TEST FAILED (KR4-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+  END IF;
+END
+$$;
+
+-- ===== ARM KR5 - a strategy links the key, then the discard of a draft on it sweeps the key =====
+-- RED-UNDER: delete_api_key_if_unreferenced in 20261222010000 reads the key row without locking it.
+-- RED-UNDER-M: {"arm":"KR5","apply":[{"kind":"edit","file":"supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","find":"     )\n     FOR UPDATE;","replace":"     );","occurrences":1}]}
+DO $$
+DECLARE
+  t record;
+BEGIN
+  SELECT * INTO t FROM pg_temp.key_link_race('KR5',
+    'UPDATE strategies SET api_key_id = %1$L WHERE id = %2$L RETURNING id::text',
+    'SELECT delete_api_key_if_unreferenced(%1$L)::text', false);
+  IF NOT (t.live AND t.linked) THEN
+    RAISE EXCEPTION 'TEST FAILED (KR5): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
+  END IF;
+  IF NOT t.waited THEN
+    RAISE EXCEPTION 'TEST FAILED (KR5-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+  END IF;
+END
+$$;
+
+-- ===== ARM KR6 - a strategy links a key WITH a history, then the nightly sweep reaches it =====
+DO $$
+BEGIN
+  INSERT INTO strategies (user_id, name, api_key_id, source, status, created_at)
+  SELECT s.owner_id, 'abandoned ' || s.arm, s.key_id, 'wizard', 'draft', now() - interval '30 days'
+    FROM key_link_race_seed s WHERE s.arm = 'KR6';
+END
+$$;
+-- RED-UNDER: the sweep loop in 20261223050000 no longer locks the key row, so its checks run before the link has committed.
+-- RED-UNDER-M: {"arm":"KR6","apply":[{"kind":"edit","file":"supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql","find":"     ORDER BY k.id\n       FOR UPDATE OF k\n","replace":"     ORDER BY k.id\n","occurrences":1}]}
+DO $$
+DECLARE
+  t record;
+BEGIN
+  SELECT * INTO t FROM pg_temp.key_link_race('KR6',
+    'UPDATE strategies SET api_key_id = %1$L WHERE id = %2$L RETURNING id::text',
+    'SELECT cleanup_abandoned_wizard_drafts()::text', true);
+  IF NOT (t.live AND t.linked) THEN
+    RAISE EXCEPTION 'TEST FAILED (KR6): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
+  END IF;
+  IF NOT t.waited THEN
+    RAISE EXCEPTION 'TEST FAILED (KR6-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+  END IF;
+END
+$$;
+
+-- ===== ARM KR7 - a strategy links a key with NO history, then the nightly sweep reaches it =====
+DO $$
+BEGIN
+  INSERT INTO strategies (user_id, name, api_key_id, source, status, created_at)
+  SELECT s.owner_id, 'abandoned ' || s.arm, s.key_id, 'wizard', 'draft', now() - interval '30 days'
+    FROM key_link_race_seed s WHERE s.arm = 'KR7';
+END
+$$;
+-- RED-UNDER: put the shipped step 3 back in front of the loop in 20261223050000: one DELETE whose probes run before its row lock. This is the defect the migration fixes.
+-- RED-UNDER-M: {"arm":"KR7","apply":[{"kind":"edit","file":"supabase/migrations/20261223050000_cron_sweep_locks_key_first.sql","find":"  swept_keys := 0;\n","replace":"  WITH swept AS (\n    DELETE FROM api_keys k\n     WHERE k.id = ANY(v_candidate_keys)\n       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)\n       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)\n       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)\n       AND NOT public._api_key_has_history(k.id)\n     RETURNING 1\n  )\n  SELECT count(*)::int INTO swept_keys FROM swept;\n","occurrences":1}]}
+DO $$
+DECLARE
+  t record;
+BEGIN
+  SELECT * INTO t FROM pg_temp.key_link_race('KR7',
+    'UPDATE strategies SET api_key_id = %1$L WHERE id = %2$L RETURNING id::text',
+    'SELECT cleanup_abandoned_wizard_drafts()::text', true);
+  IF NOT (t.live AND t.linked) THEN
+    RAISE EXCEPTION 'TEST FAILED (KR7): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
+  END IF;
+  IF NOT t.waited THEN
+    RAISE EXCEPTION 'TEST FAILED (KR7-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+  END IF;
+END
+$$;
+
+DO $$
+BEGIN
+  RAISE NOTICE 'ALL 7 ARMS EXECUTED (KR1, KR2, KR3, KR4, KR5, KR6, KR7)';
+END
+$$;

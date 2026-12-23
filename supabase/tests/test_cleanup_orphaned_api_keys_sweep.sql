@@ -40,6 +40,8 @@
 --        → SPARED, asserted LIVE. B, C, D and E carry a book history (see below) and therefore never reach step 3's hard delete,
 --        so they hold step 4; only a key WITHOUT a history reaches step 3, and B0/D0/E0 are the keys that hold its three
 --        NOT EXISTS clauses.
+--        (Since migration 20261223050000 steps 3 and 4 are one loop with one set of checks; read "step 3" and "step 4" here as its
+--        hard-delete and tombstone branches.)
 --     G. history and children. Phase 294 (KEYREMOVAL, CONTEXT [C8, OQ-4]) made this a
 --        TOMBSTONE case: key_a carries a key-mode csv_daily_returns row (a book
 --        history), a key_permission_audit row and a compute_jobs row, and is now

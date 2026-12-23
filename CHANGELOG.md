@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.44] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: the nightly draft cleanup no longer deletes a key that is being linked to a strategy
+
+**Merging applies one migration to TEST and then to PROD.** It replaces one function. No table, row, policy, grant or schedule changes, nothing is deleted by the apply, and no figure moves (P-12).
+
+### Fixed
+- **The nightly cleanup of abandoned wizard drafts checks a key after it has locked it** (`20261223050000_cron_sweep_locks_key_first.sql`, `cleanup_abandoned_wizard_drafts()` re-based on `20261221120000`). For a key with no history it checked first and waited for the row lock second. When the owner linked that key to another strategy in that moment, the key was deleted although the link had just been saved. The strategy lost its key and the credentials could not be recovered. Measured with two database sessions; no real case is known.
+
+### Changed
+- The sweep handles every candidate key in one loop, in key order: lock, check, then tombstone it (with a history) or delete it (without). A key that feeds a strategy or carries holdings is left alone, as before. When a lock is not granted within 3 seconds the whole run rolls back, the draft deletes included, and the next night finds the same drafts and keys again.
+- Lock order: strategies first, then api_keys, the order a single link takes. Editing the key windows of an abandoned draft in the second the sweep deletes that draft takes them the other way round. That was so before, and the database then ends one of the two.
+
+### Tests
+- New gate `test_key_link_race.sql`, seven arms with two real backends: a delete, a draft discard and the nightly sweep, each against a strategy link. Six already held; the seventh is red on the shipped function.
+- The ten cron-sweep twins of `test_key_lifecycle_tombstone.sql` edit the new migration, which holds the newest body. `FILES_FLOOR` 111 → 112, `ARMS_FLOOR` 1399 → 1406; the `sql-tests` floors do not move, because the new gate runs on the pg-lane only.
+
+### Notes
+- By construction `test-db-drift` and the `frontend` aggregator are red on the PR until the merge applies the migration to TEST.
+- The rollback is `supabase/migrations/down/20261223050000-rollback.sql`.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
