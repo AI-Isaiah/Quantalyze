@@ -199,6 +199,22 @@ first check-in of each creates it.
 `monitor.slug` is set, production environment, same action as "Founder alert
 (304)". The Sentry plan must allow two cron monitors.
 
+## Daily price alerts (source `daily_prices`)
+
+Every night, after the BTC refresh, `services/daily_prices.py` compares the closes of
+several outside sources. The alert's cause is `<symbol>.<kind>`:
+
+| kind | meaning | what to do |
+|---|---|---|
+| `disagree` | the named sources differ from the others by more than the limit (0.5% crypto, 0.1% listed). If a majority agreed, its price was used | nothing, unless the same source is named every night |
+| `unconfirmed` | the newest close two sources confirm is too old | nothing on the first night: the next run fills the missing days. After three nights, look at the sources that end early or gave no answer |
+| `few_sources` | fewer than three crypto venues answered; the price was still confirmed | if it lasts a week, replace the named venues in `SERIES` |
+| `gap` | an older day has no confirmed close and is missing from the table | the job retries it for 30 days; after that it stays missing |
+| `stored_off` | a stored close differs from what the sources say now | founder decision: stored closes are never rewritten by the job |
+| `failed`, `deadline` | the check itself broke or ran out of time | read the captured error |
+
+BTC is compared but not written by this check (it moves MT5 figures: Phase 155.2).
+
 ## Unverified — confirm in the Sentry UI
 
 - The exact **project name** inside the `metaworld-fund-ltd` org is not recorded

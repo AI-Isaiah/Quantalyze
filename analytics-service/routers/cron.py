@@ -14,7 +14,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
 from services import benchmark as benchmark_service
-from services import fx_rates
+from services import daily_prices, fx_rates
 from services.benchmark import get_benchmark_returns
 from services.error_contract import service_error
 from services import cron_checkins, ops_alert
@@ -3307,6 +3307,9 @@ async def _stored_through(symbol: str, *, today: str) -> str | None:
 # slow price source becomes this handler's 500 rather than a seam deadline.
 # `tests/test_benchmark_refresh.py` reads that budget and pins the margin.
 _BENCHMARK_REFRESH_DEADLINE_S = 80.0
+# The refresh plus the price check that follows it (``services.daily_prices``). The check
+# gets what the refresh left of this, so at least 10 s. Also below the seam's budget.
+_BENCHMARK_REFRESH_TOTAL_S = 90.0
 
 
 @router.post("/benchmark-refresh")
@@ -3367,8 +3370,23 @@ async def benchmark_refresh() -> dict[str, Any]:
       ``services.benchmark._utc_today`` (the fetcher's own pinnable clock), so
       a run that crosses 00:00 UTC cannot demand a day the fetcher never
       aimed at, and tests pin one clock for both.
+
+    Afterwards, whether or not the BTC refresh succeeded, ``services.daily_prices``
+    compares the daily closes of several sources and stores the ETH, gold, US 10Y and
+    S&P 500 ones. It never changes this answer: it pages through ``ops_alert``.
     """
     today = benchmark_service._utc_today()
+    started = time.monotonic()
+    try:
+        return await _benchmark_refresh_bounded(today)
+    finally:
+        await daily_prices.check_daily_prices(
+            today, timeout_s=_BENCHMARK_REFRESH_TOTAL_S - (time.monotonic() - started)
+        )
+
+
+async def _benchmark_refresh_bounded(today: date) -> dict[str, Any]:
+    """The BTC refresh under its deadline."""
     try:
         return await asyncio.wait_for(
             _benchmark_refresh_once(today), timeout=_BENCHMARK_REFRESH_DEADLINE_S
