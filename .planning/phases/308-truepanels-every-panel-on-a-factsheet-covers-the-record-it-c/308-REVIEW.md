@@ -32,6 +32,8 @@ The delete removes 2,563 production rows, so it now saves each whole `trades` ro
 ### One signal with Phase 306
 #1601 decided "stale fills" from a finished `sync_trades` job and would have skipped the venue read, which turns the nightly store off for good. Agreed with its owner: `_store_fills_since_last` returns the instant the stored fills are complete through, or nothing when it stored none. #1601 builds that on top of #1605 and merges after it.
 
+A later change on #1601 let a clean report of any age excuse a read that starts at the venue's limit, which could hide a gap after a long pause. Found here and by an automated review, fixed by the 306 agent in `9282ac852`: only a clean report of the last 80 days counts, with a test. #1605 never had it.
+
 The joined job was reviewed on #1601's side. Two limits of #1605's rules came out of it. Both are RECORDED, not fixed: neither occurs on PROD today, and with #1601 both show as one stale alert.
 - A Binance symbol with more than about 6,700 fills a day reaches the page cap inside the three-day look-back, so nothing new is stored. No strategy in this job is on Binance.
 - An OKX contract that is delisted before the nightly read and is not in the built-in size table has no known size, so the read is refused every night. Whether OKX drops delisted contracts from its list was not checked.
