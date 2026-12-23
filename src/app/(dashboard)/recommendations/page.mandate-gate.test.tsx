@@ -218,7 +218,8 @@ async function renderPage() {
 }
 
 const CTA = "Set your mandate to see recommendations";
-const MANDATE_FIT_HEADER = "Top 3 strategies that fit your mandate. Updated daily.";
+// 311 D-06: the list can hold weak matches, so the header claims "closest", never "fit".
+const MANDATE_FIT_HEADER = "The closest matches to your mandate, up to 3. Updated daily.";
 // 170.6.2 D-01: the header with NO mandate set. Typed by hand, never read from the page.
 const UNSET_HEADER = "Strategies from the daily match engine. Set your mandate to see yours.";
 // The unknown-mandate header is a strict PREFIX of UNSET_HEADER, so only an exact match tells them apart.
@@ -253,7 +254,7 @@ describe("SC8 · /recommendations — one mandate branch drives the header and t
     expect(
       text,
       "the page claimed a mandate fit for an allocator with no mandate",
-    ).not.toMatch(/fit your mandate/i);
+    ).not.toMatch(/fit your mandate|matches to your mandate/i);
     expect(screen.getByText(CTA)).toBeTruthy();
     // Withheld, not relabelled: no candidate card renders beside the CTA.
     for (const name of NAMES) {
@@ -295,7 +296,7 @@ describe("SC8 · /recommendations — one mandate branch drives the header and t
     expect(screen.getByText(CTA)).toBeTruthy();
     expect(screen.queryByText("Your first batch is computing")).toBeNull();
     expect(screen.queryByText("No candidates match today")).toBeNull();
-    expect(container.textContent ?? "").not.toMatch(/fit your mandate/i);
+    expect(container.textContent ?? "").not.toMatch(/fit your mandate|matches to your mandate/i);
   });
 
   it("D-01: no mandate: the header reads the daily-match-engine sentence and never 'matched to your mandate'", async () => {
@@ -345,7 +346,7 @@ describe("SC8 / D-03 · /recommendations decides 'mandate set' with the /allocat
   async function expectNotSet() {
     const { container } = await renderPage();
     expect(screen.getByText(CTA)).toBeTruthy();
-    expect(container.textContent ?? "").not.toMatch(/fit your mandate/i);
+    expect(container.textContent ?? "").not.toMatch(/fit your mandate|matches to your mandate/i);
     expect(container.querySelector("ol")).toBeNull();
   }
   async function expectSet() {

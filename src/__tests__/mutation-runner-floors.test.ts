@@ -4162,6 +4162,18 @@ describe("scripts/pg-lane/run.sh — the psql invocation the attribution grammar
     const bare = sh.split("\n").filter((l) => /^\s*psql\s/.test(l) && !/^\s*#/.test(l));
     expect(bare).toEqual([]);
   });
+
+  it("starts its throwaway cluster without disk syncing", () => {
+    // One cluster per arm, about 1,650 a run, each deleted at once. Synced, a slow runner took
+    // the job to its 20-minute ceiling and cancelled it with no failed arm (PR #1596, Phase 310).
+    const code = readFileSync(LANE_SH, "utf8").split("\n").filter((l) => !/^\s*#/.test(l));
+    const initdb = code.filter((l) => /^\s*initdb\s/.test(l));
+    expect(initdb).toHaveLength(1);
+    expect(initdb[0]).toContain("--no-sync");
+    const start = code.filter((l) => l.includes("-c shared_preload_libraries=pg_cron"));
+    expect(start).toHaveLength(1);
+    expect(start[0]).toContain("-c fsync=off");
+  });
 });
 
 describe("164.4-01 — the SECTION denominator: `sectionOfIdentity` / `gateSectionCount`", () => {
