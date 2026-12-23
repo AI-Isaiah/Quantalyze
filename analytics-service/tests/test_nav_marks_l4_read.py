@@ -120,6 +120,12 @@ class FakeVenue:
             out["info"] = {"result": {"list": [item]}}
         return out
 
+    # 309 FLOWCARRY: Binance keeps futures collateral in its own wallet. Empty unless a test sets it.
+    futures_wallet: list[dict[str, Any]] = []
+
+    async def fapiPrivateV3GetBalance(self) -> list[dict[str, Any]]:  # noqa: N802 (ccxt's name)
+        return self.futures_wallet
+
     async def privateGetV5AccountInfo(self) -> dict[str, Any]:  # noqa: N802 (ccxt's name)
         self.account_info_calls += 1
         assert self.account_info is not None, "this fake venue has no /v5/account/info"

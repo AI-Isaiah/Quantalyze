@@ -84,6 +84,7 @@ from services.mt5_client import (
     Mt5Session,
 )
 from services.mt5_validation import classify_mt5_login_error, is_mt5_login_refusal
+from services.exchange import read_wallet_balance
 from services.fx_rates import FxFixingsReadError, FxRate, read_eur_rates
 from services.native_to_usd import latest_completed_close_day, price_live_balance
 from services.price_rule import is_stable_value, usable_price
@@ -698,7 +699,7 @@ async def _fetch_spot_rows(
     if getattr(exchange, "id", None) == "deribit":
         return []
 
-    balance = await exchange.fetch_balance()
+    balance = await read_wallet_balance(exchange)
     totals = balance.get("total") or {}
 
     # Bybit Unified Trading Account fallback (2026-05-20): for UTA users

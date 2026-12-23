@@ -32,7 +32,7 @@ from services.ccxt_flow_fetch import _rate_limit_sleep
 from services.closed_sets import EUR_PEGGED
 from services.dateday import epoch_ms_to_iso_day
 from services.db import db_execute, paginated_select
-from services.exchange import aclose_exchange
+from services.exchange import aclose_exchange, read_wallet_balance
 from services.fx_rates import FxFixingsReadError, read_eur_rates
 from services.native_to_usd import latest_completed_close_day
 from services.price_rule import gap_disposition, is_stable_value, usable_price
@@ -436,6 +436,9 @@ class _AnchorPartialSet(set[str]):
     # ``total - wallet_total_usd`` and to check the wallet basis against the derive's own USDT
     # figure; it rides this side channel (PD-J) so no caller's two-value unpacking changes.
     wallet_total_usd: float | None = None
+    # 309 FLOWCARRY: ``(quantity, ticker price)`` of a held BTC leg, so the Binance mark can restate
+    # it at the stored close the derive's anchor used. ``None`` when no BTC was priced.
+    btc_leg: tuple[float, float] | None = None
 
 
 _BYBIT_UPNL_TOLERANCE_USD: Final[float] = 1.0
@@ -546,6 +549,8 @@ async def _price_wallet_totals(
         # rationale above stands: stable-value assets never reach this read.
         if _ticker_fetch_failed:
             partial_unpriced.add(asset_upper)
+        elif asset_upper == "BTC":
+            partial_unpriced.btc_leg = (q, px)
         total += q * px
     return total, partial_unpriced
 
@@ -707,7 +712,7 @@ async def _fetch_current_equity(
         # likely also fail and return None, preserving the advisory-anchor
         # contract: an un-anchored series ships rather than failing the job).
     try:
-        balance = await exchange.fetch_balance()
+        balance = await read_wallet_balance(exchange)
         if not isinstance(balance, dict):
             return None, partial_unpriced
         totals = balance.get("total") or {}
@@ -1370,7 +1375,7 @@ async def read_marked_equity_usd(
     measured collateral-weighted (``301-PROBE-RESULT.md``), so the open profit is ``totalEquity -
     W_u`` and the third element is the comparator wallet W_cmp, W_u (Bybit's unweighted coin-level
     wallet, read from the same reply) with its BTC leg restated at ``btc_close``. ``btc_close`` is
-    keyword-only, read on the Bybit arm only, and Binance never reads it (P-13); a Bybit account
+    keyword-only and Binance reads it by the same rule (309 FLOWCARRY); an account
     holding BTC with no finite, positive close is ``wallet_unpriced``. ``eur_rate`` (Phase 291
     FX-03) is the same rule for the euro legs, read on the Bybit arm only.
 
@@ -1452,7 +1457,16 @@ async def read_marked_equity_usd(
     options_refusal = await _read_binance_options_exposure(exchange)
     if options_refusal is not None:
         return options_refusal
-    return total, total - wallet, wallet
+    wallet_cmp = wallet
+    if partial.btc_leg is not None:
+        # Bybit's rule (Phase 301): the anchor counts BTC at the stored close, so the wallet it is
+        # compared with does too. Otherwise the check measures the BTC move since midnight.
+        close = _finite_float(btc_close)
+        if close is None or close <= 0.0:
+            return "wallet_unpriced"
+        btc_qty, btc_ticker = partial.btc_leg
+        wallet_cmp = wallet + btc_qty * (close - btc_ticker)
+    return total, total - wallet, wallet_cmp
 
 
 # ---------------------------------------------------------------------------
