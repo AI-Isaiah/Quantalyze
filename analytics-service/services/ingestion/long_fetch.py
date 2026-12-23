@@ -650,25 +650,14 @@ async def run_process_key_long_job(job: dict[str, Any]) -> "DispatchResult":
             },
         ).execute()
 
-    # 3.5 encrypt_credentials (API path only — CSV has no creds)
-    encrypted: dict[str, Any] | None = None
-    if source != "csv":
-        from services.encryption import encrypt_credentials, get_kek
-
-        encrypted = encrypt_credentials(
-            context["api_key"],
-            context["api_secret"],
-            context.get("passphrase"),
-            get_kek(),
-        )
+    # 3.5 The status step only; no credential copy is stored (Phase 305). Nothing read it, and a
+    # copy written here could outlive a key replaced or erased while this job ran.
     supabase.rpc(
         "transition_strategy_verification",
         {
             "p_verification_id": verification_id,
             "p_new_status": "encrypted",
-            "p_metadata": (
-                {"encrypted_credentials": encrypted} if encrypted else {}
-            ),
+            "p_metadata": {},
         },
     ).execute()
 

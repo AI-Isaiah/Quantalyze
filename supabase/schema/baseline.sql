@@ -3077,6 +3077,34 @@ COMMENT ON FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p
 
 
 
+CREATE OR REPLACE FUNCTION "public"."clear_verification_credentials"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_strategy UUID;
+BEGIN
+  IF TG_TABLE_NAME = 'strategies' THEN
+    v_strategy := OLD.id;
+  ELSE
+    v_strategy := OLD.strategy_id;
+  END IF;
+  UPDATE public.strategy_verifications v
+     SET encrypted_credentials = NULL
+   WHERE v.strategy_id = v_strategy
+     AND v.encrypted_credentials IS NOT NULL;
+  RETURN NULL;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."clear_verification_credentials"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."clear_verification_credentials"() IS 'Clears the credential copies on a strategy''s verifications when the strategy stops using a key. On strategies and strategy_keys. Phase 305.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."commit_scenario_batch"("p_allocator_id" "uuid", "p_diffs" "jsonb", "p_idempotency_key" "text" DEFAULT NULL::"text", "p_request_hash" "text" DEFAULT NULL::"text", "p_portfolio_fingerprint" "text" DEFAULT NULL::"text") RETURNS "jsonb"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -8456,6 +8484,43 @@ COMMENT ON FUNCTION "public"."guard_strategies_publish_transition"() IS 'Blocks 
 
 
 
+CREATE OR REPLACE FUNCTION "public"."guard_strategy_reference"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_caller UUID := auth.uid();
+BEGIN
+  -- Server code has no signed-in user. An outcome may name a decision instead of a strategy.
+  -- The message is the same for a strategy that does not exist.
+  IF v_caller IS NULL OR NEW.strategy_id IS NULL THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.strategy_id IS NOT DISTINCT FROM OLD.strategy_id THEN
+    RETURN NEW;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.strategies s
+                  WHERE s.id = NEW.strategy_id
+                    AND (s.status = 'published' OR s.user_id = v_caller))
+     AND NOT EXISTS (SELECT 1 FROM public.match_decisions d
+                      WHERE d.strategy_id = NEW.strategy_id
+                        AND d.allocator_id = v_caller
+                        AND d.decision = 'sent_as_intro') THEN
+    RAISE EXCEPTION 'this strategy is not available to you'
+      USING ERRCODE = 'insufficient_privilege', HINT = 'strategy_not_available';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."guard_strategy_reference"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."guard_strategy_reference"() IS 'A signed-in caller references only a published strategy, their own, or one the founder introduced them to. On bridge_outcomes and portfolio_strategies. Phase 305.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."guard_team_review_mark_no_stranded_positions"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -8692,6 +8757,27 @@ ALTER FUNCTION "public"."insert_api_key"("p_user_id" "uuid", "p_exchange" "text"
 
 
 COMMENT ON FUNCTION "public"."insert_api_key"("p_user_id" "uuid", "p_exchange" "text", "p_label" "text", "p_api_key_encrypted" "text", "p_api_secret_encrypted" "text", "p_passphrase_encrypted" "text", "p_dek_encrypted" "text", "p_nonce" "text", "p_kek_version" integer, "p_venue_account_id" "text", "p_venue_server" "text", "p_id" "uuid") IS 'Phase 243 DBACC-02. The audited api_keys writer: inserts one row and returns its id. SECURITY DEFINER; SERVICE_ROLE ONLY (authenticated, anon and PUBLIC EXECUTE are REVOKED and the in-body gate is auth.role() IS DISTINCT FROM ''service_role''). There is NO auth.uid() check and its absence is deliberate: a service_role request carries no sub, so ownership is bound at the route, which is the narrowing the founder accepted. Stamps attested_venue = p_exchange. p_venue_account_id and p_venue_server are trimmed (space, tab, CR, LF) with blank to NULL, and the server is lower-cased, exactly as create_wizard_strategy stores them. p_id is for seeds only (a caller-chosen row id; the route never passes it). A duplicate venue identity raises 23505 naming api_keys_user_exchange_venue_account_uniq: there is NO handler around the INSERT, so the route''s constraint mapping keeps working. EXACTLY ONE OVERLOAD OF THIS FUNCTION MAY EXIST: PostgREST resolves rpc() by named parameters and answers PGRST203 if a second candidate appears. Add parameters by DROP + CREATE WITH RE-ISSUED GRANTS (pg_default_acl re-grants anon and authenticated on DROP), never by CREATE OR REPLACE.';
+
+
+
+CREATE OR REPLACE FUNCTION "public"."is_intro_requester_of_caller"("p_profile_id" "uuid") RETURNS boolean
+    LANGUAGE "sql" STABLE SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM public.contact_requests cr
+      JOIN public.strategies s ON s.id = cr.strategy_id
+     WHERE cr.allocator_id = p_profile_id
+       AND s.user_id = auth.uid()
+  );
+$$;
+
+
+ALTER FUNCTION "public"."is_intro_requester_of_caller"("p_profile_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."is_intro_requester_of_caller"("p_profile_id" "uuid") IS 'True when that person requested an introduction to one of the caller''s own strategies. Used by the profiles read policy (Phase 305).';
 
 
 
@@ -18711,6 +18797,10 @@ CREATE OR REPLACE TRIGGER "audit_log_retention_guard" AFTER DELETE ON "public"."
 
 
 
+CREATE OR REPLACE TRIGGER "bridge_outcomes_guard_strategy_reference" BEFORE INSERT OR UPDATE OF "strategy_id" ON "public"."bridge_outcomes" FOR EACH ROW EXECUTE FUNCTION "public"."guard_strategy_reference"();
+
+
+
 CREATE OR REPLACE TRIGGER "bridge_outcomes_set_updated_at_trigger" BEFORE UPDATE ON "public"."bridge_outcomes" FOR EACH ROW EXECUTE FUNCTION "public"."bridge_outcomes_set_updated_at"();
 
 
@@ -18791,6 +18881,10 @@ CREATE OR REPLACE TRIGGER "scenarios_drop_erased" BEFORE INSERT ON "public"."sce
 
 
 
+CREATE OR REPLACE TRIGGER "strategies_clear_verification_credentials" AFTER UPDATE OF "api_key_id" ON "public"."strategies" FOR EACH ROW WHEN ((("old"."api_key_id" IS NOT NULL) AND ("new"."api_key_id" IS DISTINCT FROM "old"."api_key_id"))) EXECUTE FUNCTION "public"."clear_verification_credentials"();
+
+
+
 CREATE OR REPLACE TRIGGER "strategies_reject_sentinel" BEFORE INSERT OR UPDATE ON "public"."strategies" FOR EACH ROW EXECUTE FUNCTION "public"."reject_sentinel_writes"();
 
 
@@ -18819,6 +18913,10 @@ COMMENT ON TRIGGER "strategy_analytics_stamp_computing_started_trigger" ON "publ
 
 
 
+CREATE OR REPLACE TRIGGER "strategy_keys_clear_verification_credentials" AFTER DELETE ON "public"."strategy_keys" FOR EACH ROW EXECUTE FUNCTION "public"."clear_verification_credentials"();
+
+
+
 CREATE OR REPLACE TRIGGER "strategy_keys_owner_coherence" BEFORE INSERT OR UPDATE ON "public"."strategy_keys" FOR EACH ROW EXECUTE FUNCTION "public"."enforce_strategy_keys_owner_coherence"();
 
 
@@ -18840,6 +18938,10 @@ CREATE OR REPLACE TRIGGER "trg_portfolio_strategies_own_capital_only" BEFORE INS
 
 
 COMMENT ON TRIGGER "trg_portfolio_strategies_own_capital_only" ON "public"."portfolio_strategies" IS 'OWN-03 / D-03-A hard invariant at the table layer, CREATE side. Fires on the INSERT event ONLY — a blanket UPDATE arm breaks the shipped alias UPDATE on every legacy row whose strategy is unmarked (150-RESEARCH § Pitfall 2). The repoint side is the companion trigger trg_portfolio_strategies_own_capital_on_repoint.';
+
+
+
+CREATE OR REPLACE TRIGGER "trg_portfolio_strategies_strategy_reference" BEFORE INSERT OR UPDATE OF "strategy_id" ON "public"."portfolio_strategies" FOR EACH ROW EXECUTE FUNCTION "public"."guard_strategy_reference"();
 
 
 
@@ -20046,13 +20148,13 @@ CREATE POLICY "position_snapshots_insert_deny" ON "public"."position_snapshots" 
 
 
 
-CREATE POLICY "position_snapshots_read" ON "public"."position_snapshots" FOR SELECT USING ((EXISTS ( SELECT 1
+CREATE POLICY "position_snapshots_read" ON "public"."position_snapshots" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
    FROM "public"."strategies" "s"
-  WHERE (("s"."id" = "position_snapshots"."strategy_id") AND (("s"."status" = 'published'::"text") OR ("s"."user_id" = "auth"."uid"()))))));
+  WHERE (("s"."id" = "position_snapshots"."strategy_id") AND ("s"."user_id" = ( SELECT "auth"."uid"() AS "uid"))))));
 
 
 
-COMMENT ON POLICY "position_snapshots_read" ON "public"."position_snapshots" IS 'Allocators reading published strategies they hold AND managers reading their own. Mirrors 002_rls_policies.sql:35-42 strategy_analytics pattern. See migration 034.';
+COMMENT ON POLICY "position_snapshots_read" ON "public"."position_snapshots" IS 'The strategy''s owner reads its daily position snapshots, and nobody else does through the API. The analytics service writes and reads them with the service role. Phase 305.';
 
 
 
@@ -20088,7 +20190,11 @@ CREATE POLICY "positions_update_deny" ON "public"."positions" FOR UPDATE USING (
 ALTER TABLE "public"."profiles" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "profiles_read_public" ON "public"."profiles" FOR SELECT USING ((("id" = "auth"."uid"()) OR true));
+CREATE POLICY "profiles_read_own_or_intro_requester" ON "public"."profiles" FOR SELECT TO "authenticated" USING ((("id" = ( SELECT "auth"."uid"() AS "uid")) OR "public"."is_intro_requester_of_caller"("id")));
+
+
+
+COMMENT ON POLICY "profiles_read_own_or_intro_requester" ON "public"."profiles" IS 'A signed-in user reads their own profile, and the profile of a person who requested an introduction to one of their strategies. Phase 305.';
 
 
 
@@ -20750,6 +20856,11 @@ GRANT ALL ON FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", 
 
 
 
+REVOKE ALL ON FUNCTION "public"."clear_verification_credentials"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."clear_verification_credentials"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."commit_scenario_batch"("p_allocator_id" "uuid", "p_diffs" "jsonb", "p_idempotency_key" "text", "p_request_hash" "text", "p_portfolio_fingerprint" "text") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."commit_scenario_batch"("p_allocator_id" "uuid", "p_diffs" "jsonb", "p_idempotency_key" "text", "p_request_hash" "text", "p_portfolio_fingerprint" "text") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."commit_scenario_batch"("p_allocator_id" "uuid", "p_diffs" "jsonb", "p_idempotency_key" "text", "p_request_hash" "text", "p_portfolio_fingerprint" "text") TO "service_role";
@@ -21046,6 +21157,11 @@ GRANT ALL ON FUNCTION "public"."guard_strategies_publish_transition"() TO "servi
 
 
 
+REVOKE ALL ON FUNCTION "public"."guard_strategy_reference"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."guard_strategy_reference"() TO "service_role";
+
+
+
 REVOKE ALL ON FUNCTION "public"."guard_team_review_mark_no_stranded_positions"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."guard_team_review_mark_no_stranded_positions"() TO "service_role";
 
@@ -21063,14 +21179,18 @@ GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."increment_user_session_count"("p_user_id" "uuid", "p_debounce_seconds" integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."increment_user_session_count"("p_user_id" "uuid", "p_debounce_seconds" integer) TO "anon";
-GRANT ALL ON FUNCTION "public"."increment_user_session_count"("p_user_id" "uuid", "p_debounce_seconds" integer) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."increment_user_session_count"("p_user_id" "uuid", "p_debounce_seconds" integer) TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."insert_api_key"("p_user_id" "uuid", "p_exchange" "text", "p_label" "text", "p_api_key_encrypted" "text", "p_api_secret_encrypted" "text", "p_passphrase_encrypted" "text", "p_dek_encrypted" "text", "p_nonce" "text", "p_kek_version" integer, "p_venue_account_id" "text", "p_venue_server" "text", "p_id" "uuid") FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."insert_api_key"("p_user_id" "uuid", "p_exchange" "text", "p_label" "text", "p_api_key_encrypted" "text", "p_api_secret_encrypted" "text", "p_passphrase_encrypted" "text", "p_dek_encrypted" "text", "p_nonce" "text", "p_kek_version" integer, "p_venue_account_id" "text", "p_venue_server" "text", "p_id" "uuid") TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."is_intro_requester_of_caller"("p_profile_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."is_intro_requester_of_caller"("p_profile_id" "uuid") TO "service_role";
+GRANT ALL ON FUNCTION "public"."is_intro_requester_of_caller"("p_profile_id" "uuid") TO "authenticated";
 
 
 
@@ -21358,15 +21478,11 @@ GRANT ALL ON FUNCTION "public"."stamp_first_api_key_added"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."stamp_first_bridge_surfaced"("p_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."stamp_first_bridge_surfaced"("p_user_id" "uuid") TO "anon";
-GRANT ALL ON FUNCTION "public"."stamp_first_bridge_surfaced"("p_user_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."stamp_first_bridge_surfaced"("p_user_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") TO "anon";
-GRANT ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") TO "service_role";
 
 
@@ -21423,7 +21539,6 @@ GRANT ALL ON FUNCTION "public"."test_force_hot_to_cold_move"() TO "service_role"
 
 
 REVOKE ALL ON FUNCTION "public"."transition_strategy_verification"("p_verification_id" "uuid", "p_new_status" "text", "p_metadata" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."transition_strategy_verification"("p_verification_id" "uuid", "p_new_status" "text", "p_metadata" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."transition_strategy_verification"("p_verification_id" "uuid", "p_new_status" "text", "p_metadata" "jsonb") TO "service_role";
 
 
@@ -21665,22 +21780,19 @@ GRANT ALL ON TABLE "public"."profiles" TO "service_role";
 
 
 
-GRANT SELECT("id") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("id"),UPDATE("id") ON TABLE "public"."profiles" TO "authenticated";
+GRANT SELECT("id") ON TABLE "public"."profiles" TO "anon";
 
 
 
-GRANT SELECT("display_name") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("display_name"),UPDATE("display_name") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
-GRANT SELECT("company") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("company"),UPDATE("company") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
-GRANT SELECT("description") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("description"),UPDATE("description") ON TABLE "public"."profiles" TO "authenticated";
 
 
@@ -21693,7 +21805,6 @@ GRANT UPDATE("telegram") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
-GRANT SELECT("website") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("website"),UPDATE("website") ON TABLE "public"."profiles" TO "authenticated";
 
 
@@ -21703,37 +21814,34 @@ GRANT UPDATE("linkedin") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
-GRANT SELECT("avatar_url") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("avatar_url"),UPDATE("avatar_url") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
-GRANT SELECT("role") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("role") ON TABLE "public"."profiles" TO "authenticated";
+GRANT SELECT("role") ON TABLE "public"."profiles" TO "anon";
 
 
 
-GRANT SELECT("manager_status") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("manager_status") ON TABLE "public"."profiles" TO "authenticated";
+GRANT SELECT("manager_status") ON TABLE "public"."profiles" TO "anon";
 
 
 
-GRANT SELECT("allocator_status") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("allocator_status") ON TABLE "public"."profiles" TO "authenticated";
+GRANT SELECT("allocator_status") ON TABLE "public"."profiles" TO "anon";
 
 
 
-GRANT SELECT("created_at") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("created_at"),UPDATE("created_at") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
-GRANT SELECT("is_admin") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("is_admin") ON TABLE "public"."profiles" TO "authenticated";
+GRANT SELECT("is_admin") ON TABLE "public"."profiles" TO "anon";
 
 
 
-GRANT SELECT("preferences_updated_at") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("preferences_updated_at"),UPDATE("preferences_updated_at") ON TABLE "public"."profiles" TO "authenticated";
 
 
@@ -21753,12 +21861,10 @@ GRANT UPDATE("aum_range") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
-GRANT SELECT("tenant_id") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("tenant_id") ON TABLE "public"."profiles" TO "authenticated";
 
 
 
-GRANT SELECT("partner_tag") ON TABLE "public"."profiles" TO "anon";
 GRANT SELECT("partner_tag") ON TABLE "public"."profiles" TO "authenticated";
 
 
@@ -21929,9 +22035,41 @@ GRANT ALL ON TABLE "public"."compute_jobs_admin" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."contact_requests" TO "authenticated";
+GRANT SELECT,INSERT,REFERENCES,DELETE ON TABLE "public"."contact_requests" TO "anon";
+GRANT SELECT,REFERENCES,DELETE ON TABLE "public"."contact_requests" TO "authenticated";
 GRANT ALL ON TABLE "public"."contact_requests" TO "service_role";
+
+
+
+GRANT INSERT("allocator_id") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("strategy_id") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("message") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("mandate_context") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("portfolio_snapshot") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("source") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("replacement_for") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("snapshot_status") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
@@ -22273,7 +22411,6 @@ GRANT ALL ON TABLE "public"."portfolio_strategies" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."position_snapshots" TO "anon";
 GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."position_snapshots" TO "authenticated";
 GRANT ALL ON TABLE "public"."position_snapshots" TO "service_role";
 
@@ -22372,9 +22509,84 @@ GRANT ALL ON TABLE "public"."strategy_sync_cursors" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategy_verifications" TO "anon";
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategy_verifications" TO "authenticated";
+GRANT INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."strategy_verifications" TO "authenticated";
 GRANT ALL ON TABLE "public"."strategy_verifications" TO "service_role";
+
+
+
+GRANT SELECT("id") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("id") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("strategy_id") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("strategy_id") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("wizard_session_id") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("wizard_session_id") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("status") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("status") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("trust_tier") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("trust_tier") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("flow_type") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("flow_type") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("source") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("source") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("metrics_snapshot") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("metrics_snapshot") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("errors") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("errors") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("correlation_id") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("correlation_id") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("created_at") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("created_at") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("updated_at") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("updated_at") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("transitioned_at") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("transitioned_at") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("public_token") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("public_token") ON TABLE "public"."strategy_verifications" TO "authenticated";
+
+
+
+GRANT SELECT("expires_at") ON TABLE "public"."strategy_verifications" TO "anon";
+GRANT SELECT("expires_at") ON TABLE "public"."strategy_verifications" TO "authenticated";
 
 
 
@@ -22460,8 +22672,6 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON SEQ
 
 
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "postgres";
-ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "anon";
-ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "authenticated";
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "service_role";
 
 
