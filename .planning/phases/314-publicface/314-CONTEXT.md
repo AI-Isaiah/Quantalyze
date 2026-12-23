@@ -32,6 +32,8 @@ Not owned: 312 UIKIT owns `src/components/ui/**`, `src/components/layout/**`, `g
 - **D-13 No figure changes and no migration.** Formatting may change, values may not.
 - **D-14 Held PRs.** #1604 edits `scenario-share/[token]/page.tsx`, so every edit to that file is its own PR stacked on #1604 and marked HELD. What can live in a new `layout.tsx` beside it (header, footer, title, `noindex`) ships on main. #1616 changes one sentence of `for-quants/page.tsx`; edits there must not touch that hunk.
 
+- **D-15 Answers to the planner (2026-12-23).** Share lanes and `/browse` get no `loading.tsx`, so 404, 410, 500 and redirects keep their real status. A row without a tier reads "Source unavailable" (PROD has none today: every published strategy is API verified). The sitemap leaves out example strategies. `/api/verify-strategy` stays in `PUBLIC_ROUTES` and its ledger entry stays, narrowed: the route's access is not this phase's. The security page takes the wizard's 45 seconds and 15 minutes. Plan 02 ships without lane `error.tsx` files if 312's `RouteError` is not on main yet.
+
 ### Claude's Discretion
 Layout details inside DESIGN.md; test shape.
 </decisions>

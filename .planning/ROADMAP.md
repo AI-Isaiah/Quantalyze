@@ -803,7 +803,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
-| 314. PUBLICFACE | 0/? | Not started | - |
+| 314. PUBLICFACE | 0/8 | Not started | - |
 
 ### Phase 314: PUBLICFACE — everything an outsider sees around the factsheet is true, finished and one product
 
@@ -818,11 +818,18 @@ Plans:
 5. Every public page has its own title, description and share preview; the browser tab shows Quantalyze's own mark; robots and the sitemap list only public, published pages and no share link.
 6. The founder choices (tab icon, legal sentences, home page) are written down with a recommendation each.
 7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first, is restored from a byte backup and goes GREEN; the neuter edit, the command and both lines are recorded in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 8 plans
 **UI hint**: yes
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 314 to break down)
+- [ ] 314-01-PLAN.md — the false signals: link preview tier, source claims, landing count, sample factsheet, tab icon
+- [ ] 314-02-PLAN.md — share links on main: a failed read is not a dead link, a finished dead-link page, scenario shell, noindex, no token to trackers
+- [ ] 314-03-PLAN.md — HELD, stacked on #1604: the shared scenario page itself
+- [ ] 314-04-PLAN.md — one public header and footer
+- [ ] 314-05-PLAN.md — sign-in, sign-up and password pages
+- [ ] 314-06-PLAN.md — titles, share image, robots, sitemap
+- [ ] 314-07-PLAN.md — Browse and peer ranks
+- [ ] 314-08-PLAN.md — For quants and Security wording, unused landing code
 
 ---
 
