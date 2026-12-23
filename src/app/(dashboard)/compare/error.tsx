@@ -23,8 +23,7 @@ export default function CompareError({
       escape={{ href: ROLE_HOME_ROUTE, label: "Go to your home page" }}
     >
       <p>
-        Something failed while loading it. Your data is unchanged. Try again in
-        a moment.
+        Something failed while loading it. Try again in a moment.
       </p>
     </RouteError>
   );
