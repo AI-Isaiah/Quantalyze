@@ -870,7 +870,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
   it("PUB-01: composite with NO stitch_composite job row -> 409, never published", async () => {
     // No latest stitch job at all, and nothing that explains why it is missing
     // (no computed_at on the row): a composite whose stitch never ran cannot publish.
-    mockAdminClient({
+    const tracker = mockAdminClient({
       recheckApiKeyId: null,
       recheckTradeCount: 0,
       recheckCsvCount: 30,
@@ -883,6 +883,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     const res = await postApprove();
     expect(res.status).toBe(409);
     expect((await res.json()).error).toMatch(/composite computation is not complete/i);
+    expect(tracker.publishUpdateIssued).toBe(false);
   });
 
   // WHY: the retention cron deletes `done` jobs after 30 days. Without this, a
@@ -929,6 +930,8 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
       ["the analytics are younger than the retention", { recheckEvidence: daysAgo(29) }],
       ["a later failed stitch may have been deleted too", { recheckEvidence: daysAgo(91) }],
       ["computed_at is null", { recheckEvidence: { ...daysAgo(31), computed_at: null } }],
+      ["computed_at is unparsable", { recheckEvidence: { ...daysAgo(31), computed_at: "not a date" } }],
+      ["computed_at is in the future", { recheckEvidence: daysAgo(-31) }],
       ["the job row exists and failed", { latestStitchJobStatus: "failed_final" }],
       ["the job row exists and is running", { latestStitchJobStatus: "running" }],
     ])("%s -> 409, never published", async (_name, override) => {
