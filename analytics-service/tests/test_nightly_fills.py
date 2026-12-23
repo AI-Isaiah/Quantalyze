@@ -263,6 +263,21 @@ async def test_binance_reads_back_past_the_daily_symbol_discovery(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("age", [83, 84.5])
+async def test_the_binance_look_back_stays_inside_what_the_venue_serves(
+    monkeypatch: pytest.MonkeyPatch, age: float
+) -> None:
+    """Binance serves 85 days. A start before that is refused, every night, though the last stored
+    fill itself could still be continued from."""
+    last = _fill("last", timedelta(days=age), "binance")
+    _, fetch, _ = await _run(_Db([last]), monkeypatch, fetched=[], exchange="binance")
+    assert fetch.await_args is not None
+    since = fetch.await_args.kwargs["since_ms"]
+    assert since > (NOW - timedelta(days=85)).timestamp() * 1000
+    assert since <= int(datetime.fromisoformat(last["timestamp"]).timestamp() * 1000)
+
+
+@pytest.mark.asyncio
 async def test_okx_markets_are_loaded_before_the_read_that_needs_the_contract_sizes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

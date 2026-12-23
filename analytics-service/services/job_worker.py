@@ -19919,8 +19919,10 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
             stores_fills = True
             if ctx.key_row["exchange"] == "binance":
                 # Binance is read per known symbol, and a new symbol is known only from the daily
-                # position snapshot: go back far enough to read its first fills.
-                last_fill_ms -= 3 * 86_400_000
+                # position snapshot: go back far enough to read its first fills, but not past what
+                # the venue still serves (that read is refused below).
+                floor_ms = int(now.timestamp() * 1000) - (BINANCE_FILLS_REACH_DAYS - 1) * 86_400_000
+                last_fill_ms = min(last_fill_ms, max(last_fill_ms - 3 * 86_400_000, floor_ms))
             since_ms = last_fill_ms if since_ms is None else min(since_ms, last_fill_ms)
     bybit_stop: BybitTradeWindowIncomplete | None = None
     fills_dq_flags: dict[str, Any] = {}
