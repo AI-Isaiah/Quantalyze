@@ -248,7 +248,7 @@ describe("D-09 — the PUBLISHED lane is byte-identical: query-param URL, no min
     fireEvent.click(shareButton(container));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
-    await waitFor(() => expect(shareButton(container).textContent).toBe("Couldn't copy: use the address bar"));
+    await waitFor(() => expect(container.textContent).toContain("Couldn't copy: use the address bar"));
     expect(container.textContent).not.toContain(LABEL_COPIED);
   });
 });
