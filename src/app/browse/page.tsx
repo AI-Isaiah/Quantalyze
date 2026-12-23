@@ -4,12 +4,12 @@ import { buttonClassName } from "@/components/ui/Button";
 import { Disclaimer } from "@/components/ui/Disclaimer";
 import { getBrowseCategories } from "./browse-categories";
 import { hasBrowseSession } from "./session";
+import { SOURCE_SENTENCE } from "@/lib/status-surface-copy";
 import type { Metadata } from "next";
 
 export const metadata: Metadata = {
-  title: "Browse Verified Strategies",
-  description:
-    "Explore exchange-verified quant strategies. Performance data sourced directly from exchange APIs.",
+  title: "Browse strategies",
+  description: `Quant strategies, open to read without an account. ${SOURCE_SENTENCE}`,
 };
 
 export default async function BrowsePage() {
@@ -29,11 +29,10 @@ export default async function BrowsePage() {
     <>
       <div className="mb-8">
         <h1 className="font-display text-3xl tracking-tight text-text-primary md:text-fixed-32">
-          Browse Verified Strategies
+          Browse strategies
         </h1>
         <p className="mt-2 text-text-secondary">
-          Every metric below is sourced directly from exchange APIs. No
-          self-reporting.
+          {SOURCE_SENTENCE}
         </p>
       </div>
 

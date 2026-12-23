@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.95] - 2026-12-23 — Phase 315 APPPAGES PR-1: signed-in and admin pages, what failed outright or misled
+## [0.133.162.130] - 2026-12-23 — Phase 315 APPPAGES PR-1: signed-in and admin pages, what failed outright or misled
 
 No migration, no figure moves.
 
@@ -39,6 +39,130 @@ No migration, no figure moves.
 - `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
 - A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
 - An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
+
+## [0.133.162.106] - 2026-12-23 — Seven reviewed changes in one: public pages state where a record comes from, contact messages are never dropped, introductions work to the end, and composites and process-key alerts are fixed
+
+One CI run for #1636, #1639, #1642, #1643, #1645, the intro completion (Phase 311) and the composite approval (Phase 294). Each was reviewed on its own. No migration, no analytics change, no figure moves.
+
+The intro completion was seen live on 2026-12-23: on an "Intro made" request, "Mark Complete" and "Note" were refused every time. It is taken out of #1616, which is held for another reason. #1645 is taken out of the larger Phase 306 PR, because the old alert mailed four times between 22 December 15:00Z and 23 December 10:00Z. A composite is a strategy built from several keys.
+
+### Removed (#1645)
+- **The founder alert "No process-key attempt for more than two windows."** It fired about 50 minutes after each onboarding burst ended, once per last attempt, and then stayed silent, also in a real outage. A window without attempts now answers `ok: true` with `total: 0`.
+
+### Added (#1645)
+- **A failed process-key attempt raises one founder alert** (`process_key_failed`), sent after the reply. It covers our own faults and venue faults: a timeout, an unreachable or failing analytics service, an open circuit breaker, a refused service token, a venue that did not answer. The user's own bad input stays silent, such as a refused key, a bad file or a rate limit. One alert covers one flow, code and hour. The event carries the flow, the status and the code, nothing about the user.
+
+### Changed (#1639)
+- **`/api/intro` writes the request with the server's own database access, after all its checks.** Approval, role, attestation, body limits and rate limit run first, as before, and the requester always comes from the session. Until now the row was written with the signed-in user's access. A later migration can then take that access away.
+
+### Fixed (#1642)
+- **"No self-reporting", "the only platform where performance data comes directly from exchange APIs" and their relatives are gone** from the home page, Browse and its Crypto SMA category, the site description, the sign-up form and the retired report page. The product also lists CSV uploads and self-reported records, and the factsheet says so. These pages now say that each track record states its source: exchange API, CSV upload or self-reported.
+- The home page's strategy count is labelled "Published strategies", which is what it counts.
+
+### Fixed (#1643)
+- **The contact form and the call request threw a message away and still said it was received** when the hidden "website" field came back filled in. A password manager can fill that field for a real person, and security and privacy requests use this form. Such a message is now stored. Its text starts with "[Possible spam: the hidden form field was filled in]", which the admin list shows.
+- **A flagged call request does not use up the one call request stored per email and day.** It is stored as a contact message that says where it came from, so a bot using someone's address cannot make their own request disappear.
+- Flagged messages raise the founder alert too, at most 10 an hour together (`flaggedLeadAlertLimiter`), so a bot cannot bury the other alerts. Past that the message waits in the admin list, which says why no alert went out.
+- The hidden field carries the attributes that tell password managers to leave it alone, the same set the API key fields use. `autocomplete="off"` alone does not stop them.
+
+### Fixed (#1639)
+- **Only an available strategy can be requested.** It must be published, or the founder must have introduced it to this allocator. An introduction the allocator recorded for themselves on a flagged holding does not count. The strategy being replaced must be in the allocator's own portfolio.
+- **"Not available" and "does not exist" get the same answer** (404), and every attempt counts against the rate limit. Both intro buttons show "This strategy is not available for an introduction."
+
+### Fixed (Phase 311, intro completion)
+- **"Mark Complete" and "Save Note" work on an "Intro made" request.** `/api/admin/intro-request` only ever changed pending rows and answered 409 to the rest. It now reads the row's status and allows the steps that can follow it: a pending request can be made, completed or declined, an accepted one can be completed.
+- **A saved note changes nothing but the note.** On a pending request it also set the response date.
+- **The note window shows its own error.** The message appeared on the page behind it. When the request changed in the meantime, the admin reads that and the list reloads.
+- The audit row names the true status before the change. A manager's answer that lands in between is still never overwritten.
+
+### Fixed (Phase 294, composite approval)
+- **Approving a composite no longer fails because its finished job was cleaned up.** The approval checks that the composite's last computation finished. A nightly cron (`retention_compute_jobs_done`) deletes finished jobs after 30 days, and the missing job read as "composite computation is not complete" (409), so a composite that waited longer could not be approved without a new sync. A missing job now counts as finished when the analytics are computed, the composite computation itself stamped them (`composite_stitched`), and they are 30 to 90 days old.
+- **Everything else is still refused.** A failed, waiting or running job, a missing or unreadable date, and a failed read of the job never approve.
+
+### Fixed (#1636)
+- **The key step no longer promises markets we do not read.** It said "Spot + Linear + Inverse supported" for Bybit and "Spot + USDⓈ-M Futures + COIN-M Futures supported" for Binance. The reader asks Bybit for USDT and USDC contracts only and Binance for the USDⓈ-M futures income only, so a manager trading anything else got a record without it. Both key steps now say what is counted from the trade history and what is not, and what is read once a day after connecting: the account's value on Bybit, the spot wallet and the open profit of the USDⓈ-M positions on Binance. OKX says that an account with results or fees in another coin usually cannot be read and that options are not supported; spot and margin are no longer promised. Deribit names futures too.
+
+### Tests (#1642)
+- `public-truth-census` bans the old claims on public pages, Browse and the category sentences now included.
+
+### Tests (#1643)
+- `route.test.ts` pins the stored text, the alert and the answer for both forms, the place outside the one-per-day rule, the alert cap, and that a flagged message over the rate limit is refused before anything is stored.
+
+### Tests (#1639)
+- The route test covers both refusals, the founder introduction, each failed read, the approval check and a requester named in the body. All of them fail on the old route or when the check is removed.
+- The test that listed the columns of the signed-in insert is removed: the insert no longer depends on that access.
+
+### Tests (Phase 294, composite approval)
+- Each condition has a case that goes red when it is removed, and every refusal also checks that nothing was published.
+
+### Tests (#1636)
+- `src/lib/venue-coverage.test.ts` reads the lists out of the analytics service (`_BYBIT_FILL_CATEGORIES`, the OKX instrument types, the Binance income call, Deribit's `classify_instrument`) and fails when a sentence and a reader differ. Both steps must take their captions from `src/lib/venue-coverage.ts`.
+
+### Notes (#1642)
+- Five legal sentences make the same claim and stay until the founder rules on them: one in the Privacy Policy, two in the Risk Disclaimer, one in the Terms and one in the investor attestation. The census names each with an exact count.
+- The wording is that of the larger PR #1633, brought forward. That PR also replaces the sample factsheet's "verified" badge and the home page's other figures.
+
+### Notes (#1643)
+- Marked messages count against the same limit as any other: 10 a minute for each address. A flood from many addresses is not stopped by it, and was not before for messages that left the hidden field empty. Marked ones now take a row each.
+
+### Notes (#1639)
+- No migration. It works with today's database access and also after direct inserts are closed.
+
+### Notes (Phase 294, composite approval)
+- **Over 90 days old with no job, the composite needs a new sync before it can be approved.** Failed jobs are deleted after 90 days (`retention_compute_jobs_failed`), so past that age nothing shows whether a later computation failed. If one of its keys no longer works, that sync cannot succeed and the composite stays refused.
+- The two periods are constants in `src/app/api/admin/strategy-review/route.ts`. No test compares them with the cron definitions, so a migration that changes either retention must change them too.
+
+### Notes (#1636)
+- The gap itself stays: a Bybit inverse, COIN-M or spot trade in the history is still not counted. This entry only makes the page say so.
+- `/security` and `/for-quants` were read for the same claim. Neither names a market segment.
+
+### Notes (#1645)
+- **What the old alert was meant to catch, and what does it now.** An analytics service that cannot be reached or refuses our key: the hourly production prober, which alerts since Phase 310, and the new alert on the first affected attempt.
+- **Not covered, before or after:** a wizard that breaks in the browser before it submits, and a failed write of the attempt's audit row. That write logs one warning in the analytics service and leaves the error-rate monitor without its count.
+- The two error-rate alerts stay as they are. They need 20 attempts in 15 minutes.
+
+## [0.133.162.105] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 26192e26
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51359932863`, after the PROD apply of merge `26192e26`: sha256 `c128b492…` → `205004ed…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 165 → 167, distinct function names 163 → 165, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056010_reviewed_strategy_columns_locked.sql`, `20261224056020_approval_before_strategy_and_share.sql`, `20261224056030_no_client_upload_to_storage.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.104 → 0.133.162.105.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=379 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 167 — MATCH 164, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51359932863` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51359932863` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.104] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
+
+**Merging applies three migrations to TEST and then to PROD.** They add two trigger functions and three triggers, make one table read-only for signed-in users and drop one unused storage policy. No existing function is replaced, no content of a row changes, and no figure moves (P-12).
+
+### Security
+- **A published or pending strategy keeps the columns its figures and its identity rest on** (`20261224056010_reviewed_strategy_columns_locked.sql`). Its owner still edits what the edit form saves, the contact address, the ownership mark and the status. The linked key can be replaced by another key of the same exchange account, because credentials expire; a key of another or an unknown account is refused. The account is the one our server stored when it checked the key. Every other column is fixed until the strategy is archived, changed and submitted for review again. The category can be changed but not emptied. A column added later is fixed until someone adds it to the list. The service role, the database's own functions, key removal and the erasure are not limited.
+- **The member keys of a composite are written by `set_wizard_composite_members` only.** Signed-in users keep reading their own rows.
+- **An account that waits for approval creates no strategy and no share link** (`20261224056020_approval_before_strategy_and_share.sql`). The pages and routes that create a strategy already asked for approval; the share route now asks too, and the database holds the rule for both. Nothing in the sign-up path needs a strategy before approval. Existing strategies and links stay as they are, and a link can always be revoked.
+- **No client uploads files to storage** (`20261224056030_no_client_upload_to_storage.sql`). The bucket `portfolio-documents` belonged to a page removed in Phase 195 and is empty; its upload policy is gone. Personal-data exports are written by the server as before.
+
+### Changed
+- While a strategy is published or in review, "Change key…" on its edit page lists only keys of the same exchange account. The card says how to renew an expired key, and how to use a different account: archive the strategy, change the key and submit it again, or use the contact form while it is in review. Resync stays.
+- The name block on the edit page says that the asset class, how returns are calculated and the data source are fixed too, and links the contact form.
+
+### Tests
+- New gate `test_strategy_owner_limits.sql`, 18 arms, each with a twin. New arm `STORAGE-WRITE` in `test_direct_database_access.sql`. In `test_strategy_keys_rls.sql` the three arms over a user's direct write became one arm that expects the refusal. Nine older gates and the live-database helpers seed approved accounts.
+- `FILES_FLOOR` 114 → 115, `ARMS_FLOOR` 1459 → 1478; `sql-tests`: `SENTINEL_FLOOR` 50 → 51, `ARMS_FLOOR` 906 → 925. Two dated `snapshot-only` rows wait for the re-dump.
+
+### Notes
+- A new key of the same account is refused until the daily check has marked the old key as expired. The card says to try again the next day. Recorded as `[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` in `TODOS.md`.
+- Step 1 (the CSV route) has to be live before this is merged. Otherwise a CSV submission would be stored without its category and asset class.
+
+## [0.133.162.102] - 2026-12-23 — Phase 314 PUBLICFACE: stricter check of the page a sign-in leads to
+
+### Changed
+- `safeRedirectPath`, the one check of the page a sign-in leads to, now applies its rule (one slash, then a lowercase letter) to the resolved path as well as to the written one. The proxy, the sign-in page and its form share it. The proxy resolves that address the same way the check does, so a signed-in reader sent to a page with a query lands on that exact page.
+
+### Tests
+- `role-home.test.ts` holds six more refused values and one more accepted one. `proxy.test.ts` holds two of each.
 
 ## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
 

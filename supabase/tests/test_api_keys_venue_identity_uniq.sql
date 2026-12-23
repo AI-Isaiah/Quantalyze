@@ -891,7 +891,7 @@ BEGIN
   --            (plan 10) fences nothing.
   -- RED-UNDER-M: {"arm":"6v-writes","apply":[{"kind":"edit","file":"supabase/migrations/20261123180000_api_keys_venue_server.sql","find":"NULLIF(lower(btrim(p_venue_server, E' \\t\\r\\n')), '')","replace":"NULL","occurrences":1}]}
   PERFORM set_config('request.jwt.claims',
-    json_build_object('sub', uid_a::text, 'role', 'service_role')::text, true);
+    json_build_object('role', 'service_role')::text, true);
   SELECT w.strategy_id, w.api_key_id INTO v_strat225, v_key225
     FROM public.create_wizard_strategy(
       p_user_id := uid_a, p_exchange := 'mt5', p_label := 'wizcont225 writes',
@@ -923,7 +923,7 @@ BEGIN
   --            tab-and-newline server is refused by the CHECK.
   -- RED-UNDER-M: {"arm":"6v-writes-ws","apply":[{"kind":"edit","file":"supabase/migrations/20261123180000_api_keys_venue_server.sql","find":"NULLIF(btrim(p_venue_account_id, E' \\t\\r\\n'), '')","replace":"NULLIF(btrim(p_venue_account_id), '')","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261123180000_api_keys_venue_server.sql","find":"NULLIF(lower(btrim(p_venue_server, E' \\t\\r\\n')), '')","replace":"NULLIF(lower(btrim(p_venue_server)), '')","occurrences":1}]}
   PERFORM set_config('request.jwt.claims',
-    json_build_object('sub', uid_a::text, 'role', 'service_role')::text, true);
+    json_build_object('role', 'service_role')::text, true);
   v_ws_err := NULL;
   v_key_ws := NULL;
   BEGIN
@@ -1066,7 +1066,7 @@ BEGIN
   --            last would abort the apply instead of reaching this arm.
   -- RED-UNDER-M: {"arm":"6v-omitted","apply":[{"kind":"edit","file":"supabase/migrations/20261123180000_api_keys_venue_server.sql","find":"p_venue_account_id TEXT DEFAULT NULL,\n  p_venue_server TEXT DEFAULT NULL","replace":"p_venue_account_id TEXT,\n  p_venue_server TEXT","occurrences":1}]}
   PERFORM set_config('request.jwt.claims',
-    json_build_object('sub', uid_a::text, 'role', 'service_role')::text, true);
+    json_build_object('role', 'service_role')::text, true);
   BEGIN
     SELECT w.strategy_id, w.api_key_id INTO v_strat225, v_key225
       FROM public.create_wizard_strategy(

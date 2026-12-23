@@ -215,6 +215,13 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
 
   const filtered = filter === "all" ? requests : requests.filter((r) => r.status === filter);
 
+  // The request changed since this page loaded: say so and load what it is now.
+  async function showConflict(res: Response) {
+    const { error: message } = (await res.json()) as { error: string };
+    setError(message);
+    router.refresh();
+  }
+
   async function handleAction(id: string, status: "intro_made" | "completed" | "declined", admin_note?: string) {
     setLoading(id);
     setError(null);
@@ -226,6 +233,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (res.status === 409) { await showConflict(res); return; }
       if (!res.ok) { setError("Action failed. Please try again."); return; }
       const allocator = requests.find((r) => r.id === id)?.profiles;
       await noteNoMail(res, INTRO_DONE[status], personToTell(allocator?.display_name, null, "the allocator"));
@@ -271,7 +279,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
         ))}
       </div>
 
-      {error && <p className="text-small text-negative">{error}</p>}
+      {error && !noteId && <p className="text-small text-negative">{error}</p>}
 
       {filtered.length === 0 ? (
         <Card className="text-center py-6 text-text-muted text-small">No requests with this status.</Card>
@@ -325,7 +333,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
                       </Button>
                     )}
                     {(status === "pending" || status === "intro_made") && (
-                      <Button size="sm" variant="ghost" onClick={() => { setNoteId(r.id); setNoteText(r.admin_note ?? ""); }}>
+                      <Button size="sm" variant="ghost" onClick={() => { setError(null); setNoteId(r.id); setNoteText(r.admin_note ?? ""); }}>
                         Note
                       </Button>
                     )}
@@ -346,12 +354,14 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
           placeholder="Internal note about this intro request..."
           className="mb-4"
         />
+        {error && <p className="mb-4 text-small text-negative">{error}</p>}
         <div className="flex justify-end gap-3">
           <Button variant="secondary" onClick={() => setNoteId(null)}>Cancel</Button>
           <Button
             onClick={async () => {
               if (!noteId) return;
               setLoading(noteId);
+              setError(null);
               try {
                 const res = await fetch("/api/admin/intro-request", {
                   method: "POST",
@@ -362,6 +372,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
                     admin_note: noteText,
                   }),
                 });
+                if (res.status === 409) { await showConflict(res); return; }
                 if (!res.ok) { setError("Failed to save note."); return; }
                 setNoteId(null);
                 setNoteText("");
