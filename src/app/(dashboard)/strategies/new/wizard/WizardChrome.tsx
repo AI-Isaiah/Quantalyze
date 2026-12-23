@@ -126,7 +126,8 @@ export function WizardChrome({
   // Defer both state writes into setTimeout callbacks so no setState
   // runs synchronously inside the effect body (React Compiler rule).
   useEffect(() => {
-    if (toastKey === undefined) return;
+    // 0 is the count before the first save, so there is nothing to announce yet.
+    if (!toastKey) return;
     const showTimer = setTimeout(() => setShowToast(true), 0);
     const hideTimer = setTimeout(() => setShowToast(false), 2000);
     return () => {
