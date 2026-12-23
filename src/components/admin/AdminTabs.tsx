@@ -115,6 +115,16 @@ interface AdminTabsProps {
 export function AdminTabs({ introRequests, pendingStrategies, pendingAllocators, pendingManagers = [] }: AdminTabsProps) {
   const [tab, setTab] = useState<Tab>("Intro Requests");
 
+  // Actions that sent no mail, one line each. Held here because a tab unmounts
+  // when it is left and the refresh removes the row the note is about.
+  const [notes, setNotes] = useState<string[]>([]);
+  const noteNoMail: NoteNoMail = async (res, done, who) => {
+    const body = (await res.json().catch(() => ({}))) as { email_warning?: string };
+    if (body.email_warning) {
+      setNotes((prev) => [...prev, `${done}. No email went out, so tell ${who} yourself.`]);
+    }
+  };
+
   const pendingIntroCount = introRequests.filter((r) => r.status === "pending").length;
   const badgeCounts: Record<string, number> = {
     "Intro Requests": pendingIntroCount,
@@ -125,6 +135,13 @@ export function AdminTabs({ introRequests, pendingStrategies, pendingAllocators,
 
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+      {notes.length > 0 && (
+        <div role="status" className="mb-3 space-y-1 rounded-md border border-accent/30 bg-accent/5 px-4 py-3">
+          {notes.map((note, i) => (
+            <p key={i} className="text-small text-text-primary">{note}</p>
+          ))}
+        </div>
+      )}
       <TabsList variant="underline" className="mb-6">
         {TABS.map((t) => (
           <TabsTrigger key={t} value={t} variant="underline">
@@ -139,16 +156,16 @@ export function AdminTabs({ introRequests, pendingStrategies, pendingAllocators,
       </TabsList>
 
       <TabsContent value="Intro Requests">
-        <IntroRequestsTab requests={introRequests} />
+        <IntroRequestsTab requests={introRequests} noteNoMail={noteNoMail} />
       </TabsContent>
       <TabsContent value="Strategy Review">
-        <StrategyReviewTab strategies={pendingStrategies} />
+        <StrategyReviewTab strategies={pendingStrategies} noteNoMail={noteNoMail} />
       </TabsContent>
       <TabsContent value="Allocators">
-        <AllocatorsTab allocators={pendingAllocators} />
+        <AllocatorsTab allocators={pendingAllocators} noteNoMail={noteNoMail} />
       </TabsContent>
       <TabsContent value="Managers">
-        <ManagersTab managers={pendingManagers} />
+        <ManagersTab managers={pendingManagers} noteNoMail={noteNoMail} />
       </TabsContent>
       <TabsContent value="Compute Jobs">
         <ComputeJobsTable />
@@ -156,6 +173,14 @@ export function AdminTabs({ introRequests, pendingStrategies, pendingAllocators,
     </Tabs>
   );
 }
+
+/** Who the admin has to tell, with the address, because the row is about to go. */
+function personToTell(name: string | null | undefined, email: string | null | undefined, fallback: string): string {
+  return name && email ? `${name} (${email})` : name || email || fallback;
+}
+
+/** Adds a note when an action's answer carries `email_warning`. */
+type NoteNoMail = (res: Response, done: string, who: string) => Promise<void>;
 
 type StatusFilter = "all" | "pending" | "intro_made" | "completed" | "declined";
 
@@ -167,7 +192,13 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "declined", label: "Declined" },
 ];
 
-function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
+const INTRO_DONE = {
+  intro_made: "Intro made",
+  completed: "Intro completed",
+  declined: "Intro declined",
+} as const;
+
+function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[]; noteNoMail: NoteNoMail }) {
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -196,6 +227,8 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
         body: JSON.stringify(payload),
       });
       if (!res.ok) { setError("Action failed. Please try again."); return; }
+      const allocator = requests.find((r) => r.id === id)?.profiles;
+      await noteNoMail(res, INTRO_DONE[status], personToTell(allocator?.display_name, null, "the allocator"));
       setNoteId(null);
       setNoteText("");
       router.refresh();
@@ -418,12 +451,21 @@ function sourceBadgeLabel(source: string | undefined): string {
   return strategySourceLabel(source ?? "legacy");
 }
 
-function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] }) {
+function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStrategyRow[]; noteNoMail: NoteNoMail }) {
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
   const [rejectNote, setRejectNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+
+  async function noteOwner(res: Response, id: string, done: string) {
+    const s = strategies.find((row) => row.id === id);
+    await noteNoMail(
+      res,
+      `${s?.name ?? "Strategy"} ${done}`,
+      personToTell(s?.profiles?.display_name, s?.profiles?.email, "the manager"),
+    );
+  }
 
   async function approve(id: string) {
     setLoading(id);
@@ -439,6 +481,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
         setError(data.error ?? "Approval failed.");
         return;
       }
+      await noteOwner(res, id, "approved");
       router.refresh();
     } catch {
       setError("Network error.");
@@ -464,6 +507,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
         setError(data.error ?? "Rejection failed.");
         return;
       }
+      await noteOwner(res, rejectId, "sent back");
       setRejectId(null);
       setRejectNote("");
       router.refresh();
@@ -641,7 +685,7 @@ function MetricCell({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function AllocatorsTab({ allocators }: { allocators: PendingProfileRow[] }) {
+function AllocatorsTab({ allocators, noteNoMail }: { allocators: PendingProfileRow[]; noteNoMail: NoteNoMail }) {
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -656,6 +700,8 @@ function AllocatorsTab({ allocators }: { allocators: PendingProfileRow[] }) {
         body: JSON.stringify({ id }),
       });
       if (!res.ok) { setError("Approval failed."); return; }
+      const person = allocators.find((row) => row.id === id);
+      await noteNoMail(res, "Account approved", personToTell(person?.display_name, person?.email, "the allocator"));
       router.refresh();
     } catch { setError("Network error."); } finally { setLoading(null); }
   }
@@ -689,7 +735,7 @@ function AllocatorsTab({ allocators }: { allocators: PendingProfileRow[] }) {
 // component (rather than parameterising AllocatorsTab) so a future role-
 // specific UI change on one side (extra metadata column, badge, etc.)
 // does not require a feature flag — just change the relevant component.
-function ManagersTab({ managers }: { managers: PendingManagerRow[] }) {
+function ManagersTab({ managers, noteNoMail }: { managers: PendingManagerRow[]; noteNoMail: NoteNoMail }) {
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -704,6 +750,8 @@ function ManagersTab({ managers }: { managers: PendingManagerRow[] }) {
         body: JSON.stringify({ id }),
       });
       if (!res.ok) { setError("Approval failed."); return; }
+      const person = managers.find((row) => row.id === id);
+      await noteNoMail(res, "Account approved", personToTell(person?.display_name, person?.email, "the manager"));
       router.refresh();
     } catch { setError("Network error."); } finally { setLoading(null); }
   }

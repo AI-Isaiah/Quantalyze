@@ -454,9 +454,11 @@ describe("POST /api/strategies/csv-finalize — CONTRIB-02 private-by-default co
 
     it("the alert goes out even when the classification write after the fold answers 503", async () => {
       // The compare-and-set matches no row: the fresh arm's 'raced' refusal.
-      updateMock.mockReturnValueOnce({
-        is: () => ({ select: async () => ({ data: [], error: null }) }),
-      } as never);
+      // The service client writes it, scoped by id, owner and status (Phase 305).
+      const raced = { is: () => ({ select: async () => ({ data: [], error: null }) }) };
+      adminFromMock.mockReturnValueOnce({
+        update: () => ({ eq: () => ({ eq: () => ({ eq: () => raced }) }) }),
+      });
       const consoleWarn = vi.spyOn(console, "warn").mockImplementation(() => {});
       const res = await POST(
         makeRequest(

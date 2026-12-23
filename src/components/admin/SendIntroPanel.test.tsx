@@ -167,9 +167,10 @@ describe("SendIntroPanel — submit guards (M-0388)", () => {
 
 describe("SendIntroPanel — a stored introduction that needs follow-up", () => {
   it.each([
-    ["no mail provider", { email_configured: false }, /email is not set up, so nobody was notified/i],
-    ["a missing audit record", { email_configured: true, audit_warning: "Add the audit entry by hand." }, /add the audit entry by hand/i],
-  ])("%s is shown, and closing then refreshes the queue", async (_label, body, text) => {
+    ["no mail provider", { email_configured: false }, /^Intro recorded\. No email went out, so tell the allocator and the manager yourself\.$/, true],
+    ["a missing audit record", { email_configured: true, audit_warning: "Add the audit entry by hand." }, /^Add the audit entry by hand\.$/, false],
+    ["both", { email_configured: false, audit_warning: "Add the audit entry by hand." }, /^Add the audit entry by hand\. Intro recorded\. No email went out/, true],
+  ])("%s is shown, and closing then refreshes the queue", async (_label, body, text, noEmail) => {
     // WHY: closing at once would read as "sent" while nobody has heard of it.
     installRoutedFetch({ holdings: [{ id: "h1", name: "Old Strat" }], sendResponse: { ok: true, body } });
     const { onSuccess, onClose } = renderPanel();
@@ -183,6 +184,7 @@ describe("SendIntroPanel — a stored introduction that needs follow-up", () => 
 
     fireEvent.click(screen.getByRole("button", { name: "Done" }));
     expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledWith(noEmail);
     expect(onClose).not.toHaveBeenCalled();
   });
 });
@@ -282,5 +284,34 @@ describe("SendIntroPanel - empty holdings copy (D-04)", () => {
     ).toBeInTheDocument();
     expect(screen.getByText("No current holdings in this allocation.")).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/portfolio/i);
+  });
+});
+
+// Phase 311 D-09: a recorded intro is not a sent message. Without a sender no
+// mail ever went out, also when the first answer was lost.
+describe("SendIntroPanel - an intro that is already recorded", () => {
+  it("a repeat without a mail sender tells the admin to tell both sides", async () => {
+    installRoutedFetch({
+      holdings: [{ id: "h1", name: "Old Strat" }],
+      sendResponse: {
+        ok: true,
+        body: { was_already_sent: true, email_configured: false },
+      },
+    });
+    const { onSuccess } = renderPanel();
+    await screen.findByRole("combobox");
+    fireEvent.click(screen.getByRole("button", { name: /send intro/i }));
+    await screen.findByText(
+      "This intro is already recorded, but no email went out for it. Tell the allocator and the manager yourself.",
+    );
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it("the banner says recorded, never sent", async () => {
+    installRoutedFetch({ holdings: [{ id: "h1", name: "Old Strat" }] });
+    renderPanel({ alreadySent: true });
+    await screen.findByRole("combobox");
+    expect(screen.getByText("Intro already recorded")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/already sent/i);
   });
 });
