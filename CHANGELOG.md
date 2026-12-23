@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.162.49] - 2026-12-23 — Phase 308 TRUEPANELS PR-2: a factsheet's trades run through a named day, new trades arrive every night, and Bybit funding payments are no longer counted as trades
+
+The Trades & positions panel said it covered the whole record, but fills were stored only at onboarding or on a manual re-read, so it stood still from 1 October or 20 November. One published strategy showed 68 open positions while its venue had 1.
+
+### Root cause
+- **Bybit's execution list also returns funding payments** (`execType` `Funding`), each carrying the whole position size as its quantity. The reader stored them as trades, so every funding payment opened the position again and nothing closed it. On PROD that was 2,563 rows on two strategies.
+- **A strategy that moved to another venue kept the old venue's fills.** 66 of the 68 open positions belonged to the published strategy's earlier Bybit account.
+- **The nightly `reconcile_strategy` job already read new fills and threw them away** after comparing them.
+
+### Fixed
+- The Bybit reader leaves funding payments out. Migration `20261223030000_drop_bybit_funding_rows_stored_as_fills.sql` deletes the stored ones, by shape and never by id. Funding amounts live in `funding_fees` and are not touched.
+- The panel and the position matcher count only fills of the venue of the strategy's current key. If that venue cannot be read, the panel says it could not be computed instead of counting every venue.
+
+### Added
+- **New fills are stored every night** by `reconcile_strategy` (03:30 UTC, after the derives), from the last stored fill on, oldest first. The job is a side job: a failure cannot change a strategy's published status, and it enqueues nothing.
+- **It never stores past a hole.** It stores nothing, and logs an error, when a read was cut short, started later than asked because the venue no longer serves those days, or met an OKX contract whose size is unknown, and when an earlier sync recorded days it did not read. A Bybit read stopped by its time budget keeps its completed weeks and the retry goes on from there.
+- A Binance read starts three days before the last stored fill, because a newly traded symbol is known only from the daily position snapshot.
+- New fills on a strategy whose venue has no stored fill are reported as an error: it needs a sync.
+
+### Changed
+- The panel reads "Computed from the strategy's trades through {day}." Until a strategy is computed again it reads "Computed from the strategy's stored trades."
+- The factsheet payload cache version goes to v37.
+
+### Notes
+- **No headline return, risk figure or MT5 figure moves.** Fills feed only this panel, the trade counts in the admin review and the wizard's trade gate. MT5 stores no fills.
+- **After the Railway deploy, count the Bybit `Funding` fills on PROD once and run the migration's DELETE again if any are left.** The migration applies before the new worker is live, so a sync in between could store some again.
+- Known limits: a Binance symbol opened and closed between two daily snapshots is never found; an OKX backlog above 10,000 fills per instrument type stores nothing and logs an error every night; two venue accounts on the same exchange cannot be told apart, because `trades` carries no key id.
+- The open count is still worked out from fills, so a position that was already open when the stored fills begin can be wrong. Taking the count from the venue's own position snapshot is a founder decision.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
