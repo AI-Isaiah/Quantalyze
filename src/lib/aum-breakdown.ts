@@ -52,7 +52,12 @@ export const NO_CAPITAL_EXIT_REASONS = ["dust", "nonpositive"] as const;
 export type NoCapitalExitReason = (typeof NO_CAPITAL_EXIT_REASONS)[number];
 
 /** One key the compose left out of AUM by its anchor, with the closed reason. No amount ever travels with it. */
-export type KeyOmission = { apiKeyId: string; reason: KeyOmissionReason };
+export type KeyOmission = {
+  apiKeyId: string;
+  reason: KeyOmissionReason;
+  /** `nonpositive` only (Phase 302): the ISO day the account first had no capital, null when not known. */
+  day?: string | null;
+};
 /** One key whose live read found no capital after `day` (the last day the book counts it). */
 export type NoCapitalExitedKey = {
   apiKeyId: string;

@@ -4723,7 +4723,9 @@ function readStoredKeyList<T extends { apiKeyId: string }>(
 
 /**
  * Phase 289 plan 08 (BAUM-03). The keys the compose left out of AUM by their anchor
- * (`payload.key_omissions`: `{api_key_id, reason}`, the reason one of the closed set).
+ * (`payload.key_omissions`: `{api_key_id, reason}`, the reason one of the closed set). A
+ * `nonpositive` entry also carries `day` (Phase 302); one that is null, absent (an older row) or not
+ * a calendar day reads null, because a key left out of AUM stays named.
  */
 export function readKeyOmissions(
   payload: unknown,
@@ -4737,7 +4739,10 @@ export function readKeyOmissions(
     (e) =>
       typeof e.reason === "string" &&
       (KEY_OMISSION_REASONS as readonly string[]).includes(e.reason)
-        ? { reason: e.reason as KeyOmissionReason }
+        ? {
+            reason: e.reason as KeyOmissionReason,
+            ...(e.reason === "nonpositive" ? { day: isCalendarDay(e.day) ? e.day : null } : {}),
+          }
         : null,
   );
 }

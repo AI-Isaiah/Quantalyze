@@ -275,6 +275,21 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
       ]);
     });
 
+    it("a nonpositive key_omissions entry prints the same line with its own day (302)", () => {
+      expect(one({ keyOmissions: [{ apiKeyId: "k", reason: "nonpositive", day: "2026-03-09" }] })).toEqual([
+        `${L}: no capital since ${formatDay("2026-03-09")}: the account's equity is zero or below. ${ACT_CHECK_IT}`,
+      ]);
+    });
+
+    // The compose writes null when the key's own row does not prove the day. The key stays named.
+    it("a nonpositive entry whose day is not known prints the line with a dash, never a day", () => {
+      for (const day of [null, undefined]) {
+        expect(one({ keyOmissions: [{ apiKeyId: "k", reason: "nonpositive", day }] })).toEqual([
+          `${L}: no capital since \u2014: the account's equity is zero or below. ${ACT_CHECK_IT}`,
+        ]);
+      }
+    });
+
     // A dust exit still holds up to $100, so "zero or below" would be false for it.
     it("a dust no_capital_exited_keys entry prints the dust line, never 'zero or below'", () => {
       expect(one({ noCapitalExitedKeys: [{ apiKeyId: "k", reason: "dust", day: "2026-03-09" }] })).toEqual([
@@ -512,9 +527,9 @@ describe("289-08 S3: every reachable reason is a registry line or a named awaiti
     }
   });
 
-  it("test_every_reachable_reason_is_mapped_or_awaiting: only the nonpositive omission awaits (q1-copy ruled the two departed reasons; q2-backend holds nonpositive for the backend day)", () => {
+  it("test_every_reachable_reason_is_mapped_or_awaiting: nothing awaits (q1-copy ruled the two departed reasons; Phase 302 writes the day q2-backend waited for)", () => {
     expect([...S3_AWAITING_RULING.departed]).toEqual([]);
-    expect([...S3_AWAITING_RULING.omission]).toEqual(["nonpositive"]);
+    expect([...S3_AWAITING_RULING.omission]).toEqual([]);
     for (const reason of PINNED_DEPARTED_REASONS) {
       const target = (S3_REASON_TABLES.departed as Record<string, string>)[reason];
       expect(target === "awaiting" || target.startsWith("allocation."), reason).toBe(true);

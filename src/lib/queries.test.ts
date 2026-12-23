@@ -2337,6 +2337,19 @@ describe("keyOmissions and noCapitalExitedKeys: the compose's out-of-AUM lists r
     ]);
   });
 
+  // Phase 302: a `nonpositive` entry carries the day the account first had no capital. A key left out
+  // of AUM stays named whatever its day is, so an unknown or damaged day reads null.
+  it.each([
+    ["an ISO day", { day: "2026-10-01" }, "2026-10-01"],
+    ["null: the compose could not prove a day", { day: null }, null],
+    ["no field: a row composed before Phase 302", {}, null],
+    ["a day not on the calendar", { day: "2026-02-31" }, null],
+    ["a day that is not a string", { day: 20261001 }, null],
+  ])("reads a nonpositive omission's day: %s", (_label, stored, day) => {
+    const result = call(row({ key_omissions: [{ api_key_id: "K1", reason: "nonpositive", ...stored }] }));
+    expect(result.keyOmissions).toEqual([{ apiKeyId: "K1", reason: "nonpositive", day }]);
+  });
+
   it("a REFUSED book (not trustworthy, rebuilding) still names its omissions: the line explains the refusal", () => {
     const result = call(
       row(

@@ -95,12 +95,12 @@ const DEPARTED_LINE: Record<DepartedHistoryReason, DepartedLineId | "awaiting"> 
 };
 
 /**
- * What a `key_omissions` reason prints. `nonpositive` needs a `{day}` the omission does not carry:
- * founder ruling q2-backend (2026-12-21) holds it in the awaiting set until the backend writes
- * that day, then 288's no-capital line is used verbatim. No UI copy is invented for it.
+ * What a `key_omissions` reason prints. `nonpositive` prints 288's no-capital line with the day the
+ * compose wrote (Phase 302, founder ruling q2-backend), and the registry's "—" when it is null.
  */
 type OmissionLine =
   | "allocation.not-in-aum.dust"
+  | "allocation.not-in-aum.no-capital"
   | "allocation.not-in-aum.unit"
   | "allocation.not-in-aum.balance-failed"
   | "allocation.not-in-aum.not-computable"
@@ -108,7 +108,7 @@ type OmissionLine =
 
 const OMISSION_LINE: Record<KeyOmissionReason, OmissionLine | "awaiting"> = {
   dust: "allocation.not-in-aum.dust",
-  nonpositive: "awaiting",
+  nonpositive: "allocation.not-in-aum.no-capital",
   balance_error: "allocation.not-in-aum.balance-failed",
   nonfinite: "allocation.not-in-aum.not-computable",
   flow_drop: "allocation.not-in-aum.not-computable",
@@ -117,9 +117,9 @@ const OMISSION_LINE: Record<KeyOmissionReason, OmissionLine | "awaiting"> = {
 };
 
 /**
- * The reasons a reachable decision or omission can carry that render NO line yet (plan 289-13:
- * the departed reasons were ruled, only the `nonpositive` omission still awaits the backend's
- * day): they are named here so a test can enumerate them, never a silent blank.
+ * The reasons a reachable decision or omission can carry that render NO line yet. Empty since Phase
+ * 302 gave the `nonpositive` omission its day. A reason added without a line is named here, so a
+ * test can enumerate it, never a silent blank.
  * Derived from the two tables above, so the set cannot drift from the mapping.
  */
 export const S3_AWAITING_RULING = {
@@ -332,6 +332,8 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
         return null;
       case "allocation.not-in-aum.dust":
         return dustLine(label);
+      case "allocation.not-in-aum.no-capital":
+        return { id: lineId, segments: degradeSegments(lineId, { label, day: omission.day ?? "" }) };
       case "allocation.not-in-aum.unit": {
         const unit = key?.account_currency?.trim();
         // A unit the key list does not carry cannot be printed; the honest line that needs none.
