@@ -194,11 +194,16 @@ END
 $f$;
 
 CREATE FUNCTION pg_temp.bd_grow_series(p_outcome uuid, p_upto integer, p_day30 numeric DEFAULT 1.10) RETURNS void
-LANGUAGE sql AS $f$
-  UPDATE public.strategy_analytics sa
-     SET returns_series = pg_temp.bd_series_upto(bo.allocated_at, p_upto, p_day30)
-    FROM public.bridge_outcomes bo
-   WHERE bo.id = p_outcome AND sa.strategy_id = bo.strategy_id
+LANGUAGE plpgsql AS $f$
+DECLARE
+  v_s     uuid;
+  v_start date;
+BEGIN
+  SELECT strategy_id, allocated_at INTO STRICT v_s, v_start FROM public.bridge_outcomes WHERE id = p_outcome;
+  UPDATE public.strategy_analytics
+     SET returns_series = pg_temp.bd_series_upto(v_start, p_upto, p_day30)
+   WHERE strategy_id = v_s;
+END
 $f$;
 
 -- A decision. A bridge_recommended one names a strategy and exactly one of an original
