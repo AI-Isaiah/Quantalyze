@@ -145,8 +145,9 @@ describe("no-store coverage: audited tenant-data routes stamp NO_STORE_HEADERS",
   // Lineage 2026-11-07 (Phase 195 WR-03): 38 → 37, portfolio-documents deleted.
   // Lineage 2026-11-10 (Phase 200 plan 01): 37 → 38, the keys feeds route.
   // Lineage 2026-11-20 (Phase 219 gap, plan 06): 38 -> 39, the account email route.
-  it("locks the full audited tenant-data surface (39 routes)", () => {
-    expect(MUST_STAMP_NO_STORE.length).toBe(39);
+  // Lineage 2026-12-23 (Phase 315): 39 -> 40, the strategy edit route.
+  it("locks the full audited tenant-data surface (40 routes)", () => {
+    expect(MUST_STAMP_NO_STORE.length).toBe(40);
     expect(new Set(MUST_STAMP_NO_STORE).size).toBe(MUST_STAMP_NO_STORE.length);
   });
 
