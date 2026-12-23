@@ -255,3 +255,7 @@ Two HIGH and three MEDIUM, the first four reproduced by the reviewer. All fixed 
 - **MEDIUM:** a strategy without any fill could stay stale for ever after a failed first sync.
 - **MEDIUM:** a failed Binance position read was reported as clean.
 - **MEDIUM:** no test held the 80-day limit; any limit from 1 to 119 days passed.
+
+## Round 5: the new cut of #1601 (at `11779c04f`)
+
+An independent reviewer read the audit-row event and the split: nothing at MEDIUM or above, and nothing needs code or a migration from #1605. 14 of the 17 analytics files are byte-identical to the code reviewed in rounds 1 to 4.

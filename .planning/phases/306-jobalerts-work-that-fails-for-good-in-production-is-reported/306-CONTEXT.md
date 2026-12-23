@@ -121,3 +121,15 @@ This replaces the "last fill sync" signal of D-09 and the 25 h window of D-10. T
 - A clamped read is accepted when any clean report of the last 80 days exists, also with bad nights since: that night was whole, and tonight's read covers every day after it. Clean reports from before `_STORED_WHOLE_SINCE` (2027-01-01) do not count, because the old job stored nothing. **The deploy must come before that date, or the date must move.**
 - A failed Binance position read fails the job. It was taken for an account without open positions.
 - #1601 merges after #1605.
+
+## Amendment 2026-12-23 (evening): three PRs instead of one
+
+The coordinating session asked that this phase can go live without #1605, whose migration removes rows and waits for the founder.
+
+- **#1645** (shipped inside batch PR #1647): a failed process-key attempt alerts, the alert on silence is gone.
+- **#1601**: job-failure alerts, JSON logs, cron check-ins and the audit-row event. Based on `main`, no migration, no stored data. It needs nothing from #1605.
+- **Reconciliation alert** (local branch `phase-306-reconcile`): its own PR after #1605, because it reads what #1605's nightly job stored. It needs that code, not that migration. `_STORED_WHOLE_SINCE` must lie after the real deploy, so a later merge sets a later date.
+
+**New decision: a process-key attempt whose audit row could not be written raises one Sentry event**, at most one an hour per process, with the error class only. It is sent in an empty context, because the request's Sentry scope would add the body and headers. An attempt without a user sends nothing: `log_audit_event_service` refuses a NULL user, so every landing-page check fails that write by design.
+
+A scheduled browser run through the wizard is booked as `[306-WIZARD-BROWSER-CHECK]` in `TODOS.md`, trigger: the first customer.

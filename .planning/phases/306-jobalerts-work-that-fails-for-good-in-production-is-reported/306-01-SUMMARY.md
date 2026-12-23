@@ -100,3 +100,15 @@ Both created files exist, and the five commits are on the branch.
 | signed urls and long hex ids give one class | removal of both from the text dropped | 2 failed | 2 passed |
 | a refused resync is sent | the `onboard` condition dropped | 2 failed, 4 passed | 6 passed |
 | example symbol and venue error page give one class (`9d22b454f`) | code before the fix | 2 failed | passed |
+
+## PROOF-01 for the audit-row event (`11779c04f`)
+
+| Gate | Neuter | RED | GREEN |
+|---|---|---|---|
+| no request data in the event | the empty context removed | 1 failed | passed |
+| at most one an hour | the limit removed | 1 failed | passed |
+| nothing for an attempt without a user | the check removed | 1 failed | passed |
+| one event, not two | the channel's own log line left on | 1 failed | passed |
+| the event exists | the call removed | 1 failed | passed |
+
+427 tests in the nine touched files pass, mypy strict is clean on the eight changed modules.
