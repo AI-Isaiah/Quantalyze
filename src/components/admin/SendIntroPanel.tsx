@@ -12,7 +12,8 @@ interface Props {
   candidate: CandidateRow;
   alreadySent: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  /** `emailWarning` is set when the intro was recorded but no mail went out. */
+  onSuccess: (emailWarning?: string) => void;
 }
 
 type Holding = { id: string; name: string };
@@ -126,9 +127,13 @@ export function SendIntroPanel({
         throw new Error(body.error || "Failed to send intro");
       }
       if (body.was_already_sent) {
-        setError("Intro already exists for this allocator × strategy pair. No new message sent.");
+        setError(
+          body.email_warning
+            ? "This intro is already recorded, but no email went out for it. Tell the allocator and the manager yourself."
+            : "Intro already exists for this allocator × strategy pair. No new message sent.",
+        );
       } else {
-        onSuccess();
+        onSuccess(body.email_warning);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
@@ -180,11 +185,11 @@ export function SendIntroPanel({
         {/* Already-sent banner */}
         {alreadySent && (
           <div className="px-6 py-4 border-b border-border bg-negative/5">
-            <p className="text-small text-negative font-semibold">Intro already sent</p>
+            <p className="text-small text-negative font-semibold">Intro already recorded</p>
             <p className="mt-1 text-caption text-text-secondary">
               There&apos;s already a contact request for this allocator ×
-              strategy pair. You can still close this panel and send a new
-              message through your usual channel.
+              strategy pair. It does not mean an email went out, so make sure
+              both sides know.
             </p>
           </div>
         )}

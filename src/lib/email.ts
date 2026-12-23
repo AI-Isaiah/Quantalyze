@@ -27,6 +27,14 @@ const resend = process.env.RESEND_API_KEY
   ? new Resend(process.env.RESEND_API_KEY)
   : null;
 
+/**
+ * Whether `send()` has a key and a sender at all. The admin routes that mail
+ * after they answer use it to tell the admin that no mail will go out.
+ */
+export function isEmailConfigured(): boolean {
+  return resend !== null && getPlatformEmail() !== null;
+}
+
 // Lazy singleton admin client for the notification_dispatches audit trail.
 // Avoids re-instantiating the Supabase client on every send() call (notable
 // under alert-digest fan-out where one digest triggers N sends). Stored as

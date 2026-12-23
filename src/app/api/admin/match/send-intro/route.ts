@@ -10,6 +10,7 @@ import {
   isRateLimitMisconfigured,
 } from "@/lib/ratelimit";
 import {
+  isEmailConfigured,
   notifyAllocatorOfAdminIntro,
   notifyManagerOfAdminIntro,
 } from "@/lib/email";
@@ -33,6 +34,8 @@ import { NO_STORE_HEADERS } from "@/lib/api/headers";
 // JSON body is capped via Content-Length (M-0284).
 const ADMIN_NOTE_MAX = 4000;
 const MAX_JSON_BODY_BYTES = 32_000;
+/** Shown by the match queue, which tells the admin to write to both sides. */
+const NO_EMAIL_WARNING = "Intro recorded but no email was sent.";
 
 // audit-2026-05-07 fix-loop — Allowable shape post-validation. The runtime guards
 // narrow the optional fields to required strings; codify that in a typed shape
@@ -625,6 +628,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           match_decision_id: row?.match_decision_id ?? null,
           note_applied: !wasAlreadySent,
           audit_warning: "Intro committed but the audit record could not be written. Add the audit entry by hand; do not re-send.",
+          // A first send returns here before the mails are dispatched below.
+          email_warning:
+            wasAlreadySent && isEmailConfigured() ? undefined : NO_EMAIL_WARNING,
         },
         { status: 207, headers: NO_STORE_HEADERS },
       );
@@ -672,6 +678,8 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // did not apply the new note (was_already_sent=true → RPC returned the
       // old row unchanged, note was silently dropped).
       note_applied: !wasAlreadySent,
+      // Also on a repeat: with no sender, no mail ever went out for this intro.
+      email_warning: isEmailConfigured() ? undefined : NO_EMAIL_WARNING,
     },
     { headers: NO_STORE_HEADERS },
   );

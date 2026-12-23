@@ -262,3 +262,32 @@ describe("SendIntroPanel - empty holdings copy (D-04)", () => {
     expect(document.body.textContent).not.toMatch(/portfolio/i);
   });
 });
+
+// Phase 311 D-09: a recorded intro is not a sent message. Without a sender no
+// mail ever went out, also when the first answer was lost.
+describe("SendIntroPanel - an intro that is already recorded", () => {
+  it("a repeat whose answer carries email_warning tells the admin to tell both sides", async () => {
+    installRoutedFetch({
+      holdings: [{ id: "h1", name: "Old Strat" }],
+      sendResponse: {
+        ok: true,
+        body: { was_already_sent: true, email_warning: "Intro recorded but no email was sent." },
+      },
+    });
+    const { onSuccess } = renderPanel();
+    await screen.findByRole("combobox");
+    fireEvent.click(screen.getByRole("button", { name: /send intro/i }));
+    await screen.findByText(
+      "This intro is already recorded, but no email went out for it. Tell the allocator and the manager yourself.",
+    );
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it("the banner says recorded, never sent", async () => {
+    installRoutedFetch({ holdings: [{ id: "h1", name: "Old Strat" }] });
+    renderPanel({ alreadySent: true });
+    await screen.findByRole("combobox");
+    expect(screen.getByText("Intro already recorded")).toBeTruthy();
+    expect(document.body.textContent).not.toMatch(/already sent/i);
+  });
+});

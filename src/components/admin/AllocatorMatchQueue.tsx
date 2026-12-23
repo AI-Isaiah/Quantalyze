@@ -212,6 +212,9 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
   // silently. Kept apart from `error`, whose early return would replace the
   // whole queue with the error card for what is not a failure.
   const [recomputeNotice, setRecomputeNotice] = useState<string | null>(null);
+  // Intros that sent no mail, one line each. Apart from `recomputeNotice`, which
+  // every reload clears: the admin still has to act on these.
+  const [introNotices, setIntroNotices] = useState<string[]>([]);
 
   // Track in-flight load requests to prevent a stale response from overwriting
   // a newer one. Incremented on each load(); responses only apply if they match
@@ -242,6 +245,7 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
     setLoading(true);
     setError(null);
     setRecomputeNotice(null);
+    setIntroNotices([]);
   }
 
   // The handlers' reload (decision saved, recompute done, Retry). Awaitable on
@@ -546,6 +550,16 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
           className="rounded-md border border-accent/30 bg-accent/5 px-4 py-3"
         >
           <p className="text-small text-text-primary">{recomputeNotice}</p>
+        </div>
+      )}
+      {introNotices.length > 0 && (
+        <div
+          role="status"
+          className="space-y-1 rounded-md border border-accent/30 bg-accent/5 px-4 py-3"
+        >
+          {introNotices.map((notice, i) => (
+            <p key={i} className="text-small text-text-primary">{notice}</p>
+          ))}
         </div>
       )}
 
@@ -919,8 +933,20 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
           candidate={sendIntroFor}
           alreadySent={sentStrategyIds.has(sendIntroFor.strategy_id)}
           onClose={() => setSendIntroFor(null)}
-          onSuccess={() => {
+          onSuccess={(emailWarning) => {
             setSendIntroFor(null);
+            if (emailWarning) {
+              // D-17: the same name rule as the panel's own heading.
+              const strategy = displayStrategyName(sendIntroFor.strategies, {
+                visible: isDiscoveryVisible(sendIntroFor.strategies ?? {}, null),
+              });
+              const allocator =
+                profile.display_name || profile.company || profile.email || "the allocator";
+              setIntroNotices((prev) => [
+                ...prev,
+                `Intro for ${strategy} recorded. No email went out, so tell ${allocator} and the manager yourself.`,
+              ]);
+            }
             load();
           }}
         />

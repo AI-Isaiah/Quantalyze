@@ -1127,3 +1127,56 @@ describe("<AllocatorMatchQueue> - mandate copy and decision dates (D-06, D-11)",
     for (const el of stamps) expect(el.className).toContain("whitespace-nowrap");
   });
 });
+
+// Phase 311 D-09: the panel closes on success, so the queue carries the note.
+describe("<AllocatorMatchQueue> - an intro that sent no mail says so", () => {
+  function mount(email_warning: string | undefined) {
+    const base = buildPayload();
+    const [first] = base.candidates;
+    const second = {
+      ...first,
+      id: "cand-2",
+      strategy_id: "strat-2",
+      rank: 2,
+      strategies: { ...first.strategies, id: "strat-2", name: "Beta Two", codename: "beta" },
+    };
+    const payload = { ...base, candidates: [first, second] };
+    vi.spyOn(global, "fetch").mockImplementation(async (input) => {
+      const url = String(input);
+      const body = url.includes("/send-intro")
+        ? { success: true, was_already_sent: false, email_warning }
+        : url.includes("/holdings")
+          ? { holdings: [{ id: "h1", name: "Old Strat" }] }
+          : payload;
+      return new Response(JSON.stringify(body), { status: 200 });
+    });
+    render(<AllocatorMatchQueue allocatorId={ALLOCATOR_ID} />);
+  }
+
+  /** Sends the intro of the nth shortlist card and waits for the reload. */
+  async function sendIntro(nth: number) {
+    fireEvent.click((await screen.findAllByRole("button", { name: "Send intro \u2192" }))[nth]);
+    await screen.findByRole("combobox", { name: /Underperformer/ });
+    fireEvent.click(screen.getByRole("button", { name: "Send intro" }));
+    await waitFor(() =>
+      expect(screen.queryByRole("combobox", { name: /Underperformer/ })).toBeNull(),
+    );
+    await screen.findAllByRole("button", { name: "Send intro \u2192" });
+  }
+
+  it("two intros in a row leave two notes, each naming its strategy", async () => {
+    mount("Intro recorded but no email was sent.");
+    await sendIntro(0);
+    await sendIntro(1);
+    expect(screen.getAllByText(/No email went out/).map((n) => n.textContent)).toEqual([
+      "Intro for alpha recorded. No email went out, so tell Demo Allocator and the manager yourself.",
+      "Intro for beta recorded. No email went out, so tell Demo Allocator and the manager yourself.",
+    ]);
+  });
+
+  it("CONTROL: no note when the answer carries no warning", async () => {
+    mount(undefined);
+    await sendIntro(0);
+    expect(screen.queryByText(/No email went out/)).toBeNull();
+  });
+});

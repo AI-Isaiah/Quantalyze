@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent } from "@testing-library/react";
 import { DeleteAccountButton } from "./DeleteAccountButton";
 
@@ -14,5 +14,22 @@ describe("DeleteAccountButton confirmation copy", () => {
       ),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/portfolio/i);
+  });
+});
+
+// Phase 311 D-09: the product sends no mail, and a finished erasure bans the
+// account and clears its email. Being unable to sign in is the only sign.
+describe("DeleteAccountButton after the request", () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it("says how the user learns it is done, and promises no email", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response("{}", { status: 200 }));
+    render(<DeleteAccountButton />);
+    fireEvent.click(screen.getByRole("button", { name: "Request account deletion" }));
+    fireEvent.click(screen.getByRole("button", { name: "Confirm deletion request" }));
+    const sent = await screen.findByText(/Deletion request received\./);
+    expect(sent.textContent).toBe(
+      "Deletion request received. We review it first and complete the deletion within 30 days, per our privacy policy. We do not send an email: once it is done, you are signed out and can no longer sign in.",
+    );
   });
 });

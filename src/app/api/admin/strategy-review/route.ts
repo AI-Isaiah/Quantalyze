@@ -8,7 +8,7 @@ import { isComputedAnalytics, isRecomputeOverStoredResult } from "@/lib/closed-s
 import { hasStoredAnalyticsResult } from "@/lib/stored-analytics-result";
 import { assertSameOrigin } from "@/lib/csrf";
 import { adminActionLimiter, checkLimit } from "@/lib/ratelimit";
-import { notifyManagerApproved } from "@/lib/email";
+import { isEmailConfigured, notifyManagerApproved } from "@/lib/email";
 import { checkStrategyGate, isDailyReturnsSourced, StrategyGateUnevaluableError, STRATEGY_GATE_MIN_TRADES, STRATEGY_GATE_MIN_CSV_ROWS } from "@/lib/strategyGate";
 import { logAuditEventAsUser } from "@/lib/audit";
 // 140.4-16 / WR-04 — this route imports NONE of the three seam modules, so
@@ -584,5 +584,13 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ success: true });
+  // A rejection never mails; an approval mails after this answer, so the only
+  // thing known here is whether a sender exists. AdminTabs shows the warning.
+  const emailWarning =
+    action === "reject"
+      ? "Strategy sent back. A rejection sends no email."
+      : isEmailConfigured()
+        ? undefined
+        : "Strategy approved but no email was sent.";
+  return NextResponse.json({ success: true, email_warning: emailWarning });
 }

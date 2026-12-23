@@ -608,7 +608,7 @@ describe("TearSheet page - what the print view keeps around the opening view", (
     expect(heading.textContent).toMatch(/^Interested in .+\?$/);
     const block = heading.closest("section") as HTMLElement;
     expect(block.textContent).toContain(
-      "Request an introduction through Quantalyze. The manager will be notified and will respond directly.",
+      "Request an introduction through Quantalyze. The manager sees the request on their Strategies page and accepts or declines it. The answer appears on the factsheet.",
     );
     expect(block.className).toContain("border-t");
     expect(block.className).not.toContain("print:hidden");

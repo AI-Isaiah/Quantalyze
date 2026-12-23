@@ -314,8 +314,9 @@ export default async function TearSheetPage({
           Interested in {displayName}?
         </p>
         <p className="mt-1 text-caption text-text-secondary">
-          Request an introduction through {PLATFORM_NAME}. The manager will be
-          notified and will respond directly.
+          Request an introduction through {PLATFORM_NAME}. The manager
+          sees the request on their Strategies page and accepts or declines it.
+          The answer appears on the factsheet.
         </p>
         <Link
           href={buildFactsheetHref(strategy.id)}

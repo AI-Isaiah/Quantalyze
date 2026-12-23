@@ -163,11 +163,15 @@ vi.mock("@/lib/audit", () => ({
     userId: string,
     event: unknown,
   ) => {
+    if (auditControl.fail) throw new Error("audit down");
     auditCalls.push({ userId, event });
   },
 }));
 
+const emailState = vi.hoisted(() => ({ configured: true }));
+const auditControl = vi.hoisted(() => ({ fail: false }));
 vi.mock("@/lib/email", () => ({
+  isEmailConfigured: () => emailState.configured,
   notifyAllocatorOfAdminIntro: async () => {
     dispatchCalls.count += 1;
     if (dispatchControl.rejectAllocator) {
@@ -406,6 +410,8 @@ function resetState() {
   dispatchControl.rejectAllocator = false;
   sentryCalls.length = 0;
   adminClientCalls.count = 0;
+  emailState.configured = true;
+  auditControl.fail = false;
 }
 
 describe("POST /api/admin/match/send-intro — auth + CSRF + RFC 7235 (P444)", () => {
@@ -1151,5 +1157,55 @@ describe("NEW-C34-03 — was_already_sent emits intro.resend_noop not intro.send
     expect(auditCalls.length).toBe(1);
     const event = auditCalls[0].event as { action: string };
     expect(event.action).toBe("intro.send");
+  });
+});
+
+// Phase 311 D-09: the mails go out after the response, so the answer itself must
+// say when none will.
+describe("POST /api/admin/match/send-intro - email_warning", () => {
+  beforeEach(() => {
+    resetState();
+    vi.resetModules();
+  });
+
+  const WARNING = "Intro recorded but no email was sent.";
+
+  async function send() {
+    const { POST } = await importRoute();
+    const res = await POST(makeReq());
+    return { status: res.status, warning: (await res.json()).email_warning };
+  }
+
+  it("is absent when a mail sender is configured", async () => {
+    expect(await send()).toEqual({ status: 200, warning: undefined });
+  });
+
+  it("is set when no mail sender is configured", async () => {
+    emailState.configured = false;
+    expect(await send()).toEqual({ status: 200, warning: WARNING });
+  });
+
+  it.each([
+    [false, WARNING],
+    [true, undefined],
+  ])("on a repeat with a sender configured=%s it is %j", async (configured, warning) => {
+    emailState.configured = configured;
+    rpcState.data = [
+      { contact_request_id: "cr-1", match_decision_id: "md-1", was_already_sent: true },
+    ];
+    expect(await send()).toEqual({ status: 200, warning });
+    // The same repeat when its audit write fails.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    auditControl.fail = true;
+    expect(await send()).toEqual({ status: 207, warning });
+    vi.restoreAllMocks();
+  });
+
+  it("is set when the audit write fails, because that path returns before the mails", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    auditControl.fail = true;
+    expect(await send()).toEqual({ status: 207, warning: WARNING });
+    expect(dispatchCalls.count).toBe(0);
+    vi.restoreAllMocks();
   });
 });
