@@ -13778,6 +13778,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _anchor_null_reason = "balance_error"
         elif not math.isfinite(_anchor_basis):
             _anchor_null_reason = "nonfinite"
+        elif _anchor_basis == 0.0 and int(returns.notna().sum()) < 2:
+            # 293 (D1): exactly nothing in it and no return series stored: an account that
+            # has not traded. It is left out by name, like dust. An emptied account with a
+            # history, and a negative balance, stay ``nonpositive``.
+            _anchor_null_reason = "dust"
         elif _anchor_basis <= 0.0:
             _anchor_null_reason = "nonpositive"
         elif abs(_anchor_basis) <= DUST_NAV_FLOOR:

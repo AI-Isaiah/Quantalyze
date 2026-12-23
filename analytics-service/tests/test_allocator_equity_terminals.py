@@ -161,9 +161,11 @@ def _carried() -> dict[str, Any]:
 
 def _rotated_out() -> dict[str, Any]:
     """A holds days 1-3 and hands its capital to B, which holds days 4-5: a coverage seam. A is
-    rotated out and has no level on the curve's last day."""
+    rotated out (the job names it departed) and has no level on the curve's last day."""
     return _compose(
-        {"A": _flat(DAYS[:3]), "B": _flat(DAYS[3:])}, {"A": A_LEVEL, "B": B_LEVEL}
+        {"A": _flat(DAYS[:3]), "B": _flat(DAYS[3:])},
+        {"A": A_LEVEL, "B": B_LEVEL},
+        departed_end_by_key={"A": DAYS[2]},
     )
 
 
