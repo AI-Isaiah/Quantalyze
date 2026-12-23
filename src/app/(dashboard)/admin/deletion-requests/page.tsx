@@ -183,7 +183,10 @@ export default async function AdminDeletionRequestsPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         {!r.completed_at && !r.rejected_at && (
-                          <DeletionRequestActions requestId={r.id} />
+                          <DeletionRequestActions
+                            requestId={r.id}
+                            who={profile?.email ?? profile?.display_name ?? "an account that no longer exists"}
+                          />
                         )}
                       </td>
                     </tr>

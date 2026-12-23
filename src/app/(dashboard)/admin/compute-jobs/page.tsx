@@ -4,13 +4,8 @@ import { isAdminUser } from "@/lib/admin";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/layout/PageHeader";
-import {
-  computeJobErrorKindLabel,
-  computeJobKindLabel,
-  computeJobStatusLabel,
-  venueLabel,
-} from "@/lib/display-labels";
-import { formatDayTime } from "@/lib/utils";
+import { ComputeJobsTable } from "@/components/admin/ComputeJobsTable";
+import { computeJobStatusLabel } from "@/lib/display-labels";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 
 export const metadata: Metadata = {
@@ -27,23 +22,13 @@ export default async function ComputeJobsPage() {
 
   // Parallel queries for fill health indicators
   const [jobsResult, fillHealthResult, dqfResult] = await Promise.all([
-    // Recent compute jobs, read from the `compute_jobs_admin` view so the
-    // strategy and portfolio NAMES arrive with the job (Phase 170.1.2 D-01).
-    //
-    // SECURITY (audit-2026-05-07 P97 / G12.A.2 — mig 117):
-    // The view does not expose `claim_token`, and this explicit column list
-    // must never gain it. claim_token is a capability token used by the worker
-    // fence (mark_compute_job_done / mark_compute_job_failed verify it before
-    // flipping the row). Leaking it to the admin UI lets anyone who can see
-    // this page race the worker by calling the mark RPCs with the leaked
-    // token. The view also joins the owner's email; this page shows names
-    // only, so that column stays out of the list. The src/__tests__/compute-jobs-claim-token-not-leaked.test.ts
-    // grep gate enforces the no-star rule on `compute_jobs`.
+    // The statuses of the 50 newest jobs, for the summary tile. The list itself is
+    // ComputeJobsTable's, through the admin route. SECURITY (P97 / G12.A.2, mig 117):
+    // an explicit list, never `*`: `claim_token` is the worker's capability token
+    // (src/__tests__/compute-jobs-claim-token-not-leaked.test.ts).
     admin
       .from("compute_jobs_admin")
-      .select(
-        "id, strategy_id, portfolio_id, strategy_name, portfolio_name, kind, status, attempts, max_attempts, last_error, error_kind, exchange, trade_count, created_at, updated_at",
-      )
+      .select("status")
       .order("updated_at", { ascending: false })
       .limit(50),
 
@@ -75,7 +60,10 @@ export default async function ComputeJobsPage() {
   }
   const jobs = jobsResult.data ?? [];
 
-  // Count strategies missing fills — RPC may not exist yet, fall back gracefully
+  if (fillHealthResult?.error) {
+    console.error("[admin/compute-jobs] missing-fills read failed", fillHealthResult.error);
+  }
+  // Count strategies missing fills; unknown is a dash, never a zero.
   const strategiesMissingFills = Array.isArray(fillHealthResult?.data)
     ? fillHealthResult.data.length
     : null;
@@ -83,7 +71,11 @@ export default async function ComputeJobsPage() {
   // Count analytics rows where position_metrics_failed is true (M-0023:
   // server-side JSONB count via head:true exact count, not a JS filter over
   // the full table).
-  const failedPositionMetrics = dqfResult.count ?? 0;
+  // A failed count is unknown, not a healthy 0.
+  if (dqfResult.error) {
+    console.error("[admin/compute-jobs] position metrics count failed", dqfResult.error);
+  }
+  const failedPositionMetrics = dqfResult.error ? null : (dqfResult.count ?? 0);
 
   // Job status summary
   const statusCounts: Record<string, number> = {};
@@ -95,143 +87,55 @@ export default async function ComputeJobsPage() {
     <>
       <PageHeader title="Compute jobs" description="Job queue monitoring and fill health" />
 
-      {/* Fill health indicators */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-8">
-        <HealthCard
-          label="Strategies Missing Fills"
-          value={strategiesMissingFills != null ? String(strategiesMissingFills) : "—"}
-          description="API-connected strategies with 0 fill rows"
-          variant={strategiesMissingFills != null && strategiesMissingFills > 0 ? "warning" : "ok"}
+      <div className="mb-8 grid grid-cols-1 divide-y divide-border border border-border bg-surface sm:grid-cols-3 sm:divide-x sm:divide-y-0">
+        <HealthTile
+          label="Strategies missing fills"
+          value={strategiesMissingFills}
+          description="Connected to an exchange, no fills stored"
+          warnAboveZero
         />
-        <HealthCard
-          label="Position Metrics Failed"
-          value={String(failedPositionMetrics)}
+        <HealthTile
+          label="Position metrics failed"
+          value={failedPositionMetrics}
           description="Analytics rows whose position metrics did not compute"
-          variant={failedPositionMetrics > 0 ? "warning" : "ok"}
+          warnAboveZero
         />
-        <HealthCard
-          label="Recent Jobs"
-          value={String(jobs.length)}
-          description={Object.entries(statusCounts)
-            .map(([s, c]) => `${computeJobStatusLabel(s)}: ${c}`)
-            .join(", ") || "No jobs"}
-          variant="neutral"
+        <HealthTile
+          label="Recent jobs"
+          value={jobs.length}
+          description={
+            Object.entries(statusCounts)
+              .map(([s, c]) => `${computeJobStatusLabel(s)}: ${c}`)
+              .join(", ") || "No jobs"
+          }
         />
       </div>
 
-      {/* Jobs table */}
-      <div className="bg-white border border-border rounded-lg overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full text-small">
-            <thead>
-              <tr className="border-b border-border bg-page">
-                {["Kind", "Status", "Target", "Attempts", "Exchange", "Trades", "Error", "Updated"].map((h) => (
-                  <th
-                    key={h}
-                    className="px-3 py-2 text-left text-micro font-medium uppercase tracking-wider text-text-muted"
-                  >
-                    {h}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {jobs.map((job) => (
-                <tr key={job.id} className="border-b border-border last:border-b-0 hover:bg-gray-50 transition-colors">
-                  <td className="px-3 py-2 font-metric text-caption text-text-primary">{computeJobKindLabel(job.kind)}</td>
-                  <td className="px-3 py-2">
-                    <StatusBadge status={job.status} />
-                  </td>
-                  <td className="px-3 py-2 text-caption text-text-muted font-metric truncate max-w-[120px]">
-                    {job.strategy_name ??
-                      job.portfolio_name ??
-                      (job.strategy_id
-                        ? "Unnamed strategy"
-                        : job.portfolio_id
-                          ? "Unnamed allocation"
-                          : "—")}
-                  </td>
-                  <td className="px-3 py-2 font-metric text-caption text-text-secondary">
-                    {job.attempts}/{job.max_attempts}
-                  </td>
-                  <td className="px-3 py-2 text-caption text-text-muted">{job.exchange ? venueLabel(job.exchange) : "—"}</td>
-                  <td className="px-3 py-2 font-metric text-caption text-text-secondary">
-                    {job.trade_count != null ? job.trade_count.toLocaleString() : "—"}
-                  </td>
-                  <td className="px-3 py-2 text-caption text-negative truncate max-w-[200px]" title={job.last_error ?? undefined}>
-                    {job.last_error
-                      ? job.error_kind
-                        ? `${computeJobErrorKindLabel(job.error_kind)}: ${job.last_error.slice(0, 60)}`
-                        : job.last_error.slice(0, 60)
-                      : "—"}
-                  </td>
-                  <td className="px-3 py-2 text-caption text-text-muted font-metric whitespace-nowrap">
-                    {formatDayTime(job.updated_at)}
-                  </td>
-                </tr>
-              ))}
-              {jobs.length === 0 && (
-                <tr>
-                  <td colSpan={8} className="px-3 py-8 text-center text-small text-text-muted">
-                    No compute jobs found.
-                  </td>
-                </tr>
-              )}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <ComputeJobsTable />
     </>
   );
 }
 
-function HealthCard({
+/** Healthy is neutral; only a count that needs someone is coloured. */
+function HealthTile({
   label,
   value,
   description,
-  variant,
+  warnAboveZero = false,
 }: {
   label: string;
-  value: string;
+  value: number | null;
   description: string;
-  variant: "ok" | "warning" | "neutral";
+  warnAboveZero?: boolean;
 }) {
-  const borderColor =
-    variant === "warning"
-      ? "border-warning/30 bg-warning/5"
-      : variant === "ok"
-        ? "border-positive/20 bg-positive/5"
-        : "border-border bg-white";
-
-  const valueColor =
-    variant === "warning"
-      ? "text-warning"
-      : variant === "ok"
-        ? "text-positive"
-        : "text-text-primary";
-
+  const warn = warnAboveZero && value !== null && value > 0;
   return (
-    <div className={`rounded-lg border px-4 py-3 ${borderColor}`}>
-      <p className="text-micro uppercase tracking-wider text-text-muted font-medium">{label}</p>
-      <p className={`mt-1 text-h3 font-bold font-metric ${valueColor}`}>{value}</p>
+    <div className="px-4 py-3">
+      <p className="text-micro font-mono uppercase tracking-[0.18em] text-text-muted">{label}</p>
+      <p className={`mt-1 font-metric text-h3 ${warn ? "text-warning" : "text-text-primary"}`}>
+        {value ?? "—"}
+      </p>
       <p className="mt-1 text-caption text-text-muted">{description}</p>
     </div>
-  );
-}
-
-function StatusBadge({ status }: { status: string }) {
-  const styles: Record<string, string> = {
-    pending: "bg-blue-50 text-blue-700",
-    running: "bg-amber-50 text-amber-700",
-    done: "bg-green-50 text-positive",
-    done_pending_children: "bg-green-50 text-positive",
-    failed_retry: "bg-red-50 text-negative",
-    failed_final: "bg-red-100 text-negative",
-  };
-
-  return (
-    <span className={`inline-block rounded px-1.5 py-0.5 text-micro font-semibold ${styles[status] ?? "bg-gray-50 text-text-muted"}`}>
-      {computeJobStatusLabel(status)}
-    </span>
   );
 }

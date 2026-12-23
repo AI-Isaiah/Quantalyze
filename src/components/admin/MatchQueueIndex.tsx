@@ -31,7 +31,7 @@ interface AllocatorRow {
   triage_score: number;
 }
 
-type Filter = "needs_attention" | "new_candidates" | "snoozed" | "all";
+type Filter = "needs_attention" | "new_candidates" | "no_attention" | "all";
 
 // ─── Component ──────────────────────────────────────────────────────────
 
@@ -42,6 +42,7 @@ export function MatchQueueIndex() {
   const [search, setSearch] = useState("");
   const [filter, setFilter] = useState<Filter>("needs_attention");
   const [mandateFilter, setMandateFilter] = useState<string>("all");
+  const [switchError, setSwitchError] = useState<string | null>(null);
   const [killSwitch, setKillSwitch] = useState<boolean | null>(null);
 
   // react-hooks/set-state-in-effect: the fetch runs inside the effect and sets
@@ -105,8 +106,7 @@ export function MatchQueueIndex() {
       rows = rows.filter(
         (r) => r.latest_batch !== null && r.latest_batch.candidate_count > 0,
       );
-    } else if (filter === "snoozed") {
-      // Placeholder: snoozed = no recent batch and no recent intro
+    } else if (filter === "no_attention") {
       rows = rows.filter((r) => !r.needs_attention);
     }
     if (mandateFilter !== "all") {
@@ -139,6 +139,27 @@ export function MatchQueueIndex() {
     return Array.from(set).sort();
   }, [allocators]);
 
+  // The switch stops or starts scoring for every allocator, so a refused request
+  // must never look like it worked.
+  async function switchEngine(enabled: boolean) {
+    setSwitchError(null);
+    try {
+      const res = await fetch("/api/admin/match/kill-switch", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      });
+      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    } catch (err) {
+      console.error("[MatchQueueIndex] engine switch failed", err);
+      setSwitchError(
+        `The engine was not turned ${enabled ? "on" : "off"}. Its state below is unchanged. Try again.`,
+      );
+      return;
+    }
+    reload();
+  }
+
   // ─── Render ───────────────────────────────────────────────────────────
 
   return (
@@ -146,7 +167,7 @@ export function MatchQueueIndex() {
       {/* Kill switch banner when disabled */}
       {killSwitch === false && (
         <Card className="border-negative/40 bg-negative/5">
-          <div className="flex items-center justify-between">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div>
               <p className="text-small font-semibold text-negative">Engine: OFF</p>
               <p className="mt-0.5 text-caption text-text-secondary">
@@ -156,14 +177,7 @@ export function MatchQueueIndex() {
             <Button
               variant="secondary"
               size="sm"
-              onClick={async () => {
-                await fetch("/api/admin/match/kill-switch", {
-                  method: "POST",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ enabled: true }),
-                });
-                reload();
-              }}
+              onClick={() => void switchEngine(true)}
             >
               Re-enable engine
             </Button>
@@ -171,9 +185,15 @@ export function MatchQueueIndex() {
         </Card>
       )}
 
+      {switchError && (
+        <p role="alert" className="text-small text-negative">
+          {switchError}
+        </p>
+      )}
+
       {/* Controls row: filter chips + search + engine status pill */}
       <div className="flex flex-wrap items-center gap-3">
-        <div className="flex gap-1">
+        <div className="flex flex-wrap gap-1">
           <FilterChip
             label="Needs attention"
             active={filter === "needs_attention"}
@@ -186,9 +206,9 @@ export function MatchQueueIndex() {
             onClick={() => setFilter("new_candidates")}
           />
           <FilterChip
-            label="Snoozed"
-            active={filter === "snoozed"}
-            onClick={() => setFilter("snoozed")}
+            label="No attention needed"
+            active={filter === "no_attention"}
+            onClick={() => setFilter("no_attention")}
           />
           <FilterChip
             label="All"
@@ -198,9 +218,10 @@ export function MatchQueueIndex() {
           />
         </div>
         <select
+          aria-label="Mandate"
           value={mandateFilter}
           onChange={(e) => setMandateFilter(e.target.value)}
-          className="ml-auto rounded-md border border-border bg-surface px-3 py-2 text-small text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
+          className="rounded-md border sm:ml-auto border-border bg-surface px-3 py-2 text-small text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
         >
           <option value="all">All mandates</option>
           {mandateArchetypes.map((m) => (
@@ -210,15 +231,16 @@ export function MatchQueueIndex() {
           ))}
         </select>
         <input
-          type="text"
+          type="search"
+          aria-label="Search allocators"
           placeholder="Search name or company..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-[260px] rounded-md border border-border bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
+          className="w-full rounded-md sm:w-[260px] border border-border bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
         />
         <EngineStatusPill
           enabled={killSwitch}
-          onToggle={async () => {
+          onToggle={() => {
             if (killSwitch === null) return;
             const newState = !killSwitch;
             if (newState === false) {
@@ -227,12 +249,7 @@ export function MatchQueueIndex() {
               );
               if (!ok) return;
             }
-            await fetch("/api/admin/match/kill-switch", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ enabled: newState }),
-            });
-            reload();
+            void switchEngine(newState);
           }}
         />
       </div>
@@ -245,7 +262,10 @@ export function MatchQueueIndex() {
       )}
       {error && !loading && (
         <Card className="border-negative/40">
-          <p className="text-small text-negative">{error}</p>
+          <p className="text-small text-negative" role="alert">{error}</p>
+          <Button variant="secondary" size="sm" className="mt-3" onClick={reload}>
+            Try again
+          </Button>
         </Card>
       )}
       {!loading && !error && filtered.length === 0 && (
@@ -389,6 +409,8 @@ function FilterChip({
 }) {
   return (
     <button
+      type="button"
+      aria-pressed={active}
       onClick={onClick}
       className={`inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-caption font-medium transition-colors ${
         active
