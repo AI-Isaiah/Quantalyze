@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.92] - 2026-12-23 — Phase 306 JOBALERTS: a failed process-key attempt alerts, a quiet spell no longer does
+
+Taken out of the larger Phase 306 PR, because the old alert mailed four times between 22 December 15:00Z and 23 December 10:00Z. Website code only: no migration, no analytics change, no page change.
+
+### Removed
+- **The founder alert "No process-key attempt for more than two windows."** It fired about 50 minutes after each onboarding burst ended, once per last attempt, and then stayed silent, also in a real outage. A window without attempts now answers `ok: true` with `total: 0`.
+
+### Added
+- **A failed process-key attempt raises one founder alert** (`process_key_failed`), sent after the reply. It covers our own faults and venue faults: a timeout, an unreachable or failing analytics service, an open circuit breaker, a refused service token, a venue that did not answer. The user's own bad input stays silent, such as a refused key, a bad file or a rate limit. One alert covers one flow, code and hour. The event carries the flow, the status and the code, nothing about the user.
+
+### Notes
+- **What the old alert was meant to catch, and what does it now.** An analytics service that cannot be reached or refuses our key: the hourly production prober, which alerts since Phase 310, and the new alert on the first affected attempt.
+- **Not covered, before or after:** a wizard that breaks in the browser before it submits, and a failed write of the attempt's audit row. That write logs one warning in the analytics service and leaves the error-rate monitor without its count.
+- The two error-rate alerts stay as they are. They need 20 attempts in 15 minutes.
+
 ## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
 
 #1606 is Phase 311 ROLEWALK PR-3, from the production role walk of 2026-12-22, problem 9. #1638 is Phase 305 ACCESSLOCK step 1. Both were reviewed and green on their own. The resubmission fix is from Phase 315 APPPAGES and was reviewed on its own. All three share one CI run here. No migration, no figure moves. No mail provider is chosen and no sender is added.
