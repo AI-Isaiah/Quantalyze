@@ -5851,8 +5851,8 @@ jobs:
           # that would self-skip the very cases it is wired here to run.
           # Known gap, deliberately not papered over: csv-upload-flow's two
           # server-side validation cases stay SKIPPED here — /api/strategies/
-          # csv-validate forwards to the Python analytics service and NO job in
-          # this workflow provides ANALYTICS_SERVICE_URL. Provision that (plus
+          # csv-validate forwards to the Python analytics service and this step
+          # starts none (the full-path step below does). Provision that (plus
           # INTERNAL_API_TOKEN) to un-skip them; un-gating them without it would
           # red this batch deterministically.
           if [ "${BAKE_SVG_GOLDENS}" = "true" ]; then
@@ -5991,6 +5991,28 @@ jobs:
           # throws without it, so every share mint 500'd here. The MYSTRATTABLE
           # focus-return describe is the first seeded spec to mint a link.
           # Same placeholder as the build step; the specs mint under it.
+          SHARE_TOKEN_SECRET: placeholder_share_token_secret_not_a_real_secret
+      # The full path: browser, web app, analytics service, its worker and this job's own
+      # database, with a made-up exchange. It runs after the seeded specs, so the service and
+      # its worker never touch their rows. Its cases and hand figures: e2e/full-path.spec.ts.
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0  # v7.1.0
+        with:
+          python-version: "3.12"
+          cache: pip
+          # The same two files as the `python` job, so both share one pip cache.
+          cache-dependency-path: |
+            analytics-service/requirements.txt
+            analytics-service/requirements-dev.txt
+      - name: Install the analytics service (full-path test)
+        run: pip install --retries 5 -r analytics-service/requirements.txt
+      - name: Run the full-path test (browser, web app, service, worker, database)
+        timeout-minutes: 10
+        run: bash e2e/full-path.sh
+        env:
+          ADMIN_EMAIL: test@example.com
+          PLATFORM_NAME: Quantalyze
+          PLATFORM_EMAIL: test@example.com
+          NEXT_PUBLIC_ALLOWED_ORIGINS: http://localhost:3000
           SHARE_TOKEN_SECRET: placeholder_share_token_secret_not_a_real_secret
       # Golden bake (workflow_dispatch input bake_svg_goldens): upload ONLY the
       # svg-chart-parity snapshot PNGs — chart images, no .next bundle /
