@@ -6,6 +6,7 @@ import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { normalizeDailyReturns, type DailyPoint } from "@/lib/portfolio-math-utils";
 import { PEARSON_MIN_OVERLAP, pearson } from "@/lib/return-stats";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
+import { correlationBg, textColor } from "@/components/portfolio/CorrelationHeatmap";
 import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary";
 import { riskWidgetDataSchema } from "../lib/widget-data";
 
@@ -14,8 +15,9 @@ import { riskWidgetDataSchema } from "../lib/widget-data";
 //
 // Reads data.analytics?.correlation_matrix if available, otherwise computes
 // pairwise Pearson correlations from strategy daily returns. Rendered as an
-// HTML table with teal (positive) / red (negative) / white (neutral) cells
-// and a color legend gradient bar below.
+// HTML table with a color legend gradient bar below. The colours are the
+// scenario heatmap's (Phase 315): this grid drew a high correlation in the
+// brand green, so the same number read as good here and as concentrated there.
 //
 // A correlation that cannot be measured (a flat or constant-yield leg, fewer
 // than 2 aligned points, or a missing precomputed cell) is null and renders
@@ -25,34 +27,9 @@ import { riskWidgetDataSchema } from "../lib/widget-data";
 // answers). It used to read "0.00", which says "uncorrelated".
 // ---------------------------------------------------------------------------
 
-/** The neutral cell background: white, the colour a 0 correlation also maps to. */
+/** A cell with no measured correlation: white, which no measured value maps to. */
 const NEUTRAL_BG = "rgb(255,255,255)";
 const NEUTRAL_FG = "#1A1A2E";
-
-/** Map correlation value [-1, 1] to a CSS color. */
-function correlationColor(v: number): string {
-  const clamped = Math.max(-1, Math.min(1, v));
-  if (clamped >= 0) {
-    // white → teal
-    const t = clamped;
-    const r = Math.round(255 - (255 - 27) * t);
-    const g = Math.round(255 - (255 - 107) * t);
-    const b = Math.round(255 - (255 - 90) * t);
-    return `rgb(${r},${g},${b})`;
-  } else {
-    // white → red
-    const t = -clamped;
-    const r = Math.round(255 - (255 - 220) * t);
-    const g = Math.round(255 - (255 - 38) * t);
-    const b = Math.round(255 - (255 - 38) * t);
-    return `rgb(${r},${g},${b})`;
-  }
-}
-
-/** Pick text color for contrast on the cell background. */
-function textColorForCorr(v: number): string {
-  return Math.abs(v) > 0.5 ? "#FFFFFF" : "#1A1A2E";
-}
 
 /**
  * Phase 169.4 D-75: a matrix row/column. `id` is the strategy's (or connected
@@ -245,8 +222,8 @@ function CorrelationMatrixInner({
                       className="p-1 font-metric tabular-nums"
                       data-testid="corr-cell"
                       style={{
-                        backgroundColor: correlationColor(val),
-                        color: textColorForCorr(val),
+                        backgroundColor: correlationBg(val),
+                        color: textColor(val),
                         minWidth: 40,
                         borderRadius: 2,
                       }}
@@ -270,7 +247,7 @@ function CorrelationMatrixInner({
         <div
           className="h-3 flex-1 rounded"
           style={{
-            background: "linear-gradient(to right, rgb(220,38,38), rgb(255,255,255) 50%, rgb(27,107,90))",
+            background: `linear-gradient(to right, ${[-1, -0.5, 0, 0.5, 1].map(correlationBg).join(", ")})`,
           }}
         />
         <span className="font-metric text-fixed-10" style={{ color: "#64748B" }}>

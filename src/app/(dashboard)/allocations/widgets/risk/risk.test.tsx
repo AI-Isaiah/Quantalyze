@@ -359,5 +359,8 @@ describe("CorrelationMatrix — 3x3 cell count", () => {
     // Check a specific off-diagonal value
     expect(cells[1].textContent).toBe("0.45");
     expect(cells[2].textContent).toBe("-0.32");
+    // Phase 315: the scenario heatmap's scale. A high correlation is the burnt end, never the
+    // brand green, which reads as good.
+    expect(cells[0].style.backgroundColor).toBe("rgb(124, 45, 18)");
   });
 });

@@ -100,10 +100,12 @@ export function formatRiskContribution(v: unknown): string {
 }
 export function riskContributionFill(contribution: number): string {
   // Phase 170.6 (D-03): the colour follows the contribution ROUNDED to the 1 dp it prints
-  // (percent units, scale 1). A rounded zero is the muted chart colour, not red or accent.
+  // (percent units, scale 1). A rounded zero is the muted chart colour.
+  // Phase 315: a share of the risk is a fact, so it is neutral ink. A negative share is a
+  // hedge and takes the accent, as on the Scenario tab; it was drawn in loss red.
   const tone = signTone(contribution, 1);
-  if (tone === "positive") return "#1B6B5A";
-  if (tone === "negative") return "#DC2626";
+  if (tone === "positive") return "#4A5568";
+  if (tone === "negative") return "#1B6B5A";
   return CHART_TEXT_MUTED;
 }
 

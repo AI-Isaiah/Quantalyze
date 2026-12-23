@@ -240,8 +240,8 @@ describe("allocations RiskDecomposition — tooltip and bar fill", () => {
 
   it("a rounded-zero contribution is the muted colour, not red; 12.5 is the accent; -3.2 is red", () => {
     expect(riskContributionFill(-0.04)).toBe("#94A3B8");
-    expect(riskContributionFill(12.5)).toBe("#1B6B5A");
-    expect(riskContributionFill(-3.2)).toBe("#DC2626");
+    expect(riskContributionFill(12.5)).toBe("#4A5568");
+    expect(riskContributionFill(-3.2)).toBe("#1B6B5A"); // a hedge, not a loss
   });
 });
 

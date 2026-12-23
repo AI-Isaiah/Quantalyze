@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.162.81] - 2026-12-23 — Phase 315 APPPAGES (after #1618): one colour scale for risk
+
+HELD until #1618 is on main: it edits both files, and this branch contains it. No migration, no figure moves.
+
+### Changed
+- **The same number no longer reads as good on Risk and as concentrated on Scenario.** The Risk correlation grid uses the scenario heatmap's colours: burnt orange for a high correlation, teal for a hedge. It drew +1 in the brand green.
+- **A strategy that lowers the book's risk is no longer drawn in loss red.** In "Risk by strategy" a share of the risk is neutral ink and a negative share takes the accent.
+
+### Notes
+- The average correlation in the Scenario figures is still green above zero. `KpiStrip.tsx` is edited by held PR #1604, so that change waits for it.
+
 ## [0.133.162.69] - 2026-12-23 — Phase 293 BOOKPERF PR-D: the return beside the equity curve no longer counts deposits and withdrawals
 
 Fourth PR of Phase 293 BOOKPERF, milestone v1.25 PORTFOLIO (PERF-01, PROOF-01). It changes `src/` and `TODOS.md` only, with no migration, workflow or analytics-service file. It stands on PR-B (#1609) and PR-C (#1612).
