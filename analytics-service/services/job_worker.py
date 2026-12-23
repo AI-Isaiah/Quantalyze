@@ -6496,6 +6496,7 @@ async def _name_key_stored_as_empty(job: dict[str, Any]) -> None:
                 supabase.table("allocator_equity_derived")
                 .select("allocator_id,kind,payload")
                 .in_("kind", ["key_inputs:" + api_key_id, READ_INCOMPLETE_KIND_PREFIX + api_key_id])
+                .limit(2)
                 .execute()
                 .data,
             )

@@ -285,6 +285,7 @@ async def test_an_account_that_holds_money_never_leaves_the_book_in_silence(
 
         def _answer(pick: Any) -> Any:
             query = MagicMock()
+            query.limit.return_value = query
             query.execute.side_effect = lambda: MagicMock(data=pick(read.execute().data))
             return query
 
