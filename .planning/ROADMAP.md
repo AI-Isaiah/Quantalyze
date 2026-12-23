@@ -727,11 +727,13 @@ Plans:
 2. On My allocation, a key omitted as `nonpositive` prints 288's no-capital line with that day, verbatim, through the existing `allocation.not-in-aum.no-capital` registry entry. No new copy is written, and `S3_AWAITING_RULING.omission` is empty.
 3. Nothing else in the compose moves: AUM, the per-key terminals and their asserted sum, and every other `key_omissions` reason are byte-identical on the existing compose fixtures before and after.
 4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 2/3 plans executed
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 302-01-PLAN.md — the compose and its caller write the day (PR-A, #1585)
+- [x] 302-02-PLAN.md — Not in AUM prints the no-capital line with it (PR-B, #1591, held until 155.2 passes and #1564 is on main)
+- [ ] 302-03 — follow-up, not executed: a healthy small account whose last days have no return row by rule stays in AUM when one poll fails (held until 155.2 passes; merges after #1564)
 
 ### Phase 303: ERASEBOOK — erasing a user also erases their derived book curve
 
@@ -799,7 +801,7 @@ Plans:
 | 299. CSVBOOK | 0/? | Not started | - |
 | 300. OUTOFWINDOW | 4/4 | Complete: shipped v0.133.162.6 (#1550); verification passed on the 2026-12-21 PROD readings after the Railway deploy and the nightly derive and compose (id-17 trustworthy, `out_of_window_flow` gone) | 2026-12-21 |
 | 301. UTAMARK | 0/? | Not started | - |
-| 302. NOCAPDAY | 0/? | Not started | - |
+| 302. NOCAPDAY | 2/3 | Built, not merged: #1585 open, #1591 held (P-12); two founder questions and plan 03 open | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
 

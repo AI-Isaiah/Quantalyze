@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.133.162.47] - 2026-12-23 — records: Phase 302 NOCAPDAY plans 01 and 02 built, plan 03 booked
+
+Records only. No source, test or migration change.
+
+### Notes
+- **Phase 302 NOCAPDAY is built and not closed.** The verification is `human_needed`: all four success criteria hold in the code. The backend half is #1585. The UI half is #1591, held until Phase 155.2 passes and #1564 is on main.
+- **Two questions are with the founder.** What the Not in AUM line says when no day is known, which is the usual case because a key with a stored NAV mark never has one. And whether an MT5 key that loses everything to exactly 0.00, which no list names today, should be named.
+- **Plan 03 is booked as a follow-up.** A healthy small account whose last days have no return row by rule leaves AUM as a failing key when one holdings poll fails. The fix moves an MT5 figure, so it is held until Phase 155.2 passes and merges after #1564.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
