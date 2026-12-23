@@ -374,6 +374,7 @@ async def test_a_small_balance_is_dust_only_when_nothing_says_the_account_holds_
     from datetime import timedelta
     from unittest.mock import MagicMock, patch
 
+    from services.nav_marks import write_nav_mark
     from tests.test_nav_marks_l4_read import _MAKE, KEY, T_0010, FakeDb, _derive
 
     reason, says = expected
@@ -400,6 +401,7 @@ async def test_a_small_balance_is_dust_only_when_nothing_says_the_account_holds_
         ),
         patch("services.ccxt_flows.ccxt_rows_to_dated_flows", new=lambda *a, **k: list(deposit)),
         patch("services.job_worker._has_stored_return", new=lambda *a: history == "stored"),
+        patch("services.job_worker.write_nav_mark", new=write_nav_mark),  # conftest replaces it
     ]
     if history == "mark":
         await _night(1, 10_000.0, {"wallet": {"USDT": 10_000.0}})
