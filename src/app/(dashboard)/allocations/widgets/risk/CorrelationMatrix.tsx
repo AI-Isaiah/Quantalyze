@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { normalizeDailyReturns, type DailyPoint } from "@/lib/portfolio-math-utils";
-import { pearson } from "@/lib/return-stats";
+import { PEARSON_MIN_OVERLAP, pearson } from "@/lib/return-stats";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary";
 import { riskWidgetDataSchema, type RiskWidgetData } from "../lib/widget-data";
@@ -269,6 +269,13 @@ function CorrelationMatrixInner({ data }: { data: RiskWidgetData } & BaseWidgetP
           +1.0
         </span>
       </div>
+
+      {/* 288 FQ-2: one strategy has no pair, so the matrix is its own 1.00 and nothing else. */}
+      {names.length === 1 && (
+        <p className="text-caption text-text-secondary">
+          {`Correlations appear once your allocation holds a second strategy. Each pair needs at least ${PEARSON_MIN_OVERLAP} overlapping days of returns.`}
+        </p>
+      )}
     </div>
   );
 }

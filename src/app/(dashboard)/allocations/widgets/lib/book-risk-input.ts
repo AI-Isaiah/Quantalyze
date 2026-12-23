@@ -24,8 +24,8 @@ import type { RiskWidgetData } from "./widget-data";
  *
  * It returns the WHOLE payload and overrides only the fields it owns
  * (`compositeReturns`, `strategies`, `analytics.correlation_matrix`,
- * `capitalWeightsKnown`, `decompositionExcluded`), so every other field a widget reads (169.4-02's BTC
- * series among them) passes through unchanged. Call it only when
+ * `capitalWeightsKnown`, `decompositionExcluded`), so every other field a widget
+ * reads (169.4-02's BTC series among them) passes through unchanged. Call it only when
  * `equityHistoryState` is "ready": while the history is rebuilding
  * `equityDailyReturns` is `[]` by contract, and the Risk tab shows the
  * rebuilding panel instead of any widget.
@@ -72,7 +72,7 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
  *   that carry a series but have no toggle row);
  * - a key with an empty series is skipped;
  * - with the capital levels known, only the keys in `rows`: a key with returns and
- *   no capital in the allocation is in no risk widget (293 UI-SPEC S7);
+ *   no capital in the allocation is in neither widget (293 UI-SPEC S7);
  * - named by `apiKeyLabelById`, falling back to the Scenario's neutral
  *   `CONNECTED_KEY_FALLBACK_NAME`, never the raw id;
  * - weighted by the key's capital, the USD level the daily compose stored for it
