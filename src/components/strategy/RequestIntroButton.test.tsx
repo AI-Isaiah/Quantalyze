@@ -355,7 +355,7 @@ describe("RequestIntroButton — attest step (194.2)", () => {
     confirmAttest();
 
     expect(await screen.findByRole("heading", { name: "Request an introduction" })).toBeInTheDocument();
-    const textarea = screen.getByPlaceholderText("What are you looking for? (optional)");
+    const textarea = screen.getByPlaceholderText("What are you looking for?");
     await waitFor(() => expect(textarea).toHaveFocus());
     expect(introCalls()).toHaveLength(0);
     expect(refresh).toHaveBeenCalledTimes(1);
@@ -390,11 +390,11 @@ describe("RequestIntroButton — attest step (194.2)", () => {
     route([jsonResponse(403, REQUIRED), jsonResponse(200, { success: true })]);
     render(<RequestIntroButton strategyId={STRATEGY_ID} />);
     await clickRequestIntro();
-    fireEvent.change(screen.getByPlaceholderText("What are you looking for? (optional)"), {
+    fireEvent.change(screen.getByPlaceholderText("What are you looking for?"), {
       target: { value: MSG },
     });
     fireEvent.click(screen.getByRole("button", { name: /Add mandate context/ }));
-    fireEvent.change(screen.getByPlaceholderText(/Mandate details/), {
+    fireEvent.change(screen.getByLabelText(/Mandate details/), {
       target: { value: "Two-year horizon" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
@@ -426,7 +426,7 @@ describe("RequestIntroButton — attest step (194.2)", () => {
 
     expect(
       screen.getByPlaceholderText(
-        "Mandate details: horizon, constraints, preferred styles...",
+        "Horizon, constraints, preferred styles",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByPlaceholderText(/style preferences/)).toBeNull();
@@ -437,7 +437,7 @@ describe("RequestIntroButton — attest step (194.2)", () => {
     route([jsonResponse(403, REQUIRED)]);
     render(<RequestIntroButton strategyId={STRATEGY_ID} />);
     await clickRequestIntro();
-    fireEvent.change(screen.getByPlaceholderText("What are you looking for? (optional)"), {
+    fireEvent.change(screen.getByPlaceholderText("What are you looking for?"), {
       target: { value: MSG },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
@@ -446,7 +446,7 @@ describe("RequestIntroButton — attest step (194.2)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close without confirming" }));
 
     expect(await screen.findByRole("heading", { name: "Request an introduction" })).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("What are you looking for? (optional)")).toHaveValue(MSG);
+    expect(screen.getByPlaceholderText("What are you looking for?")).toHaveValue(MSG);
     expect(screen.queryByText(NOT_SENT)).toBeNull();
     expect(screen.queryByText(REQUIRED.error)).toBeNull();
     expect(introCalls()).toHaveLength(1);
@@ -457,7 +457,7 @@ describe("RequestIntroButton — attest step (194.2)", () => {
     route([jsonResponse(403, REQUIRED), jsonResponse(500, { error: "Failed to create request" })]);
     render(<RequestIntroButton strategyId={STRATEGY_ID} />);
     await clickRequestIntro();
-    fireEvent.change(screen.getByPlaceholderText("What are you looking for? (optional)"), {
+    fireEvent.change(screen.getByPlaceholderText("What are you looking for?"), {
       target: { value: MSG },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
@@ -465,7 +465,7 @@ describe("RequestIntroButton — attest step (194.2)", () => {
     confirmAttest();
 
     expect(await screen.findByText("Failed to create request")).toBeInTheDocument();
-    expect(screen.getByPlaceholderText("What are you looking for? (optional)")).toHaveValue(MSG);
+    expect(screen.getByPlaceholderText("What are you looking for?")).toHaveValue(MSG);
     expect(screen.getByRole("button", { name: "Send request" })).toBeEnabled();
   });
 

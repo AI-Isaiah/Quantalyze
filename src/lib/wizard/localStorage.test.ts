@@ -476,12 +476,14 @@ describe("deriveWizardResumeOverrides — pure LS-derivation helper", () => {
       expect(out.wizardSessionId).toBe("csv-session-id");
     });
 
-    it("decision (a): an unknown incoming key meeting NO stored key (absent or null) still restores — nothing to mix up", () => {
+    // Phase 315: this case used to restore ("nothing to mix up"). A stored pointer with a null key is
+    // a multi-key draft that has its keys, and its token would file the next key under it.
+    it("Phase 315: with no draft on screen and no key named, a pointer to a draft never lends its token", () => {
       const { apiKeyId: _omit, ...noStoredKey } = abandonedDraftOnKeyA;
       void _omit;
       expect(
         deriveWizardResumeOverrides(noStoredKey, "api", null, null).wizardSessionId,
-      ).toBe("api-session-id");
+      ).toBeUndefined();
       expect(
         deriveWizardResumeOverrides(
           { ...abandonedDraftOnKeyA, apiKeyId: null },
@@ -489,7 +491,7 @@ describe("deriveWizardResumeOverrides — pure LS-derivation helper", () => {
           null,
           null,
         ).wizardSessionId,
-      ).toBe("api-session-id");
+      ).toBeUndefined();
     });
 
     // F1 control (213-CONTEXT "Post-research clarifications"): a resumed

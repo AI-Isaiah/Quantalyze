@@ -228,8 +228,14 @@ export function WizardClient({
   // any resume overrides via setState, producing one extra paint for
   // resume scenarios. The first-paint markup is identical on SSR and
   // CSR, so React #418 cannot fire.
-  const [wizardSessionId, setWizardSessionId] = useState<string>(() =>
-    newWizardSessionId(),
+  // Phase 315: a multi-key draft keeps the token it was created under. Its next key is filed by
+  // that token, so a fresh one would start a second draft and leave this one behind.
+  const draftSessionId =
+    initialDraft && initialDraft.api_key_id === null
+      ? (initialDraft.wizard_session_id ?? null)
+      : null;
+  const [wizardSessionId, setWizardSessionId] = useState<string>(
+    () => draftSessionId ?? newWizardSessionId(),
   );
 
   /**
@@ -535,7 +541,7 @@ export function WizardClient({
         // gate. It is deliberately written to degrade rather than lie: anything it
         // cannot account for — including a condition the derivation grows later —
         // falls through to "other" instead of being mislabelled as a key refusal.
-        if (loaded?.wizardSessionId && !overrides.wizardSessionId) {
+        if (loaded?.wizardSessionId && !overrides.wizardSessionId && !draftSessionId) {
           let reason = "other";
           if ((loaded.source ?? "api") !== source) {
             reason = "source_mismatch";
@@ -568,7 +574,7 @@ export function WizardClient({
             `[wizard] session_id_not_restored: ${reason} — submitting under a fresh token`,
           );
         }
-        if (overrides.wizardSessionId) {
+        if (overrides.wizardSessionId && !draftSessionId) {
           setWizardSessionId(overrides.wizardSessionId);
         }
         // RT-3 — re-seat the burn alongside the session id it retired.
@@ -1117,13 +1123,23 @@ export function WizardClient({
       // 164.2.1 — `result.apiKeyId`, never the `apiKeyId` state: setApiKeyId
       // above has not been applied yet in this tick.
       persistPointer("sync_preview", result.strategyId, result.apiKeyId);
+      // The address may name another draft (`?draft=`): one that could not be opened, or one
+      // this connect left. A reload must come back to the draft that is on screen.
+      const addressDraft = searchParams.get("draft");
+      if (!isContribution && addressDraft !== null && addressDraft !== result.strategyId) {
+        window.history.replaceState(
+          null,
+          "",
+          `/strategies/new/wizard?draft=${encodeURIComponent(result.strategyId)}`,
+        );
+      }
       trackForQuantsEventClient("wizard_step_complete_1", {
         wizard_session_id: wizardSessionId,
         strategy_id: result.strategyId,
         exchange: result.exchange,
       });
     },
-    [wizardSessionId, persistPointer, strategyId],
+    [wizardSessionId, persistPointer, strategyId, searchParams, isContribution],
   );
 
   const handleSyncComplete = useCallback(

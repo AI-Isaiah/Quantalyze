@@ -389,10 +389,10 @@ describe("StrategyTable managerRows — every row kind spans the header count (D
     }
   });
 
-  it("the 'No strategies match your filters.' row spans the header count", () => {
+  it("the 'No strategies here yet.' row spans the header count", () => {
     renderManager({ rows: [], managerRows: {} });
     const thCount = headers().length;
-    const empty = screen.getByText("No strategies match your filters.").closest("tr");
+    const empty = screen.getByText("No strategies here yet.").closest("tr");
     expect(empty).not.toBeNull();
     expect(colSpanTotal(empty as HTMLElement)).toBe(thCount);
   });
@@ -924,7 +924,7 @@ describe("StrategyTable managerRows — Created counted in every row kind (D-09)
 
   it("the empty-state row spans both new columns", () => {
     renderManager({ rows: [], managerRows: {} });
-    const empty = screen.getByText("No strategies match your filters.").closest("tr");
+    const empty = screen.getByText("No strategies here yet.").closest("tr");
     expect(colSpanTotal(empty as HTMLElement)).toBe(headers().length);
   });
 

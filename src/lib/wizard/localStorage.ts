@@ -872,11 +872,13 @@ export function deriveWizardResumeOverrides(
   // drafts both have a null key, so nothing above told them apart: A took B's
   // token, and the next key added on A's screen was filed under B, whose own keys
   // were then replaced (`add_wizard_composite_key` finds the draft by the token).
+  // The same holds with NO draft on screen and no key named: the page asked for a draft
+  // it could not open, and "start again" must not mean "replace the keys of draft B".
   const pointsAtAnotherDraft =
     source === "api" &&
-    initialDraftId !== null &&
     Boolean(loaded.strategyId) &&
-    !sameDraftOnScreen;
+    !sameDraftOnScreen &&
+    (initialDraftId !== null || incomingApiKeyId === null);
 
   // ANDed into the SAME `if` on purpose: `failedCsvSubmitSig` is emitted inside
   // it, and the burn must decline together with the id it retired.

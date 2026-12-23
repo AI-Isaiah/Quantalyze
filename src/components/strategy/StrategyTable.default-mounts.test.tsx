@@ -180,6 +180,10 @@
  * nothing else moved. The tab list still sets `outline: none`; jsdom 31 writes that declaration back
  * out as `outline: medium` (both are the initial value, style `none`). Edited BY HAND, 1 occurrence.
  * The fixture was NOT regenerated.
+ *
+ * NEXT SURGICAL EDIT 2026-12-23 (Phase 315): two classes of hunk, by hand, nothing else moved and
+ * the fixture was NOT regenerated: the search input gains `aria-label="Search strategies"` (3, one
+ * per mount), and the two view buttons gain `aria-pressed` (2 + 2, the mounts with a view switch).
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
