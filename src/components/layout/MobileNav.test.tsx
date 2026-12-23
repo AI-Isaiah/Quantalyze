@@ -225,6 +225,7 @@ describe("MobileNav — role-aware rendering (NAV-01 / SC#4)", () => {
   });
 
   it("on the Scenario tab marks Scenario and no longer My allocation", () => {
+    pathnameMock.mockReturnValue("/allocations");
     searchMock.mockReturnValue("tab=scenario");
     render(<MobileNav isAllocator />);
     searchMock.mockReturnValue("");
