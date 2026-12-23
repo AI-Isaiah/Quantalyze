@@ -619,6 +619,10 @@ gitleaks git . --config .gitleaks.toml --log-opts=de66d1b0..5b6b7886   # 1 commi
 gitleaks git . --config .gitleaks.toml                                  # 4491 commits → 37 leaks
 ```
 
+⛔ **CORRECTED 2026-12-23 (Phase 310 CISTABLE):** `secret-scan` runs the pinned gitleaks binary
+through `scripts/secret-scan.sh` now, not `gitleaks-action`. The scopes above did not change: a
+PR's or push's own commits, and the full history on a dispatch.
+
 The 37 are pre-existing credential-**shaped** fixture literals quoted in CHANGELOG prose, all from
 2026-09-11 (Phase 164.8.5). They are latent and would surface in any future full-scope scan.
 Booked as `.planning/WINDOWS.md` entry **61**, which owns both halves.

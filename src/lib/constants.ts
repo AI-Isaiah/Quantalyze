@@ -226,7 +226,7 @@ export type ApiKeyUserColumn = (typeof API_KEY_USER_COLUMNS_ARR)[number];
 
 /**
  * The anon-safe `public.strategies` projection (Phase 170.6.1.1, D-02, D-03):
- * every strategies column EXCEPT `api_key_id`, in table order.
+ * the strategies columns a visitor or another user may receive, in table order.
  *
  * `api_key_id` is excluded because `anon` will hold no SELECT on it once the
  * PR-B migration applies (table-level SELECT revoked, column-level SELECT
@@ -239,8 +239,7 @@ export type ApiKeyUserColumn = (typeof API_KEY_USER_COLUMNS_ARR)[number];
  * migration grants it. A column added to this list therefore needs that grant
  * in the same change.
  *
- * The authenticated owner/admin readers keep their table-level SELECT and do
- * not use this list.
+ * The owner's own reads use `STRATEGY_OWNER_COLUMNS` below.
  *
  * Phase 285.1 (D-04, 2026-12-14): `aum` is excluded too. Anon will hold no
  * SELECT on it once that phase's PR-B applies, because a dollar-valued column
@@ -248,10 +247,14 @@ export type ApiKeyUserColumn = (typeof API_KEY_USER_COLUMNS_ARR)[number];
  * answers 42501 on the whole read. A signed-in caller that needs it projects it
  * through the signed-in lane of `getStrategiesByCategory`, never through this
  * list.
+ *
+ * Phase 305 (2026-12-23): `user_id`, `review_note`, `wizard_session_id`,
+ * `public_contact_email`, `tenant_id`, `partner_tag` and `fingerprint` are
+ * not part of this projection either. A server read that needs the owner's id names
+ * `user_id` itself and drops it before the row leaves the server.
  */
 export const STRATEGY_PUBLIC_COLUMNS_ARR = [
   "id",
-  "user_id",
   "category_id",
   "name",
   "description",
@@ -267,16 +270,10 @@ export const STRATEGY_PUBLIC_COLUMNS_ARR = [
   "is_example",
   "benchmark",
   "created_at",
-  "review_note",
   "organization_id",
   "disclosure_tier",
-  "public_contact_email",
-  "tenant_id",
   "codename",
-  "partner_tag",
   "source",
-  "fingerprint",
-  "wizard_session_id",
   "returns_denominator_config",
   "asset_class",
   "capital_ownership",
@@ -284,6 +281,13 @@ export const STRATEGY_PUBLIC_COLUMNS_ARR = [
 
 /** PostgREST projection string derived from the anon-safe strategies tuple. */
 export const STRATEGY_PUBLIC_COLUMNS = STRATEGY_PUBLIC_COLUMNS_ARR.join(", ");
+
+/**
+ * The owner's projection: the public list plus `review_note`, which My Strategies
+ * shows as review feedback. Use it only on a read scoped to the signed-in owner
+ * (`.eq("user_id", <session user id>)`).
+ */
+export const STRATEGY_OWNER_COLUMNS = `${STRATEGY_PUBLIC_COLUMNS}, review_note`;
 
 /**
  * The encrypted columns that migration 027 revokes SELECT on for

@@ -54,12 +54,11 @@ import {
 
 const ROOT = process.cwd();
 const WF_PATH = ".github/workflows/supabase-migrate.yml";
-const CI_PATH = ".github/workflows/ci.yml";
 const BASELINE_MD_PATH = "supabase/schema/BASELINE.md";
 const SCRIPT = "scripts/baseline-redump.mjs";
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 const WF = read(WF_PATH);
-const CI = read(CI_PATH);
+const PINNED_BIN = read("scripts/ci-pinned-bin.sh");
 const BASELINE_MD = read(BASELINE_MD_PATH);
 const SCRIPT_TEXT = read(SCRIPT);
 
@@ -154,24 +153,6 @@ function readPermissions(
     out[m[1]] = m[2];
   }
   return out;
-}
-
-/** The `uses: gitleaks/gitleaks-action@` step of ci.yml, to its dedent. */
-function gitleaksStepBlock(ci: string): string | null {
-  const lines = ci.split("\n");
-  const start = lines.findIndex((l) =>
-    /^\s*-\s+uses:\s*gitleaks\/gitleaks-action@/.test(l),
-  );
-  if (start === -1) return null;
-  const stepIndent = /^(\s*)/.exec(lines[start])![1].length;
-  const block = [lines[start]];
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i];
-    if (line.trim() === "") continue;
-    if (/^(\s*)/.exec(line)![1].length <= stepIndent) break;
-    block.push(line);
-  }
-  return block.join("\n");
 }
 
 /** Trailing comments after the value are legal YAML and must not read as "no pin". */
@@ -470,17 +451,15 @@ function dumpGitleaksPin(text: string): string | null {
   return pins.length === 1 ? pins[0] : null;
 }
 
-/** ci.yml's secret-scan pin, or null. */
-function ciGitleaksPin(ci: string): string | null {
-  const block = gitleaksStepBlock(ci);
-  if (block === null) return null;
-  const pins = [...block.matchAll(GITLEAKS_PIN_RE)].map((m) => m[1]);
+/** ci.yml's secret-scan pin, which scripts/ci-pinned-bin.sh holds (Phase 310), or null. */
+function ciGitleaksPin(script: string): string | null {
+  const pins = [...script.matchAll(/^GITLEAKS_VERSION=(\d+\.\d+\.\d+)$/gm)].map((m) => m[1]);
   return pins.length === 1 ? pins[0] : null;
 }
 
-function gitleaksVersionsAgree(wf: string, ci: string): boolean {
+function gitleaksVersionsAgree(wf: string, script: string): boolean {
   const a = dumpGitleaksPin(wf);
-  return a !== null && a === ciGitleaksPin(ci) && a === GITLEAKS_VERSION;
+  return a !== null && a === ciGitleaksPin(script) && a === GITLEAKS_VERSION;
 }
 
 /**
@@ -772,8 +751,8 @@ describe("164.9.5-09 — the two redump jobs keep their credential split and the
   it("gitleaks: one version across the workflow, ci.yml and the script; sha256-checked before extraction (D-26)", () => {
     expect(dumpGitleaksPin(WF), `${DUMP_JOB} has no single GITLEAKS_VERSION pin`).not.toBeNull();
     expect(
-      gitleaksVersionsAgree(WF, CI),
-      `GITLEAKS_VERSION: workflow ${dumpGitleaksPin(WF)}, ci.yml ${ciGitleaksPin(CI)}, script ${GITLEAKS_VERSION}. ` +
+      gitleaksVersionsAgree(WF, PINNED_BIN),
+      `GITLEAKS_VERSION: workflow ${dumpGitleaksPin(WF)}, ci-pinned-bin.sh ${ciGitleaksPin(PINNED_BIN)}, script ${GITLEAKS_VERSION}. ` +
         "All three must move together, with a new sha256 from the release you vetted.",
     ).toBe(true);
     expect(
@@ -784,13 +763,13 @@ describe("164.9.5-09 — the two redump jobs keep their credential split and the
     calibrate(
       "the workflow's gitleaks version drifts from ci.yml's",
       (s) => mutateInJob(s, DUMP_JOB, `GITLEAKS_VERSION: ${GITLEAKS_VERSION}`, "GITLEAKS_VERSION: 8.30.2"),
-      (s) => gitleaksVersionsAgree(s, CI),
+      (s) => gitleaksVersionsAgree(s, PINNED_BIN),
     );
     calibrate(
       "ci.yml's gitleaks version drifts from the workflow's",
-      (s) => s.replace(`GITLEAKS_VERSION: ${GITLEAKS_VERSION}`, "GITLEAKS_VERSION: 8.30.2"),
+      (s) => s.replace(`GITLEAKS_VERSION=${GITLEAKS_VERSION}`, "GITLEAKS_VERSION=8.30.2"),
       (s) => gitleaksVersionsAgree(WF, s),
-      CI,
+      PINNED_BIN,
     );
     calibrate(
       "the sha256sum -c check removed",

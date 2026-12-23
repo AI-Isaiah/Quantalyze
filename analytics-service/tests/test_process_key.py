@@ -1331,11 +1331,8 @@ def test_process_key_teaser_injects_anchor_when_strategy_id_missing(client):
     )
     okx_adapter.reconstruct_positions = AsyncMock(return_value=[])
 
-    # Patch the encryption step — process_key.py:698 does a function-local
-    # import of services.encryption.{encrypt_credentials, get_kek}. Without
-    # this, the synchronous pipeline at line 735 raises RuntimeError on the
-    # missing KEK env var. The encrypt step is unrelated to the dispatch
-    # contract this test pins, so mocking it out keeps the test focused.
+    # The encryption stubs return a value on purpose: the assertion below that the
+    # status step carries no credentials could not fail without them.
     import services.encryption as _enc_mod
 
     with patch(
@@ -1372,6 +1369,14 @@ def test_process_key_teaser_injects_anchor_when_strategy_id_missing(client):
     body = r.json()
     assert body["verification_id"] == "ver-teaser-x5"
     assert body["status"] == "published"
+    assert body["encrypted_credentials"] is None
+    # Phase 305: the status step runs and carries no credential copy.
+    metadata_by_status = {
+        c.args[1]["p_new_status"]: c.args[1]["p_metadata"]
+        for c in fake.rpc.call_args_list
+        if c.args[0] == "transition_strategy_verification"
+    }
+    assert metadata_by_status["encrypted"] == {}
     # 2026-09-24: the synchronous pipeline no longer runs a position
     # reconstruction whose result it discards (see the long_fetch pin in
     # tests/test_long_fetch.py for the why).
