@@ -122,7 +122,7 @@ _TEST_CID = "11111111-1111-4111-8111-111111111111"
 # Phase 140.1 Plan 02 defaults for the two tables `/process-key` gained a read
 # on. The default `strategies` row makes the caller the OWNER of the fixture
 # strategy (PYAPI-01e's gate passes); pass `owner_row=None` to make them not.
-_DEFAULT_OWNER_ROW = {"id": "s1"}
+_DEFAULT_OWNER_ROW = {"id": "s1", "api_key_id": "k1"}
 _DEFAULT_JOB_ROW = {"status": "pending"}
 
 
@@ -3734,7 +3734,7 @@ def test_pyapi_01d_precheck_read_is_tenant_scoped(client):
     """
     sb = _RecordingSupabase(
         responses={
-            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}],
+            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"}],
             ("strategy_verifications", "select"): [
                 {
                     "id": "ver-existing",
@@ -3779,7 +3779,7 @@ def test_pyapi_01d_race_winner_read_is_tenant_scoped(client):
     """
     sb = _RecordingSupabase(
         responses={
-            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}],
+            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"}],
             ("strategy_verifications", "select"): [
                 None,  # pre-check misses — the row is written by the racer
                 {
@@ -3865,6 +3865,89 @@ def test_pyapi_01e_non_owner_gets_403_and_no_verification_read(client):
     }, "ownership must be asserted on id AND user_id, never id alone"
 
 
+@pytest.mark.parametrize("flow_type", ["resync", "onboard"])
+@pytest.mark.parametrize(
+    ("strategy", "code"),
+    [
+        ({"api_key_id": None}, "STRATEGY_HAS_NO_KEY"),
+        (None, "STRATEGY_HAS_NO_KEY"),
+        (
+            {
+                "api_key_id": "k1",
+                "strategy_verifications": [
+                    {"trust_tier": "api_verified"},
+                    {"trust_tier": "csv_uploaded"},
+                ],
+            },
+            "STRATEGY_USES_UPLOADED_FILE",
+        ),
+    ],
+    ids=["no key", "row gone", "key linked to an upload"],
+)
+def test_305_a_sync_never_relabels_an_upload(client, flow_type, strategy, code):
+    """The public label is the NEWEST strategy_verifications row, whatever its
+    status (get_published_trust_signals; its SQL gate pins that). Asking for a
+    sync must leave the upload label the newest one."""
+    label_rows = [{"trust_tier": "csv_uploaded"}]
+    sb = _RecordingSupabase(
+        responses={("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}, strategy]}
+    )
+    with patch("routers.process_key.get_supabase", return_value=sb):
+        r = client.post(
+            "/process-key",
+            json={
+                "flow_type": flow_type,
+                "source": "okx",
+                "context": {
+                    "strategy_id": _OWNED_STRATEGY_ID,
+                    "user_id": _OWNER_ID,
+                    "wizard_session_id": _SESSION_ID,
+                    "exchange": "okx",
+                    "api_key": "k",
+                    "api_secret": "s",
+                },
+            },
+            headers=_auth_headers(),
+        )
+    label_rows += [
+        q.payload for q in sb.queries if q.table == "strategy_verifications" and q.op == "insert"
+    ]
+    assert label_rows[-1]["trust_tier"] == "csv_uploaded"
+    assert r.status_code == 409, r.text
+    assert r.json()["code"] == code
+    assert r.json()["recoverable"] is False
+    assert sb.rpc_named("enqueue_compute_job") == [], "no job is queued"
+
+
+def test_305_a_keyed_strategy_still_syncs(client):
+    """Control: a strategy whose only labels came from its key is not refused."""
+    sb = _RecordingSupabase(
+        responses={
+            ("strategies", "select"): [
+                {"id": _OWNED_STRATEGY_ID},
+                {"api_key_id": "k1", "strategy_verifications": [{"trust_tier": "api_verified"}]},
+            ]
+        }
+    )
+    with patch("routers.process_key.get_supabase", return_value=sb):
+        r = client.post(
+            "/process-key",
+            json={
+                "flow_type": "resync",
+                "source": "okx",
+                "context": {
+                    "strategy_id": _OWNED_STRATEGY_ID,
+                    "user_id": _OWNER_ID,
+                    "wizard_session_id": _SESSION_ID,
+                    "exchange": "okx",
+                },
+            },
+            headers=_auth_headers(),
+        )
+    assert r.status_code != 409, r.text
+    assert len(sb.rpc_named("enqueue_compute_job")) == 1
+
+
 def test_pyapi_01e_missing_user_id_fails_closed(client):
     """PYAPI-01e, fail-closed arm — a non-teaser flow that carries no
     `context.user_id` cannot have its ownership asserted, so it is refused.
@@ -3938,7 +4021,7 @@ def test_pyapi_09a_wedged_session_replay_enqueues_and_reports_queued(client):
     """
     sb = _RecordingSupabase(
         responses={
-            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}],
+            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"}],
             ("strategy_verifications", "select"): [
                 {
                     "id": "ver-wedged",
@@ -3981,7 +4064,7 @@ def test_pyapi_09_duplicate_with_live_job_reports_running(client):
     started" instead of collapsing both into the old `queued:false`."""
     sb = _RecordingSupabase(
         responses={
-            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}],
+            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"}],
             ("strategy_verifications", "select"): [
                 {"id": "ver-live", "status": "draft", "trust_tier": "api_verified"}
             ],
@@ -4010,7 +4093,7 @@ def test_pyapi_09_duplicate_on_finished_session_does_not_resync(client):
     """
     sb = _RecordingSupabase(
         responses={
-            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}],
+            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"}],
             ("strategy_verifications", "select"): [
                 {
                     "id": "ver-finished",
@@ -4044,7 +4127,7 @@ def test_pyapi_09_synchronous_duplicate_is_not_applicable(client):
     """
     sb = _RecordingSupabase(
         responses={
-            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}],
+            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"}],
             ("strategy_verifications", "select"): [
                 {
                     "id": "ver-existing",
@@ -4077,7 +4160,7 @@ def test_pyapi_09_race_winner_duplicate_carries_job_state(client):
     """
     sb = _RecordingSupabase(
         responses={
-            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}],
+            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"}],
             ("strategy_verifications", "select"): [
                 None,  # pre-check misses
                 {"id": "ver-raced", "status": "draft", "trust_tier": "api_verified"},
@@ -4147,7 +4230,7 @@ def test_seam06_resync_dedups_on_strategy_scoped_draft_key(client):
     """
     sb = _RecordingSupabase(
         responses={
-            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID}],
+            ("strategies", "select"): [{"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"}],
             # Fresh resync: no existing draft, so the pre-check MISSES and the
             # flow falls through to a normal queued insert.
             ("strategy_verifications", "select"): [None],

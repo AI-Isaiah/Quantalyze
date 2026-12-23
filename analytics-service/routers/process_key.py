@@ -511,6 +511,8 @@ _ROUTE_TERMINAL_ERROR_CODES = frozenset(
         "CSV_FINALIZE_FAILED",
         "MISSING_STRATEGY_ID",
         "STRATEGY_NOT_OWNED",
+        "STRATEGY_HAS_NO_KEY",
+        "STRATEGY_USES_UPLOADED_FILE",
         "VALIDATION_UNEXPECTED",
     }
 )
@@ -1660,6 +1662,48 @@ async def process_key(
                 None,
             ),
         )
+
+    # 1b) Both flows read an exchange through the strategy's own key, and the row
+    # inserted below says "api_verified" before the worker has read anything. So a
+    # strategy without a key is refused, and one that began as an uploaded file
+    # keeps its upload label even when a key was linked later. The upload is read
+    # from strategy_verifications because an owner can edit strategies.source.
+    # Composites never come here: keys/sync and finalize-wizard send them to
+    # stitch_composite.
+    if body.flow_type in {"onboard", "resync"}:
+        linked = one(
+            supabase.table("strategies")
+            .select("api_key_id, strategy_verifications(trust_tier)")
+            .eq("id", strategy_id)
+            .maybe_single()
+            .execute()
+        )
+        refusal: tuple[str, str] | None = None
+        if not linked or not linked.get("api_key_id"):
+            refusal = (
+                "STRATEGY_HAS_NO_KEY",
+                "This strategy has no API key connected, so there is nothing to sync.",
+            )
+        elif any(
+            row["trust_tier"] == "csv_uploaded"
+            for row in linked.get("strategy_verifications") or []
+        ):
+            refusal = (
+                "STRATEGY_USES_UPLOADED_FILE",
+                "This strategy uses an uploaded file. To use an API key, submit it as a new strategy.",
+            )
+        if refusal:
+            log.warning(
+                "process_key.sync_refused",
+                code=refusal[0],
+                flow_type=body.flow_type,
+                source=body.source,
+                strategy_id=strategy_id,
+            )
+            return JSONResponse(
+                status_code=409,
+                content=_envelope_error(refusal[0], refusal[1], correlation_id, None),
+            )
 
     # 2) Idempotency check (BACKBONE-08): the wizard_session_id UNIQUE INDEX.
     #

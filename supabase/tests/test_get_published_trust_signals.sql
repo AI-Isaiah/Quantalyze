@@ -64,8 +64,8 @@
 -- body — the published-gate predicate, the projection or the RETURNS TABLE
 -- allow-list. 18-fixture-trust-signals.sql adds only
 -- `strategy_verifications.created_at`, the recency axis of the function's
--- DISTINCT ON; the gate seeds one verification per strategy, so no arm here can
--- be decided by it.
+-- DISTINCT ON; the published strategy also carries an OLDER row with another
+-- label, so assertion 3 reads the newest label or fails.
 -- ⚠️ ASSERTION 5 IS ORDERED FIRST, ahead of assertions 1-3, and the reason is
 -- structural: it proves the anon EXECUTE grant that 1-3 depend on to call the
 -- function at all. Behind them it was unmutatable — revoking the grant killed
@@ -117,6 +117,10 @@ BEGIN
   VALUES
     (strat_pub,  gen_random_uuid(), 'validated', 'api_verified', 'csv', 'csv'),
     (strat_priv, gen_random_uuid(), 'validated', 'api_verified', 'csv', 'csv');
+
+  -- The public label is the NEWEST row. This older one must not be returned.
+  INSERT INTO strategy_verifications (strategy_id, wizard_session_id, status, trust_tier, flow_type, source, created_at)
+  VALUES (strat_pub, gen_random_uuid(), 'published', 'csv_uploaded', 'csv', 'csv', now() - interval '1 day');
 
   RAISE NOTICE 'Seed OK: uid=% published=% private=%', uid, strat_pub, strat_priv;
 
@@ -184,7 +188,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (2): PUBLISHED-GATE BREACH — anon got % signal rows for the PRIVATE (unpublished) strategy, expected 0. A non-published trust signal leaked.', signal_count;
   END IF;
 
-  -- (3) the returned trust_tier is the actual seeded value, not null/blank
+  -- (3) the returned trust_tier is the newest seeded value, not null/blank/older
   -- RED-UNDER: blank the projection — `sv.trust_tier,` becomes `NULL::text,`
   --            in mig 135's SELECT list. Row counts are unchanged, so
   --            assertions 1 and 2 both still pass; only this arm notices that
