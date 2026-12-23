@@ -21,7 +21,9 @@
 --      shape the real function carried before migration 20261110150000: owner
 --      default privileges to anon, authenticated and service_role through
 --      07-fixture-supabase-default-privileges.sql, and PUBLIC revoked. The body is a
---      bare RETURN, because the ACL arms never run it past the privilege check.
+--      bare RETURN, because the ACL arms never run it past the privilege check. Migration
+--      20261223050000, applied later in the same setup, replaces it with the real body.
+--   4. The `contact_requests` columns and keys that body and fixture 40 use.
 --
 -- WHAT IT DOES AND DOES NOT PROVE (the fixtures/ contract, run.sh). Every object
 -- here is a STAND-IN: the fixture author's MODEL of the schema, not the schema. The
@@ -45,6 +47,31 @@
 ALTER TABLE public.investor_attestations
   ADD COLUMN IF NOT EXISTS attested_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   ADD COLUMN IF NOT EXISTS version     TEXT        NOT NULL DEFAULT 'stand-in';
+
+ALTER TABLE public.contact_requests
+  ADD COLUMN IF NOT EXISTS id      UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS message TEXT,
+  ADD COLUMN IF NOT EXISTS status  TEXT NOT NULL DEFAULT 'pending';
+
+-- 5. The candidate a founder decision points at, with the real tables' required columns.
+--    02-fixture-sanitize-tables.sql creates match_batches with `allocator_id` only.
+ALTER TABLE public.match_batches
+  ADD COLUMN IF NOT EXISTS id                    UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  ADD COLUMN IF NOT EXISTS mode                  TEXT,
+  ADD COLUMN IF NOT EXISTS engine_version        TEXT,
+  ADD COLUMN IF NOT EXISTS weights_version       TEXT,
+  ADD COLUMN IF NOT EXISTS effective_preferences JSONB,
+  ADD COLUMN IF NOT EXISTS effective_thresholds  JSONB,
+  ADD COLUMN IF NOT EXISTS source_strategy_count INTEGER;
+CREATE TABLE IF NOT EXISTS public.match_candidates (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  batch_id        UUID NOT NULL REFERENCES public.match_batches(id) ON DELETE CASCADE,
+  allocator_id    UUID NOT NULL,
+  strategy_id     UUID NOT NULL,
+  score           NUMERIC NOT NULL,
+  score_breakdown JSONB NOT NULL,
+  rank            INTEGER
+);
 
 ALTER TABLE public.investor_attestations ENABLE ROW LEVEL SECURITY;
 

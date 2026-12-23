@@ -3350,14 +3350,6 @@ It runs the marker query first and reports counts only.
 
 **Owner / Trigger:** unrouted. Trigger: the next change to `sanitize_user` or `handle_new_user`, and in any case before the first erasure of a client.
 
-### [303-ERASURE-MATCH-CANDIDATE-FK] — an erasure fails when a match decision points at one of the subject's match candidates (booked 2026-12-22, Phase 303)
-
-**Reading.** `sanitize_user` deletes the subject's `match_batches`, which cascades to `match_candidates`. `match_decisions.candidate_id` references `match_candidates` with no ON DELETE action, and `sanitize_user` keeps `match_decisions`, so a decision that names a candidate makes the delete raise 23503 and the whole erasure rolls back. The admin send-intro route writes `candidate_id`. Read from `supabase/schema/baseline.sql`, not run. PROD held no decision with a candidate on 2026-12-22.
-
-**What closes it.** Clear `candidate_id` on the subject's decisions before the `match_batches` delete, or change the foreign key to ON DELETE SET NULL, with a gate arm that seeds such a decision.
-
-**Owner / Trigger:** unrouted. Trigger: the next change to `sanitize_user`, and in any case before the first erasure of a client.
-
 ### [303-EXPORT-BUNDLES-SURVIVE-ERASURE] — a stored data-export bundle is kept when its owner is erased (booked 2026-12-22, Phase 303 verification)
 
 **Reading.** `POST /api/account/export` stores a JSON bundle in the private `gdpr-exports` bucket, and the bundle holds a copy of the exported tables, `allocator_equity_derived` among them. `sanitize_user` does not touch storage, and no removal was found in the migrations or the routes except on a failed signing. The bucket's policies let the owner read their own folder and any admin read every bundle.

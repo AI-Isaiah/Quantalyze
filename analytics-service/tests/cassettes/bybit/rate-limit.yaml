@@ -29394,18 +29394,18 @@ interactions:
     uri: https://api.bybit.com/v5/user/query-api
   response:
     body:
-      string: '{"retCode": 0, "retMsg": "", "result": {"id": "112368525", "note":
-        "MWF-Read", "apiKey": "[REDACTED]", "readOnly": 1, "secret": "[REDACTED]",
-        "permissions": {"ContractTrade": ["Order", "Position"], "Spot": ["SpotTrade"],
-        "Wallet": [], "Options": ["OptionsTrade"], "Derivatives": ["DerivativesTrade"],
-        "CopyTrading": [], "BlockTrade": [], "Exchange": [], "NFT": [], "Affiliate":
-        [], "Earn": [], "FiatP2P": [], "FiatBybitPay": [], "FiatConvertBroker": [],
-        "FiatGlobalPay": [], "FiatBitPay": [], "BitCard": [], "ByXPost": []}, "ips":
-        ["*"], "type": 1, "deadlineDay": 92, "expiredAt": "2026-08-06T10:28:38Z",
-        "createdAt": "2026-05-05T10:28:38Z", "unified": 0, "uta": 1, "userID": "[REDACTED]",
-        "inviterID": 0, "vipLevel": "PRO-1", "mktMakerLevel": "0", "affiliateID":
-        0, "rsaPublicKey": "[REDACTED]", "isMaster": false, "parentUid": "477515464",
-        "kycLevel": "LEVEL_DEFAULT", "kycRegion": ""}, "retExtInfo": {}, "time": 1778056035309}'
+      string: '{"retCode": 0, "retMsg": "", "result": {"id": "1000", "note": "[REDACTED]",
+        "apiKey": "[REDACTED]", "readOnly": 1, "secret": "[REDACTED]", "permissions":
+        {"ContractTrade": ["Order", "Position"], "Spot": ["SpotTrade"], "Wallet":
+        [], "Options": ["OptionsTrade"], "Derivatives": ["DerivativesTrade"], "CopyTrading":
+        [], "BlockTrade": [], "Exchange": [], "NFT": [], "Affiliate": [], "Earn":
+        [], "FiatP2P": [], "FiatBybitPay": [], "FiatConvertBroker": [], "FiatGlobalPay":
+        [], "FiatBitPay": [], "BitCard": [], "ByXPost": []}, "ips": ["[REDACTED]"],
+        "type": 1, "deadlineDay": 1000, "expiredAt": "2023-11-14T22:13:20Z", "createdAt":
+        "2023-11-14T22:13:20Z", "unified": 0, "uta": 1, "userID": "[REDACTED]", "inviterID":
+        0, "vipLevel": "[REDACTED]", "mktMakerLevel": "0", "affiliateID": 0, "rsaPublicKey":
+        "[REDACTED]", "isMaster": false, "parentUid": "1000", "kycLevel": "[REDACTED]",
+        "kycRegion": ""}, "retExtInfo": {}, "time": 1700000000000}'
     headers:
       Connection:
       - keep-alive
@@ -29460,7 +29460,7 @@ interactions:
   response:
     body:
       string: '{"retCode": 0, "retMsg": "OK", "result": {"marginMode": "REGULAR_MARGIN",
-        "updatedTime": "1769013320000", "unifiedMarginStatus": 6, "dcpStatus": "OFF",
+        "updatedTime": "1700000000000", "unifiedMarginStatus": 6, "dcpStatus": "OFF",
         "timeWindow": 0, "smpGroup": 0, "isMasterTrader": false, "spotHedgingStatus":
         "OFF"}}'
     headers:

@@ -23,8 +23,12 @@ export function DeleteAccountButton() {
         body: JSON.stringify({}),
       });
       if (!res.ok) {
-        const msg = await res.text();
-        setError(msg || "Unable to record deletion request.");
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(
+          res.status === 401
+            ? "You are signed out. Sign in again to send this request."
+            : body?.error || "Unable to record deletion request.",
+        );
         setState("confirming");
         return;
       }

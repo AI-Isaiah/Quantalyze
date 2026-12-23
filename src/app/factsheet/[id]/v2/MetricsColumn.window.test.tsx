@@ -126,7 +126,7 @@ const pct = (v: number | null | undefined, signed = false) => {
 };
 const num = (v: number | null | undefined) => (v == null || !Number.isFinite(v) ? "—" : v.toFixed(2));
 
-const TRAILING_LABEL = /^(Month-to-date|Last month \(.*\)|Final month \(.*\)|Year-to-date|3 Month|6 Month|1 Year)$/;
+const TRAILING_LABEL = /^(Month-to-date|Last month \(.*\)|Final month \(.*\)|Year-to-date|Last year \(.*\)|Final year \(.*\)|3 Month|6 Month|1 Year)$/;
 
 describe("the metrics rail follows the zoom window (SC10, D-27)", () => {
   it("Main Metrics, Compound Performance, Returns, Max Drawdown, Best / Worst, Extended and §IV read the windowed view", async () => {

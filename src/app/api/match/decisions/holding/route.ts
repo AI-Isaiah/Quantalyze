@@ -175,7 +175,7 @@ export const POST = withAuth(
       if (insertErr.code === "23505") {
         const { data: existing, error: existingLookupErr } = await admin
           .from("match_decisions")
-          .select("id")
+          .select("id, original_holding_ref")
           .eq("allocator_id", user.id)
           .eq("strategy_id", top_candidate_strategy_id)
           .eq("decision", "sent_as_intro")
@@ -188,6 +188,14 @@ export const POST = withAuth(
             "[match-decisions/holding] post-23505 idempotent-replay lookup failed:",
             existingLookupErr.message,
             existingLookupErr.code,
+          );
+        }
+        // The pair is unique across holdings and founder introductions. Handing out another
+        // one's decision would record this holding's outcome against it.
+        if (existing && existing.original_holding_ref !== holding_ref) {
+          return NextResponse.json(
+            { error: "This strategy was already introduced to you for something else." },
+            { status: 409, headers: NO_STORE_HEADERS },
           );
         }
         if (existing?.id) {

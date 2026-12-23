@@ -14,17 +14,14 @@ export default function FactsheetV2NotFound() {
         This factsheet isn&apos;t available
       </h1>
       <p className="mt-4 text-text-2">
-        The strategy may not be published yet, may have been removed, or its analytics
-        compute may not have finished.
+        The strategy may not be published yet, or it may have been removed.
       </p>
       <p className="mt-2 text-text-2">
-        If you expect this strategy to be live, check that it has a recent
-        <code className="mx-1 font-mono text-caption">strategy_analytics</code>
-        row with daily returns.
+        If you expected to see it, ask whoever sent you the link.
       </p>
       <div className="mt-6 flex gap-3">
         <Link
-          href="/discovery"
+          href="/browse"
           className="px-4 py-2 text-sm rounded-md bg-accent text-white hover:bg-accent-hover"
         >
           Browse published strategies

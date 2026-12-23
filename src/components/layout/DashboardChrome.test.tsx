@@ -555,7 +555,7 @@ describe("[153.2 WR-06] no surface inside an isWide tree re-clamps the fluid she
   const ALLOWED = new Map<string, string>([
     ["src/app/(dashboard)/admin/users/page.tsx", "max-w-[1100px]"],
     ["src/app/(dashboard)/admin/users/[id]/page.tsx", "max-w-[1100px]"],
-    ["src/app/(dashboard)/admin/partner-import/page.tsx", "max-w-[1100px]"],
+    ["src/app/(dashboard)/admin/partner-import/PartnerImportForm.tsx", "max-w-[1100px]"],
     ["src/app/(dashboard)/admin/for-quants-leads/page.tsx", "max-w-[1100px]"],
     [
       "src/app/(dashboard)/allocations/AllocationDashboardV2.tsx",

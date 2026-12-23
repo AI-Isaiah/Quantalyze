@@ -1053,6 +1053,12 @@ export const ALLOWLIST: Allowlist = {
       reason: "The warning icon beside 'Copy failed' and 'Couldn't create the link'; error icons, no figure.",
     },
   },
+  "src/components/strategy/StrategyActions.tsx": {
+    R5: {
+      count: 1,
+      reason: "The error line 'Not saved. Please try again.', a sentence.",
+    },
+  },
   "src/components/strategy/StrategyForm.tsx": {
     R5: {
       count: 2,

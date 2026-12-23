@@ -34,7 +34,7 @@ import yaml
 # Importing the vcr singleton from the tests package — that's the
 # canonical filter set used by the replay suite.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from tests.conftest_vcr import phase16_vcr  # noqa: E402
+from tests.conftest_vcr import phase16_vcr, scrub_cassette  # noqa: E402
 
 CASSETTE_DIR = Path(__file__).resolve().parents[1] / "tests" / "cassettes"
 
@@ -110,6 +110,13 @@ def _load_yaml(path: Path) -> dict:
 def _dump_yaml(data: dict, path: Path) -> None:
     with path.open("w", encoding="utf-8") as fh:
         yaml.safe_dump(data, fh, default_flow_style=False, sort_keys=False)
+
+
+def _scrub_account_values(path: Path) -> None:
+    data = _load_yaml(path)
+    for endpoint in scrub_cassette(data):
+        print(f"[scrub] {path.name}: {endpoint} now holds made-up values")
+    _dump_yaml(data, path)
 
 
 def _synthesize_rate_limit(broker: str, happy_path: Path) -> Path:
@@ -209,7 +216,9 @@ def main(argv: list[str]) -> int:
     broker = argv[1]
     creds = _read_env_creds(broker)
     happy = _record_happy(broker, creds)
-    _record_auth_fail(broker, creds)
+    auth_fail = _record_auth_fail(broker, creds)
+    _scrub_account_values(happy)
+    _scrub_account_values(auth_fail)
     _synthesize_rate_limit(broker, happy)
     _synthesize_schema_drift(broker, happy)
     swept = _post_record_env_sweep(broker, creds)

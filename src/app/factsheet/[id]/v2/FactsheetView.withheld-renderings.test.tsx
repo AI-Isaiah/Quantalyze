@@ -26,6 +26,7 @@ vi.mock("@/hooks/useBreakpoint", () => ({
   useBreakpoint: vi.fn(() => "desktop" as const),
 }));
 
+import { yearRowLabel } from "./MetricsColumn";
 import { FactsheetProvider, useXRange } from "./factsheet-context";
 import { EndOfYearBarsPanel } from "./DistributionPanels";
 import { FactsheetBody } from "./FactsheetView";
@@ -620,7 +621,7 @@ describe("252: an options book on an INTACT chain withholds every secondary rend
     for (const v of values) expect((v.textContent ?? "").trim(), "every strip cell reads the dash").toBe("—");
     const returns = [...w.container.querySelectorAll("section")].find((s) => s.querySelector("h3")?.textContent === "Returns");
     expect(returns, "the Returns panel is mounted").toBeDefined();
-    for (const label of ["Year-to-date", "3 Month", "6 Month", "1 Year"]) {
+    for (const label of [yearRowLabel(optionsPayload().strategyMetrics.end), "3 Month", "6 Month", "1 Year"]) {
       const tr = [...returns!.querySelectorAll("tr")].find((r) => r.querySelector("td")?.textContent === label);
       expect(tr?.querySelectorAll("td")[1]?.textContent, label).toBe("—");
     }
