@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.131] - 2026-12-24 — Five reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
+## [0.133.162.131] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
 
 One CI run. Each part was reviewed on its own. No migration.
 
@@ -9,6 +9,9 @@ One CI run. Each part was reviewed on its own. No migration.
 - **Phase 313, Terms panel**: the factsheet no longer calls a missing period a backtest
 - **#1601**: a job that fails for good is reported once, and a real error can be told from a routine log line (Phase 306)
 - **#1658**: an empty second account no longer hides the allocation, and a silent one stays in it (Phase 293)
+- **Phase 305**: a sync request needs a strategy that reads from a connected key
+- **Phase 310, CI**: a red SQL mutation run and a red plan check print their log
+- **SQL function gate**: two entries of its list of known differences are deleted, because the last re-dump made them stale
 
 **#1621.** No migration, no figure moves.
 
