@@ -1007,14 +1007,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/components/portfolio/ReplacementPanel.tsx": {
     R5: {
-      count: 3,
-      reason: "The replacement panel's error box (`border-negative/20 bg-negative/5`) and its error line, a sentence.",
-    },
-  },
-  "src/components/strategy/ApiKeyForm.tsx": {
-    R5: {
-      count: 1,
-      reason: "Form error line, a sentence.",
+      count: 2,
+      reason: "The replacement panel's error box (`border-negative/30 bg-negative/5`) around a sentence.",
     },
   },
   "src/components/strategy/ApiKeyManager.tsx": {
@@ -1041,12 +1035,6 @@ export const ALLOWLIST: Allowlist = {
       reason: "The name input's `aria-[invalid=true]:border-negative`, a form-validity border that fires on aria-invalid and never on a value's sign.",
     },
   },
-  "src/components/strategy/RequestIntroButton.tsx": {
-    R5: {
-      count: 1,
-      reason: "The intro-request error line, a sentence.",
-    },
-  },
   "src/components/strategy/ShareableLink.tsx": {
     R5: {
       count: 2,
@@ -1057,12 +1045,6 @@ export const ALLOWLIST: Allowlist = {
     R5: {
       count: 1,
       reason: "The error line 'Not saved. Please try again.', a sentence.",
-    },
-  },
-  "src/components/strategy/StrategyForm.tsx": {
-    R5: {
-      count: 2,
-      reason: "The form error and API error lines, sentences.",
     },
   },
   "src/components/strategy/SyncBadge.tsx": {

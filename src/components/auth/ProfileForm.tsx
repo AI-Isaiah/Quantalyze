@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { Input } from "@/components/ui/Input";
 import { Card } from "@/components/ui/Card";
 import { ROLES, type Profile } from "@/lib/types";
@@ -124,9 +125,9 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         </div>
       </Card>
 
-      {error && <p className="text-sm text-negative">{error}</p>}
+      <FormError>{error}</FormError>
       {success && (
-        <p className="text-sm text-positive">Profile updated.</p>
+        <p role="status" className="text-sm text-positive">Profile updated.</p>
       )}
 
       <Button type="submit" disabled={loading}>

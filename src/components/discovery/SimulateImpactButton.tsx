@@ -16,9 +16,9 @@ const PortfolioImpactPanel = dynamic(
   {
     ssr: false,
     // Immediate backdrop while the chunk downloads so the click isn't a dead
-    // window — matches the panel's own `bg-black/20` overlay so it transitions
+    // window — matches the drawer's own backdrop so it transitions
     // seamlessly once mounted (review LOW: dead-click feedback gap).
-    loading: () => <div className="fixed inset-0 z-50 bg-black/20" aria-hidden="true" />,
+    loading: () => <div className="fixed inset-0 z-50 bg-black/40" aria-hidden="true" />,
   },
 );
 

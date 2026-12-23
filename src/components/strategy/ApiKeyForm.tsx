@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Card } from "@/components/ui/Card";
@@ -224,7 +225,11 @@ export function ApiKeyForm({
             <ErrorEnvelope envelope={errorEnvelope} />
           </div>
         )}
-        {error && <p className="text-sm text-negative mt-3">{error}</p>}
+        {error && (
+          <div className="mt-3">
+            <FormError>{error}</FormError>
+          </div>
+        )}
 
         {/* KCS-01 (167.2-UI-SPEC S1): why Connect Key is blocked. Rendered as
             escaped React text (the reason can carry a user-authored label),

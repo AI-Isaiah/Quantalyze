@@ -549,7 +549,8 @@ describe("<PortfolioImpactPanel>", () => {
       />,
     );
 
-    fireEvent.keyDown(document, { key: "Escape" });
+    // The browser closes a modal dialog on Escape and fires `close`.
+    fireEvent(screen.getByRole("dialog"), new Event("close"));
     expect(handleClose).toHaveBeenCalled();
   });
 
@@ -559,7 +560,7 @@ describe("<PortfolioImpactPanel>", () => {
     );
 
     const handleClose = vi.fn();
-    const { container } = render(
+    render(
       <PortfolioImpactPanel
         portfolioId="p1"
         candidateStrategyId="c1"
@@ -568,9 +569,9 @@ describe("<PortfolioImpactPanel>", () => {
       />,
     );
 
-    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
+    const dialog = screen.getByRole("dialog");
     expect(dialog).toBeTruthy();
-    fireEvent.click(dialog);
+    fireEvent.mouseDown(dialog);
     expect(handleClose).toHaveBeenCalled();
   });
 
@@ -592,7 +593,7 @@ describe("<PortfolioImpactPanel>", () => {
     );
 
     expect(
-      screen.getByRole("button", { name: "Close panel" }),
+      screen.getByRole("button", { name: "Close" }),
     ).toBeInTheDocument();
   });
 

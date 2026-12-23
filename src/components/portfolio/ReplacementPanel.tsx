@@ -1,7 +1,8 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useState } from "react";
 import type { BridgeCandidate } from "@/lib/types";
+import { Drawer } from "@/components/ui/Drawer";
 import { ReplacementCard } from "./ReplacementCard";
 import { RouteResponseError } from "@/lib/route-response-error";
 
@@ -38,7 +39,6 @@ export function ReplacementPanel({
 }: ReplacementPanelProps) {
   const [candidates, setCandidates] = useState<BridgeCandidate[] | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
 
   // Fetch bridge candidates on mount. AbortController ensures the in-flight
   // request is cancelled when the panel closes, preventing stale state updates
@@ -118,127 +118,61 @@ export function ReplacementPanel({
     return () => { controller.abort(); };
   }, [portfolioId, strategyId]);
 
-  // Close on Escape
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
-  // Focus trap: focus the panel on mount
-  useEffect(() => {
-    panelRef.current?.focus();
-  }, []);
-
-  // Backdrop click handler
-  const handleBackdropClick = useCallback(
-    (e: React.MouseEvent) => {
-      if (e.target === e.currentTarget) onClose();
-    },
-    [onClose],
-  );
-
   const isLoading = candidates === null && error === null;
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end"
-      onClick={handleBackdropClick}
-      role="dialog"
-      aria-modal="true"
-      aria-label={`Replacement candidates for ${strategyName}`}
+    <Drawer
+      open
+      onClose={onClose}
+      title={`Replace ${strategyName}`}
+      description={insightSentence}
+      width="md"
     >
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/20" aria-hidden="true" />
-
-      {/* Panel */}
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="relative z-10 flex h-full w-full max-w-md flex-col bg-surface shadow-elevated"
-        style={{
-          animation: "slideInRight 250ms ease-out",
-        }}
-      >
-        {/* Header */}
-        <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
-          <div className="min-w-0">
-            <h2 className="text-body font-semibold text-text-primary truncate">
-              Replace {strategyName}
-            </h2>
-            <p className="mt-1 text-caption text-text-muted leading-relaxed">
-              {insightSentence}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close panel"
-            className="shrink-0 rounded-md p-1 text-text-muted transition-colors hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true">
-              <path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
-            </svg>
-          </button>
-        </header>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          {isLoading && (
-            <div className="space-y-3" aria-label="Loading candidates">
-              {[1, 2, 3].map((i) => (
-                <div key={i} className="rounded-lg border border-border bg-surface px-4 py-3">
-                  <div className="mb-2 flex items-center justify-between">
-                    <div className="h-4 w-32 animate-pulse rounded bg-border" />
-                    <div className="h-4 w-16 animate-pulse rounded bg-border" />
-                  </div>
-                  <div className="mb-3 flex gap-4">
-                    <div className="h-3 w-20 animate-pulse rounded bg-border" />
-                    <div className="h-3 w-20 animate-pulse rounded bg-border" />
-                    <div className="h-3 w-20 animate-pulse rounded bg-border" />
-                  </div>
-                  <div className="h-6 w-24 animate-pulse rounded bg-border" />
-                </div>
-              ))}
+      {isLoading && (
+        <div className="space-y-3" role="status" aria-label="Loading candidates">
+          {[1, 2, 3].map((i) => (
+            <div key={i} className="rounded-lg border border-border bg-surface px-4 py-3">
+              <div className="mb-2 flex items-center justify-between">
+                <div className="h-4 w-32 animate-pulse rounded bg-border" />
+                <div className="h-4 w-16 animate-pulse rounded bg-border" />
+              </div>
+              <div className="mb-3 flex gap-4">
+                <div className="h-3 w-20 animate-pulse rounded bg-border" />
+                <div className="h-3 w-20 animate-pulse rounded bg-border" />
+                <div className="h-3 w-20 animate-pulse rounded bg-border" />
+              </div>
+              <div className="h-6 w-24 animate-pulse rounded bg-border" />
             </div>
-          )}
-
-          {error && (
-            <div className="rounded-lg border border-negative/20 bg-negative/5 px-4 py-3">
-              <p className="text-small text-negative">{error}</p>
-            </div>
-          )}
-
-          {candidates !== null && candidates.length === 0 && (
-            <p className="text-small text-text-secondary">
-              No replacement candidates found that would improve this allocation.
-            </p>
-          )}
-
-          {candidates !== null && candidates.length > 0 && (
-            <div className="space-y-3">
-              {candidates.map((c) => (
-                <ReplacementCard
-                  key={c.strategy_id}
-                  candidate={c}
-                  replacementFor={strategyId}
-                />
-              ))}
-            </div>
-          )}
+          ))}
         </div>
-      </div>
+      )}
 
-      {/* Keyframe for slide-in animation — injected via style tag to avoid
-          needing a global CSS addition. DESIGN.md: 250ms ease-out for panel open. */}
-      <style>{`
-        @keyframes slideInRight {
-          from { transform: translateX(100%); }
-          to { transform: translateX(0); }
-        }
-      `}</style>
-    </div>
+      {error && (
+        <div
+          role="alert"
+          className="rounded-md border border-negative/30 bg-negative/5 px-4 py-3"
+        >
+          <p className="text-small text-text-primary">{error}</p>
+        </div>
+      )}
+
+      {candidates !== null && candidates.length === 0 && (
+        <p className="text-small text-text-secondary">
+          No replacement candidates found that would improve this allocation.
+        </p>
+      )}
+
+      {candidates !== null && candidates.length > 0 && (
+        <div className="space-y-3">
+          {candidates.map((c) => (
+            <ReplacementCard
+              key={c.strategy_id}
+              candidate={c}
+              replacementFor={strategyId}
+            />
+          ))}
+        </div>
+      )}
+    </Drawer>
   );
 }

@@ -4,7 +4,7 @@ import { type ReactNode } from "react";
 export function FormError({ children, id }: { children?: ReactNode; id?: string }) {
   if (!children) return null;
   return (
-    <p id={id} role="alert" className="text-caption text-negative">
+    <p id={id} role="alert" className="text-small text-negative">
       {children}
     </p>
   );
