@@ -21,7 +21,11 @@ import type {
 import { ScenarioComparePanel } from "./components/ScenarioComparePanel";
 import type { ScenarioComparePanelProps } from "./components/ScenarioComparePanel";
 import type { SavedScenarioRow } from "./components/ScenarioComposer";
-import { computeTabStripScroll } from "@/lib/tab-strip-scroll";
+import {
+  computeTabStripScroll,
+  TAB_STRIP_FADE_CLASS,
+  watchTabStripEdges,
+} from "@/lib/tab-strip-scroll";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { termDefinition, type TermKey } from "@/lib/glossary";
 
@@ -733,6 +737,9 @@ export function AllocationsTabs(
     if (target) strip.scrollTo(target);
   }, [activeTab]);
 
+  const stripRef = useRef<HTMLDivElement>(null);
+  useEffect(() => (stripRef.current ? watchTabStripEdges(stripRef.current) : undefined), []);
+
   // PR3 (dashboard parity) — count badge on the Holdings tab ("Holdings 8").
   // The count comes straight from the payload array already on `props`; no new
   // queries needed. Phase 198 D-02: the Outcomes tab and its count badge left
@@ -851,15 +858,16 @@ export function AllocationsTabs(
               old `sm:flex-wrap sm:overflow-x-visible` pair did both (CI run
               36764778803: no scroll at V640, a wrapped strip at V960). The native
               scrollbar is hidden ([scrollbar-width:none]) and iOS momentum-scrolls
-              ([-webkit-overflow-scrolling:touch]); the cut-off tab peeking past the
-              right edge IS the scroll affordance — no edge-fade overlay is
-              added (DESIGN.md hairline-clean rule). `snap-x` + per-tab `snap-start shrink-0`
+              ([-webkit-overflow-scrolling:touch]); a side with hidden tabs
+              fades out (TAB_STRIP_FADE_CLASS), and `scroll-px-8` snaps a tab
+              clear of that fade. `snap-x` + per-tab `snap-start shrink-0`
               (appended to the parity-pinned TAB_BUTTON_* consts below) snap each
               tab cleanly without compressing labels. */}
           <div
+            ref={stripRef}
             role="tablist"
             aria-label="Allocation surfaces"
-            className="flex flex-nowrap items-center gap-1 min-w-0 basis-full overflow-x-auto snap-x [scrollbar-width:none] [-webkit-overflow-scrolling:touch] sm:basis-auto"
+            className={`flex flex-nowrap items-center gap-1 min-w-0 basis-full overflow-x-auto snap-x scroll-px-8 [scrollbar-width:none] [-webkit-overflow-scrolling:touch] sm:basis-auto ${TAB_STRIP_FADE_CLASS}`}
           >
           {VISIBLE_TAB_KEYS.map((key) => {
             const isActive = activeTab === key;

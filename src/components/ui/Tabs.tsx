@@ -37,7 +37,11 @@
 import { useEffect, useRef } from "react";
 import * as TabsPrimitive from "@radix-ui/react-tabs";
 import { cn } from "@/lib/utils";
-import { computeTabStripScroll } from "@/lib/tab-strip-scroll";
+import {
+  computeTabStripScroll,
+  TAB_STRIP_FADE_CLASS,
+  watchTabStripEdges,
+} from "@/lib/tab-strip-scroll";
 
 export type TabsVariant = "underline" | "segmented";
 
@@ -92,7 +96,11 @@ export function TabsList({
       attributes: true,
       attributeFilter: ["data-state"],
     });
-    return () => observer.disconnect();
+    const unwatchEdges = watchTabStripEdges(list);
+    return () => {
+      observer.disconnect();
+      unwatchEdges();
+    };
   }, [variant]);
 
   return (
@@ -100,7 +108,10 @@ export function TabsList({
       ref={listRef}
       className={cn(
         variant === "underline"
-          ? "flex gap-1 overflow-x-auto [scrollbar-width:none] shadow-[inset_0_-1px_0_var(--color-border)]"
+          ? cn(
+              "flex gap-1 overflow-x-auto [scrollbar-width:none] shadow-[inset_0_-1px_0_var(--color-border)]",
+              TAB_STRIP_FADE_CLASS,
+            )
           : "inline-flex overflow-hidden rounded border border-border",
         className,
       )}

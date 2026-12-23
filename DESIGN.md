@@ -473,7 +473,7 @@ instance:** review for the shape, not a single occurrence.
 | Banned pattern | Why it's slop here | What we do instead |
 |----------------|--------------------|--------------------|
 | 3-column icon-in-circle feature grids | The universal "AI landing page" tell; says nothing, sourced from nothing | Data panels with real figures; one panel, columns of facts |
-| Purple / indigo / any decorative gradient | Decoration with no meaning; not institutional | Flat surfaces + hairlines. **ALLOWLIST:** the one *functional* overflow-fade at `StrategyTable.tsx` (`bg-gradient-to-l from-surface to-transparent`) that signals horizontally-scrollable content |
+| Purple / indigo / any decorative gradient | Decoration with no meaning; not institutional | Flat surfaces + hairlines. **ALLOWLIST:** the one *functional* overflow-fade at `StrategyTable.tsx` (`bg-gradient-to-l from-surface to-transparent`) that signals horizontally-scrollable content, and the same cue on a tab strip (`TAB_STRIP_FADE_CLASS`) |
 | Centered-everything layouts | Reads as a brochure, not a report | Left-aligned, grid-disciplined; a report is left-anchored |
 | Uniform bubbly radius on all elements | Toy-like; erases the card-vs-panel distinction | Two primitives: rounded cards, square data panels |
 | Decorative blobs / patterns / glassmorphism | Pure ornament; fails the print test | Nothing. The numbers do the work |
@@ -490,7 +490,8 @@ should be ratcheted the same way — `warn` repo-wide, then `error` per-surface 
 each surface is cleaned:
 1. **Gradients outside the allowlist** — any `bg-gradient-*` / `linear-gradient`
    in `src/**` except these *functional* (not decorative) gradients: the
-   `StrategyTable.tsx` overflow-fade, the mandate-slider fill (`globals.css`
+   `StrategyTable.tsx` overflow-fade, the tab-strip fade
+   (`src/lib/tab-strip-scroll.ts`), the mandate-slider fill (`globals.css`
    `--slider-fill`), and the `CorrelationMatrix` scale-legend ramp.
 2. **Emoji codepoints in `src/**` JSX** — reject decorative emoji; the semantic
    glyphs `⚠ — · × ✓` are the only permitted codepoints.
