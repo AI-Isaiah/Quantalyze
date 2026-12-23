@@ -22,3 +22,10 @@ Outside this diff, put to the founder: an MT5 key that loses everything to exact
 ## PR-B (code reviewer, commit `6acae871d`)
 
 No HIGH, no MEDIUM. LOW, not fixed: a damaged day is not told apart from an honest `null` in a log, and no arm pins that; the payload field's comment does not mention `day`; no arm mounts the dashboard with a `nonpositive` omission; the line prints the last counted day for an exit and the first day without capital for an omission.
+
+## Plan 03 (#1607)
+
+Round 1. Code reviewer: no HIGH, no MEDIUM. Silent-failure hunter: **MEDIUM-1, FIXED**: a key that had already left the book could push the book's last day past the curve, so a failing key that was the whole AUM shown was named as no longer counted.
+Round 2: MEDIUM-1 closed. **MEDIUM-2, FIXED**: the same false statement through a key left out whole for a missing price; one shape of it was already on `main`.
+Round 3: clean.
+LOW, not fixed: ledger scalars nobody displays are booked a few days early in one hand-over shape; a BTC key with an interior unpriced day is named through a later day than it is counted; the disconnected-account rule; an operator's log no longer counts a failing key in a book refused for another key's failed balance read.

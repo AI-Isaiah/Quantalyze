@@ -21,3 +21,7 @@ Accepted residual (302-CONTEXT D-04, limit 2): on an unmarked key whose position
 ## PR-B (plan 02, #1591)
 
 SECURED, 3 of 3 closed. T-302-05: `readKeyOmissions` keeps a day only when `isCalendarDay` passes. T-302-06: the reader's report holds the op, the field name and counts only. T-302-07: held by title and body, and the line prints no amount. Limit: the hold is text only, and the PR carries #1564's commits, so merging it early would ship #1564 too.
+
+## Plan 03 (#1607)
+
+T-302-08 and T-302-09 closed. The stated days are written only by the key's own successful derive, in the same row as its levels, so they cannot run past a stop. An exit on a day without a return row books its last level as an outflow: no loss, checked against levels worked out by hand.
