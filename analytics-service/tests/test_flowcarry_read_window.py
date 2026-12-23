@@ -23,6 +23,8 @@ Neuters (each RED, restored from a byte backup; lines in 309-01-SUMMARY.md):
   N7 the first-row rule off in ``_flows_to_carry``      -> test_a_flow_before_the_stored_series_is_not_kept
   N9 ``_base_aged_out`` only from the floor            -> test_a_quiet_stretch_before_the_first_mark_keeps_its_row
   N10 the short exit without the floor                  -> test_a_key_whose_marks_stopped_keeps_its_last_rows
+  N12 ``_base_aged_out`` with ``<`` for ``<=``          -> the same test, since-opening-okx
+  N13 ``_apart_flows`` left out of the marks apply     -> the two deposit-before-a-return tests
   N11 ``held_out_flows`` not read back                  -> test_a_deposit_made_while_marks_were_refused_is_never_a_return
 """
 from __future__ import annotations
@@ -518,17 +520,20 @@ async def test_a_funded_key_with_no_trades_derives(venue: str) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("key_mode", [True, False], ids=["key", "strategy"])
+@pytest.mark.parametrize("quiet_from", ["2026-01-29", "2026-01-10"], ids=["a-week", "since-opening"])
 @pytest.mark.parametrize(
     ("venue", "first", "last"), [("bybit", "2027-01-09", "2027-02-20"), ("okx", "2026-04-09", "2026-05-20")]
 )
 async def test_a_quiet_stretch_before_the_first_mark_keeps_its_row(
-    venue: str, first: str, last: str, key_mode: bool
+    venue: str, first: str, last: str, quiet_from: str, key_mode: bool
 ) -> None:
     """Nothing closed for a week before the first mark. Once the last older close leaves the window
-    the first mark has no base in the read, days before the floor reaches it. Its row holds."""
+    the first mark has no base in the read, days before the floor reaches it. Its row holds. With
+    nothing closed since the opening deposit, the oldest stored row is the floor day itself on the
+    night that deposit leaves OKX's window."""
     world = World(
         opened="2026-01-10", flows=((_at("2026-01-10", 0, 20), 50_000.0),), first_mark="2026-02-05",
-        quiet=frozenset(_span("2026-01-29", "2026-02-04")),
+        quiet=frozenset(_span(quiet_from, "2026-02-04")),
     )
     book = await _seeded(venue, world, first, strategy=True)
     axis = KEY if key_mode else STRATEGY
@@ -579,6 +584,48 @@ async def test_a_deposit_made_while_marks_were_refused_is_never_a_return() -> No
     assert book.net_flows()["2026-02-20"] == 100_000.0
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key_mode", [True, False], ids=["key", "strategy"])
+@pytest.mark.parametrize(
+    ("venue", "first", "last"), [("bybit", "2027-01-08", "2027-01-20"), ("okx", "2026-04-08", "2026-04-20")]
+)
+async def test_a_deposit_before_the_first_return_stays_in_its_base(
+    venue: str, first: str, last: str, key_mode: bool
+) -> None:
+    """The account opens on its first mark day, the next two marks are refused and 100,000 arrives
+    between them. The first return is the third day's, measured from the first mark plus that
+    deposit. The compose may not see the deposit (it is before the first return); the base must."""
+    world = World(
+        opened="2026-01-10", first_mark="2026-01-10",
+        unmarked=frozenset({"2026-01-11", "2026-01-12"}),
+        flows=((_at("2026-01-10", 0, 20), 50_000.0), (_at("2026-01-11", 9), 100_000.0)),
+    )
+    book = await _seeded(venue, world, first, strategy=True)
+    axis = KEY if key_mode else STRATEGY
+    assert abs(book.rows(axis)["2026-01-13"]) < 0.02
+    for today in _span(_next(first), last):
+        await night(book, today)
+        await night(book, today, key_mode=False)
+        _close(book.rows(axis), world.rows(_next(today, -1)))
+    assert "2026-01-11" not in book.net_flows()
+
+
+@pytest.mark.asyncio
+async def test_a_deposit_after_the_only_mark_is_never_a_return() -> None:
+    """The same with a single mark, no stored return at all, and marks refused for four months."""
+    world = World(
+        opened="2026-01-10", first_mark="2026-01-10",
+        unmarked=frozenset(_span("2026-01-11", "2026-05-14")),
+        flows=((_at("2026-01-10", 0, 20), 50_000.0), (_at("2026-01-20", 9), 100_000.0)),
+    )
+    book = await _seeded("okx", world, "2026-01-12")
+    assert book.rows() == {}
+    for today in _span("2026-01-13", "2026-05-17"):
+        await night(book, today)
+    _close(book.rows(), world.rows("2026-05-16"))
+    assert book.rows()["2026-05-15"] < 1.0
+
+
 # --------------------------------------------------------------------------------------
 # The rule's own edges
 # --------------------------------------------------------------------------------------
@@ -590,7 +637,8 @@ def _flow(day: str, usd: float, own: str | None = None) -> dict[str, Any]:
 
 def _carried(flows: list[dict[str, Any]], floor: str, first_row: str | None) -> list[tuple[str, float]]:
     stored = _parse_stored_flows({"flows": flows})
-    return [(s.flow.utc_day_iso, s.flow.usd_signed) for s in _flows_to_carry(stored, floor, first_row)]
+    stated, _apart = _flows_to_carry(stored, floor, first_row, None)
+    return [(s.flow.utc_day_iso, s.flow.usd_signed) for s in stated]
 
 
 def test_a_flow_before_the_stored_series_is_not_kept() -> None:

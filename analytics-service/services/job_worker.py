@@ -6923,8 +6923,11 @@ def _parse_stored_flows(payload: object) -> list[_StoredFlow]:
 
 
 def _flows_to_carry(
-    stored: Sequence[_StoredFlow], floor_day: str, first_row_day: str | None
-) -> list[_StoredFlow]:
+    stored: Sequence[_StoredFlow],
+    floor_day: str,
+    first_row_day: str | None,
+    first_mark_day: str | None,
+) -> tuple[list[_StoredFlow], list[_StoredFlow]]:
     """309 FLOWCARRY D-03, D-07: the stored flows the next ``key_inputs`` row must keep, because
     the venue no longer serves their day in full while the returns derived with them stay stored.
 
@@ -6932,22 +6935,31 @@ def _flows_to_carry(
     BEFORE the floor, and the venue still serves it: carried by its stored day it would count twice.
     Entries that share an own day are kept or left together.
 
-    A flow before the key's first stored return day is left out, as it drops out today when it ages:
-    the compose blocks a book on it (``out_of_window_flow``), and carried it would block for ever.
-    The exception is the compose's own: a net deposit on the day before that first day."""
-    if first_row_day is None:
-        return []
+    The first list is stated in ``flows``. A flow before the key's first stored return day is not in
+    it, as it drops out today when it ages: the compose blocks a book on it (``out_of_window_flow``),
+    and stated it would block for ever. The exception is the compose's own: a net deposit on the day
+    before that first day.
+
+    The second list is what that rule leaves out from the first mark on. The base of a later mark
+    still needs it (a key that opened on its first mark day has no return until its second mark), so
+    the marks get it and the row keeps it apart, in ``held_out_flows``."""
     below = [s for s in stored if s.own_day < floor_day]
-    net: dict[str, float] = {}
-    for s in below:
-        net[s.flow.utc_day_iso] = net.get(s.flow.utc_day_iso, 0.0) + s.flow.usd_signed
-    eve = (date.fromisoformat(first_row_day) - timedelta(days=1)).isoformat()
-    outside = {
-        s.own_day
-        for s in below
-        if s.flow.utc_day_iso < eve or (s.flow.utc_day_iso == eve and net[eve] <= 0.0)
-    }
-    return [s for s in below if s.own_day not in outside]
+    outside = {s.own_day for s in below}
+    if first_row_day is not None:
+        net: dict[str, float] = {}
+        for s in below:
+            net[s.flow.utc_day_iso] = net.get(s.flow.utc_day_iso, 0.0) + s.flow.usd_signed
+        eve = (date.fromisoformat(first_row_day) - timedelta(days=1)).isoformat()
+        outside = {
+            s.own_day
+            for s in below
+            if s.flow.utc_day_iso < eve or (s.flow.utc_day_iso == eve and net[eve] <= 0.0)
+        }
+    apart = {d for d in outside if first_mark_day is not None and d >= first_mark_day}
+    return (
+        [s for s in below if s.own_day not in outside],
+        [s for s in below if s.own_day in apart],
+    )
 
 
 def _binance_series_clip_day(
@@ -13146,9 +13158,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # Entries ``apply_marks`` rule 10 moved, with the venue's own day of the flow they moved.
     _placed_moves: list[_StoredFlow] = []
     _carried_flows: list[_StoredFlow] = []
-    # Flows dated after the last mark, stored apart: no level holds them until a later mark, and
-    # by then the venue may no longer serve them.
+    # Flows the row keeps apart from ``flows``: those dated after the last mark, which no level holds
+    # until a later mark, when the venue may no longer serve them, and those before the first return.
     _held_out_flows: list[_StoredFlow] = []
+    _apart_flows: list[_StoredFlow] = []
     if _okx_write_floor is not None:
         _flow_key_id = str(ctx.key_row["id"])
 
@@ -13179,7 +13192,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # A failed read propagates and the job retries: writing the row without its older flows
         # would lose them for good.
         try:
-            _stored_flows = _parse_stored_flows(await db_read_with_retry(_read_stored_key_inputs))
+            _stored_inputs = await db_read_with_retry(_read_stored_key_inputs)
+            _stored_flows = _parse_stored_flows(_stored_inputs)
         except NavReconstructionError as exc:
             return await _dispose_broker_nav_error(
                 exc,
@@ -13187,14 +13201,16 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 result_detail="derive_broker_dailies: stored flows unreadable — ",
             )
         if any(_s.own_day < _okx_write_floor for _s in _stored_flows):
-            _carried_flows = _flows_to_carry(
+            _carried_flows, _apart_flows = _flows_to_carry(
                 _stored_flows,
                 _okx_write_floor,
                 await db_read_with_retry(lambda: _read_first_row_day("api_key_id", _flow_key_id)),
+                _stored_inputs.get("marks_since") if isinstance(_stored_inputs, dict) else None,
             )
-        if _carried_flows:
+            _held_out_flows = _apart_flows
+        if _carried_flows or _apart_flows:
             # One day has one source: the venue may still serve part of the day before the floor.
-            _carried_days = {_s.own_day for _s in _carried_flows}
+            _carried_days = {_s.own_day for _s in [*_carried_flows, *_apart_flows]}
             external_flows = [
                 _f for _f in (external_flows or []) if _f.utc_day_iso not in _carried_days
             ]
@@ -13203,8 +13219,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ]
             logger.info(
                 "derive_broker_dailies: stored flows older than the read window carried "
-                "(flows=%d floor=%s mode=%s)",
-                len(_carried_flows), _okx_write_floor, "key" if is_key_mode else "strategy",
+                "(flows=%d apart=%d floor=%s mode=%s)",
+                len(_carried_flows), len(_apart_flows), _okx_write_floor, "key" if is_key_mode else "strategy",
             )
     # CR-03: the first day after the last applied mark when the series stops before the day this
     # derive labels (a refusal streak, a venue state no mark can be taken in). None while current.
@@ -13481,7 +13497,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     _apply_instants = _event_flow_instants
                 else:
                     # A carried flow already sits on the day it counts on, so it has no instant.
-                    for _xf in [*(external_flows or []), *(_s.flow for _s in _carried_flows)]:
+                    for _xf in [
+                        *(external_flows or []),
+                        *(_s.flow for _s in [*_carried_flows, *_apart_flows]),
+                    ]:
                         _apply_flows[_xf.utc_day_iso] = _apply_flows.get(
                             _xf.utc_day_iso, 0.0
                         ) + float(_xf.usd_signed)
@@ -13681,7 +13700,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # ``out_of_window_flow``.
                 _held_out = frozenset(_applied_marks.held_out_flow_days)
                 if _okx_write_floor is not None:
-                    _held_out_flows = [
+                    _held_out_flows = _apart_flows + [
                         _s
                         for _s in [
                             *(_StoredFlow(_f, _f.utc_day_iso) for _f in (external_flows or [])),
@@ -14346,8 +14365,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # The first day the reconcile deletes below may reach because the marks own it, or None when they
     # own none. 309 FLOWCARRY: the first mark day has no return when nothing the derive read precedes
     # it. On a true leading edge a row stored there is stale and goes (GC1-01). But when the axis
-    # holds a row older than the floor, the days before the first mark have only aged out of the
-    # venue's window, and its row was written while they were read. It stays, and the marks are named
+    # holds a row on or before the floor (the opening day itself has none), the days before the first
+    # mark have only aged out of the venue's window, and its row was written while they were read. It stays, and the marks are named
     # from the day after.
     # The same for a first mark day on or before the floor (262 WR-01 / 263 WR-01 / 274 CR-01).
     _marks_own_from: str | None = None
@@ -14365,7 +14384,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _first_stored = await db_read_with_retry(
                     lambda: _read_first_row_day(_axis, str(_axis_id))
                 )
-                _base_aged_out = _first_stored is not None and _first_stored < _okx_write_floor
+                _base_aged_out = _first_stored is not None and _first_stored <= _okx_write_floor
             if _base_aged_out:
                 _marks_own_from = (
                     date.fromisoformat(_marks_own_from) + timedelta(days=1)

@@ -169,6 +169,9 @@ class _RecordingCsvQuery:
         self._inner = _CsvQuery(db)
         self._db = db
 
+    def select(self, cols: str) -> Any:
+        return self._inner.select(cols)
+
     def upsert(self, *args: Any, **kwargs: Any) -> Any:
         return self._inner.upsert(*args, **kwargs)
 
