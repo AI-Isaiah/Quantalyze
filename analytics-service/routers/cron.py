@@ -21,6 +21,7 @@ from services import cron_checkins, ops_alert
 from services.db import db_execute, get_supabase, paginated_select, rows
 from services.encryption import decrypt_credentials, get_kek
 from services.exchange import aclose_exchange, create_exchange, fetch_all_trades, parse_since_ms, fetch_usdt_balance, validate_key_permissions, get_and_clear_last_dq_flags, EXCHANGE_CLASSES, DAILY_PNL_VENUES
+from services.key_rights_sweep import start_key_rights_report
 from services.trade_resume import load_strategy_high_waters as _load_strategy_high_waters
 
 router = APIRouter(prefix="/api", tags=["cron"])
@@ -1059,6 +1060,17 @@ async def _sync_single_key(
                     "error_code": error_code,
                     "error": validation.get("error", "Key no longer valid"),
                 }
+
+            # A key can be valid and still hold a write right, or have rights we
+            # could not read. The sync goes on (this re-check decides about the
+            # login only), but it must not go on silently.
+            if validation.get("error_code"):
+                logger.warning(
+                    "cron_sync: key %s still syncs although its rights are not "
+                    "confirmed read-only (code=%s)",
+                    key_id,
+                    validation["error_code"],
+                )
 
             # Cache the successful validation so subsequent ticks within the
             # TTL window can skip the exchange round-trip (C-0193).
@@ -2390,6 +2402,7 @@ async def cron_sync() -> dict[str, Any]:
 
     if not keys:
         logger.info("cron_sync: no connected API keys with an eligible strategy found")
+        start_key_rights_report(raw_keys, kek)
         return {
             "synced": 0,
             "failed": 0,
@@ -2545,6 +2558,11 @@ async def cron_sync() -> dict[str, Any]:
             # Delay between batches for the same exchange (skip after last batch)
             if i + BATCH_SIZE < len(group_keys):
                 await asyncio.sleep(EXCHANGE_BATCH_DELAY)
+
+    # After the sync and beside the tick, whose time budget is full
+    # (tests/test_cron_sync_timeout_budget.py): look at the rights of EVERY
+    # connected key, also those the tick skipped. Reports only.
+    start_key_rights_report(raw_keys, kek)
 
     # Summary — every status bucket must be counted or the cron runner's
     # alarm conditions (which watch the response body) silently misclassify

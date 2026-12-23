@@ -1277,8 +1277,14 @@ def _fake_ccxt(venue: str, uid: object, *, trade_scope: bool = False) -> MagicMo
             return_value={
                 "enableReading": True,
                 "enableSpotAndMarginTrading": trade_scope,
+                "enableMargin": False,
                 "enableFutures": False,
+                "enableVanillaOptions": False,
+                "enablePortfolioMarginTrading": False,
+                "enableFixApiTrade": False,
                 "enableWithdrawals": False,
+                "enableInternalTransfer": False,
+                "permitsUniversalTransfer": False,
             }
         )
         ex.fetch_balance = AsyncMock(

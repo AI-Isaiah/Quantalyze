@@ -938,7 +938,11 @@ async function runScopeBroadeningProbe(
   // however these gates are later reordered a parse miss can never present a
   // scope verdict. Both arms still FAIL CLOSED — nothing is promoted either way,
   // and only what the user is TOLD changed here.
-  if (livePerms === PROBE_PARSE_MISS) {
+  // The same code when the EXCHANGE's own answer was the unreadable one.
+  if (
+    livePerms === PROBE_PARSE_MISS ||
+    ("unreadable" in livePerms && livePerms.unreadable === true)
+  ) {
     return {
       ok: false,
       response: NextResponse.json(
