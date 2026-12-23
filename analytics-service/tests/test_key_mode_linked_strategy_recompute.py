@@ -863,3 +863,75 @@ async def test_the_under_two_day_exit_with_a_later_per_key_day_enqueues_through_
         "binance", db, one_day=True, extra_patches=_marked_one_day_patches(_binance_day(2))
     )
     assert _strategy_enqueues(capture) == []
+
+
+# ---------------------------------------------------------------------------
+# Phase 302 plan 04: a small-balance day has no return row by design but was measured, so the
+# last STATED day covers the key's series at both exits.
+# ---------------------------------------------------------------------------
+def _marked_patches(measured: list[str], tiny: tuple[str, ...], terminal_day: str) -> list[Any]:
+    """``_marked_one_day_patches`` for any number of measured days, plus the days the rule left out."""
+    from services.nav_marks import StoredMark
+    from services.nav_marks_apply import MarkedSeries
+
+    marked = MarkedSeries(
+        returns=pd.Series([0.01] * len(measured), index=pd.DatetimeIndex(measured), dtype="float64"),
+        marks_since=(*measured, *tiny)[0],
+        mark_gap_days=(),
+        flow_moves={},
+        held_out_flow_days=(),
+        marked_levels={},
+        writer_day_pnl={d: 1.0 for d in (*measured, *tiny)},
+        terminal=(terminal_day, 10_000.0),
+        covered_from=(*measured, *tiny)[0],
+        covered_days=(*measured, *tiny),
+        flow_moves_out={},
+        tiny_base_days=tiny,
+    )
+    mark = StoredMark(
+        mark_day=terminal_day, marked_at=f"{terminal_day}T00:10:00+00:00", venue="binance",
+        nav_usd=10_000.0, open_pnl_usd=0.0, nav_native=10_000.0, native_unit="USD",
+    )
+    return [
+        patch("services.job_worker.read_key_marks", new=MagicMock(return_value=[mark])),
+        patch("services.job_worker.apply_marks", new=MagicMock(return_value=marked)),
+    ]
+
+
+def _db_ending(day: str) -> _Db:
+    return _Db(
+        strategies=[{"id": "strat-1", "status": "published"}],
+        analytics={"strat-1": day},
+        view_exchange="mt5",
+    )
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "measured", [[2], [1, 2], []], ids=["under-2-day exit", "main exit", "stated days only"]
+)
+async def test_a_day_stated_without_a_return_row_is_a_newer_day_of_the_key(measured: list[int]) -> None:
+    # The key's last return row and the strategy's analytics both end on day 2. The derive also
+    # states days 3 and 4 as measured under the small-balance rule, so the strategy IS behind.
+    days = [_binance_day(d) for d in measured]
+    tiny = (_binance_day(3), _binance_day(4))
+    patches = lambda: _marked_patches(days, tiny, tiny[-1])  # noqa: E731
+    result, capture = await _derive("binance", _db_ending(_binance_day(2)), extra_patches=patches())
+    assert result.outcome == DispatchOutcome.DONE
+    written = {r["date"] for n, rs, *_ in capture["upserts"] if n == "csv_daily_returns" for r in rs}
+    assert written == set(days), "a stated day must not get a return row"
+    assert [p["p_strategy_id"] for p in _strategy_enqueues(capture)] == ["strat-1"]
+
+    # Once the strategy covers the last stated day there is nothing newer to bring.
+    _result, capture = await _derive("binance", _db_ending(tiny[-1]), extra_patches=patches())
+    assert _strategy_enqueues(capture) == []
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("measured", [[2], [1, 2]], ids=["under-2-day exit", "main exit"])
+async def test_a_later_mark_day_that_is_not_stated_is_not_a_newer_day(measured: list[int]) -> None:
+    # The last mark is on day 4, but the derive neither measured nor stated days 3 and 4.
+    patches = _marked_patches([_binance_day(d) for d in measured], (), _binance_day(4))
+    result, capture = await _derive("binance", _db_ending(_binance_day(2)), extra_patches=patches)
+    assert result.outcome == DispatchOutcome.DONE
+    assert _strategy_enqueues(capture) == []
