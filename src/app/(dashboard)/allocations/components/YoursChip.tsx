@@ -1,3 +1,4 @@
+import { BADGE_ANATOMY } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
 
 /**
@@ -24,16 +25,10 @@ import { cn } from "@/lib/utils";
  *    string handed to it would silently render as a credible-looking status
  *    badge. A component with no fallback cannot spoof.
  *
- * Anatomy is copied byte-verbatim from the capital-ownership tag
- * (`src/components/strategy/OwnershipTag.tsx:35`) and the ink from its
- * `team_review` entry (`:48`) — the muted member of the same family. `rounded-md`
- * is the persistent-FACT family (Phase-150 reasoning: identity is carried by
- * ink, not by shape); the uppercase `rounded-sm` family belongs to DERIVED state
- * that can change on its own, and ownership never does. The label is sentence
- * case for the same reason — it matches "Own capital" / "Team review", not the
- * shouty derived-state chips.
+ * Anatomy is `BADGE_ANATOMY` and the ink is the `team_review` one of the
+ * capital-ownership tag: the neutral member of the badge family.
  *
- * The ink is muted, never amber, never red, never accent: ownership is a neutral
+ * The ink is neutral, never amber, never red, never accent: ownership is a neutral
  * persistent fact, not a status and not the mark that unlocks a money action
  * (accent = "verified / action", DESIGN.md).
  *
@@ -45,10 +40,7 @@ import { cn } from "@/lib/utils";
  * whole phase exists to avoid.
  */
 
-const ANATOMY =
-  "inline-flex items-center rounded-md px-2 py-0.5 text-caption font-medium";
-
-const INK = "bg-badge-other/10 text-text-muted";
+const INK = "bg-badge-other/10 text-text-secondary";
 
 export interface YoursChipProps {
   className?: string;
@@ -60,7 +52,7 @@ export function YoursChip({
   "data-testid": testId,
 }: YoursChipProps) {
   return (
-    <span className={cn(ANATOMY, INK, className)} data-testid={testId}>
+    <span className={cn(BADGE_ANATOMY, INK, className)} data-testid={testId}>
       Yours
     </span>
   );
