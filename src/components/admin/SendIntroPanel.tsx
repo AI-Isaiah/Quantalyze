@@ -30,6 +30,8 @@ export function SendIntroPanel({
   const [note, setNote] = useState(candidate.reasons[0] || "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The introduction is stored, but the founder still has something to do.
+  const [notice, setNotice] = useState<string | null>(null);
 
   // Phase 5 — holdings dropdown state
   const [holdings, setHoldings] = useState<Holding[] | null>(null);
@@ -91,6 +93,7 @@ export function SendIntroPanel({
   const holdingsLoading = holdings === null && holdingsError === null;
   const canSubmit =
     !alreadySent &&
+    !notice &&
     !submitting &&
     !holdingsEmpty &&
     !holdingsLoading &&
@@ -128,7 +131,13 @@ export function SendIntroPanel({
       if (body.was_already_sent) {
         setError("Intro already exists for this allocator × strategy pair. No new message sent.");
       } else {
-        onSuccess();
+        const todo = [
+          body.audit_warning,
+          body.email_configured === false &&
+            "The introduction is saved, but email is not set up, so nobody was notified. The manager sees the request on the Strategies page. Please tell the allocator yourself.",
+        ].filter(Boolean);
+        if (todo.length > 0) setNotice(todo.join(" "));
+        else onSuccess();
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
@@ -137,12 +146,15 @@ export function SendIntroPanel({
     }
   }
 
+  // After a stored introduction, closing must also refresh the queue.
+  const close = notice ? onSuccess : onClose;
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/40"
-        onClick={onClose}
+        onClick={close}
         aria-label="Close"
       />
       {/* Slide-out panel */}
@@ -162,7 +174,7 @@ export function SendIntroPanel({
             </h2>
           </div>
           <button
-            onClick={onClose}
+            onClick={close}
             className="text-text-muted hover:text-text-primary transition-colors"
             aria-label="Close"
           >
@@ -267,6 +279,9 @@ export function SendIntroPanel({
           {error && (
             <p className="text-small text-negative">{error}</p>
           )}
+          {notice && (
+            <p role="status" className="text-small text-text-primary">{notice}</p>
+          )}
 
           <div className="flex items-center gap-2">
             <Button
@@ -279,10 +294,10 @@ export function SendIntroPanel({
             <Button
               type="button"
               variant="ghost"
-              onClick={onClose}
+              onClick={close}
               disabled={submitting}
             >
-              Cancel
+              {notice ? "Done" : "Cancel"}
             </Button>
           </div>
         </form>

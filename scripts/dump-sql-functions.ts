@@ -396,6 +396,15 @@ export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
   // `guard_strategy_reference` and `is_intro_requester_of_caller`, `snapshot-only`, captured the same
   // day) are DELETED: the re-dump taken after 20261223030000 and 20261223040000 applied to PROD landed
   // as v0.133.162.48, and the gate then reported each one `ratchet-stale`.
+  {
+    name: "stamp_strategy_draft_edit",
+    side: "snapshot-only",
+    capturedAt: "2026-12-23",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 294 KEYREMOVAL defines the draft-edit trigger function in migration 20261224055000_draft_sweep_spares_submitted_and_older_key.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
   // ⭐ 2026-12-23: the Phase 303 ERASEBOOK row (`drop_erased_allocator_write`, `snapshot-only`,
   // captured 2026-12-22) is DELETED: the re-dump taken after
   // 20261222230000_sanitize_user_erases_derived_book.sql applied to PROD landed as v0.133.162.36,
