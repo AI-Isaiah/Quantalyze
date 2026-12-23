@@ -729,6 +729,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 - SC2-NOSCROLL stays open. Plans 170-11 and 170-13 also declare it. (k), (l) and CHIP have no later plan and no REQUIREMENTS.md checkbox.
 
 ### Roadmap Evolution
+- Phase 314 added (2026-12-23, /gsd-phase add, number fixed at 314 by the frontend review split): PUBLICFACE, everything an outsider sees around the factsheet is true, finished and one product; runs beside 312, 313 and 315
 - Phase 304 added (2026-12-22, /gsd-phase add, founder rulings 2026-12-14 "I will not use resend" / "Sentry is the channel (Recommended)" and 2026-12-22 "sentry"): SENTRYALERTS, founder alerts go through Sentry only and the founder-alert email path is removed; no dependency
 - Phase 302 added (2026-12-21, /gsd-phase add, founder ruling q2-backend on 289 plan 13): NOCAPDAY, the compose writes the exit day on a `nonpositive` `key_omissions` entry so 289's Not in AUM list prints 288's no-capital line; depends on 289
 - Phase 303 added (2026-12-21, /gsd-phase add, founder ruling "Keep, book a follow-up (Recommended)" on 294 D-02-2): ERASEBOOK, `sanitize_user` also erases the subject's derived allocator book curve; migration-bearing; depends on 294

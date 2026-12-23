@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 314: PUBLICFACE — everything an outsider sees around the factsheet is true, finished and one product** - Booked 2026-12-23 from the founder's production-readiness review ("Not just working, but beautiful frontend"): the pages, previews and signals around the factsheet make only claims the product can back, look like one institutional product, and never expose a private share link; after nothing, beside 312 UIKIT, 313 FACTSHEETLOOK and 315 APPPAGES
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -802,7 +803,26 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 314. PUBLICFACE | 0/? | Not started | - |
 
+### Phase 314: PUBLICFACE — everything an outsider sees around the factsheet is true, finished and one product
+
+**Goal:** An outsider who meets Quantalyze through a pasted link, the home page, Browse, a shared scenario, a dead link or the sign-in pages sees only claims the product can back, on pages that look finished and belong to one institutional product. Booked 2026-12-23 from the founder's words ("run a full depth test review. This is for production readines.. Especially frontend. Not just working, but beautiful frontend"). Owns `src/app/(marketing)/**`, `(auth)/**`, `browse/**`, `scenario-share`, `factsheet-share`, `api/og`, the tab icon, robots and sitemap. No figure changes, no migration, no home-page rebuild; legal text is listed for the founder, never changed.
+**Requirements**: none yet; booked from the 2026-12-23 frontend review, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. No public page, preview image, title or description claims a source, a verification or a count the data does not have. A link preview draws the strategy's own trust tier or no tier at all, the sample factsheet is labelled a sample and its figures follow from its curve, and landing counts are exact.
+2. A valid share link never calls itself dead because a read failed, a dead one explains itself on a styled page, and both share lanes are `noindex` with no strategy, scenario or owner name in their title or preview.
+3. Every public page carries the same wordmark, navigation, action labels and legal footer, a visitor is offered no control that ends at a login wall, and Browse states the source of every row in both views.
+4. Sign-in, sign-up and password pages name their purpose, show success as success, show written sentences instead of provider text, and announce errors to assistive technology.
+5. Every public page has its own title, description and share preview; the browser tab shows Quantalyze's own mark; robots and the sitemap list only public, published pages and no share link.
+6. The founder choices (tab icon, legal sentences, home page) are written down with a recommendation each.
+7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first, is restored from a byte backup and goes GREEN; the neuter edit, the command and both lines are recorded in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 314 to break down)
 
 ---
 
