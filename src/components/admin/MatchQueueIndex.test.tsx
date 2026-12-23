@@ -126,7 +126,7 @@ describe("MatchQueueIndex — 170.1.2 D-01: a row with no name reads 'Unknown al
 
 // Phase 315: the switch ignored its response, so a refused request looked like it had worked.
 describe("MatchQueueIndex — the engine switch", () => {
-  it("a refused switch says so and does not reload as if it had worked", async () => {
+  it("an unconfirmed switch says so and reads the state again", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.stubGlobal("confirm", () => true);
     await act(async () => {
@@ -137,8 +137,8 @@ describe("MatchQueueIndex — the engine switch", () => {
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /Engine: ON/ }));
     });
-    expect(screen.getByRole("alert").textContent).toContain("The engine was not turned off.");
-    expect(vi.mocked(fetch).mock.calls.length).toBe(before + 1);
+    expect(screen.getByRole("alert").textContent).toContain("We could not confirm that the engine was turned off.");
+    expect(vi.mocked(fetch).mock.calls.length).toBe(before + 3); // the switch, then both reads
   });
 
   it("names its search field and its mandate filter, and calls no one snoozed", async () => {

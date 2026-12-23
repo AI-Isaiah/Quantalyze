@@ -153,10 +153,10 @@ export function MatchQueueIndex() {
     } catch (err) {
       console.error("[MatchQueueIndex] engine switch failed", err);
       setSwitchError(
-        `The engine was not turned ${enabled ? "on" : "off"}. Its state below is unchanged. Try again.`,
+        `We could not confirm that the engine was turned ${enabled ? "on" : "off"}. Check its state below before you try again.`,
       );
-      return;
     }
+    // Also after a failure: the answer can be lost after the switch was made.
     reload();
   }
 
