@@ -157,7 +157,7 @@ export function MobileSidebarDrawer({
 
   return (
     <div
-      className="fixed inset-0 z-40 md:hidden"
+      className="fixed inset-0 z-40 lg:hidden"
       id="mobile-sidebar-drawer"
       role="dialog"
       aria-modal="true"

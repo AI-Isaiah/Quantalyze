@@ -286,7 +286,7 @@ absence.
       A dense-table page may not use this carve-out.
     - Guarded, not merely asserted: `DashboardChrome.test.tsx` reads the page
       and skeleton sources and reds if any of them reinstates a px cap.
-- **Sidebar width:** 260px (fixed, desktop only)
+- **Sidebar width:** 260px (fixed, desktop only: from 1024px, Tailwind `lg`). Below that the top bar and the bottom bar carry the navigation
 - **Border radius:** sm: 4px (badges), md: 6px (buttons, inputs, banners, small cards), lg: 8px (interactive cards), xl: 12px (hero sections). **Data panels are square (no radius)** — see the Cards-vs-Data-panels split below; they are not on this ladder.
 
 ## Motion
@@ -546,3 +546,4 @@ each surface is cleaned:
 | 2026-12-23 | One set of shared parts (Phase 312 UIKIT) | The frontend audits found buttons, panels, table headers, badges, overlays and focus rings in three to nine versions each. Component Patterns now names the one part for each. Settled here: the table header is StrategyTable's mono label; `Badge` moves from 6px sentence case to this file's own 4px caps form; inputs are 6px (this file said 4px in Layout and 6px in Component Patterns); a warning banner is amber, never red. No token value changed. A colour class or variable that names no token now fails lint (`no-undefined-design-token`). |
 | 2026-12-23 | Charts are drawn at their real width; a downloaded chart carries its name, dates and source (Phase 313 FACTSHEETLOOK) | The factsheet's charts were 880-unit drawings scaled to the screen, so axis text was 4 px on a phone, 6 px on a 1024 px laptop and 5 px in the paired signature charts on a full desktop. Founder: "Not just working, but beautiful frontend". The new `## Charts` section is the rule; `e2e/factsheet-charts-width.spec.ts` measures it at 390, 768, 1024 and 1440 px. |
 | 2026-12-23 | A chart palette that means nothing by colour (Phase 312 UIKIT) | The eight strategy lines (`STRATEGY_PALETTE`, `src/lib/utils.ts`) contained the loss red and the warning amber, so a healthy strategy could be drawn as a loss, and two pairs were the same colour to a colour-blind reader. The new eight start with the accent, keep away from red, amber and green, and are told apart as neighbours with normal, protan and deutan vision (`tests/a11y/strategy-palette.test.ts`). Three are muted mauves: identity in a chart, not decoration, so the rule against purple decoration stands. |
+| 2026-12-23 | The sidebar starts at 1024px, not 768px (Phase 312 UIKIT) | This file always said "desktop only" and gave no width; the shell drew the sidebar from 768px. On a tablet it took a third of the screen and squeezed every signed-in page, which is where most layout breaks of the 2026-12-23 review were. |
