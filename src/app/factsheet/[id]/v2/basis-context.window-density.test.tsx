@@ -201,7 +201,7 @@ describe("a gapped composite's selected range: Ann. Vol, Sharpe and Sortino over
         expect(cells["Cum. Return"]).toBe(pctSigned(m.cum_ret, 1));
         expect(cells.CAGR).toBe(pctSigned(m.cagr, 1));
         expect(cells.Calmar).toBe(num(m.calmar));
-        expect(cells["Max DD"]).toBe(pct(m.max_dd, 1));
+        expect(cells["Max DD"]).toBe(pct(m.max_dd, 2));
       }
     });
   }

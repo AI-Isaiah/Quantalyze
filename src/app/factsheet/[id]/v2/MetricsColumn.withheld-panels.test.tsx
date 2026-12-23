@@ -275,13 +275,13 @@ describe("headlineCoverageNote(.., 'panel') — the one source of the withheld p
 });
 
 describe("PanelWithheldNote — the single markup source of a withheld panel body", () => {
-  it("renders exactly one amber italic paragraph with the glyph, the test id and no role or aria", () => {
+  it("renders exactly one amber paragraph with the glyph, the test id and no role or aria", () => {
     const { container } = render(<PanelWithheldNote note={{ variant: "withheld", text: PANEL_RECOMPUTING }} />);
     expect(container.children).toHaveLength(1);
     const p = container.firstElementChild as HTMLElement;
     expect(p.tagName).toBe("P");
     expect(p.getAttribute("data-testid")).toBe(NOTE_TESTID);
-    expect(p.className).toBe("text-fixed-10 italic");
+    expect(p.className).toBe("text-caption");
     expect(p.getAttribute("style")).toContain(WARNING);
     expect(p.textContent).toBe(`⚠ ${PANEL_RECOMPUTING}`);
     for (const attr of ["role", "aria-live", "aria-label"]) expect(p.hasAttribute(attr), attr).toBe(false);
@@ -301,7 +301,7 @@ describe.each(PARTS)("Worst 10 Drawdowns on a Withheld row, mount site part=%s",
     expect(panel.notes).toHaveLength(1);
     expect(panel.notes[0].textContent).toBe(`⚠ ${PANEL_WITHHELD}`);
     expect(panel.notes[0].getAttribute("style")).toContain(WARNING);
-    expect(panel.notes[0].className).toBe("text-fixed-10 italic");
+    expect(panel.notes[0].className).toBe("text-caption");
     // Header plus the one note, nothing else: no table, no wrapper, no second paragraph.
     expect(panel.section.children).toHaveLength(2);
     expect(panel.section.children[0].tagName).toBe("HEADER");

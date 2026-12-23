@@ -45,7 +45,7 @@ export function StrategyThesisPanel() {
   return (
     <section>
       <header className="mb-2 border-b border-text pb-1">
-        <h3 className="text-fixed-13 font-semibold uppercase tracking-wider text-text-primary">Strategy Thesis</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">Strategy Thesis</h3>
       </header>
       <p className="text-fixed-12 leading-relaxed text-text-2">
         <em className="font-serif text-text-primary not-italic font-medium">{payload.strategyName}</em>
@@ -56,9 +56,8 @@ export function StrategyThesisPanel() {
         Each comparator&apos;s return is taken over the strategy&apos;s own intervals from the comparator&apos;s own closes,
         and is not measured past its last close.
       </p>
-      <p className="mt-2 text-fixed-10 italic text-text-muted">
-        A full thesis (objective, edge, capacity, risk regime) is provided by the strategy author. The summary above
-        is derived only from the strategy&apos;s observed return series.
+      <p className="mt-2 text-caption text-text-muted">
+        This summary is derived only from the strategy&apos;s returns and its listed types and markets.
       </p>
     </section>
   );
@@ -120,7 +119,7 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
   return (
     <section>
       <header className="mb-2 border-b border-text pb-1">
-        <h3 className="text-fixed-13 font-semibold uppercase tracking-wider text-text-primary">Terms</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">Terms</h3>
       </header>
       <dl className="grid grid-cols-[140px_1fr] gap-y-1 text-fixed-11">
         <Term label="Data source">{tierLabel}</Term>
@@ -128,7 +127,7 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
           <Term label="Live since">
             {formatDay(native.startDate)}
             {hasBacktestGap && (
-              <span className="ml-2 text-fixed-10 italic" style={{ color: "var(--color-warning, #B45309)" }}>
+              <span className="ml-2 text-caption" style={{ color: "var(--color-warning, #B45309)" }}>
                 — observation window starts {formatDay(recordStart)}; portion before live date is backtest
               </span>
             )}
@@ -144,10 +143,14 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
         {!documentVariant && <Term label="Observation end">{end}</Term>}
         {/* Phase 169 D-12: the same record-length statement as the thesis above. */}
         <Term label="Sample size">{formatRecordLength({ n: m.n, years: m.years }).text}</Term>
-        <Term label="Risk-free rate">0% (factsheet convention)</Term>
+        <Term label="Risk-free rate">0%</Term>
         <Term label="Bench frequency">Daily close, over each strategy interval</Term>
         <Term label="Factsheet computed">{computed}</Term>
-        <Term label="Currency basis">Returns reported in decimal · compounded</Term>
+        <Term label="Currency basis">
+          {payload.cumulativeMethod === "arithmetic"
+            ? "Returns are added up, not compounded, and shown in percent"
+            : "Returns are compounded and shown in percent"}
+        </Term>
       </dl>
 
       {!documentVariant && (
@@ -169,7 +172,7 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
         </>
       )}
 
-      <p className="mt-2 text-fixed-10 italic text-text-muted">
+      <p className="mt-2 text-caption text-text-muted">
         Allocators should request the full fund offering memorandum directly from the manager before subscribing.
       </p>
     </section>
@@ -215,7 +218,7 @@ export function ConstituentMandatePanel() {
   return (
     <section>
       <header className="mb-2 border-b border-text pb-1">
-        <h3 className="text-fixed-13 font-semibold uppercase tracking-wider text-text-primary">Constituents</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">Constituents</h3>
       </header>
       {anyMetadata ? (
         <div>
@@ -251,14 +254,14 @@ export function ConstituentMandatePanel() {
                     )}
                   </div>
                 ) : (
-                  <p className="text-fixed-11 italic text-text-muted">no type or market listed</p>
+                  <p className="text-caption text-text-muted">no type or market listed</p>
                 )}
               </div>
             );
           })}
         </div>
       ) : (
-        <p className="text-fixed-11 italic text-text-muted">
+        <p className="text-caption text-text-muted">
           No strategy type or market is listed for this blend&apos;s constituents.
         </p>
       )}
@@ -272,7 +275,7 @@ export function ConstituentMandatePanel() {
  */
 function Chip({ children }: { children: React.ReactNode }) {
   return (
-    <span className="inline-flex items-center rounded-sm border border-border px-2 py-0.5 text-fixed-10 font-medium uppercase tracking-wider text-text-secondary">
+    <span className="inline-flex items-center rounded-sm border border-border px-2 py-0.5 text-fixed-10 font-medium uppercase tracking-[0.14em] text-text-secondary">
       {children}
     </span>
   );

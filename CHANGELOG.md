@@ -1,5 +1,54 @@
 # Changelog
 
+## [0.133.162.114] - 2026-12-23 — Phase 313 FACTSHEETLOOK: the factsheet is readable on phone, tablet, laptop and paper, and a downloaded chart is complete
+
+The factsheet's charts were drawings of a fixed size, scaled to the screen. On a phone the equity chart's axis text came out at about 4 px, and a chart saved from the page lost its curve, its colours and its name. Caveats were 9 or 10 px, in italics or in mono. No figure changes. Maximum drawdown is shown at two decimals on the headline strip, on the share card and in the stress table, as the display contract says for tail risk.
+
+### Changed — charts
+- **Every factsheet chart is drawn at the width of its own box** (`useChartWidth` in `ResponsiveChartFrame.tsx`), so 10 px text is 10 px at 390, 768, 1024 and 1440 px. Heights are fixed, so nothing moves when the page takes over from the server. Dates thin out by the room they have.
+- **A chart saved as SVG or PNG is a complete picture**: 960 px wide whatever the screen, with its curve, colours and fonts, the strategy's name, the chart's title and legend, the days it covers and where the record comes from. It repeats what the page says about leverage, basis, unit, conversion to USD, days that are missing, rebuilt or extreme, accounts that could not be included, and a strategy that is not published. If the image cannot be made, the menu says so.
+- On paper every chart is redrawn for the printed column, including the ones that printing itself loads.
+- The timeline's two handles work from the keyboard: arrows for a day, Page Up and Page Down for 30, Home and End for the limits. The figures follow when the key is released.
+- The daily returns key shows the two colours the bars are drawn in, the signature charts draw the strategy in the accent, and the end-of-year key names both bars.
+- The correlation matrix keeps every cell and scrolls on a phone. Its text is dark on light tints, where white was hard to read, and its tints follow the colour-blind palette.
+- The box plot states what its whiskers are and draws no end cap on a whisker that is cut short.
+
+### Changed — page and tear sheet
+- **Caveats are upright 12 px text.** They were 9 or 10 px, in italics or in mono. Every panel heading has one style.
+- **Notes about the data sit in one block under the masthead**, across the page: an update in progress, the last trade fetch, days that are missing and days rebuilt from a statement. They used to be stacked in the narrow date column. The block takes no room when there is nothing to say.
+- **Plain wording.** The event charts read "BTC around a win" and "Strategy around a loss" and say what their lines and bands are. "Underwater chart for accumulated capital" is "Drawdown", "N<126 — noisy" is "no value yet", and "heavy compute, defaults open" is gone. The line that promised a full thesis from the author is gone, because no page collects one.
+- **The figures in Main metrics line up** in one column across Record, Returns and Risk, and the worst-drawdowns table fits its column, with the length of each leg under its date, counted in days that have a return.
+- The headline strip has one hairline between cells, and seven figures leave no empty box.
+- The tear sheet carries the full addresses of the factsheet and of the disclaimer, the factsheet's document number, and page numbers. It is called "Tear sheet" everywhere.
+- Phones get a hint about tapping a chart and dragging the ends of the timeline, instead of one about wheels and keys.
+- A visitor's factsheet ends with the legal links, like every other public page.
+
+### Fixed
+- `/factsheet/<id>/v2` answered 200 for a strategy that is not published, where the factsheet's other addresses answer 404. No name or figure was shown. Its loading skeleton started the response before the page could say so; the skeleton is gone.
+- A public link that could not be copied says so. The failure was only logged.
+- A factsheet that was never computed shows a dash for its date, not "N/A".
+- "Page 1 / 1" is gone from the foot of a page many screens long.
+- **No headline figure breaks over two lines and no headline label is cut.** On the tear sheet "-19.1%" was split and "CUM. RETURN" lost its end. The number of columns now follows the longest figure: nine on a laptop, three on the tear sheet and on paper, two on a phone. A long description no longer pushes the dates under the name.
+- The Terms panel says "added up, not compounded" for a composite whose returns are summed. It said "compounded" for every strategy.
+- The rolling beta chart no longer says "90 days" when a short record uses a 30-day window.
+- On the cumulative returns chart, "recorded equity from" and the unit codes have their own room above the curves. They were printed across them. The average of a rolling chart is named at the left, where there is no line.
+- A screen reader hears the rolling beta and correlation charts as the strategy against the benchmark. It heard them as the strategy divided by it, which is true only of the ratio chart.
+- Drawdown labels, data-gap labels and warm-up labels no longer run into each other or over the axis.
+- Client components print numbers in one fixed format, so a German browser no longer disagrees with the server (`BatchDPanels`, `AnalyticalPanels`, `HistogramChart`).
+- The Y-axis scale switch is announced as two pressed or unpressed buttons, not as tabs without panels.
+
+### Tests
+- `e2e/factsheet-charts-width.spec.ts` measures text size, overlap and chart heights in a real browser at four widths, and saves a real SVG and PNG. It joins the seeded list (`SEEDED_SPEC_COUNT` 28 -> 29).
+- `charts-at-width.test.tsx` and `chart-export.test.tsx` are new. `no-hover-panels-viewport.test.tsx` is deleted: it pinned the scaled drawings this change removes.
+- The chart goldens and the two 1280 px readings are taken again in CI, because the charts are drawn differently on purpose.
+- Two censuses moved: the constant negative tones (`TimeSeriesChart` 1 -> 3, `DistributionPanels` new at 1) and the readers of `computed_at` (one new plumbing row).
+- `page-type.test.tsx` refuses text below 10 px, italics outside the display serif and letter spacing off the scale anywhere under `src/app/factsheet`, and pins the notes block and the failed copy.
+- The tear sheet's test pins its addresses, its document number and its page numbers. Tests that pinned the old wording read the new one.
+- The browser test also checks every headline figure, label and benchmark line at six widths on the factsheet and the tear sheet, and on paper.
+
+### Notes
+- `DESIGN.md` gains a Charts section with these rules.
+
 ## [0.133.162.109] - 2026-12-23 — Phase 315 APPPAGES: export my data, honest answers on introductions and sign-out, and the BTC line in a scenario
 
 No migration. No figure is calculated differently and no MT5 figure moves; one chart that was always empty is now drawn.
