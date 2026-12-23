@@ -1210,7 +1210,6 @@ export function WizardClient({
   );
 
   const handleDeleteDraft = useCallback(async () => {
-    setDeleteFailed(false);
     if (!strategyId) {
       // No server draft yet; just clear local state.
       clearWizardState();
@@ -1369,7 +1368,6 @@ export function WizardClient({
    * confirmation. `handleDeleteDraft` has exactly one caller as a result.
    */
   const handleStartFresh = useCallback(() => {
-    setDeleteFailed(false);
     setConfirmDelete(true);
   }, []);
 
