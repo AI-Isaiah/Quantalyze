@@ -534,14 +534,19 @@ export function deriveSeriesBundle(
   // days before it, which have no row.
   // Once marks cover absent days, the span's first return may be a mark over several of them. The
   // span is then aligned from the day before the marks cover, as the engine does, so its first
-  // interval has its real length. When a later guard day hides which days those are (more than one
-  // is absent and the marks began before the gap), that one pair is left out.
+  // interval has its real length; a tiny-base day left out in between ends the interval before it, so
+  // the span is aligned from the last of those instead. When a later guard day hides which days are
+  // covered (more than one is absent and the marks began before the gap), that one pair is left out.
   const from = args.headlineCoversFrom;
   const covered = args.marksCoveredFrom;
   const spanStart = from != null ? dates.findIndex((d) => d >= from) : -1;
   const first = dates[spanStart];
   const before = dates[spanStart - 1];
-  const anchor = covered != null && before < covered && covered < first ? [isoMinusOneDay(covered)] : [];
+  const leftOut = (args.tinyBaseDays ?? []).filter((d) => d < first).at(-1) ?? "";
+  const anchor =
+    covered != null && before < covered && covered < first
+      ? [leftOut >= covered ? leftOut : isoMinusOneDay(covered)]
+      : [];
   const spanAl =
     from != null
       ? alignComparators([...anchor, ...dates.filter((d) => d >= from)], args.benchmarkPrices, args.tinyBaseDays)

@@ -382,7 +382,7 @@ describe("Phase 308: the first pair of a headline span after a break", () => {
   const before = days("2026-01-01", "2026-03-31");
   const after = days("2026-04-05", "2026-04-25");
 
-  function btcBlock(gap: string[], first: number, marks_covered_from?: string) {
+  function btcBlock(gap: string[], first: number, marks_covered_from?: string, tiny_base_days?: string[]) {
     const btcMove = (d: string) => (after.includes(d) && d !== after[0] ? (dow(d) % 2 ? 0.01 : -0.01) : 0.01);
     let c = 100;
     const btc = days("2025-12-31", "2026-04-25").map((date) => ({ date, close: (c *= 1 + btcMove(date)) }));
@@ -393,7 +393,7 @@ describe("Phase 308: the first pair of a headline span after a break", () => {
     }));
     const p = buildFactsheetPayload(STRATEGY, rows, {
       benchmarkPrices: opt(btc),
-      dataQuality: { ...singleKeyDataQuality({ twr_chain_broken: true, marks_covered_from }), headlineCoversFrom: after[0] },
+      dataQuality: { ...singleKeyDataQuality({ twr_chain_broken: true, marks_covered_from, tiny_base_days }), headlineCoversFrom: after[0] },
     })!;
     return p.comparators.btc;
   }
@@ -409,6 +409,13 @@ describe("Phase 308: the first pair of a headline span after a break", () => {
     expect(block.joint!.beta).toBeCloseTo(0.75, 10);
     const later = after.slice(1).reduce((acc, d) => acc * (dow(d) % 2 ? 1.01 : 0.99), 1);
     expect(block.summarySince!.cum_ret).toBeCloseTo(1.01 ** 4 * later - 1, 10);
+  });
+
+  it("starts after the last tiny-base day, whose mark the first return is measured from", () => {
+    // Guard day 1 April, the marks of 2 to 4 April left out as tiny: the 5 April return is one day's.
+    const oneDay = btcBlock(["2026-04-04"], odd).summarySince!.cum_ret;
+    const block = btcBlock(LONG, odd, "2026-04-02", ["2026-04-02", "2026-04-03", "2026-04-04"]);
+    expect(block.summarySince!.cum_ret).toBeCloseTo(oneDay, 10);
   });
 
   it("is left out when a guard day after the marks began hides which days are covered", () => {
