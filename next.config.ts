@@ -244,6 +244,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/factsheet/\\[id\\]/pdf": CHROMIUM_BIN,
     "/api/factsheet/\\[id\\]/tearsheet.pdf": CHROMIUM_BIN,
+    // Phase 314: the link-preview card reads the brand fonts from disk.
+    "/api/og/factsheet/\\[id\\]": ["./assets/og-fonts/*.ttf"],
   },
   // Phase 221 SENTRYSCRUB2 / SCRB-02 (CONTEXT [DSN source]): inline the Sentry DSN
   // and the build's environment name for browser code. Evaluated once, at

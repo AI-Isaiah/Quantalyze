@@ -7,6 +7,7 @@ import { DISCOVERY_CATEGORIES } from "@/lib/constants";
 import { getStrategiesByCategory, getPercentiles } from "@/lib/queries";
 import { getBrowseCategories } from "../browse-categories";
 import { hasBrowseSession } from "../session";
+import { SOURCE_SENTENCE } from "@/lib/status-surface-copy";
 import type { Metadata } from "next";
 
 export async function generateMetadata({
@@ -18,8 +19,8 @@ export async function generateMetadata({
   const cat = DISCOVERY_CATEGORIES.find((c) => c.slug === slug);
   const name = cat?.name ?? slug;
   return {
-    title: `${name} — Browse Verified Strategies`,
-    description: cat?.description ?? "Exchange-verified quant strategies.",
+    title: `${name} strategies`,
+    description: cat?.description ?? SOURCE_SENTENCE,
   };
 }
 

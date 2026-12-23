@@ -103,6 +103,7 @@ const EXCLUDED: Record<string, string> = {
   "src/components/discovery/SimulateImpactButton.tsx": "label only",
   // static copy: prose, no data.
   "src/app/(marketing)/for-quants/page.tsx": "static copy",
+  "src/app/(marketing)/for-quants/sample-factsheet.ts": "static copy",
   "src/app/(marketing)/legal/disclaimer/page.tsx": "static copy",
   "src/app/(marketing)/security/page.tsx": "static copy",
   // orphaned: nothing renders them.

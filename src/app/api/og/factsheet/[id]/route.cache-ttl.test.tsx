@@ -37,6 +37,8 @@ import { byBasisAliasRow } from "@/lib/test-helpers/by-basis-alias-row";
  *   C6 - held re-run: the held card is short-cached, still served at +30 s after the run
  *        completes, and the first request after +61 s is the terminal card under the long cache
  *   C7 - a failed row over stored evidence is never held: three dashes, no-store
+ *   C8 - a failed trust read or font read on a card WITH figures is no-store, and the next request
+ *        is the finished card under the long cache (Phase 314 D-01)
  *
  * The harness is route.public-access.test.tsx's: the cookie-scoped client fake applies every eq
  * filter, and the real `withPublishedOnly` and `computeOgHeadline` run.
@@ -54,11 +56,22 @@ const STRATEGY_DESCRIPTION = "A test strategy for the share card";
 const STATE = vi.hoisted(() => ({
   /** The one strategies row the fake database holds (null = empty table). */
   strategyRow: null as Record<string, unknown> | null,
+  signals: { data: [], error: null } as { data: unknown[] | null; error: unknown },
+  fontReadFails: false,
   observed: {
     filters: [] as Array<[string, unknown]>,
     tables: [] as string[],
   },
 }));
+
+vi.mock("node:fs/promises", async (importActual) => {
+  const actual = await importActual<typeof import("node:fs/promises")>();
+  const readFile = (async (...args: Parameters<typeof actual.readFile>) => {
+    if (STATE.fontReadFails) throw new Error("ENOENT: font");
+    return actual.readFile(...args);
+  }) as typeof actual.readFile;
+  return { ...actual, default: { ...actual, readFile }, readFile };
+});
 
 /** Every ImageResponse the route constructed, newest last. */
 const ogCalls = vi.hoisted(
@@ -97,6 +110,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => STATE.signals,
     from: (table: string) => {
       STATE.observed.tables.push(table);
       const filters: Array<[string, unknown]> = [];
@@ -289,6 +303,8 @@ beforeEach(async () => {
   const { __resetCaptureThrottleForTests } = await import("@/lib/sentry-capture");
   __resetCaptureThrottleForTests();
   STATE.strategyRow = null;
+  STATE.signals = { data: [], error: null };
+  STATE.fontReadFails = false;
   STATE.observed = { filters: [], tables: [] };
   ogCalls.length = 0;
   clock = 0;
@@ -452,5 +468,27 @@ describe("GET /api/og/factsheet/[id] - HTTP-cache double (CACHE-01)", () => {
     expect(served.strings.filter((s) => s === "—")).toHaveLength(3);
     expect(served.strings).not.toContain(UPDATING_LINE);
     expect(served.cacheControl).toBe(failureCacheControl());
+  });
+
+  it.each([
+    ["trust", () => { STATE.signals = { data: null, error: { code: "42501", message: "denied" } }; }],
+    ["fonts", () => { STATE.fontReadFails = true; }],
+  ] as const)("C8 - a failed %s read on a card with figures is not kept, and the next request is the finished card", async (stage, breakIt) => {
+    vi.resetModules(); // the fonts are read once per server instance
+    STATE.strategyRow = makeRow("published", COMPLETE);
+    breakIt();
+
+    const first = await viaCache(PUBLISHED_ID);
+    expect(first.strings, "the figures are drawn, so only the failure can stop the caching").toContain("1.87");
+    expect(first.cacheControl).toBe(failureCacheControl());
+    expect(vi.mocked(console.error).mock.calls.map((c) => c[0])).toContain(`[og:factsheet] ${stage} failed`);
+
+    STATE.signals = { data: [{ strategy_id: PUBLISHED_ID, trust_tier: "api_verified" }], error: null };
+    STATE.fontReadFails = false;
+    clock += 1;
+    const second = await viaCache(PUBLISHED_ID);
+    expect(second.fromStore).toBe(false);
+    expect(second.cacheControl).toBe(LONG_CACHE);
+    expect((ogCalls.at(-1)!.options as { fonts?: unknown[] }).fonts).toHaveLength(3);
   });
 });

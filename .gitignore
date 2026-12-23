@@ -100,6 +100,8 @@ __pycache__/
 
 # screenshots and docs at repo root
 *.png
+!src/app/apple-icon.png
+!src/app/opengraph-image.png
 *.docx
 # ...but commit Playwright snapshot baselines — they ARE the contract their
 # screenshot specs assert against; without the allow rule below they were

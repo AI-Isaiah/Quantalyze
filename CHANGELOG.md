@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.133.162.79] - 2026-12-23 — Phase 314 PUBLICFACE PR-1: link previews, claims, counts, the sample and the tab icon say only what is true
+
+### Fixed
+- **The preview card of a factsheet link printed "verified" for every strategy.** It now draws the strategy's own source label: API verified, CSV uploaded or self-reported. When the label cannot be read, the card draws none and is not cached. The card uses the brand's typefaces and steps the name down in size instead of cutting it.
+- **"No self-reporting" and "every strategy is exchange-verified" are gone** from the home page, Browse and its Crypto SMA category, the site description, the sign-up form and the retired report page. The product also lists CSV uploads and self-reported records, so these pages now say that each record states its source.
+- **The home page's counts.** The introductions count was always 0 for a visitor, because row security answers them with nothing. The assets figure was typed by managers. Both are gone. What is left is the exact number of published strategies with the day it was read. If that read fails, the page prints no number.
+- **The sample factsheet on For quants carried invented figures and a verified badge.** It is now labelled "Sample, not a real strategy", and every figure is computed from the sample's own curve.
+- The browser tab showed the framework's default icon. It shows the site's own now, and phones get a home-screen icon.
+
+### Changed
+- The home page explains the three sources with the same labels the factsheets use, is left-aligned, and has one action per section. This includes the landing-page change of #1590, so that PR is superseded once this one merges.
+
+### Removed
+- Five starter-template images in `public/` that nothing used.
+- Two census exemptions for the assets read, which no longer exists.
+
+### Tests
+- `route.trust-tier.test.tsx` renders the real card for each source and for a failed read. `route.cache-ttl.test.tsx` now proves that a card with figures is not cached when its source or its fonts could not be read. `tab-icon.test.ts`, `sample-factsheet.test.ts` and new bans in `public-truth-census` hold the rest. The card, the count, the old claims and the sample curve were each seen red with the fix removed; the icon test was checked against the rejected file only.
+
+### Notes
+- Five legal sentences make the same claim and stay as they are until the founder rules on them: one in the Privacy Policy ("exchange-verified trading strategies"), two in the Risk Disclaimer, one in the Terms and one in the investor attestation (all "exchange APIs"). The census names each with an exact count.
+- The three typefaces are bundled in `assets/og-fonts` under the Open Font License, licence texts included.
+
 ## [0.133.162.48] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 9a0ca10e
 
 ### Changed
