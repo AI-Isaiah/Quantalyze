@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.162.115] - 2026-12-23 — Phase 314 PUBLICFACE: signing in leads to the page you wanted
+
+### Fixed
+- **A link to a protected page ended on a bare sign-in form, and the page was forgotten.** The sign-in form now says "Sign in to open that page." and leads there afterwards, query included, so a shared comparison link works. The proxy never set the `redirect` value that the sign-in page already accepted.
+- The protected page's own query no longer reaches the sign-in page as if it were its own. A page address with `error` in it made the form talk about a failed email link.
+
+### Security
+- For the record: before 0.133.162.102 a crafted sign-in link could send a signed-in user on to another site. That version closed it, and the live site was checked on 2026-12-23, signed in and signed out.
+
+### Notes
+- An API address opened as a page is not remembered.
+- A session the server has revoked while its cookie looks valid still ends at the plain sign-in page.
+- A wrong address still ends at sign-in for a signed-out visitor. Showing the not-found page there changes what the proxy lets through, so it follows on its own.
+
 ## [0.133.162.102] - 2026-12-23 — Phase 314 PUBLICFACE: stricter check of the page a sign-in leads to
 
 ### Changed
