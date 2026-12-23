@@ -34,7 +34,7 @@ decisions:
   - "GlancePanel drops the allKeysStale prop: a stale key blanks nothing (OI-11), so the note pointer depends only on noteBelow and an absent series."
   - "The Sharpe keeps its shipped tone rule, which already rounds at the 2 decimals it prints."
 requirements-completed: []
-status: partial
+status: complete
 commits: 5
 plan_head_before: f7ec2a97a72562306b7d9abcab81a73d49deb315
 plan_head_after: 2ce56dd7e29eddb07e2b7a986f1481e35c958d0b
@@ -212,3 +212,10 @@ None. T-293-14 is covered by N13 to N15.
 
 - The created test, `compute.ts` and the snapshot are present; the scenario-parity test is absent.
 - `a81f60291`, `cdd89aa56`, `028a3e283`, `6e8080453`, `2ce56dd7e` are ancestors of HEAD.
+
+## Orchestrator close-out (2026-12-23)
+
+- The two RED stub files were approved and fixed with the proposed one-line change each (`{ stub: true }` to `{ dates: [], strategyMetrics: {} }`). No assertion changed.
+- **Deviation, scope extended by one line in each of two files.** 293-CONTEXT leaves "the Scenario composer's own engine" out of this phase. Task 3 changed the shared `drawdowns`, which the Scenario factsheet body reads, while `computeScenario` (`src/lib/scenario.ts`) and `sampleBasisRatios` (`src/lib/sample-basis-ratios.ts`) kept the old first-day seed. The Scenario tab would then have printed two different Max DD figures for one blend. Both now seed the peak at the opening level 1. Nothing else in the Scenario engine moved.
+- RED before the change: `a blend whose range opens on a loss counts that loss in the drawdown ... expected +0 to be -0.1` and `-10% then +2% a day is a -10% drawdown from the opening level, not 0: expected +0 to be -0.1`. GREEN after: 34 files, 1155 tests (every test importing either module). The oracle is a hand literal.
+- `max_dd_days` follows the same seed: a range that opens on a loss counts its first days as underwater until the opening level is passed again.
