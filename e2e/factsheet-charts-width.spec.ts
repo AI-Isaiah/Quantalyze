@@ -212,6 +212,29 @@ test.describe("factsheet charts are read at their real size", () => {
     expect(await page.evaluate(() => (window as unknown as { paper: string | null }).paper)).toBe("0 0 624 280");
   });
 
+  test("the daily calendar's labels print at 7 pt or more", async ({ page }) => {
+    // It is not redrawn for paper like the other charts: its cells shrink to the column, and its labels must not.
+    await open(page, 1440);
+    await openAdvanced(page);
+    const labels = page.locator(".factsheet-v2-calendar").first().locator("svg text");
+    await labels.first().scrollIntoViewIfNeeded();
+    await page.emulateMedia({ media: "print" });
+    await page.setViewportSize({ width: 624, height: 864 });
+    await labels.first().scrollIntoViewIfNeeded();
+    const print = () =>
+      labels.evaluateAll((texts) => ({
+        count: texts.length,
+        smallestPt: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * ((t as SVGTextElement).getScreenCTM()?.a ?? 0) * 0.75)),
+        width: texts[0]?.closest("svg")?.getBoundingClientRect().width ?? Infinity,
+      }));
+    await expect(async () => {
+      const read = await print();
+      expect(read.count, "labels read").toBeGreaterThan(10);
+      expect(read.width, "the calendar fits the paper").toBeLessThanOrEqual(624);
+      expect(read.smallestPt, "smallest label in pt").toBeGreaterThanOrEqual(7);
+    }).toPass({ timeout: 15_000 });
+  });
+
   test("the data notes block is shown when a note is in it, and only then, on screen and on paper", async ({ page }) => {
     // Every missing-day and stale-fetch sentence depends on this CSS rule, which jsdom does not apply.
     for (const path of ["v2", "tearsheet"]) {

@@ -42,7 +42,7 @@ describe("factsheet error boundary", () => {
     const retry = vi.fn();
     const reset = vi.fn();
     const err = Object.assign(new Error("boom"), { digest: "d-1" });
-    render(<FactsheetError error={err} retry={retry} reset={reset} />);
+    render(<FactsheetError error={err} retry={retry} {...{ reset }} />);
 
     await userEvent.click(screen.getByRole("button", { name: /try again/i }));
     expect(retry).toHaveBeenCalledTimes(1);
@@ -52,7 +52,7 @@ describe("factsheet error boundary", () => {
   it("renders one main, shows the digest only and never the thrown message", () => {
     const secret = "INTERNAL-PG-ERROR-leaked-secret";
     const err = Object.assign(new Error(secret), { digest: "abc-123" });
-    const { container } = render(<FactsheetError error={err} retry={vi.fn()} reset={vi.fn()} />);
+    const { container } = render(<FactsheetError error={err} retry={vi.fn()} />);
 
     expect(screen.getAllByRole("main")).toHaveLength(1);
     expect(screen.getByText("abc-123")).toBeTruthy();
@@ -61,7 +61,7 @@ describe("factsheet error boundary", () => {
 
   it("reports the throw to Sentry, because the root boundary that used to catch it no longer does", () => {
     const err = Object.assign(new Error("boom"), { digest: "d-2" });
-    render(<FactsheetError error={err} retry={vi.fn()} reset={vi.fn()} />);
+    render(<FactsheetError error={err} retry={vi.fn()} />);
 
     expect(captureToSentry).toHaveBeenCalledTimes(1);
     expect(captureToSentry.mock.calls[0][0]).toBe(err);
@@ -70,10 +70,11 @@ describe("factsheet error boundary", () => {
 
 describe("the way out works for every reader (311 D-12)", () => {
   // Both pages are reached signed out, and by roles /discovery turns away. /browse opens for all.
-  it("both boundaries link to /browse", () => {
+  // Neither page has a header around it, so each brings the wordmark, which leads home.
+  it("both boundaries link home and to /browse", () => {
     render(<FactsheetNotFound />);
-    render(<FactsheetError error={new Error("x")} retry={vi.fn()} reset={vi.fn()} />);
-    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/browse", "/browse"]);
+    render(<FactsheetError error={new Error("x")} retry={vi.fn()} />);
+    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/", "/browse", "/", "/browse"]);
   });
 
   it("the not-available page names no internal table", () => {

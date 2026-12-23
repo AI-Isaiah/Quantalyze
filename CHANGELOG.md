@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.113] - 2026-12-23 — Phase 312 UIKIT PR-2: colours that mean one thing, one side panel, and a sidebar that leaves room on a tablet
+## [0.133.162.116] - 2026-12-23 — Phase 312 UIKIT PR-2: colours that mean one thing, one side panel, and a sidebar that leaves room on a tablet
 
 Phase 312 UIKIT PR-2, on top of PR-1: colour and focus, navigation, and side panels. A colour in this product carries a meaning, and several pages used colours that are not in DESIGN.md or that said the wrong thing. No migration, no figure moves.
 
@@ -43,6 +43,22 @@ Phase 312 UIKIT PR-2, on top of PR-1: colour and focus, navigation, and side pan
 ### Notes
 - Alert mails: a medium alert is now the darker amber `#B45309` and a low one slate, both readable under white text.
 
+## [0.133.162.115] - 2026-12-23 — Phase 313: the daily calendar can be read on paper
+
+### Fixed
+- On a printed factsheet the month and weekday labels of the Daily Returns Calendar came out at about 5.6 pt. They print at 7 pt or more now, on My allocation too. The screen is unchanged.
+
+### Notes
+- Since v0.133.162.112 the compute date of a factsheet counts whole elapsed days for its colour as well as its text. The limits did not move (green up to 3 days, amber up to 7), but a factsheet computed 3 days and 14 hours ago now reads "fresh (3d)" where it read "stale (4d)". The end of the track record was already judged this way.
+
+### Tests
+- `e2e/factsheet-charts-width.spec.ts` measures the calendar's labels in the print layout, and that the calendar fits the paper.
+## [0.133.162.114] - 2026-12-23 — Phase 313: the factsheet's error and "not available" pages look like the rest of the product
+
+### Changed
+- When a factsheet cannot be loaded, or is not published, the reader sees the same page as everywhere else: the Quantalyze name at the top with a link home, one heading, a plain sentence, and what to do next. Both pages had their own older layout and buttons, and no way home.
+- The error page says "This factsheet could not be loaded" instead of "We couldn't render this factsheet".
+- Both pages come from `RouteError` and `StatusPage`. Status codes, the Sentry area name `factsheet-error-boundary` and the way out to `/browse` are unchanged; the Sentry event now also carries the correlation id.
 ## [0.133.162.112] - 2026-12-23 — Phase 313: a client's own allocation is no longer described like a fund for sale
 
 ### Fixed
