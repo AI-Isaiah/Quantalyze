@@ -568,6 +568,19 @@ describe("getFactsheetDetail — disclosure tier redaction", () => {
     expect(recorders.adminFromCalls).toContain("profiles");
     expect(recorders.fromCalls).not.toContain("profiles");
   });
+
+  it("selects user_id for the server and returns a strategy row without it (Phase 305)", async () => {
+    recorders.strategyData = withAnalytics("institutional");
+    recorders.managerRowData = fullManagerRow;
+
+    const result = await getFactsheetDetail(FACTSHEET_ID);
+
+    expect(recorders.strategySelectCols.at(-1)).toContain(", user_id, ");
+    expect(result!.strategy.id).toBe("strat_123");
+    expect(JSON.stringify(result)).not.toContain('"user_id"');
+    // The tear sheet's server-side AUM check still gets the owner.
+    expect(result!.ownerUserId).toBe("user_abc");
+  });
 });
 
 describe("getPortfolioStrategies — the portfolio tables' badge gets the fetch time too", () => {

@@ -10,7 +10,7 @@ import { Select } from "@/components/ui/Select";
 import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { STRATEGY_NAMES, STRATEGY_TYPES, SUBTYPES, MARKETS, EXCHANGES } from "@/lib/constants";
-import type { Strategy } from "@/lib/types";
+import type { OwnerStrategy } from "@/lib/types";
 import { venueLabel } from "@/lib/display-labels";
 import { ErrorEnvelope } from "@/components/error/ErrorEnvelope";
 import { buildEnvelope, type ErrorEnvelope as ErrorEnvelopeShape } from "@/lib/envelope";
@@ -54,7 +54,7 @@ function toUserFacingStrategyError(error: { code?: string; message?: string }): 
 const PARSE_FAILED = Symbol("parse-failed");
 
 interface StrategyFormProps {
-  strategy?: Strategy;
+  strategy?: OwnerStrategy;
   mode: "create" | "edit";
 }
 

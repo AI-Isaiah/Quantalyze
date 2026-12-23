@@ -593,6 +593,11 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * scripts/dump-sql-functions.ts, cleared by the re-dump taken after the apply). NO allowlist row was added
  * for any of them. Raising this floor records the functions joining the corpus; it does NOT suppress any
  * finding.
+ * MOVED 2026-12-23 (Phase 305 ACCESSLOCK, PR-2), 161 -> 164: three ADDITIONS, not a parser gain.
+ * `is_intro_requester_of_caller(uuid)` and `guard_strategy_reference()` enter via 20261223030000,
+ * `clear_verification_credentials()` via 20261223040000. MEASURED by `node scripts/baseline-content-drift-check.mjs`
+ * on this tree: `functions compared 164 - MATCH 157, DRIFT 4, SNAPSHOT_MISSING 3, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`,
+ * `findings 0`, `awaiting-redump 3` (the three). NO allowlist row was added.
  * MOVED 2026-12-22 (Phase 303 ERASEBOOK), 160 -> 161: one ADDITION, not a parser gain.
  * `public.drop_erased_allocator_write()` enters the chain via forward migration
  * 20261222230000_sanitize_user_erases_derived_book.sql. MEASURED by `node scripts/baseline-content-drift-check.mjs`
@@ -601,12 +606,12 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * awaiting-redump (also one dated `snapshot-only` row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by
  * the re-dump taken after the apply). NO allowlist row was added.
  *
- * RAISED 161 -> 162 2026-12-23 (Phase 294 KEYREMOVAL, migration
+ * RAISED 164 -> 165 2026-12-23 (Phase 294 KEYREMOVAL, migration
  * 20261224055000_draft_sweep_spares_submitted_and_older_key.sql): one function was really added,
  * the trigger function `stamp_strategy_draft_edit`. It is not on PROD yet (recorded as a dated
  * `snapshot-only` row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by the re-dump).
  */
-export const COMPARED_FLOOR = 162;
+export const COMPARED_FLOOR = 165;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**

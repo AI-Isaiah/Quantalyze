@@ -20,7 +20,7 @@
 
 ### Tests
 - Route: an older key is kept, a failed age check keeps the key, a key created with the draft is removed. The first two were red on the old route.
-- `test_key_lifecycle_tombstone.sql`: ten new arms, 78 → 88, for older keys, submitted strategies, the 30 days, key windows, added keys and a job's write. `test_key_link_race.sql`: `KR9`, 8 → 9. `ARMS_FLOOR` 1422 → 1433; `sql-tests`: `ARMS_FLOOR` 869 → 880.
+- `test_key_lifecycle_tombstone.sql`: ten new arms, 83 → 93, for older keys, submitted strategies, the 30 days, key windows, added keys and a job's write. `test_key_link_race.sql`: `KR9`, 8 → 9. `ARMS_FLOOR` 1441 → 1452; `sql-tests`: `ARMS_FLOOR` 888 → 899.
 - `test_cleanup_wizard_drafts_race.sql` and `test_cleanup_orphaned_api_keys_sweep.sql` pin 30 days since the last edit.
 
 ### Notes
@@ -45,12 +45,35 @@
 - New gate `test_key_link_race.sql`, eight arms with two real backends: a delete, a draft discard and the nightly sweep, each against a strategy link, and a sweep that must not wait for a key in use. The six cases that already held stay green; the history-free one is red on the shipped function.
 - `KD-SWEEP-CRON-SHARE-BATCH` in `test_key_lifecycle_tombstone.sql`: found in review of the first version of this fix, which left a key behind when a run had more than ten candidates.
 - `test_cleanup_orphaned_api_keys_sweep.sql` pinned the sweep's `NOT EXISTS` wording. It now requires the link and holdings checks between the row lock and the delete, and is red on the shipped function. Its behaviour cases are unchanged and pass.
-- The ten cron-sweep twins of that gate edit the new migration, which holds the newest body. `FILES_FLOOR` 112 → 113, `ARMS_FLOOR` 1413 → 1422; `sql-tests`: `SENTINEL_FLOOR` 48 → 49, `ARMS_FLOOR` 860 → 869.
+- The ten cron-sweep twins of that gate edit the new migration, which holds the newest body. `FILES_FLOOR` 113 → 114, `ARMS_FLOOR` 1432 → 1441; `sql-tests`: `SENTINEL_FLOOR` 49 → 50, `ARMS_FLOOR` 879 → 888.
 
 ### Notes
 - The `drop_erased_allocator_write` row of `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`) is deleted: the re-dump v0.133.162.36 carries that function, and `snapshot-drift` asked for it.
 - `test-db-drift` is green before the merge: VAC-08 exempts a migration stamped above TEST's newest one.
 - The rollback is `supabase/migrations/down/20261224030000-rollback.sql`.
+
+## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
+
+**Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
+
+### Security
+- **A profile is read by its owner, and by a manager who received that person's intro request** (`20261223030000_profiles_and_strategy_references.sql`). Visitors read none. A manager's identity still reaches an allocator through the disclosure tier, as before, and never through the profile row.
+- **A signed-in user adds a strategy to a portfolio, or records an outcome on it, only if it is published, their own, or one the founder introduced them to.** One trigger function covers both tables, for a new row and for a row pointed at another strategy.
+- **The stored credential copy on a verification is cleared when its strategy stops using the key** (`20261223040000_clear_stored_credential_copies.sql`). The analytics service no longer writes one: nothing read it, and a verification job finishing after a key change could have stored it again. No browser role reads the column.
+- **Public strategy reads select 23 columns instead of 30**, only the ones a public page uses. The owner's own pages use the new `STRATEGY_OWNER_COLUMNS`.
+
+### Changed
+- The tear sheet reader returns the owner id apart from the strategy, for the server's AUM check only.
+- The compare page types its rows as `PublicStrategy` and no longer reads the key id. The marketing page counts intro requests by `id`.
+
+### Tests
+- New gate `test_profiles_and_strategy_references.sql`, fourteen arms, and five new arms in `test_key_lifecycle_tombstone.sql`, each seen red under its own mutation.
+- The two verification tests in the analytics service pin that the status step stores no credentials.
+- The compile guard pins which columns a public row type declares.
+- Censuses moved: `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432, the `sql-tests` floors 48 -> 49 and 860 -> 879.
+
+### Notes
+- One follow-up migration belongs to this change and lands after this release is deployed.
 
 ## [0.133.162.46] - 2026-12-23 — BASELINE: carried-migrations marker advanced for a data-only migration after the PROD apply of e56e4c31, dump byte-equal
 
