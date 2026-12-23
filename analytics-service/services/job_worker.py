@@ -10873,13 +10873,13 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         # Phase 307 D-05: a second read must still leave the derive
                         # its own reserve under the handler's 15 minutes.
                         until=min(
-                            time.monotonic()
-                            + min(_MT5_GATEWAY_SILENCE_WAIT_S, _mt5_wait_left_s(job)),
+                            time.monotonic() + _MT5_GATEWAY_SILENCE_WAIT_S,
                             _derive_start
                             + _DERIVE_OUTER_BUDGET_S
                             - _DERIVE_POST_CRAWL_RESERVE_S
                             - _mt5_bound_s,
                         ),
+                        max_wait_s=_mt5_wait_left_s(job),
                     )
                     _mt5_info = _mt5_read.info
                     _mt5_deals = _mt5_read.deals
