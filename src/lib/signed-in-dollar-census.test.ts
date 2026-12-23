@@ -46,7 +46,7 @@
 import { describe, it, expect } from "vitest";
 import { readdirSync, readFileSync, lstatSync } from "fs";
 import { dirname, join, relative, resolve } from "path";
-import { API_KEY_USER_COLUMNS, STRATEGY_PUBLIC_COLUMNS } from "./constants";
+import { API_KEY_USER_COLUMNS, STRATEGY_OWNER_COLUMNS, STRATEGY_PUBLIC_COLUMNS } from "./constants";
 import { PERCENTILE_METRICS } from "./percentile-core";
 import {
   callArgsAt,
@@ -141,6 +141,7 @@ function constantFromSource(rel: string, name: string): string | null {
  */
 const RESOLVERS: Record<string, () => string | null> = {
   STRATEGY_PUBLIC_COLUMNS: () => STRATEGY_PUBLIC_COLUMNS,
+  STRATEGY_OWNER_COLUMNS: () => STRATEGY_OWNER_COLUMNS,
   CATEGORY_RANKING_ANALYTICS_COLUMNS: () => constantFromSource("src/lib/queries.ts", "CATEGORY_RANKING_ANALYTICS_COLUMNS"),
   COMPARE_ANALYTICS_COLUMNS: () => constantFromSource("src/lib/queries.ts", "COMPARE_ANALYTICS_COLUMNS"),
   PUBLIC_ANALYTICS_COLUMNS: () => constantFromSource("src/lib/queries.ts", "PUBLIC_ANALYTICS_COLUMNS"),

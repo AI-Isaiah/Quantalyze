@@ -1,5 +1,116 @@
 # Changelog
 
+## [0.133.162.51] - 2026-12-23 — Phase 308 TRUEPANELS PR-1: a factsheet correlation says how many days it rests on, and ETH, gold and US 10Y prices run to December
+
+Published factsheets printed correlations from price files that ended in May 2026. One showed +0.87 against gold from five common days. Nothing on the page named the end date or the count.
+
+### Fixed
+- **A correlation on fewer than ten paired days shows no number**, in the Cross-Asset Correlation strip and in the Returns Correlations matrix. It is the floor alpha and beta already have (`MIN_PAIRED_OBSERVATIONS`), applied in `pairedCorr`.
+- **ETH prices run through 21 December 2026, gold and US 10Y through 22 December** (`src/lib/factsheet/data`). Same source and convention as before: Yahoo Finance daily `close`, without dividend adjustment. All 2,636 stored days were compared with the source first: 2,634 are equal, and two ETH days differ by 0.0001 because the old file rounded an exact half the other way. The stored values stay.
+- What changes on the two published OKX factsheets, computed with the real builder on their stored returns:
+
+| | ETH | Gold | US 10Y |
+|---|---|---|---|
+| Momentum Sphinx, before | -0.17 (11 days) | +0.87 (5) | +0.87 (5) |
+| Momentum Sphinx, after | +0.33 (233) | +0.06 (126) | -0.12 (126) |
+| Phoenix Protocol, before | -0.12 (77) | +0.02 (43) | +0.22 (43) |
+| Phoenix Protocol, after | +0.29 (299) | +0.04 (164) | -0.11 (164) |
+
+### Added
+- **A list under the strip names each row's days and its last price day**, for example "233 days through Dec 21, 2026". It is outside the drawing, which is shown at under half its own size on a desktop. Both panels say when a dash means too few days.
+- **`scripts/refresh-factsheet-prices.mjs`** extends the files. It only appends, and it writes nothing if Yahoo no longer agrees with a stored close.
+- **The founder is alerted when the ETH, gold or US 10Y file's last close is more than 35 days old** (`factsheet_prices_stale`, from the 15-minute flag-monitor cron, once a month until the files are refreshed). There is still no live feed (Phase 169.5).
+
+### Changed
+- The factsheet payload cache version goes from v35 to v36, so no page keeps the old figures for an hour after the deploy.
+
+### Tests
+- Four screenshot baselines are re-baked by the CI bake run `51208110294`: the two full-page images, taller by the five new lines, and the desktop matrix and heatmap, moved by a pixel or less with every number and cell unchanged. The heatmap's cut-off last month label was already dropped on main; its baseline had not followed. The correlation drawing itself is byte-identical.
+- The allocator overview's two recorded chart readings carry the corrected correlation values, taken from CI's own reading.
+
+### Notes
+- **S&P 500 is not refreshed here.** Its file also feeds the S&P comparator, so refreshing it moves alpha, beta and the S&P curve on MT5 factsheets, which the Phase 155.2 freeze covers. It has its own PR. Until that merges, the S&P row ends on May 8, 2026 and says so, and Momentum Sphinx shows a dash for it. The age alert and the script's default set leave it out until then.
+- **The ETH, gold and US 10Y correlation cells on MT5 factsheets do change**, from a dash to a number. Phase 155.2 does not measure them: its checklist reads cumulative return, last return date, CAGR, Sharpe, max drawdown and gate state. No other MT5 figure moves, because these three files feed only the two correlation panels.
+
+## [0.133.162.50] - 2026-12-23 — Phase 305 ACCESSLOCK PR-3: four dependency upgrades, and the production audit passes again
+
+`npm audit --omit=dev --audit-level=high` exits 0. It exited 1 before. No application code changes and no migration.
+
+### Security
+- **anyio 4.14.0 -> 4.14.2 and pillow 12.2.0 -> 13.0.0** in the analytics service. Neither is imported by our code: anyio comes with FastAPI, pillow with matplotlib.
+- **es-toolkit 1.45.1 -> 1.53.1.** Only `recharts` pulls it in, and it does reach the browser bundle through the charts. The function the advisory names is not one that recharts imports.
+- **vite 8.3.5 -> 8.3.7**, with the `rolldown` 1.2.18 it requires. A build and test tool here. The production audit counts it because `@sentry/nextjs` names it as a peer.
+
+### Notes
+- Only `analytics-service/requirements.txt` and `package-lock.json` change. No package is added or removed, and `rpyc` stays at 5.3.1.
+- pillow 13.0.0 is the latest release and still carries one medium advisory with no fixed version. It is in `ImageMath`, which our code does not use.
+- The audit that includes development tools still reports `cross-spawn` and `body-parser`. They are not part of this change.
+
+## [0.133.162.49] - 2026-12-23 — Phase 310 CISTABLE: a red check means a real problem, and a real problem is noticed
+
+Between 9 and 22 December, 17 Lighthouse jobs, 9 local-stack boots and 4 downloads or API calls turned CI red with nothing wrong in the change. In the same weeks a critical npm advisory and a refused Railway token sat unread in two GitHub issues with 108 and 407 comments.
+
+### Added
+- **A new finding of a scheduled probe reaches the founder once, through Sentry.** The nightly npm audit and the hourly production prober compare what they found with the state kept in their open issue and raise one alert that names the new findings. A standing finding is not repeated. An alert that was not delivered opens one GitHub issue of its own and is sent again by every run until it is, also when the finding has cleared by then: the alert goes through the analytics service, which is one of the things the prober watches. A run or an arm that could not measure leaves its standing findings standing (`scripts/probe-alert.mjs`, `POST /api/probe-alert` in the analytics service, source `nightly_probe` or `prod_prober`). It uses the existing service key and the existing rule "Ops alert: outage (164.6.8)".
+- **A failed local-stack boot names the process that holds the port**, and the live-DB lane prints its gateway and PostgREST errors when it fails.
+
+### Changed
+- **The nightly audit names each advisory**, comments only when the set changes, and closes its issue on a clean night. It reads the lockfile and installs nothing.
+- **The prober comments only when its set of defects changes.** The run log still has every reading.
+- **The Supabase CLI and gitleaks in `ci.yml` come from a cached archive** whose sha256 is checked on every use (`scripts/ci-pinned-bin.sh`). The deploy workflows keep `supabase/setup-cli`; a test holds the versions equal.
+- **`secret-scan` runs the pinned gitleaks binary** (`scripts/secret-scan.sh`) over the same commits as before, taken from git instead of the GitHub API. A self-test plants a random key first, and a scan that covered fewer commits than git lists is red. It no longer posts PR comments, so the job lost its write permission; the findings are in its log.
+
+### Fixed
+- **`lighthouse-mobile` no longer waits 7 s for a host that does not resolve.** `/` and `/browse` scored 0.07 on Speed Index in every run, passing or failing. A preload answers their Supabase reads, and the job fails when a read is not answered. The floor rises from 0.82 to 0.95: all four routes scored 1.00 in four runs, and the 7 s wait scores 0.91, which the old floor let through.
+- **The local-stack lane reserves its ports before it boots.** They lie in the range Linux takes outgoing ports from. That such a connection held the port is likely but was never seen; if a boot fails again, the log now shows the holder.
+- **The two CSV event-loop tests wait for an event only a free loop can set** instead of measuring a gap against 0.5 s.
+- **The mutation lane no longer waits for the disk.** `sql-mutation` builds about 1,650 PostgreSQL clusters, one per arm plus two per file, and deletes each at once, but every one was synced to disk as if it had to survive a crash. On a slow runner that took the job past its fixed 20 minutes and cancelled it with no failed arm (PR #1596). `scripts/pg-lane/run.sh` now uses `initdb --no-sync` and `fsync=off`. Measured with both versions in turn on the same runner, 19 gate files and 296 arms: 168 to 190 s became 121 to 125 s on two runners, and 173 s became 154 s on a third. All 296 arms ran and bit in every run, with identical verdicts. Floors, timeout and concurrency are unchanged.
+- **A leaked exchange client no longer turns another Python test red.** A client that one test leaves open is garbage-collected during a later test, and ccxt and asyncio log about it into that test; one such line turned `main` red on 2026-12-23. `tests/conftest.py` drops exactly three messages: ccxt's "requires to release all resources…", and asyncio's "Unclosed connector" and "Unclosed client session". With those lines replayed into every test that captures logs, 58 cases in 38 test functions failed without the filter and none with it.
+
+### Notes
+- `e2e-seeded` was not split over two runners. Over 55 green runs the median full run would go from 16.1 to 15.7 minutes, because `sql-mutation` and `test-db-drift` end right behind it.
+- The prober's `mt5-ssh-transport` defect stays until the founder replaces the `RAILWAY_API_TOKEN` secret. The first run after the analytics deploy raises one alert for it. Runs between the merge and that deploy cannot deliver, so one "could not be delivered" issue may open and close again.
+- The nightly stays red until Vite and es-toolkit are updated (Phase 305).
+- The test that leaks the client has not been found, so the filter hides that leak in test output.
+- The lane without disk syncing buys time, it does not remove the ceiling: every new gate still adds to the full run.
+- Closed in `TODOS.md`: `CI-LOCALSTACK-DB-PORT-IN-USE` and "`gitleaks-allowlist.test.ts`'s real-scanner arm is probably skipped in CI". `[CI-LIVE-DB-LANE-GATEWAY-502]` stays open with its second occurrence recorded.
+
+## [0.133.162.48] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 9a0ca10e
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51279236300`, after the PROD apply of merge `9a0ca10e`: sha256 `3e0c9a80…` → `dcea6606…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 161 → 164, distinct function names 159 → 162, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223030000_profiles_and_strategy_references.sql`, `20261223040000_clear_stored_credential_copies.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.47 → 0.133.162.48.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=372 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 164 — MATCH 161, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51279236300` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51279236300` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
+
+**Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
+
+### Security
+- **A profile is read by its owner, and by a manager who received that person's intro request** (`20261223030000_profiles_and_strategy_references.sql`). Visitors read none. A manager's identity still reaches an allocator through the disclosure tier, as before, and never through the profile row.
+- **A signed-in user adds a strategy to a portfolio, or records an outcome on it, only if it is published, their own, or one the founder introduced them to.** One trigger function covers both tables, for a new row and for a row pointed at another strategy.
+- **The stored credential copy on a verification is cleared when its strategy stops using the key** (`20261223040000_clear_stored_credential_copies.sql`). The analytics service no longer writes one: nothing read it, and a verification job finishing after a key change could have stored it again. No browser role reads the column.
+- **Public strategy reads select 23 columns instead of 30**, only the ones a public page uses. The owner's own pages use the new `STRATEGY_OWNER_COLUMNS`.
+
+### Changed
+- The tear sheet reader returns the owner id apart from the strategy, for the server's AUM check only.
+- The compare page types its rows as `PublicStrategy` and no longer reads the key id. The marketing page counts intro requests by `id`.
+
+### Tests
+- New gate `test_profiles_and_strategy_references.sql`, fourteen arms, and five new arms in `test_key_lifecycle_tombstone.sql`, each seen red under its own mutation.
+- The two verification tests in the analytics service pin that the status step stores no credentials.
+- The compile guard pins which columns a public row type declares.
+- Censuses moved: `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432, the `sql-tests` floors 48 -> 49 and 860 -> 879.
+
+### Notes
+- One follow-up migration belongs to this change and lands after this release is deployed.
+
 ## [0.133.162.46] - 2026-12-23 — BASELINE: carried-migrations marker advanced for a data-only migration after the PROD apply of e56e4c31, dump byte-equal
 
 ### Changed

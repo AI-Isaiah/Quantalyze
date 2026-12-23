@@ -9,7 +9,10 @@ import { COMPARATOR_CALENDARS } from "@/lib/factsheet/align";
 import { yearlyFromCumulative } from "@/lib/factsheet/comparator-block";
 import { benchmarkWithheldReason } from "@/lib/factsheet/returns-unit";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
-import { pctSigned, ratio, signed } from "./format";
+import { MIN_PAIRED_OBSERVATIONS } from "@/lib/factsheet/joint";
+import type { CorrelationRow } from "@/lib/factsheet/types";
+import { formatDay } from "@/lib/utils";
+import { intl, pctSigned, ratio, signed } from "./format";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
 import { estLabelWidth, fitTickLabel } from "@/lib/chart-ticks";
@@ -415,6 +418,13 @@ function Kpi({ label, term, value, tone }: { label: string; term?: TermKey; valu
 
 /* -------------------- Correlation strip -------------------- */
 
+/** What a strip row rests on (Phase 308): its pair count and its benchmark's last price day. */
+function correlationCoverage({ paired, through }: CorrelationRow): string | null {
+  if (paired === undefined || through === undefined) return null;
+  if (through === null) return "no prices";
+  return `${intl(paired)} ${paired === 1 ? "day" : "days"} through ${formatDay(through)}`;
+}
+
 export function CorrelationStripPanel() {
   // Phase 103 (MTM-04, correction): correlations FOLLOW the active basis. A
   // correlation is corr(strategy_returns, benchmark_returns) — the benchmark legs
@@ -434,7 +444,7 @@ export function CorrelationStripPanel() {
   // as the correlation matrix shows the same cell. Filtering it out made the strip
   // silently one row shorter than the matrix beside it.
   const rows =
-    unit === null ? view.correlations : view.correlations.map(r => (r.name === "BTC" ? { ...r, rho: NaN } : r));
+    unit === null ? view.correlations : view.correlations.map(r => (r.name === "BTC" ? { name: r.name, rho: NaN } : r));
   if (rows.length === 0) return null;
   const ROW_H = 26;
   // The name gutter fits the longest benchmark name, so the bars get the rest of a phone's width.
@@ -524,8 +534,21 @@ export function CorrelationStripPanel() {
           );
         })}
       </ResponsiveChartFrame>
+      {/* Phase 308: each row's days and last price day, under the bars. */}
+      <dl className="grid grid-cols-[auto_1fr] gap-x-3 font-mono text-micro tabular-nums text-text-muted">
+        {rows.map((r) => {
+          const coverage = correlationCoverage(r);
+          return coverage === null ? null : (
+            <div key={r.name} className="contents">
+              <dt>{r.name}</dt>
+              <dd>{coverage}</dd>
+            </div>
+          );
+        })}
+      </dl>
       <p className="text-caption text-text-muted">
         ρ measured over the strategy&apos;s own intervals, using only those each benchmark has every close for.
+        {` Below ${MIN_PAIRED_OBSERVATIONS} such days ρ reads "—".`}
       </p>
     </figure>
   );
@@ -579,7 +602,8 @@ export function CorrelationsMatrixPanel() {
           Returns Correlations
         </h3>
         <p className="text-micro text-text-muted">
-          Pearson ρ on aligned daily returns · diagonal = 1.00 · pairwise off-diagonal
+          Pearson ρ on aligned daily returns · diagonal = 1.00 · pairwise off-diagonal ·{" "}
+          {`"—" below ${MIN_PAIRED_OBSERVATIONS} days in common`}
         </p>
       </header>
       {/* Focusable labeled scroll region (ResponsiveTable idiom): a scrollable

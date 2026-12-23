@@ -177,7 +177,7 @@ export default async function TearSheetPage({
   // `getSession()`. Ownership compares the server-read user id to the id on the
   // server-read strategy row (T-194-14): no client input is involved.
   if (supabase) {
-    showAum = await canViewAum(supabase, viewerId, result.strategy.user_id, "[tearsheet]");
+    showAum = await canViewAum(supabase, viewerId, result.ownerUserId, "[tearsheet]");
   }
 
   const { strategy, manager, disclosureTier } = result;

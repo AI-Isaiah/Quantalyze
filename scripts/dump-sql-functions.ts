@@ -563,6 +563,33 @@ export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
   // `--check` run and its RED fixtures still run in `--self-test`. Do NOT add a
   // row here to make a run green: a new disagreement means a migration or PROD
   // moved, and recording it here records that you looked away.
+  {
+    name: "clear_verification_credentials",
+    side: "snapshot-only",
+    capturedAt: "2026-12-23",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 305 ACCESSLOCK defines the credential-copy trigger function in migration 20261223040000_clear_stored_credential_copies.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
+  {
+    name: "guard_strategy_reference",
+    side: "snapshot-only",
+    capturedAt: "2026-12-23",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 305 ACCESSLOCK defines the strategy-reference trigger function in migration 20261223030000_profiles_and_strategy_references.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
+  {
+    name: "is_intro_requester_of_caller",
+    side: "snapshot-only",
+    capturedAt: "2026-12-23",
+    clearedBy:
+      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
+    reason:
+      "Phase 305 ACCESSLOCK defines the helper of the profiles read policy in migration 20261223030000_profiles_and_strategy_references.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+  },
 ];
 
 /**
