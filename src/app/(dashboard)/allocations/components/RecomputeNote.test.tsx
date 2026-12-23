@@ -25,7 +25,7 @@ const line = (extra: Partial<RecomputeNoteLine> = {}): RecomputeNoteLine => ({
 
 // Hand-typed from 294-UI-SPEC.md S8.4, never read back from the registry.
 const PENDING =
-  "Recomputing your allocation's equity curve and factsheet since Oct\u00a01,\u00a02026, 11:00\u00a0UTC, after OKX Main was disconnected. The last recompute that finished is from Sep\u00a030,\u00a02026, 00:45\u00a0UTC and does not fully include that change. Both show new figures when the recompute finishes, and at the latest after the daily recompute that starts at 00:40 UTC on Oct\u00a03,\u00a02026. Reload this page to see the latest status.";
+  "Recomputing your allocation's equity curve and factsheet since Oct\u00a01,\u00a02026, 11:00\u00a0UTC, after OKX Main was disconnected. The last recompute that finished is from Sep\u00a030,\u00a02026, 00:45\u00a0UTC and does not fully include that change. This note clears when the recompute finishes, and at the latest after the daily recompute that starts at 00:40 UTC on Oct\u00a03,\u00a02026. Reload this page to see the latest status.";
 const FAILED =
   "The recompute of your allocation's equity curve and factsheet after Bybit Alt was deleted on Oct\u00a02,\u00a02026, 09:30\u00a0UTC did not finish. The last recompute that finished is from Sep\u00a030,\u00a02026, 00:45\u00a0UTC. The daily recompute at 00:40 UTC on Oct\u00a03,\u00a02026 computes both again. Use the contact form to have it checked.";
 

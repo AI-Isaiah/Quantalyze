@@ -1036,7 +1036,7 @@ export const DEGRADE_WARNINGS = [
     text: (a: RecomputeLineArgs): DegradeSegment[] => [
       `Recomputing your allocation's equity curve and factsheet since ${formatDayTime(a.changedAt)}, after `,
       { label: a.label },
-      ` was ${a.action}. The last recompute that finished is from ${formatDayTime(a.figuresAt)} and does not fully include that change. Both show new figures when the recompute finishes${a.day === null ? "" : `, and at the latest after the daily recompute that starts at ${a.time} UTC on ${formatDay(a.day)}`}. `,
+      ` was ${a.action}. The last recompute that finished is from ${formatDayTime(a.figuresAt)} and does not fully include that change. This note clears when the recompute finishes${a.day === null ? "" : `, and at the latest after the daily recompute that starts at ${a.time} UTC on ${formatDay(a.day)}`}. `,
       { action: "A-OWNER-RELOAD" },
     ],
   },

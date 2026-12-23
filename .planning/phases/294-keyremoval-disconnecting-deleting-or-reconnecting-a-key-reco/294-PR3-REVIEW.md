@@ -243,3 +243,5 @@ Round 3, `gsd-code-reviewer` on the round 2 fixes: both hold, 0 CRITICAL, 0 HIGH
 - **M3, fixed.** While the history is rebuilding, Overview draws neither the curve nor the factsheet, so the note no longer dates them. It dates the last finished recompute.
 - **M4, for the founder.** "its capital leaves AUM" is untrue until #1562 ships. Approved text, not changed; the question is in 294-CONTEXT.md.
 - LOW, recorded: "removed" means a key's credentials, its history can stay as a Deleted row; three docstrings still say "the figures".
+
+Re-review of these fixes: M1 to M3 hold; one more MEDIUM, fixed: "Both show new figures when the recompute finishes" was untrue when the last live key is gone or the history is rebuilding, so the sentence says when the note clears. LOW, recorded: a failed derive that also saved a refusal row can be named as the last finished recompute.
