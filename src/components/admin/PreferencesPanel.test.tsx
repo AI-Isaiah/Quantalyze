@@ -143,8 +143,8 @@ describe("PreferencesPanel — exclusion chip semantics (H-0358)", () => {
  */
 describe("PreferencesPanel - mandate copy (D-06)", () => {
   function submit() {
-    const save = screen.getByRole("button", { name: "Save mandate" });
-    fireEvent.submit(save.closest("form")!);
+    const save = screen.getByRole<HTMLButtonElement>("button", { name: "Save mandate" });
+    fireEvent.submit(save.form!);
   }
 
   it("the save button reads 'Save mandate', never the retired 'Save preferences'", () => {

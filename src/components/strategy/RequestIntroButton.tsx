@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { Textarea } from "@/components/ui/Textarea";
@@ -228,6 +229,8 @@ export function RequestIntroButton({
       <Modal
         open={open && uiState !== "sent"}
         onClose={() => setOpen(false)}
+        // A failure shows in this dialog, so it stays until the request is answered.
+        busy={uiState === "loading"}
         title={view === "attest" ? "Attest to request introductions" : "Request an introduction"}
       >
         {view === "attest" ? (
@@ -369,9 +372,17 @@ export function RequestIntroButton({
               )}
             </div>
 
-            {error && <p className="text-sm text-negative mb-4">{error}</p>}
+            {error && (
+              <div className="mb-4">
+                <FormError>{error}</FormError>
+              </div>
+            )}
             <div className="flex justify-end gap-3">
-              <Button variant="secondary" onClick={() => setOpen(false)}>
+              <Button
+                variant="secondary"
+                onClick={() => setOpen(false)}
+                disabled={uiState === "loading"}
+              >
                 Close without sending
               </Button>
               <Button onClick={handleSubmit} disabled={uiState === "loading"}>

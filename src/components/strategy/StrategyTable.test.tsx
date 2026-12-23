@@ -1162,12 +1162,12 @@ function makeBlobOnlyRow(id: string, name: string): StrategyWithAnalytics {
   };
 }
 
-/** Open "All Filters", type a 3M range, Apply. The filter has no prop seam —
+/** Open "All filters", type a 3M range, Apply. The filter has no prop seam —
  *  `advancedFilters` is StrategyTable's own state — so it is driven through the
  *  real UI, which also pins the StrategyFilters → StrategyTable handoff. */
 async function applyThreeMonthRange(from: string, to: string) {
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: /All Filters/i }));
+  await user.click(screen.getByRole("button", { name: /All filters/i }));
   // RangeInput renders a bare <span> label, not a <label for>, so scope to the
   // row by its text and take its two number inputs positionally (from, to).
   const row = screen.getByText("3M %").parentElement!;
@@ -1740,7 +1740,7 @@ function rowOrder(): string[] {
 
 async function applyRange(label: string, from: string, to: string) {
   const user = userEvent.setup();
-  await user.click(screen.getByRole("button", { name: /All Filters/i }));
+  await user.click(screen.getByRole("button", { name: /All filters/i }));
   // The label text also names a table header, so take the one whose row holds the two inputs.
   const row = screen
     .getAllByText(label)

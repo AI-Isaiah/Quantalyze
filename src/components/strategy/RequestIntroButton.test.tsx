@@ -194,6 +194,21 @@ describe("RequestIntroButton — one request per click burst", () => {
 });
 
 describe("RequestIntroButton — duplicate and failure outcomes", () => {
+  it("cannot be closed while the request is in flight: Close without sending would be false, and a failure would show nowhere", async () => {
+    let fail!: (e: Error) => void;
+    fetchMock.mockReturnValue(new Promise<Response>((_, reject) => (fail = reject)));
+    render(<RequestIntroButton strategyId={STRATEGY_ID} />);
+    await openModal();
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+
+    expect(screen.getByRole("button", { name: "Close without sending" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+
+    await act(async () => fail(new TypeError("Failed to fetch")));
+    expect(screen.getByRole("alert")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Close without sending" })).toBeEnabled();
+  });
+
   it("a 409 from /api/intro shows the pending badge, not an error", async () => {
     fetchMock.mockResolvedValue(jsonResponse(409, { error: "Already requested" }));
     render(<RequestIntroButton strategyId={STRATEGY_ID} />);

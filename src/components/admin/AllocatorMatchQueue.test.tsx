@@ -856,7 +856,7 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
 
     expect(mutationCalls(fetchMock, "/api/admin/match/decisions")).toHaveLength(0);
     expect(mutationCalls(fetchMock, "/api/admin/match/send-intro")).toHaveLength(0);
-    expect(document.querySelector(".fixed.inset-0")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     // s/u/d/r. Below md is also below lg, and the handlers must still not fetch.
     (document.body as HTMLElement).focus();
@@ -865,7 +865,7 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
     }
     expect(mutationCalls(fetchMock, "/api/admin/match/recompute")).toHaveLength(0);
     expect(mutationCalls(fetchMock, "/api/admin/match/decisions")).toHaveLength(0);
-    expect(document.querySelector(".fixed.inset-0")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   // SFH-170-05 replaced the case that stood here. It submitted the form below
@@ -897,13 +897,13 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
     });
 
     expect(save).toBeDisabled();
-    const panel = editor.closest(".fixed") as HTMLElement;
+    const panel = editor.closest("dialog") as HTMLElement;
     expect(within(panel).getByRole("status").textContent).toMatch(
       /Read-only on mobile\..*768px or wider.*save the mandate/,
     );
 
     // A disabled button does not stop a scripted or implicit submit.
-    fireEvent.submit(save.closest("form")!);
+    fireEvent.submit((save as HTMLButtonElement).form!);
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
     });
@@ -922,7 +922,7 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
     fireEvent.click(screen.getByRole("button", { name: /Edit mandate/i }));
 
     // Save at md: the PUT goes out and its success arms the 100 ms confirm.
-    fireEvent.submit(screen.getByRole("button", { name: "Save mandate" }).closest("form")!);
+    fireEvent.submit(screen.getByRole<HTMLButtonElement>("button", { name: "Save mandate" }).form!);
     await waitFor(() => {
       expect(mutationCalls(fetchMock, "/preferences/")).toHaveLength(1);
     });

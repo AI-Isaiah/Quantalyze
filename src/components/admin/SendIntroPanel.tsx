@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { Drawer } from "@/components/ui/Drawer";
+import { FormError } from "@/components/ui/FormError";
 import { Textarea } from "@/components/ui/Textarea";
 import { displayStrategyName } from "@/lib/strategy-display";
 import { isDiscoveryVisible } from "@/lib/visibility";
@@ -138,155 +140,125 @@ export function SendIntroPanel({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      {/* Backdrop */}
-      <div
-        className="absolute inset-0 bg-black/40"
-        onClick={onClose}
-        aria-label="Close"
-      />
-      {/* Slide-out panel */}
-      <div className="relative z-10 w-full max-w-md bg-surface border-l border-border shadow-elevated overflow-y-auto">
-        <div className="sticky top-0 bg-surface border-b border-border px-6 py-4 flex items-center justify-between">
-          <div>
-            <p className="text-micro uppercase tracking-wider text-text-muted font-medium">
-              Send intro
-            </p>
-            <h2 className="mt-0.5 text-h3 font-display text-text-primary">
-              {/* D-17: the admin gate (`isAdminUser`) admits this row; discovery
-                  visibility (`isDiscoveryVisible`, null viewer id) decides whether
-                  its name is printed. */}
-              {displayStrategyName(candidate.strategies, {
-                visible: isDiscoveryVisible(candidate.strategies ?? {}, null),
-              })}
-            </h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-text-muted hover:text-text-primary transition-colors"
-            aria-label="Close"
-          >
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-              <path
-                d="M15 5L5 15M5 5l10 10"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
+    <Drawer
+      open
+      onClose={onClose}
+      // D-17: the admin gate (`isAdminUser`) admits this row; discovery visibility
+      // (`isDiscoveryVisible`, null viewer id) decides whether its name is printed.
+      title={displayStrategyName(candidate.strategies, {
+        visible: isDiscoveryVisible(candidate.strategies ?? {}, null),
+      })}
+      eyebrow="Send intro"
+      width="md"
+      busy={submitting}
+    >
+      {/* Already-sent banner */}
+      {alreadySent && (
+        <div className="mb-4 rounded-md border border-warning-border bg-warning-bg px-4 py-3">
+          <p className="text-small font-semibold text-text-primary">Intro already sent</p>
+          <p className="mt-1 text-caption text-text-secondary">
+            There&apos;s already a contact request for this allocator ×
+            strategy pair. You can still close this panel and send a new
+            message through your usual channel.
+          </p>
+        </div>
+      )}
+
+      {/* Empty-holdings banner — blocks submit per D-20c Option A contract. */}
+      {holdingsEmpty && !alreadySent && (
+        <div className="mb-4 rounded-md border border-warning-border bg-warning-bg px-4 py-3">
+          <p className="text-small font-semibold text-text-primary">
+            Cannot send intro
+          </p>
+          <p className="mt-1 text-caption text-text-secondary">
+            Allocator has no current holdings — cannot send intro without an
+            underperformer reference. Have them start an allocation first, or
+            record at least one position.
+          </p>
+        </div>
+      )}
+
+      <form onSubmit={handleSubmit} className="space-y-5">
+        <div>
+          <p className="text-micro uppercase tracking-wider text-text-muted font-medium mb-2">
+            Reasons (edit if you want a different angle)
+          </p>
+          <ul className="space-y-1">
+            {candidate.reasons.map((reason) => (
+              <li key={reason} className="flex items-start gap-2 text-small text-text-secondary">
+                <span className="mt-[6px] h-1 w-1 rounded-full bg-accent shrink-0" />
+                {reason}
+              </li>
+            ))}
+          </ul>
         </div>
 
-        {/* Already-sent banner */}
-        {alreadySent && (
-          <div className="px-6 py-4 border-b border-border bg-negative/5">
-            <p className="text-small text-negative font-semibold">Intro already sent</p>
-            <p className="mt-1 text-caption text-text-secondary">
-              There&apos;s already a contact request for this allocator ×
-              strategy pair. You can still close this panel and send a new
-              message through your usual channel.
+        {/* Underperformer-being-replaced dropdown (Phase 5 D-20c Option A). */}
+        <div>
+          <label
+            htmlFor="original-strategy-select"
+            className="block text-micro uppercase tracking-wider text-text-muted font-medium mb-2"
+          >
+            Underperformer being replaced
+          </label>
+          {holdingsLoading ? (
+            <p className="text-caption text-text-muted">Loading holdings…</p>
+          ) : holdingsError ? (
+            <p className="text-caption text-negative">
+              Failed to load holdings: {holdingsError}
             </p>
-          </div>
-        )}
-
-        {/* Empty-holdings banner — blocks submit per D-20c Option A contract. */}
-        {holdingsEmpty && !alreadySent && (
-          <div className="px-6 py-4 border-b border-border bg-negative/5">
-            <p className="text-small text-negative font-semibold">
-              Cannot send intro
+          ) : holdingsEmpty ? (
+            <p className="text-caption text-text-muted">
+              No current holdings in this allocation.
             </p>
-            <p className="mt-1 text-caption text-text-secondary">
-              Allocator has no current holdings — cannot send intro without an
-              underperformer reference. Have them start an allocation first, or
-              record at least one position.
-            </p>
-          </div>
-        )}
-
-        <form onSubmit={handleSubmit} className="p-6 space-y-5">
-          <div>
-            <p className="text-micro uppercase tracking-wider text-text-muted font-medium mb-2">
-              Reasons (edit if you want a different angle)
-            </p>
-            <ul className="space-y-1">
-              {candidate.reasons.map((reason) => (
-                <li key={reason} className="flex items-start gap-2 text-small text-text-secondary">
-                  <span className="mt-[6px] h-1 w-1 rounded-full bg-accent shrink-0" />
-                  {reason}
-                </li>
+          ) : (
+            <select
+              id="original-strategy-select"
+              value={originalStrategyId}
+              onChange={(e) => setOriginalStrategyId(e.target.value)}
+              disabled={alreadySent || submitting}
+              className="w-full rounded-md border border-border bg-surface px-3 py-2 text-small text-text-primary focus:outline-none focus:border-accent"
+              required
+            >
+              {(holdings ?? []).map((h) => (
+                <option key={h.id} value={h.id}>
+                  {h.name}
+                </option>
               ))}
-            </ul>
-          </div>
-
-          {/* Underperformer-being-replaced dropdown (Phase 5 D-20c Option A). */}
-          <div>
-            <label
-              htmlFor="original-strategy-select"
-              className="block text-micro uppercase tracking-wider text-text-muted font-medium mb-2"
-            >
-              Underperformer being replaced
-            </label>
-            {holdingsLoading ? (
-              <p className="text-caption text-text-muted">Loading holdings…</p>
-            ) : holdingsError ? (
-              <p className="text-caption text-negative">
-                Failed to load holdings: {holdingsError}
-              </p>
-            ) : holdingsEmpty ? (
-              <p className="text-caption text-text-muted">
-                No current holdings in this allocation.
-              </p>
-            ) : (
-              <select
-                id="original-strategy-select"
-                value={originalStrategyId}
-                onChange={(e) => setOriginalStrategyId(e.target.value)}
-                disabled={alreadySent || submitting}
-                className="w-full rounded-md border border-border bg-surface px-3 py-2 text-small text-text-primary focus:outline-none focus:border-accent"
-                required
-              >
-                {(holdings ?? []).map((h) => (
-                  <option key={h.id} value={h.id}>
-                    {h.name}
-                  </option>
-                ))}
-              </select>
-            )}
-          </div>
-
-          <Textarea
-            label="Your note (1-line intro message)"
-            placeholder="Write the note you'll send with this intro..."
-            rows={4}
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            maxLength={500}
-            disabled={alreadySent || submitting}
-          />
-
-          {error && (
-            <p className="text-small text-negative">{error}</p>
+            </select>
           )}
+        </div>
 
-          <div className="flex items-center gap-2">
-            <Button
-              type="submit"
-              variant="primary"
-              disabled={!canSubmit}
-            >
-              {submitting ? "Sending..." : "Send intro"}
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={onClose}
-              disabled={submitting}
-            >
-              Cancel
-            </Button>
-          </div>
-        </form>
-      </div>
-    </div>
+        <Textarea
+          label="Your note (1-line intro message)"
+          placeholder="Write the note you'll send with this intro..."
+          rows={4}
+          value={note}
+          onChange={(e) => setNote(e.target.value)}
+          maxLength={500}
+          disabled={alreadySent || submitting}
+        />
+
+        <FormError>{error}</FormError>
+
+        <div className="flex items-center gap-2">
+          <Button
+            type="submit"
+            variant="primary"
+            disabled={!canSubmit}
+          >
+            {submitting ? "Sending..." : "Send intro"}
+          </Button>
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={onClose}
+            disabled={submitting}
+          >
+            Cancel
+          </Button>
+        </div>
+      </form>
+    </Drawer>
   );
 }

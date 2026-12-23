@@ -277,19 +277,19 @@ describe("<ReplacementPanel> — H-1077", () => {
     const onClose = vi.fn();
     renderPanel(onClose);
 
-    fireEvent.keyDown(document, { key: "Escape" });
+    // The browser closes a modal dialog on Escape and fires `close`.
+    fireEvent(screen.getByRole("dialog"), new Event("close"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("calls onClose when the backdrop is clicked", () => {
     mockFetch(() => new Promise<Response>(() => {}));
     const onClose = vi.fn();
-    const { container } = renderPanel(onClose);
+    renderPanel(onClose);
 
-    // The backdrop is the outer role="dialog" container (handleBackdropClick
-    // only fires when target === currentTarget).
-    const dialog = container.querySelector('[role="dialog"]') as HTMLElement;
-    fireEvent.click(dialog);
+    // Only the backdrop has the dialog itself as event target.
+    const dialog = screen.getByRole("dialog");
+    fireEvent.mouseDown(dialog);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -299,7 +299,7 @@ describe("<ReplacementPanel> — H-1077", () => {
     renderPanel(onClose);
 
     // The header title lives inside the inner panel, not the backdrop.
-    fireEvent.click(screen.getByText(/Replace Underperformer/));
+    fireEvent.mouseDown(screen.getByText(/Replace Underperformer/));
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -308,7 +308,7 @@ describe("<ReplacementPanel> — H-1077", () => {
     const onClose = vi.fn();
     renderPanel(onClose);
 
-    fireEvent.click(screen.getByRole("button", { name: "Close panel" }));
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 

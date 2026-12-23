@@ -1,19 +1,17 @@
 /**
- * StrategyFilters — the "All Filters" panel keyboard contract (Phase 201 D-12,
+ * StrategyFilters: the "All filters" drawer keyboard contract (Phase 201 D-12,
  * CLAR-06, UI-SPEC Interaction contract 7).
  *
- * Escape closes the panel and DISCARDS the unapplied draft (it is not Apply). An
- * Escape a nested control already handled (`defaultPrevented`) leaves the panel
- * open, the `CustomizeDrawer` M-0061 idiom. Close by Escape, the Close button or
- * the backdrop all return focus to the "All Filters" button that opened it.
+ * Closing by Escape, the Close button or the backdrop DISCARDS the unapplied draft (it
+ * is not Apply) and returns focus to the button that opened it.
  *
- * The panel deliberately stays a plain fixed div (A-9): no role="dialog", no focus
- * trap, no scroll lock, no initial focus move. The last arm pins that, so a later
- * "improvement" toward a modal is a conscious decision and not drift.
+ * Phase 312 (Q S21, WCAG 2.4.3) replaces decision A-9, which kept this a plain div with
+ * no dialog role: a keyboard user opened it and stayed on the page behind it. It is the
+ * shared `Drawer` now, whose focus trap and Escape are the browser's own.
  */
 
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, fireEvent, act } from "@testing-library/react";
+import { render, screen, fireEvent } from "@testing-library/react";
 
 import {
   StrategyFilters,
@@ -44,10 +42,10 @@ function renderFilters(overrides: { advancedFilters?: AdvancedFilters } = {}) {
 
 /** Open the panel the way a keyboard user does: focus the button, then activate it. */
 function openPanel(): HTMLElement {
-  const button = screen.getByRole("button", { name: /^All Filters/ });
+  const button = screen.getByRole("button", { name: /^All filters/ });
   button.focus();
   fireEvent.click(button);
-  expect(screen.getByRole("heading", { name: "All Filters" })).toBeTruthy();
+  expect(screen.getByRole("heading", { name: "All filters" })).toBeTruthy();
   return button;
 }
 
@@ -64,39 +62,16 @@ function moveFocusIntoPanel() {
 }
 
 function pressEscape() {
-  fireEvent.keyDown(document, { key: "Escape" });
+  // What the browser does on Escape: it closes the dialog and fires `close`.
+  fireEvent(screen.getByRole("dialog"), new Event("close"));
 }
 
-describe("StrategyFilters — All Filters panel Escape (D-12)", () => {
+describe("StrategyFilters — All filters panel Escape (D-12)", () => {
   it("Escape closes the open panel", () => {
     renderFilters();
     openPanel();
     pressEscape();
-    expect(screen.queryByRole("heading", { name: "All Filters" })).toBeNull();
-  });
-
-  it("an Escape a nested control already handled (defaultPrevented) leaves it open", () => {
-    renderFilters();
-    openPanel();
-    const evt = new KeyboardEvent("keydown", {
-      key: "Escape",
-      bubbles: true,
-      cancelable: true,
-    });
-    evt.preventDefault();
-    // Outside act() React would not flush a close, and the arm would pass with
-    // the defaultPrevented check deleted.
-    act(() => {
-      document.dispatchEvent(evt);
-    });
-    expect(screen.getByRole("heading", { name: "All Filters" })).toBeTruthy();
-  });
-
-  it("a key other than Escape does not close it", () => {
-    renderFilters();
-    openPanel();
-    fireEvent.keyDown(document, { key: "a" });
-    expect(screen.getByRole("heading", { name: "All Filters" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "All filters" })).toBeNull();
   });
 
   it("Escape discards the unapplied draft: nothing is applied and reopening shows the applied values", () => {
@@ -106,7 +81,7 @@ describe("StrategyFilters — All Filters panel Escape (D-12)", () => {
     expect((screen.getByLabelText("Long-Only") as HTMLInputElement).checked).toBe(true);
 
     pressEscape();
-    expect(screen.queryByRole("heading", { name: "All Filters" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "All filters" })).toBeNull();
     expect(onAdvancedFiltersChange).not.toHaveBeenCalled();
 
     openPanel();
@@ -120,7 +95,7 @@ describe("StrategyFilters — All Filters panel Escape (D-12)", () => {
     fireEvent.click(screen.getByRole("button", { name: "Apply filters" }));
     expect(onAdvancedFiltersChange).toHaveBeenCalledTimes(1);
     expect(onAdvancedFiltersChange.mock.calls[0][0].types).toContain("Long-Only");
-    expect(screen.queryByRole("heading", { name: "All Filters" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "All filters" })).toBeNull();
   });
 });
 
@@ -130,7 +105,7 @@ describe("StrategyFilters — focus returns to the opener (D-12)", () => {
     const button = openPanel();
     moveFocusIntoPanel();
     pressEscape();
-    expect(screen.queryByRole("heading", { name: "All Filters" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "All filters" })).toBeNull();
     expect(document.activeElement).toBe(button);
   });
 
@@ -139,33 +114,34 @@ describe("StrategyFilters — focus returns to the opener (D-12)", () => {
     const button = openPanel();
     moveFocusIntoPanel();
     fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect(screen.queryByRole("heading", { name: "All Filters" })).toBeNull();
+    expect(screen.queryByRole("heading", { name: "All filters" })).toBeNull();
     expect(document.activeElement).toBe(button);
   });
 
-  it("after a backdrop click", () => {
+  it("after a press on the backdrop", () => {
     renderFilters();
     const button = openPanel();
     moveFocusIntoPanel();
-    fireEvent.click(screen.getByTestId("filters-backdrop"));
-    expect(screen.queryByRole("heading", { name: "All Filters" })).toBeNull();
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    expect(screen.queryByRole("heading", { name: "All filters" })).toBeNull();
     expect(document.activeElement).toBe(button);
   });
 });
 
-describe("StrategyFilters — the panel stays a plain panel (A-9)", () => {
-  it("adds no dialog role, no scroll lock and no initial focus move", () => {
+describe("StrategyFilters: the panel is a named modal dialog (Phase 312, WCAG 2.4.3)", () => {
+  it("opens as a modal named All filters", () => {
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     renderFilters();
-    const button = openPanel();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(document.body.style.overflow).not.toBe("hidden");
-    expect(document.activeElement).toBe(button);
+    openPanel();
+    expect(showModal).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("dialog", { name: "All filters" })).toBeTruthy();
+    showModal.mockRestore();
   });
 });
 
-// Phase 201 plan 16 (D-02): in "All Filters" only the term's own words are a Form A trigger; the unit
+// Phase 201 plan 16 (D-02): in "All filters" only the term's own words are a Form A trigger; the unit
 // that follows ("CAGR %") stays plain text, so the label reads the same.
-describe("StrategyFilters - All Filters labels are terms (D-02)", () => {
+describe("StrategyFilters - All filters labels are terms (D-02)", () => {
   const LABELS = [
     { text: "CAGR %", term: "cagr", words: "CAGR" },
     { text: "Max DD %", term: "max_drawdown", words: "Max DD" },
