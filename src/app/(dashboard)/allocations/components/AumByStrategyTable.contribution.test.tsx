@@ -91,9 +91,9 @@ const BOOK_RETURNS = [
 ];
 
 function mountPayload(over: Partial<MyAllocationDashboardPayload> = {}): MyAllocationDashboardPayload {
-  const terminal = (apiKeyId: string) => ({
+  const terminal = (apiKeyId: string, levelUsd: number) => ({
     apiKeyId,
-    levelUsd: 625_000,
+    levelUsd,
     pricedThrough: "2027-03-15",
     readingDay: "2027-03-15",
     basis: "account_equity",
@@ -131,7 +131,7 @@ function mountPayload(over: Partial<MyAllocationDashboardPayload> = {}): MyAlloc
     equityDailyReturns: BOOK_RETURNS,
     liveBaselineMetrics: null,
     derivedCurveComputedAt: "2027-03-16T01:52:00Z",
-    keyTerminals: [terminal("a"), terminal("b")],
+    keyTerminals: [terminal("a", 850_000), terminal("b", 400_000)],
     ...over,
   } as unknown as MyAllocationDashboardPayload;
 }
