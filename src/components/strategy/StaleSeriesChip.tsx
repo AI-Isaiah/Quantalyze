@@ -4,10 +4,8 @@ import type { ListSeriesVerdict } from "@/lib/freshness";
 // Phase 149 Delta 4 — the 147 chip BASE, copied VERBATIM from
 // CoverageStateChip.tsx:58 (tokens, not the component: importing an
 // allocations-scoped component into the shared discovery table would drag a
-// second chip vocabulary onto /discovery). `rounded-sm` (4px) is DELIBERATE
-// against the adjacent status Badge's `rounded-md` (6px): the two chip
-// families encode different semantics (publication status vs data state) and
-// both radii are established DESIGN.md ladder members. Do NOT harmonize.
+// second chip vocabulary onto /discovery). Since Phase 312
+// the status Badge beside it has this same form (DESIGN.md, Badges).
 //
 // Phase 197 plan 03 — moved here unchanged from StrategyTable.tsx because the
 // grid needs the same chip and StrategyGrid.tsx cannot import from

@@ -83,6 +83,25 @@ test.describe("factsheet charts are read at their real size", () => {
       const height = (start: string) => read.find((c) => c.label.startsWith(start))?.height ?? 0;
       expect(height("Cumulative"), "equity chart").toBeGreaterThanOrEqual(220);
       expect(height("Drawdown"), "drawdown chart").toBeGreaterThanOrEqual(120);
+      const pairs = read.filter((c) => / around a (win|loss) /.test(c.label)).map((c) => c.width);
+      expect(pairs.length, "signature charts read").toBeGreaterThan(7);
+      expect(Math.min(...pairs), "narrowest signature chart").toBeGreaterThanOrEqual(240);
+      // Two in a row by the width of their own section, not of the screen: a client's own page has a side menu.
+      const perRow = (px: number) =>
+        page.locator("#factsheet-signatures").evaluate((section, w) => {
+          section.style.width = `${w}px`;
+          const lefts = Array.from(section.querySelectorAll('svg[aria-label*=" around a "]'), (c) => Math.round(c.getBoundingClientRect().left));
+          section.style.width = "";
+          return new Set(lefts).size;
+        }, px);
+      expect([await perRow(400), await perRow(560)], "signature charts in a row at 400 and 560 px").toEqual([1, 2]);
+      const crowded = await page.locator("#factsheet-main figure > header:has(> div + div)").evaluateAll((headers) =>
+        headers.flatMap((h) => {
+          const [title, tools] = Array.from(h.children, (c) => c.getBoundingClientRect());
+          return title.bottom > tools.top && title.top < tools.bottom && tools.left - title.right < 8 ? [h.querySelector("h3")?.textContent] : [];
+        }),
+      );
+      expect(crowded, "chart titles that touch their buttons").toEqual([]);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, "sideways page scroll").toBeLessThanOrEqual(0);
       if (width >= 768) {
@@ -191,6 +210,29 @@ test.describe("factsheet charts are read at their real size", () => {
     });
     await page.pdf({ format: "Letter" });
     expect(await page.evaluate(() => (window as unknown as { paper: string | null }).paper)).toBe("0 0 624 280");
+  });
+
+  test("the daily calendar's labels print at 7 pt or more", async ({ page }) => {
+    // It is not redrawn for paper like the other charts: its cells shrink to the column, and its labels must not.
+    await open(page, 1440);
+    await openAdvanced(page);
+    const labels = page.locator(".factsheet-v2-calendar").first().locator("svg text");
+    await labels.first().scrollIntoViewIfNeeded();
+    await page.emulateMedia({ media: "print" });
+    await page.setViewportSize({ width: 624, height: 864 });
+    await labels.first().scrollIntoViewIfNeeded();
+    const print = () =>
+      labels.evaluateAll((texts) => ({
+        count: texts.length,
+        smallestPt: Math.min(...texts.map((t) => parseFloat(getComputedStyle(t).fontSize) * ((t as SVGTextElement).getScreenCTM()?.a ?? 0) * 0.75)),
+        width: texts[0]?.closest("svg")?.getBoundingClientRect().width ?? Infinity,
+      }));
+    await expect(async () => {
+      const read = await print();
+      expect(read.count, "labels read").toBeGreaterThan(10);
+      expect(read.width, "the calendar fits the paper").toBeLessThanOrEqual(624);
+      expect(read.smallestPt, "smallest label in pt").toBeGreaterThanOrEqual(7);
+    }).toPass({ timeout: 15_000 });
   });
 
   test("the data notes block is shown when a note is in it, and only then, on screen and on paper", async ({ page }) => {

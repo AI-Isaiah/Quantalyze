@@ -287,7 +287,7 @@ absence.
     - Guarded, not merely asserted: `DashboardChrome.test.tsx` reads the page
       and skeleton sources and reds if any of them reinstates a px cap.
 - **Sidebar width:** 260px (fixed, desktop only)
-- **Border radius:** sm: 4px (badges, inputs), md: 6px (buttons, small cards), lg: 8px (interactive cards), xl: 12px (hero sections). **Data panels are square (no radius)** — see the Cards-vs-Data-panels split below; they are not on this ladder.
+- **Border radius:** sm: 4px (badges), md: 6px (buttons, inputs, banners, small cards), lg: 8px (interactive cards), xl: 12px (hero sections). **Data panels are square (no radius)** — see the Cards-vs-Data-panels split below; they are not on this ladder.
 
 ## Motion
 - **Approach:** Minimal-functional — only transitions that aid comprehension
@@ -295,6 +295,7 @@ absence.
 - **Duration:** micro(50ms) short(150ms) medium(250ms) long(400ms)
 - **Hover states:** 150ms ease-out (buttons, links, table rows)
 - **Page transitions:** 250ms (tab switches, panel open/close). When using Tailwind utilities, use `duration-300` — `duration-250` is not a valid Tailwind v4 token and silently drops the animation. For raw CSS / inline-style animations, keep 250ms.
+- **Reduced motion:** `globals.css` ends every animation and transition at once for a reader who asks for it. No per-component guard is needed.
 - **No decorative animation.** No bouncing, no spinning logos, no scroll-triggered effects.
 
 ## Component Patterns
@@ -321,11 +322,17 @@ carries meaning:
 Heavy frame vs interior hairline: never use the near-black frame weight for an
 interior divider, and never use a hairline where the document edge wants a frame.
 
-- **Tables:** a data panel — **square corners**, wrapped in a 1px hairline outer border (`border border-border`), no radius, no shadow. Header row with bottom border. Rows separated by hairline borders. Hover state with subtle background.
-- **Buttons:** Primary (accent bg, white text), Secondary (transparent, border), Ghost (transparent, no border)
-- **Badges:** 4px radius, uppercase 10-11px, specific colors per category
-- **Inputs:** 6px radius, 1px border, accent border on focus
-- **Modals:** White surface, subtle shadow, slide-out panels from right edge
+The parts below live in `src/components/ui` and `src/components/error`. A page uses
+them; it does not draw its own.
+
+- **Data panel** (`DataPanel`): eyebrow, title, a dated stamp on the right, body, one caption note at the foot. Every chart, table and KPI strip sits in one, and its skeleton has the same frame.
+- **Tables** (`Table`): a data panel — **square corners**, wrapped in a 1px hairline outer border (`border border-border`), no radius, no shadow. Header row with bottom border, header labels in the data voice: `text-micro`, Geist Mono, uppercase, 0.14em, muted. The sorted column darkens and shows ↑ or ↓. Rows separated by hairline borders. Hover state with subtle background.
+- **Buttons** (`Button`; `ButtonLink` for a link that looks like one): Primary (accent bg, white text), Secondary (surface, border), Ghost (transparent, no border), Danger (negative bg, white text). One primary per view. At least 44px high on a phone.
+- **Badges** (`Badge`): 4px radius, uppercase 11px, medium weight. The tint and ink pairs are `TONE_CHIP` in `src/lib/design-tokens/tone.ts`, each at least 4.5:1. The caps are CSS; the text stays sentence case.
+- **Inputs** (`Input`, `Select`, `Textarea`): 6px radius, 1px border, accent border and ring on focus. An error is tied to its field and announced (`FormError` for the whole form).
+- **Focus:** a solid 2px accent ring with a 2px gap (`FOCUS_RING`), or inset where an ancestor clips (`FOCUS_RING_INSET`). Never a transparent accent: at 50% it is 2.2:1, below the 3:1 a focus indicator needs.
+- **Drawer** (`Drawer`): slides in from the right edge, for work that needs the page behind it. Full width on a phone.
+- **Modal** (`Modal`): centred, 512px, for confirmations and short forms. Both share one backdrop (black at 40%), one title size and one 44px close button.
 
 ## Trust-Tier Badges
 Four-variant provenance pill component lives at
@@ -372,6 +379,13 @@ Visual contract:
 
 Authoring rule: every error path MUST call `buildEnvelope(code, correlation_id, ctx)`;
 no inline-string error envelopes. Code-review block enforced by grep at PR-time.
+
+### Full-page states
+`StatusPage` (not found, a link that ended) and `RouteError` (every `error.tsx`): mono
+masthead eyebrow, serif title that names what failed, one or two sentences on what
+happened and what is safe, the reference, then the way on. Left aligned. No accent on
+the words: accent means verified or action. `RouteError` reports to Sentry, because a
+boundary stops the error and nothing above it hears of it.
 
 ## Broker Selector Grid
 3-cols × 1-row card grid at the top of the API path on `/strategies/new/wizard`.
@@ -528,4 +542,5 @@ each surface is cleaned:
 | 2026-10-09 | `/strategies` (the manager's My Strategies) joins the fluid dense-table measure; review feedback is amber (Phase 170.7 MYSTRATTABLE) | The page moved from a card list onto the shared `StrategyTable`, so it is now a dense table and takes rung 3 of the measure ladder: `DashboardChrome` `isWide` gains an anchored exact-match arm for `/strategies`, and the page sets no px cap. The match is exact on purpose: `/strategies/new/wizard` and `/strategies/<id>/edit` are forms and stay at `max-w-7xl` (the ladder governs by content type, not by URL prefix). Pinned by `DashboardChrome.test.tsx`. The table adds Status and Created columns after Strategy and a full-width note row; it defaults to newest first on this page only. Review feedback on a draft sent back for changes moves from red to amber in the note row and the wizard-draft banner, because it is recoverable (the colour gate; founder D-08). No token is added. |
 | 2026-11-10 | Badge and OwnershipTag tone text moves to AA ink on its own tint (Phase 199 CONTRAST) | axe color-contrast flagged `/strategies` (12.48px chips): the raw badge tokens are 1.99 (amber), 3.13 (pink), 3.75 (violet), 3.95 (indigo), 4.27 (grey) and `text-positive` 4.38, `text-text-muted` 4.21, `text-negative` 4.13 on their own /10 tint. The hue now lives in the tint; the ink is `text-text-secondary` (#4A5568, 6.65:1) for Short-Only, Delta Neutral, Arbitrage, Other, draft, archived, private and `Team review`, and `text-warning` (#B45309, 4.65:1) for Market Neutral, pending and pending_review. `published` and `completed` keep `text-positive` on a /5 tint (4.70:1), `declined` keeps `text-negative` on a /4 tint (4.54:1). Directional and `intro_made` (accent, 5.50:1) were already AA. No token value changed and no new colour was added; the semantic-colour gate holds (private/archived stay neutral, never red or amber). Pinned by `tests/a11y/badge-contrast.test.ts`. |
 | 2026-12-20 | Euro amounts join the Numbers Contract; the chart-island lint paragraph is corrected (Phase 288 BOOKDESIGN, founder approval "Design approved") | The v1.25 portfolio screens show every money figure in USD or EUR (P-15). The founder ruled the euro format in FQ-9 ("€1,234,567 / 1 EUR = 1.1000 USD (Recommended)"), so the Numbers Contract gains a EUR row with the same rules as dollars. The lint-scope paragraph called `EquityChart` and `TimeSeriesChart` frozen, but both left `FROZEN_ISLANDS` (Phases 115.1 and 90); the paragraph now says so, and the `no-raw-font-px` off-glob is unchanged. No token value changed and no colour or font was added. The portfolio screens' full contract is `.planning/phases/288-bookdesign-the-portfolio-screens-have-an-approved-design-bef/288-UI-SPEC.md`. |
+| 2026-12-23 | One set of shared parts (Phase 312 UIKIT) | The frontend audits found buttons, panels, table headers, badges, overlays and focus rings in three to nine versions each. Component Patterns now names the one part for each. Settled here: the table header is StrategyTable's mono label; `Badge` moves from 6px sentence case to this file's own 4px caps form; inputs are 6px (this file said 4px in Layout and 6px in Component Patterns); a warning banner is amber, never red. No token value changed. A colour class or variable that names no token now fails lint (`no-undefined-design-token`). |
 | 2026-12-23 | Charts are drawn at their real width; a downloaded chart carries its name, dates and source (Phase 313 FACTSHEETLOOK) | The factsheet's charts were 880-unit drawings scaled to the screen, so axis text was 4 px on a phone, 6 px on a 1024 px laptop and 5 px in the paired signature charts on a full desktop. Founder: "Not just working, but beautiful frontend". The new `## Charts` section is the rule; `e2e/factsheet-charts-width.spec.ts` measures it at 390, 768, 1024 and 1440 px. |

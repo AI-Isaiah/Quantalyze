@@ -1,5 +1,84 @@
 # Changelog
 
+## [0.133.162.117] - 2026-12-23 — A printed signed-in page is whole, and two CI checks no longer fail by chance
+
+Three small fixes in one run: the printed page belongs to Phase 312, the two CI fixes to Phase 310. No migration, no analytics change, no figure moves.
+
+### Fixed
+- **A printed signed-in page is whole.** Those pages scroll inside their own frame, and paper has no scroll, so only the first screen was printed. The whole page is printed now, without the navigation bars. Public pages print as before.
+- **A CI job no longer fails because one of the runner's own connections holds a port of the test database.** The start script has reserved its ports since #1589, but a connection opened before that keeps its port, and for 60 seconds after it is closed. The script now waits until no such connection is left, at most 3 minutes, and then starts. It failed `main` on 2026-12-23: port 54422 was held by a connection that had closed at most 3 seconds before the ports were reserved.
+- **The self-test of `scripts/ci-apt.sh` no longer fails on a slow runner.** In three scenarios the last simulated attempt had one second. A slow runner did not finish it, and the kill hid the message under test. It failed `main` once on 2026-12-23. Every attempt there now gets at least 3 seconds. How packages are installed does not change.
+
+### Tests
+- `e2e/reflow.spec.ts` prints a long page in the signed-in frame and expects more than two sheets and no bars. It reads the frame's classes from `DashboardChrome.tsx`.
+- `local-stack-lane-wiring.test.ts` runs the start script with a connection that disappears after three looks, and with one that never does. Both were seen red without the wait.
+- With a simulated command that takes 1.3 seconds, the old self-test fails with the message seen on `main`, and the new one passes.
+
+## [0.133.162.115] - 2026-12-23 — Phase 313: the daily calendar can be read on paper
+
+### Fixed
+- On a printed factsheet the month and weekday labels of the Daily Returns Calendar came out at about 5.6 pt. They print at 7 pt or more now, on My allocation too. The screen is unchanged.
+
+### Notes
+- Since v0.133.162.112 the compute date of a factsheet counts whole elapsed days for its colour as well as its text. The limits did not move (green up to 3 days, amber up to 7), but a factsheet computed 3 days and 14 hours ago now reads "fresh (3d)" where it read "stale (4d)". The end of the track record was already judged this way.
+
+### Tests
+- `e2e/factsheet-charts-width.spec.ts` measures the calendar's labels in the print layout, and that the calendar fits the paper.
+## [0.133.162.114] - 2026-12-23 — Phase 313: the factsheet's error and "not available" pages look like the rest of the product
+
+### Changed
+- When a factsheet cannot be loaded, or is not published, the reader sees the same page as everywhere else: the Quantalyze name at the top with a link home, one heading, a plain sentence, and what to do next. Both pages had their own older layout and buttons, and no way home.
+- The error page says "This factsheet could not be loaded" instead of "We couldn't render this factsheet".
+- Both pages come from `RouteError` and `StatusPage`. Status codes, the Sentry area name `factsheet-error-boundary` and the way out to `/browse` are unchanged; the Sentry event now also carries the correlation id.
+## [0.133.162.112] - 2026-12-23 — Phase 313: a client's own allocation is no longer described like a fund for sale
+
+### Fixed
+- My allocation read "My allocation operates as a allocator_portfolio strategy", listed fees "on request" and told the client to ask the manager for an offering memorandum. A scenario had the same fee list. Neither shows these blocks now. The factsheet of a published strategy keeps both.
+- The compute date of a client's own book came from the older portfolio record, not from the curve on the page, and with no date it was the time of the page view. It is the curve's own date now, and the line is left out when there is none.
+- The tear sheet said "(1d)" beside "less than a day ago". Both lines count whole elapsed days now, and the colour of the compute date follows the number it prints.
+- The small charts of returns around a win or a loss sat side by side by the width of the screen, so on My allocation at 1280 px each was 184 px wide. They now sit side by side only when their own section has room for two charts of 240 px. The public factsheet keeps its pairs, except in a window of 1024 to about 1036 px with a classic scrollbar, where they are one per row.
+- On a phone a long chart title touched its LOG button. There is room between them now.
+- The median in the return quantiles was printed in teal, even when it was negative.
+
+### Changed
+- My allocation and a scenario have a short section "How these figures are calculated": compute date, risk-free rate, and whether returns are compounded. A scenario's strategies, with their types and markets, are under "Composition".
+- The description of a published strategy reads "an arbitrage strategy", not "a arbitrage strategy". A strategy listed as "Other", or with no type, "is a strategy"; it was called systematic, which nobody had said. Stored codes print without underscores.
+
+### Tests
+- `MetricsColumn.offered-only.test.tsx` covers a client's own book, a scenario and a published strategy, in both layouts. The own-book page test reads the real payload.
+- `e2e/factsheet-charts-width.spec.ts` refuses a signature chart narrower than 240 px at four widths, and two in a row in a 400 px section.
+
+## [0.133.162.111] - 2026-12-23 — Phase 312 UIKIT PR-1: one set of shared parts, one error page, and a lint check for colours that name no token
+
+Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to nine versions of a panel, a table header, a badge, a dialog. This PR ships the one version of each, with names and props that the page work of Phases 313 to 315 builds on. No migration, no figure moves.
+
+### Added
+- **One set of parts** in `src/components/ui`: `DataPanel` (every chart, table and KPI strip: square, flat, hairline), `Eyebrow`, `Drawer`, `ButtonLink`, `FormError`, and `SkeletonPanel`. The focus ring and the AA-checked tint and ink pairs live in `src/lib/design-tokens`. DESIGN.md names each part and when to use it.
+- **One error page** (`RouteError`, `StatusPage`) in place of ten layouts: what failed, a reference to quote, Try again, and a way out that does not run the page that failed. Browse gets its own, because the root page's way out is Browse.
+- **A lint rule, `no-undefined-design-token`.** A colour class or a `var(--…)` that names no token draws nothing, and nothing reported it. Tailwind itself is the oracle, so the rule keeps no list. Seven files are exempt because held PRs edit them; their fix goes into a follow-up PR.
+
+### Changed
+- Table headers are `StrategyTable`'s mono caps label. Badges are the 4px caps chip of DESIGN.md, ownership and "Yours" chips included. Fields have a 6px radius like buttons.
+- Dialogs have one width (512px) and are announced by their title. The page behind stops scrolling. While a request runs, a dialog cannot be closed, so its failure has somewhere to show.
+- Page titles use the title size of DESIGN.md and wrap on a phone. Amber notices use the amber tokens.
+- Tooltips close with Esc, stay while the pointer moves onto them, and show above an open dialog.
+- Small buttons are 44px high on a touch screen. The focus ring is the solid accent (6.4:1; the old half-transparent one was 2.3:1). Reduced motion is honoured on every page.
+
+### Fixed
+- **Things that were drawn without a colour are drawn.** The discovery page, saved scenarios, the mandate panel, the star toggle, the profile form and three drawers used names that no token defines.
+- **A crash on seven sections reaches the error log.** A boundary stops the error, so a section that did not report hid it: sign-in, admin, compare, strategies, wizard, allocations and the dashboard.
+- An error page no longer prints anything about saved data, which it cannot know: the page may have failed right after a successful save.
+- Input, select and textarea errors are tied to their field for a screen reader.
+- The page shown when the root layout fails uses the product's fonts.
+
+### Tests
+- `Drawer.test`, `DataPanel.test`, `kit.test`, `RouteError.test`, and red and green cases for the lint rule. `error-boundaries-retry.test` asserts exactly one report per boundary and covers 11. The `StrategyTable` mount fixtures carry the new header and badge classes.
+- Two e2e specs looked for an error heading that no page prints any more; they look for the current one.
+
+### Notes
+- Colours outside the palette, the chart palette, navigation, and the hand-made side panels follow in the next PRs of this phase.
+- Found in the review of this PR and fixed: a second Esc closed a dialog during a request; a press on the backdrop lost keyboard focus; the sign-in error page did not fit its column.
+
 ## [0.133.162.110] - 2026-12-23 — The new factsheet look, and a home page with only true claims; owners read their own strategy through the server
 
 One CI run for #1620 (Phase 313), #1633 (Phase 314) and the owner reads (Phase 305). The founder approved the look of the first two. Each was reviewed on its own. No migration, no analytics change.

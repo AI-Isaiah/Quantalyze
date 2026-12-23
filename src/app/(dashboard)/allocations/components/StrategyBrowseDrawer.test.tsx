@@ -1210,19 +1210,16 @@ describe("StrategyBrowseDrawer — SCEN-02 'Yours' chip on own rows (Phase 152, 
     },
   ];
 
-  it("an own row renders the chip with the locked anatomy and muted ink; a third-party row does not", async () => {
+  it("an own row renders the chip with the badge form and neutral ink; a third-party row does not", async () => {
     renderDrawer({ fetchStrategies: async () => OWN_AND_THIRD_PARTY });
     await flush();
 
     const chip = screen.getByTestId("browse-yours-s-chip-own");
     expect(chip.textContent).toBe("Yours");
-    // Persistent-fact badge family.
-    expect(chip.className).toContain("rounded-md");
+    // The badge form in the neutral ink, NOT the accent "verified/action" ink.
+    expect(chip.className).toContain("rounded-sm");
     expect(chip.className).toContain("bg-badge-other/10");
-    expect(chip.className).toContain("text-text-muted");
-    // NOT the derived-state family, NOT the accent "verified/action" ink.
-    expect(chip.className).not.toContain("rounded-sm");
-    expect(chip.className).not.toContain("uppercase");
+    expect(chip.className).toContain("text-text-secondary");
     expect(chip.className).not.toContain("bg-accent");
     expect(chip.className).not.toContain("text-accent");
 

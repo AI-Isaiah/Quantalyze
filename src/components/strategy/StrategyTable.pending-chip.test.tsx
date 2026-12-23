@@ -336,8 +336,7 @@ describe("StrategyTable Delta 4 — SC-4a honest pending chip", () => {
     expect(chip!.getAttribute("title")).toBe(SYNCING_TITLE);
     expect(chip!.getAttribute("aria-label")).toBe(SYNCING_ARIA);
     expect(chip!.className).toContain("bg-warning-bg");
-    // 147 chip BASE verbatim — rounded-sm (4px) is DELIBERATE against the
-    // adjacent status Badge's rounded-md; do NOT harmonize (149-UI-SPEC).
+    // The badge form (DESIGN.md), the same as the status Badge beside it.
     expect(chip!.className).toContain("rounded-sm");
     expect(chip!.className).toContain("text-fixed-11");
     expect(chip!.className).not.toContain("text-negative");

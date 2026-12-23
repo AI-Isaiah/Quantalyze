@@ -114,7 +114,7 @@ test.describe("Sync flow via compute_jobs queue", () => {
       await expect(page.locator("body")).toBeVisible();
 
       // No 500 error banner.
-      const errorText = page.getByText(/Something went wrong|500/i);
+      const errorText = page.getByText(/could not be loaded|500/i);
       await expect(errorText).not.toBeVisible({ timeout: 3000 }).catch(() => {
         // May not exist — acceptable.
       });

@@ -681,7 +681,7 @@ describe("one main landmark beside the chrome (LEAN-02, ROUTE-04)", () => {
 
     for (const ui of [
       <NotFound key="nf" />,
-      <ErrorBoundary key="er" error={new Error("boom")} retry={() => {}} reset={() => {}} />,
+      <ErrorBoundary key="er" error={new Error("boom")} retry={() => {}} />,
     ]) {
       const { unmount } = render(ui);
       expect(screen.getAllByRole("main"), "each state renders its own single main").toHaveLength(1);

@@ -1,3 +1,4 @@
+import { BADGE_ANATOMY } from "@/components/ui/Badge";
 import { cn } from "@/lib/utils";
 import {
   OWN_CAPITAL,
@@ -9,13 +10,9 @@ import {
 /**
  * Phase 150 / OWN-03 — the capital-ownership mark tag.
  *
- * Badge FAMILY, not the Badge COMPONENT. The anatomy class string below is
- * reused verbatim from `Badge.tsx:62` (`rounded-md` — the persistent,
- * owner-declared family, the same one the status Badge belongs to; identity
- * within the family is carried by INK, not by shape). It is deliberately NOT
- * the uppercase `rounded-sm` chip family used by StrategyTable for pipeline
- * state — that family is DERIVED state that can change on its own, and the
- * mark never does.
+ * Badge FAMILY, not the Badge COMPONENT: it wears `BADGE_ANATOMY`, and identity is
+ * carried by ink. Until Phase 312 owner-declared facts and derived state had two
+ * shapes; DESIGN.md names one, and now every badge has it.
  *
  * ⛔ This is a separate component rather than a `Badge type="status"` call or a
  * new key in Badge's status lookup, and that is mechanical, not stylistic:
@@ -31,9 +28,6 @@ import {
  * renders NO tag. Absence is honest — the remedy is the Mark-ownership dialog,
  * never a fabricated default. See `@/lib/capital-ownership`.
  */
-
-const ANATOMY =
-  "inline-flex items-center rounded-md px-2 py-0.5 text-caption font-medium";
 
 /**
  * Exported (Phase 199 plan 14) so the strategies legend renders the labels this
@@ -65,5 +59,5 @@ export function OwnershipTag({
   // render a trusted-looking tag for a value nobody recognises.
   if (!isCapitalOwnership(mark)) return null;
 
-  return <span className={cn(ANATOMY, INK[mark])}>{LABELS[mark]}</span>;
+  return <span className={cn(BADGE_ANATOMY, INK[mark])}>{LABELS[mark]}</span>;
 }

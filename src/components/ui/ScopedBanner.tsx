@@ -16,7 +16,7 @@ interface ScopedBannerProps {
 const TONE_CLASSES: Record<Tone, string> = {
   accent: "border border-accent/30 bg-accent/5",
   neutral: "border border-border bg-surface",
-  warning: "border border-negative/30 bg-negative/5",
+  warning: "border border-warning-border bg-warning-bg",
   success: "border border-positive/30 bg-positive/5",
 };
 
