@@ -38,9 +38,12 @@ _CAUSE_MAX: Final = 64
 #: the letters of an id never count.
 _WORD_RE = re.compile(r"(mt5|[a-z_]+)(?:[\s,.;]+|$)", re.IGNORECASE)
 #: What differs between two reports of one fault: a uuid, a url's query (ccxt puts the
-#: signed url in its timeout text) and any long hex id.
+#: signed url in its timeout text), any long hex id and the example symbol of a Binance
+#: fills failure.
 _VARIABLE_RE = re.compile(
-    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\?\S+|[0-9a-f]{16,}", re.IGNORECASE
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\?\S+|[0-9a-f]{16,}"
+    r"|\(e\.g\. [^)]*\)",
+    re.IGNORECASE,
 )
 
 
@@ -71,7 +74,8 @@ def error_class(kind: str, message: str | None) -> str:
             if words:
                 return "_".join(words)
     stable = re.sub(r"\d", "", _VARIABLE_RE.sub("", text))
-    digest = hashlib.md5(stable.encode(), usedforsecurity=False).hexdigest()
+    # Only the start: `classify_exception` cuts the text, so its end moves with the url.
+    digest = hashlib.md5(stable[:200].encode(), usedforsecurity=False).hexdigest()
     return f"other_{digest[:8]}"
 
 

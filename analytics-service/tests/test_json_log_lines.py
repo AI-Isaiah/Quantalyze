@@ -47,6 +47,8 @@ for name in ("quantalyze.analytics", "uvicorn.error"):
         raise RuntimeError("venue refused __URL__")
     except RuntimeError:
         logging.getLogger(name).exception("traceback from %s", name)
+import warnings
+warnings.warn("tracer python warning", RuntimeWarning)
 service.info('two\\nlines and "quotes"')
 access.info(ACCESS, "127.0.0.1:5000", "GET", "/secret-access?signature=__TOKEN__", "1.1", 200)
 """.replace("__URL__", _HMAC_URL).replace("__TOKEN__", _LEAK_TOKEN)
@@ -130,6 +132,13 @@ def test_tracer_every_stdlib_line_the_api_writes_is_one_json_object(
         _one(api, "/tracer-access")["message"]
         == '127.0.0.1:5000 - "GET /tracer-access HTTP/1.1" 200'
     )
+
+
+def test_a_python_warning_is_one_json_line_and_not_plain_text_on_stderr(
+    api: subprocess.CompletedProcess[str],
+) -> None:
+    """Railway would tag the plain text as an error, once per line."""
+    assert _one(api, "tracer python warning")["level"] == "warn"
 
 
 def test_httpx_info_is_not_written_httpx_warning_is(

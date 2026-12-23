@@ -358,6 +358,8 @@ def configure_stdlib_logging(level: int | str) -> None:
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(_JsonLineFormatter())
     logging.basicConfig(level=level, handlers=[handler])
+    # `warnings.warn` writes plain text to stderr otherwise.
+    logging.captureWarnings(True)
     # uvicorn installs its own plain-text handlers before it imports the app.
     for name in ("uvicorn", "uvicorn.access"):
         uvicorn_logger = logging.getLogger(name)

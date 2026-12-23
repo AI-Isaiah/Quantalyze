@@ -28,6 +28,7 @@ from services import (
     ops_alert,
     ops_alert_open,
 )
+from services.exchange import BinancePerSymbolFetchError
 from services.job_failure_alert import error_class
 from services.job_worker import DispatchOutcome, DispatchResult
 from tests.test_main_worker import _ledger_supabase, _tokened_jobs
@@ -199,6 +200,31 @@ def test_two_signed_urls_of_one_venue_timeout_are_one_class():
 def test_a_long_hex_request_id_does_not_split_a_class():
     first = error_class("sync_trades", f"gateway refused {'deadbeef' * 4}")
     assert first == error_class("sync_trades", f"gateway refused {'cafebabe' * 4}")
+
+
+def test_the_example_symbol_of_a_binance_fills_failure_does_not_split_a_class():
+    """The symbol comes from a set, so it differs between strategies and restarts."""
+
+    def _failed(symbol: str) -> str:
+        error = BinancePerSymbolFetchError([symbol], ccxt.RequestTimeout("binance GET"))
+        return job_worker.classify_exception(error)[1]
+
+    first = error_class("reconcile_strategy", _failed("BTCUSDT"))
+    assert first == error_class("reconcile_strategy", _failed("1000SHIBUSDC"))
+
+
+def test_one_venue_error_page_is_one_class_whatever_the_length_of_the_query():
+    """The message is cut at 500 characters, so a longer url leaves less of the page."""
+
+    def _bad_gateway(query: str) -> str:
+        page = "<html><head><title>502 Bad Gateway</title></head><body>" + "edge " * 200
+        text = f"bybit GET https://api.venue.test/v5/execution/list?{query} 502 Bad Gateway {page}"
+        return job_worker.classify_exception(ccxt.ExchangeNotAvailable(text))[1]
+
+    first = error_class("reconcile_strategy", _bad_gateway("limit=100"))
+    assert first == error_class(
+        "reconcile_strategy", _bad_gateway("limit=100&cursor=" + "page_token" * 9)
+    )
 
 
 def test_every_real_job_kind_with_the_longest_class_is_a_valid_cause():
