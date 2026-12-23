@@ -4544,7 +4544,7 @@ jobs:
           #   test_key_lifecycle_tombstone.sql 64 -> 77 (`ALL 77 ARMS EXECUTED`: KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, -FAMILIES, -CONTROL, KD-ERASED-WRITE-DROPPED, -LIVE-NAME, -RENAMED, -LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, -CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS),
           #   so ARMS_FLOOR 833 -> 846.
           # Read off each file's own sentinel, never off this table.
-          #   test_key_lifecycle_tombstone.sql                77
+          #   test_key_lifecycle_tombstone.sql                82
           #   test_key_lifecycle_recompute.sql                45
           #   test_authenticated_dollar_columns_revoke.sql    19
           #   test_read_strategy_dollar_figures.sql           25
@@ -4561,8 +4561,16 @@ jobs:
           #   (test_allocator_trade_reads.sql 8, test_ledger_refresh_fanout.sql 31), so SENTINEL_FLOOR is 25
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
-          SENTINEL_FLOOR=47  # files declaring a sentinel
-          ARMS_FLOOR=846     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 77 + 45
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql),
+          #   ONE file joined: test_direct_database_access.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`): the client roles reach only the
+          #   rows and functions they need. SENTINEL_FLOOR 47 -> 48, ARMS_FLOOR 846 -> 860 (+14).
+          #   test_direct_database_access.sql                 14
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000),
+          #   ONE file joined: test_profiles_and_strategy_references.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`), and
+          #   test_key_lifecycle_tombstone.sql grew 77 -> 82 (KD-CREDS-*). SENTINEL_FLOOR 48 -> 49, ARMS_FLOOR 860 -> 879 (+19).
+          #   test_profiles_and_strategy_references.sql        14
+          SENTINEL_FLOOR=49  # files declaring a sentinel
+          ARMS_FLOOR=879     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 82 + 45 + 14 + 14
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
