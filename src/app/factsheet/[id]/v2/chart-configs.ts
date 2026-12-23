@@ -268,7 +268,7 @@ export const CHART_CONFIGS: ChartConfig[] = [
   {
     key: "rollingBeta",
     title: "Rolling β (90d) vs Benchmark",
-    subtitle: "how much the strategy moves when the benchmark moves · no value in the first 90 days",
+    subtitle: "how much the strategy moves when the benchmark moves",
     valueFormat: "ratio",
     scalable: false,
     defaultScale: "linear",
@@ -322,7 +322,7 @@ export const CHART_CONFIGS: ChartConfig[] = [
 export const ROLLING_CORR_CONFIG: ChartConfig = {
   key: "rollingCorr",
   title: `Rolling correlation (${BENCHMARK_ROLLING_WINDOW_DAYS}d) with BTC`,
-  subtitle: `correlation of daily returns with BTC over the last ${BENCHMARK_ROLLING_WINDOW_DAYS} days · no value in the first ${BENCHMARK_ROLLING_WINDOW_DAYS} days`,
+  subtitle: `correlation of daily returns with BTC over the last ${BENCHMARK_ROLLING_WINDOW_DAYS} days`,
   valueFormat: "ratio",
   scalable: false,
   defaultScale: "linear",

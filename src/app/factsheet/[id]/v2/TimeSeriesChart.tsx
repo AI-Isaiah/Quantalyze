@@ -346,7 +346,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     const bandW = xEndPx - padLeft;
     if (bandW <= 0) return null;
     // A band narrower than its label prints it to the right of the band, not over the y axis.
-    const label = `needs ${config.warmup} days`;
+    const label = "no value yet";
     const inside = bandW >= estLabelWidth(label, 10) + 8;
     return (
       <g pointerEvents="none">
@@ -961,9 +961,9 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     for (const el of svgRef.current?.closest("figure")?.querySelectorAll("figcaption") ?? []) {
       notes.push(el.textContent ?? "");
     }
-    // The masthead's own sentences on conversion, days left out and publication, read where the page prints them.
+    // The masthead marks the sentences that must travel with a figure: conversion, missing and rebuilt days.
     const page = svgRef.current?.closest(".factsheet-v2-shell");
-    for (const el of page?.querySelectorAll('[data-testid="factsheet-usd-disclosure"] p, [data-testid="factsheet-unit-switch-disclosure"] p') ?? []) {
+    for (const el of page?.querySelectorAll('[data-image-note] p, p[data-image-note]') ?? []) {
       notes.push(el.textContent ?? "");
     }
     if (page?.querySelector('[aria-label="Visibility notice"]')) notes.push("Not published on Quantalyze and not reviewed by Quantalyze.");

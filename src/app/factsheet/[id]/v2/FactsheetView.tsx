@@ -1602,7 +1602,7 @@ function UsdDisclosure({ usdView }: { usdView: FactsheetUsdView }) {
         `${k === 1 ? "is" : "are"} left out, so every USD figure here is computed over priced days only.`
       : null;
   return (
-    <div className="mt-4 flex max-w-3xl flex-col gap-1" data-testid="factsheet-usd-disclosure">
+    <div className="mt-4 flex max-w-3xl flex-col gap-1" data-image-note data-testid="factsheet-usd-disclosure">
       <p className="text-caption text-text-muted">
         Shown in USD, converted from {usdView.convertedFrom} at the stored daily {usdView.convertedFrom} close. {priced}
       </p>
@@ -1628,7 +1628,7 @@ function UnitSwitchDisclosure({ unitSwitch, unitSegments }: { unitSwitch: UnitSw
   const withheldNote = unitSegments ? unitSwitchWithheldNote(unitSwitch, unitSegments.withheldDays) : "";
   const estimatedNote = unitSegments ? unitSwitchEstimatedNote(unitSwitch, unitSegments.estimatedDays) : "";
   return (
-    <div className="mt-4 flex max-w-3xl flex-col gap-1" data-testid="factsheet-unit-switch-disclosure">
+    <div className="mt-4 flex max-w-3xl flex-col gap-1" data-image-note data-testid="factsheet-unit-switch-disclosure">
       <p className="text-caption text-text-muted">{unitSwitchMastheadLine(unitSwitch)}</p>
       {unpricedNote !== "" && (
         <p className="text-caption text-text-muted" data-testid="factsheet-unit-switch-unpriced-note">
@@ -2298,9 +2298,9 @@ function KpiStrip({
   // 9 cells when a comparator is active (mockup contract). When NONE, the
   // α + IR slots collapse — render 7 cells instead of leaving empty space.
   //
-  // Phase 164.6.6.3.3 (plan 09, B1-B6, UI-SPEC 3.4): at the five toned cells the printed
+  // Phase 164.6.6.3.3 (plan 09, B1-B6, UI-SPEC 3.4): at the four toned cells the printed
   // sign AND the tone come from the value ROUNDED to the cell's precision (1dp of a
-  // percent for Cum. Return, CAGR, α and Max DD; 2dp for IR), through the helper the OG
+  // percent for Cum. Return, CAGR and α, 2dp for Max DD), through the helper the OG
   // card shares. A value that rounds to zero is neutral and unsigned ("0.0%", never a
   // green "+0.0%" or a red "-0.0%"), and a NaN/Inf/missing value is a dash with no tone,
   // which conveys no false signal (NEW-C20-09: a zero drawdown is not bad). Max DD is
@@ -2308,6 +2308,7 @@ function KpiStrip({
   //
   // Phase 164.6.6.2 (D-09, UI-SPEC A2, A3): a native-unit strategy's two return
   // cells name the unit; a label too long for its cell wraps.
+  const returnsUnit = payload.returnsUnit ?? null;
   // OQ-2: the comparator's value for each of the seven headline cells, from the SAME source the
   // rail's headline benchmark cells read (`headlineBenchSource`, with the rail's arguments: the
   // windowed view's comparator block, the basis, the selected flag), through the cell's own

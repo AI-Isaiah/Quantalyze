@@ -6,7 +6,7 @@ import { parseTradeStats } from "@/lib/factsheet/trade-stats";
 import { FactsheetProvider } from "./factsheet-context";
 import { FactsheetBody, FactsheetView, advancedSectionContent } from "./FactsheetView";
 import { AdvancedDisclosure } from "./AdvancedDisclosure";
-import { CHART_HINT_ID, CHART_HINT_TEXT } from "./chart-hint";
+import { CHART_HINT_ID, CHART_HINT_TEXT, CHART_HINT_TOUCH_TEXT } from "./chart-hint";
 import { censusPayloadA, censusPayloadB, censusPayloadC } from "./test-fixtures/census-payloads";
 
 /**
@@ -81,7 +81,8 @@ describe("tracer: one chart hint (D-04)", () => {
     const hints = container.querySelectorAll(`#${CHART_HINT_ID}`);
     expect(hints).toHaveLength(1);
     const hint = hints[0] as HTMLElement;
-    expect(hint.textContent).toBe(CHART_HINT_TEXT);
+    // One sentence for a mouse, one for a finger; CSS shows the one that fits the device.
+    expect(Array.from(hint.children).map((c) => c.textContent)).toEqual([CHART_HINT_TEXT, CHART_HINT_TOUCH_TEXT]);
     expect(hint.className).not.toContain("sr-only");
     const equity = container.querySelector('[data-census-section="equity"]')!;
     expect(equity.contains(hint)).toBe(true);

@@ -10,7 +10,9 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { buildFactsheetPayload } from "@/lib/factsheet/build-payload";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
+import { FactsheetProvider } from "./factsheet-context";
 import { FactsheetView } from "./FactsheetView";
+import { TermsPanel } from "./MandatePanels";
 
 const ROOT = join(process.cwd(), "src/app/factsheet");
 const sources = readdirSync(ROOT, { recursive: true, encoding: "utf8" })
@@ -53,6 +55,19 @@ describe("data notes", () => {
     render(<FactsheetView payload={payload({ analyticsUpdating: true })} />);
     const line = screen.getByTestId("factsheet-analytics-updating");
     expect(screen.getByTestId("data-notes").contains(line)).toBe(true);
+  });
+
+  it("sets the picker's caveat as a sentence, and Terms says how the returns were joined", () => {
+    render(<FactsheetView payload={payload({ returnsUnit: "BTC" })} />);
+    expect(screen.getByText(/BTC not available: /).className).toBe("text-caption text-text-muted");
+    cleanup();
+    const summed = payload({ cumulativeMethod: "arithmetic" });
+    render(
+      <FactsheetProvider payload={summed} persist={false}>
+        <TermsPanel />
+      </FactsheetProvider>,
+    );
+    expect(screen.getByText("Returns are added up, not compounded, and shown in percent")).toBeTruthy();
   });
 
   it("takes no room when there is nothing to note", () => {

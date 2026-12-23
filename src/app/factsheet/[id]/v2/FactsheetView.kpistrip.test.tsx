@@ -527,7 +527,7 @@ describe("FactsheetView hero strip — D-25 small_base_measured server-truth cav
     const { getByText } = renderComposite(smallBasePayload(true));
     const el = getByText(new RegExp(SMALL_BASE_COPY));
     expect(el.tagName).toBe("P");
-    expect(el.className).toContain("text-micro");
+    expect(el.className).toContain("text-caption");
     expect(el.getAttribute("style") ?? "").toContain("var(--color-warning");
   });
 });
@@ -565,7 +565,7 @@ describe("FactsheetView hero strip — 164.6.6.2.3 D-15 flow_timing_day_level_la
     const { getByText } = renderComposite(largeFlowPayload({ large: true }));
     const el = getByText(new RegExp(LARGE_FLOW_COPY));
     expect(el.tagName).toBe("P");
-    expect(el.className).toContain("text-micro");
+    expect(el.className).toContain("text-caption");
     expect(el.getAttribute("style") ?? "").toContain("var(--color-warning");
   });
 
@@ -630,7 +630,7 @@ describe("FactsheetView hero strip — 164.6.6.2.3 D-07 flow_timing_day_level in
     const { getByText } = renderComposite(flowTimingPayload(true));
     const el = getByText(/^Flow timing at day level/);
     expect(el.tagName).toBe("P");
-    expect(el.className).toContain("text-micro");
+    expect(el.className).toContain("text-caption");
     const style = el.getAttribute("style") ?? "";
     expect(style).toContain("var(--color-text-muted, #64748B)");
     expect(style).not.toContain("color-warning");
@@ -784,15 +784,20 @@ describe("FactsheetView KPI strip — UIFIX-03 (117-03): CUM RETURN extreme valu
     ["a figure of eight characters", 12.345],
     ["an extreme figure", EXTREME_CUM_RET],
   ])("Test 2 (313) — %s fits one line in every column count the strip can take", (_name, cum) => {
-    const payload = buildScenarioFactsheetPayload({ portfolioDaily: makeReturnsSeries(300), benchmark: null });
-    payload.strategyMetrics.cum_ret = cum;
-    for (const benchmark of [false, true]) {
+    const withBenchmark = buildFactsheetPayload(
+      { id: "s-313-strip", name: "Strip", types: ["quant"], markets: ["crypto"], computedAt: "2026-06-01T00:00:00Z", trustTier: null, assetClass: "crypto" },
+      Array.from({ length: 400 }, (_, i) => ({ date: new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10), value: Math.sin(i / 9) * 0.01 })),
+    )!;
+    const without = buildScenarioFactsheetPayload({ portfolioDaily: makeReturnsSeries(300), benchmark: null });
+    for (const [payload, cells] of [[without, 7], [withBenchmark, 9]] as const) {
+      payload.strategyMetrics.cum_ret = cum;
       const { container } = render(
         <FactsheetProvider payload={payload} persist={false}>
-          <FactsheetBody payload={payload} scenarioMode={!benchmark} />
+          <FactsheetBody payload={payload} />
         </FactsheetProvider>,
       );
       const tiles = kpiTiles(container);
+      expect(tiles).toHaveLength(cells);
       const longest = Math.max(...tiles.map((t) => t.querySelector('[data-testid="factsheet-kpi-value"]')!.textContent!.length));
       const NAMED: Record<string, number> = { "@md": 448, "@2xl": 672, "@5xl": 1024 };
       const ladder = [...tiles[0].parentElement!.className.matchAll(/(?:(@[\w[\].]+):)?grid-cols-(\d)/g)];
@@ -1099,7 +1104,7 @@ describe("FactsheetView hero strip — allocator book — 185 D-04 options cavea
     expect(found).toHaveLength(1);
     expect((found[0].textContent ?? "").trim()).toBe(`⚠ ${OPTIONS_COPY}`);
     expect(found[0].tagName).toBe("P");
-    expect(found[0].className).toContain("text-micro");
+    expect(found[0].className).toContain("text-caption");
     expect(found[0].getAttribute("style") ?? "").toContain("var(--color-warning");
   });
 

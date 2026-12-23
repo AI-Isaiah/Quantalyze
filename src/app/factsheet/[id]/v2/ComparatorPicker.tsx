@@ -108,13 +108,13 @@ export function ComparatorPicker() {
           );
         })}
         {unit !== null && (
-          <span className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
+          <span className="text-caption text-text-muted">
             {`${LABELS.btc} not available: ${benchmarkWithheldReason(unit, payload.convertedFrom)}`}
           </span>
         )}
       </div>
       {caption !== null && (
-        <p className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
+        <p className="text-caption text-text-muted">
           {caption}
         </p>
       )}

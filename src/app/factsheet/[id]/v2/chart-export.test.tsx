@@ -6,10 +6,12 @@
  * the record came from.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { cleanup, fireEvent, render, waitFor } from "@testing-library/react";
+import { cleanup, fireEvent, render, waitFor, within } from "@testing-library/react";
 import { buildFactsheetPayload } from "@/lib/factsheet/build-payload";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
+import { parseUnitSwitch } from "@/lib/factsheet/unit-segments";
 import { FactsheetProvider } from "./factsheet-context";
+import { FactsheetView } from "./FactsheetView";
 import { TimeSeriesChart } from "./TimeSeriesChart";
 import { CHART_CONFIGS } from "./chart-configs";
 import { composeChartImage } from "./chart-export";
@@ -103,25 +105,26 @@ describe("a downloaded chart", () => {
     expect(scenario).not.toContain("Source:");
   });
 
-  it("carries the page's conversion sentences and says when the strategy is not published", async () => {
+  it("carries the page's conversion and missing-day sentences and says when the strategy is not published", async () => {
     const plain = texts(await saveSvg(payload())).join(" ");
     expect(plain).not.toContain("Not published");
     cleanup();
     saved = [];
-    const { getByRole } = render(
-      <div className="factsheet-v2-shell">
-        <section role="note" aria-label="Visibility notice" />
-        <div data-testid="factsheet-usd-disclosure"><p>Shown in USD, converted from BTC.</p><p>2 daily USD returns are left out.</p></div>
-        <FactsheetProvider payload={payload()} persist={false}>
-          <TimeSeriesChart config={CHART_CONFIGS[0]} />
-        </FactsheetProvider>
-      </div>,
-    );
-    fireEvent.click(getByRole("button", { name: "SVG", hidden: true }));
+    // The real page, so a renamed marker or notice is seen here.
+    const page = {
+      ...payload(),
+      unrecoveredGaps: [{ from: "2025-05-24", to: "2025-06-30" }],
+      unitSwitch: parseUnitSwitch({ coin: "BTC", last_usd_day: "2025-11-14", first_coin_return_day: "2025-11-15" })!,
+    } as FactsheetPayload;
+    const { container } = render(<FactsheetView payload={page} viewerNotice="shared_privately" />);
+    const chart = container.querySelector("figure")!;
+    fireEvent.click(within(chart).getByRole("button", { name: "SVG", hidden: true }));
     await waitFor(() => expect(saved).toHaveLength(1));
-    const all = texts(new DOMParser().parseFromString(await saved[0].text(), "image/svg+xml")).join(" ");
-    expect(all).toContain("Shown in USD, converted from BTC.");
-    expect(all).toContain("2 daily USD returns are left out.");
+    const all = texts(new DOMParser().parseFromString(await saved[0].text(), "image/svg+xml")).join(" ").replace(/\s+/g, " ");
+    const stated = Array.from(container.querySelectorAll("[data-image-note] p, p[data-image-note]")).map((p) => p.textContent!.replace(/\s+/g, " "));
+    expect(stated.length).toBeGreaterThan(1);
+    expect(stated.join(" ")).toContain("May 24, 2025");
+    for (const sentence of stated) expect(all).toContain(sentence);
     expect(all).toContain("Not published on Quantalyze and not reviewed by Quantalyze.");
   });
 

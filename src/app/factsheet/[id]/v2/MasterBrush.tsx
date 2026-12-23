@@ -277,7 +277,7 @@ export function MasterBrush() {
         width={width}
         height={VB_H}
         atWidth
-        className="select-none"
+        className="touch-pan-y select-none"
         style={{ cursor: isDragging ? "grabbing" : "default" }}
         // A group, not an image: an image hides the two sliders inside it from assistive technology.
         role="group"

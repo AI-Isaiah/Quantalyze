@@ -251,7 +251,7 @@ describe("ComparatorPicker for a strategy whose returns are in BTC (A6, A7)", ()
     const reason = screen.getByText(REASON);
     expect(reason.tagName).toBe("SPAN");
     expect(reason.className).toBe(
-      "text-micro font-mono uppercase tracking-[0.14em] text-text-muted",
+      "text-caption text-text-muted",
     );
     const spx = screen.getByRole("button", { name: /SPX/ });
     expect(reason.parentElement).toBe(spx.parentElement);

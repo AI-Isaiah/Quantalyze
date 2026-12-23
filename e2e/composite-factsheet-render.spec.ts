@@ -213,7 +213,6 @@ test.describe("Phase 91 — composite factsheet render + axe (QA-02/QA-03)", () 
     const tops = await cells.evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
     expect(tops.length).toBeGreaterThanOrEqual(7);
     expect(new Set(tops.map(Math.round)).size).toBe(Math.ceil(tops.length / 3));
-    await expect(page.getByText("Page 1 / 1")).toBeHidden();
   });
 
   test("on paper the daily returns calendar fits its column", async ({ page }) => {

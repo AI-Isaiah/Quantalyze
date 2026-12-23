@@ -146,7 +146,11 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
         <Term label="Risk-free rate">0%</Term>
         <Term label="Bench frequency">Daily close, over each strategy interval</Term>
         <Term label="Factsheet computed">{computed}</Term>
-        <Term label="Currency basis">Returns are compounded and shown in percent</Term>
+        <Term label="Currency basis">
+          {payload.cumulativeMethod === "arithmetic"
+            ? "Returns are added up, not compounded, and shown in percent"
+            : "Returns are compounded and shown in percent"}
+        </Term>
       </dl>
 
       {!documentVariant && (
