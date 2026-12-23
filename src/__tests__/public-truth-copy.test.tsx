@@ -36,6 +36,7 @@ vi.mock("@/lib/supabase/client", () => ({
 vi.mock("@/lib/for-quants-analytics", () => ({
   trackForQuantsEventClient: vi.fn(),
 }));
+
 vi.mock("@/lib/sentry-capture", () => ({
   captureToSentry: vi.fn(),
 }));
@@ -56,31 +57,7 @@ vi.mock("@/lib/supabase/server", () => ({
       chain.select = () => chain;
       chain.eq = () => chain;
       chain.not = () => chain;
-      // Phase 285.1: no gt/order/limit here. The keyset-paged AUM read moved to the service
-      // role (the admin mock below), so an AUM read on this SESSION client would throw
-      // instead of passing silently.
-      chain.then = (
-        onFulfilled: (v: unknown) => unknown,
-        onRejected?: (e: unknown) => unknown,
-      ) => Promise.resolve({ count: 0, data: [], error: null }).then(onFulfilled, onRejected);
-      return chain;
-    },
-  }),
-}));
-// Phase 285.1 D-06 (2026-12-14): the landing AUM sum is a SERVICE-ROLE read now
-// (`readLandingAum`), and `@/lib/supabase/admin` imports `server-only`, which throws on
-// import under vitest. The admin double answers the keyset-paged AUM read with an empty
-// page, exactly as this file's session double did before.
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => {
-      const chain: Record<string, unknown> = {};
-      chain.select = () => chain;
-      chain.eq = () => chain;
-      chain.not = () => chain;
-      chain.gt = () => chain;
-      chain.order = () => chain;
-      chain.limit = () => chain;
+      // No gt/order/limit here: a paged row read on this anonymous client would throw.
       chain.then = (
         onFulfilled: (v: unknown) => unknown,
         onRejected?: (e: unknown) => unknown,
@@ -260,14 +237,23 @@ describe("Home (D-07, D-06, D-02)", () => {
     expect(keyLink?.getAttribute("href")).toBe(KEY_LINK_HREF);
     const signups = Array.from(verify.querySelectorAll('a[href="/signup"]'));
     expect(signups).toHaveLength(1);
-    expect(signups[0].textContent).toBe("Create an account");
+    expect(signups[0].textContent).toBe("Sign up");
   });
 
-  it("the 'Create an account' link has the same class string as the 'Get Started' link", async () => {
-    const verify = await renderHome();
-    const create = verify.querySelector('a[href="/signup"]') as HTMLAnchorElement;
-    const getStarted = screen.getByRole("link", { name: "Get Started" });
-    expect(create.className).toBe(getStarted.className);
+  // Phase 314 D-02, D-03: the page states all three sources the product accepts, with the badges a
+  // factsheet carries, and it carries no figure it cannot back.
+  it("says where figures come from, once per source, and drops the claims the product contradicts", async () => {
+    await renderHome();
+    const text = pageText();
+    expect(text).toContain(
+      "Each track record states its source: exchange API, CSV upload or self-reported.",
+    );
+    expect(
+      Array.from(document.querySelectorAll("[data-trust-tier]")).map((e) => e.getAttribute("data-trust-tier")),
+    ).toEqual(["api_verified", "csv_uploaded", "self_reported"]);
+    for (const gone of ["AUM tracked", "Introductions made", "Verified strategies"]) {
+      expect(text, `"${gone}" must be gone`).not.toContain(gone);
+    }
   });
 
   it("asks an anonymous visitor for no key: no input, textarea or form, and no 'never stored' claim", async () => {
@@ -276,10 +262,8 @@ describe("Home (D-07, D-06, D-02)", () => {
     expect(document.body.textContent ?? "").not.toMatch(/never stored/i);
   });
 
-  it("the 'Exchanges supported' stat still reads the flag-aware count (4 with sFOX off)", async () => {
+  it("the exchange count is the flag-aware count (4 with sFOX off)", async () => {
     await renderHome();
-    const caption = screen.getByText("Exchanges supported");
-    expect(caption.previousElementSibling?.textContent).toBe("4");
     expect(screen.getByText("4 exchanges supported")).toBeInTheDocument();
   });
 });

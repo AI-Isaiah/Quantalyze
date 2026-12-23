@@ -70,6 +70,7 @@ vi.mock("@/lib/supabase/client", () => ({
 vi.mock("@/lib/for-quants-analytics", () => ({
   trackForQuantsEventClient: vi.fn(),
 }));
+
 vi.mock("@/lib/sentry-capture", () => ({
   captureToSentry: vi.fn(),
 }));
@@ -88,31 +89,7 @@ vi.mock("@/lib/supabase/server", () => ({
       chain.select = () => chain;
       chain.eq = () => chain;
       chain.not = () => chain;
-      // Phase 285.1: no gt/order/limit here. The keyset-paged AUM read moved to the service
-      // role (the admin mock below), so an AUM read on this SESSION client would throw
-      // instead of passing silently.
-      chain.then = (
-        onFulfilled: (v: unknown) => unknown,
-        onRejected?: (e: unknown) => unknown,
-      ) => Promise.resolve({ count: 0, data: [], error: null }).then(onFulfilled, onRejected);
-      return chain;
-    },
-  }),
-}));
-// Phase 285.1 D-06 (2026-12-14): the landing AUM sum is a SERVICE-ROLE read now
-// (`readLandingAum`), and `@/lib/supabase/admin` imports `server-only`, which throws on
-// import under vitest. The admin double answers the keyset-paged AUM read with an empty
-// page, exactly as this file's session double did before.
-vi.mock("@/lib/supabase/admin", () => ({
-  createAdminClient: () => ({
-    from: () => {
-      const chain: Record<string, unknown> = {};
-      chain.select = () => chain;
-      chain.eq = () => chain;
-      chain.not = () => chain;
-      chain.gt = () => chain;
-      chain.order = () => chain;
-      chain.limit = () => chain;
+      // No gt/order/limit here: a paged row read on this anonymous client would throw.
       chain.then = (
         onFulfilled: (v: unknown) => unknown,
         onRejected?: (e: unknown) => unknown,
@@ -165,6 +142,7 @@ const BANNED = [
   "xchange-verified",
   "xchange-Verified",
   "independently verifiable",
+  "Verified by Quantalyze",
   "Verified Strategies",
   "verified strategies",
   "exchange APIs",
@@ -172,8 +150,10 @@ const BANNED = [
 
 /**
  * Legal wording is the founder's to change (314 D-12), so the legal sentences that make the same
- * claim are named here instead of being edited. The counts are exact: when a sentence is
- * corrected, lower or delete its entry.
+ * claim are named here instead of being edited: Privacy "publish exchange-verified trading
+ * strategies"; Risk Disclaimer "computed from exchange APIs" and "monitored via read-only exchange
+ * APIs"; Terms section 2 and the investor attestation, the same "monitored" sentence. The counts
+ * are exact: when a sentence is corrected, lower or delete its entry.
  */
 const FOUNDER_HELD: readonly { phrase: string; file: string; count: number }[] = [
   { phrase: "xchange-verified", file: "src/app/(marketing)/legal/privacy/page.tsx", count: 1 },
@@ -234,6 +214,9 @@ const CENSUS_FILES = [
   "src/app/(marketing)/security/page.tsx",
   "src/app/(marketing)/for-quants/page.tsx",
   "src/app/(marketing)/legal/terms/page.tsx",
+  "src/app/browse/page.tsx",
+  "src/app/browse/[slug]/page.tsx",
+  "src/lib/constants.ts",
   "scripts/build-security-packet.html",
 ] as const;
 

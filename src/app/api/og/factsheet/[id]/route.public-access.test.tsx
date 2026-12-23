@@ -117,6 +117,7 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: [], error: null }), // Phase 314 D-01: no trust signal
     from: (table: string) => {
       STATE.observed.tables.push(table);
       const filters: Array<[string, unknown]> = [];
