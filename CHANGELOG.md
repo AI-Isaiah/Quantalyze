@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.162.100] - 2026-12-23 — Phase 314 PUBLICFACE: a contact message is never dropped while the sender reads "received"
+
+### Fixed
+- **The contact form and the call request threw a message away and still said it was received** when the hidden "website" field came back filled in. A password manager can fill that field for a real person, and security and privacy requests use this form. Such a message is now stored. Its text starts with "[Possible spam: the hidden form field was filled in]", which the admin list shows.
+- **A flagged call request does not use up the one call request stored per email and day.** It is stored as a contact message that says where it came from, so a bot using someone's address cannot make their own request disappear.
+- Flagged messages raise the founder alert too, at most 10 an hour together (`flaggedLeadAlertLimiter`), so a bot cannot bury the other alerts. Past that the message waits in the admin list, which says why no alert went out.
+- The hidden field carries the attributes that tell password managers to leave it alone, the same set the API key fields use. `autocomplete="off"` alone does not stop them.
+
+### Tests
+- `route.test.ts` pins the stored text, the alert and the answer for both forms, the place outside the one-per-day rule, the alert cap, and that a flagged message over the rate limit is refused before anything is stored.
+
+### Notes
+- Marked messages count against the same limit as any other: 10 a minute for each address. A flood from many addresses is not stopped by it, and was not before for messages that left the hidden field empty. Marked ones now take a row each.
+
 ## [0.133.162.90] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 6e8fb817
 
 ### Changed
