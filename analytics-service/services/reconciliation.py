@@ -46,7 +46,7 @@ from __future__ import annotations
 from collections import defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 
 
 # ---------------------------------------------------------------------------
@@ -230,6 +230,16 @@ def stale_sync_report(
             },
         }],
     )
+
+
+def report_state(
+    status: str, first_kind: str | None
+) -> Literal["clean", "stale", "mismatch"]:
+    """What a report says, for alerting: consecutive nights in one state are one episode.
+    A stale report has exactly one discrepancy, so the first one's kind is enough."""
+    if status == "clean":
+        return "clean"
+    return "stale" if first_kind == "stale_sync" else "mismatch"
 
 
 def fills_in_window(

@@ -19945,8 +19945,8 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
       3. Call services.reconciliation.diff_strategy_fills to classify
          each mismatch (two-stage: PRIMARY by fill_id, SECONDARY by tuple
          with id_drift/N:M review escalation).
-      4. UPSERT the report into reconciliation_reports
-         ON CONFLICT (strategy_id, report_date).
+      4. Alert the founder when a non-clean state begins, then UPSERT the
+         report into reconciliation_reports ON CONFLICT (strategy_id, report_date).
       5. If the report is non-clean, insert one `sync_failure` alert per
          portfolio that contains this strategy (dedup'd by migration
          042's partial unique index on (portfolio_id, alert_type) WHERE
@@ -20007,15 +20007,48 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
             except Exception:  # pragma: no cover - defensive cleanup
                 pass
 
+    from services.reconciliation import report_state, stale_sync_report
+
     run_date = now.strftime("%Y-%m-%d")
     if until is None:
-        from services.reconciliation import stale_sync_report
-
         report = stale_sync_report(strategy_id, run_date, last_fill_sync)
     else:
         # The extra hour covers a sync that starts later than the night before.
         report = await _reconcile_window(ctx, strategy_id, until - timedelta(hours=25), until)
         report.report_date = run_date  # not the window's end, which can be yesterday
+
+    # One founder alert per episode: only when tonight's state differs from the newest stored
+    # report's. Today's own row counts, because a stored report's alert was delivered. The
+    # list itself is never read back: one row held 9,002 entries.
+    def _load_previous_state() -> str | None:
+        found = rows(
+            ctx.supabase.table("reconciliation_reports")
+            .select("status, first_kind:discrepancies->0->>kind")
+            .eq("strategy_id", strategy_id)
+            .order("report_date", desc=True)
+            .limit(1)
+            .execute()
+        )
+        return report_state(found[0]["status"], found[0]["first_kind"]) if found else None
+
+    state = report_state(
+        report.status, report.discrepancies[0]["kind"] if report.discrepancies else None
+    )
+    if state != "clean" and state != await db_execute(_load_previous_state):
+        cause = "stale_fills" if state == "stale" else "fill_mismatch"
+        detail = f"state={state} count={report.discrepancy_count:,} report_date={run_date}"
+        if state == "stale":
+            read_at = last_fill_sync.isoformat(timespec="seconds") if last_fill_sync else "unknown"
+            detail += f" last_fill_sync={read_at}"
+        delivery = await ops_alert.page(
+            "reconciliation", f"{cause}:{strategy_id}".lower(), event="outage", detail=detail
+        )
+        # Confirmed BEFORE the store: the stored report ends the alerting, so a lost alert
+        # must leave none. Without a Sentry client (a local stack) the job fails here.
+        if not await ops_alert.await_delivery(delivery):
+            raise RuntimeError(
+                "run_reconcile_strategy_job: the reconciliation alert was not delivered"
+            )
 
     # Step 4: UPSERT the report row.
     def _upsert_report() -> None:
