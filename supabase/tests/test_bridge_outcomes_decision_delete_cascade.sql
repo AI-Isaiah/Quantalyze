@@ -81,6 +81,13 @@
 --        UPDATE ... SET match_decision_id both raise SQLSTATE 42501 with hint
 --        cross_allocator_decision, no row names the decision and nothing is copied;
 --        the allocator's OWN decision still attaches and copies its own ref.
+--   OD9  (Phase 309) deleting a voluntary decision, whose outcome names no strategy, succeeds;
+--        the outcome survives and names the deleted decision as its former one. An outcome that
+--        belongs to nothing is still refused.
+--   OD10 (Phase 309) a signed-in client may INSERT and UPDATE exactly the nine columns the
+--        outcome route sends, so never a delta, created_at or original_holding_ref; anon none.
+--   OD11 (Phase 309) an outcome dated more than a year ago can still be updated, and its decision
+--        deleted. A new outcome dated more than 365 days ago, or in the future, is refused.
 --   Arms that read the new column first check the catalog for it and raise their
 --   own identity when it is absent, so a tree without the migration reports the
 --   arm, not a raw 42703.
@@ -99,7 +106,7 @@
 -- (contact_requests) must precede fixture 40, which references it. The real
 -- creating migrations of match_decisions and bridge_outcomes are NOT listed: they
 -- do not replay on the lane, which is why fixture 40 exists (lint R5/R6).
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260515114555_compute_jobs_claim_token_fencing.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260515114555_compute_jobs_claim_token_fencing.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261224010000_bridge_outcomes_stay_valid_and_owned.sql"]}
 
 -- >>> ARM OD1
 BEGIN;
@@ -826,4 +833,191 @@ END $$;
 ROLLBACK;
 -- <<< ARM OD8
 
-DO $$ BEGIN RAISE NOTICE 'ALL 8 ARMS EXECUTED (OD1, OD2, OD3, OD4, OD5, OD6, OD7, OD8) and passed — OD1 deleting decisions whose outcomes share (allocator, strategy) never raises, in three shapes and both statement forms; OD2 every outcome survives with a NULL decision, a NULL holding and its former decision id; OD3 two born-NULL outcomes for one pair still collide on the md-NULL index; OD4 a forged former id on INSERT is ignored and still collides; OD5 a direct UPDATE cannot change the trigger-owned former id; OD6 re-attaching a decision clears it; OD7 a voluntary detach from a live decision is born-NULL and meets the duplicate guard; OD8 an outcome cannot name a decision of another allocator, on INSERT or UPDATE, and no foreign holding ref is copied.'; END $$;
+-- >>> ARM OD9
+BEGIN;
+
+DO $$
+DECLARE
+  uid      UUID := gen_random_uuid();
+  d_rm     UUID;
+  d_mod    UUID;
+  o_rm     UUID;
+  o_mod    UUID;
+  v_seeded INT;
+  v_state  TEXT;
+  v_msg    TEXT;
+  v_ok     INT;
+  n_state  TEXT;
+  n_msg    TEXT;
+BEGIN
+  -- ----- SEED: the two voluntary decisions that name a holding and no strategy, as
+  --       commit_scenario_batch records them, one rejected outcome and one allocated.
+  INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
+  VALUES (uid, '00000000-0000-0000-0000-000000000000',
+          'od9-' || uid::text || '@quantalyze.test', now(), now());
+  INSERT INTO profiles (id, display_name, email, role)
+  VALUES (uid, 'od9', 'od9-' || uid::text || '@quantalyze.test', 'allocator')
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO match_decisions (allocator_id, strategy_id, decision, decided_by,
+                               original_strategy_id, original_holding_ref, kind)
+  VALUES (uid, NULL, 'snoozed', uid, NULL, 'holding:od9:h1', 'voluntary_remove')
+  RETURNING id INTO d_rm;
+  INSERT INTO match_decisions (allocator_id, strategy_id, decision, decided_by,
+                               original_strategy_id, original_holding_ref, kind)
+  VALUES (uid, NULL, 'snoozed', uid, NULL, 'holding:od9:h2', 'voluntary_modify')
+  RETURNING id INTO d_mod;
+  INSERT INTO bridge_outcomes (allocator_id, strategy_id, match_decision_id, kind, rejection_reason)
+  VALUES (uid, NULL, d_rm, 'rejected', 'other') RETURNING id INTO o_rm;
+  INSERT INTO bridge_outcomes (allocator_id, strategy_id, match_decision_id, kind, percent_allocated, allocated_at)
+  VALUES (uid, NULL, d_mod, 'allocated', 10, CURRENT_DATE) RETURNING id INTO o_mod;
+
+  SELECT count(*) INTO v_seeded FROM bridge_outcomes
+   WHERE strategy_id IS NULL
+     AND ((id = o_rm AND match_decision_id = d_rm) OR (id = o_mod AND match_decision_id = d_mod));
+  IF v_seeded <> 2 THEN
+    RAISE EXCEPTION 'TEST FAILED (OD9-SETUP): the seed did not produce two outcomes that name only a decision (found %).', v_seeded;
+  END IF;
+
+  -- ----- CAPTURE the delete, then an outcome that belongs to nothing --------
+  v_state := NULL; v_msg := NULL;
+  BEGIN
+    DELETE FROM public.match_decisions WHERE id IN (d_rm, d_mod);
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE; v_msg := SQLERRM;
+  END;
+  n_state := NULL; n_msg := NULL;
+  BEGIN
+    INSERT INTO public.bridge_outcomes (allocator_id, kind, rejection_reason) VALUES (uid, 'rejected', 'other');
+  EXCEPTION WHEN OTHERS THEN
+    n_state := SQLSTATE; n_msg := SQLERRM;
+  END;
+
+  -- RED-UNDER: take former_match_decision_id out of the rejected-kind CHECK, so the cascade leaves a row the table refuses.
+  -- RED-UNDER-M: {"arm":"OD9","apply":[{"kind":"edit","file":"supabase/migrations/20261224010000_bridge_outcomes_stay_valid_and_owned.sql","find":"rejection_reason IS NOT NULL AND percent_allocated IS NULL AND allocated_at IS NULL\n        AND (strategy_id IS NOT NULL OR match_decision_id IS NOT NULL OR former_match_decision_id IS NOT NULL)","replace":"rejection_reason IS NOT NULL AND percent_allocated IS NULL AND allocated_at IS NULL\n        AND (strategy_id IS NOT NULL OR match_decision_id IS NOT NULL)","occurrences":1}]}
+  IF v_state IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (OD9): deleting voluntary decisions raised SQLSTATE % (message: %). Their outcomes name no strategy, so the ON DELETE SET NULL cascade leaves only the former decision id, and the kind CHECKs must accept it.', v_state, v_msg;
+  END IF;
+  SELECT count(*) INTO v_ok FROM public.bridge_outcomes
+   WHERE match_decision_id IS NULL
+     AND ((id = o_rm AND former_match_decision_id = d_rm) OR (id = o_mod AND former_match_decision_id = d_mod));
+  IF v_ok <> 2 THEN
+    RAISE EXCEPTION 'TEST FAILED (OD9): only % of the 2 outcomes survive the delete and name the deleted decision as their former one.', v_ok;
+  END IF;
+  IF n_state IS DISTINCT FROM '23514' THEN
+    RAISE EXCEPTION 'TEST FAILED (OD9): an outcome with no strategy and no decision raised SQLSTATE % (message: %), expected 23514.', COALESCE(n_state, 'none'), COALESCE(n_msg, 'none');
+  END IF;
+END $$;
+
+ROLLBACK;
+-- <<< ARM OD9
+
+-- >>> ARM OD10
+DO $$
+DECLARE
+  -- What POST /api/bridge/outcome sends. Typed here, never read from the migration.
+  v_expected CONSTANT TEXT := 'allocated_at, allocator_id, kind, match_decision_id, needs_recompute, note, percent_allocated, rejection_reason, strategy_id';
+  v_insert TEXT;
+  v_update TEXT;
+  v_anon   TEXT;
+BEGIN
+  SELECT string_agg(a.attname::text, ', ' ORDER BY a.attname::text COLLATE "C")
+           FILTER (WHERE has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT')),
+         string_agg(a.attname::text, ', ' ORDER BY a.attname::text COLLATE "C")
+           FILTER (WHERE has_column_privilege('authenticated', a.attrelid, a.attnum, 'UPDATE')),
+         string_agg(a.attname::text, ', ' ORDER BY a.attname::text COLLATE "C")
+           FILTER (WHERE has_column_privilege('anon', a.attrelid, a.attnum, 'INSERT')
+                      OR has_column_privilege('anon', a.attrelid, a.attnum, 'UPDATE'))
+    INTO v_insert, v_update, v_anon
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.bridge_outcomes'::regclass AND a.attnum > 0 AND NOT a.attisdropped;
+
+  -- RED-UNDER: grant the client the holding ref as well, with the migration's own proof stood down.
+  -- RED-UNDER-M: {"arm":"OD10","apply":[{"kind":"edit","file":"supabase/migrations/20261224010000_bridge_outcomes_stay_valid_and_owned.sql","find":"      UPDATE (allocator_id, strategy_id,","replace":"      UPDATE (original_holding_ref, allocator_id, strategy_id,","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261224010000_bridge_outcomes_stay_valid_and_owned.sql","find":"IF v_cols IS DISTINCT FROM v_expected THEN","replace":"IF FALSE THEN","occurrences":1}]}
+  IF v_update IS DISTINCT FROM v_expected THEN
+    RAISE EXCEPTION 'TEST FAILED (OD10): authenticated can UPDATE bridge_outcomes (%), expected (%). More lets an allocator write its own measured deltas or its duplicate-guard key; fewer breaks the outcome route.', v_update, v_expected;
+  END IF;
+  IF v_insert IS DISTINCT FROM v_expected THEN
+    RAISE EXCEPTION 'TEST FAILED (OD10): authenticated can INSERT bridge_outcomes (%), expected (%).', v_insert, v_expected;
+  END IF;
+  IF v_anon IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (OD10): anon can write bridge_outcomes (%).', v_anon;
+  END IF;
+END $$;
+-- <<< ARM OD10
+
+-- >>> ARM OD11
+BEGIN;
+
+DO $$
+DECLARE
+  uid      UUID := gen_random_uuid();
+  s        UUID;
+  s2       UUID;
+  d1       UUID;
+  o1       UUID;
+  v_state  TEXT;
+  v_msg    TEXT;
+  v_step   TEXT := 'recording an outcome 400 days ago, dated 500 days ago';
+  v_ok     INT;
+  old_state TEXT;
+  new_state TEXT;
+BEGIN
+  INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
+  VALUES (uid, '00000000-0000-0000-0000-000000000000',
+          'od11-' || uid::text || '@quantalyze.test', now(), now());
+  INSERT INTO profiles (id, display_name, email, role)
+  VALUES (uid, 'od11', 'od11-' || uid::text || '@quantalyze.test', 'allocator')
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO strategies (user_id, name) VALUES (uid, 'od11 aged') RETURNING id INTO s;
+  INSERT INTO strategies (user_id, name) VALUES (uid, 'od11 new') RETURNING id INTO s2;
+  INSERT INTO match_decisions (allocator_id, strategy_id, decision, decided_by,
+                               original_strategy_id, original_holding_ref, kind)
+  VALUES (uid, s, 'thumbs_up', uid, NULL, 'holding:od11:h1', 'bridge_recommended')
+  RETURNING id INTO d1;
+
+  -- ----- CAPTURE: an aged row is stored, edited, and loses its decision ----
+  BEGIN
+    INSERT INTO public.bridge_outcomes (allocator_id, strategy_id, match_decision_id, kind,
+                                        percent_allocated, allocated_at, created_at)
+    VALUES (uid, s, d1, 'allocated', 10, CURRENT_DATE - 500, now() - INTERVAL '400 days')
+    RETURNING id INTO o1;
+    v_step := 'editing its note';
+    UPDATE public.bridge_outcomes SET note = 'od11' WHERE id = o1;
+    v_step := 'deleting its decision';
+    DELETE FROM public.match_decisions WHERE id = d1;
+  EXCEPTION WHEN OTHERS THEN
+    v_state := SQLSTATE; v_msg := SQLERRM;
+  END;
+  -- ----- CAPTURE: the limit on a NEW outcome is unchanged -------------------
+  BEGIN
+    INSERT INTO public.bridge_outcomes (allocator_id, strategy_id, kind, percent_allocated, allocated_at)
+    VALUES (uid, s2, 'allocated', 10, CURRENT_DATE - 367);
+  EXCEPTION WHEN OTHERS THEN
+    old_state := SQLSTATE;
+  END;
+  BEGIN
+    INSERT INTO public.bridge_outcomes (allocator_id, strategy_id, kind, percent_allocated, allocated_at)
+    VALUES (uid, s2, 'allocated', 10, CURRENT_DATE + 2);
+  EXCEPTION WHEN OTHERS THEN
+    new_state := SQLSTATE;
+  END;
+
+  -- RED-UNDER: measure the 365 days from today again, so a stored row expires.
+  -- RED-UNDER-M: {"arm":"OD11","apply":[{"kind":"edit","file":"supabase/migrations/20261224010000_bridge_outcomes_stay_valid_and_owned.sql","find":"allocated_at >= (created_at AT TIME ZONE 'UTC')::date - 365)","replace":"allocated_at >= CURRENT_DATE - 365)","occurrences":1}]}
+  IF v_state IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (OD11): % raised SQLSTATE % (message: %). The date limit counts from the day of recording, so a stored outcome never becomes invalid by age.', v_step, v_state, v_msg;
+  END IF;
+  SELECT count(*) INTO v_ok FROM public.bridge_outcomes
+   WHERE id = o1 AND note = 'od11' AND former_match_decision_id = d1 AND allocated_at = CURRENT_DATE - 500;
+  IF v_ok <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (OD11): the aged outcome does not carry its edited note, its former decision and its own date.';
+  END IF;
+  IF old_state IS DISTINCT FROM '23514' OR new_state IS DISTINCT FROM '23514' THEN
+    RAISE EXCEPTION 'TEST FAILED (OD11): a new outcome dated 367 days ago raised % and one dated in the future raised %, expected 23514 for both.', COALESCE(old_state, 'none'), COALESCE(new_state, 'none');
+  END IF;
+END $$;
+
+ROLLBACK;
+-- <<< ARM OD11
+
+DO $$ BEGIN RAISE NOTICE 'ALL 11 ARMS EXECUTED (OD1, OD2, OD3, OD4, OD5, OD6, OD7, OD8, OD9, OD10, OD11) and passed — OD1 deleting decisions whose outcomes share (allocator, strategy) never raises, in three shapes and both statement forms; OD2 every outcome survives with a NULL decision, a NULL holding and its former decision id; OD3 two born-NULL outcomes for one pair still collide on the md-NULL index; OD4 a forged former id on INSERT is ignored and still collides; OD5 a direct UPDATE cannot change the trigger-owned former id; OD6 re-attaching a decision clears it; OD7 a voluntary detach from a live decision is born-NULL and meets the duplicate guard; OD8 an outcome cannot name a decision of another allocator, on INSERT or UPDATE, and no foreign holding ref is copied; OD9 an outcome with no strategy outlives its decision; OD10 a client writes only the columns the outcome route sends; OD11 an outcome never expires by age.'; END $$;
