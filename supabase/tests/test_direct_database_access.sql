@@ -1,7 +1,7 @@
 -- Test: the client roles reach only the rows and functions they need when they talk to the database
 -- directly (Phase 305 ACCESSLOCK, PR-1).
 -- Guards migrations 20261223010000_tighten_direct_database_access.sql and
--- 20261224080000_intro_requests_written_by_the_server.sql (arm CR-INSERT).
+-- 20261224056600_intro_requests_written_by_the_server.sql (arm CR-INSERT).
 --
 -- WHY THIS FILE EXISTS. The pages and routes check who is asking, but the database API answers anon
 -- and authenticated on its own terms: row-level security and grants are the only control there. This
@@ -32,7 +32,7 @@
 --
 -- Every twin but STORAGE-WRITE's is a post-apply `sql` step: an edit of the migration would trip its own verification
 -- block during the apply and the gate would never run. Schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql","scripts/pg-lane/fixtures/56-fixture-storage-upload-policy.sql","supabase/migrations/20261224056030_no_client_upload_to_storage.sql","supabase/migrations/20261224080000_intro_requests_written_by_the_server.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql","scripts/pg-lane/fixtures/56-fixture-storage-upload-policy.sql","supabase/migrations/20261224056030_no_client_upload_to_storage.sql","supabase/migrations/20261224056600_intro_requests_written_by_the_server.sql"]}
 
 BEGIN;
 
@@ -260,7 +260,7 @@ BEGIN
   -- ===== ARM CR-INSERT - no client role can INSERT an intro request directly =====
   -- WHY: /api/intro applies the limits, writes the audit entry and sends the notices, so it is the
   -- only way to create a request. One granted column would be enough to go around it.
-  -- RED-UNDER: GRANT INSERT on two columns TO authenticated, as before 20261224080000.
+  -- RED-UNDER: GRANT INSERT on two columns TO authenticated, as before 20261224056600.
   -- RED-UNDER-M: {"arm":"CR-INSERT","apply":[{"kind":"sql","stmt":"GRANT INSERT (allocator_id, strategy_id) ON TABLE public.contact_requests TO authenticated"}]}
   SELECT string_agg(r.role || '.' || a.attname, ', ' ORDER BY r.role, a.attname) INTO v_bad
     FROM pg_attribute a

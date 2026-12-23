@@ -7,7 +7,7 @@
 --     only: no PUBLIC, anon or authenticated EXECUTE, service_role keeps it, and an
 --     authenticated call is refused at the privilege check.
 -- (b) No row policy admits a client INSERT on public.contact_requests (migration
---     20261224080000): with the grant back, an approved, attested allocator is still refused.
+--     20261224056600): with the grant back, an approved, attested allocator is still refused.
 --     Who may ask for an introduction is decided and tested in /api/intro.
 -- (c) That function records an introduction in both shapes, with and without a strategy being
 --     replaced (migration 20261223050000), and the decision outlives its match batch.
@@ -38,7 +38,7 @@
 -- step: an edit of the migration would trip the migration's own verification block
 -- during the apply and the gate would never run. Each policy twin restates the
 -- migration's whole check with exactly one change.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/43-fixture-intro-authz-stand-ins.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20261110150000_intro_path_authz_hardening.sql","supabase/migrations/20261223050000_founder_intro_names_its_kind.sql","supabase/migrations/20261224080000_intro_requests_written_by_the_server.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/43-fixture-intro-authz-stand-ins.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20261110150000_intro_path_authz_hardening.sql","supabase/migrations/20261223050000_founder_intro_names_its_kind.sql","supabase/migrations/20261224056600_intro_requests_written_by_the_server.sql"]}
 
 BEGIN;
 
@@ -191,7 +191,7 @@ BEGIN
   IF v_oid IS NULL THEN
     RAISE EXCEPTION 'ARM 0 FAILED (control): public.send_intro_with_decision(uuid, uuid, uuid, uuid, text, uuid) does not exist - this gate has nothing to test and must not skip';
   END IF;
-  -- No client role holds INSERT since 20261224080000. Granted inside this transaction, which rolls
+  -- No client role holds INSERT since 20261224056600. Granted inside this transaction, which rolls
   -- back, so that arm POL-GONE reaches the policy layer.
   GRANT INSERT ON TABLE public.contact_requests TO authenticated;
   IF NOT COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = 'public.contact_requests'::regclass), false) THEN

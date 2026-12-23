@@ -23,7 +23,7 @@
 -- ⛔ DELIBERATELY NO DATA-READING STEP: only the catalogue is read, so the schema-only shared TEST
 -- database behaves exactly like PROD.
 --
--- Rollback: supabase/migrations/down/20261224080000-rollback.sql (manual, off the apply path).
+-- Rollback: supabase/migrations/down/20261224056600-rollback.sql (manual, off the apply path).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -39,15 +39,15 @@ BEGIN
   -- REVOKE that matches nothing is only a warning, so the result is checked and aborts the apply.
   IF has_any_column_privilege('anon', 'public.contact_requests', 'INSERT')
      OR has_any_column_privilege('authenticated', 'public.contact_requests', 'INSERT') THEN
-    RAISE EXCEPTION 'migration 20261224080000 failed: a client role can still INSERT into public.contact_requests';
+    RAISE EXCEPTION 'migration 20261224056600 failed: a client role can still INSERT into public.contact_requests';
   END IF;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid = 'public.contact_requests'::regclass)
      OR EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.contact_requests'::regclass AND polcmd IN ('a', '*')) THEN
-    RAISE EXCEPTION 'migration 20261224080000 failed: row security is off or a policy still admits an INSERT into public.contact_requests';
+    RAISE EXCEPTION 'migration 20261224056600 failed: row security is off or a policy still admits an INSERT into public.contact_requests';
   END IF;
   IF NOT has_table_privilege('service_role', 'public.contact_requests', 'INSERT')
      OR NOT has_any_column_privilege('authenticated', 'public.contact_requests', 'SELECT') THEN
-    RAISE EXCEPTION 'migration 20261224080000 failed: service_role lacks INSERT or authenticated lacks SELECT on public.contact_requests';
+    RAISE EXCEPTION 'migration 20261224056600 failed: service_role lacks INSERT or authenticated lacks SELECT on public.contact_requests';
   END IF;
 END
 $migrate$;

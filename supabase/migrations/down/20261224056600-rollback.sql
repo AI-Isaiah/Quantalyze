@@ -1,4 +1,4 @@
--- Rollback for 20261224080000_intro_requests_written_by_the_server.sql (Phase 305 ACCESSLOCK).
+-- Rollback for 20261224056600_intro_requests_written_by_the_server.sql (Phase 305 ACCESSLOCK).
 -- MANUAL ONLY: this directory is off the auto-apply path. It restores the INSERT grants and the
 -- policy (the text of 20261110150000) that were in force before the migration.
 
