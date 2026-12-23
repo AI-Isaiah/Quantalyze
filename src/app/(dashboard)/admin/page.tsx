@@ -66,7 +66,7 @@ export default async function AdminPage() {
             // 194.1 B12a (D-12 / D-15): `asset_class` and the four record scalar aliases let each
             // review card judge its CAGR and Sharpe on that strategy's total record. The aliases
             // are scalar JSON paths, never `returns_series` or `metrics_json` whole.
-            `id, name, status, source, strategy_types, created_at, user_id, asset_class,
+            `id, name, status, source, strategy_types, created_at, user_id, asset_class, review_version,
          profiles!strategies_user_id_fkey(display_name, email),
          strategy_analytics (cagr, sharpe, max_drawdown, computation_status, computed_at, ${RECORD_SCALAR_ALIASES})`,
           )

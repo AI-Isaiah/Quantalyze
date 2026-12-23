@@ -1014,3 +1014,7 @@ Nine older gates seed their user as approved.
 A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1478/0`.
 `FILES_FLOOR` 114 -> 115, `ARMS_FLOOR` 1459 -> 1478 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 50 -> 51 and `ARMS_FLOOR` 906 -> 925.
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+⭐ **2026-12-23 (Phase 305 ACCESSLOCK, migration `20261224056040_approval_names_the_review_it_saw.sql`).** Six arms join `test_strategy_owner_limits.sql` (18 -> 24).
+`VERSION-*`: an approval finds no row when the strategy was edited, resubmitted or replaced after the review page was opened. `INPUTS-CHANGED` and `KEEP-INPUTS`: which changes make the stored figures out of date.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1484/0`. `ARMS_FLOOR` 1478 -> 1484, `sql-tests` `ARMS_FLOOR` 925 -> 931. This entry is history, not a live constant.
