@@ -11,18 +11,15 @@ import { recomposeSweptBooks } from "@/lib/recompose-swept-books";
  * 20260713120000). The route is a thin auth gate + single-RPC dispatch +
  * response shaping; the DB owns the predicate and atomicity.
  *
- * Abandonment window = no edit for 30 days, strategies.draft_edited_at (lives in the RPC, NOT here
- * — the old route-level day-count constant is gone). ⚠️ LOCKED
- * requirement-deviation (96-VALIDATION
- * decision 1): the requirement asked for 24h, but `strategies` has no
- * `updated_at`, so a 24h-on-`created_at` sweep would delete a draft a user
- * intends to RESUME on day 2 — colliding with Phase-94 wizard resumability.
- * 7d is realistically past abandonment while still preventing accumulation;
- * reversible (add `updated_at` + a moddatetime trigger and window on that for
- * stricter hygiene).
+ * Abandonment window = no edit for 30 days, measured on
+ * `strategies.draft_edited_at` (lives in the RPC, NOT here — the old
+ * route-level day-count constant is gone). It is what the product promises on
+ * /strategies, /security and in the wizard's errors. The column is NULL once a
+ * strategy has left `draft`, and NULL is never swept, so a strategy that was
+ * ever submitted or published is safe (migration 20261224055000).
  *
  * M-0255: REJECTED wizard drafts (status='draft' but `review_note` set by the
- * admin reject path) are EXEMPT — their created_at is never reset, so sweeping
+ * admin reject path) are EXEMPT — sweeping
  * them would CASCADE-delete a row the user may still re-edit. The exemption
  * (`review_note IS NULL`) is now enforced INSIDE the RPC.
  *
@@ -40,10 +37,8 @@ import { recomposeSweptBooks } from "@/lib/recompose-swept-books";
  * (preserving H-1251's loud-degradation intent without the old per-key
  * machinery). The key is kept in the shape so monitors read it uniformly.
  *
- * Schedule weekly→daily: with a 7d window a weekly cadence leaves drafts alive
- * 7-14 days; daily keeps effective lifetime 7-8 days. Planner discretion (NOT
- * a locked decision), trivially reversible — see `vercel.json`
- * (`/api/cron/cleanup-wizard-drafts`, `0 2 * * *`).
+ * Schedule: daily, so an abandoned draft goes 30-31 days after its last edit —
+ * see `vercel.json` (`/api/cron/cleanup-wizard-drafts`, `0 2 * * *`).
  *
  * Auth: Bearer ${CRON_SECRET}, timing-safe — mirrors cleanup-ack-tokens.
  * Vercel Cron dispatches GET; POST accepted for manual incident response.
