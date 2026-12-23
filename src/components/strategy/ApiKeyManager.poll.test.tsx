@@ -53,10 +53,11 @@ vi.mock("next/navigation", () => ({
 //   api_keys.select(...).eq(...).single()  → the exchange name (SyncProgress)
 //   strategies.select(...).eq(...).single()→ the linked key id (SyncProgress)
 //   strategies.update(...).eq(...).eq(...).select(...) → the re-point write (`handleLinkKey`; a Resync writes none)
-//   strategy_analytics.select(...).eq(...).single() → THE POLL, counted
-//   strategy_analytics.select(...).eq(...).maybeSingle() → THE KCS-02 BASELINE,
-//     counted SEPARATELY from the poll (RESEARCH P4), so "no poll before the
-//     enqueue" stays measurable beside "exactly one baseline read before it".
+// The analytics status is read through `readSyncStatus` (Phase 305), mocked below:
+//   called by `readEvidenceBaseline` → THE KCS-02 BASELINE, counted SEPARATELY
+//     from the poll (RESEARCH P4), so "no poll before the enqueue" stays
+//     measurable beside "exactly one baseline read before it"
+//   any other caller → THE POLL, counted
 // ---------------------------------------------------------------------------
 const mockState = vi.hoisted(() => ({
   analyticsResult: { data: null, error: null } as { data: unknown; error: unknown },
@@ -64,8 +65,8 @@ const mockState = vi.hoisted(() => ({
   /** KCS-02: what the pre-enqueue baseline read answers. Default: no row. */
   baselineResult: { data: null, error: null } as { data: unknown; error: unknown },
   baselineReadCount: 0,
-  /** Phase 166.3.1 / D-05 panel: the column list each baseline read selected. */
-  baselineSelects: [] as string[],
+  /** Phase 305: the strategy id each baseline read asked for. */
+  baselineIds: [] as string[],
   keysRows: [] as unknown[],
   /** When true, the NEXT key-list read never settles (one-shot). */
   hangNextKeysRead: false,
@@ -90,7 +91,7 @@ const mockState = vi.hoisted(() => ({
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
     from: (table: string) => ({
-      select: (columns?: string) => ({
+      select: () => ({
         order: () => {
           if (mockState.hangNextKeysRead) {
             mockState.hangNextKeysRead = false;
@@ -110,20 +111,14 @@ vi.mock("@/lib/supabase/client", () => ({
             if (table === "api_keys") {
               return Promise.resolve({ data: { exchange: "binance" }, error: null });
             }
-            mockState.analyticsSelectCount += 1;
-            return Promise.resolve(mockState.analyticsResult);
+            throw new Error(`unexpected single on ${table}`);
           },
           maybeSingle: () => {
             // 167.2-REVIEW WR-04: the link read-back before the enqueue.
             if (table === "strategies") {
               return Promise.resolve({ data: { api_key_id: mockState.linkedKeyId }, error: null });
             }
-            if (table !== "strategy_analytics") {
-              throw new Error(`unexpected maybeSingle on ${table}`);
-            }
-            mockState.baselineReadCount += 1;
-            mockState.baselineSelects.push(String(columns));
-            return Promise.resolve(mockState.baselineResult);
+            throw new Error(`unexpected maybeSingle on ${table}`);
           },
         }),
       }),
@@ -145,6 +140,19 @@ vi.mock("@/lib/supabase/client", () => ({
       },
     }),
   }),
+}));
+
+vi.mock("@/lib/sync-status", () => ({
+  readSyncStatus: (strategyId: string) => {
+    // The baseline and the poll are the same call now, so the caller tells them apart.
+    if (new Error().stack?.includes("readEvidenceBaseline")) {
+      mockState.baselineReadCount += 1;
+      mockState.baselineIds.push(strategyId);
+      return Promise.resolve(mockState.baselineResult);
+    }
+    mockState.analyticsSelectCount += 1;
+    return Promise.resolve(mockState.analyticsResult);
+  },
 }));
 
 // --- Helpers ---------------------------------------------------------------
@@ -380,7 +388,7 @@ beforeEach(() => {
   mockState.analyticsSelectCount = 0;
   mockState.baselineResult = { data: null, error: null };
   mockState.baselineReadCount = 0;
-  mockState.baselineSelects = [];
+  mockState.baselineIds = [];
   mockState.keysRows = [healthyRow()];
   mockState.linkedKeyId = "key-h";
   mockState.linkCount = 0;
@@ -400,7 +408,7 @@ afterEach(() => {
 
 describe("ApiKeyManager + the REAL poller: the budget starts at the enqueue (167-REVIEW-06-R2 CR-01)", () => {
   it("no analytics row and a 36 s enqueue (past the 30 s grace): the poll reads the new job and does NOT time out", async () => {
-    mockState.analyticsResult = { data: null, error: { code: "PGRST116" } };
+    mockState.analyticsResult = { data: null, error: null };
     const enqueue = await startResyncWithHeldEnqueue();
 
     await tick(36_000);
@@ -457,7 +465,7 @@ describe("ApiKeyManager + the REAL poller: the budget starts at the enqueue (167
   });
 
   it("NOROW-GIVEUP (CONTROL): the fresh post-enqueue budget still escalates at its OWN grace boundary (so the absence above can fail)", async () => {
-    mockState.analyticsResult = { data: null, error: { code: "PGRST116" } };
+    mockState.analyticsResult = { data: null, error: null };
     const enqueue = await startResyncWithHeldEnqueue();
     await tick(36_000);
     await act(async () => {
@@ -592,12 +600,12 @@ describe("ApiKeyManager + the REAL poller: a terminal ends the attempt only with
   // does. Evidence (c) is the status, or a new non-NULL error job id, moving
   // from the baseline the card read before the enqueue. These cases drive the
   // whole chain: baseline read -> panel prop -> real poller -> gate.
-  it("D05-BASELINE-READ: the pre-enqueue baseline selects computed_at, computation_status and computation_error_job_id", async () => {
+  it("D05-BASELINE-READ: the pre-enqueue baseline is one status read for this strategy", async () => {
     mockState.baselineResult = baselineRow(T0, "complete");
     await startResyncWithHeldEnqueue();
-    expect(mockState.baselineSelects).toEqual([
-      "computed_at, computation_status, computation_error_job_id",
-    ]);
+    // Moved by Phase 305: the three columns are the route's now, pinned in
+    // sync-status/route.test.ts; the cases below drive each through the gate.
+    expect(mockState.baselineIds).toEqual(["strat-1"]);
   });
 
   it("D05-FAST-FAIL-FROM-COMPLETE: a Retry from a green key that fails in seconds with computed_at HELD ends as Sync failed on the first poll, not at the cap", async () => {

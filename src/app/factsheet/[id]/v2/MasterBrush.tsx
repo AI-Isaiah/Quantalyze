@@ -1,13 +1,12 @@
 "use client";
 
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import type { PointerEvent as ReactPointerEvent } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent } from "react";
 import { usePayload, useXRange } from "./factsheet-context";
 import { useBasisSeriesView, useRangeGesture } from "./basis-context";
-import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
+import { ResponsiveChartFrame, useChartWidth } from "@/components/ResponsiveChartFrame";
 import { ChartHintContext } from "./chart-hint";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
-import { fitTickLabel } from "@/lib/chart-ticks";
+import { fitTickLabel, thinDateTicks } from "@/lib/chart-ticks";
 import { formatDay } from "@/lib/utils";
 
 /**
@@ -21,26 +20,21 @@ import { formatDay } from "@/lib/utils";
  *   - Click outside the window → re-anchor the window at click point,
  *     preserving its current width.
  *   - Double-click anywhere → reset to full range.
+ *   - Keyboard: each handle is a slider (arrows move it one day, Page Up / Page Down 30 days,
+ *     Home and End go as far as the other handle or the record allows).
  *
  * Bidirectional: any chart that changes xRange via context re-paints the
  * brush window without a round-trip, since context is the single source of
  * truth for the visible window.
  */
 
-const VB_W = 1100;
-// Desktop viewBox height = today's literal (60). CHART-03 portrait: a taller
-// mobile viewBox is selected per-render so the desktop SSR render stays
-// byte-identical. The brush DRAG math only reads the width axis (VB_W / PLOT_W),
-// so a taller VB_H never perturbs pan/resize/select behavior.
-const VB_H_DESKTOP = 60;
-const VB_H_MOBILE = 110;
-const PAD = { top: 6, right: 6, bottom: 16, left: 6 };
-const PLOT_W = VB_W - PAD.left - PAD.right;
-const HANDLE_W = 8; // px in viewBox space — visible handle width
-// Hit-test radius for handles, in viewBox px. Wider than the visible handle so
-// touch users get a 44+px tap target without the UI looking chunky. The
-// onPointerDown check uses HANDLE_HIT_W; the visible <rect>s keep HANDLE_W.
-const HANDLE_HIT_W = 28;
+const INITIAL_W = 900;
+const VB_H = 64;
+const PAD = { top: 6, right: 8, bottom: 18, left: 8 };
+const PLOT_H = VB_H - PAD.top - PAD.bottom;
+const HANDLE_W = 8; // visible handle width
+// Hit-test radius for handles, wider than the visible handle so touch users get a 44 px target.
+const HANDLE_HIT_W = 22;
 const MIN_VISIBLE = 5;
 
 export function MasterBrush() {
@@ -68,13 +62,17 @@ export function MasterBrush() {
   // onPointerUp; the effect below covers an unmount mid-drag).
   const { begin: beginGesture, end: endGesture } = useRangeGesture();
   useEffect(() => endGesture, [endGesture]);
-  const isMobile = useBreakpoint() === "mobile";
-  // Desktop arms = today's literals (VB_H 60, year-tick fontSize 9). Mobile:
-  // taller viewBox + bigger labels. PLOT_H derives from the selected VB_H.
-  const VB_H = isMobile ? VB_H_MOBILE : VB_H_DESKTOP;
-  const PLOT_H = VB_H - PAD.top - PAD.bottom;
-  const yearTickFont = isMobile ? 15 : 9;
+  const { ref: widthRef, width } = useChartWidth(INITIAL_W);
+  const plotW = width - PAD.left - PAD.right;
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const frameRef = useCallback(
+    (el: SVGSVGElement | null) => {
+      svgRef.current = el;
+      return widthRef(el);
+    },
+    [widthRef],
+  );
+  const [focused, setFocused] = useState<"start" | "end" | null>(null);
   const dragRef = useRef<
     | { mode: "pan" | "left" | "right" | "select"; startVbX: number; startRange: readonly [number, number] }
     | null
@@ -106,24 +104,24 @@ export function MasterBrush() {
     for (let i = 0; i < eq.length; i++) {
       const v = eq[i];
       if (!Number.isFinite(v) || v <= 0) continue;
-      const x = PAD.left + (i / (eq.length - 1)) * PLOT_W;
+      const x = PAD.left + (i / (eq.length - 1)) * plotW;
       const y = PAD.top + (1 - (Math.log(v) - lo) / (hi - lo)) * PLOT_H;
       parts.push(`${parts.length === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
     }
     return parts.join(" ");
-  }, [eq, PLOT_H]);
+  }, [eq, plotW]);
 
   const idxToX = useCallback(
-    (i: number) => PAD.left + (n > 1 ? i / (n - 1) : 0) * PLOT_W,
-    [n],
+    (i: number) => PAD.left + (n > 1 ? i / (n - 1) : 0) * plotW,
+    [n, plotW],
   );
   const xToIdx = useCallback(
     (vbX: number) => {
       if (n < 2) return 0;
-      const t = (vbX - PAD.left) / PLOT_W;
+      const t = (vbX - PAD.left) / plotW;
       return Math.max(0, Math.min(n - 1, Math.round(t * (n - 1))));
     },
-    [n],
+    [n, plotW],
   );
 
   const [xs, xe] = xRange;
@@ -131,8 +129,10 @@ export function MasterBrush() {
   const winRightPx = idxToX(xe);
   const winWidthPx = Math.max(2, winRightPx - winLeftPx);
 
-  const clientToVbX = (clientX: number, rect: DOMRect): number =>
-    ((clientX - rect.left) / rect.width) * VB_W;
+  const clientToVbX = useCallback(
+    (clientX: number, rect: DOMRect): number => ((clientX - rect.left) / rect.width) * width,
+    [width],
+  );
 
   const onPointerDown = useCallback(
     (e: ReactPointerEvent<SVGSVGElement>) => {
@@ -144,10 +144,16 @@ export function MasterBrush() {
       e.currentTarget.setPointerCapture(e.pointerId);
       // Before any setXRange below, so the hold is the range the strip shows now.
       beginGesture(xRange);
-      // Hit-test handles first, then window body, then plot background.
-      if (Math.abs(vbX - winLeftPx) <= HANDLE_HIT_W) {
+      // Hit-test handles first, then window body, then plot background. Inside the window a handle
+      // takes at most a third of it, so a narrow window can still be panned and both ends grabbed.
+      const inner = Math.min(HANDLE_HIT_W, winWidthPx / 3);
+      const onHandle = (px: number, inward: number) => {
+        const d = (vbX - px) * inward;
+        return d >= -HANDLE_HIT_W && d <= inner;
+      };
+      if (onHandle(winLeftPx, 1)) {
         dragRef.current = { mode: "left", startVbX: vbX, startRange: xRange };
-      } else if (Math.abs(vbX - winRightPx) <= HANDLE_HIT_W) {
+      } else if (onHandle(winRightPx, -1)) {
         dragRef.current = { mode: "right", startVbX: vbX, startRange: xRange };
       } else if (vbX > winLeftPx && vbX < winRightPx) {
         dragRef.current = { mode: "pan", startVbX: vbX, startRange: xRange };
@@ -164,7 +170,7 @@ export function MasterBrush() {
       }
       setIsDragging(true);
     },
-    [winLeftPx, winRightPx, xRange, xs, xe, n, setXRange, xToIdx, beginGesture],
+    [winLeftPx, winRightPx, winWidthPx, xRange, xs, xe, n, setXRange, xToIdx, beginGesture, clientToVbX],
   );
 
   const onPointerMove = useCallback(
@@ -175,7 +181,7 @@ export function MasterBrush() {
       const rect = svg.getBoundingClientRect();
       const vbX = clientToVbX(e.clientX, rect);
       const dVb = vbX - dragRef.current.startVbX;
-      const dIdx = Math.round((dVb / PLOT_W) * (n - 1));
+      const dIdx = Math.round((dVb / plotW) * (n - 1));
       const [s0, e0] = dragRef.current.startRange;
       let s = s0;
       let eN = e0;
@@ -206,7 +212,7 @@ export function MasterBrush() {
       }
       setXRange([s, eN]);
     },
-    [n, setXRange, xToIdx],
+    [n, plotW, setXRange, xToIdx, clientToVbX],
   );
 
   const onPointerUp = useCallback((e: ReactPointerEvent<SVGSVGElement>) => {
@@ -222,15 +228,43 @@ export function MasterBrush() {
     resetXRange();
   }, [resetXRange]);
 
+  // Q S26: the range by keyboard. A handle stops where dragging it would: at the record's end, or
+  // MIN_VISIBLE days from the other handle.
+  const onHandleKey = (which: "start" | "end") => (e: ReactKeyboardEvent<SVGGElement>) => {
+    const [min, max] = which === "start" ? [0, xe - (MIN_VISIBLE - 1)] : [xs + (MIN_VISIBLE - 1), n - 1];
+    const at = which === "start" ? xs : xe;
+    const to: Record<string, number> = {
+      ArrowLeft: at - 1,
+      ArrowDown: at - 1,
+      ArrowRight: at + 1,
+      ArrowUp: at + 1,
+      PageDown: at - 30,
+      PageUp: at + 30,
+      Home: min,
+      End: max,
+    };
+    if (!(e.key in to)) return;
+    e.preventDefault();
+    if (max < min) return;
+    // Held like a drag: the figures follow once the key is released, not at every repeat.
+    if (!e.repeat) beginGesture(xRange);
+    const next = Math.max(min, Math.min(max, to[e.key]));
+    setXRange(which === "start" ? [next, xe] : [xs, next]);
+  };
+
   // Date labels at the brush window edges so the user always sees the absolute
   // boundaries of what's selected, not just the relative slider position.
   const startDate = payload.dates[xs] ?? "—";
   const endDate = payload.dates[xe] ?? "—";
+  const handles = [
+    { which: "start" as const, label: "First day shown", x: winLeftPx, at: xs, date: startDate, min: 0, max: xe },
+    { which: "end" as const, label: "Last day shown", x: winRightPx, at: xe, date: endDate, min: xs, max: Math.max(0, n - 1) },
+  ];
 
   return (
     <section
       className="mt-6 border border-border bg-surface p-2"
-      aria-label="Master timeline brush"
+      aria-label="Timeline"
     >
       <div className="flex items-baseline justify-between px-1 pb-1 text-[10px] font-mono uppercase tracking-[0.18em] text-text-muted">
         <span>Timeline</span>
@@ -238,18 +272,16 @@ export function MasterBrush() {
           {formatDay(startDate)} – {formatDay(endDate)}
         </span>
       </div>
-      {/* Brush is wide + short; ResponsiveChartFrame emits the meet aspect that
-          preserves the natural ratio so the sparkline doesn't squish on narrow
-          viewports. Drag math uses rect.width / VB_W (width axis only), so the
-          taller mobile VB_H is safe. */}
       <ResponsiveChartFrame
-        ref={svgRef}
-        width={VB_W}
+        ref={frameRef}
+        width={width}
         height={VB_H}
-        className="select-none"
+        atWidth
+        className="touch-pan-y select-none"
         style={{ cursor: isDragging ? "grabbing" : "default" }}
-        role="img"
-        aria-label="Master brush — full timeline equity overview"
+        // A group, not an image: an image hides the two sliders inside it from assistive technology.
+        role="group"
+        aria-label="Timeline: choose the days the page shows"
         aria-describedby={sharedHintId ?? undefined}
         onPointerDown={onPointerDown}
         onPointerMove={onPointerMove}
@@ -262,7 +294,7 @@ export function MasterBrush() {
         <rect
           x={PAD.left}
           y={PAD.top}
-          width={PLOT_W}
+          width={plotW}
           height={PLOT_H}
           fill="var(--color-surface-subtle, #FBFCFD)"
         />
@@ -280,7 +312,7 @@ export function MasterBrush() {
         <rect
           x={winRightPx}
           y={PAD.top}
-          width={Math.max(0, PAD.left + PLOT_W - winRightPx)}
+          width={Math.max(0, PAD.left + plotW - winRightPx)}
           height={PLOT_H}
           fill="var(--color-text)"
           fillOpacity={0.08}
@@ -297,54 +329,63 @@ export function MasterBrush() {
           strokeWidth={1}
           style={{ cursor: "grab" }}
         />
-        {/* Left handle */}
-        <rect
-          x={winLeftPx - 1}
-          y={PAD.top}
-          width={2}
-          height={PLOT_H}
-          fill="var(--color-accent)"
-        />
-        <rect
-          x={winLeftPx - HANDLE_W / 2}
-          y={PAD.top + PLOT_H / 2 - 8}
-          width={HANDLE_W}
-          height={16}
-          rx={1}
-          fill="var(--color-accent)"
-          style={{ cursor: "ew-resize" }}
-        />
-        {/* Right handle */}
-        <rect
-          x={winRightPx - 1}
-          y={PAD.top}
-          width={2}
-          height={PLOT_H}
-          fill="var(--color-accent)"
-        />
-        <rect
-          x={winRightPx - HANDLE_W / 2}
-          y={PAD.top + PLOT_H / 2 - 8}
-          width={HANDLE_W}
-          height={16}
-          rx={1}
-          fill="var(--color-accent)"
-          style={{ cursor: "ew-resize" }}
-        />
+        {handles.map((h) => (
+          <g
+            key={h.which}
+            role="slider"
+            tabIndex={0}
+            aria-label={h.label}
+            aria-valuemin={h.min}
+            aria-valuemax={h.max}
+            aria-valuenow={h.at}
+            aria-valuetext={formatDay(h.date)}
+            onKeyDown={onHandleKey(h.which)}
+            onFocus={(e) => setFocused(e.currentTarget.matches(":focus-visible") ? h.which : null)}
+            onKeyUp={endGesture}
+            onBlur={() => {
+              setFocused(null);
+              endGesture();
+            }}
+            style={{ outline: "none", cursor: "ew-resize" }}
+          >
+            {focused === h.which && (
+              <rect
+                data-testid="brush-focus-ring"
+                x={h.x - HANDLE_W / 2 - 3}
+                y={PAD.top + PLOT_H / 2 - 13}
+                width={HANDLE_W + 6}
+                height={26}
+                rx={3}
+                fill="var(--color-surface)"
+                stroke="var(--color-accent)"
+                strokeWidth={2}
+              />
+            )}
+            <rect x={h.x - 1} y={PAD.top} width={2} height={PLOT_H} fill="var(--color-accent)" />
+            <rect
+              x={h.x - HANDLE_W / 2}
+              y={PAD.top + PLOT_H / 2 - 10}
+              width={HANDLE_W}
+              height={20}
+              rx={1}
+              fill="var(--color-accent)"
+            />
+          </g>
+        ))}
         {/* X-axis baseline + sparse year ticks */}
         <line
           x1={PAD.left}
-          x2={PAD.left + PLOT_W}
+          x2={PAD.left + plotW}
           y1={PAD.top + PLOT_H}
           y2={PAD.top + PLOT_H}
           stroke="var(--color-text)"
           strokeWidth={1}
         />
-        {yearTicks(payload.dates).map(t => {
+        {thinDateTicks(yearTicks(payload.dates), idxToX, 10).map(t => {
           // Phase 170.1.3 (D-02, D-03a): a year tick on the viewBox's edge anchors inward so
           // its box stays inside the svg ("2025" was drawn "025"). A tick that fits keeps
           // "middle" and its x. The tick mark itself stays on the date.
-          const label = fitTickLabel(idxToX(t.idx), t.label, yearTickFont, 0, VB_W);
+          const label = fitTickLabel(idxToX(t.idx), t.label, 10, 0, width);
           return (
             <g key={`y-${t.idx}`}>
               <line
@@ -359,7 +400,7 @@ export function MasterBrush() {
                 x={label.x}
                 y={PAD.top + PLOT_H + 12}
                 textAnchor={label.textAnchor}
-                fontSize={yearTickFont}
+                fontSize={10}
                 fontFamily="var(--font-mono)"
                 fill="var(--color-text-muted)"
               >

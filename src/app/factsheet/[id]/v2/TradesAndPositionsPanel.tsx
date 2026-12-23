@@ -182,11 +182,11 @@ function TradeStatisticsFigure() {
       <header>
         {selected ? (
           <div className="flex items-baseline gap-2">
-            <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Trade statistics</h3>
+            <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">Trade statistics</h3>
             <ScopeNote text={FULL_HISTORY_NOTE} />
           </div>
         ) : (
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Trade statistics</h3>
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">Trade statistics</h3>
         )}
         <p className="text-micro text-text-muted">Computed from the strategy&apos;s trades over the whole record.</p>
       </header>
@@ -246,11 +246,11 @@ function TradeMixFigure({ mix, approximate }: { mix: TradeMixCounts | null; appr
   return (
     <figure className="@container flex flex-col gap-2">
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Trade mix</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">Trade mix</h3>
         <p className="text-micro text-text-muted">
           {fourBuckets ? "Share of fills by side, maker and taker." : "Share of fills by side."}
         </p>
-        {approximate ? <p className="text-micro italic text-text-muted">{MIX_APPROXIMATION_NOTE}</p> : null}
+        {approximate ? <p className="text-caption text-text-muted">{MIX_APPROXIMATION_NOTE}</p> : null}
       </header>
       {total > 0 ? (
         <dl className="space-y-2">

@@ -1427,7 +1427,8 @@
 // RAISED 112 -> 113 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): +1 NEW annotated gate file, test_profiles_and_strategy_references.sql (14 twinned arms).
 // MEASURED: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 82/82/0` for test_key_lifecycle_tombstone.sql. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally.
 // RAISED 113 -> 114 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql): test_key_link_race.sql joins, the LANE-ONLY two-backend gate over a key removal racing a strategy link. MEASURED: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1441/0`; the `--file` runs printed `biting: 8` (test_key_link_race.sql) and `biting: 83` (test_key_lifecycle_tombstone.sql).
-export const FILES_FLOOR = 114;
+// RAISED 114 -> 115 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030): test_strategy_owner_limits.sql joins. MEASURED: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1474/0`.
+export const FILES_FLOOR = 115;
 
 // ARMS_FLOOR — PINNED 2026-08-29 BY MEASUREMENT (plan 164.3-08), not chosen.
 //
@@ -3683,10 +3684,11 @@ export const FILES_FLOOR = 114;
 // Merged on top of 20261223050000 (+3 INTRO arms): 1452 -> 1455.
 // RAISED 1455 -> 1459 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql): +4 twinned arms (OD9 to OD12) in test_bridge_outcomes_decision_delete_cascade.sql (8 -> 12); FILES_FLOOR stays 114.
 // MEASURED: the `--file` run of the gate printed `arms: 12/12/0`, `biting: 12`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
-// RAISED 1459 -> 1462 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224056200_blocked_draft_does_not_stop_the_sweep.sql): +3 twinned arms, KD-SWEEP-CRON-BLOCKED, -BLOCKED-REPORT and -OWNER-CAP in test_key_lifecycle_tombstone.sql (93 -> 96). The cron-sweep twins and KR6 to KR9 now edit this migration, which holds the newest body.
-// MEASURED: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1462/0`. The FULL corpus run is CI's `sql-mutation` on the PR. WAIVED_CEILING stays 0.
-// RAISED 1462 -> 1469 2026-12-23 (same migration): +7 twinned arms, KR10 to KR13 in test_key_link_race.sql (9 -> 13), the sweep under a statement timeout, and KD-SWEEP-CRON-CAP-TURN, -KEY-INDEX and -NO-FULL-READ in test_key_lifecycle_tombstone.sql (96 -> 99).
-export const ARMS_FLOOR = 1469;
+// RAISED 1459 -> 1478 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030): +18 twinned arms in the new test_strategy_owner_limits.sql and STORAGE-WRITE in test_direct_database_access.sql. MEASURED: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1478/0`. The FULL corpus run is CI's `sql-mutation` on the PR. WAIVED_CEILING stays 0.
+// RAISED 1478 -> 1481 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224056200_blocked_draft_does_not_stop_the_sweep.sql): +3 twinned arms, KD-SWEEP-CRON-BLOCKED, -BLOCKED-REPORT and -OWNER-CAP in test_key_lifecycle_tombstone.sql (93 -> 96). The cron-sweep twins and KR6 to KR9 now edit this migration, which holds the newest body.
+// MEASURED: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1481/0`. The FULL corpus run is CI's `sql-mutation` on the PR. WAIVED_CEILING stays 0.
+// RAISED 1481 -> 1488 2026-12-23 (same migration): +7 twinned arms, KR10 to KR13 in test_key_link_race.sql (9 -> 13), the sweep under a statement timeout, and KD-SWEEP-CRON-CAP-TURN, -KEY-INDEX and -NO-FULL-READ in test_key_lifecycle_tombstone.sql (96 -> 99).
+export const ARMS_FLOOR = 1488;
 // RAISED 1100 -> 1109 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): +9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) in the NEW test_strategy_analytics_unit_segments.sql (FILES_FLOOR 99 -> 100, see its block above).
 // MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the DIAGNOSTIC run of the file printed `arms: 9/9/0   (executed/annotated/waived)`, `biting: 9`, `lane-invocations: 9`, every arm `RED (identity ok)`. WAIVED_CEILING stays 0. CI `sql-mutation` FULL on the PR is the run that compares against a real biting count.
 // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: RAISED 1110 -> 1117 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): +7 twinned arms, GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2 and KEEP 1 in the NEW test_strategy_analytics_anon_grants.sql (FILES_FLOOR 99 -> 100, see its block above).

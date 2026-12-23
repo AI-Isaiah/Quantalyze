@@ -46,8 +46,8 @@ import { MasterBrush } from "./MasterBrush";
 
 const lsStore = new Map<string, string>();
 const VB_W = 1100;
-const PAD_LEFT = 6;
-const PLOT_W = VB_W - 12;
+const PAD_LEFT = 8;
+const PLOT_W = VB_W - 16;
 
 beforeEach(() => {
   lsStore.clear();
@@ -135,7 +135,7 @@ function mount(payload: FactsheetPayload) {
       </BasisProvider>
     </FactsheetProvider>,
   );
-  const svg = r.container.querySelector('svg[aria-label^="Master brush"]') as SVGSVGElement;
+  const svg = r.container.querySelector('svg[aria-label^="Timeline:"]') as SVGSVGElement;
   if (!svg) throw new Error("brush svg not found");
   return { ...r, svg };
 }
@@ -229,6 +229,20 @@ describe("MasterBrush drag holds the windowed view and derives once on release (
     });
     expect(last(strip).scope).toMatchObject({ startIdx: live()[0], endIdx: live()[1] });
     expect(live()[0]).toBeGreaterThan(100);
+  });
+
+  it("a held arrow key on a handle moves the range at once and derives only when it is released", async () => {
+    const { getByRole } = mount(build400());
+    await act(async () => {});
+    const handle = getByRole("slider", { name: "First day shown" });
+    bootCalls.n = 0;
+    for (let i = 0; i < 6; i++) {
+      await act(async () => void fireEvent.keyDown(handle, { key: "PageUp", repeat: i > 0 }));
+    }
+    expect(live()).toEqual([180, 399]);
+    expect(bootCalls.n).toBe(0);
+    await act(async () => void fireEvent.keyUp(handle, { key: "PageUp" }));
+    expect(bootCalls.n).toBeGreaterThan(0);
   });
 
   it("a range set outside a gesture (a button, a chart, the URL) still derives at once", async () => {

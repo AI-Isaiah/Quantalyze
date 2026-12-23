@@ -29,13 +29,16 @@ import {
   type ErrorComponent,
 } from "next/dist/client/components/error-boundary";
 import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 // error.tsx / global-error.tsx lazy-import @sentry/nextjs; factsheet imports captureToSentry.
 vi.mock("@sentry/nextjs", () => ({ captureException: vi.fn() }));
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+// global-error.tsx brings its own fonts; next/font/google only works inside the Next build.
+vi.mock("@/app/fonts", () => ({ fontVariables: "" }));
 
 const APP_DIR = join(__dirname, "..", "app");
-const BOUNDARY_COUNT = 10;
+const BOUNDARY_COUNT = 11;
 // Built by join so this file does not itself contain the removed prop's literal name.
 const OLD = ["unstable", "retry"].join("_");
 
@@ -73,6 +76,7 @@ function mountThroughNext(Comp: ErrorComponent) {
 }
 
 beforeEach(() => {
+  vi.mocked(captureToSentry).mockClear();
   vi.spyOn(console, "error").mockImplementation(() => {});
 });
 
@@ -89,6 +93,9 @@ describe("every error boundary's Try again works", () => {
       const Comp = (await import(/* @vite-ignore */ file))
         .default as ErrorComponent;
       const refresh = mountThroughNext(Comp);
+      // Phase 312 (Q S11): a boundary stops the error, so one that does not report
+      // makes the crash invisible to us.
+      expect(captureToSentry).toHaveBeenCalledTimes(1);
       fireEvent.click(screen.getByRole("button", { name: /try again/i }));
       expect(refresh).toHaveBeenCalledTimes(1);
     },

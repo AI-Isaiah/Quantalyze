@@ -219,8 +219,11 @@ export function computeOgHeadline(
  * at the CDN plus 7 days of stale-while-revalidate (`LONG_CACHE_CONTROL` in the OG route), which
  * is far longer than the day the rule allows, so a card cached under "3" would keep the old
  * figures. It is not answered under the new URL.
+ *
+ * 2026-12-23, "5" (Phase 314 PUBLICFACE): the card prints the strategy's own trust tier. A card
+ * cached under "4" says "verified" whatever the strategy is, and is not answered under the new URL.
  */
-export const OG_CARD_VERSION = "4";
+export const OG_CARD_VERSION = "5";
 
 /** A stored figure as the card renders it: a finite number, else NaN ("—"),
  *  the same rule as the factsheet's strict overlay (`overlayBasisScalars`). */

@@ -78,6 +78,7 @@ import { AdminReviewNotice, FactsheetView, OwnerUnpublishedPanel } from "./Facts
 import type { ReactNode } from "react";
 import { ViewerBar } from "@/components/factsheet/ViewerBar";
 import { SignUpLine, VisitorHeader } from "@/components/factsheet/VisitorHeader";
+import { LegalFooter } from "@/components/legal/LegalFooter";
 import { StrategyNoteCard } from "@/components/notes/StrategyNoteCard";
 import { backTargetFor, parseOrigin } from "@/lib/factsheet/origin";
 import { resolveFactsheetViewer, type FactsheetViewer } from "@/lib/factsheet/viewer";
@@ -1324,6 +1325,12 @@ export default async function FactsheetV2Page({
         beforeFooterSlot={beforeFooterSlot}
       />
       </main>
+      {/* The legal links every other public page ends with; a signed-in viewer has them in the app. */}
+      {viewer.kind !== "signed_in" && (
+        <div className="print:hidden">
+          <LegalFooter />
+        </div>
+      )}
     </>
   );
 }

@@ -78,9 +78,8 @@ export const SHARE_PATH_PLACEHOLDER = `${SHARE_ROUTE_PREFIX}/[token]`;
  * `src/app/api/allocator/scenario/share/route.ts`), so it is scrubbed by the
  * same rule, to its own `/scenario-share/[token]` placeholder. `isSharePath`
  * below is the factsheet-lane predicate shared by the Plausible gate and the
- * PostHog no-op and is deliberately NOT widened (that would also change
- * PostHog behaviour); the scenario lane has its own `isScenarioSharePath`,
- * which only the Plausible gate uses (WR-09).
+ * PostHog no-op; the scenario lane has its own `isScenarioSharePath`,
+ * which the Plausible gate (WR-09), the PostHog no-op and `landedOnShareLane` use.
  *
  * Global: one string can carry the URL more than once (a Sentry event's
  * `request.url` and its `transaction` commonly both do).
@@ -129,13 +128,49 @@ export function isSharePath(pathname: string): boolean {
  *
  * Phase 209 (review WR-09): Plausible posts `location.href` with every event, and
  * on this lane the token is the pathname, so `PlausibleScript` withdraws the
- * tracker here exactly as it does on the factsheet lane. Separate from
- * `isSharePath` on purpose: `factsheet-analytics.ts` also consumes that one and
- * its scenario-lane behaviour is not part of this finding. Same fail-closed
- * shape (bare prefix counts) and the same PATHNAME-not-URL contract.
+ * tracker here exactly as it does on the factsheet lane. Since Phase 314
+ * `factsheet-analytics.ts` asks both predicates. Same fail-closed shape (bare
+ * prefix counts) and the same PATHNAME-not-URL contract.
  */
 export function isScenarioSharePath(pathname: string): boolean {
   return (
     pathname === "/scenario-share" || pathname.startsWith("/scenario-share/")
   );
+}
+
+const SHARE_VISIT_KEY = "share-visit";
+
+/**
+ * Did this TAB open a share link (either lane)?
+ *
+ * Phase 314: a tracker that decides by the current path alone leaks. A reader
+ * opens a share link, clicks to the home page (the tracker loads there), then
+ * presses Back: history returns to the token URL with the tracker running, and
+ * it posts `location.href`. The browser's navigation entry names the URL the
+ * document was loaded with and does not change on a client-side navigation, so
+ * it, not `usePathname`, decides whether a tracker may load at all.
+ *
+ * A reload starts a new document but keeps the history, so the landing is also
+ * remembered for the tab. The caller must ask on the share page itself, before
+ * any path check of its own, or nothing is remembered.
+ *
+ * Answers false on the server, without the API and without an entry; the
+ * callers' own path checks still apply there.
+ */
+export function landedOnShareLane(): boolean {
+  try {
+    const [entry] = performance.getEntriesByType("navigation");
+    const { pathname } = new URL(entry.name);
+    if (!isSharePath(pathname) && !isScenarioSharePath(pathname)) {
+      return sessionStorage.getItem(SHARE_VISIT_KEY) !== null;
+    }
+  } catch {
+    return false;
+  }
+  try {
+    sessionStorage.setItem(SHARE_VISIT_KEY, "1");
+  } catch {
+    // Storage refused: this document is still a share visit.
+  }
+  return true;
 }

@@ -614,6 +614,18 @@ describe("<ReplacementCard> — 194.2 attest step", () => {
     expect(alert).not.toHaveTextContent(/permission/i);
   });
 
+  it("a 404 says the strategy is not available instead of blaming the connection", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockFetch(async () => json(404, { error: "This strategy is not available for an introduction." }));
+    render(<ReplacementCard candidate={buildCandidate()} replacementFor="old-1" />);
+
+    click("Request Intro");
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "This strategy is not available for an introduction.",
+    );
+  });
+
   it("a plain 403 (no attestation code) keeps the permission copy and opens no modal", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mockFetch(async () => json(403, { error: "Account pending approval" }));

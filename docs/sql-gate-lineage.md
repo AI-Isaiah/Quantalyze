@@ -1006,9 +1006,17 @@ The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not
 printed `arms: 12/12/0`, `biting: 12`. `ARMS_FLOOR` 1455 -> 1459 (`FILES_FLOOR` 114, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
 `ARMS_FLOOR` 902 -> 906. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
 
+⭐ **2026-12-23 (Phase 305 ACCESSLOCK, migrations `20261224056010_reviewed_strategy_columns_locked.sql`, `20261224056020_approval_before_strategy_and_share.sql` and `20261224056030_no_client_upload_to_storage.sql`).**
+One file and eighteen twinned arms: `test_strategy_owner_limits.sql`. `LOCK-*` and `KEEP-*`: which strategy columns an owner may change while a strategy is published or
+in review, that the category cannot be emptied, that the key may be replaced within one exchange account only, and that a draft, an archived strategy and the server stay unaffected. `STORAGE-WRITE` in `test_direct_database_access.sql` (14 -> 15): no policy lets a client write to storage. `MEMBERS`: a user writes no `strategy_keys` row directly. `APPROVE-*`: a strategy
+or a share needs an approved account; revoking a share never does. `test_strategy_keys_rls.sql` keeps its arm count: RLS 2c, 3 and 3b became one twinned refusal arm.
+Nine older gates seed their user as approved.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1478/0`.
+`FILES_FLOOR` 114 -> 115, `ARMS_FLOOR` 1459 -> 1478 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 50 -> 51 and `ARMS_FLOOR` 906 -> 925.
+
 ⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224056200_blocked_draft_does_not_stop_the_sweep.sql`).** Six arms join `test_key_lifecycle_tombstone.sql` (93 -> 99):
 `KD-SWEEP-CRON-BLOCKED` (one draft that a foreign key refuses to let go does not keep the drafts of another owner) `-BLOCKED-REPORT` (the
 sweep names that draft) `-OWNER-CAP` (one run takes at most 50 drafts of one owner) `-CAP-TURN` (not the same 50 every night) `-KEY-INDEX` (a key is looked up by index) and `-NO-FULL-READ` (the planner uses it). New lane fixture `53-fixture-allocation-events.sql`. The cron-sweep twins and those of `KR6` to `KR9` now edit this migration.
-A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1469/0`. `ARMS_FLOOR` 1459 -> 1469 (`FILES_FLOOR` stays 114, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 906 -> 916.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1488/0`. `ARMS_FLOOR` 1478 -> 1488 (`FILES_FLOOR` stays 115, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 925 -> 935.
 Four more join `test_key_link_race.sql` (9 -> 13): `KR10` (a draft too heavy for the statement timeout is kept and named), `KR11` (no further draft after 4 seconds) `KR12` (slow drafts of one owner do not come first every night) and `KR13` (a late run still tries one draft).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

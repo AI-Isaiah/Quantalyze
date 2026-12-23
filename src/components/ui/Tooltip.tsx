@@ -87,6 +87,9 @@ type BubblePos = { left: number; top: number };
  */
 export function useTooltip(content: string) {
   const [open, setOpen] = useState(false);
+  // A modal `<dialog>` is in the browser's top layer, above any z-index on the page,
+  // so a bubble for a trigger inside one has to live inside it too.
+  const [portalHost, setPortalHost] = useState<Element | null>(null);
   const [pos, setPos] = useState<BubblePos | null>(null);
   const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The component owns these refs; the trigger wrapper and the portaled bubble
@@ -108,13 +111,34 @@ export function useTooltip(content: string) {
     // first timeout — it keeps running and fires an extra setOpen(true) on an
     // already-open tooltip.
     if (timerRef.current) clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => setOpen(true), 150);
+    timerRef.current = setTimeout(() => {
+      setPortalHost(triggerRef.current?.closest("dialog") ?? null);
+      setOpen(true);
+    }, 150);
   }, []);
 
   const hide = useCallback(() => {
     if (timerRef.current) clearTimeout(timerRef.current);
     setOpen(false);
   }, []);
+
+  // The pointer crosses an 8px gap to reach the bubble. Closing at once would make the
+  // bubble impossible to point at, which WCAG 1.4.13 (hoverable) requires.
+  const hideSoon = useCallback(() => {
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => setOpen(false), 100);
+  }, []);
+
+  // WCAG 1.4.13 (dismissible): Esc closes the bubble without moving focus or pointer.
+  // The key is not swallowed, so a drawer around the trigger still closes on it.
+  useEffect(() => {
+    if (!open) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") hide();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, hide]);
 
   // F9 M-0899 / L-0044: cancel a pending enter timer on unmount so the delayed
   // setOpen never fires after the component is gone. `hide` only clears on
@@ -199,7 +223,9 @@ export function useTooltip(content: string) {
         ref={setBubbleEl}
         id={id}
         role="tooltip"
-        className="fixed z-[210] w-56 rounded-md border bg-white px-3 py-2 text-fixed-13 leading-snug shadow-sm pointer-events-none"
+        className="fixed z-[210] w-56 rounded-md border bg-white px-3 py-2 text-fixed-13 leading-snug shadow-sm"
+        onMouseEnter={show}
+        onMouseLeave={hideSoon}
         style={{
           left: pos?.left,
           top: pos?.top,
@@ -209,26 +235,26 @@ export function useTooltip(content: string) {
           visibility: pos ? undefined : "hidden",
           color: "#1A1A2E",
           borderColor: "#E2E8F0",
-          fontFamily: "var(--font-body)",
+          fontFamily: "var(--font-sans)",
           boxShadow: "0 1px 3px rgba(0,0,0,0.08)",
         }}
       >
         {content}
       </span>,
-      document.body,
+      portalHost ?? document.body,
     );
 
-  return { setTriggerEl, show, hide, id, open, bubble };
+  return { setTriggerEl, show, hide, hideSoon, id, open, bubble };
 }
 
 export function Tooltip({ content, children, className }: TooltipProps) {
-  const { setTriggerEl, show, hide, id, open, bubble } = useTooltip(content);
+  const { setTriggerEl, show, hide, hideSoon, id, open, bubble } = useTooltip(content);
   return (
     <span
       ref={setTriggerEl}
       className={className ?? "relative inline-flex"}
       onMouseEnter={show}
-      onMouseLeave={hide}
+      onMouseLeave={hideSoon}
       onFocus={show}
       onBlur={hide}
     >

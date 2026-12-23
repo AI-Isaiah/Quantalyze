@@ -6,6 +6,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { termDefinition, type TermKey } from "@/lib/glossary";
 import { ProfileForm } from "./ProfileForm";
 import { DeleteAccountButton } from "./DeleteAccountButton";
+import { ExportAccountButton } from "./ExportAccountButton";
 import { AccountEmailSection } from "./AccountEmailSection";
 import { OrganizationTab } from "@/components/org/OrganizationTab";
 import { MandateForm } from "@/components/mandate/MandateForm";
@@ -191,6 +192,9 @@ export function ProfileTabs({
             emailChangeConfirmed={searchParams.get("email_change") === "confirmed"}
             passwordSet={searchParams.get("password_set") === "1"}
           />
+          <div className="border-t border-border pt-8">
+            <ExportAccountButton />
+          </div>
           <div className="border-t border-border pt-8">
             <DeleteAccountButton />
           </div>

@@ -1,5 +1,430 @@
 # Changelog
 
+## [0.133.162.118] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: one user can no longer stop the nightly draft cleanup for everyone
+
+**Merging applies one migration to TEST and then to PROD.** It replaces one function and adds two indexes. No row, policy or grant on a table changes, nothing is deleted by the apply, and no figure moves (P-12).
+
+### Fixed
+- **One draft that cannot be deleted stopped the cleanup for everyone** (`20261224056200_blocked_draft_does_not_stop_the_sweep.sql`). All abandoned drafts went in one DELETE. A row that names a strategy through a foreign key without ON DELETE refuses it, and any signed-in user can write such a row about their own old draft (`allocation_events`). Then no draft and no stored credentials were removed, every night. The cleanup now deletes the drafts one by one and skips only the refused one. Reproduced with two owners; production had no such row.
+- **One user with a very large amount to delete could do the same through the timeout.** The cleanup is one call with 8 seconds, and passing them rolled everything back. On the test lane a draft with 1.2 million key windows takes 3.8 seconds to delete, and a user can insert 50,000 of them in 0.7 seconds. A run now takes at most 50 drafts of one owner, chosen at random, always tries one draft and starts no further one after 4 seconds. A single draft that hits the timeout is kept and named, and what the run did before stays done.
+- **Removing a key no longer reads all of `strategies` and `strategy_keys`.** Neither table had an index on `api_key_id`, so rows of any user made every key removal slower for all. With one user owning nearly all rows the planner still read the whole table, so the cleanup now checks all chosen drafts at once and always uses the index (`enable_seqscan = off` on this function only). With 1.2 million key windows of one user, ten small drafts of another took 5.4 seconds before and take about 0.01 seconds now.
+
+### Added
+- **The cleanup says what it left behind.** `cleanup_abandoned_wizard_drafts()` returns `blocked_drafts` and `stopped_early`. The cron route reports both to Sentry, and also a run that failed completely, which only the server log knew.
+
+### Tests
+- `test_key_lifecycle_tombstone.sql`: `KD-SWEEP-CRON-BLOCKED`, `-BLOCKED-REPORT`, `-OWNER-CAP`, `-CAP-TURN`, `-KEY-INDEX`, `-NO-FULL-READ`, 93 to 99 arms. `test_key_link_race.sql`: `KR10` to `KR13` run the cleanup under a real statement timeout, 9 to 13 arms. New lane fixture `53-fixture-allocation-events.sql`.
+- `scripts/dump-sql-functions.ts`: the ratchet rows for `guard_reviewed_strategy_columns` and `require_approved_caller` are deleted. Both functions are in the baseline since v0.133.162.105.
+- Cron route: a blocked draft, an early stop and a failed run are each reported; the old function without the new columns still works.
+
+### Notes
+- An owner with more than 50 old drafts, or very heavy ones, waits more than one night. Nothing limits how many drafts or key windows a user may create; several million old drafts of one account could still make the run fail, and Sentry would then say so.
+- The insert policy of `allocation_events` does not check whose strategy a row names, so a user who knows the id of another user's draft can keep that one draft.
+- The rollback is `supabase/migrations/down/20261224056200-rollback.sql`.
+
+## [0.133.162.117] - 2026-12-23 — A printed signed-in page is whole, and two CI checks no longer fail by chance
+
+Three small fixes in one run: the printed page belongs to Phase 312, the two CI fixes to Phase 310. No migration, no analytics change, no figure moves.
+
+### Fixed
+- **A printed signed-in page is whole.** Those pages scroll inside their own frame, and paper has no scroll, so only the first screen was printed. The whole page is printed now, without the navigation bars. Public pages print as before.
+- **A CI job no longer fails because one of the runner's own connections holds a port of the test database.** The start script has reserved its ports since #1589, but a connection opened before that keeps its port, and for 60 seconds after it is closed. The script now waits until no such connection is left, at most 3 minutes, and then starts. It failed `main` on 2026-12-23: port 54422 was held by a connection that had closed at most 3 seconds before the ports were reserved.
+- **The self-test of `scripts/ci-apt.sh` no longer fails on a slow runner.** In three scenarios the last simulated attempt had one second. A slow runner did not finish it, and the kill hid the message under test. It failed `main` once on 2026-12-23. Every attempt there now gets at least 3 seconds. How packages are installed does not change.
+
+### Tests
+- `e2e/reflow.spec.ts` prints a long page in the signed-in frame and expects more than two sheets and no bars. It reads the frame's classes from `DashboardChrome.tsx`.
+- `local-stack-lane-wiring.test.ts` runs the start script with a connection that disappears after three looks, and with one that never does. Both were seen red without the wait.
+- With a simulated command that takes 1.3 seconds, the old self-test fails with the message seen on `main`, and the new one passes.
+
+## [0.133.162.115] - 2026-12-23 — Phase 313: the daily calendar can be read on paper
+
+### Fixed
+- On a printed factsheet the month and weekday labels of the Daily Returns Calendar came out at about 5.6 pt. They print at 7 pt or more now, on My allocation too. The screen is unchanged.
+
+### Notes
+- Since v0.133.162.112 the compute date of a factsheet counts whole elapsed days for its colour as well as its text. The limits did not move (green up to 3 days, amber up to 7), but a factsheet computed 3 days and 14 hours ago now reads "fresh (3d)" where it read "stale (4d)". The end of the track record was already judged this way.
+
+### Tests
+- `e2e/factsheet-charts-width.spec.ts` measures the calendar's labels in the print layout, and that the calendar fits the paper.
+## [0.133.162.114] - 2026-12-23 — Phase 313: the factsheet's error and "not available" pages look like the rest of the product
+
+### Changed
+- When a factsheet cannot be loaded, or is not published, the reader sees the same page as everywhere else: the Quantalyze name at the top with a link home, one heading, a plain sentence, and what to do next. Both pages had their own older layout and buttons, and no way home.
+- The error page says "This factsheet could not be loaded" instead of "We couldn't render this factsheet".
+- Both pages come from `RouteError` and `StatusPage`. Status codes, the Sentry area name `factsheet-error-boundary` and the way out to `/browse` are unchanged; the Sentry event now also carries the correlation id.
+## [0.133.162.112] - 2026-12-23 — Phase 313: a client's own allocation is no longer described like a fund for sale
+
+### Fixed
+- My allocation read "My allocation operates as a allocator_portfolio strategy", listed fees "on request" and told the client to ask the manager for an offering memorandum. A scenario had the same fee list. Neither shows these blocks now. The factsheet of a published strategy keeps both.
+- The compute date of a client's own book came from the older portfolio record, not from the curve on the page, and with no date it was the time of the page view. It is the curve's own date now, and the line is left out when there is none.
+- The tear sheet said "(1d)" beside "less than a day ago". Both lines count whole elapsed days now, and the colour of the compute date follows the number it prints.
+- The small charts of returns around a win or a loss sat side by side by the width of the screen, so on My allocation at 1280 px each was 184 px wide. They now sit side by side only when their own section has room for two charts of 240 px. The public factsheet keeps its pairs, except in a window of 1024 to about 1036 px with a classic scrollbar, where they are one per row.
+- On a phone a long chart title touched its LOG button. There is room between them now.
+- The median in the return quantiles was printed in teal, even when it was negative.
+
+### Changed
+- My allocation and a scenario have a short section "How these figures are calculated": compute date, risk-free rate, and whether returns are compounded. A scenario's strategies, with their types and markets, are under "Composition".
+- The description of a published strategy reads "an arbitrage strategy", not "a arbitrage strategy". A strategy listed as "Other", or with no type, "is a strategy"; it was called systematic, which nobody had said. Stored codes print without underscores.
+
+### Tests
+- `MetricsColumn.offered-only.test.tsx` covers a client's own book, a scenario and a published strategy, in both layouts. The own-book page test reads the real payload.
+- `e2e/factsheet-charts-width.spec.ts` refuses a signature chart narrower than 240 px at four widths, and two in a row in a 400 px section.
+
+## [0.133.162.111] - 2026-12-23 — Phase 312 UIKIT PR-1: one set of shared parts, one error page, and a lint check for colours that name no token
+
+Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to nine versions of a panel, a table header, a badge, a dialog. This PR ships the one version of each, with names and props that the page work of Phases 313 to 315 builds on. No migration, no figure moves.
+
+### Added
+- **One set of parts** in `src/components/ui`: `DataPanel` (every chart, table and KPI strip: square, flat, hairline), `Eyebrow`, `Drawer`, `ButtonLink`, `FormError`, and `SkeletonPanel`. The focus ring and the AA-checked tint and ink pairs live in `src/lib/design-tokens`. DESIGN.md names each part and when to use it.
+- **One error page** (`RouteError`, `StatusPage`) in place of ten layouts: what failed, a reference to quote, Try again, and a way out that does not run the page that failed. Browse gets its own, because the root page's way out is Browse.
+- **A lint rule, `no-undefined-design-token`.** A colour class or a `var(--…)` that names no token draws nothing, and nothing reported it. Tailwind itself is the oracle, so the rule keeps no list. Seven files are exempt because held PRs edit them; their fix goes into a follow-up PR.
+
+### Changed
+- Table headers are `StrategyTable`'s mono caps label. Badges are the 4px caps chip of DESIGN.md, ownership and "Yours" chips included. Fields have a 6px radius like buttons.
+- Dialogs have one width (512px) and are announced by their title. The page behind stops scrolling. While a request runs, a dialog cannot be closed, so its failure has somewhere to show.
+- Page titles use the title size of DESIGN.md and wrap on a phone. Amber notices use the amber tokens.
+- Tooltips close with Esc, stay while the pointer moves onto them, and show above an open dialog.
+- Small buttons are 44px high on a touch screen. The focus ring is the solid accent (6.4:1; the old half-transparent one was 2.3:1). Reduced motion is honoured on every page.
+
+### Fixed
+- **Things that were drawn without a colour are drawn.** The discovery page, saved scenarios, the mandate panel, the star toggle, the profile form and three drawers used names that no token defines.
+- **A crash on seven sections reaches the error log.** A boundary stops the error, so a section that did not report hid it: sign-in, admin, compare, strategies, wizard, allocations and the dashboard.
+- An error page no longer prints anything about saved data, which it cannot know: the page may have failed right after a successful save.
+- Input, select and textarea errors are tied to their field for a screen reader.
+- The page shown when the root layout fails uses the product's fonts.
+
+### Tests
+- `Drawer.test`, `DataPanel.test`, `kit.test`, `RouteError.test`, and red and green cases for the lint rule. `error-boundaries-retry.test` asserts exactly one report per boundary and covers 11. The `StrategyTable` mount fixtures carry the new header and badge classes.
+- Two e2e specs looked for an error heading that no page prints any more; they look for the current one.
+
+### Notes
+- Colours outside the palette, the chart palette, navigation, and the hand-made side panels follow in the next PRs of this phase.
+- Found in the review of this PR and fixed: a second Esc closed a dialog during a request; a press on the backdrop lost keyboard focus; the sign-in error page did not fit its column.
+
+## [0.133.162.110] - 2026-12-23 — The new factsheet look, and a home page with only true claims; owners read their own strategy through the server
+
+One CI run for #1620 (Phase 313), #1633 (Phase 314) and the owner reads (Phase 305). The founder approved the look of the first two. Each was reviewed on its own. No migration, no analytics change.
+
+**#1620.** The factsheet's charts were drawings of a fixed size, scaled to the screen. On a phone the equity chart's axis text came out at about 4 px, and a chart saved from the page lost its curve, its colours and its name. Caveats were 9 or 10 px, in italics or in mono. No figure changes. Maximum drawdown is shown at two decimals on the headline strip, on the share card and in the stress table, as the display contract says for tail risk.
+
+**Phase 305, owner reads.** Web only. No migration, no analytics change, no figure moves. It prepares a later migration that limits who may read eleven internal columns of `strategies` and `strategy_analytics`.
+
+### Security (#1633)
+- **Every page that carries a share token now answers `noindex, nofollow` as a response header**, on `/factsheet-share/*` and `/scenario-share/*`, so redirects, 404s and errors are covered too. The shared scenario had no noindex at all before this. `robots.txt` allows everything and names neither path: a crawler has to be able to open a page to read its noindex, and naming the path would advertise it. Both ship in this one release, with a test that reads the token routes from disk and fails when a new one lacks either.
+- **A tab that opened a share link never starts Plausible or any of the three PostHog clients**, also after the reader clicks away, reloads and presses Back. PostHog records the first address and the referrer when it starts, and one of the three, the factsheet's own client, had no such gate. A browser that refuses storage is covered until the reload only. Sentry already removes share tokens from every event.
+- The shared scenario sends no referrer, like the shared factsheet.
+
+### Changed — charts (#1620)
+- **Every factsheet chart is drawn at the width of its own box** (`useChartWidth` in `ResponsiveChartFrame.tsx`), so 10 px text is 10 px at 390, 768, 1024 and 1440 px. Heights are fixed, so nothing moves when the page takes over from the server. Dates thin out by the room they have.
+- **A chart saved as SVG or PNG is a complete picture**: 960 px wide whatever the screen, with its curve, colours and fonts, the strategy's name, the chart's title and legend, the days it covers and where the record comes from. It repeats what the page says about leverage, basis, unit, conversion to USD, days that are missing, rebuilt or extreme, accounts that could not be included, and a strategy that is not published. If the image cannot be made, the menu says so.
+- On paper every chart is redrawn for the printed column, including the ones that printing itself loads.
+- The timeline's two handles work from the keyboard: arrows for a day, Page Up and Page Down for 30, Home and End for the limits. The figures follow when the key is released.
+- The daily returns key shows the two colours the bars are drawn in, the signature charts draw the strategy in the accent, and the end-of-year key names both bars.
+- The correlation matrix keeps every cell and scrolls on a phone. Its text is dark on light tints, where white was hard to read, and its tints follow the colour-blind palette.
+- The box plot states what its whiskers are and draws no end cap on a whisker that is cut short.
+
+### Changed — page and tear sheet (#1620)
+- **Caveats are upright 12 px text.** They were 9 or 10 px, in italics or in mono. Every panel heading has one style.
+- **Notes about the data sit in one block under the masthead**, across the page: an update in progress, the last trade fetch, days that are missing and days rebuilt from a statement. They used to be stacked in the narrow date column. The block takes no room when there is nothing to say.
+- **Plain wording.** The event charts read "BTC around a win" and "Strategy around a loss" and say what their lines and bands are. "Underwater chart for accumulated capital" is "Drawdown", "N<126 — noisy" is "no value yet", and "heavy compute, defaults open" is gone. The line that promised a full thesis from the author is gone, because no page collects one.
+- **The figures in Main metrics line up** in one column across Record, Returns and Risk, and the worst-drawdowns table fits its column, with the length of each leg under its date, counted in days that have a return.
+- The headline strip has one hairline between cells, and seven figures leave no empty box.
+- The tear sheet carries the full addresses of the factsheet and of the disclaimer, the factsheet's document number, and page numbers. It is called "Tear sheet" everywhere.
+- Phones get a hint about tapping a chart and dragging the ends of the timeline, instead of one about wheels and keys.
+- A visitor's factsheet ends with the legal links, like every other public page.
+
+### Changed (#1633)
+- The home page explains the three sources with the same labels the factsheets use, is left-aligned, and has one action per section. It still does not wait for its figure (#1590); the three figures of that version are replaced by the one exact count.
+- The dead-link page is a finished page: header, one sentence, one action, legal links, in the product's own fonts and on the home page's left edge. It still requests nothing from another host: the two fonts are small copies served from `/factsheet-share/fonts`, with their licences.
+- A shared scenario has a header, the risk line, legal links and a neutral title. Shared factsheets end with the legal links.
+- Home, Contact and the legal pages have their own titles, descriptions and canonical addresses, and links to them show one share image. Legal text is unchanged.
+- The two factsheet PDF routes are noindex, so search results lead to the factsheet page and not to a copy of it. `/portfolio-pdf` and the tear sheet page already were.
+
+### Changed (Phase 305, owner reads)
+- **The sync status of a strategy comes from a new route, `GET /api/strategies/[id]/sync-status`.** It checks that the strategy belongs to the signed-in user and then reads on the server. The wizard, the key card and the progress line used to read the columns directly from the browser. A strategy that is not theirs and one that does not exist get the same answer.
+- **Review notes and the wizard session id are read on the server too**, always limited to the signed-in user. If the notes cannot be read, the list shows its error, as before, so a row never silently loses its feedback.
+
+### Fixed (#1620)
+- `/factsheet/<id>/v2` answered 200 for a strategy that is not published, where the factsheet's other addresses answer 404. No name or figure was shown. Its loading skeleton started the response before the page could say so; the skeleton is gone.
+- A public link that could not be copied says so. The failure was only logged.
+- A factsheet that was never computed shows a dash for its date, not "N/A".
+- "Page 1 / 1" is gone from the foot of a page many screens long.
+- **No headline figure breaks over two lines and no headline label is cut.** On the tear sheet "-19.1%" was split and "CUM. RETURN" lost its end. The number of columns now follows the longest figure: nine on a laptop, three on the tear sheet and on paper, two on a phone. A long description no longer pushes the dates under the name.
+- The Terms panel says "added up, not compounded" for a composite whose returns are summed. It said "compounded" for every strategy.
+- The rolling beta chart no longer says "90 days" when a short record uses a 30-day window.
+- On the cumulative returns chart, "recorded equity from" and the unit codes have their own room above the curves. They were printed across them. The average of a rolling chart is named at the left, where there is no line.
+- A screen reader hears the rolling beta and correlation charts as the strategy against the benchmark. It heard them as the strategy divided by it, which is true only of the ratio chart.
+- Drawdown labels, data-gap labels and warm-up labels no longer run into each other or over the axis.
+- Client components print numbers in one fixed format, so a German browser no longer disagrees with the server (`BatchDPanels`, `AnalyticalPanels`, `HistogramChart`).
+- The Y-axis scale switch is announced as two pressed or unpressed buttons, not as tabs without panels.
+
+### Fixed (#1633)
+- **The preview card of a factsheet link printed "verified" for every strategy.** It now draws the strategy's own source label: API verified, CSV uploaded or self-reported. When the label cannot be read, the card draws none and is not cached. The card uses the brand's typefaces and steps the name down in size instead of cutting it.
+- **The home page is laid out around the source of each record.** The sentences themselves were corrected in v0.133.162.106.
+- **The home page's counts.** The introductions count was always 0 for a visitor, because row security answers them with nothing. The assets figure was typed by managers. Both are gone. What is left is the exact number of published strategies with the day it was read. If that read fails, the page prints no number.
+- **The sample factsheet on For quants carried invented figures and a verified badge.** It is now labelled "Sample, not a real strategy", and every figure is computed from the sample's own curve.
+- **On a Browse category the filter bar slid over the header while scrolling** and hid the logo, "Log in" and "Sign up" from 768 px up. The header is now drawn above it (`header-over-filters.test.tsx`, seen red without the fix).
+- The browser tab showed the framework's default icon. It shows the site's own now, and phones get a home-screen icon.
+- **A shared factsheet link called itself dead after a database error.** A failed read now shows the error page with "Try again". Unknown and revoked links still get the same answer as each other. A live link whose factsheet could not be read also offers "Try again"; it used to say the data was not available yet.
+- `/sitemap.xml` and `/robots.txt` led to the sign-in page or nowhere. The sitemap lists the public pages and the published, non-example factsheets. If the read fails it answers an error, not an empty list.
+
+### Fixed (Phase 305, owner reads)
+- A lost request does not end a running sync: the status read repeats after 1, 2 and 4 seconds, and a rate limiter whose store is down lets it through.
+
+### Removed (#1633)
+- Five starter-template images in `public/` that nothing used.
+- Two census exemptions for the assets read and one row for the sample card's date, neither of which exists any more.
+
+### Tests (#1620)
+- `e2e/factsheet-charts-width.spec.ts` measures text size, overlap and chart heights in a real browser at four widths, and saves a real SVG and PNG. It joins the seeded list (`SEEDED_SPEC_COUNT` 28 -> 29).
+- `charts-at-width.test.tsx` and `chart-export.test.tsx` are new. `no-hover-panels-viewport.test.tsx` is deleted: it pinned the scaled drawings this change removes.
+- The chart goldens and the two 1280 px readings are taken again in CI, because the charts are drawn differently on purpose.
+- Two censuses moved: the constant negative tones (`TimeSeriesChart` 1 -> 3, `DistributionPanels` new at 1) and the readers of `computed_at` (one new plumbing row).
+- `page-type.test.tsx` refuses text below 10 px, italics outside the display serif and letter spacing off the scale anywhere under `src/app/factsheet`, and pins the notes block and the failed copy.
+- The tear sheet's test pins its addresses, its document number and its page numbers. Tests that pinned the old wording read the new one.
+- The browser test also checks every headline figure, label and benchmark line at six widths on the factsheet and the tear sheet, and on paper.
+
+### Tests (#1633)
+- `route.trust-tier.test.tsx` renders the real card for each source and for a failed read. `route.cache-ttl.test.tsx` now proves that a card with figures is not cached when its source or its fonts could not be read. `tab-icon.test.ts`, `sample-factsheet.test.ts` and new bans in `public-truth-census` hold the rest. The card, the count, the old claims and the sample curve were each seen red with the fix removed; the icon test was checked against the rejected file only.
+- New: `token-routes-noindex`, `sitemap-published-only`, `public-metadata`, the scenario share layout and the usage-events client. The factsheet client's tests open each share link, go to a public factsheet and fail on the old code. The share-lane header, Plausible, share page and dead-link tests grew.
+
+### Tests (Phase 305, owner reads)
+- `src/lib/signed-in-dollar-census.test.ts` fails when code outside the server's own client selects, filters, orders by, embeds or returns one of the eleven columns, or asks for every column.
+
+### Notes (#1620)
+- `DESIGN.md` gains a Charts section with these rules.
+
+### Notes (#1633)
+- Five legal sentences make the same claim and stay as they are until the founder rules on them: one in the Privacy Policy ("exchange-verified trading strategies"), two in the Risk Disclaimer, one in the Terms and one in the investor attestation (all "exchange APIs"). The census names each with an exact count.
+- The three typefaces are bundled in `assets/og-fonts` under the Open Font License, licence texts included.
+- The shared scenario page itself still answers a database error with a 404. That file is being changed by a held PR, so the fix is stacked on it and held too.
+- The error page's second link still leads a visitor to sign-in. A share-specific error page follows with the shared error component.
+
+### Notes (Phase 305, owner reads)
+- Deploy order: this version has to be live before the migration that takes the read rights away.
+
+## [0.133.162.109] - 2026-12-23 — Phase 315 APPPAGES: export my data, honest answers on introductions and sign-out, and the BTC line in a scenario
+
+No migration. No figure is calculated differently and no MT5 figure moves; one chart that was always empty is now drawn.
+
+### Added
+- **Profile, Account: "Export my data".** The export has existed as `POST /api/account/export`, but no page called it. The button downloads the file. A refusal says why: one export a day and when the next is possible, signed out, or too large.
+
+### Fixed
+- **A repeated introduction request shows where the first one stands.** The factsheet normally shows the stored status. When that read failed, or in an old tab, the request could be sent again; `/api/intro` then answered 409 without a status and the button showed "Pending review", even after a decline. The answer now carries the status of the existing request. If it cannot be read, the page says the request exists and claims no status.
+- **A failed sign-out keeps the drafts and says so.** The browser's saved drafts were removed before the sign-out was known to have worked, and a failure showed nothing. They are now removed after a successful sign-out and before the login page opens, so the next person on the device still finds nothing (T-13-02-01). A session that was already gone counts as signed out.
+- **The "BTC Benchmark" checkbox of a scenario draws the BTC line.** The chart chose its comparator once, when it mounted. BTC's prices arrive later, so the choice stayed "none" and the checkbox did nothing. The chart now follows the data until the user picks a comparator (`factsheet-context.tsx`).
+- **"Cumulative Returns vs Benchmark" is no longer empty in a scenario.** It shows the scenario's curve divided by BTC's, both from 1.0, with a gap on a day without a BTC close.
+- **A scenario chart says "vs BTC" only where a BTC line is drawn.** The daily returns, rolling, drawdown and underwater charts would otherwise have named BTC, for screen readers and partly under the title, without a BTC line. The names on published factsheets do not change (`namesComparator` in `TimeSeriesChart.tsx`).
+- **A chart without anything to draw is left out.** A scenario's BTC is a curve without a beta or summary figures, so there is no empty rolling beta chart and no column of dashes under "BTC" in Main metrics. Other factsheets keep every chart they had.
+
+### Tests
+- Each fix has cases that fail on the old code: the click calls the route, a 409 with "declined" does not show "Pending review", a failed sign-out leaves a draft in place and a successful one removes it before the redirect.
+- The two stored 1280 px readings of the scenario hold the new scale of "Cumulative Returns" and the added chart.
+- The chart mounts without BTC, receives it, and must name BTC; with the box cleared it must not. The ratio is checked against hand-computed values.
+
+### Notes
+- Whether someone may ask again after a decline is a product decision and is not changed.
+- BTC's own CAGR, volatility and Sharpe, and alpha and beta, are still not shown in the scenario's Main metrics. Alpha and beta stay in the section below the chart.
+
+## [0.133.162.108] - 2026-12-23 — Six reviewed changes in one: signing in leads to the page you wanted, a wrong address says so, the Admin role asks first, and the landing page does not wait for its figures
+
+One CI run for #1648 and a wrong-address fix (Phase 314), a confirmation step for the Admin role (Phase 311, UX-22, seen live on 2026-12-23: one click on "Grant" on a user's admin page made that user an admin), #1590 (Phase 310), the name of the return at the top of My allocation and Scenario (Phase 293, U29) and a hand-started picture run. Each was reviewed on its own. No migration, no analytics change, no figure moves.
+
+### Added (picture run)
+- **`.github/workflows/ux-pictures.yml`**, started by hand only. It boots the local-stack lane on its own runner, seeds one invented allocator and photographs three pages at 390, 768, 1024 and 1440 px: the first screen and the whole page. The pictures are an artifact kept for 3 days.
+- **`e2e/ux-pictures.spec.ts`**, the one test it runs. The allocator has two accounts, a book of $1,000,000, 400 days of returns and two open positions, plus two sample strategies in a scenario. The test refuses any database that is not on its own machine, and it checks that the pages are filled before it takes a picture.
+
+### Security (#1648)
+- For the record: before 0.133.162.102 a crafted sign-in link could send a signed-in user on to another site. That version closed it, and the live site was checked on 2026-12-23, signed in and signed out.
+
+### Security (Phase 314, wrong address)
+- The sign-in gate lets nothing new through. For a wrong address the requested one is never passed on: the proxy answers with one fixed address that no page, file or handler has, without the query. A real route that somebody forgets to list in `route-contract-manifest.ts` therefore says "not found" to a signed-out visitor and does not open. The list decides only which of the two messages is shown.
+- A wrong address inside a guarded section, such as `/admin/no-such-page`, still asks for a sign-in and reveals nothing.
+
+### Security (picture run)
+- The repository is public, and so are the log and the artifact. The run reads no repository secret, masks the keys of its own database, uploads only `.jpg` files and logs out of the image registry before the product is built.
+- It writes no cache, because `main` trusts what a cache holds. It only restores.
+
+### Fixed (#1648)
+- **A link to a protected page ended on a bare sign-in form, and the page was forgotten.** The sign-in form now says "Sign in to open that page." and leads there afterwards, query included, so a shared comparison link works. The proxy never set the `redirect` value that the sign-in page already accepted.
+- The protected page's own query no longer reaches the sign-in page as if it were its own. A page address with `error` in it made the form talk about a failed email link.
+
+### Fixed (Phase 314, wrong address)
+- **A mistyped address asked a signed-out visitor to sign in**, which promised a page that does not exist. It now shows the not-found page with status 404. A signed-in reader already got that page.
+
+### Fixed (Phase 311, UX-22)
+- **Granting or revoking Admin takes a second step.** A window names the person and says what an admin can do. Cancel, Escape and the X send nothing, confirming sends one request. The other roles keep one click.
+
+### Fixed (#1590)
+- **A visitor sees the landing page at once, also when the database does not answer.** The page read three figures (published strategies, AUM tracked, introductions) before it sent anything, and a failed read is retried for about 7 seconds, so the headline and the buttons waited too. The figures now stream in behind the page (`src/app/(marketing)/page.tsx`).
+
+### Fixed (Phase 293, U29)
+- **"YTD TWR" named the wrong period.** The figure is the return of the whole record, so the label was wrong for every record that began before 1 January. It now reads "Cumulative Return", the name the scenario comparison table and the factsheet already use for it. My allocation adds "since" and the first day, Scenario adds the first and the last day of its period. A day that is not known is left out.
+- The first day on My allocation is that of the oldest key that counts in the figure. A key with no weight is skipped, as is a day its key sits out.
+
+### Tests (Phase 314, wrong address)
+- `proxy.test.ts` pins the fixed answer for every method and fails if something of ours could answer the fixed address.
+
+### Tests (Phase 293, U29)
+- `whole-record-return-label.test.tsx` pins a hand-computed +4.50% for a record that began in November 2025. On the old components the figure is the same and the label fails.
+
+### Tests (picture run)
+- `ghcr-login-before-image-pull` lists the new job. `ci-apt-bounded` counts 19 steps that install system packages and 15 callers of the wrapper.
+
+### Notes (#1648)
+- An API address opened as a page is not remembered.
+- A session the server has revoked while its cookie looks valid still ends at the plain sign-in page.
+
+### Notes (#1590)
+- Until a figure is read, and when it cannot be read, it shows the same dash as before, never a 0. Failed reads are logged and reported to Sentry as before.
+- With JavaScript switched off the three figures stay dashes, because the browser swaps streamed content in with a script.
+- `/browse` still waits for its read: the category list is that read.
+
+### Notes (Phase 293, U29)
+- No figure moves, MT5 accounts included. The page data carries one more field, the first day.
+- This repairs the words only. #1604 and #1609 bring the real year-to-date figure and its label.
+
+### Notes (picture run)
+- Two trial runs on throwaway branches, `51355475971` and `51360060910`, delivered 24 pictures each. Every page was looked at.
+- The Overview at 390 px is longer than the tallest picture (16,000 px), so its end is missing there.
+- The log shows the standard key that the Supabase CLI prints for every local stack. It opens nothing outside such a stack.
+- A second PR will add more views and photograph two versions of the product with the same data, only from branches of this repository.
+
+## [0.133.162.107] - 2026-12-23 — Phase 313: charts are readable beside the sidebar at 1024 px
+
+### Fixed
+- On My allocation and Scenario at 1024 px the charts were 135 px wide, with buttons and headings cut and the right half of the page empty further down. The page split into charts and figures by the width of the screen, and the sidebar takes 260 px of it. It now splits by the width of its own area as well, so beside the sidebar the figures sit under the charts until there is room for both. The public factsheet has no sidebar and keeps its layout.
+- Key figures in the metrics list (Sharpe, maximum drawdown, return since inception, alpha and the current rolling Sharpe among them) were printed in teal to stand out. Teal reads as "good", so a drawdown of -43.21% and a Sharpe of -0.26 looked like good news. They stand out by weight now.
+
+### Tests
+- `e2e/layout-narrow.spec.ts` measures the first chart on My allocation and on Scenario at 1024 px with the sidebar shown, and at 1263 px (1280 px beside a Windows scrollbar).
+- Tests that read the teal on these figures read the weight. The one for the main figures also refuses the teal.
+
+## [0.133.162.106] - 2026-12-23 — Seven reviewed changes in one: public pages state where a record comes from, contact messages are never dropped, introductions work to the end, and composites and process-key alerts are fixed
+
+One CI run for #1636, #1639, #1642, #1643, #1645, the intro completion (Phase 311) and the composite approval (Phase 294). Each was reviewed on its own. No migration, no analytics change, no figure moves.
+
+The intro completion was seen live on 2026-12-23: on an "Intro made" request, "Mark Complete" and "Note" were refused every time. It is taken out of #1616, which is held for another reason. #1645 is taken out of the larger Phase 306 PR, because the old alert mailed four times between 22 December 15:00Z and 23 December 10:00Z. A composite is a strategy built from several keys.
+
+### Removed (#1645)
+- **The founder alert "No process-key attempt for more than two windows."** It fired about 50 minutes after each onboarding burst ended, once per last attempt, and then stayed silent, also in a real outage. A window without attempts now answers `ok: true` with `total: 0`.
+
+### Added (#1645)
+- **A failed process-key attempt raises one founder alert** (`process_key_failed`), sent after the reply. It covers our own faults and venue faults: a timeout, an unreachable or failing analytics service, an open circuit breaker, a refused service token, a venue that did not answer. The user's own bad input stays silent, such as a refused key, a bad file or a rate limit. One alert covers one flow, code and hour. The event carries the flow, the status and the code, nothing about the user.
+
+### Changed (#1639)
+- **`/api/intro` writes the request with the server's own database access, after all its checks.** Approval, role, attestation, body limits and rate limit run first, as before, and the requester always comes from the session. Until now the row was written with the signed-in user's access. A later migration can then take that access away.
+
+### Fixed (#1642)
+- **"No self-reporting", "the only platform where performance data comes directly from exchange APIs" and their relatives are gone** from the home page, Browse and its Crypto SMA category, the site description, the sign-up form and the retired report page. The product also lists CSV uploads and self-reported records, and the factsheet says so. These pages now say that each track record states its source: exchange API, CSV upload or self-reported.
+- The home page's strategy count is labelled "Published strategies", which is what it counts.
+
+### Fixed (#1643)
+- **The contact form and the call request threw a message away and still said it was received** when the hidden "website" field came back filled in. A password manager can fill that field for a real person, and security and privacy requests use this form. Such a message is now stored. Its text starts with "[Possible spam: the hidden form field was filled in]", which the admin list shows.
+- **A flagged call request does not use up the one call request stored per email and day.** It is stored as a contact message that says where it came from, so a bot using someone's address cannot make their own request disappear.
+- Flagged messages raise the founder alert too, at most 10 an hour together (`flaggedLeadAlertLimiter`), so a bot cannot bury the other alerts. Past that the message waits in the admin list, which says why no alert went out.
+- The hidden field carries the attributes that tell password managers to leave it alone, the same set the API key fields use. `autocomplete="off"` alone does not stop them.
+
+### Fixed (#1639)
+- **Only an available strategy can be requested.** It must be published, or the founder must have introduced it to this allocator. An introduction the allocator recorded for themselves on a flagged holding does not count. The strategy being replaced must be in the allocator's own portfolio.
+- **"Not available" and "does not exist" get the same answer** (404), and every attempt counts against the rate limit. Both intro buttons show "This strategy is not available for an introduction."
+
+### Fixed (Phase 311, intro completion)
+- **"Mark Complete" and "Save Note" work on an "Intro made" request.** `/api/admin/intro-request` only ever changed pending rows and answered 409 to the rest. It now reads the row's status and allows the steps that can follow it: a pending request can be made, completed or declined, an accepted one can be completed.
+- **A saved note changes nothing but the note.** On a pending request it also set the response date.
+- **The note window shows its own error.** The message appeared on the page behind it. When the request changed in the meantime, the admin reads that and the list reloads.
+- The audit row names the true status before the change. A manager's answer that lands in between is still never overwritten.
+
+### Fixed (Phase 294, composite approval)
+- **Approving a composite no longer fails because its finished job was cleaned up.** The approval checks that the composite's last computation finished. A nightly cron (`retention_compute_jobs_done`) deletes finished jobs after 30 days, and the missing job read as "composite computation is not complete" (409), so a composite that waited longer could not be approved without a new sync. A missing job now counts as finished when the analytics are computed, the composite computation itself stamped them (`composite_stitched`), and they are 30 to 90 days old.
+- **Everything else is still refused.** A failed, waiting or running job, a missing or unreadable date, and a failed read of the job never approve.
+
+### Fixed (#1636)
+- **The key step no longer promises markets we do not read.** It said "Spot + Linear + Inverse supported" for Bybit and "Spot + USDⓈ-M Futures + COIN-M Futures supported" for Binance. The reader asks Bybit for USDT and USDC contracts only and Binance for the USDⓈ-M futures income only, so a manager trading anything else got a record without it. Both key steps now say what is counted from the trade history and what is not, and what is read once a day after connecting: the account's value on Bybit, the spot wallet and the open profit of the USDⓈ-M positions on Binance. OKX says that an account with results or fees in another coin usually cannot be read and that options are not supported; spot and margin are no longer promised. Deribit names futures too.
+
+### Tests (#1642)
+- `public-truth-census` bans the old claims on public pages, Browse and the category sentences now included.
+
+### Tests (#1643)
+- `route.test.ts` pins the stored text, the alert and the answer for both forms, the place outside the one-per-day rule, the alert cap, and that a flagged message over the rate limit is refused before anything is stored.
+
+### Tests (#1639)
+- The route test covers both refusals, the founder introduction, each failed read, the approval check and a requester named in the body. All of them fail on the old route or when the check is removed.
+- The test that listed the columns of the signed-in insert is removed: the insert no longer depends on that access.
+
+### Tests (Phase 294, composite approval)
+- Each condition has a case that goes red when it is removed, and every refusal also checks that nothing was published.
+
+### Tests (#1636)
+- `src/lib/venue-coverage.test.ts` reads the lists out of the analytics service (`_BYBIT_FILL_CATEGORIES`, the OKX instrument types, the Binance income call, Deribit's `classify_instrument`) and fails when a sentence and a reader differ. Both steps must take their captions from `src/lib/venue-coverage.ts`.
+
+### Notes (#1642)
+- Five legal sentences make the same claim and stay until the founder rules on them: one in the Privacy Policy, two in the Risk Disclaimer, one in the Terms and one in the investor attestation. The census names each with an exact count.
+- The wording is that of the larger PR #1633, brought forward. That PR also replaces the sample factsheet's "verified" badge and the home page's other figures.
+
+### Notes (#1643)
+- Marked messages count against the same limit as any other: 10 a minute for each address. A flood from many addresses is not stopped by it, and was not before for messages that left the hidden field empty. Marked ones now take a row each.
+
+### Notes (#1639)
+- No migration. It works with today's database access and also after direct inserts are closed.
+
+### Notes (Phase 294, composite approval)
+- **Over 90 days old with no job, the composite needs a new sync before it can be approved.** Failed jobs are deleted after 90 days (`retention_compute_jobs_failed`), so past that age nothing shows whether a later computation failed. If one of its keys no longer works, that sync cannot succeed and the composite stays refused.
+- The two periods are constants in `src/app/api/admin/strategy-review/route.ts`. No test compares them with the cron definitions, so a migration that changes either retention must change them too.
+
+### Notes (#1636)
+- The gap itself stays: a Bybit inverse, COIN-M or spot trade in the history is still not counted. This entry only makes the page say so.
+- `/security` and `/for-quants` were read for the same claim. Neither names a market segment.
+
+### Notes (#1645)
+- **What the old alert was meant to catch, and what does it now.** An analytics service that cannot be reached or refuses our key: the hourly production prober, which alerts since Phase 310, and the new alert on the first affected attempt.
+- **Not covered, before or after:** a wizard that breaks in the browser before it submits, and a failed write of the attempt's audit row. That write logs one warning in the analytics service and leaves the error-rate monitor without its count.
+- The two error-rate alerts stay as they are. They need 20 attempts in 15 minutes.
+
+## [0.133.162.105] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 26192e26
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51359932863`, after the PROD apply of merge `26192e26`: sha256 `c128b492…` → `205004ed…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 165 → 167, distinct function names 163 → 165, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056010_reviewed_strategy_columns_locked.sql`, `20261224056020_approval_before_strategy_and_share.sql`, `20261224056030_no_client_upload_to_storage.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.104 → 0.133.162.105.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=379 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 167 — MATCH 164, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51359932863` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51359932863` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.104] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
+
+**Merging applies three migrations to TEST and then to PROD.** They add two trigger functions and three triggers, make one table read-only for signed-in users and drop one unused storage policy. No existing function is replaced, no content of a row changes, and no figure moves (P-12).
+
+### Security
+- **A published or pending strategy keeps the columns its figures and its identity rest on** (`20261224056010_reviewed_strategy_columns_locked.sql`). Its owner still edits what the edit form saves, the contact address, the ownership mark and the status. The linked key can be replaced by another key of the same exchange account, because credentials expire; a key of another or an unknown account is refused. The account is the one our server stored when it checked the key. Every other column is fixed until the strategy is archived, changed and submitted for review again. The category can be changed but not emptied. A column added later is fixed until someone adds it to the list. The service role, the database's own functions, key removal and the erasure are not limited.
+- **The member keys of a composite are written by `set_wizard_composite_members` only.** Signed-in users keep reading their own rows.
+- **An account that waits for approval creates no strategy and no share link** (`20261224056020_approval_before_strategy_and_share.sql`). The pages and routes that create a strategy already asked for approval; the share route now asks too, and the database holds the rule for both. Nothing in the sign-up path needs a strategy before approval. Existing strategies and links stay as they are, and a link can always be revoked.
+- **No client uploads files to storage** (`20261224056030_no_client_upload_to_storage.sql`). The bucket `portfolio-documents` belonged to a page removed in Phase 195 and is empty; its upload policy is gone. Personal-data exports are written by the server as before.
+
+### Changed
+- While a strategy is published or in review, "Change key…" on its edit page lists only keys of the same exchange account. The card says how to renew an expired key, and how to use a different account: archive the strategy, change the key and submit it again, or use the contact form while it is in review. Resync stays.
+- The name block on the edit page says that the asset class, how returns are calculated and the data source are fixed too, and links the contact form.
+
+### Tests
+- New gate `test_strategy_owner_limits.sql`, 18 arms, each with a twin. New arm `STORAGE-WRITE` in `test_direct_database_access.sql`. In `test_strategy_keys_rls.sql` the three arms over a user's direct write became one arm that expects the refusal. Nine older gates and the live-database helpers seed approved accounts.
+- `FILES_FLOOR` 114 → 115, `ARMS_FLOOR` 1459 → 1478; `sql-tests`: `SENTINEL_FLOOR` 50 → 51, `ARMS_FLOOR` 906 → 925. Two dated `snapshot-only` rows wait for the re-dump.
+
+### Notes
+- A new key of the same account is refused until the daily check has marked the old key as expired. The card says to try again the next day. Recorded as `[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` in `TODOS.md`.
+- Step 1 (the CSV route) has to be live before this is merged. Otherwise a CSV submission would be stored without its category and asset class.
+
+## [0.133.162.102] - 2026-12-23 — Phase 314 PUBLICFACE: stricter check of the page a sign-in leads to
+
+### Changed
+- `safeRedirectPath`, the one check of the page a sign-in leads to, now applies its rule (one slash, then a lowercase letter) to the resolved path as well as to the written one. The proxy, the sign-in page and its form share it. The proxy resolves that address the same way the check does, so a signed-in reader sent to a page with a query lands on that exact page.
+
+### Tests
+- `role-home.test.ts` holds six more refused values and one more accepted one. `proxy.test.ts` holds two of each.
+
 ## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
 
 #1606 is Phase 311 ROLEWALK PR-3, from the production role walk of 2026-12-22, problem 9. #1638 is Phase 305 ACCESSLOCK step 1. Both were reviewed and green on their own. The resubmission fix is from Phase 315 APPPAGES and was reviewed on its own. All three share one CI run here. No migration, no figure moves. No mail provider is chosen and no sender is added.
