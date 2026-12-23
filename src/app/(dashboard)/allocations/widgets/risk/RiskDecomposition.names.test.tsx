@@ -46,6 +46,7 @@ function ticksFor(strategy: {
   const { container } = render(
     <RiskDecomposition
       data={{
+        soleStrategy: true,
         strategies: [
           {
             strategy_id: "strat-aaaa-1111",

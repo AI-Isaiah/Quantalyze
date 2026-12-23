@@ -1,6 +1,6 @@
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { apiKeyLabelById } from "@/lib/api-key-label";
-import { holdingEquityContributionLocal } from "../../lib/live-holdings-summary";
+import { buildStrategyRows, type StrategyRow } from "@/lib/aum-breakdown";
 import { CONNECTED_KEY_FALLBACK_NAME } from "../../lib/scenario-adapter";
 import type { RiskWidgetData } from "./widget-data";
 
@@ -23,11 +23,12 @@ import type { RiskWidgetData } from "./widget-data";
  * would otherwise win over the per-key computation in CorrelationMatrix.
  *
  * It returns the WHOLE payload and overrides only the fields it owns
- * (`compositeReturns`, `strategies`, `analytics.correlation_matrix`), so every
- * other field a widget reads (169.4-02's BTC series among them) passes through
- * unchanged. Call it only when `equityHistoryState` is "ready": while the
- * history is rebuilding `equityDailyReturns` is `[]` by contract, and the Risk
- * tab shows the rebuilding panel instead of any widget.
+ * (`compositeReturns`, `strategies`, `analytics.correlation_matrix`,
+ * `capitalWeightsKnown`, `soleStrategy`, `decompositionExcluded`), so every other field a widget
+ * reads (169.4-02's BTC series among them) passes through unchanged. Call it only when
+ * `equityHistoryState` is "ready": while the history is rebuilding
+ * `equityDailyReturns` is `[]` by contract, and the Risk tab shows the
+ * rebuilding panel instead of any widget.
  */
 export type BookRiskInput = Omit<
   MyAllocationDashboardPayload,
@@ -36,14 +37,36 @@ export type BookRiskInput = Omit<
   strategies: RiskWidgetData["strategies"];
   analytics: Omit<NonNullable<MyAllocationDashboardPayload["analytics"]>, "correlation_matrix"> | null;
   compositeReturns: MyAllocationDashboardPayload["equityDailyReturns"];
+  /** False when the payload carries no per-key capital levels: every weight is then null. */
+  capitalWeightsKnown: boolean;
+  /**
+   * True only when the allocation provably holds one strategy: one row, or, with the
+   * capital levels unknown, an account with one key.
+   */
+  soleStrategy: boolean;
+  /** The allocation's keys the risk decomposition leaves out, by label, one group per reason and day. */
+  decompositionExcluded: {
+    noReturns: string[];
+    notPriced: { day: string; labels: string[] }[];
+  };
 };
 
 export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskInput {
+  // The rows of "AUM by strategy": the keys that hold capital in the allocation.
+  const rows = buildStrategyRows(
+    payload.keyTerminals ?? null,
+    payload.unpricedNativeAccounts ?? [],
+    apiKeyLabelById(payload.apiKeys ?? []),
+  );
+  const strategies = perKeyStrategies(payload, rows);
   return {
     ...payload,
-    strategies: perKeyStrategies(payload),
+    strategies,
     analytics: withoutPrecomputedCorrelation(payload.analytics),
     compositeReturns: payload.equityDailyReturns ?? [],
+    capitalWeightsKnown: rows !== null,
+    soleStrategy: (rows ?? payload.apiKeys ?? []).length === 1,
+    decompositionExcluded: excludedKeys(rows ?? [], strategies),
   };
 }
 
@@ -51,42 +74,36 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
  * One widget `strategies` entry per connected key, built by the Scenario's
  * rules (ScenarioComposer `perKeyAdapterOutput` +
  * `buildPerKeyStrategyForBuilderSet`):
- * - only keys in `contributingApiKeyIds` (the Scenario drops manager-side keys
- *   that carry a series but have no toggle row);
+ * - with the capital levels known, exactly the keys in `rows` (293 UI-SPEC S7): a
+ *   key with returns and no capital in the allocation is in neither widget;
+ * - with them unknown, only keys in `contributingApiKeyIds` (the Scenario drops
+ *   manager-side keys that carry a series but have no toggle row);
  * - a key with an empty series is skipped;
  * - named by `apiKeyLabelById`, falling back to the Scenario's neutral
  *   `CONNECTED_KEY_FALLBACK_NAME`, never the raw id;
- * - weighted by the key's equity share, Σ `holdingEquityContributionLocal` over
- *   its holdings, clamped at 0: the Scenario's raw weight. RiskDecomposition
- *   renormalizes, and falls back to equal weights when every weight is 0 (a
- *   book with no reported holdings), so there is no second fallback here.
+ * - weighted by the key's capital, the USD level the daily compose stored for it
+ *   (`keyTerminals`, Phase 293 EXPO-03). A key without one has a null weight,
+ *   never 0 and never its holdings: a key can hold capital and report no holdings
+ *   rows (Deribit). RiskDecomposition divides by the sum.
  */
 function perKeyStrategies(
   payload: MyAllocationDashboardPayload,
+  rows: StrategyRow[] | null,
 ): RiskWidgetData["strategies"] {
   const labels = apiKeyLabelById(payload.apiKeys ?? []);
-  const equity = new Map<string, number>();
-  for (const h of payload.holdingsSummary ?? []) {
-    if (!h.api_key_id) continue;
-    // 167.1.1.2 D-06: an unreported derivative P&L is `null`; its weight stays
-    // 0 (`?? 0`), because weights are not disclosed totals.
-    equity.set(
-      h.api_key_id,
-      (equity.get(h.api_key_id) ?? 0) + (holdingEquityContributionLocal(h) ?? 0),
-    );
-  }
+  const capital = new Map((rows ?? []).map((r) => [r.apiKeyId, r.capitalUsd]));
   const contributing = new Set(payload.contributingApiKeyIds ?? []);
   const out: RiskWidgetData["strategies"] = [];
   for (const [keyId, returns] of Object.entries(
     payload.perKeyReturnsByApiKeyId ?? {},
   )) {
-    if (!contributing.has(keyId)) continue;
+    if (rows ? !capital.has(keyId) : !contributing.has(keyId)) continue;
     if (!returns || returns.length === 0) continue;
     const name = labels.get(keyId) ?? CONNECTED_KEY_FALLBACK_NAME;
     out.push({
       strategy_id: keyId,
       alias: name,
-      current_weight: Math.max(0, equity.get(keyId) ?? 0),
+      current_weight: capital.get(keyId) ?? null,
       strategy: {
         id: keyId,
         name,
@@ -95,6 +112,31 @@ function perKeyStrategies(
     });
   }
   return out;
+}
+
+/**
+ * The rows that are not in the decomposition: no returns to use, or (still in the
+ * correlation matrix) not priced for a day, so without a weight.
+ */
+function excludedKeys(
+  rows: StrategyRow[],
+  strategies: RiskWidgetData["strategies"],
+): BookRiskInput["decompositionExcluded"] {
+  const withReturns = new Set(strategies.map((s) => s.strategy_id));
+  const noReturns: string[] = [];
+  const byDay = new Map<string, string[]>();
+  for (const { apiKeyId, label, incompleteDay } of rows) {
+    if (!withReturns.has(apiKeyId)) noReturns.push(label);
+    else if (incompleteDay !== null)
+      byDay.set(incompleteDay, [...(byDay.get(incompleteDay) ?? []), label]);
+  }
+  const sorted = (labels: string[]) => labels.sort((a, b) => a.localeCompare(b));
+  return {
+    noReturns: sorted(noReturns),
+    notPriced: [...byDay.keys()]
+      .sort()
+      .map((day) => ({ day, labels: sorted(byDay.get(day)!) })),
+  };
 }
 
 function withoutPrecomputedCorrelation(

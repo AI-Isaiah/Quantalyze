@@ -113,6 +113,14 @@ describe("RiskTabPanel — decomposition and correlation over the Scenario's per
       ],
       perKeyReturnsByApiKeyId: { [keyA]: perKey(3), [keyB]: perKey(7) },
       contributingApiKeyIds: [keyA, keyB],
+      // The decomposition needs each key's capital level to weigh it.
+      keyTerminals: [keyA, keyB].map((apiKeyId) => ({
+        apiKeyId,
+        levelUsd: 50_000,
+        pricedThrough: "2026-03-04",
+        readingDay: null,
+        basis: null,
+      })),
     });
   }
 
