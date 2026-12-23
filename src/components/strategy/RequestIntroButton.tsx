@@ -294,7 +294,7 @@ export function RequestIntroButton({
               {mandateOpen && (
                 <div className="mt-3 space-y-3">
                   <Textarea
-                    label="Mandate details"
+                    label="Horizon and constraints"
                     value={mandateFreeform}
                     onChange={(e) => setMandateFreeform(e.target.value)}
                     rows={2}

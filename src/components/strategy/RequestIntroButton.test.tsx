@@ -394,7 +394,7 @@ describe("RequestIntroButton — attest step (194.2)", () => {
       target: { value: MSG },
     });
     fireEvent.click(screen.getByRole("button", { name: /Add mandate context/ }));
-    fireEvent.change(screen.getByLabelText(/Mandate details/), {
+    fireEvent.change(screen.getByLabelText("Horizon and constraints"), {
       target: { value: "Two-year horizon" },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));

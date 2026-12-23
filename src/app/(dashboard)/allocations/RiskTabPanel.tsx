@@ -50,7 +50,7 @@ const RISK_TILES: readonly RiskTile[] = [
   { id: "risk-decomposition", title: "Risk by strategy", unit: "Share of total risk", chart: true },
   { id: "alpha-beta-decomposition", title: "Alpha and beta", unit: "Against BTC", chart: true },
   { id: "regime-detector", title: "Return trend", unit: "50-day against 200-day average", dated: true },
-  { id: "correlation-matrix", title: "Correlation", unit: "Daily returns, pair by pair" },
+  { id: "correlation-matrix", title: "How the returns move together", unit: "Correlation, pair by pair" },
 ];
 
 export function RiskTabPanel(props: MyAllocationDashboardPayload) {

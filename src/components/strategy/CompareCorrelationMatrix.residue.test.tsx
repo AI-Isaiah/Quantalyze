@@ -132,7 +132,7 @@ describe("CompareCorrelationMatrix: panel, colours and semantics (315)", () => {
 
   it("is a titled panel with row and column headers", () => {
     render(<CompareCorrelationMatrix items={picks()} />);
-    expect(screen.getByRole("region", { name: "Correlation" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "How the returns move together" })).toBeInTheDocument();
     expect(screen.getAllByRole("rowheader")).toHaveLength(3);
     expect(screen.getAllByRole("columnheader")).toHaveLength(4);
   });

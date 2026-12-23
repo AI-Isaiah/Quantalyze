@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import { correlationBg, textColor } from "@/components/portfolio/CorrelationHeatmap";
 import { DataPanel } from "@/components/ui/DataPanel";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { Term } from "@/components/ui/Term";
 import { Table, TableBody, TableHead, TableHeaderCell } from "@/components/ui/Table";
 import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import { pearson } from "@/lib/return-stats";
@@ -87,7 +88,7 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
 
   if (items.length < 2) {
     return (
-      <DataPanel title="Correlation of daily returns" headingLevel={2}>
+      <DataPanel title="How the returns move together" headingLevel={2}>
         <p className="py-8 text-center text-sm text-text-muted">
           Select at least 2 strategies to see correlation.
         </p>
@@ -97,13 +98,19 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
 
   return (
     <DataPanel
-      title="Correlation of daily returns"
+      title="How the returns move together"
       headingLevel={2}
       stamp={`Last ${TRAILING_DAYS} daily returns of each`}
-      note={`Correlation of daily returns, from -1 to 1, over the days two strategies share. A dash means fewer than ${MIN_OVERLAP} shared days, or returns that do not vary.`}
+      note={
+        <>
+          <Term k="correlation">Correlation</Term> of daily returns, from -1 to 1, over the days two
+          strategies share. A dash means fewer than {MIN_OVERLAP} shared days, or returns that do not
+          vary.
+        </>
+      }
       flush
     >
-      <ResponsiveTable label="Correlation of daily returns" className="@container">
+      <ResponsiveTable label="How the returns move together" className="@container">
         <Table aria-label="Correlation of daily returns">
           <TableHead>
             <tr>

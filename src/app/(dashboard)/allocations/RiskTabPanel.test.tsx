@@ -36,6 +36,6 @@ describe("RiskTabPanel", () => {
     }
     expect(getByRole("region", { name: "Value at risk" }).textContent).toContain("Dec\u00a020,\u00a02026");
     // The correlation pairs do not share one last day, so no date is claimed.
-    expect(getByRole("region", { name: "Correlation" }).textContent).not.toContain("2026");
+    expect(getByRole("region", { name: "How the returns move together" }).textContent).not.toContain("2026");
   });
 });

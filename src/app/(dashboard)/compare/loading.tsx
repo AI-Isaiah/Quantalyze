@@ -81,7 +81,7 @@ export default function CompareLoading() {
           <Skeleton className="h-[320px] w-full" />
         </DataPanel>
 
-        <DataPanel title="Correlation of daily returns" headingLevel={2}>
+        <DataPanel title="How the returns move together" headingLevel={2}>
           <Skeleton className="h-[176px] w-full" />
         </DataPanel>
       </div>
