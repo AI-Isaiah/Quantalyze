@@ -214,8 +214,8 @@ Plans:
 - [x] 155.2-09-PLAN.md — `csv_source` classified from the code that writes it (MT5-15 machine side)
 - [x] 155.2-10-PLAN.md — Full-verdict preparation: run day and instant-T settled by the founder
 - [x] 155.2-11-PLAN.md — Gate B readings: the worksheet completed from the November broker statements, and a preliminary Gate B dry run
-- [ ] 155.2-12-PLAN.md — Re-run after the fixes are live and produce the full parity verdict (the three founder answers are in, 2026-12-22; waits on a fresh capture after the first nightly run since the MT5 login)
-- [ ] 155.2-13-PLAN.md — Criterion 3: every surface in the founder's signed-in browser
+- [x] 155.2-12-PLAN.md — Re-run after the fixes are live and produce the full parity verdict (2026-12-23: all three accounts pass Gate A, Gate B and instant-T; FX-AI_V under a named exception)
+- [x] 155.2-13-PLAN.md — Criterion 3: every surface in a signed-in browser (read by an agent 2026-12-23, a named deviation; the founder's acceptance is asked in plan 14)
 - [ ] 155.2-14-PLAN.md — Founder-only exits: written rulings and the live MT5-GOAL-01 confirmation
 - [x] 155.2-15-PLAN.md — Gap closure G3-1 (a): the stored-curve reader includes the first-day return (TS and Python twin)
 - [x] 155.2-16-PLAN.md — Gap closure G4-1 (b): a key-mode derive enqueues the analytics recompute of its linked strategy
@@ -778,7 +778,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 155.2. LIVEPARITY | 14/17 | In progress; plan 11 done 2026-12-22 from the November broker statements, the founder's three Gate B rulings are in (2026-12-22), plan 12 waits on a fresh capture; verification human_needed since 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the verdict waits on the founder items, plans 11, 12, 13 and 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
+| 155.2. LIVEPARITY | 16/17 | In progress; plan 12 done 2026-12-23: MM2, MM3 and FX-AI_V pass every gate and instant-T, FX-AI_V under D-155.2-CAPTURE-1. Plan 13 done 2026-12-23: every surface that can be read per account matches, read by an agent. Plan 14 (the founder's part) and F-155.2-05/06 are open; verification human_needed since 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the phase waits on plan 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 271. BALCHG | 0/? | Not started | - |
