@@ -6,7 +6,7 @@
 -- and authenticated on its own terms: row-level security and grants are the only control there. This
 -- gate re-reads that state on every run, so a later migration that widens it goes RED here.
 --
--- THE FOURTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
+-- THE FIFTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
 --   FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC   four server-only functions are not callable by
 --                 anon or authenticated.
 --   FN-SVC        service_role still calls all four.
@@ -22,15 +22,16 @@
 --   CR-UPDATE     the strategy's owner cannot UPDATE an intro request directly.
 --   CR-INSERT     a signed-in INSERT of an intro request names only the columns /api/intro writes.
 --   CR-KEEP       the owner still reads that request, and service_role still updates it.
+--   STORAGE-WRITE no policy lets a client write a file to any storage bucket (migration 20261224056030).
 --
 -- pgTAP is NOT installed (CLAUDE.md): plain PL/pgSQL with RAISE. One transaction, ending in ROLLBACK,
 -- so nothing is left behind.
 --
 -- Usage: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_direct_database_access.sql
 --
--- Every twin is a post-apply `sql` step: an edit of the migration would trip its own verification
+-- Every twin but STORAGE-WRITE's is a post-apply `sql` step: an edit of the migration would trip its own verification
 -- block during the apply and the gate would never run. Schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql","scripts/pg-lane/fixtures/56-fixture-storage-upload-policy.sql","supabase/migrations/20261224056030_no_client_upload_to_storage.sql"]}
 
 BEGIN;
 
@@ -280,7 +281,18 @@ BEGIN
       v_n, has_table_privilege('service_role', 'public.contact_requests', 'UPDATE');
   END IF;
 
-  RAISE NOTICE 'ALL 14 ARMS EXECUTED (FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC, FN-SVC, DEFAULT-FN, CENSUS-ANON, CENSUS-AUTH, PS-ANON, PS-OTHER, PS-OWNER, CR-UPDATE, CR-INSERT, CR-KEEP)';
+  -- ===== ARM STORAGE-WRITE - no client writes a file to storage; the server's role needs no policy =====
+  -- WHY: a bucket without limits takes any file of any size. A new upload feature sets its bucket's limits first.
+  -- RED-UNDER: leave the unused upload policy in place.
+  -- RED-UNDER-M: {"arm":"STORAGE-WRITE","apply":[{"kind":"edit","file":"supabase/migrations/20261224056030_no_client_upload_to_storage.sql","find":"DROP POLICY IF EXISTS portfolio_docs_owner_upload ON storage.objects;","replace":"","occurrences":1}]}
+  SELECT string_agg(policyname::text, ', ' ORDER BY policyname) INTO v_bad
+    FROM pg_policies
+   WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd IN ('INSERT', 'UPDATE', 'ALL') AND permissive = 'PERMISSIVE';
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (STORAGE-WRITE): these policies let a client write to storage: %', v_bad;
+  END IF;
+
+  RAISE NOTICE 'ALL 15 ARMS EXECUTED (FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC, FN-SVC, DEFAULT-FN, CENSUS-ANON, CENSUS-AUTH, PS-ANON, PS-OTHER, PS-OWNER, CR-UPDATE, CR-INSERT, CR-KEEP, STORAGE-WRITE)';
 END $$;
 
 ROLLBACK;
