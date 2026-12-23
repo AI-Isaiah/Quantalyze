@@ -18,3 +18,7 @@ LOW and INFO (not fixed): the causes of a `null` are not counted in a log; a few
 No HIGH, no MEDIUM. HIGH-1 is closed. LOW, not fixed: a same-day round trip keeps the earlier day (added to D-04 as limit 3); an MT5 commission booked a day after the loss reads `null`; no arm pins the one-cent size of the later-P&L rule; the debit test needs a key without returns.
 
 Outside this diff, put to the founder: an MT5 key that loses everything to exactly 0.00 is an exit candidate, the replay refuses it, and Phase 289 leaves a refused candidate unnamed on purpose. It is in no list, so no line can print for it. The book is blocked as untrustworthy (`dropped_key`) meanwhile.
+
+## PR-B (code reviewer, commit `6acae871d`)
+
+No HIGH, no MEDIUM. LOW, not fixed: a damaged day is not told apart from an honest `null` in a log, and no arm pins that; the payload field's comment does not mention `day`; no arm mounts the dashboard with a `nonpositive` omission; the line prints the last counted day for an exit and the first day without capital for an omission.
