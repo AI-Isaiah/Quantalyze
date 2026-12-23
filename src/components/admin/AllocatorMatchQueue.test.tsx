@@ -1153,8 +1153,14 @@ describe("<AllocatorMatchQueue> - an intro that sent no mail says so", () => {
     render(<AllocatorMatchQueue allocatorId={ALLOCATOR_ID} />);
   }
 
+  const queueReads = () =>
+    vi.mocked(fetch).mock.calls.filter(([, init]) => (init?.method ?? "GET") === "GET")
+      .filter(([url]) => !String(url).includes("/holdings")).length;
+
   /** Sends the intro of the nth shortlist card and waits for the reload. */
   async function sendIntro(nth: number, noEmail: boolean) {
+    await screen.findAllByRole("button", { name: "Send intro \u2192" });
+    const before = queueReads();
     fireEvent.click((await screen.findAllByRole("button", { name: "Send intro \u2192" }))[nth]);
     await screen.findByRole("combobox", { name: /Underperformer/ });
     fireEvent.click(screen.getByRole("button", { name: "Send intro" }));
@@ -1163,7 +1169,29 @@ describe("<AllocatorMatchQueue> - an intro that sent no mail says so", () => {
       expect(screen.queryByRole("combobox", { name: /Underperformer/ })).toBeNull(),
     );
     await screen.findAllByRole("button", { name: "Send intro \u2192" });
+    expect(queueReads()).toBe(before + 1);
   }
+
+  it("a reload behind an open intro panel keeps the panel and its note", async () => {
+    mount(true);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Send intro \u2192" }))[0]);
+    await screen.findByRole("combobox", { name: /Underperformer/ });
+    fireEvent.change(screen.getByLabelText(/Your note/), { target: { value: "Typed by hand" } });
+    // Held open, so the reload's loading state is really drawn.
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method !== "POST") await held;
+      return answer(input, init);
+    });
+    const before = queueReads();
+    fireEvent.click(screen.getAllByRole("button", { name: "Recompute now" })[0]);
+    await waitFor(() => expect(queueReads()).toBe(before + 1));
+    expect(screen.getByLabelText(/Your note/)).toHaveValue("Typed by hand");
+    await act(async () => release());
+    expect(screen.getByLabelText(/Your note/)).toHaveValue("Typed by hand");
+  });
 
   it("two intros in a row leave two notes, each naming its strategy", async () => {
     mount(false);

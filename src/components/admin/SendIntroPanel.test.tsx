@@ -178,7 +178,7 @@ describe("SendIntroPanel — a stored introduction that needs follow-up", () => 
     await act(async () => {
       fireEvent.click(screen.getByRole("button", { name: /send intro/i }));
     });
-    expect(await screen.findByRole("status")).toHaveTextContent(text);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(text));
     expect(onSuccess).not.toHaveBeenCalled();
     expect(screen.getByRole("button", { name: /send intro/i })).toBeDisabled();
 
@@ -186,6 +186,59 @@ describe("SendIntroPanel — a stored introduction that needs follow-up", () => 
     expect(onSuccess).toHaveBeenCalledTimes(1);
     expect(onSuccess).toHaveBeenCalledWith(noEmail);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  async function send() {
+    await screen.findByRole("combobox");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /send intro/i }));
+    });
+  }
+
+  it.each([
+    ["the close button", () => fireEvent.click(screen.getByRole("button", { name: "Close" }))],
+    ["Esc", () => fireEvent(screen.getByRole("dialog"), new Event("close"))],
+  ])("%s after a notice refreshes the queue like Done", async (_label, close) => {
+    installRoutedFetch({
+      holdings: [{ id: "h1", name: "Old Strat" }],
+      sendResponse: { ok: true, body: { email_configured: false } },
+    });
+    const { onSuccess, onClose } = renderPanel();
+    // The region is there before its text, or a screen reader misses the text.
+    expect(screen.getByRole("status")).toBeEmptyDOMElement();
+    await send();
+    close();
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("closing after an answer that did not say 'stored' still refreshes the queue", async () => {
+    installRoutedFetch({
+      holdings: [{ id: "h1", name: "Old Strat" }],
+      sendResponse: { ok: true, body: { was_already_sent: true } },
+    });
+    const { onSuccess, onClose } = renderPanel();
+    await send();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onSuccess).toHaveBeenCalledExactlyOnceWith(false);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("cannot be closed while it sends, and closes without a refresh before that", async () => {
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes("/send-intro")
+        ? new Promise<Response>(() => {})
+        : ({ ok: true, status: 200, json: async () => ({ holdings: [{ id: "h1", name: "Old Strat" }] }) } as Response)));
+    const { onSuccess, onClose } = renderPanel();
+    await screen.findByRole("combobox");
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSuccess).not.toHaveBeenCalled();
+    await send();
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    fireEvent(screen.getByRole("dialog"), new Event("close"));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(onSuccess).not.toHaveBeenCalled();
   });
 });
 

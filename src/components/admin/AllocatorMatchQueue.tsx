@@ -487,10 +487,12 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
 
   // ─── Render ─────────────────────────────────────────────────────────
 
-  if (loading) {
+  // An open intro panel stays mounted through a reload: it holds a typed note, a request
+  // on its way, or a message nobody has read yet.
+  if (loading && !sendIntroFor) {
     return <MatchQueueSkeleton />;
   }
-  if (error || !data) {
+  if ((error && !sendIntroFor) || !data) {
     return (
       <Card className="border-negative/40">
         {/* The announcement is the ONLY channel here: this branch returns

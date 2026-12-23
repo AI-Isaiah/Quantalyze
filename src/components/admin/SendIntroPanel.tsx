@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { Drawer } from "@/components/ui/Drawer";
 import { FormError } from "@/components/ui/FormError";
+import { LiveRegion } from "@/components/ui/LiveRegion";
 import { Textarea } from "@/components/ui/Textarea";
 import { displayStrategyName } from "@/lib/strategy-display";
 import { isDiscoveryVisible } from "@/lib/visibility";
@@ -34,6 +35,7 @@ export function SendIntroPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The introduction is stored, but the founder still has something to do.
+  const [attempted, setAttempted] = useState(false);
   const [notice, setNotice] = useState<{ text: string; noEmail: boolean } | null>(null);
 
   // Phase 5 — holdings dropdown state
@@ -113,6 +115,7 @@ export function SendIntroPanel({
       setError("Select the underperformer being replaced");
       return;
     }
+    setAttempted(true);
     setSubmitting(true);
     setError(null);
     try {
@@ -154,8 +157,9 @@ export function SendIntroPanel({
     }
   }
 
-  // After a stored introduction, closing must also refresh the queue.
-  const close = notice ? () => onSuccess(notice.noEmail) : onClose;
+  // After any send, closing also refreshes the queue: an answer lost on the way, or
+  // "already exists", leaves an introduction stored that the queue does not show.
+  const close = attempted ? () => onSuccess(notice?.noEmail ?? false) : onClose;
 
   return (
     <Drawer
@@ -258,9 +262,8 @@ export function SendIntroPanel({
         />
 
         <FormError>{error}</FormError>
-        {notice && (
-          <p role="status" className="text-small text-text-primary">{notice.text}</p>
-        )}
+        <LiveRegion message={notice?.text ?? null} />
+        {notice && <p className="text-small text-text-primary">{notice.text}</p>}
 
         <div className="flex items-center gap-2">
           <Button
