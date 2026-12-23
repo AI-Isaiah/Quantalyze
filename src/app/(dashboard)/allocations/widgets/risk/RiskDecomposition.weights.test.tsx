@@ -76,7 +76,7 @@ function book(
       { id: K2, exchange: "deribit", label: "Options" },
     ],
     perKeyReturnsByApiKeyId: { [K1]: SERIES_1, [K2]: SERIES_2 },
-    contributingApiKeyIds: [K1, K2],
+    allocatorEligibleApiKeyIds: [K1, K2],
     holdingsSummary: [
       {
         symbol: "BTC",
@@ -154,7 +154,7 @@ const EMPTY = "No strategy data for risk decomposition";
 const oneKey = {
   apiKeys: [{ id: K1, exchange: "binance", label: "Main" }],
   perKeyReturnsByApiKeyId: { [K1]: SERIES_1 },
-  contributingApiKeyIds: [K1],
+  allocatorEligibleApiKeyIds: [K1],
 };
 
 const barCount = (container: HTMLElement) =>
@@ -284,7 +284,7 @@ describe("RiskDecomposition - too few shared days to measure", () => {
         [K2]: SERIES_2,
         [K3]: days === 0 ? [] : SERIES_1.slice(-days),
       },
-      contributingApiKeyIds: [K1, K2, K3],
+      allocatorEligibleApiKeyIds: [K1, K2, K3],
       keyTerminals: [terminal(K1, 60_000), terminal(K2, 30_000), terminal(K3, level)],
     });
 

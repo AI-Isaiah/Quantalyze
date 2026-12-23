@@ -64,6 +64,7 @@ import { parseUnitSwitch } from "@/lib/factsheet/unit-segments";
 import type { BenchmarkPricesOpt } from "@/lib/factsheet/types";
 import {
   API_KEY_USER_COLUMNS,
+  STRATEGY_OWNER_COLUMNS,
   STRATEGY_PUBLIC_COLUMNS,
   type ApiKeyUserColumn,
 } from "./constants";
@@ -89,6 +90,7 @@ import {
 } from "@/app/(dashboard)/allocations/lib/key-data-gaps";
 import type {
   Strategy,
+  OwnerStrategy,
   PublicStrategy,
   StrategyAnalytics,
   PortfolioWithCount,
@@ -180,10 +182,9 @@ import {
  *
  *     1. The bio/years_trading/aum_range columns on `profiles` had column-level
  *        SELECT REVOKE'd from anon + authenticated in migration 012, so a
- *        client with a session token cannot read them at all — bypassing the
- *        legacy `profiles_read_public USING (true)` policy that would
- *        otherwise leak the institutional manager identity to anyone holding
- *        a user_id.
+ *        client with a session token cannot read them at all, on any row.
+ *        Since Phase 305 the row policy `profiles_read_own_or_intro_requester`
+ *        also shows a signed-in user no manager's row.
  *
  *     2. This server-side predicate: only fetch + return manager identity for
  *        `disclosure_tier='institutional'` strategies. Exploratory strategies
@@ -212,7 +213,7 @@ function readDisclosureTier(strategy: unknown): DisclosureTier {
   );
 }
 
-type StrategyWithAnalytics = Strategy & { analytics: StrategyAnalytics };
+type StrategyWithAnalytics = OwnerStrategy & { analytics: StrategyAnalytics };
 
 /**
  * Phase 149 (149-02) — a row for a RANKED strategy list, carrying the
@@ -931,11 +932,11 @@ async function shapeRankingRows(
   strategies: { id: string; strategy_analytics: unknown }[],
 ): Promise<RankedStrategyRow[]> {
   const signals = await readPublicVerificationSignals(
-    strategies.map((s) => (s as unknown as Strategy).id),
+    strategies.map((s) => (s as unknown as OwnerStrategy).id),
   );
 
   return strategies.map((s) => {
-    const strat = s as unknown as Strategy;
+    const strat = s as unknown as OwnerStrategy;
     const a = extractAnalytics(s.strategy_analytics);
     return {
       ...strat,
@@ -1374,12 +1375,12 @@ export async function getMyStrategies(
     // kept `strategy_analytics (*)` here (scoped by `.eq("user_id", userId)` below) is
     // gone: PR-3 refuses `authenticated` the four dollar-valued columns, so even an
     // owner-scoped wildcard read would fail whole with 42501. The strategies half is the
-    // public projection plus `api_key_id` (the owner-read pin's literal) and the analytics
+    // owner projection plus `api_key_id` (the owner-read pin's literal) and the analytics
     // half is the projection the live owner list uses, with no blob. The read has no
     // caller today and is kept narrowed, not deleted: the owner-read pin, the anon census's
     // calibration sample and the compile guard's `OwnerRow` type all reference it.
     .select(
-      `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+      `${STRATEGY_OWNER_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
     )
     .eq("user_id", userId)
     .neq("status", "archived");
@@ -2088,32 +2089,38 @@ async function readPublishedTradeVenues(
  * 2026-12-14 (Phase 285.1 D-04): the row is read with `STRATEGY_PUBLIC_COLUMNS`, which no
  * longer carries `aum` (anon will hold no SELECT on it), so the row type omits it too:
  * reading `aum` off this row is a compile error (ARM-5 in `api-key-id-compile-guard.test.ts`).
+ *
+ * Phase 305: `user_id` is selected for the manager lookup and removed from `strategy`. It is
+ * returned apart, as `ownerUserId`, for the tear sheet's server-side AUM check only; never
+ * pass it to a client component.
  */
 export async function getFactsheetDetail(strategyId: string): Promise<{
   strategy: Omit<PublicStrategy, "aum"> & { discovery_categories?: { slug: string } | null };
   analytics: StrategyAnalytics;
   manager: ManagerIdentity | null;
   disclosureTier: DisclosureTier;
+  ownerUserId: string;
 } | null> {
   // A malformed id is "no such strategy" (a 404), never an outage: strategies.id is
   // uuid, so querying it would answer 22P02 and page Sentry on every probe.
   if (!isUuid(strategyId)) return null;
   const supabase = await createClient();
 
-  const { data: strategy, error } = await withPublishedOnly(
+  const { data: row, error } = await withPublishedOnly(
     supabase
       .from("strategies")
       .select(
-        `${STRATEGY_PUBLIC_COLUMNS}, strategy_analytics (${PUBLIC_ANALYTICS_COLUMNS}, monthly_returns, metrics_json), discovery_categories (slug)`,
+        `${STRATEGY_PUBLIC_COLUMNS}, user_id, strategy_analytics (${PUBLIC_ANALYTICS_COLUMNS}, monthly_returns, metrics_json), discovery_categories (slug)`,
       )
       .eq("id", strategyId),
   )
-    .single<Omit<PublicStrategy, "aum"> & { discovery_categories: { slug: string } | null; strategy_analytics: { daily_returns?: unknown; computed_at: string | null; computation_status: string | null; monthly_returns?: unknown; metrics_json?: unknown } | null }>();
+    .single<Omit<PublicStrategy, "aum"> & { user_id: string; discovery_categories: { slug: string } | null; strategy_analytics: { daily_returns?: unknown; computed_at: string | null; computation_status: string | null; monthly_returns?: unknown; metrics_json?: unknown } | null }>();
 
   // PGRST116 = .single() found no published row: the legitimate not-found.
   // Anything else (42501 after the ANONKEYID grants, timeout, 5xx) is an outage.
   if (error && error.code !== "PGRST116") failAnonRead("getFactsheetDetail", strategyId, error);
-  if (!strategy) return null;
+  if (!row) return null;
+  const { user_id: ownerUserId, ...strategy } = row;
 
   const analytics = extractAnalytics(strategy.strategy_analytics);
   if (!analytics) return null;
@@ -2133,13 +2140,14 @@ export async function getFactsheetDetail(strategyId: string): Promise<{
   const shapedAnalytics = shapeRowAnalytics(analytics, strategyId);
 
   const disclosureTier = readDisclosureTier(strategy);
-  const manager = await loadManagerIdentity(strategy, disclosureTier);
+  const manager = await loadManagerIdentity({ user_id: ownerUserId }, disclosureTier);
 
   return {
     strategy,
     analytics: shapedAnalytics,
     manager,
     disclosureTier,
+    ownerUserId,
   };
 }
 
@@ -3707,7 +3715,8 @@ export interface MyAllocationDashboardPayload {
   allocatorEligibleApiKeyIds: string[];
   /**
    * Phase 151 / AUM-04. The subset of `allocatorEligibleApiKeyIds` that has a
-   * non-empty per-key series — i.e. the keys that can actually project. The
+   * non-empty per-key series AND capital in the allocation (293 D2) — i.e. the
+   * keys that can actually project. The
    * partial-book copy ("{N} of {M} keys not yet contributing") is
    * `contributingApiKeyIds.length` of `allocatorEligibleApiKeyIds.length`.
    *
@@ -6245,8 +6254,13 @@ export const getMyAllocationDashboard = cache(
     // source, where SOME-semantics would present a partial blend as the whole
     // live book (Phase 63 ENGINE-04's mixed-basis honesty invariant).
     const allocatorEligibleApiKeyIds = eligibleKeyIds;
+    // 293 (D2): and capital in the allocation. A scenario weighs its keys by capital, so a key
+    // whose capital is not known cannot be in one: at weight 0 it would drop out unsaid, and
+    // with no known capital at all an added strategy would print as the whole blend.
+    const capitalUsdByKeyId = capitalByKeyId(phase07.keyTerminals ?? null, []);
     const contributingApiKeyIds = allocatorEligibleApiKeyIds.filter(
-      (id) => (perKeyReturnsByApiKeyId[id]?.length ?? 0) > 0,
+      (id) =>
+        (perKeyReturnsByApiKeyId[id]?.length ?? 0) > 0 && (capitalUsdByKeyId[id] ?? 0) > 0,
     );
     const bookEntryGateSatisfied = contributingApiKeyIds.length > 0;
     // Phase 167.2.1.1.1 (NAVMTM) plan 10, D-08: the day recorded equity begins for
@@ -6356,7 +6370,7 @@ export const getMyAllocationDashboard = cache(
           // 155.2 G2: the venue decides each leg's risk clock. Built from the key
           // rows already loaded above; no extra read.
           Object.fromEntries(apiKeys.map((k) => [k.id, k.exchange])),
-          capitalByKeyId(phase07.keyTerminals ?? null, contributingHoldings),
+          capitalUsdByKeyId,
         )
       : emptyLiveBaselineMetrics(phase07.holdingsSummary);
 

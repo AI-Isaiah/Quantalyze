@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
 // queries.ts is server-only; the mount arm below renders the dashboard, which imports it.
@@ -66,6 +66,11 @@ const cellsOf = (r: HTMLElement) => within(r).getAllByRole("cell");
 
 // The founder's sr-only reason for a Return YTD dash (plan 289-13, q6-copy, 2026-12-21).
 const NO_RETURN_SR = "No return to show for this year yet.";
+// A label names a year once it is over (`endedYear`), so the clock stands still inside the fixtures' year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+});
 
 describe("289-06 S2: the breakdown table (BAUM-03, EXPO-02)", () => {
   afterEach(() => cleanup());

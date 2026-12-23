@@ -44,6 +44,12 @@ vi.mock("../lib/book-glance", async (importOriginal) => {
 });
 
 const lsStore = new Map<string, string>();
+// A label names a year once it is over (`endedYear`), so the clock stands still inside the fixtures' year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+});
+
 beforeEach(() => {
   lsStore.clear();
   vi.mocked(bookGlanceFigures).mockClear();

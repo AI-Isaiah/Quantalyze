@@ -440,6 +440,31 @@ describe("ScenarioComposer — Save/Update toolbar + codec Open (Phase 23 Plan 0
     ).toBeInTheDocument();
   });
 
+  // 311 D-15: Enter did nothing, so a named scenario looked saved and was not. It is the
+  // Save button's own handler under the button's own disabled state, so a second Enter
+  // while the first save is in flight must not create a second scenario.
+  it("T_SAVE3b Enter in the name box saves once; Enter again while saving does nothing", async () => {
+    const fetchMock = makeFetchMock(() => ({
+      ok: true,
+      status: 200,
+      json: () => new Promise(() => {}), // the save never settles: it stays in flight
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    renderComposer();
+    fireEvent.click(screen.getByRole("button", { name: /^Save scenario$/i }));
+    const input = screen.getByPlaceholderText(/Name this scenario/i);
+    fireEvent.change(input, { target: { value: "My scenario" } });
+    fireEvent.keyDown(input, { key: "a" });
+    expect(saveCalls(fetchMock)).toHaveLength(0);
+
+    fireEvent.keyDown(input, { key: "Enter" });
+    await waitFor(() => expect(saveCalls(fetchMock)).toHaveLength(1));
+    expect(screen.getByRole("button", { name: /^Save$/i })).toBeDisabled();
+    fireEvent.keyDown(input, { key: "Enter" });
+    expect(saveCalls(fetchMock)).toHaveLength(1);
+  });
+
   // -------------------------------------------------------------------------
   // T_SAVE4 — Open(ok row) → hydrate + loadedScenarioId set → Update visible;
   //           then Update → PUT that row's id

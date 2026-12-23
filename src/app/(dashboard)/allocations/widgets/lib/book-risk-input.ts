@@ -76,8 +76,7 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
  * `buildPerKeyStrategyForBuilderSet`):
  * - with the capital levels known, exactly the keys in `rows` (293 UI-SPEC S7): a
  *   key with returns and no capital in the allocation is in neither widget;
- * - with them unknown, only keys in `contributingApiKeyIds` (the Scenario drops
- *   manager-side keys that carry a series but have no toggle row);
+ * - with them unknown, the keys eligible for the allocation;
  * - a key with an empty series is skipped;
  * - named by `apiKeyLabelById`, falling back to the Scenario's neutral
  *   `CONNECTED_KEY_FALLBACK_NAME`, never the raw id;
@@ -92,12 +91,12 @@ function perKeyStrategies(
 ): RiskWidgetData["strategies"] {
   const labels = apiKeyLabelById(payload.apiKeys ?? []);
   const capital = new Map((rows ?? []).map((r) => [r.apiKeyId, r.capitalUsd]));
-  const contributing = new Set(payload.contributingApiKeyIds ?? []);
+  const eligible = new Set(payload.allocatorEligibleApiKeyIds ?? []);
   const out: RiskWidgetData["strategies"] = [];
   for (const [keyId, returns] of Object.entries(
     payload.perKeyReturnsByApiKeyId ?? {},
   )) {
-    if (rows ? !capital.has(keyId) : !contributing.has(keyId)) continue;
+    if (rows ? !capital.has(keyId) : !eligible.has(keyId)) continue;
     if (!returns || returns.length === 0) continue;
     const name = labels.get(keyId) ?? CONNECTED_KEY_FALLBACK_NAME;
     out.push({

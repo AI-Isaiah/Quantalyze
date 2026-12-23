@@ -6114,6 +6114,25 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     expect(screen.getByTestId("scenario-aum-input")).toHaveValue(100_000);
   });
 
+  // While the history is rebuilt no key's capital is known. The payload then has no
+  // contributing key, so the scenario of the allocation is not offered and the reason is said.
+  it("does not offer a scenario of the allocation while the capital is not known, and says why", () => {
+    renderPerKey(
+      makePerKeyPayload({
+        holdingsSummary: [PK_HOLDING_A],
+        keyTerminals: null,
+        contributingApiKeyIds: [],
+        bookEntryGateSatisfied: false,
+        equityHistoryState: "rebuilding",
+        equityHistoryRebuildReason: "derivation_rejected",
+      }),
+    );
+    expect(screen.queryByRole("radio", { name: "From my allocation" })).toBeNull();
+    expect(screen.getByTestId("scenario-ownbook-rebuilding").textContent).not.toBe("");
+    expect(screen.queryByTestId("scenario-constituent-fallback")).toBeNull();
+    expect(screen.queryByText(/no live capital connected/)).toBeNull();
+  });
+
   // -------------------------------------------------------------------------
   // CONSTIT-01 — per-key sources render as uniform constituent rows in the ONE
   // unified list (no separate "Data sources" section / group).
@@ -13057,7 +13076,7 @@ describe("ScenarioComposer — AUM-04 split book-entry gate (partial book)", () 
   /** The UI-SPEC copy template, typed out here rather than imported — an oracle
    *  that reads the source's own string would pass against any string. */
   const PARTIAL_NOTE_COPY =
-    "2 of 4 keys not yet contributing — no per-key history yet.";
+    "2 of 4 keys not yet contributing — no per-key history or no capital in your allocation yet.";
 
   it("AUM-04 Test 5: only CONTRIBUTING keys get a toggle row — a non-contributing key renders no dead 0.000 row (Pitfall 4)", () => {
     const { payload } = partialBook({
@@ -16698,7 +16717,7 @@ describe("ScenarioComposer — review round 2: partial-book dollars (F2/F4/F5)",
     // Typed out, not imported: an oracle that reads the source's own string
     // would pass against any string.
     expect(note.textContent).toBe(
-      "Models 2 of 4 keys — the ones with a return series.",
+      "Models 2 of 4 keys — the ones with a return series and capital in your allocation.",
     );
     // Steady-state disclosure, matching the sibling partial-book note's voice:
     // muted, never amber, never an alert.

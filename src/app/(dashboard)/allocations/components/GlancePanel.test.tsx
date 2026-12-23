@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 // queries.ts is server-only; the SFH-01 test reads its `emptyLiveBaselineMetrics`
@@ -191,6 +191,11 @@ function aumPayload(over: Partial<MyAllocationDashboardPayload> = {}) {
     ...over,
   });
 }
+// A label names a year once it is over (`endedYear`), so the clock stands still inside the fixtures' year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+});
 
 describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
   afterEach(() => cleanup());

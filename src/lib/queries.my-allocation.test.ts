@@ -1865,6 +1865,30 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
     const result = await getMyAllocationDashboard("user-1");
 
     expect(result.liveBaselineMetrics.ytdTwr!).toBeCloseTo(1.004 ** 13 - 1, 4);
+    expect(result.contributingApiKeyIds).toEqual(["key-A", "key-B"]);
+  });
+
+  it("293 D2: a key with returns and no known capital is not in the scenario's book, and with no capital known there is none", async () => {
+    // At weight 0 the key would leave the blend unsaid, and an added strategy beside only such
+    // keys would print as the whole scenario.
+    activeKeyA();
+    state.apiKeys.push({ ...state.apiKeys[0], id: "key-B", label: "key-B" });
+    seedHoldingsKeyA(30_000);
+    state.csvDailyReturns = ["key-A", "key-B"].flatMap((id) =>
+      ASOF.map((date) => ({ api_key_id: id, allocator_id: "user-1", date, daily_return: 0.01 })),
+    );
+    seedCapital();
+    const { getMyAllocationDashboard } = await import("./queries");
+    const one = await getMyAllocationDashboard("user-1");
+    expect(one.allocatorEligibleApiKeyIds).toEqual(["key-A", "key-B"]);
+    expect(one.contributingApiKeyIds).toEqual(["key-A"]);
+
+    state.allocatorEquityDerived = [];
+    const none = await getMyAllocationDashboard("user-1");
+    expect(none.keyTerminals).toBeNull();
+    expect(none.contributingApiKeyIds).toEqual([]);
+    expect(none.bookEntryGateSatisfied).toBe(false);
+    expect(none.liveBaselineMetrics.ytdTwr).toBeNull();
   });
 
   it("155.2 G2 SSR call site: two mt5 keys give the 252-basis live baseline, not the 365 one", async () => {
@@ -4565,6 +4589,8 @@ function seedSeriesFor(apiKeyIds: string[]) {
       daily_return: i % 2 === 0 ? 0.01 : -0.005,
     })),
   );
+  // Every key holds capital, so what is in the book is the rule under test and nothing else.
+  seedCapital(Object.fromEntries(state.apiKeys.map((k) => [k.id, 10_000])));
 }
 
 describe("getMyAllocationDashboard — every eligible key, linked or not, is in the owner's allocator book (D-01, founder 2026-10-31; was Phase 151 AUM-04)", () => {

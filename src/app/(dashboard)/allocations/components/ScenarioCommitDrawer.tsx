@@ -139,6 +139,12 @@ export interface ScenarioCommitDrawerProps {
    * never lets it outrank a server-verified figure.
    */
   manualAumUsd?: number;
+  /**
+   * 293 (D2): the sizes on screen are shares of the allocation's capital. Sent as `sizing_base`, so
+   * the server records them on its own reading of that capital and not on the holdings rows, which
+   * a Deribit account does not have. The route takes it for added strategies only.
+   */
+  sizedOnAllocationAum?: boolean;
 }
 
 interface SubmitResponse {
@@ -195,6 +201,7 @@ export function ScenarioCommitDrawer({
   scenarioAum = 0,
   initHoldingsFingerprint = null,
   manualAumUsd,
+  sizedOnAllocationAum = false,
 }: ScenarioCommitDrawerProps) {
   const [state, setState] = useState<SubmitState>({ kind: "idle" });
   // M-0095: keyed by diffKey(d) (stable diff identity), NOT array index, so a
@@ -562,6 +569,8 @@ export function ScenarioCommitDrawer({
           // `client_manual_aum` in the audit trail and never lets it outrank
           // the server-recomputed size (NEW-C18-04).
           ...(manualAumUsd != null && { manual_aum_usd: manualAumUsd }),
+          ...(sizedOnAllocationAum &&
+            diffs.every((d) => d.kind === "voluntary_add") && { sizing_base: "allocation_aum" }),
         }),
         signal: controller.signal,
       });

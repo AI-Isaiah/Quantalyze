@@ -262,6 +262,21 @@ describe("[140.5-05] CsvSubmitStep — branches 2 and 3 on the SECOND client", (
     expect(panel.textContent).not.toContain("per-row breakdown");
   });
 
+  it("the proxy's signed-out 401 says so, blames nothing on us and keeps Submit live", async () => {
+    fetchSpy.mockResolvedValue(
+      jsonResponse({ error: "You are signed out. Sign in again.", code: "DASHBOARD_SIGNED_OUT" }, 401),
+    );
+    mountAndSubmit();
+
+    const panel = await screen.findByTestId("wizard-csv-error");
+    expect(panel.textContent).toContain(
+      "You are signed out, so nothing was submitted. Sign in again in another tab, then submit here.",
+    );
+    expect(panelText()).not.toContain(FOUNDER_TITLE);
+    expect(panelText()).not.toMatch(/succeeded|allocation/i);
+    expect(screen.getByTestId("wizard-csv-submit-cta")).toBeEnabled();
+  });
+
   it("⭐ a NESTED 424 (code at detail.code) is classified, not read as codeless", async () => {
     // The shape `process_key.py` forwards. The old top-level `data.code` read
     // saw `undefined` here and defaulted the whole family to CSV_SUBMIT_FAILED.

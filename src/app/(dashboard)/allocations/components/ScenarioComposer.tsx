@@ -1053,6 +1053,8 @@ export function ScenarioComposer({
   //   Root cause: an owner-manager's ~$460k book (8 keys, 6 strategy-linked)
   //   pinned the old gate FALSE, so blank slate was FORCED, not chosen.
   const canEnterBook = hasLiveBook && (payload.bookEntryGateSatisfied ?? false);
+  // 293 (D2): the capital of the keys is not known, so there is a book but no scenario of it.
+  const bookCapitalUnknown = hasLiveBook && payload.keyTerminals === null;
   // Pitfall 5 (recorded asymmetry) — ⛔ SUPERSEDED by review round 2 F2. It read:
   // "AUM is CUSTODY — the holdings of every active key, manager-side included —
   // while this gate is MODELLING CAPABILITY (allocator keys that have a per-key
@@ -3273,6 +3275,7 @@ export function ScenarioComposer({
   // That state is owned by the partial-book note rendered below the charts.
   const showDataSourcesFallback =
     hasLiveBook &&
+    !bookCapitalUnknown &&
     !payload.perKeyDailiesGateSatisfied &&
     !(payload.bookEntryGateSatisfied ?? false) &&
     (payload.eligibleApiKeyIds ?? []).length > 0;
@@ -5588,6 +5591,9 @@ export function ScenarioComposer({
             type="text"
             value={nameValue}
             onChange={(e) => setNameValue(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" && !savePending) handleNameSubmit();
+            }}
             placeholder="Name this scenario"
             aria-label="Name this scenario"
             className="min-w-[220px] rounded-md border border-border px-3 py-2 text-sm focus:border-accent focus:outline-none focus:ring-2 focus:ring-accent/50"
@@ -5860,7 +5866,7 @@ export function ScenarioComposer({
             className="text-xs text-text-muted"
           >
             Models {allocatorEligibleCount - notYetContributing} of{" "}
-            {allocatorEligibleCount} keys — the ones with a return series.
+            {allocatorEligibleCount} keys — the ones with a return series and capital in your allocation.
           </span>
         )}
       </div>
@@ -6312,11 +6318,12 @@ export function ScenarioComposer({
             with a per-key series yet, so `bookEntryGateSatisfied` is false),
             no own-book line is drawn and there is no comparison to disclose.
             That is D-15's blank-mode exception, and the Overview may still
-            show its rebuilding panel for the same book.
+            show its rebuilding panel for the same book. 293 (D2): except when
+            the rebuild itself is why "From my allocation" is not offered.
             Review C3 SFH-C3-01, Phase 199 plan 15 (D-04): the sentence is the
             registry line the Overview's missing-data message prints for the
             same reason (`OwnBookRebuildingLine`), not a string of this file's. */}
-        {isOwnBookRebuilding && !isBlankMode && (
+        {isOwnBookRebuilding && (!isBlankMode || bookCapitalUnknown) && (
           <p
             data-testid="scenario-ownbook-rebuilding"
             className="mt-2 text-fixed-11 text-text-muted"
@@ -6358,7 +6365,9 @@ export function ScenarioComposer({
             aria-live="polite"
             className="mt-2 text-center text-fixed-11 text-text-muted"
           >
-            Illustrative shape only — no live capital connected
+            {bookCapitalUnknown
+              ? "Illustrative shape only — this scenario has no size"
+              : "Illustrative shape only — no live capital connected"}
           </div>
         )}
       </div>
@@ -6909,7 +6918,7 @@ export function ScenarioComposer({
           className="mt-2 text-xs text-text-muted"
         >
           {notYetContributing} of {allocatorEligibleCount} keys not yet
-          contributing — no per-key history yet.
+          contributing — no per-key history or no capital in your allocation yet.
         </div>
       )}
 
@@ -7162,6 +7171,10 @@ export function ScenarioComposer({
         // server-recomputed path (NEW-C18-04) instead of being re-labelled a
         // client assertion carrying the live-holdings sum.
         manualAumUsd={sanitizedManualAum}
+        // 293 (D2): the size shown rests on the allocation's capital, so the record does too.
+        sizedOnAllocationAum={
+          entryMode === "book" && payload.keyTerminals != null && sanitizedManualAum === undefined
+        }
         // B11 / NEW-C18-10: the holdings fingerprint frozen with these diffs.
         initHoldingsFingerprint={commitFingerprint}
         onSubmitSuccess={() => {

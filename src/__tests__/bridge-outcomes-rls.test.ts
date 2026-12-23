@@ -52,7 +52,9 @@ async function seedStrategy(
 ): Promise<string> {
   const { data, error } = await admin
     .from("strategies")
-    .insert({ user_id: managerId, name: `__test_bridge_rls_${label}` })
+    // Published: the reference guard (migration 20261223030000) refuses a signed-in insert on
+    // another manager's draft before the row policy under test is reached.
+    .insert({ user_id: managerId, name: `__test_bridge_rls_${label}`, status: "published" })
     .select("id")
     .single();
   if (error || !data) {

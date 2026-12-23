@@ -924,9 +924,9 @@ export const POST = withAllocatorAuth(async (req: NextRequest, user: AllocatorUs
   // P&L; a derivative's `value_usd` is its NOTIONAL and enters no figure). The
   // route keeps no private copy of that rule. A derivative whose P&L is not
   // reported is LEFT OUT of the sum and named on the audit row (D-03), never
-  // counted as 0 and never as notional. This is the same figure the composer
-  // and the dashboard show, so the recorded size is the magnitude the allocator
-  // was shown.
+  // counted as 0 and never as notional. 293 (D2): the composer sizes a scenario of the
+  // allocation on each key's capital and sends `sizing_base: "allocation_aum"`, sized
+  // above; this holdings sum sizes every other commit.
   let serverAumUsd = 0;
   // Phase 151 AUM-01 — the CLIENT-ASSERTED portfolio AUM, present only when
   // the allocator typed one. Used ONLY as the fallback denominator below, and

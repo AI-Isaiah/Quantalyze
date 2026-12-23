@@ -5,6 +5,7 @@ import { returnYtd, type StrategyRow } from "@/lib/aum-breakdown";
 import { degradePlainText, degradeSegments } from "@/lib/degrade-warnings";
 import { venueLabel } from "@/lib/display-labels";
 import { formatUsd } from "@/lib/dollar-validation";
+import { endedYear } from "@/lib/ended-year";
 import type { KeyContribution } from "@/lib/book-performance";
 import type { KeyFeed } from "@/lib/key-feeds";
 import type { FailingKeyExit } from "@/lib/queries";
@@ -43,8 +44,13 @@ import { formatDay, formatPercent } from "@/lib/utils";
 /** The founder's sr-only reason for a Return YTD dash (q6-copy). */
 export const NO_RETURN_SR = "No return to show for this year yet.";
 
+/** The dash reason under a header that names a finished year. */
+export const noReturnSr = (year: string | null): string =>
+  year === null ? NO_RETURN_SR : `No return to show for ${year}.`;
+
 /** The sr-only reason for a Contribution YTD dash (293 OI-8): the row's return may print. */
-const NO_CONTRIBUTION_SR = "No contribution to show for this year yet.";
+const noContributionSr = (year: string | null): string =>
+  `No contribution to show for ${year ?? "this year yet"}.`;
 
 /** Whole dollars exactly as `formatUsd` prints them, so the printed rows can be summed honestly. */
 const printedDollars = (n: number): number => Number(n.toFixed(0)) + 0;
@@ -92,15 +98,17 @@ function keyLine2(
 function ReturnYtdCell({
   value,
   fromDay,
+  year,
 }: {
   value: number | null;
   fromDay: string | null;
+  year: string | null;
 }) {
   // A dash is colourless and carries the founder's sr-only reason (q6-copy).
   if (value === null) {
     return (
       <>
-        —<span className="sr-only">{NO_RETURN_SR}</span>
+        —<span className="sr-only">{noReturnSr(year)}</span>
       </>
     );
   }
@@ -121,11 +129,11 @@ function ReturnYtdCell({
   );
 }
 
-function ContributionCell({ value }: { value: number | null }) {
+function ContributionCell({ value, year }: { value: number | null; year: string | null }) {
   if (value === null) {
     return (
       <>
-        —<span className="sr-only">{NO_CONTRIBUTION_SR}</span>
+        —<span className="sr-only">{noContributionSr(year)}</span>
       </>
     );
   }
@@ -186,6 +194,9 @@ export function AumByStrategyTable({
 }) {
   const headingId = useId();
   if (rows.length === 0) return null;
+  // Every figure below is for the calendar year of the AUM day; once that year is over, the
+  // headers name it.
+  const year = endedYear(aum.asOfDay);
   const keyById = new Map(apiKeys.map((k) => [k.id, k]));
   const exitById = new Map(failingKeyExits.map((e) => [e.apiKeyId, e]));
 
@@ -244,11 +255,11 @@ export function AumByStrategyTable({
                   Share of AUM
                 </th>
                 <th scope="col" className="px-4 py-3 text-right font-semibold">
-                  Return YTD
+                  Return {year ?? "YTD"}
                 </th>
                 {hasContributionColumn && (
                   <th scope="col" className="px-4 py-3 text-right font-semibold">
-                    Contribution YTD
+                    Contribution {year ?? "YTD"}
                   </th>
                 )}
                 <th scope="col" className="px-4 py-3 text-right font-semibold">
@@ -323,11 +334,11 @@ export function AumByStrategyTable({
                       {r.capitalUsd === null ? "—" : share(r.capitalUsd)}
                     </td>
                     <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
-                      <ReturnYtdCell value={ytd?.value ?? null} fromDay={ytd?.fromDay ?? null} />
+                      <ReturnYtdCell value={ytd?.value ?? null} fromDay={ytd?.fromDay ?? null} year={year} />
                     </td>
                     {hasContributionColumn && (
                       <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
-                        <ContributionCell value={contributionById.get(r.apiKeyId) ?? null} />
+                        <ContributionCell value={contributionById.get(r.apiKeyId) ?? null} year={year} />
                       </td>
                     )}
                     <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
@@ -352,11 +363,11 @@ export function AumByStrategyTable({
                   {formatPercent(1, 1, { signed: false })}
                 </td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
-                  <ReturnYtdCell value={totalYtdTwr} fromDay={null} />
+                  <ReturnYtdCell value={totalYtdTwr} fromDay={null} year={year} />
                 </td>
                 {hasContributionColumn && (
                   <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
-                    <ContributionCell value={totalContribution} />
+                    <ContributionCell value={totalContribution} year={year} />
                   </td>
                 )}
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">

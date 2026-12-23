@@ -29,7 +29,7 @@ function payload(
     apiKeys: [],
     holdingsSummary: [],
     perKeyReturnsByApiKeyId: {},
-    contributingApiKeyIds: [],
+    allocatorEligibleApiKeyIds: [],
     equityHistoryState: "ready",
     equityDailyReturns: bookReturns,
     unrelatedField: { keep: "me" },
@@ -125,7 +125,7 @@ function perKeyPayload(over: Partial<Record<string, unknown>> = {}) {
       // drops it, so the Risk tab must too.
       [keyManager]: seriesA,
     },
-    contributingApiKeyIds: [keyA, keyB],
+    allocatorEligibleApiKeyIds: [keyA, keyB],
     holdingsSummary: [
       holding(keyA, "spot", 1000, null),
       // A derivative contributes its unrealized P&L, never its notional.
@@ -200,7 +200,7 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
         payload({
           apiKeys: ["A", "B", "C", "D", "E"].map((id) => ({ id, exchange: "binance", label: id })),
           perKeyReturnsByApiKeyId: { A: seriesA, C: seriesB, D: seriesA, E: seriesB },
-          contributingApiKeyIds: ["A", "C", "D", "E"],
+          allocatorEligibleApiKeyIds: ["A", "C", "D", "E"],
           keyTerminals: [terminal("A", 60_000), terminal("B", 30_000), terminal("E", 40_000)],
           unpricedNativeAccounts: [
             { apiKeyId: "C", label: "C", kind: "dated", day: "2027-03-15", input: null },
@@ -220,7 +220,7 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
       const oneKey = [{ id: "A", exchange: "binance", label: "A" }];
       expect(setOf().soleStrategy).toBe(false);
       expect(setOf(one).soleStrategy).toBe(true);
-      expect(setOf({ keyTerminals: null, contributingApiKeyIds: ["A"] }).soleStrategy).toBe(false);
+      expect(setOf({ keyTerminals: null, allocatorEligibleApiKeyIds: ["A"] }).soleStrategy).toBe(false);
       expect(setOf({ keyTerminals: null, apiKeys: oneKey }).soleStrategy).toBe(true);
     });
 
@@ -231,10 +231,10 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
       });
     });
 
-    // A revoked key leaves `contributingApiKeyIds` at once and keeps its capital and its
+    // A revoked key leaves `allocatorEligibleApiKeyIds` at once and keeps its capital and its
     // returns until the next recompute: "it has no daily returns yet" would be false.
     it("a key with capital and returns stays in, whether or not it still contributes to the Scenario", () => {
-      const out = setOf({ contributingApiKeyIds: ["A", "C", "D"] });
+      const out = setOf({ allocatorEligibleApiKeyIds: ["A", "C", "D"] });
       expect(weights(out)).toEqual({ A: 60_000, C: null, E: 40_000 });
       expect(out.decompositionExcluded.noReturns).toEqual(["Binance — B"]);
     });

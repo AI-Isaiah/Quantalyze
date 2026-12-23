@@ -12,6 +12,7 @@ import { useTapPin } from "@/hooks/useTapPin";
 import { CustomRangePicker } from "../../components/CustomRangePicker";
 import { WidgetState } from "../../components/WidgetState";
 import { isWidgetStateV2Enabled } from "@/lib/widget-state-flag";
+import { endedYear } from "@/lib/ended-year";
 import { formatRelativeTime, formatDay, formatDayTime, MONTH_ABBR } from "@/lib/utils";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { Term } from "@/components/ui/Term";
@@ -422,6 +423,11 @@ function computeAnchorFromFirstPositive(points: DailyPoint[]): DailyPoint[] {
     date: p.date,
     value: Number((p.value / base).toFixed(6)),
   }));
+}
+
+/** A period's text, on its button and beside its return. "YTD" shows the year of the last point, so it names that year once it is over. */
+function periodText(p: Period, points: DailyPoint[]): string {
+  return (p === "YTD" && endedYear(points[points.length - 1]?.date)) || p;
 }
 
 /**
@@ -1494,7 +1500,7 @@ export function EquityChart({
                   letterSpacing: "0.04em",
                 }}
               >
-                {p}
+                {periodText(p, composite)}
               </button>
             );
           })}
@@ -1593,7 +1599,7 @@ export function EquityChart({
               know "where the line ends up". Sits at the right edge of
               the header next to the sync stamp. */}
           <div
-            aria-label={`Return over ${period}`}
+            aria-label={`Return over ${periodText(period, composite)}`}
             style={{
               display: "flex",
               alignItems: "baseline",
@@ -1611,7 +1617,7 @@ export function EquityChart({
                 color: "var(--color-text-muted)",
               }}
             >
-              {period}
+              {periodText(period, composite)}
             </span>
             <span
               style={{
@@ -2523,7 +2529,7 @@ function EquityChartWidgetInner({
                       : "bg-surface-subtle text-text-2 border-border hover:bg-surface")
                   }
                 >
-                  {p}
+                  {periodText(p, anchored)}
                 </button>
               );
             })}
@@ -2557,11 +2563,11 @@ function EquityChartWidgetInner({
               chart has no point to draw (it shows its warm-up text). */}
           {anchored.length > 0 && (
             <div
-              aria-label={`Return over ${period}`}
+              aria-label={`Return over ${periodText(period, anchored)}`}
               className="flex items-baseline gap-1 font-mono tabular-nums"
             >
               <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-text-muted">
-                {period}
+                {periodText(period, anchored)}
               </span>
               <span
                 className="text-sm font-semibold tabular-nums"

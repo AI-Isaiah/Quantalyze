@@ -327,6 +327,14 @@ describe("every kind", () => {
         `2026-12:${ID}`,
       ),
     ],
+    [
+      "warning",
+      "Factsheet benchmark prices are out of date",
+      asSent(
+        { kind: "factsheet_prices_stale", files: ["eth", "gld"], oldest: "2026-05-08" },
+        "2026-05-08:2026-12",
+      ),
+    ],
   ] as const;
 
   it.each(rows)(
@@ -606,6 +614,18 @@ describe("repeated readings", () => {
     await sendFounderAlert(silent(null));
     expect(wire.requests).toHaveLength(2);
     expect(wire.requests[1].event.fingerprint?.[2]).toBe("never");
+  });
+
+  it("factsheet_prices_stale is sent once a month while the files stay old", async () => {
+    const stale: FounderAlert = { kind: "factsheet_prices_stale", files: ["eth"], oldest: "2026-05-11" };
+    at("2026-12-22T10:00:00.000Z");
+    await sendFounderAlert(stale);
+    at("2026-12-22T10:15:00.000Z");
+    await sendFounderAlert(stale);
+    expect(wire.requests).toHaveLength(1);
+    at("2027-01-01T00:00:00.000Z");
+    await sendFounderAlert(stale);
+    expect(wire.requests).toHaveLength(2);
   });
 
   it("an alert that is already stored answers true only when its row is sent", async () => {
