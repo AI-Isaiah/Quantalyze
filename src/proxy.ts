@@ -101,8 +101,12 @@ export async function proxy(request: NextRequest) {
         { status: 401, headers: NO_STORE_HEADERS },
       );
     }
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
+    const url = new URL("/login", request.url);
+    // The sign-in page sends the reader on to this address and says why it is
+    // asking. An API address is a machine's: nobody is sent back to it.
+    if (!isApiRoute) {
+      url.searchParams.set("redirect", path + request.nextUrl.search);
+    }
     return NextResponse.redirect(url);
   }
 

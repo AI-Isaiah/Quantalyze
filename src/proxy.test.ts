@@ -337,6 +337,34 @@ describe("proxy public-route gating (anonymous session)", () => {
     });
   });
 
+  // UX walk 2026-12-23: a link to a protected page ended on a bare sign-in form,
+  // and the page was forgotten after signing in.
+  describe("anonymous request to a protected page carries that page to the sign-in form", () => {
+    it.each([
+      ["/allocations", "/allocations"],
+      ["/compare?ids=a,b&view=risk", "/compare?ids=a,b&view=risk"],
+      ["/profile?tab=mandate", "/profile?tab=mandate"],
+      // The page's own parameters stay inside `redirect`: a bare `error` would
+      // make the sign-in page talk about an email link.
+      ["/strategies?error=1&redirect=/admin", "/strategies?error=1&redirect=/admin"],
+    ])("%s", async (path, wanted) => {
+      const res = await proxy(new NextRequest(`https://example.com${path}`));
+      const location = new URL(res.headers.get("location")!);
+      expect(location.origin + location.pathname).toBe("https://example.com/login");
+      expect([...location.searchParams.keys()]).toEqual(["redirect"]);
+      expect(location.searchParams.get("redirect")).toBe(wanted);
+    });
+
+    it("an API address opened as a page is not remembered", async () => {
+      const res = await proxy(
+        new NextRequest("https://example.com/api/portfolios/list?x=1", {
+          headers: { "sec-fetch-mode": "navigate" },
+        }),
+      );
+      expect(new URL(res.headers.get("location")!).href).toBe("https://example.com/login");
+    });
+  });
+
   // A fetch follows a 307 and reads the login page as a 200. PROD, 2026-12-23: the
   // deletion request, the mandate, the watchlist star and the last wizard step all
   // told a signed-out user that the change was saved.
