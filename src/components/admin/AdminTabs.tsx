@@ -1,5 +1,6 @@
 "use client";
 
+import type { AccountNote } from "@/lib/admin/shared-account";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
@@ -68,6 +69,8 @@ export interface PendingStrategyRow {
   user_id: string;
   /** Which content this row shows; the approval sends it back (Phase 305). */
   review_version: string;
+  /** D-54: who else has connected the account this strategy reads. For the admin only. */
+  account_note?: AccountNote;
   // 194.1 B12a: optional so a row from before the widened read still types; absent means the
   // asset class is unknown and the record is judged on the non-crypto basis, never a guess.
   asset_class?: string | null;
@@ -611,6 +614,21 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
                     profile={profile}
                     recency={computeRecency(analytics)}
                   />
+
+                  {s.account_note && s.account_note.others.length > 0 && (
+                    <p className="mt-2 text-caption text-text-secondary [overflow-wrap:anywhere]">
+                      The same exchange account is also connected by{" "}
+                      {s.account_note.others
+                        .map((o) => [o.name, o.email].filter(Boolean).join(" · ") || "a user without a name")
+                        .join(", ")}
+                      . One person can have several logins.
+                    </p>
+                  )}
+                  {s.account_note?.unknown && (
+                    <p className="mt-2 text-caption text-text-secondary">
+                      The exchange account of a key is not on record, so other users of it may be missing here.
+                    </p>
+                  )}
 
                   <div className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3">
                     <MetricCell

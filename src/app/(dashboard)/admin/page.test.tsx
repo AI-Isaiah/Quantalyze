@@ -20,6 +20,7 @@ type Seeds = {
   strategies: Array<Record<string, unknown>>;
   profiles: Array<Record<string, unknown>>;
   contact_requests: Array<Record<string, unknown>>;
+  api_keys?: Array<Record<string, unknown>>;
 };
 
 const state = vi.hoisted(() => ({
@@ -98,6 +99,10 @@ function installClient(seeds: Seeds): { calls: PostgrestCall[] } {
         rows: () => state.seeds.profiles,
         error: () => (state.failing === "profiles" ? failingError : null),
       },
+      api_keys: {
+        rows: () => state.seeds.api_keys ?? [],
+        error: () => (state.failing === "api_keys" ? failingError : null),
+      },
     },
   });
   state.client = pages.client;
@@ -137,6 +142,37 @@ describe("AdminPage queue reads", () => {
   it("throws when a sibling query (contact_requests) fails", async () => {
     state.failing = "contact_requests";
     await expect(AdminPage()).rejects.toThrow(/introRequests query failed/);
+  });
+
+  it("throws when the account look-up fails, instead of showing no overlap (D-54)", async () => {
+    state.failing = "api_keys";
+    await expect(AdminPage()).rejects.toThrow(/accountKeys query failed/);
+  });
+
+  it("notes another user of the same account, and hands no key id to the client (D-54)", async () => {
+    const key = (id: string, user_id: string, extra = {}) => ({
+      id, user_id, exchange: "okx", venue_account_id: "1", venue_server: null, account_shared_with_api_key_id: null,
+      deleted_at: null, profiles: { display_name: user_id, email: null }, ...extra,
+    });
+    installClient({
+      strategies: [
+        { id: "s1", user_id: "me", status: "pending_review", created_at: createdAt(2), api_key_id: "k1", strategy_keys: [] },
+        { id: "s2", user_id: "me", status: "pending_review", created_at: createdAt(1), api_key_id: null, strategy_keys: [{ api_key_id: "k1" }] },
+        { id: "s3", user_id: "me", status: "pending_review", created_at: createdAt(0), api_key_id: null, strategy_keys: [] },
+      ],
+      profiles: [],
+      contact_requests: [],
+      api_keys: [key("k1", "me"), key("k2", "other"), key("k3", "gone", { deleted_at: createdAt(0) })],
+    });
+    render(await AdminPage());
+    const rows = state.tabs!.pendingStrategies;
+    const others = [{ user_id: "other", name: "other", email: null }];
+    expect(rows.map((r) => r.account_note)).toEqual([
+      { others, unknown: false },
+      { others, unknown: false },
+      { others: [], unknown: false },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("k1");
   });
 
   it("renders when every query succeeds", async () => {
