@@ -129,6 +129,54 @@ SELECT id, subject, created_at
 The Python service's ops alerts are separate. They carry `ops_alert_event` and
 have their own rule, "Ops alert: outage (164.6.8)".
 
+## Ops alerts and cron monitors
+
+The tags `ops_alert_source` and `ops_alert_cause` say what an ops alert is about.
+
+**`compute_job`: a background job failed for good.** The cause is
+`<job kind>:<error class>`, and Sentry groups by it. An attempt that will run
+again sends nothing.
+
+- Find the job in `compute_jobs` by the tag `compute_job_id`. The error text is
+  in its `last_error`, never in the event.
+- An `other_<hash>` class means the text may have come from outside. The same
+  hash is the same text, apart from ids and numbers.
+- While an MT5 outage alert is open, temporary failures of jobs that sign in to
+  the terminal send no event of their own. They are in the Railway log as
+  `not sent, the MT5 outage page is open`.
+- A key the user entered and the venue refused at onboarding sends nothing.
+
+**`reconciliation`: the nightly comparison of fills is not clean.** The cause
+ends in the strategy id.
+
+- `stale_fills`: fills are no longer being stored, so nothing was compared. Look
+  at the strategy's `sync_trades` jobs first.
+- `fill_mismatch`: the stored fills differ from the venue's. The differences are
+  in `reconciliation_reports`.
+
+One alert covers one episode. The same state on later nights sends nothing; a
+change from one state to the other does.
+
+**Cron monitors.** Two Sentry monitors notice when a schedule stops. Both use
+UTC. `analytics-service/services/cron_checkins.py` holds their settings, and the
+first check-in of each creates it.
+
+| Slug | Schedule | Margin | Max runtime | Issue after | Resolved after |
+|---|---|---|---|---|---|
+| `cron-sync` | `10 0 * * *` | 30 min | 60 min | 1 failure | 1 ok |
+| `ops-staleness-check` | `40 * * * *` | 30 min | not set | 2 misses | 1 ok |
+
+- `cron-sync` missed: the schedule in pg_cron or the analytics service is down.
+  An error means the run was aborted. Failing keys still count as ok, because
+  they have their own alert.
+- `ops-staleness-check` missed: pg_cron or the analytics service is down. The
+  worker sends the check-in when it sees a new `cron_runs` row of
+  `ops_staleness_check`. What that check found does not matter here.
+
+**A monitor issue notifies nobody without its own alert rule**: tag
+`monitor.slug` is set, production environment, same action as "Founder alert
+(304)". The Sentry plan must allow two cron monitors.
+
 ## Unverified — confirm in the Sentry UI
 
 - The exact **project name** inside the `metaworld-fund-ltd` org is not recorded

@@ -111,6 +111,7 @@ configure_logging()
 
 import main_worker_healthz  # top-level module (not in services/); stdlib-only, no cycle
 from sentry_init import init_sentry
+from services.cron_checkins import check_in_ops_staleness
 from services.db import db_execute, db_read_with_retry, get_supabase
 from services.encryption import validate_kek_on_startup
 from services.job_failure_alert import page_final_job_failure
@@ -1881,6 +1882,16 @@ async def watchdog_loop(interval: float = 60.0) -> None:
                 "watchdog_loop readmit ceiling page failed: %s",
                 type(exc).__name__,
                 extra={"event_type": "readmit_ceiling_loop_guard"},
+            )
+
+        # Phase 306 D-27: tells Sentry that the hourly check in Postgres ran. Same guard.
+        try:
+            await check_in_ops_staleness()
+        except Exception as exc:  # noqa: BLE001
+            logger.error(
+                "watchdog_loop staleness check-in failed: %s",
+                type(exc).__name__,
+                extra={"event_type": "ops_staleness_checkin_loop_guard"},
             )
 
         try:
