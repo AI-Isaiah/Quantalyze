@@ -96,6 +96,19 @@ no project ref. The only matches for the words `SECRET` / `PASSWORD` / `api_key`
 documentation comments that already ship publicly in `supabase/migrations/**`, so this file
 discloses nothing that the migration history did not already.
 
+### Regenerated 2026-12-23 — carried-migrations marker advanced for a data-only migration, dump byte-equal (Supabase Migrate run 51267467701)
+
+The dump taken read-only by the `redump-dump` job of Supabase Migrate run `51267467701`, after that run's `apply` job applied merge `e56e4c31` to PRODUCTION, is byte-equal to the committed `baseline.sql` (sha256 `3e0c9a80…`, unchanged). Only the carried-migrations marker moved, and the `## Provenance` capture rows above are unchanged.
+
+**Which migrations the marker now carries** — from the marker diff:
+
+- `20261223020000_copy_sparse_twin_days.sql`
+
+**MEASURED:**
+
+- Currency gate: `baseline-currency: carried=370 replay=0 marker-sha=match defects=0`
+- Body drift: `baseline-content-drift: functions compared 161 — MATCH 158, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`; `baseline-content-drift: findings 0`
+
 ### Regenerated 2026-12-23 — automated re-dump after Supabase Migrate run 51256656113
 
 Taken read-only by the `redump-dump` job of Supabase Migrate run `51256656113`, after that run's `apply` job applied merge `13e66639` to PRODUCTION, and composed and pushed straight to `main` by the `redump-push` job. Every value below is measured.
