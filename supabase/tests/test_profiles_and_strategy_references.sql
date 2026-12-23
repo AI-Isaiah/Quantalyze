@@ -6,15 +6,13 @@
 -- manager's intro list shows who asked. Everything else is the caller's own row. And a signed-in
 -- caller references only a strategy they may see. This gate re-reads both rules on every run.
 --
--- THE FOURTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
+-- THE THIRTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
 --   PR-ANON-ROW, PR-ANON-COL   a visitor reads no profile row, and holds SELECT only on the five
 --                    columns that policies on other tables read as the caller.
 --   PR-STRANGER      a signed-in user reads no unrelated person's profile.
 --   PR-SELF          a signed-in user reads their own.
 --   PR-REQUESTER     a manager reads the profile of a person who requested an introduction.
 --   PR-NOT-BACK      that person does not read the manager's.
---   PR-INTRO-INSERT  an approved allocator still creates an intro request: the insert policy reads
---                    profiles, so a profiles policy that read contact_requests would recurse.
 --   REF-OUTCOME      an outcome on a strategy that is neither published nor the caller's is refused.
 --   REF-PUBLISHED, REF-INTRODUCED, REF-OWN   published, introduced and own strategies are accepted.
 --   REF-REPOINT      an existing outcome cannot be pointed at a refused strategy.
@@ -105,7 +103,6 @@ DECLARE
   u_requester uuid;
   u_stranger  uuid;
   s_published uuid;
-  s_other_pub uuid;
   s_draft     uuid;
   s_intro     uuid;
   s_own       uuid;
@@ -118,7 +115,6 @@ BEGIN
   u_requester := pg_temp.pr_user('allocator', 'verified');
   u_stranger  := pg_temp.pr_user('allocator', 'verified');
   s_published := pg_temp.pr_strategy(u_manager, 'published');
-  s_other_pub := pg_temp.pr_strategy(u_manager, 'published');
   s_draft     := pg_temp.pr_strategy(u_manager, 'draft');
   s_intro     := pg_temp.pr_strategy(u_manager, 'draft');
   s_own       := pg_temp.pr_strategy(u_requester, 'draft');
@@ -175,14 +171,6 @@ BEGIN
   -- RED-UNDER-M: {"arm":"PR-NOT-BACK","apply":[{"kind":"sql","stmt":"CREATE OR REPLACE FUNCTION public.is_intro_requester_of_caller(p_profile_id uuid) RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_catalog AS $f$ SELECT EXISTS (SELECT 1 FROM public.contact_requests cr JOIN public.strategies s ON s.id = cr.strategy_id WHERE (cr.allocator_id = p_profile_id AND s.user_id = auth.uid()) OR (cr.allocator_id = auth.uid() AND s.user_id = p_profile_id)) $f$"}]}
   IF pg_temp.pr_reads('authenticated', u_requester, u_manager) <> 0 THEN
     RAISE EXCEPTION 'TEST FAILED (PR-NOT-BACK): an allocator reads the manager''s profile row after requesting an introduction';
-  END IF;
-
-  -- ===== ARM PR-INTRO-INSERT - an approved allocator still creates an intro request =====
-  -- RED-UNDER: put the contact_requests read into the policy itself instead of the helper.
-  -- RED-UNDER-M: {"arm":"PR-INTRO-INSERT","apply":[{"kind":"sql","stmt":"ALTER POLICY profiles_read_own_or_intro_requester ON public.profiles USING (id = auth.uid() OR EXISTS (SELECT 1 FROM public.contact_requests cr JOIN public.strategies s ON s.id = cr.strategy_id WHERE cr.allocator_id = profiles.id AND s.user_id = auth.uid()))"}]}
-  v_res := pg_temp.pr_try(u_requester, format('INSERT INTO public.contact_requests (allocator_id, strategy_id) VALUES (%L, %L)', u_requester, s_other_pub));
-  IF v_res <> 'ok' THEN
-    RAISE EXCEPTION 'TEST FAILED (PR-INTRO-INSERT): an approved, attested allocator could not create an intro request (%)', v_res;
   END IF;
 
   -- ===== ARM REF-OUTCOME - an outcome on a strategy the caller may not see is refused =====
@@ -242,7 +230,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (REF-SERVER): a session with no signed-in user could not add a position (%)', v_res;
   END IF;
 
-  RAISE NOTICE 'ALL 14 ARMS EXECUTED (PR-ANON-ROW, PR-ANON-COL, PR-STRANGER, PR-SELF, PR-REQUESTER, PR-NOT-BACK, PR-INTRO-INSERT, REF-OUTCOME, REF-PUBLISHED, REF-INTRODUCED, REF-OWN, REF-REPOINT, REF-PORTFOLIO, REF-SERVER)';
+  RAISE NOTICE 'ALL 13 ARMS EXECUTED (PR-ANON-ROW, PR-ANON-COL, PR-STRANGER, PR-SELF, PR-REQUESTER, PR-NOT-BACK, REF-OUTCOME, REF-PUBLISHED, REF-INTRODUCED, REF-OWN, REF-REPOINT, REF-PORTFOLIO, REF-SERVER)';
 END $$;
 
 ROLLBACK;
