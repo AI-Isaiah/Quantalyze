@@ -43,6 +43,7 @@ import {
 const navState = { pathname: "/allocations" };
 vi.mock("next/navigation", () => ({
   usePathname: () => navState.pathname,
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 beforeEach(() => {

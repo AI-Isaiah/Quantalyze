@@ -1,11 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { termDefinition } from "@/lib/glossary";
-import { buildPrimaryMobileNav, formatBadgeCount } from "./Sidebar";
+import { activeNavHref, buildPrimaryMobileNav, formatBadgeCount } from "./Sidebar";
 
 /**
  * Phase 45 Plan 01 (NAV-01) — role-aware mobile bottom nav.
@@ -16,18 +16,11 @@ import { buildPrimaryMobileNav, formatBadgeCount } from "./Sidebar";
  * (the same props it already threads to MobileSidebarDrawer). The hamburger
  * drawer remains the FULL nav; this is the <=5-item primary subset.
  *
- * Active-state discretion (45-RESEARCH Pitfall 6 / A3): `usePathname()` strips
- * the query string, so it returns `/allocations` for every allocations URL. We
- * deliberately KEEP the simple pathname-prefix match (the same rule the desktop
- * Sidebar uses) rather than introducing `useSearchParams()`, which would force a
- * Next 16 CSR-bailout requiring a Suspense boundary around this component
- * (DashboardChrome renders it without one). Consequence: only the My Allocation
- * cell (href `/allocations`) is ever marked active on `/allocations*`. The Risk
- * and Bridge cells keep the query string in their hrefs
- * (`/allocations?tab=risk`, `/allocations?tab=scenario`), which the stripped
- * pathname never contains, so the equality/prefix check never matches them —
- * those two cells never render `aria-current`. A purely cosmetic, SSR-safe
- * tradeoff.
+ * Active state (Phase 312 S14): `activeNavHref` marks one cell. On the Scenario tab
+ * that is Scenario and no longer My allocation. Risk is never marked: `?tab=risk` is an
+ * alias that opens the Overview at its Risk section and drops the parameter, so the
+ * reader is on My allocation. `useSearchParams` needs no Suspense boundary here: the
+ * root layout is `force-dynamic`, so no page with this bar is prerendered.
  */
 export function MobileNav({
   isAllocator,
@@ -51,7 +44,13 @@ export function MobileNav({
   inert?: boolean;
 } = {}) {
   const pathname = usePathname();
+  const tab = useSearchParams().get("tab");
   const items = buildPrimaryMobileNav({ isAllocator, isManager, isAdmin, flaggedCount });
+  const activeHref = activeNavHref(
+    items.map((item) => item.href),
+    pathname,
+    tab,
+  );
 
   return (
     <nav
@@ -89,8 +88,7 @@ export function MobileNav({
             </>
           );
 
-          // KEEP the existing pathname-prefix active rule (see header note).
-          const active = pathname === item.href || pathname.startsWith(item.href + "/");
+          const active = item.href === activeHref;
           const link = (describedBy?: string) => (
             <Link
               key={item.href}
