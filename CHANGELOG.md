@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.106] - 2026-12-23 — Phase 293 BOOKPERF: a newly connected funded account is named as not counted yet instead of hiding the allocation
+
+Second half of defect D1 of the multi-key check of 2026-12-23. ⛔ It changes a deliberate rule, so it is merged only after the founder's yes.
+
+### Changed
+- **An account with money and fewer than two days of returns no longer withholds the whole allocation.** The daily recompute leaves it out, and the list under the AUM names it: "not counted yet, because it has fewer than two days of returns." Until now the page showed no figure at all for those days, because an AUM without a funded account is too low. With this change the AUM is shown without that account, and the page says so.
+- The writer marks such an account when it stores its inputs (`returns_too_short`), so the recompute does not guess the reason. Any other account without a history still withholds the figures.
+
+### Tests
+- The reason, its place in the recompute and the writer's mark each go red when taken out.
+
+### Notes
+- No stored figure of an existing allocation moves. An allocation that was hidden appears, without the new account, and moves once the account counts. MT5 accounts included.
+- Stands on #1564 and on the scenario branch of this phase, which print the omission.
+
 ## [0.133.162.96] - 2026-12-23 — Phase 293 BOOKPERF: a scenario of your allocation weighs each account by its capital
 
 ### Root cause
