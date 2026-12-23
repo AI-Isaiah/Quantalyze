@@ -6,10 +6,11 @@
 -- file unless a person does, after the marker query below has named the database.
 --
 -- WHAT IT UNDOES. It puts back public.cleanup_abandoned_wizard_drafts() as 20261224055000
--- shipped it, byte for byte, with its comment and its ACL. No data changes.
+-- shipped it, byte for byte, with its comment and its ACL, and drops the two indexes. No data changes.
 --
 -- WHAT ROLLING BACK COSTS. One draft that another row refuses to let go stops the whole
--- nightly cleanup again, for everyone.
+-- nightly cleanup again, for everyone, and so does one owner with so much to delete that the
+-- call passes its statement timeout.
 --
 -- THE MIGRATION LEDGER ROW IS LEFT IN PLACE. To re-apply the migration, delete the row for
 -- version 20261224070000 in the same change that re-applies it.
@@ -20,6 +21,9 @@
 -- ============================================================================
 
 BEGIN;
+
+DROP INDEX public.strategies_api_key_idx;
+DROP INDEX public.strategy_keys_api_key_idx;
 
 DROP FUNCTION public.cleanup_abandoned_wizard_drafts();
 

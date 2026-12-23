@@ -300,6 +300,23 @@ describe.each([
     expect(sentry.captureToSentry).not.toHaveBeenCalled();
   });
 
+  // The run is a success, so nothing else would tell anyone that drafts and their credentials wait longer than promised.
+  it("reports a run that stopped early, and still answers 200", async () => {
+    recorders.rpcResult = {
+      data: [{ deleted_drafts: 4, swept_keys: 2, blocked_drafts: [], stopped_early: true }],
+      error: null,
+    };
+
+    const handler = await getHandler();
+    const res = await handler(makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }));
+
+    expect(res.status).toBe(200);
+    expect(sentry.captureToSentry).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "warning", extra: { deleted: 4, blocked: 0 } }),
+    );
+  });
+
   // --- Zero-work run ------------------------------------------------------
 
   it("returns the uniform monitor shape on a zero-work run", async () => {
@@ -438,6 +455,12 @@ describe.each([
     expect(JSON.stringify(body)).not.toContain("23503");
     expect(JSON.stringify(body)).not.toContain("allocator_holdings");
     expect(JSON.stringify(body)).not.toContain("foreign key constraint");
+
+    // The whole run rolled back, so somebody has to hear about it.
+    expect(sentry.captureToSentry).toHaveBeenCalledExactlyOnceWith(
+      recorders.rpcResult.error,
+      expect.objectContaining({ level: "error", tags: { route: "cron.cleanup-wizard-drafts", stage: "rpc" } }),
+    );
 
     // …but the detail MUST still be logged for ops visibility.
     const loggedRaw = errorSpy.mock.calls.some((call) =>

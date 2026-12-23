@@ -4550,10 +4550,11 @@ jobs:
           #   -SAME-TIME-MEMBER, -SUBMITTED, -EDITED, -WINDOW, -EDITED-WINDOWS, -NEW-KEY, -WORKER-WRITE) and test_key_link_race.sql
           #   8 -> 9 (KR9), so ARMS_FLOOR 888 -> 899.
           # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224070000), no file joined:
-          #   test_key_lifecycle_tombstone.sql 93 -> 96 (`ALL 96 ARMS EXECUTED`: KD-SWEEP-CRON-BLOCKED, -BLOCKED-REPORT, -OWNER-CAP), so ARMS_FLOOR 902 -> 905, counted after the merge line below.
+          #   test_key_lifecycle_tombstone.sql 93 -> 97 (`ALL 97 ARMS EXECUTED`: KD-SWEEP-CRON-BLOCKED, -BLOCKED-REPORT, -OWNER-CAP, -KEY-INDEX)
+          #   and test_key_link_race.sql 9 -> 13 (`ALL 13 ARMS EXECUTED`: KR10 to KR13, the statement timeout), so ARMS_FLOOR 902 -> 910, counted after the merge line below.
           # Read off each file's own sentinel, never off this table.
-          #   test_key_lifecycle_tombstone.sql                96
-          #   test_key_link_race.sql                           9
+          #   test_key_lifecycle_tombstone.sql                97
+          #   test_key_link_race.sql                          13
           #   test_key_lifecycle_recompute.sql                45
           #   test_authenticated_dollar_columns_revoke.sql    19
           #   test_read_strategy_dollar_figures.sql           25
@@ -4582,7 +4583,7 @@ jobs:
           #   joined; test_contact_requests_insert_intro_authz.sql 15 -> 18. ARMS_FLOOR 879 -> 882 (+3).
           # Merged on top of 20261223050000 (+3 INTRO arms): 899 -> 902.
           SENTINEL_FLOOR=50  # files declaring a sentinel
-          ARMS_FLOOR=905     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 96 + 45 + 14 + 14 + 9
+          ARMS_FLOOR=910     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 97 + 45 + 14 + 14 + 13
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

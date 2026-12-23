@@ -3922,6 +3922,7 @@ export type Database = {
         Returns: {
           blocked_drafts: string[]
           deleted_drafts: number
+          stopped_early: boolean
           swept_keys: number
         }[]
       }

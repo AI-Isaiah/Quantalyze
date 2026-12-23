@@ -4,17 +4,25 @@
 
 -- source migration: 20261224070000_blocked_draft_does_not_stop_the_sweep.sql
 CREATE FUNCTION public.cleanup_abandoned_wizard_drafts()
-  RETURNS TABLE(deleted_drafts int, swept_keys int, blocked_drafts uuid[])
+  RETURNS TABLE(deleted_drafts int, swept_keys int, blocked_drafts uuid[], stopped_early boolean)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog
   SET lock_timeout = '3s'
 AS $$
 DECLARE v_candidate_keys uuid[];
   v_key uuid;
+  v_drafts uuid[];
   v_draft record;
+  v_started timestamptz := clock_timestamp();
 BEGIN
-  -- 0. Lock the abandoned drafts first. A save that holds one is waited for, and steps 1 and 2, new statements with a
-  --    fresh snapshot, then see what it wrote.
-  PERFORM 1 FROM strategies s WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days' ORDER BY s.id FOR UPDATE;
+  -- 0. Choose the drafts of this run, at most 50 per owner: the first of every owner, then the second ones, each round in
+  --    random order. Then lock them. A save that holds one is waited for, and steps 1 and 2, new statements with a fresh
+  --    snapshot, then see what it wrote.
+  SELECT array_agg(c.id ORDER BY c.nth_of_owner, random()) INTO v_drafts FROM (
+    SELECT s.id, row_number() OVER (PARTITION BY s.user_id ORDER BY s.id) AS nth_of_owner FROM strategies s
+     WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days'
+    ) c
+     WHERE c.nth_of_owner <= 50;
+  PERFORM 1 FROM strategies s WHERE s.id = ANY(v_drafts) ORDER BY s.id FOR UPDATE;
 
   -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys. In both steps a key is a candidate only
   --    when it is NOT OLDER than the draft: a key that was connected before the draft is the owner's account, not a
@@ -25,7 +33,7 @@ BEGIN
     FROM strategy_keys sk
     JOIN strategies s ON s.id = sk.strategy_id
     JOIN api_keys k ON k.id = sk.api_key_id AND k.created_at >= s.created_at
-   WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
+   WHERE s.id = ANY(v_drafts) AND s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
      AND s.draft_edited_at < now() - interval '30 days';
 
   -- 2. Delete the drafts one by one, each on its own savepoint, and add their single keys. A draft is abandoned when nothing
@@ -34,28 +42,36 @@ BEGIN
   --    new key of its owner (add_wizard_composite_key leaves no other trace).
   --    A row that still names the draft through a foreign key without ON DELETE refuses the delete. That draft is kept and
   --    named in blocked_drafts, and the others go on. Step 3 finds its key in use. An error of another class ends the run.
-  --    At most 50 drafts of one owner go in one run, so their number cannot push the call past its timeout for all.
+  --    The call has a statement timeout, and passing it would roll back the drafts of all owners. Hence the 4 seconds, and
+  --    query_canceled: a draft that is too heavy to delete is kept and named too.
   deleted_drafts := 0;
   blocked_drafts := '{}';
+  stopped_early := false;
   FOR v_draft IN
-    SELECT c.id, c.api_key_id, c.created_at FROM (
-    SELECT s.id, s.api_key_id, s.created_at, row_number() OVER (PARTITION BY s.user_id ORDER BY s.id) AS nth_of_owner
-      FROM strategies s
+    SELECT s.id, s.api_key_id, s.created_at
+      FROM unnest(v_drafts) WITH ORDINALITY AS c(id, turn)
+      JOIN strategies s ON s.id = c.id
      WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
        AND s.draft_edited_at < now() - interval '30 days'
        AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days')
        AND (s.api_key_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM api_keys n WHERE n.user_id = s.user_id AND n.created_at >= now() - interval '30 days'))
-    ) c
-     WHERE c.nth_of_owner <= 50
-     ORDER BY c.id
+     ORDER BY c.turn
   LOOP
+    IF deleted_drafts + cardinality(blocked_drafts) > 0 AND clock_timestamp() > v_started + interval '4 seconds' THEN
+      stopped_early := true;
+      EXIT;
+    END IF;
     BEGIN
       DELETE FROM strategies WHERE id = v_draft.id;
-      deleted_drafts := deleted_drafts + 1;
       v_candidate_keys := COALESCE(v_candidate_keys, '{}') || ARRAY(
         SELECT k.id FROM api_keys k WHERE k.id = v_draft.api_key_id AND k.created_at >= v_draft.created_at);
+      deleted_drafts := deleted_drafts + 1;
     EXCEPTION WHEN integrity_constraint_violation THEN
       blocked_drafts := blocked_drafts || v_draft.id;
+    WHEN query_canceled THEN
+      blocked_drafts := blocked_drafts || v_draft.id;
+      stopped_early := true;
+      EXIT;
     END;
   END LOOP;
 

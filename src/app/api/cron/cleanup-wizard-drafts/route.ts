@@ -32,9 +32,10 @@ import { captureToSentry } from "@/lib/sentry-capture";
  * (GATE_DRAFT_GONE)" is clean/recoverable.
  *
  * Response is monitor-stable: `{deleted, orphaned_keys_revoked,
- * key_sweep_errors, blocked_drafts}`. `blocked_drafts` counts the drafts another
- * row refused to let go: they are kept, reported to Sentry and tried again the
- * next night, and the others still go (migration 20261224070000).
+ * key_sweep_errors, blocked_drafts}`. `blocked_drafts` counts the drafts that
+ * another row refused to let go or that were too heavy for the statement
+ * timeout: they are kept, reported to Sentry and tried again the next night,
+ * and the others still go (migration 20261224070000).
  * `key_sweep_errors` is now CONSTANTLY 0 — any other failure fails the
  * WHOLE call → a plain 500, which Vercel Cron treats as FAILED and alerts on
  * (preserving H-1251's loud-degradation intent without the old per-key
@@ -73,7 +74,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
 
   // One atomic transaction owns the whole job (draft sweep + scoped orphaned-
   // key revoke). RETURNS TABLE(deleted_drafts int, swept_keys int,
-  // blocked_drafts uuid[]) → supabase-js hands back `data` as an array of one row.
+  // blocked_drafts uuid[], stopped_early boolean) → supabase-js hands back `data` as an array of one row.
   const { data, error } = await admin.rpc("cleanup_abandoned_wizard_drafts");
 
   if (error) {
@@ -81,6 +82,11 @@ async function handle(req: NextRequest): Promise<NextResponse> {
       "[cron/cleanup-wizard-drafts] cleanup RPC failed:",
       error,
     );
+    // The whole run rolled back: every abandoned draft and its credentials stay until a run succeeds.
+    await captureToSentry(error, {
+      tags: { route: "cron.cleanup-wizard-drafts", stage: "rpc" },
+      level: "error",
+    });
     // Generic envelope — keep the raw PostgREST message in the log, not the
     // response body (it can carry SQL state / table / constraint names).
     return NextResponse.json(
@@ -90,7 +96,7 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   const row = (Array.isArray(data) ? data[0] : data) as
-    | { deleted_drafts?: number; swept_keys?: number; blocked_drafts?: string[] }
+    | { deleted_drafts?: number; swept_keys?: number; blocked_drafts?: string[]; stopped_early?: boolean }
     | null
     | undefined;
 
@@ -102,14 +108,25 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // @audit-skip: queues a derived-figures recompute; the key removal itself is swept by the cron.
   if (orphanedKeysRevoked > 0) await recomposeSweptBooks(admin, { startedAt });
 
-  // Another row still names these drafts, so the database kept them, with their credentials. The run itself succeeded,
-  // so this is the only place that says so. They are tried again every night.
+  // Another row still names these drafts, or they were too heavy for the timeout, so the database kept them, with their
+  // credentials. The run itself succeeded, so this is the only place that says so. They are tried again every night.
   if (blockedDrafts.length > 0) {
     console.error(`[cron/cleanup-wizard-drafts] ${blockedDrafts.length} abandoned draft(s) could not be deleted`);
     await captureToSentry(new Error("cleanup-wizard-drafts: abandoned drafts could not be deleted"), {
       tags: { route: "cron.cleanup-wizard-drafts", stage: "blocked" },
       extra: { blocked_draft_ids: blockedDrafts },
       level: "error",
+    });
+  }
+
+  // The run used up its time and left drafts for the next night. Once is harmless; every night means that somebody's drafts
+  // are too heavy, and that credentials stay longer than the 30 days we promise.
+  if (row?.stopped_early) {
+    console.warn("[cron/cleanup-wizard-drafts] ran out of time; the remaining drafts are left for the next run");
+    await captureToSentry(new Error("cleanup-wizard-drafts: ran out of time"), {
+      tags: { route: "cron.cleanup-wizard-drafts", stage: "stopped_early" },
+      extra: { deleted, blocked: blockedDrafts.length },
+      level: "warning",
     });
   }
 
