@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.162.52] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
+
+**Merging applies one migration to TEST and then to PROD** (`20261224010000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held none on 2026-12-23. Merge it after Phase 305 PR-1 and PR-2; its counts and its guard build on theirs, and their migrations carry earlier dates.
+
+### Fixed
+- **Deleting a decision to remove or change a holding no longer fails with 23514.** Such a decision names no strategy, so the delete left an outcome with neither. The former decision's id now counts, and the outcome stays.
+- **An outcome can still be edited, and its decision deleted, a year after it was recorded.** The 365-day limit counted from today, so a stored row became invalid by its age. It now counts from the day of recording.
+- **A measured delta does not follow an outcome to another strategy or decision.** The row is measured again instead of showing one strategy with another's result.
+
+### Security
+- **A signed-in allocator writes only the nine columns the outcome route sends**, by grant. Before, a direct database call could write its own measured deltas or the duplicate-guard key. `anon` writes nothing.
+
+### Tests
+- Four new twinned arms, `OD9` to `OD12`, in `test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12); each goes red on its own mutation. `ARMS_FLOOR` 1432 -> 1436, and the `sql-tests` anti-skip floor 879 -> 883.
+
+### Notes
+- Closed in `TODOS.md`: `164.9.3.1-VOLUNTARY-REMOVE-23514` and `164.9.3.1-HOLDING-REF-DIRECT-UPDATE`.
+- The rollback is `supabase/migrations/down/20261224010000-rollback.sql`.
+- By construction `test-db-drift` and the `frontend` aggregator are red on the PR until the merge applies the migration to TEST.
+
 ## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
 
 **Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
