@@ -7,10 +7,12 @@ CREATE FUNCTION public.cleanup_abandoned_wizard_drafts()
   RETURNS TABLE(deleted_drafts int, swept_keys int, blocked_drafts uuid[], stopped_early boolean)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog
   SET lock_timeout = '3s'
+  SET enable_seqscan = off
 AS $$
 DECLARE v_candidate_keys uuid[];
   v_key uuid;
   v_drafts uuid[];
+  v_edited uuid[];
   v_draft record;
   v_started timestamptz := clock_timestamp();
 BEGIN
@@ -33,7 +35,7 @@ BEGIN
     FROM strategy_keys sk
     JOIN strategies s ON s.id = sk.strategy_id
     JOIN api_keys k ON k.id = sk.api_key_id AND k.created_at >= s.created_at
-   WHERE s.id = ANY(v_drafts) AND s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
+   WHERE sk.strategy_id = ANY(v_drafts) AND s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
      AND s.draft_edited_at < now() - interval '30 days';
 
   -- 2. Delete the drafts one by one, each on its own savepoint, and add their single keys. A draft is abandoned when nothing
@@ -44,6 +46,10 @@ BEGIN
   --    named in blocked_drafts, and the others go on. Step 3 finds its key in use. An error of another class ends the run.
   --    The call has a statement timeout, and passing it would roll back the drafts of all owners. Hence the 4 seconds, and
   --    query_canceled: a draft that is too heavy to delete is kept and named too.
+  --    The drafts with new key windows are read once, into a list. Asked per draft, the same question read all of strategy_keys
+  --    for each of them.
+  SELECT array_agg(DISTINCT m.strategy_id) INTO v_edited FROM strategy_keys m
+   WHERE m.strategy_id = ANY(v_drafts) AND m.created_at >= now() - interval '30 days';
   deleted_drafts := 0;
   blocked_drafts := '{}';
   stopped_early := false;
@@ -53,7 +59,7 @@ BEGIN
       JOIN strategies s ON s.id = c.id
      WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
        AND s.draft_edited_at < now() - interval '30 days'
-       AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days')
+       AND s.id <> ALL(COALESCE(v_edited, '{}'))
        AND (s.api_key_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM api_keys n WHERE n.user_id = s.user_id AND n.created_at >= now() - interval '30 days'))
      ORDER BY c.turn
   LOOP

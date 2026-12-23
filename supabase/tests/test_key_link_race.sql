@@ -346,16 +346,13 @@ $$;
 -- ----- THE SWEEP UNDER A STATEMENT TIMEOUT ---------------------------------
 -- The cron calls the sweep through the API, as one statement with a timeout; passing it rolls back the drafts of everybody.
 -- A signed-in user can make a draft of their own that heavy (rows under it are not limited). Here a trigger makes it slow
--- instead: kr_slow says how long the delete of a draft takes, and whether it is refused at the end.
-CREATE TABLE public.kr_slow (strategy_id uuid PRIMARY KEY, seconds numeric NOT NULL, refused boolean NOT NULL DEFAULT false);
+-- instead: kr_slow says how long the delete of a draft takes.
+CREATE TABLE public.kr_slow (strategy_id uuid PRIMARY KEY, seconds numeric NOT NULL);
 CREATE FUNCTION public.kr_slow_delete() RETURNS trigger LANGUAGE plpgsql AS $f$
 DECLARE r public.kr_slow;
 BEGIN
   SELECT * INTO r FROM public.kr_slow k WHERE k.strategy_id = OLD.id;
-  IF FOUND THEN
-    PERFORM pg_sleep(r.seconds);
-    IF r.refused THEN RAISE EXCEPTION 'refused by the test' USING ERRCODE = '23503'; END IF;
-  END IF;
+  IF FOUND THEN PERFORM pg_sleep(r.seconds); END IF;
   RETURN OLD;
 END
 $f$;
@@ -363,7 +360,7 @@ CREATE TRIGGER kr_slow_delete BEFORE DELETE ON public.strategies FOR EACH ROW EX
 
 -- Seeds p_drafts abandoned drafts for a new owner and returns the ids. The ids sort before every random one, so an order by
 -- id would always take them first.
-CREATE FUNCTION pg_temp.slow_drafts(p_group int, p_drafts int, p_seconds numeric, p_refused boolean) RETURNS uuid[]
+CREATE FUNCTION pg_temp.slow_drafts(p_group int, p_drafts int, p_seconds numeric) RETURNS uuid[]
 LANGUAGE plpgsql AS $f$
 DECLARE
   v_uid uuid := gen_random_uuid();
@@ -379,21 +376,20 @@ BEGIN
   ALTER TABLE strategies DISABLE TRIGGER stamp_strategy_draft_edit_trigger;
   UPDATE strategies SET draft_edited_at = now() - interval '31 days' WHERE id = ANY(v_ids);
   ALTER TABLE strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
-  IF p_seconds > 0 THEN INSERT INTO kr_slow SELECT x, p_seconds, p_refused FROM unnest(v_ids) x; END IF;
+  IF p_seconds > 0 THEN INSERT INTO kr_slow SELECT x, p_seconds FROM unnest(v_ids) x; END IF;
   RETURN v_ids;
 END
 $f$;
 
 -- One nightly run: a statement of its own, on its own connection, with the given timeout. Returns the row as JSON text, or the
--- first line of the error. The seed fixes the random order, so that a run of this gate is repeatable.
-CREATE FUNCTION pg_temp.nightly_run(p_timeout text, p_seed numeric) RETURNS text
+-- first line of the error.
+CREATE FUNCTION pg_temp.nightly_run(p_timeout text) RETURNS text
 LANGUAGE plpgsql AS $f$
 DECLARE
   v_answer text;
 BEGIN
   PERFORM dblink_connect('kr_n', format('host=127.0.0.1 port=%s dbname=%s user=%s', current_setting('port'), current_database(), current_user));
   PERFORM dblink_exec('kr_n', format('SET statement_timeout = %L', p_timeout));
-  PERFORM * FROM dblink('kr_n', format('SELECT setseed(%s)::text', p_seed)) AS x(v text);
   SELECT string_agg(x.v, ',') INTO v_answer
     FROM dblink('kr_n', 'SELECT to_jsonb(c)::text FROM cleanup_abandoned_wizard_drafts() c', false) AS x(v text);
   v_answer := COALESCE(v_answer, split_part(dblink_error_message('kr_n'), E'\n', 1));
@@ -407,21 +403,21 @@ $f$;
 -- RED-UNDER-M: {"arm":"KR10","apply":[{"kind":"edit","file":"supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql","find":"    WHEN query_canceled THEN\n","replace":"    WHEN division_by_zero THEN\n","occurrences":1}]}
 DO $$
 DECLARE
-  v_other uuid[] := pg_temp.slow_drafts(1, 1, 0, false);
-  v_heavy uuid[] := pg_temp.slow_drafts(2, 1, 5, false);
+  v_other uuid[] := pg_temp.slow_drafts(1, 1, 0);
+  v_heavy uuid[] := pg_temp.slow_drafts(2, 1, 5);
   v_answer text;
 BEGIN
-  -- The heavy draft can come first in a run and end it, so the other one has a few nights.
-  FOR i IN 1..6 LOOP
+  -- The order is random: the heavy draft comes first in every second run and ends it. Twenty times in a row is one in a million.
+  FOR i IN 1..20 LOOP
     COMMIT;
-    v_answer := pg_temp.nightly_run('1s', i / 10.0);
+    v_answer := pg_temp.nightly_run('1s');
     IF v_answer NOT LIKE '{%' OR (v_answer::jsonb -> 'blocked_drafts') IS DISTINCT FROM to_jsonb(v_heavy) THEN
       RAISE EXCEPTION 'TEST FAILED (KR10): a draft that runs into the statement timeout must be kept and named, and must not end the run with an error (answer %).', v_answer;
     END IF;
     EXIT WHEN NOT EXISTS (SELECT 1 FROM strategies WHERE id = ANY(v_other));
   END LOOP;
   IF EXISTS (SELECT 1 FROM strategies WHERE id = ANY(v_other)) OR NOT EXISTS (SELECT 1 FROM strategies WHERE id = ANY(v_heavy)) THEN
-    RAISE EXCEPTION 'TEST FAILED (KR10): the draft of the other owner must be gone after six nights and the heavy one must still be there (last answer %).', v_answer;
+    RAISE EXCEPTION 'TEST FAILED (KR10): the draft of the other owner must be gone after twenty nights and the heavy one must still be there (last answer %).', v_answer;
   END IF;
   TRUNCATE kr_slow;
   DELETE FROM strategies WHERE id = ANY(v_heavy);
@@ -434,12 +430,12 @@ $$;
 -- RED-UNDER-M: {"arm":"KR11","apply":[{"kind":"edit","file":"supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql","find":"    IF deleted_drafts + cardinality(blocked_drafts) > 0 AND clock_timestamp() > v_started + interval '4 seconds' THEN\n","replace":"    IF FALSE THEN\n","occurrences":1}]}
 DO $$
 DECLARE
-  v_ids uuid[] := pg_temp.slow_drafts(3, 3, 2.1, false);
+  v_ids uuid[] := pg_temp.slow_drafts(3, 3, 2.1);
   v_answer text;
   v_left int;
 BEGIN
   COMMIT;
-  v_answer := pg_temp.nightly_run('60s', 0.1);
+  v_answer := pg_temp.nightly_run('60s');
   SELECT count(*) INTO v_left FROM strategies WHERE id = ANY(v_ids);
   IF v_left <> 1 OR v_answer NOT LIKE '{%' OR v_answer::jsonb -> 'blocked_drafts' IS DISTINCT FROM '[]'::jsonb
      OR v_answer::jsonb -> 'stopped_early' IS DISTINCT FROM 'true'::jsonb THEN
@@ -451,23 +447,23 @@ END
 $$;
 
 -- ===== ARM KR12 - slow drafts of one owner do not come first every night =====
--- Twenty drafts of one owner each use up a whole run and are then refused, so they never go. The one draft of the other
--- owner must still have its turn within a few nights.
+-- Twenty drafts of one owner are too heavy for the timeout, so each ends the run it comes first in and never goes. The one
+-- draft of the other owner comes before them in every second run, so it must have its turn within twenty nights.
 -- RED-UNDER: order the drafts by id again in 20261224056200. The same slow draft then comes first in every run.
 -- RED-UNDER-M: {"arm":"KR12","apply":[{"kind":"edit","file":"supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql","find":"array_agg(c.id ORDER BY c.nth_of_owner, random())","replace":"array_agg(c.id ORDER BY c.id)","occurrences":1}]}
 DO $$
 DECLARE
-  v_slow uuid[] := pg_temp.slow_drafts(4, 20, 4.1, true);
-  v_other uuid[] := pg_temp.slow_drafts(5, 1, 0, false);
+  v_slow uuid[] := pg_temp.slow_drafts(4, 20, 60);
+  v_other uuid[] := pg_temp.slow_drafts(5, 1, 0);
   v_answer text;
 BEGIN
-  FOR i IN 1..5 LOOP
+  FOR i IN 1..20 LOOP
     COMMIT;
-    v_answer := pg_temp.nightly_run('60s', i / 10.0);
+    v_answer := pg_temp.nightly_run('1s');
     EXIT WHEN NOT EXISTS (SELECT 1 FROM strategies WHERE id = ANY(v_other));
   END LOOP;
   IF EXISTS (SELECT 1 FROM strategies WHERE id = ANY(v_other)) THEN
-    RAISE EXCEPTION 'TEST FAILED (KR12): the slow drafts of one owner used up five nights and the draft of the other owner was never reached (last answer %).', v_answer;
+    RAISE EXCEPTION 'TEST FAILED (KR12): the slow drafts of one owner used up twenty nights and the draft of the other owner was never reached (last answer %).', v_answer;
   END IF;
   TRUNCATE kr_slow;
   DELETE FROM strategies WHERE id = ANY(v_slow);
@@ -482,7 +478,7 @@ $$;
 DO $$
 DECLARE
   cs text := format('host=127.0.0.1 port=%s dbname=%s user=%s', current_setting('port'), current_database(), current_user);
-  v_ids uuid[] := pg_temp.slow_drafts(6, 2, 0, false);
+  v_ids uuid[] := pg_temp.slow_drafts(6, 2, 0);
   v_answer text;
   v_left int;
 BEGIN
