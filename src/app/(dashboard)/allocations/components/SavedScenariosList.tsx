@@ -512,7 +512,7 @@ export function SavedScenariosList({
                 <li
                   key={row.id}
                   data-testid="saved-scenario-row"
-                  className="flex flex-col gap-3 rounded-md border border-border p-3 sm:flex-row sm:items-center sm:justify-between"
+                  className="flex flex-col gap-3 rounded-md border border-border p-3 lg:flex-row lg:items-center lg:justify-between"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <input
@@ -556,7 +556,7 @@ export function SavedScenariosList({
                     )}
                   </div>
 
-                  <div className="flex flex-wrap items-center gap-1 sm:shrink-0 sm:justify-end">
+                  <div className="flex flex-wrap items-center gap-1 lg:shrink-0 lg:justify-end">
                     {isRenaming ? (
                       <>
                         <Button
