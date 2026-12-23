@@ -30,6 +30,16 @@ describe("calendarFigures (311 D-02)", () => {
     expect(calendarFigures(s).max_drawdown_12m).toBeCloseTo(-0.2, 12);
   });
 
+  it("a series shorter than 12 months says from which day its drawdown is measured", () => {
+    const year = calendarFigures(series("2025-01-01", 400, () => 0.001));
+    expect(year.max_drawdown_since).toBeUndefined();
+    const short = calendarFigures(
+      series("2026-09-01", 112, (d) => (d === "2026-10-10" ? -0.03 : 0)),
+    );
+    expect(short.max_drawdown_12m).toBeCloseTo(-0.03, 12);
+    expect(short.max_drawdown_since).toBe("2026-09-01");
+  });
+
   it("no series, one day, or an unreadable return gives no figure", () => {
     const none = { ytd_twr: null, max_drawdown_12m: null };
     expect(calendarFigures([])).toEqual(none);

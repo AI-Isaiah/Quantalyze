@@ -417,6 +417,9 @@ export function KpiStrip({
     scenarioMetrics?.ytd_twr == null &&
     (scenarioMetrics?.portfolio_daily_returns?.length ?? 0) > 0;
 
+  // A window shorter than a year keeps its drawdown, and the caption names the period it covers.
+  const maxDdSince = (scenarioActive ? scenarioMetrics : metrics)?.max_drawdown_since;
+
   // SFH-R2-M3: the pair coverage of the Avg |ρ| the cell DISPLAYS — the
   // scenario engine's matrix when the scenario primary shows, else the live
   // metrics' matrix when the live value came from it (analytics carries no
@@ -502,7 +505,12 @@ export function KpiStrip({
       label: "Max DD 12m",
       raw: allKeysStale ? null : maxDdValue,
       formatted: formatPercent(allKeysStale ? null : maxDdValue),
-      sub: resolveSub(maxDdValue, "worst peak-to-trough in last 12 months"),
+      sub: resolveSub(
+        maxDdValue,
+        maxDdSince
+          ? `worst peak-to-trough since ${maxDdSince}, less than 12 months`
+          : "worst peak-to-trough in last 12 months",
+      ),
       metricKey: "max_drawdown_12m",
       term: "max_drawdown",
       termContext: "last12m",

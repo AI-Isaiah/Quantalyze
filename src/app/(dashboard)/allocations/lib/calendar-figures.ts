@@ -1,5 +1,5 @@
 import type { DailyPoint } from "@/lib/scenario";
-import { compute } from "@/lib/factsheet/compute";
+import { compute, recordCoversWindow } from "@/lib/factsheet/compute";
 import { trailingYearStart } from "./book-glance";
 
 /**
@@ -13,6 +13,8 @@ export interface CalendarFigures {
   ytd_twr: number | null;
   /** Max drawdown over the 365 days up to the series' last day (non-positive). */
   max_drawdown_12m: number | null;
+  /** Set when the series is shorter than those 365 days: the day the drawdown really starts at. */
+  max_drawdown_since?: string;
 }
 
 /**
@@ -32,6 +34,7 @@ export function calendarFigures(daily: readonly DailyPoint[]): CalendarFigures {
     ytd_twr: compute(returns, dates).ytd,
     max_drawdown_12m:
       start === null ? null : compute(returns.slice(start), dates.slice(start)).max_dd,
+    ...(recordCoversWindow(dates, 365) ? {} : { max_drawdown_since: dates[0] }),
   };
 }
 
