@@ -4542,8 +4542,16 @@ jobs:
           # Re-measured 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000), no file joined:
           #   test_key_lifecycle_tombstone.sql 64 -> 77 (`ALL 77 ARMS EXECUTED`: KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, -FAMILIES, -CONTROL, KD-ERASED-WRITE-DROPPED, -LIVE-NAME, -RENAMED, -LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, -CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS),
           #   so ARMS_FLOOR 833 -> 846.
+          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000), one file joined, LANE-ONLY:
+          #   test_key_lifecycle_tombstone.sql 77 -> 78 (KD-SWEEP-CRON-SHARE-BATCH; 83 with the five KD-CREDS arms of Phase 305) and test_key_link_race.sql, NEW, 8 arms,
+          #   so SENTINEL_FLOOR 49 -> 50 and ARMS_FLOOR 879 -> 888 on top of the Phase 305 blocks below.
+          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224055000), no file joined:
+          #   test_key_lifecycle_tombstone.sql 83 -> 93 (`ALL 93 ARMS EXECUTED`: KD-SWEEP-CRON-OLDER-KEY, -OLDER-MEMBER, -SAME-TIME-KEY,
+          #   -SAME-TIME-MEMBER, -SUBMITTED, -EDITED, -WINDOW, -EDITED-WINDOWS, -NEW-KEY, -WORKER-WRITE) and test_key_link_race.sql
+          #   8 -> 9 (KR9), so ARMS_FLOOR 888 -> 899.
           # Read off each file's own sentinel, never off this table.
-          #   test_key_lifecycle_tombstone.sql                82
+          #   test_key_lifecycle_tombstone.sql                93
+          #   test_key_link_race.sql                           9
           #   test_key_lifecycle_recompute.sql                45
           #   test_authenticated_dollar_columns_revoke.sql    19
           #   test_read_strategy_dollar_figures.sql           25
@@ -4570,8 +4578,9 @@ jobs:
           #   test_profiles_and_strategy_references.sql        14
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql): no file
           #   joined; test_contact_requests_insert_intro_authz.sql 15 -> 18. ARMS_FLOOR 879 -> 882 (+3).
-          SENTINEL_FLOOR=49  # files declaring a sentinel
-          ARMS_FLOOR=882     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 82 + 45 + 14 + 14
+          # Merged on top of 20261223050000 (+3 INTRO arms): 899 -> 902.
+          SENTINEL_FLOOR=50  # files declaring a sentinel
+          ARMS_FLOOR=902     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 93 + 45 + 14 + 14 + 9
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
@@ -5891,7 +5900,7 @@ jobs:
           # Phase 244 DBACC-06 (2026-11-27): e2e/discovery-watchlist.spec.ts is in this list
           # (place 1); its HAS_SEED_ENV skip is place 2. It holds the only e2e proof that
           # user-B cannot read user-A's user_favorites, and its anonymous-PUT arm asserts
-          # the proxy's 307 to /login.
+          # the proxy's 401.
           # Phase 200 gap closure (2026-11-11): e2e/manager-keys.spec.ts is in this list
           # (place 1) and has NO place-2 self-skip, by decision. Its panel tests used
           # to skip on an env var no workflow set, so they ran nowhere that could

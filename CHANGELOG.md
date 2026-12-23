@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.54] - 2026-12-23 — Phase 311 ROLEWALK PR-3: no screen promises an email the product cannot send
+## [0.133.162.60] - 2026-12-23 — Phase 311 ROLEWALK PR-3: no screen promises an email the product cannot send
 
 From the production role walk of 2026-12-22, problem 9. No mail provider is chosen and no sender is added. No migration, no figure moves.
 
@@ -17,6 +17,121 @@ From the production role walk of 2026-12-22, problem 9. No mail provider is chos
 ### Notes
 - Supabase's own mails (sign-up confirmation, password reset, email change) are not touched.
 - If a sender is ever configured, a single failed send after an approval, an intro answer or a match-queue intro still produces no warning. It cannot happen today, because no sender exists.
+
+## [0.133.162.59] - 2026-12-23 — Phase 310 CISTABLE: test recordings use made-up account values
+
+Test data and test tooling only. No product code, workflow, migration or figure changes.
+
+### Changed
+- **The OKX and Bybit test recordings hold made-up account values.** In every account answer, amounts, ids, labels and dates are fixed made-up values. The structure of each answer is unchanged, so the replay tests read them as before.
+- **The recorder does this by itself.** `scripts/record_cassettes.py` replaces the values right after recording. An answer counts as an account answer unless its address is on a short list of public ones, and a field nobody listed is replaced too (`scrub_cassette` in `tests/conftest_vcr.py`).
+- Four other tests and one comment use round, made-up numbers.
+
+### Added
+- `test_cassette_made_up_values.py`, in the `python` job on every pull request: every committed recording must come out of the scrubber unchanged. A failure names the file and the address, never the value. Nine planted values, one per rule, show that it goes red.
+
+## [0.133.162.58] - 2026-12-23 — A signed-out change is no longer reported as saved
+
+### Root cause
+- The proxy answered every signed-out request with a redirect to the login page, API calls included. A browser `fetch` follows that redirect and reads the login page as a 200, so a screen that checks only for success said "saved" when nothing was. Seen on production for the account deletion request, the mandate, the watchlist star and the last wizard step.
+
+### Fixed
+- **A signed-out call to a protected `/api` route answers 401 with a short JSON body** (`src/proxy.ts`). Its code is `DASHBOARD_SIGNED_OUT`, which our routes already send for this, so the rename, ownership, key secret and allocation dialogs show their existing "You are signed out." text. Pages still redirect to the login page, and so does an API link opened as a page, such as the one in an alert email.
+- **The account deletion request, the mandate and the last wizard step say that you are signed out**, and what you typed stays on the page. The wizard's answers exist only on its page, so that step asks you to sign in again in another tab. The watchlist star already had the right text for a 401.
+- **Deleting a wizard draft no longer looks successful when it failed.** The dialog closed on any error while the draft and its linked key were still stored. It now stays open and says that the draft was not deleted.
+- The weight optimizer, the replacement intro and the intro responses say "signed out" too, instead of blaming the selected strategies or the account's permissions.
+- A refused deletion request shows the reason instead of the raw JSON answer.
+
+### Removed
+- The private link button's own check for the login redirect, which can no longer happen.
+
+### Tests
+- The proxy test covers the four calls seen on production and the API paths that must never become public. Each changed screen has a test that fails on its old source. Two browser specs that expected the redirect now expect the 401, and the guard on the watchlist spec requires it to check that the proxy sent it.
+
+### Notes
+- Public API routes, scheduled jobs and the digest never reach this check and are unchanged. `/api/webhooks/resend` is not a public route, so it was already unreachable; it now answers 401 instead of a redirect.
+
+## [0.133.162.57] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
+
+No migration, and no figure moves.
+
+### Fixed
+- **Restoring an archived strategy can no longer get it deleted.** "Restore to Draft" wrote `status='draft'` and cleared the review note. A strategy made in the wizard keeps `source='wizard'`, so the nightly `cleanup_abandoned_wizard_drafts()` took it for an abandoned draft and deleted it, often the same night, because it counts from the creation date. Its API key could go with it. The manager's list hides such drafts too, so the row was gone at once, and the database refuses to submit one from the list.
+  - The button on an archived strategy is now "Submit for Review". It writes `pending_review`: the row stays in the list, the cleanup cannot match it, and an admin approves it before it is published again.
+  - Production had no archived wizard strategy and no draft when this was found, so nothing was lost or is waiting to be deleted.
+- **The archive dialog promises what happens:** "This removes the strategy from discovery. It stays in your list, and you can submit it for review again." It said "You can restore it later."
+- **A failed save says so.** Submitting or archiving a strategy hid a refused save: the button went back to normal, and the founder was still told to review it. It now shows "Not saved. Please try again.", sends no notice, and the archive dialog stays open.
+- **Dialogs opened from a table row keep their text inside the card.** They inherited `nowrap` and right alignment from the row (`ui/Modal.tsx`), so the longer archive sentence would have run out of the dialog.
+
+### Tests
+- `StrategyActions.test.tsx`: five new cases, all red on the old code. `Modal.test.tsx`: the text reset, red without it.
+- The strategies row in the MT5 capture fixture gains `draft_edited_at`. The re-dump of v0.133.162.56 brought that column into the baseline, and `test_mt5_parity_capture.py` compares the two, so the `python` job was red on every branch from current main.
+
+### Notes
+- The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
+
+## [0.133.162.56] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 001cfa60
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51316513648`, after the PROD apply of merge `001cfa60`: sha256 `819de9a4…` → `ee4d5008…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 164 → 165, distinct function names 162 → 163, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224052000_cron_sweep_locks_key_first.sql`, `20261224055000_draft_sweep_spares_submitted_and_older_key.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.55 → 0.133.162.56.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=375 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 165 — MATCH 162, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51316513648` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51316513648` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.55] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: the nightly draft cleanup keeps submitted strategies, waits 30 days, and keeps keys that were connected before the draft
+
+**Merging applies two migrations to TEST and then to PROD.** Together they add one column and one trigger to `strategies` and replace one function. This includes the change first opened as #1600. No row, policy or grant changes, nothing is deleted by the apply, and no figure moves (P-12).
+
+### Fixed
+- **A strategy that was ever submitted or published is never deleted by the nightly cleanup.** One that became a draft again without a review note looked like an abandoned draft and was deleted, often the same night. v0.133.162.70 (#1619) already stopped the button that did this; this closes it in the database.
+- **A draft is deleted 30 days after its last edit, as the product says.** It was 7 days after its creation, so a draft edited yesterday could go too. Saving the key windows of a composite counts as an edit, and so does connecting another key.
+- **A save that is still running when the cleanup reaches the draft keeps the draft.** The cleanup now locks the drafts before it judges them. Without that it deleted a composite draft whose key windows were being saved, and its keys. Measured with two database sessions; no real case is known.
+- **A key that is being linked to a strategy is never deleted by the cleanup** (`20261224052000_cron_sweep_locks_key_first.sql`). For a key with no history it checked first and waited for the row lock second. When the owner linked that key to another strategy in that moment, the key was deleted although the link had just been saved, and the credentials could not be recovered. It now locks the key and checks again. Measured with two database sessions; no real case is known.
+- **A key that was connected before a draft is never removed with it.** A draft can sit on a stored key ("Finish setup"). When that draft was discarded or abandoned, the key lost its credentials, or was erased when it had no history. Only a key with stored positions was kept, so an account with returns and no position was hit, for example an MT5 account in USDT.
+  - The discard route (`/api/strategies/draft/[id]`) lets the database compare the two creation times. When a check or the removal fails, the key is kept and the failure is reported to Sentry. It was only logged before, although no later run looks at that key.
+  - A draft that could not be read is answered with an error. The route said "Draft not found", so the wizard dropped its state and left as if the draft had been submitted elsewhere, while the draft and its key stayed.
+  - The nightly sweep has the same rule for single keys and composite members.
+
+### Added
+- `strategies.draft_edited_at`, written only by the trigger `stamp_strategy_draft_edit()`: when a never-submitted draft was last changed, and NULL for good once the strategy has left `draft`. There was no last-edit column, and nothing durable recorded a submission. The cleanup never takes a NULL. Existing drafts keep NULL, so they are never deleted; production had none.
+
+### Changed
+- The sweep handles the candidate keys one by one, in id order. A key that feeds a strategy or carries holdings is left alone, as before, and is never locked. When a lock is not granted within 3 seconds the whole run rolls back, the draft deletes included, and the next night finds the same drafts and keys again.
+- Lock order: strategies first, then api_keys, the order a single link takes. Two rare cases can still end one of two transactions, as before: a save that adds two or more of the candidate keys to another strategy in the other order, and an edit of an abandoned draft in the moment the sweep deletes it.
+- A key the owner had already deleted, with no history, is no longer erased by this sweep.
+- **The dialog "Delete this draft?" says which keys go.** "Your draft will be removed. Any API key in it is removed too, unless you connected it before this draft, another strategy uses it, we have stored positions for it, or the draft uses key windows. You will start over from step 1." It said that the linked key is always removed. Proposed, awaiting the founder.
+
+### Tests
+- Route: an older key is kept, a failed age check keeps the key, a key created with the draft is removed, a failed read is a 500. All but the third were red on the old route.
+- New gate `test_key_link_race.sql`, nine arms with two real sessions: a delete, a draft discard and the nightly sweep, each against a strategy link; a sweep that must not wait for a key in use; and a save of key windows against the sweep.
+- `test_key_lifecycle_tombstone.sql`: eleven new arms, 82 → 93, for a sweep of many keys, older keys, submitted strategies, the 30 days, key windows, added keys and a job's write.
+- `FILES_FLOOR` 113 → 114, `ARMS_FLOOR` 1435 → 1455; `sql-tests`: `SENTINEL_FLOOR` 49 → 50, `ARMS_FLOOR` 882 → 902.
+- `test_cleanup_wizard_drafts_race.sql` and `test_cleanup_orphaned_api_keys_sweep.sql` pin 30 days since the last edit. The second also requires the link and holdings checks between the row lock and the delete.
+
+### Notes
+- Not an edit: text typed into the wizard, which stays in the browser until it is submitted.
+- The new column has no read grant for `anon` or `authenticated`. Both hidden-column gates name it with that reason.
+- A key that came with an earlier draft and outlived it is older than a later draft too, so it is kept. It can be removed on Profile → API keys.
+- `test-db-drift` is green before the merge: VAC-08 exempts a migration stamped above TEST's newest one.
+- The rollbacks are `supabase/migrations/down/20261224055000-rollback.sql`, then `20261224052000-rollback.sql`.
+
+## [0.133.162.54] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of bd62eb52
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51311868847`, after the PROD apply of merge `bd62eb52`: sha256 `dcea6606…` → `819de9a4…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 164 → 164, distinct function names 162 → 162, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223050000_founder_intro_names_its_kind.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.53 → 0.133.162.54.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=373 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 164 — MATCH 161, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51311868847` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51311868847` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
 
 ## [0.133.162.53] - 2026-12-23 — The founder can send introductions and save match decisions again
 

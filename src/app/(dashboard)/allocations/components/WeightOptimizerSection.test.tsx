@@ -373,12 +373,13 @@ describe("WeightOptimizerSection — SEAMUX-05 / B-13: the failure is named", ()
    * An oracle that reads the table under test cannot fail when that table
    * changes (the C-1 lesson, and the house rule in this file already).
    *
-   * ⚠️ `OptimizerFailure` has THREE members, not two — `refused` sits between
-   * `unavailable` and `unreadable`. All three are driven here.
+   * ⚠️ `OptimizerFailure` has FOUR members: `unavailable`, `refused`,
+   * `unreadable` and `signed_out`. All four are driven here.
    */
   it.each([
     ["a 5xx", 503, "Couldn't reach the optimizer"],
     ["a 4xx", 422, "The optimizer refused this request"],
+    ["a 401 (the optimizer never ran)", 401, "You are signed out"],
   ])(
     "ANNOUNCES the named failure through role=alert — %s",
     async (_label, status, heading) => {

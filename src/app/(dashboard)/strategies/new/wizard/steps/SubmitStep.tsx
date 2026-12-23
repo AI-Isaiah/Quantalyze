@@ -568,12 +568,16 @@ export function SubmitStep({
         // are read from the same body by the same reader.
         const wireCode = seamErrorCode(data);
         const translated = recogniseSeamErrorCode(wireCode);
+        // The proxy answers a signed-out call with this code before the route
+        // runs, so it belongs to neither list above.
         const surfaced: WizardErrorCode =
-          translated !== "UNKNOWN"
-            ? translated
-            : wireCode && KNOWN_FINALIZE_CODES.has(wireCode as WizardErrorCode)
-              ? (wireCode as WizardErrorCode)
-              : "UNKNOWN";
+          wireCode === "DASHBOARD_SIGNED_OUT"
+            ? "DASHBOARD_SIGNED_OUT"
+            : translated !== "UNKNOWN"
+              ? translated
+              : wireCode && KNOWN_FINALIZE_CODES.has(wireCode as WizardErrorCode)
+                ? (wireCode as WizardErrorCode)
+                : "UNKNOWN";
         // 153.2-05 / T-153.2-20 — TELEMETRY FIRST, AND ON BOTH BRANCHES. A
         // field-level refusal is still a wizard error and the funnel must keep
         // seeing it, with the same `code` dimension it has always carried.
@@ -822,7 +826,17 @@ export function SubmitStep({
         </dl>
       </div>
 
-      {errorEnvelope && (
+      {errorCode === "DASHBOARD_SIGNED_OUT" ? (
+        // The metadata answers live only on this page, so the shared panel's
+        // "from the reloaded page" would lose them.
+        <p
+          role="alert"
+          className="mt-4 rounded-md border border-negative/30 bg-negative/5 px-4 py-3 text-body font-semibold text-negative"
+        >
+          You are signed out, so nothing was submitted. Sign in again in another
+          tab, then submit here.
+        </p>
+      ) : errorEnvelope && (
         <div className="mt-4">
           <WizardErrorEnvelope
             envelope={errorEnvelope}

@@ -1393,6 +1393,19 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     expect(clearWizardStateMock).not.toHaveBeenCalled();
   });
 
+  // 294 KEYREMOVAL: the draft route keeps a key that is older than the draft, that another strategy uses or that has
+  // holdings, and never touches the keys of a draft that uses key windows (its api_key_id is NULL).
+  it("says which API keys go with the draft and which are kept", async () => {
+    resumeOverrides = { showResumeBanner: true };
+    render(<WizardClient initialDraft={DRAFT} />);
+    fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
+    await waitFor(() => expect(confirmDialogIsOpen()).toBe(true));
+    const dialog = screen.getByText(/Delete this draft\?/i).closest("dialog") as HTMLDialogElement;
+    expect(dialog.querySelector("p")!.textContent).toBe(
+      "Your draft will be removed. Any API key in it is removed too, unless you connected it before this draft, another strategy uses it, we have stored positions for it, or the draft uses key windows. You will start over from step 1.",
+    );
+  });
+
   it("cancelling leaves the draft AND the way back to it intact", async () => {
     resumeOverrides = { showResumeBanner: true };
     const fetchSpy = vi
@@ -1443,6 +1456,34 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     await waitFor(() =>
       expect(screen.queryByTestId("wizard-resume")).toBeNull(),
     );
+  });
+
+  it.each([
+    ["a 401 (signed out)", () => Promise.resolve(new Response("{}", { status: 401 }))],
+    ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("a delete refused with %s keeps the dialog open and says the draft is still there", async (_label, answer) => {
+    // Closing the dialog on a failure reads as "deleted" while the draft and
+    // its linked key are still stored.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    resumeOverrides = { showResumeBanner: true };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answer);
+
+    render(<WizardClient initialDraft={DRAFT} />);
+    fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
+    await waitFor(() => expect(confirmDialogIsOpen()).toBe(true));
+    const dialog = screen
+      .getByText(/Delete this draft\?/i)
+      .closest("dialog") as HTMLDialogElement;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" }),
+    );
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "The draft was not deleted. If you are signed out, sign in again in another tab, then retry.",
+    );
+    expect(draftDeletes(fetchSpy)).toHaveLength(1);
+    expect(confirmDialogIsOpen()).toBe(true);
+    expect(clearWizardStateMock).not.toHaveBeenCalled();
   });
 
   // ⚠️ RE-ARGUED 161-04 / WIZERR-02. This slot held "ANTI-REGRESSION — the

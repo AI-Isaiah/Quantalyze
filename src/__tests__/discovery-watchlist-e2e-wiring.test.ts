@@ -15,10 +15,10 @@
  *      fixme or an only, so it can pass without running,
  *   4. the primary RLS proof regains its silent skip when the anon key is unset,
  *   5. a load-bearing RLS or auth anchor disappears (the policy-leak message,
- *      the sign-in, the `user_favorites` read, the proxy's 307 on anonymous PUT).
+ *      the sign-in, the `user_favorites` read, the proxy's 401 on anonymous PUT).
  *   Round-1 review (WR-02 / SFH-M2) added the arms that stop an anchor being
  *   satisfied by unrelated text: the user-B bare SELECT statement shape, the
- *   `toHaveLength(0)` on the visible-rows array, the `toBe(307)` on the status
+ *   `toHaveLength(0)` on the visible-rows array, the `toBe(401)` on the status
  *   assertion, the `HAS_SEED_ENV` definition against the names the lane handoff
  *   exports, the exact `test.skip(!HAS_SEED_ENV,` form, and no early return or
  *   `if` between the anon-key assertion and the RLS LEAK assertion.
@@ -214,10 +214,15 @@ describe("the discovery watchlist e2e spec stays in the blocking lane (Phase 244
     ).toBe(true);
   });
 
-  it("the anonymous PUT arm asserts the status itself is 307", () => {
+  it("the anonymous PUT arm asserts the status itself is 401 and that the proxy sent it", () => {
     expect(
-      /expect\(\s*res\.status\(\)\s*,[^;]*\)\s*\.toBe\(307\)\s*;/.test(code),
-      "no `expect(res.status(), ...).toBe(307)`: the proxy-gate arm no longer pins the response status to 307 (another toBe(307) elsewhere does not count)",
+      /expect\(\s*res\.status\(\)\s*,[^;]*\)\s*\.toBe\(401\)\s*;/.test(code),
+      "no `expect(res.status(), ...).toBe(401)`: the proxy-gate arm no longer pins the response status to 401 (another toBe(401) elsewhere does not count)",
+    ).toBe(true);
+    // The route answers 401 too, so only the code proves that the proxy gate refused the call.
+    expect(
+      /expect\(\s*\(await res\.json\(\)\)\.code\s*,[^;]*\)\s*\.toBe\("DASHBOARD_SIGNED_OUT"\)\s*;/.test(code),
+      "no `expect((await res.json()).code, ...).toBe(\"DASHBOARD_SIGNED_OUT\")`: a 401 from the route itself would pass for the proxy gate",
     ).toBe(true);
   });
 
@@ -227,7 +232,7 @@ describe("the discovery watchlist e2e spec stays in the blocking lane (Phase 244
       ["signInWithPassword(", "the sign-in that mints user-B's scoped session"],
       ['.from("user_favorites")', "the user_favorites read the RLS proof depends on"],
       ["maxRedirects: 0", "the unfollowed redirect on the anonymous PUT"],
-      ["toBe(307)", "the proxy's 307 to /login assertion"],
+      ["toBe(401)", "the proxy's 401 assertion"],
     ];
     for (const [anchor, what] of anchors) {
       expect(code.includes(anchor), `${SPEC} lost \`${anchor}\`: ${what}`).toBe(true);
