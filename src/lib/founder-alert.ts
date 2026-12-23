@@ -81,7 +81,7 @@ const KINDS: Record<
   intro_accepted: {
     level: "warning",
     message: "A manager accepted an introduction",
-    adminPath: "/admin/intros",
+    adminPath: "/admin",
   },
   process_key_error_rate: {
     level: "error",

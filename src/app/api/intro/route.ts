@@ -98,11 +98,18 @@ export async function POST(req: NextRequest) {
   // Defense-in-depth: verify the user has an allocator role before allowing
   // intro requests. RLS on contact_requests is the DB-layer gate, but a broken
   // policy would silently let any authenticated user insert rows.
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("role")
     .eq("id", user.id)
-    .single();
+    .maybeSingle();
+  if (profileError) {
+    captureToSentry(
+      new Error(`profiles role read failed: ${profileError.code} ${profileError.message}`),
+      { tags: { area: "intro", stage: "role-read" } },
+    );
+    return NextResponse.json({ error: "Profile lookup failed" }, { status: 503 });
+  }
 
   if (!profile || (profile.role !== "allocator" && profile.role !== "both")) {
     return NextResponse.json(

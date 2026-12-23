@@ -194,6 +194,8 @@ export async function getOptimizerPrefetch(
     if (publishedError) throw publishedError;
     const open = new Set((published ?? []).map((s) => s.id));
     initialSuggestions = initialSuggestions.filter((s) => open.has(s.strategy_id));
+    // [] means "the optimizer found no candidates". It did find some, so ask for a new run.
+    if (initialSuggestions.length === 0) initialSuggestions = null;
   }
 
   return {

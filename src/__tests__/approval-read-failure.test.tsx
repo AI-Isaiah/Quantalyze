@@ -1,7 +1,7 @@
 /** @vitest-environment node */
 /**
- * 311: a failed profile read is not "pending approval". The three places that gate on the
- * approval dropped the read's error, so an approved user who hit a database blip was sent to
+ * 311: a failed profile read is not "pending approval". The places that gate on the
+ * profile dropped the read's error, so an approved user who hit a database blip was sent to
  * "your application is being reviewed" and nothing was logged. They now report it and throw,
  * which shows the error page with its "Try again" button.
  */
@@ -21,21 +21,25 @@ const redirect = vi.hoisted(() =>
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: capture }));
-vi.mock("@/lib/supabase/server", () => ({
-  createClient: async () => ({
-    auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) },
-    from: () => ({
-      select: () => ({
-        eq: () => ({ maybeSingle: async () => ({ data: null, error: db.error }) }),
-      }),
+const client = vi.hoisted(() => ({
+  auth: { getUser: async () => ({ data: { user: { id: "user-1" } } }) },
+  from: () => ({
+    select: () => ({
+      eq: () => {
+        const read = async () => ({ data: null, error: db.error });
+        return { single: read, maybeSingle: read };
+      },
     }),
   }),
 }));
+vi.mock("@/lib/supabase/server", () => ({ createClient: async () => client }));
+vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: () => client }));
 
 const SITES = [
   ["/onboarding", () => import("@/app/(auth)/onboarding/page")],
   ["/pending-approval", () => import("@/app/(auth)/pending-approval/page")],
   ["the dashboard layout", () => import("@/app/(dashboard)/layout")],
+  ["/profile", () => import("@/app/(dashboard)/profile/page")],
 ] as const;
 
 describe("a failed profile read on the approval path", () => {

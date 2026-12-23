@@ -594,6 +594,12 @@ describe("ScenarioComposer — book legs read the payload's record scalars (194.
     expect(noteCount(BOOK_ID)).toBe(0);
   });
 
+  it("311: a book leg that was taken down says so and offers no factsheet link", () => {
+    renderBook({ closed: true });
+    expect(within(panel(BOOK_ID)).getByText("This strategy is no longer published.")).toBeInTheDocument();
+    expect(within(panel(BOOK_ID)).queryByRole("link", { name: /View factsheet/ })).toBeNull();
+  });
+
   it("a book strategy with no figure scalars (a hand-built payload) shows the figures as today", () => {
     renderBook({});
     expect(cagrCell(BOOK_ID).textContent).toBe("+50.0%");

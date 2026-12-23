@@ -324,6 +324,8 @@ describe("getOptimizerPrefetch", () => {
       USER,
     );
     expect(result.initialSuggestions).toEqual([{ strategy_id: "s-open" }]);
+    const allGone = await getOptimizerPrefetch(makeClient(tables({ data: [], error: null })), USER);
+    expect(allGone.initialSuggestions).toBeNull();
     await expect(
       getOptimizerPrefetch(
         makeClient(tables({ data: null, error: { message: "strategies down" } })),

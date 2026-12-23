@@ -8870,7 +8870,12 @@ function CompositionList({
                       `metricsAbsent`: an in-flight fetch has the same two nulls
                       and must not be described, and NEITHER may a failed one —
                       see the sibling note below (C-4). */}
-                  {metricsAbsentSettled && (
+                  {closedByRef[a.id] && (
+                    <p className="mt-2 text-xs text-text-muted">
+                      This strategy is no longer published.
+                    </p>
+                  )}
+                  {metricsAbsentSettled && !closedByRef[a.id] && (
                     <p className="mt-2 text-xs text-text-muted">
                       No computed metrics for this strategy — open the factsheet
                       for detail.
@@ -8902,11 +8907,9 @@ function CompositionList({
                       remove + re-add retry (WR-01) really does re-fire the
                       fetch. No red: a failure to load is still absence, and
                       absence is not an error (DESIGN.md gates). */}
-                  {metricsUnavailable && (
+                  {metricsUnavailable && !closedByRef[a.id] && (
                     <p className="mt-2 text-xs text-text-muted">
-                      {closedByRef[a.id]
-                        ? "This strategy is no longer published."
-                        : "We could not load metrics for this strategy right now."}
+                      We could not load metrics for this strategy right now.
                     </p>
                   )}
                   {/* The panel's single action and its only accent element

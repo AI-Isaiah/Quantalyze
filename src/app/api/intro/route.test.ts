@@ -42,6 +42,7 @@ const STATE = vi.hoisted(() => ({
     email: "alloc@test.sec",
   },
   profileRole: "allocator" as "allocator" | "manager" | "both",
+  profileError: null as { code: string; message: string } | null,
   insertedRow: null as { id: string } | null,
   // C-0096: hoisted insert-error toggle for the 23505 → 409 path and the
   // generic insert-error → 500 path.
@@ -104,9 +105,9 @@ vi.mock("@/lib/supabase/server", () => {
           return {
             select: () => ({
               eq: () => ({
-                single: async () => ({
-                  data: { role: STATE.profileRole },
-                  error: null,
+                maybeSingle: async () => ({
+                  data: STATE.profileError ? null : { role: STATE.profileRole },
+                  error: STATE.profileError,
                 }),
               }),
             }),
@@ -232,6 +233,7 @@ const REPLACEMENT_ID = "33333333-3333-4333-8333-333333333333";
 
 beforeEach(() => {
   STATE.profileRole = "allocator";
+  STATE.profileError = null;
   STATE.insertedRow = { id: CONTACT_ROW_ID };
   STATE.insertError = null;
   STATE.contactInsertPayload = null;
@@ -627,6 +629,15 @@ describe("POST /api/intro — the route enforces the accredited-investor attesta
       area: "intro",
       stage: "attestation-read",
     });
+    await expectNoSideEffects();
+  });
+
+  it("311: a failed role read is a reported 503, not 'Only allocators'", async () => {
+    STATE.profileError = { code: "57014", message: "canceling statement due to statement timeout" };
+    const { POST } = await import("./route");
+    const res = await POST(makeRequest({ strategy_id: STRAT_ID }));
+    expect(res.status).toBe(503);
+    expect(captureToSentry).toHaveBeenCalledTimes(1);
     await expectNoSideEffects();
   });
 
