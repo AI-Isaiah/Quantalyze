@@ -6,7 +6,6 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 vi.mock("server-only", () => ({}));
 
 import { AllocationDashboardV2 } from "../AllocationDashboardV2";
-import { BOOK_FIGURES_SERIES_CAPTION } from "../lib/book-figures";
 import { withheldCellTitle, shortTrackMarkerTitle } from "@/lib/figure-gate";
 import { emptyLiveBaselineMetrics } from "@/lib/queries";
 import { termDefinition } from "@/lib/glossary";
@@ -148,6 +147,10 @@ const recordOf = (dailyReturns: ReturnType<typeof returnsEnding>) =>
 
 function glance() {
   return screen.getByRole("region", { name: "Allocation at a glance" });
+}
+
+function glanceCaption() {
+  return within(glance()).getByText(/^Return and risk:/).textContent;
 }
 
 // ---------------------------------------------------------------------------
@@ -475,12 +478,23 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     expect(glance().textContent).not.toContain("holdings read");
   });
 
-  it("D-06: the ready glance labels its YTD figure `YTD TWR` and names the series it is blended from", () => {
-    render(<AllocationDashboardV2 {...payload()} />);
+  // 293 G6: the reader learns which series the figures are, and how old it is.
+  it("293 G6: the caption names the one series and the allocation's stored compute time", () => {
+    render(
+      <AllocationDashboardV2
+        {...payload({ derivedCurveComputedAt: "2027-03-16T01:52:00Z" })}
+      />,
+    );
     expect(within(glance()).getByText("YTD TWR")).toBeInTheDocument();
-    expect(within(glance()).getByText(BOOK_FIGURES_SERIES_CAPTION)).toBeInTheDocument();
-    expect(BOOK_FIGURES_SERIES_CAPTION).toBe(
-      "Return and risk: live allocation, blended from each key's daily returns.",
+    expect(glanceCaption()).toBe(
+      "Return and risk: one series for your allocation, each strategy weighted by its capital the day before. Computed Mar\u00a016,\u00a02027, 01:52\u00a0UTC.",
+    );
+  });
+
+  it("293 G6: with no compute time the caption says nothing about time", () => {
+    render(<AllocationDashboardV2 {...payload({ derivedCurveComputedAt: null })} />);
+    expect(glanceCaption()).toBe(
+      "Return and risk: one series for your allocation, each strategy weighted by its capital the day before.",
     );
   });
 

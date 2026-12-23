@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
@@ -9,7 +9,8 @@ import type { DailyReturn } from "@/lib/factsheet/types";
 
 /**
  * Phase 293 plan 04 (PERF-03, PERF-02). The Overview factsheet's compute stamp is the
- * book's own compute time, never the moment the page loaded, and its risk figures ride the
+ * book's own compute time, never the moment the page loaded, and so is the glance caption's
+ * (plan 06); a missing time is never filled from the clock. Its risk figures ride the
  * clock the stored legs give. The builder and `FactsheetBody` are REAL here: a mocked
  * builder could not catch a dashboard that passes it the wrong value.
  */
@@ -120,6 +121,9 @@ describe("Overview factsheet stamp: the book's compute time, never the load time
       <AllocationDashboardV2 {...payload({ derivedCurveComputedAt: null })} />,
     );
     expect(termsComputedCell(container).textContent).toBe("—");
+    const caption = screen.getByText(/^Return and risk:/).textContent;
+    expect(caption, "glance caption").not.toContain("2031");
+    expect(caption, "glance caption").not.toContain("Computed");
     const text = (container.textContent ?? "").replaceAll("\u00a0", " ");
     expect(text).not.toContain("Jul 4, 2031");
     expect(text).not.toContain("2031-07-04");
