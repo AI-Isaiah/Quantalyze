@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.162.98] - 2026-12-23 — Test plan OPS-60: one test follows a track record from the browser to the factsheet through the real service, worker and database
+
+Until now no CI job ran the web app, the analytics service, its worker and the database together. Each part was tested against a stand-in of the next, so a renamed database argument or a dead worker could pass every check. No product code changes and no figure moves.
+
+### Tests
+- **`e2e/full-path.spec.ts`, four cases:** a CSV upload, a read-only exchange key, a key that can trade, and the deletion of a draft with its key. The factsheet must show figures worked out by hand from the file and from a made-up statement; the arithmetic stands in the spec. The statement holds a second deposit, which would show about +110 % if it were counted as profit.
+- **`e2e/full-path.sh`** starts the parts and runs the spec once, without retries. It fails unless exactly four cases ran and none was skipped.
+- **`analytics-service/tests/fullpath_fake_deribit.py`** answers in the exchange's place, with invented accounts, through the product's own `WORKER_EGRESS_PROXY_URL` setting. It checks each request's signature, so a secret stored wrongly cannot pass. `test_fullpath_fake_deribit.py` runs the Python half without a browser or a database.
+
+### Changed
+- `e2e-seeded` installs the analytics service's packages and runs the full-path test after its seeded specs. The note beside those specs now says where the service does run.
+
+### Notes
+- **Nothing here reaches a real venue or production.** The script stops unless the database address is on the same machine. The service's ccxt and sFOX calls go to the made-up exchange, which answers for one host and refuses all others, and so do its other clients that follow `HTTPS_PROXY`. The one client that ignores that setting downloads OKX archives, and the test has no OKX account.
+- It adds about 3 to 3.5 minutes to a job that takes about 12 (estimate, to be replaced by the first run).
+- Known limit: the two server cases of `csv-upload-flow.spec.ts` are still skipped in the seeded step.
+
 ## [0.133.162.90] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 6e8fb817
 
 ### Changed
