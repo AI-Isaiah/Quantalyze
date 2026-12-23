@@ -20,10 +20,10 @@ import { strategyDetailErrors } from "@/lib/strategy-details";
  */
 const tags = z.array(z.string().max(100)).max(100);
 const BODY = z.object({
-  description: z.unknown(),
-  leverage_range: z.unknown(),
-  aum: z.unknown(),
-  max_capacity: z.unknown(),
+  description: z.string().nullable(),
+  leverage_range: z.string().nullable(),
+  aum: z.number().nullable(),
+  max_capacity: z.number().nullable(),
   category_id: z.string().refine(isUuid).nullable(),
   strategy_types: tags,
   subtypes: tags,

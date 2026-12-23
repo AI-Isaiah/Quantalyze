@@ -90,7 +90,6 @@ describe("PATCH /api/strategies/[id]", () => {
   it.each([
     ["aum", -5],
     ["aum", 1e30],
-    ["aum", "12"],
     ["max_capacity", -1],
     ["description", "x".repeat(5_001)],
     ["leverage_range", "x".repeat(81)],
@@ -122,6 +121,7 @@ describe("PATCH /api/strategies/[id]", () => {
   it("a malformed body or id is refused", async () => {
     expect((await send("{")).status).toBe(400);
     expect((await send({ ...GOOD, markets: "Spot" })).status).toBe(400);
+    expect((await send({ ...GOOD, aum: "12" })).status).toBe(400);
     expect((await send(GOOD, "not-a-uuid")).status).toBe(400);
     expect(h.payload).toBeNull();
   });
