@@ -248,18 +248,21 @@ describe("<Tabs> underline strip (SC2-PROFILE)", () => {
   });
 
   it("fades only the side where more tabs are hidden", () => {
+    vi.spyOn(Element.prototype, "scrollWidth", "get").mockReturnValue(560);
+    vi.spyOn(Element.prototype, "clientWidth", "get").mockReturnValue(200);
     renderSix("underline");
     const list = screen.getByRole("tablist");
     expect(list.className).toContain("var(--fade-left,0px)");
     expect(list.className).toContain("var(--fade-right,0px)");
-    Object.defineProperty(list, "scrollWidth", { configurable: true, value: 560 });
-    Object.defineProperty(list, "clientWidth", { configurable: true, value: 200 });
+    const fades = () =>
+      ["--fade-left", "--fade-right"].map((name) => list.style.getPropertyValue(name));
     const fadesAt = (scrollLeft: number) => {
       list.scrollLeft = scrollLeft;
       fireEvent.scroll(list);
-      return ["--fade-left", "--fade-right"].map((name) => list.style.getPropertyValue(name));
+      return fades();
     };
-    expect(fadesAt(0)).toEqual(["0px", "32px"]);
+    // On arrival, before any scroll: this is when the reader needs the cue.
+    expect(fades()).toEqual(["0px", "32px"]);
     expect(fadesAt(100)).toEqual(["32px", "32px"]);
     expect(fadesAt(360)).toEqual(["32px", "0px"]);
   });
