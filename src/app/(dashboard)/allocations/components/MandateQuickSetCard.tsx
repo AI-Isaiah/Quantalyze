@@ -39,6 +39,10 @@ import { useSessionStorageBoolean } from "@/lib/hooks/useSessionStorageBoolean";
 
 const STORAGE_KEY = "allocations.mandate_card_dismissed";
 
+// The server accepts 5% to 50% (`max_weight`, src/lib/preferences.ts).
+const MIN_PCT = 5;
+const MAX_PCT = 50;
+
 interface Props {
   onSaved?: () => void;
   onSkipped?: () => void;
@@ -65,7 +69,10 @@ export function MandateQuickSetCard({ onSaved, onSkipped }: Props) {
   // BLOCK-2: Save is disabled when the input is empty (also during in-flight
   // save). Trim handles whitespace-only values. This is the only path that
   // prevents silent default save — gating SAVE on a typed non-empty value.
-  const isSaveDisabled = saving || maxWeightPct.trim() === "";
+  const pctValue = Number(maxWeightPct);
+  const outOfRange =
+    maxWeightPct.trim() !== "" && !(pctValue >= MIN_PCT && pctValue <= MAX_PCT);
+  const isSaveDisabled = saving || maxWeightPct.trim() === "" || outOfRange;
 
   const handleSave = async () => {
     // Defensive: callers cannot reach handleSave with an empty input
@@ -165,8 +172,10 @@ export function MandateQuickSetCard({ onSaved, onSkipped }: Props) {
           <Input
             id="mqs-max-weight"
             type="number"
-            min={0}
-            max={100}
+            min={MIN_PCT}
+            max={MAX_PCT}
+            aria-invalid={outOfRange || undefined}
+            aria-describedby="mqs-max-weight-hint"
             step={1}
             value={maxWeightPct}
             placeholder="e.g. 15"
@@ -177,7 +186,12 @@ export function MandateQuickSetCard({ onSaved, onSkipped }: Props) {
             %
           </span>
         </div>
-        <p className="text-xs text-text-muted mt-1">
+        {outOfRange && (
+          <p role="alert" className="mt-1 text-xs text-negative">
+            Enter a value from {MIN_PCT}% to {MAX_PCT}%.
+          </p>
+        )}
+        <p id="mqs-max-weight-hint" className="text-xs text-text-muted mt-1">
           Suggested: 15%. Any holding above this share of your allocation
           is flagged for review.
         </p>
@@ -199,6 +213,7 @@ export function MandateQuickSetCard({ onSaved, onSkipped }: Props) {
               <button
                 key={t}
                 type="button"
+                aria-pressed={active}
                 onClick={() => toggleType(t)}
                 className={
                   active

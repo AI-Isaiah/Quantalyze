@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
 import { TRUST_TIER_TOKENS, type TrustTier } from "@/lib/design-tokens/trust-tier";
 import { cn, formatDay } from "@/lib/utils";
@@ -160,7 +161,7 @@ export function WatchlistPanel({
 
   const controls = (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Segmented
           label="Sort"
           value={sort}
@@ -309,10 +310,12 @@ export function WatchlistPanel({
       ) : (
         <>
           {controls}
-          <table className="w-full border-collapse">
-            {header}
-            {body}
-          </table>
+          <ResponsiveTable label="Watchlist">
+            <table className="w-full border-collapse">
+              {header}
+              {body}
+            </table>
+          </ResponsiveTable>
         </>
       )}
     </Card>

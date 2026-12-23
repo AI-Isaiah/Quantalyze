@@ -426,6 +426,9 @@ export type AuditAction =
   // the union-s first semicolon.)
   | "strategy.ownership_mark"
   | "strategy.rename"
+  // Phase 315: details_update = the owner saved the edit form. An owner can restate the AUM of a
+  // published strategy with no new review, so the stated figures are attributed here.
+  | "strategy.details_update"
   // --- Phase 164 / SHARE-01 + SHARE-03: the strategy share capability ------
   // share.mint = the owner minted OR REUSED the share link for one of their
   // own strategies. share.revoke = the owner killed every previously-copied
@@ -682,6 +685,7 @@ export const AUDIT_ACTION_ENTITY_TYPE_MAP = {
   // Phase 150 / OWN-03 — entity_id is the strategies id for both.
   "strategy.ownership_mark": "strategy",
   "strategy.rename": "strategy",
+  "strategy.details_update": "strategy",
   // Phase 164 / SHARE-01 + SHARE-03 — entity_id is the strategies id for both.
   // `strategy` and not a `strategy_share` entity_type on purpose: the share row
   // is an attribute of the strategy from the audit trail's point of view, its

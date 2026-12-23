@@ -79,14 +79,6 @@ const STRIPPED = new Map<string, string>(ALL_SOURCES.map((rel) => [rel, code(rel
  * pinned by DISCOVERY_CONSTANT_CONSUMERS below.
  */
 const NAVIGATION_ALLOWLIST: Readonly<Record<string, { count: number; reason: string }>> = {
-  "src/app/(dashboard)/compare/page.tsx": {
-    count: 2,
-    reason: "breadcrumb root, labelled Discovery (a breadcrumb names a place, not the user's home)",
-  },
-  "src/app/(dashboard)/decks/page.tsx": {
-    count: 1,
-    reason: "breadcrumb root, labelled Discovery",
-  },
   "src/app/(dashboard)/discovery/[slug]/page.tsx": {
     count: 1,
     reason: "breadcrumb root, labelled Discovery",
@@ -101,7 +93,7 @@ const NAVIGATION_ALLOWLIST: Readonly<Record<string, { count: number; reason: str
   },
   "src/lib/routing/route-contract-manifest.ts": {
     count: 1,
-    reason: "manifest note describing the hidden /decks redirect",
+    reason: "manifest note describing the retired /decks redirect",
   },
   "src/lib/routing/default-route.ts": {
     count: 1,
@@ -110,19 +102,17 @@ const NAVIGATION_ALLOWLIST: Readonly<Record<string, { count: number; reason: str
 };
 
 /** Total literal occurrences the allowlist accounts for. */
-const ALLOWLIST_TOTAL = 8;
+const ALLOWLIST_TOTAL = 5;
 
 /**
  * Error boundaries whose escape link leaves the failing surface (199 WR-01).
  * The role home redirects an allocator, a manager or an admin back into the
- * very /allocations, /strategies or /admin surface (or, for the root boundary,
- * the /home route itself) that threw, so these link to Discovery instead.
+ * very /allocations, /strategies or /admin surface that threw, so these link to Discovery instead.
  * `strategies/error.tsx` is NOT here: Discovery is allocator-only, so a manager
  * sent there is bounced back to /strategies (WR-01-R2). See
  * ROLE_FREE_ESCAPE_BOUNDARIES.
  */
 const ESCAPE_BOUNDARIES: readonly string[] = [
-  "src/app/error.tsx",
   "src/app/(dashboard)/admin/error.tsx",
   "src/app/(dashboard)/allocations/error.tsx",
 ];
@@ -134,6 +124,8 @@ const ESCAPE_BOUNDARIES: readonly string[] = [
  */
 const ROLE_FREE_ESCAPE_BOUNDARIES: Readonly<Record<string, string>> = {
   "src/app/(dashboard)/strategies/error.tsx": "/profile",
+  // Phase 312: visitors reach the root boundary, and Discovery sends them to the login.
+  "src/app/error.tsx": "/browse",
   "src/app/factsheet/[id]/error.tsx": "/browse",
   "src/app/factsheet/[id]/not-found.tsx": "/browse",
 };
@@ -263,7 +255,7 @@ describe("Phase 199 Discovery-constant arm (R-01, R-02)", () => {
       .filter(([, src]) => src.includes("DISCOVERY_LANDING_ROUTE"))
       .map(([rel]) => rel)
       .sort();
-    expect(DISCOVERY_CONSTANT_CONSUMERS.length).toBe(4 + 3);
+    expect(DISCOVERY_CONSTANT_CONSUMERS.length).toBe(4 + 2);
     expect(naming).toEqual([DEFAULT_ROUTE_FILE, ...DISCOVERY_CONSTANT_CONSUMERS].sort());
   });
 
@@ -292,9 +284,14 @@ describe("Phase 199 role-free escape arm (WR-01-R2)", () => {
   it("each boundary links to its declared target, and that target is not behind requireRolePage", () => {
     expect(Object.keys(ROLE_FREE_ESCAPE_BOUNDARIES).length).toBeGreaterThan(0);
     for (const [rel, target] of Object.entries(ROLE_FREE_ESCAPE_BOUNDARIES)) {
-      expect(code(rel), rel).toContain(`href="${target}"`);
+      // `escape={{ href: "…" }}` in a StatusPage, `href="…"` on a plain link.
+      expect(code(rel), rel).toMatch(new RegExp(`href(: |=)"${target}"`));
       expect(guardedBy(target), `${rel} -> ${target}`).toEqual([]);
     }
+  });
+
+  it("the Browse boundary leaves Browse: `/browse` runs the page that failed", () => {
+    expect(code("src/app/browse/error.tsx")).toContain('href: "/"');
   });
 
   it("the guard detector sees a role-guarded target (Discovery), so the arm above can fail", () => {

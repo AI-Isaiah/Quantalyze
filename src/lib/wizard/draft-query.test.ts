@@ -238,7 +238,7 @@ describe("readLatestWizardDraft — the one query shape", () => {
     const [read] = calls;
     expect(read.table).toBe("strategies");
     expect(read.columns).toBe(
-      "id, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, max_capacity, api_key_id, asset_class, created_at",
+      "id, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, max_capacity, api_key_id, asset_class, wizard_session_id, created_at",
     );
     expect(read.eq).toEqual([
       ["user_id", USER_ID],

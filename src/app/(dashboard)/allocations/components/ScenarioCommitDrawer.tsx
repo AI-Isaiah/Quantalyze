@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * ScenarioCommitDrawer — 720px right slide-over with grouped diff sections
+ * ScenarioCommitDrawer — the shared `Drawer` with grouped diff sections
  * (Holdings removed / Strategies added / Weight changes), per-row inline
- * RejectedForm / AllocatedForm, Submit-all gesture with portal'd pre-flight
- * modal, and full-success / full-failure terminal states.
+ * RejectedForm / AllocatedForm, Submit-all gesture with a pre-flight
+ * confirmation, and full-success / full-failure terminal states.
  *
  * Single-tx semantics. The route's RPC either commits the WHOLE batch
  * (success: drawer collapses to green confirmation card, onSubmitSuccess
@@ -15,16 +15,13 @@
  * with explicit "do NOT retry" copy — retrying would double-commit the rows
  * the server already accepted.
  *
- * Pre-flight modal a11y: the confirmation is rendered via React `createPortal`
- * to `document.body` so the DOM at submit-time has exactly ONE element with
- * role="dialog" + aria-modal="true" (the pre-flight). The drawer's `role`
- * is swapped to `region` while the pre-flight is open. The portal stays
- * mounted through the `submitting` transition so the disabled Submit button
- * remains in the DOM (the disable gate, not unmount, blocks double-clicks).
+ * The pre-flight confirmation is the shared `Modal`, a SIBLING of the drawer:
+ * the browser stacks it on top and makes the drawer inert. It stays mounted
+ * through the `submitting` transition so the disabled Submit button remains in
+ * the DOM (the disable gate, not unmount, blocks double-clicks).
  */
 
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import {
   REJECTION_REASONS,
   REJECTION_REASON_LABELS,
@@ -40,6 +37,10 @@ import type {
 import { captureToSentry } from "@/lib/sentry-capture";
 import { ContactPointerText } from "@/components/contact/ContactPointerText";
 import { contactHref } from "@/lib/contact";
+import { Button } from "@/components/ui/Button";
+import { Drawer } from "@/components/ui/Drawer";
+import { FormError } from "@/components/ui/FormError";
+import { Modal } from "@/components/ui/Modal";
 
 // M-0095 / M-0094: a STABLE, position-independent identity for a diff row. The
 // drawer's per-row inputs (rejection_reason / percent_allocated / note) feed the
@@ -200,9 +201,7 @@ export function ScenarioCommitDrawer({
   // M-0095: keyed by diffKey(d) (stable diff identity), NOT array index, so a
   // reorder of `diffs` can't rebind a row's audit input to the wrong diff.
   const [perRow, setPerRow] = useState<Record<string, PerRowState>>({});
-  const drawerRef = useRef<HTMLDivElement>(null);
   const errorBannerRef = useRef<HTMLDivElement>(null);
-  const preflightModalRef = useRef<HTMLDivElement>(null);
   const abortRef = useRef<AbortController | null>(null);
   // Stable across retries WITHIN a single drawer-open lifetime. Minted on
   // the first submit attempt; reused on retries from the failure state so
@@ -215,7 +214,7 @@ export function ScenarioCommitDrawer({
   // for that narrow edge case.
   const idempotencyKeyRef = useRef<string | null>(null);
 
-  // Reset transient state on close; install Esc handler when open.
+  // Reset transient state on close.
   useEffect(() => {
     if (!isOpen) {
       /* eslint-disable react-hooks/set-state-in-effect */
@@ -223,20 +222,8 @@ export function ScenarioCommitDrawer({
       setPerRow({});
       /* eslint-enable react-hooks/set-state-in-effect */
       idempotencyKeyRef.current = null;
-      return;
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      // Esc must be a no-op while the batch is in-flight. The backend has a
-      // single-tx contract: silently closing the drawer mid-submit leaves
-      // the allocator wondering whether their commit landed. Force the user
-      // to wait for the terminal state.
-      if (state.kind === "submitting") return;
-      onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose, state.kind]);
+  }, [isOpen]);
 
   // Abort any in-flight fetch on unmount so the response handler does not
   // setState on a destroyed component.
@@ -273,43 +260,10 @@ export function ScenarioCommitDrawer({
     return () => clearTimeout(t);
   }, [state.kind, onSubmitSuccess, onClose]);
 
-  // Focus trap inside the pre-flight portal. The portal is mounted for
-  // `preflight` and `submitting` states. While mounted, Tab must cycle
-  // within the modal — otherwise keyboard users escape to the drawer
-  // beneath the backdrop. Initial focus lands on the first focusable.
-  useEffect(() => {
-    if (state.kind !== "preflight" && state.kind !== "submitting") return;
-    const container = preflightModalRef.current;
-    if (!container) return;
-    const focusableSelector =
-      'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
-    const firstFocusable = container.querySelector<HTMLElement>(focusableSelector);
-    if (firstFocusable && state.kind === "preflight") {
-      firstFocusable.focus();
-    }
-    const onTab = (e: KeyboardEvent) => {
-      if (e.key !== "Tab") return;
-      const fs = container.querySelectorAll<HTMLElement>(focusableSelector);
-      if (fs.length === 0) return;
-      const first = fs[0];
-      const last = fs[fs.length - 1];
-      const active = document.activeElement as HTMLElement | null;
-      if (e.shiftKey && active === first) {
-        e.preventDefault();
-        last.focus();
-      } else if (!e.shiftKey && active === last) {
-        e.preventDefault();
-        first.focus();
-      }
-    };
-    document.addEventListener("keydown", onTab);
-    return () => document.removeEventListener("keydown", onTab);
-  }, [state.kind]);
-
-  // Focus restoration on failure. When the pre-flight portal unmounts on
-  // a submitting → failure transition, the previously focused Submit
-  // button disappears and focus falls to <body>. Move focus to the new
-  // error banner so keyboard / screen-reader users have an anchor.
+  // Focus restoration on failure. When the confirmation unmounts on a
+  // submitting → failure transition, focus goes back to the drawer's Submit
+  // button. Move it on to the new error banner, so keyboard / screen-reader
+  // users meet the reason first.
   useEffect(() => {
     if (state.kind === "failure" && errorBannerRef.current) {
       errorBannerRef.current.focus();
@@ -509,14 +463,6 @@ export function ScenarioCommitDrawer({
         }
       }
     });
-  }
-
-  // Gate all three close paths (Esc, backdrop, X). The Esc handler also
-  // checks this internally, but routing every close gesture through one
-  // helper makes the invariant impossible to forget on a new close path.
-  function safeClose() {
-    if (state.kind === "submitting") return;
-    onClose();
   }
 
   async function handleSubmit() {
@@ -794,6 +740,18 @@ export function ScenarioCommitDrawer({
       }
     }
 
+    // The rows show a written sentence, so the server's own words go here.
+    if (!noErrors) {
+      captureToSentry(
+        new Error("ScenarioCommitDrawer: the server rejected decisions"),
+        {
+          tags: { component: "ScenarioCommitDrawer", check: "row-errors" },
+          extra: { status: res.status, errors: json.errors },
+          level: "warning",
+        },
+      );
+    }
+
     setState({
       kind: "failure",
       failureReason: isStructuralMismatch || isContractViolation ? "partial" : "generic",
@@ -801,75 +759,61 @@ export function ScenarioCommitDrawer({
     });
   }
 
-  // The drawer's role swaps to "region" while the pre-flight is open so the
-  // DOM at preflight time contains exactly ONE role="dialog" + aria-modal=
-  // "true" element (the pre-flight). Kept through `submitting` too so the
-  // still-mounted pre-flight portal remains the single role="dialog".
-  const drawerRoleProps =
-    state.kind === "preflight" || state.kind === "submitting"
-      ? { role: "region" as const, "aria-label": "Commit scenario" }
-      : {
-          role: "dialog" as const,
-          "aria-label": "Commit scenario",
-          "aria-modal": true as const,
-        };
+  const submitting = state.kind === "submitting";
+  const countLabel = `${diffs.length} decision${diffs.length === 1 ? "" : "s"}`;
+  // A partial commit must not be sent again (see the banner), so no "submit again".
+  const rowErrorText =
+    state.kind === "failure" && state.failureReason === "partial"
+      ? "The server reported a problem with this decision."
+      : "This decision was not recorded. Check its details, then submit again.";
 
   return (
     <>
-      <div
-        onClick={safeClose}
-        aria-hidden="true"
-        data-testid="commit-drawer-backdrop"
-        style={{
-          position: "fixed",
-          inset: 0,
-          background: "rgba(15,23,42,0.32)",
-          zIndex: 100,
-          animation: "bd-fade 160ms ease",
-        }}
-      />
-      <div
-        ref={drawerRef}
-        {...drawerRoleProps}
-        style={{
-          position: "fixed",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: 720,
-          maxWidth: "96vw",
-          background: "var(--surface, white)",
-          boxShadow: "-8px 0 20px rgba(0,0,0,0.08)",
-          zIndex: 101,
-          animation: "bd-slide 220ms ease",
-          overflowY: "auto",
-          padding: 24,
-        }}
+      <Drawer
+        open
+        onClose={onClose}
+        // The backend has a single-tx contract: closing mid-submit would leave
+        // the allocator wondering whether their commit landed.
+        busy={submitting}
+        closeLabel="Close drawer"
+        title="Commit scenario"
+        description={`${diffs.length} decisions to record · each is saved as an outcome`}
+        width="xl"
+        footer={
+          state.kind === "success" ? undefined : (
+            <>
+              {!allFilled && (
+                <p className="min-w-0 flex-1 basis-60 text-caption text-text-muted">
+                  Fill in a reason for each removal and a percent allocated for
+                  each addition before submitting.
+                </p>
+              )}
+              <Button
+                onClick={() => setState({ kind: "preflight" })}
+                disabled={
+                  diffs.length === 0 ||
+                  submitting ||
+                  state.kind === "preflight" ||
+                  // B11 / NEW-C18-10: a stale-portfolio conflict can only be
+                  // resolved by reloading (the frozen draft diverges on every
+                  // retry); disable the in-drawer retry so the user is steered to
+                  // the reload guidance instead of an infinite 409 loop.
+                  (state.kind === "failure" &&
+                    state.failureReason === "stale_portfolio") ||
+                  !allFilled
+                }
+                data-testid="commit-drawer-submit"
+              >
+                Submit {countLabel}
+              </Button>
+            </>
+          )
+        }
       >
-        <div className="flex items-center justify-between">
-          <div>
-            <div className="text-base font-semibold text-text-primary">
-              Commit scenario
-            </div>
-            <div className="mt-1 text-xs text-text-muted">
-              {diffs.length} decisions to record · each is saved as an outcome
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={safeClose}
-            aria-label="Close drawer"
-            disabled={state.kind === "submitting"}
-            className="text-text-muted hover:text-text-primary disabled:opacity-50"
-          >
-            ×
-          </button>
-        </div>
-
         {state.kind === "success" && (
           <div
             role="status"
-            className="mt-6 rounded-lg border border-positive bg-[rgba(21,128,61,0.08)] p-4 text-sm text-text-primary"
+            className="rounded-lg border border-positive bg-[rgba(21,128,61,0.08)] p-4 text-sm text-text-primary"
             data-testid="commit-drawer-success"
           >
             <strong>{state.response.recorded} decisions recorded.</strong>{" "}
@@ -878,7 +822,7 @@ export function ScenarioCommitDrawer({
         )}
 
         {state.kind !== "success" && (
-          <>
+          <div className="space-y-6">
             {topLevelError && (
               <div
                 ref={errorBannerRef}
@@ -888,7 +832,7 @@ export function ScenarioCommitDrawer({
                 data-failure-reason={
                   state.kind === "failure" ? state.failureReason : undefined
                 }
-                className="mt-6 rounded-md border border-negative bg-[rgba(220,38,38,0.05)] p-3 text-sm text-negative focus:outline-none focus:ring-2 focus:ring-negative/50"
+                className="rounded-md border border-negative bg-[rgba(220,38,38,0.05)] p-3 text-sm text-negative focus:outline-none focus:ring-2 focus:ring-negative/50"
               >
                 {/* New tab: an open drawer holds unsaved state. Messages without
                     the pointer phrase pass through unchanged. */}
@@ -900,7 +844,7 @@ export function ScenarioCommitDrawer({
               </div>
             )}
             {removed.length > 0 && (
-              <section className="mt-6">
+              <section>
                 <div className="rounded-md border border-negative/30 bg-negative/5 px-3 py-2">
                   <div className="text-sm font-semibold text-text-primary">
                     Holdings removed · {removed.length}
@@ -972,11 +916,8 @@ export function ScenarioCommitDrawer({
                           </label>
                         </div>
                         {err && (
-                          <div
-                            role="alert"
-                            className="mt-2 text-xs text-negative"
-                          >
-                            Couldn&apos;t record — {err}
+                          <div className="mt-2">
+                            <FormError>{rowErrorText}</FormError>
                           </div>
                         )}
                       </li>
@@ -987,7 +928,7 @@ export function ScenarioCommitDrawer({
             )}
 
             {added.length > 0 && (
-              <section className="mt-6">
+              <section>
                 <div className="rounded-md border border-positive/30 bg-positive/5 px-3 py-2">
                   <div className="text-sm font-semibold text-text-primary">
                     Strategies added · {added.length}
@@ -1049,11 +990,8 @@ export function ScenarioCommitDrawer({
                           </label>
                         </div>
                         {err && (
-                          <div
-                            role="alert"
-                            className="mt-2 text-xs text-negative"
-                          >
-                            Couldn&apos;t record — {err}
+                          <div className="mt-2">
+                            <FormError>{rowErrorText}</FormError>
                           </div>
                         )}
                       </li>
@@ -1064,7 +1002,7 @@ export function ScenarioCommitDrawer({
             )}
 
             {modified.length > 0 && (
-              <section className="mt-6">
+              <section>
                 <div className="rounded-md border border-text-muted/30 bg-text-muted/5 px-3 py-2">
                   <div className="text-sm font-semibold text-text-primary">
                     Weight changes · {modified.length}
@@ -1104,11 +1042,8 @@ export function ScenarioCommitDrawer({
                           </label>
                         </div>
                         {err && (
-                          <div
-                            role="alert"
-                            className="mt-2 text-xs text-negative"
-                          >
-                            Couldn&apos;t record — {err}
+                          <div className="mt-2">
+                            <FormError>{rowErrorText}</FormError>
                           </div>
                         )}
                       </li>
@@ -1117,107 +1052,37 @@ export function ScenarioCommitDrawer({
                 </ul>
               </section>
             )}
-
-            <div className="sticky bottom-0 mt-8 -mx-6 border-t border-border bg-surface p-4">
-              {!allFilled && (
-                <p className="mb-2 text-xs text-text-muted">
-                  Fill in a reason for each removal and a percent allocated for
-                  each addition before submitting.
-                </p>
-              )}
-              <button
-                type="button"
-                onClick={() => setState({ kind: "preflight" })}
-                disabled={
-                  diffs.length === 0 ||
-                  state.kind === "submitting" ||
-                  state.kind === "preflight" ||
-                  // B11 / NEW-C18-10: a stale-portfolio conflict can only be
-                  // resolved by reloading (the frozen draft diverges on every
-                  // retry); disable the in-drawer retry so the user is steered to
-                  // the reload guidance instead of an infinite 409 loop.
-                  (state.kind === "failure" &&
-                    state.failureReason === "stale_portfolio") ||
-                  !allFilled
-                }
-                className="w-full rounded-md bg-accent px-4 py-2 text-sm font-medium text-white hover:bg-accent/90 disabled:opacity-50"
-                data-testid="commit-drawer-submit"
-              >
-                Submit {diffs.length} decision{diffs.length === 1 ? "" : "s"}
-              </button>
-            </div>
-          </>
+          </div>
         )}
-      </div>
+      </Drawer>
 
-      {/* Pre-flight modal lives OUTSIDE the drawer's role="dialog" via
-          createPortal to document.body. At preflight time the drawer's role
-          is swapped to "region", so the DOM has exactly ONE element with
-          role="dialog" + aria-modal="true" (this portal). Stays mounted
-          through `submitting` so the disabled Submit button remains in DOM
-          and a rapid double-click can't bypass the gate by firing the click
-          handler twice before React commits the disable. */}
-      {(state.kind === "preflight" || state.kind === "submitting") &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <div
-            ref={preflightModalRef}
-            role="dialog"
-            aria-modal="true"
-            aria-label="Confirm commit"
-            className="fixed inset-0 z-[200] flex items-center justify-center bg-[rgba(15,23,42,0.5)]"
-          >
-            <div className="w-[480px] max-w-[92vw] rounded-md bg-surface p-5 shadow-xl">
-              <div className="text-sm font-semibold text-text-primary">
-                Submit {diffs.length} decision{diffs.length === 1 ? "" : "s"}?
-              </div>
-              <div className="mt-2 text-xs text-text-secondary">
-                This will record {diffs.length} outcome
-                {diffs.length === 1 ? "" : "s"}, and the realized return of each
-                is tracked daily. Decisions can&apos;t be undone — but you can
-                record corrections later from the Outcomes timeline.
-              </div>
-              <div className="mt-4 flex justify-end gap-3">
-                <button
-                  type="button"
-                  onClick={() => setState({ kind: "idle" })}
-                  disabled={state.kind === "submitting"}
-                  className="rounded-md border border-border px-3 py-1.5 text-xs disabled:opacity-50"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={handleSubmit}
-                  disabled={state.kind === "submitting"}
-                  className="rounded-md bg-accent px-4 py-1.5 text-sm text-white hover:bg-accent/90 disabled:opacity-50"
-                >
-                  {state.kind === "submitting" ? "Submitting…" : "Submit"}
-                </button>
-              </div>
-            </div>
-          </div>,
-          document.body,
-        )}
-
-      <style jsx>{`
-        @keyframes bd-fade {
-          from {
-            opacity: 0;
-          }
-          to {
-            opacity: 1;
-          }
-        }
-        @keyframes bd-slide {
-          from {
-            transform: translateX(100%);
-          }
-          to {
-            transform: translateX(0);
-          }
-        }
-      `}</style>
+      {(state.kind === "preflight" || submitting) && (
+        <Modal
+          open
+          onClose={() => setState({ kind: "idle" })}
+          busy={submitting}
+          title={`Submit ${countLabel}?`}
+        >
+          <p className="text-body text-text-secondary">
+            This will record {diffs.length} outcome
+            {diffs.length === 1 ? "" : "s"}, and the realized return of each
+            is tracked daily. Decisions can&apos;t be undone — but you can
+            record corrections later from the Outcomes timeline.
+          </p>
+          <div className="mt-4 flex justify-end gap-3">
+            <Button
+              variant="secondary"
+              onClick={() => setState({ kind: "idle" })}
+              disabled={submitting}
+            >
+              Cancel
+            </Button>
+            <Button onClick={handleSubmit} disabled={submitting}>
+              {submitting ? "Submitting…" : "Submit"}
+            </Button>
+          </div>
+        </Modal>
+      )}
     </>
   );
 }

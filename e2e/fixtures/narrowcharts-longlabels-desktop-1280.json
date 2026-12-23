@@ -1864,6 +1864,45 @@
             "y": 188
           }
         ]
+      },
+      {
+        "surface": "overview",
+        "index": 21,
+        "label": "Dashboard content",
+        "emitter": null,
+        "width": 412,
+        "texts": [
+          {
+            "text": "0%",
+            "anchor": "middle",
+            "x": 8,
+            "y": 159.5
+          },
+          {
+            "text": "1500000%",
+            "anchor": "middle",
+            "x": 107,
+            "y": 159.5
+          },
+          {
+            "text": "3000000%",
+            "anchor": "middle",
+            "x": 206,
+            "y": 159.5
+          },
+          {
+            "text": "4500000%",
+            "anchor": "middle",
+            "x": 305,
+            "y": 159.5
+          },
+          {
+            "text": "6000000%",
+            "anchor": "middle",
+            "x": 380,
+            "y": 159.5
+          }
+        ]
       }
     ],
     "composer": [

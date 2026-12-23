@@ -17,6 +17,131 @@ No migration, no figure moves.
 ### Notes
 - Whether someone may ask again after a decline is a product decision and is not changed.
 
+## [0.133.162.93] - 2026-12-23 — Phase 315 APPPAGES PR-2: My allocation, Compare, the wizard and Strategies look finished and work on a phone
+
+No migration, no figure moves. Contains #1621, #1623 (the shared parts), #1627 and #1619: merge those first.
+
+### Fixed
+- **Every unfinished or returned draft is in the banner, not only the newest.** A manager with two returned strategies saw the feedback for one. Each has its own way back into the wizard (`?draft=<id>`), and the ones with feedback come first.
+- **"Retry" in the wizard retries** on the CSV upload, both submit steps and the multi-key Continue. It only closed the message.
+- **A draft delete that could not be confirmed says so.** The dialog closed as if it had worked. So does a draft that cannot be read or opened.
+- **One draft never takes another draft's session.** With a link to every draft, a key added to one multi-key draft could have been filed under another. The stored session is used only for the draft it belongs to, and signing in again returns to the same draft.
+- The edit page tells a failed read from a strategy that does not exist, and both have a way back. A failed category list says so. A save says that it saved.
+- A new wizard step takes the keyboard focus. Text typed on the profile form survives a look at another tab.
+- **"Send intro" in the bridge drawer never sent anything.** It stores the allocator's interest. The button now says "Record interest", and the next screen says that it is recorded and that no message was sent.
+- The mandate quick-set accepted 0 to 100% while the server accepts 5 to 50, so a save outside that range could never succeed. The field has the same limits now and says so.
+- A scenario row the server refused showed its raw text. It says what to do, and the raw text goes to Sentry.
+- **A comparison no longer drops strategies in silence.** A link to four could show three. The page says how many are no longer available. An id that is not a uuid counts as one of those and is not sent to the database.
+- The correlation grid uses the colour scale of the scenario heatmap, so the same number means the same in both. Hover is CSS.
+- **An introduction asked for from a replacement suggestion reads like a sentence.** The manager got an internal strategy id and a bare score.
+- **A sign-out that failed says so.** The button did nothing visible, and the session stayed open.
+
+### Changed
+- **Users, Intro requests, CSV submissions and Usage share one table look and fit a phone.** The two columns that matter come first: who and what, then state and date. A user's name opens the user; the "Manage" link was off the screen at 768 and 390.
+- **Usage says once that PostHog does not answer**, not in three empty boxes. When it has an older answer, the rows stay on screen beside the reason; the notice used to replace them.
+- **One user's roles are below the profile until there is room for both.** At 768 the Grant buttons were cut off.
+- **Strategies: the legend is folded, and the row actions of a manager's own list stay in view from 1440 px.** The legend was longer than the table, and Edit and Submit were off to the right at 1440.
+- Edit strategy uses the full column. In the admin pages a zero count is grey, a deletion request is "closed" and not "terminal", and the match page says "Ticket to AUM" for the figure it called concentration.
+- **The wizard on a phone starts with its form.** Five stacked steps filled the first screen; there is one line, "Step 2 of 5: Verify data", and a bar.
+- **CSV has its card** under the exchange choice, as DESIGN.md describes. It was a small link under the last button.
+- **One review step by name:** Continue to review, Review, Continue to submit, Submit for review. "Review and submit" appeared three times.
+- The verified preview card uses 12 px text and has lines between its rows on a phone.
+- Labels and pressed states for the search fields, the view switch, the choice chips and the introduction form. Sentence case, and plain words instead of `pending_review` and "adapter".
+- **The risk section reads as one set of panels.** Each of the six tiles has a title, says what it counts and, where the book's own series feeds it, its last day. Loading keeps the same frame. The value-at-risk zones read Low, Medium and High, and the trend tile Uptrend, Downtrend or No crossover.
+- **The bridge, browse, commit and add-a-strategy panels are the shared `Drawer`**: one backdrop, one title size, a 44 px close button, and focus that stays inside and returns. Esc in the commit confirmation closes only the confirmation; it used to close the whole drawer and lose what was typed.
+- **My allocation has one side margin on a phone, not two.** Watchlist, Saved scenarios and Open positions stack or scroll inside their panel at 390 px. Long and short positions are no longer green and red: a direction is not a gain.
+- Saved scenarios has a real "Try again" button, and "Link copied" without an exclamation mark.
+- **Compare has three titled panels** with a unit and, where the data gives one, a date. Each strategy has one colour swatch in the legend, the table header and the correlation labels.
+- The table has row and column headers, the best value is also said to a screen reader, and on a phone the metric column stays in place.
+- The breadcrumb leads back to My allocation, the page's own workspace.
+
+### Removed
+- **The unfinished `/decks` page.** Its cards linked to a page that does not exist and a failed read looked empty. Nothing linked to it. An old link lands on Discovery. The table stays.
+
+## [0.133.162.77] - 2026-12-23 — Phase 312 UIKIT PR-1: one set of shared parts, one error page, and a lint check for colours that name no token
+
+Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to nine versions of a panel, a table header, a badge, a dialog. This PR ships the one version of each, with names and props that the page work of Phases 313 to 315 builds on. No migration, no figure moves.
+
+### Added
+- **One set of parts** in `src/components/ui`: `DataPanel` (every chart, table and KPI strip: square, flat, hairline), `Eyebrow`, `Drawer`, `ButtonLink`, `FormError`, and `SkeletonPanel`. The focus ring and the AA-checked tint and ink pairs live in `src/lib/design-tokens`. DESIGN.md names each part and when to use it.
+- **One error page** (`RouteError`, `StatusPage`) in place of ten layouts: what failed, a reference to quote, Try again, and a way out that does not run the page that failed. Browse gets its own, because the root page's way out is Browse.
+- **A lint rule, `no-undefined-design-token`.** A colour class or a `var(--…)` that names no token draws nothing, and nothing reported it. Tailwind itself is the oracle, so the rule keeps no list. Seven files are exempt because held PRs edit them; their fix goes into a follow-up PR.
+
+### Changed
+- Table headers are `StrategyTable`'s mono caps label. Badges are the 4px caps chip of DESIGN.md, ownership and "Yours" chips included. Fields have a 6px radius like buttons.
+- Dialogs have one width (512px) and are announced by their title. The page behind stops scrolling. While a request runs, a dialog cannot be closed, so its failure has somewhere to show.
+- Page titles use the title size of DESIGN.md and wrap on a phone. Amber notices use the amber tokens.
+- Tooltips close with Esc, stay while the pointer moves onto them, and show above an open dialog.
+- Small buttons are 44px high on a touch screen. The focus ring is the solid accent (6.4:1; the old half-transparent one was 2.3:1). Reduced motion is honoured on every page.
+
+### Fixed
+- **Things that were drawn without a colour are drawn.** The discovery page, saved scenarios, the mandate panel, the star toggle, the profile form and three drawers used names that no token defines.
+- **A crash on seven sections reaches the error log.** A boundary stops the error, so a section that did not report hid it: sign-in, admin, compare, strategies, wizard, allocations and the dashboard.
+- An error page no longer prints anything about saved data, which it cannot know: the page may have failed right after a successful save.
+- Input, select and textarea errors are tied to their field for a screen reader.
+- The page shown when the root layout fails uses the product's fonts.
+
+### Tests
+- `Drawer.test`, `DataPanel.test`, `kit.test`, `RouteError.test`, and red and green cases for the lint rule. `error-boundaries-retry.test` asserts exactly one report per boundary and covers 11. The `StrategyTable` mount fixtures carry the new header and badge classes.
+- Two e2e specs looked for an error heading that no page prints any more; they look for the current one.
+
+### Notes
+- Colours outside the palette, the chart palette, navigation, and the hand-made side panels follow in the next PRs of this phase.
+- Found in the review of this PR and fixed: a second Esc closed a dialog during a request; a press on the backdrop lost keyboard focus; the sign-in error page did not fit its column.
+
+## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES PR-1: signed-in and admin pages, what failed outright or misled
+
+No migration, no figure moves.
+
+### Fixed
+- **Risk charts are drawn.** Tail risk, Risk decomposition and Alpha/Beta draw their chart at 100% of a height that nothing set, so the tile showed text and an empty or squashed chart. The tile now has a height.
+- **Critical alerts show on phones.** The banner was hidden under 768 px and relied on an email the product does not send. It now shows at every width, grows with a long message, and has a full-size button. A check that failed for any reason says so instead of looking like "no alerts", and a refused acknowledge brings the alert back with a message.
+- **The date-range picker works at 390 px.** Under 640 px it is a sheet at the bottom of the screen with one month, stacked date fields and full-width buttons. From 640 px up it is unchanged.
+- **The graduation gate no longer says YES too early.** It checked the hit rate alone, so one intro with one hit passed. It now needs 20 intros and 40%, shows the progress, and names the third condition in the runbook (5 conversions), which this page cannot count.
+- **A failed read is an error, not "nothing here"**, on the admin pages for deletion requests, users, one user, intro requests and CSV submissions. "0 pending" deletion requests could have hidden a legal deadline. A request whose account is already gone no longer risks breaking the page. An intro without a snapshot shows a dash for its alerts, not 0.
+- **A CSV strategy sent back with feedback can be submitted again.** Only a key on the strategy itself counted as data, so the manager was told to "provide performance data" that was already stored, and the way out led to a page without an upload. A CSV counts as data now, and so do the member keys of a multi-key strategy that is in the list. A multi-key draft made in the wizard is still resumed from the wizard banner.
+- **A refused strategy update says so.** Submit, archive and resubmit dropped the error and closed the dialog, and the founder was told about a submission that was never stored. An update that row security filtered out counts as refused. Refusals, and a founder notice that got an error answer, now reach Sentry.
+- **A review note cannot go to the wrong manager.** The reject window kept a cancelled note for the next strategy and did not say which strategy it was about. It names the strategy, and the note is dropped when it closes. A refused rejection shows inside the window, not behind it.
+- **The match engine switch says when a change could not be confirmed**, and reads the state again. The page ignored the answer.
+- Deletion requests: the approve and reject questions name the person.
+- **The strategy edit form is checked.** It wrote to the database from the browser with no check, so AUM -5, AUM 1e30, a capacity of -1, a 5,000-character leverage and a 60,000-character description were all stored. It now saves through `PATCH /api/strategies/[id]`, which refuses them, and the form says so beside the field before it sends anything. The rules are in one place (`src/lib/strategy-details.ts`), with the wizard's own limits. The route cannot write a name, a status or a key.
+- **A save that fails says what happened.** Offline, the form said "Not authenticated". It now tells apart no connection, an ended session, a strategy that is not yours and a save we could not confirm.
+- **The CSV preview says what was done to the file.** Percent figures are divided by 100 and the step said nothing. It does now, and it also says when dates were re-read as day-first and when a day lost 100% or more. The rules did not change. The service already made two of these notes, but they stopped at the CSV adapter; they now travel inside `preview`.
+- **A long name without spaces no longer hides the figures** in the strategy table. Only such a name gets a fixed width and may break.
+- **Saving the edit form leaves an audit entry** (`strategy.details_update`) with the stated AUM and capacity. The browser used to write them with no trace.
+
+### Changed
+- Compute jobs has one jobs table instead of two, with the exchange, the trades and the kind of error. A count that could not be read is a dash.
+- Usage names events and widgets in words, not by their internal ids.
+- "Snoozed" on the match queue is "No attention needed", which is what the list holds.
+- Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
+
+### Removed
+- "Teams with verified API data get 3x more allocator interviews" and the two sentences like it, in the submit dialog and the strategy form. No source for the figure exists. The dialog now says what a read-only key and a CSV each do, and its CSV button opens the page that takes a CSV.
+
+### Tests
+- 22 new cases fail on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
+- The long-book desktop reading (`narrowcharts-longlabels-desktop-1280.json`) gains its 22nd chart, the Alpha/Beta chart that had no height before. The other 21 are unchanged. The entry is taken from the CI log.
+
+### Notes
+- `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
+- One part of the same review waits on held PR #1582: hiding the Organizations tab.
+- `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
+- A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
+- An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
+
+## [0.133.162.59] - 2026-12-23 — Phase 310 CISTABLE: test recordings use made-up account values
+
+Test data and test tooling only. No product code, workflow, migration or figure changes.
+
+### Changed
+- **The OKX and Bybit test recordings hold made-up account values.** In every account answer, amounts, ids, labels and dates are fixed made-up values. The structure of each answer is unchanged, so the replay tests read them as before.
+- **The recorder does this by itself.** `scripts/record_cassettes.py` replaces the values right after recording. An answer counts as an account answer unless its address is on a short list of public ones, and a field nobody listed is replaced too (`scrub_cassette` in `tests/conftest_vcr.py`).
+- Four other tests and one comment use round, made-up numbers.
+
+### Added
+- `test_cassette_made_up_values.py`, in the `python` job on every pull request: every committed recording must come out of the scrubber unchanged. A failure names the file and the address, never the value. Nine planted values, one per rule, show that it goes red.
+
 ## [0.133.162.58] - 2026-12-23 — A signed-out change is no longer reported as saved
 
 ### Root cause

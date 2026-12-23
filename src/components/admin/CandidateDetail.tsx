@@ -125,7 +125,7 @@ export function CandidateDetail({
           }
         />
         <Metric
-          label="Concentration"
+          label="Ticket to AUM"
           value={fmtPct(raw.ticket_concentration)}
         />
       </div>
@@ -204,7 +204,7 @@ export function CandidateDetail({
                 onClick={onKeep}
                 disabled={isKept}
               >
-                {isKept ? "KEPT ✓" : "KEEP"}
+                {isKept ? "Kept ✓" : "Keep"}
               </Button>
               <Button
                 variant="ghost"
@@ -212,7 +212,7 @@ export function CandidateDetail({
                 onClick={onSkip}
                 disabled={isSkipped}
               >
-                {isSkipped ? "SKIPPED" : "SKIP"}
+                {isSkipped ? "Skipped" : "Skip"}
               </Button>
             </>
           )}

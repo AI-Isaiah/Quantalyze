@@ -426,6 +426,46 @@ describe("[H-0182] WizardClient — session expiry", () => {
   });
 });
 
+describe("Phase 315 — a wizard session belongs to the draft on screen", () => {
+  const sessionAtStart = () =>
+    (
+      trackMock.mock.calls.find((c) => (c as unknown[])[0] === "wizard_start") as
+        | [string, { wizard_session_id: string }]
+        | undefined
+    )?.[1].wizard_session_id;
+
+  it("a multi-key draft carries its own token, not the stored pointer's and not a fresh one", async () => {
+    // A key added on this screen is filed by the token: another draft's token replaces that
+    // draft's keys, a fresh one starts a second draft.
+    resumeOverrides = { wizardSessionId: "session-of-another-draft" };
+    render(
+      <WizardClient
+        initialDraft={{ ...DRAFT, api_key_id: null, wizard_session_id: "session-of-draft-1" }}
+        initialDraftKind="composite"
+      />,
+    );
+    await waitFor(() => expect(sessionAtStart()).toBe("session-of-draft-1"));
+  });
+
+  it("a single-key draft does not take its row's token: a new key must be checked again", async () => {
+    render(<WizardClient initialDraft={{ ...DRAFT, wizard_session_id: "session-of-draft-1" }} />);
+    await waitFor(() => expect(sessionAtStart()).toBeDefined());
+    expect(sessionAtStart()).not.toBe("session-of-draft-1");
+  });
+
+  it("connecting after a draft that could not be opened puts the new draft in the address", async () => {
+    searchParamsString = "draft=gone";
+    window.history.replaceState(null, "", "/strategies/new/wizard?draft=gone");
+    try {
+      render(<WizardClient initialDraft={null} />);
+      fireEvent.click(await screen.findByTestId("connect-success"));
+      expect(window.location.search).toBe("?draft=strat-reconnected");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
+  });
+});
+
 describe("[H-0182] WizardClient — resume banner on LS pointer mismatch", () => {
   it("shows the Resume banner ALONE (no step mounted under it) when override flags it", async () => {
     resumeOverrides = { showResumeBanner: true };
@@ -1461,7 +1501,7 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
   it.each([
     ["a 401 (signed out)", () => Promise.resolve(new Response("{}", { status: 401 }))],
     ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
-  ])("a delete refused with %s keeps the dialog open and says the draft is still there", async (_label, answer) => {
+  ])("a delete refused with %s keeps the dialog open and says so", async (_label, answer) => {
     // Closing the dialog on a failure reads as "deleted" while the draft and
     // its linked key are still stored.
     vi.spyOn(console, "error").mockImplementation(() => {});
@@ -1479,7 +1519,7 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     );
 
     expect(await within(dialog).findByRole("alert")).toHaveTextContent(
-      "The draft was not deleted. If you are signed out, sign in again in another tab, then retry.",
+      "We could not confirm that the draft was deleted. If you are signed out, sign in again in another tab, then try again.",
     );
     expect(draftDeletes(fetchSpy)).toHaveLength(1);
     expect(confirmDialogIsOpen()).toBe(true);

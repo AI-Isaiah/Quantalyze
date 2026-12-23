@@ -1304,7 +1304,7 @@ export function MetadataStep({
               entirely. ⛔ Do not reintroduce it, and do not substitute
               `aria-disabled` — that is the same dead end with better a11y
               paperwork. */}
-          <Button type="submit">Review and submit</Button>
+          <Button type="submit">Continue to review</Button>
         </div>
       </form>
     </section>

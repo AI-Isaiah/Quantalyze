@@ -12,7 +12,8 @@
  * constant-yield NAV (real quantisation dispersion), keep a finite cell.
  */
 import { describe, it, expect } from "vitest";
-import { render } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { correlationBg } from "@/components/portfolio/CorrelationHeatmap";
 import { CompareCorrelationMatrix } from "./CompareCorrelationMatrix";
 import { CONSTANT_YIELDS, navLevelsConstantYield } from "@/__tests__/fixtures/dispersion-nav";
 import type { Strategy, StrategyAnalytics } from "@/lib/types";
@@ -57,8 +58,8 @@ function item(id: string, levels: number[]): Item {
 function pairCell(items: Item[]): { text: string; title: string | null; bg: string } {
   const { container, unmount } = render(<CompareCorrelationMatrix items={items} />);
   const row = container.querySelectorAll("tbody tr")[0];
-  // td[0] is the row label; td[1] is the diagonal; td[2] is the pair.
-  const td = row.querySelectorAll("td")[2] as HTMLElement;
+  // The row label is a th; td[0] is the diagonal; td[1] is the pair.
+  const td = row.querySelectorAll("td")[1] as HTMLElement;
   const out = {
     text: td.textContent ?? "",
     title: td.getAttribute("title"),
@@ -98,5 +99,41 @@ describe("T6 CompareCorrelationMatrix: a constant yield renders the all-zero pic
     const cell = pairCell([item("cents", cents), item("noisy", levelsFromReturns(noisy(0)))]);
     expect(cell.text).not.toBe("—");
     expect(Number.isFinite(Number(cell.text))).toBe(true);
+  });
+});
+
+describe("CompareCorrelationMatrix: panel, colours and semantics (315)", () => {
+  const picks = () => [
+    item("a", levelsFromReturns(noisy(0))),
+    item("b", levelsFromReturns(noisy(0))),
+    item("flat", ZERO),
+  ];
+
+  it("a pair is shaded by the app's one correlation scale; the diagonal and a dash are not", () => {
+    const { container } = render(<CompareCorrelationMatrix items={picks()} />);
+    const cells = container.querySelectorAll("tbody tr")[0].querySelectorAll("td");
+    const probe = document.createElement("div");
+    probe.style.backgroundColor = correlationBg(1);
+    expect(cells[1].textContent).toBe("1.00");
+    expect(cells[1].style.backgroundColor).toBe(probe.style.backgroundColor);
+    expect(cells[0].style.backgroundColor).toBe("");
+    expect(cells[2].style.backgroundColor).toBe("");
+  });
+
+  it("the row hover is a class, so a pointer leaves no inline style behind", () => {
+    const { container } = render(<CompareCorrelationMatrix items={picks()} />);
+    const row = container.querySelector("tbody tr") as HTMLElement;
+    fireEvent.mouseEnter(row);
+    fireEvent.mouseOver(row);
+    expect(row.getAttribute("style")).toBeNull();
+    expect(row).toHaveClass("group");
+    expect(row.querySelector("th")).toHaveClass("group-hover:bg-page");
+  });
+
+  it("is a titled panel with row and column headers", () => {
+    render(<CompareCorrelationMatrix items={picks()} />);
+    expect(screen.getByRole("region", { name: "How the returns move together" })).toBeInTheDocument();
+    expect(screen.getAllByRole("rowheader")).toHaveLength(3);
+    expect(screen.getAllByRole("columnheader")).toHaveLength(4);
   });
 });

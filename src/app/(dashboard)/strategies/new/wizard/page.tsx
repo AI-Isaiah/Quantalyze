@@ -7,6 +7,7 @@ import {
   readLatestWizardDraft,
 } from "@/lib/wizard/draft-query";
 import { holdCapture } from "@/lib/hold-capture";
+import { isUuid } from "@/lib/utils";
 import { WizardClient } from "./WizardClient";
 
 /**
@@ -36,7 +37,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 interface WizardPageProps {
-  searchParams: Promise<{ source?: string }>;
+  searchParams: Promise<{ source?: string; draft?: string | string[] }>;
 }
 
 export default async function WizardPage({ searchParams }: WizardPageProps) {
@@ -53,13 +54,18 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
   const sp = await searchParams;
   const source: "api" | "csv" = sp?.source === "csv" ? "csv" : "api";
 
+  // Which draft to resume, from the banner on /strategies. Anything that is not an id is ignored.
+  const draftId = isUuid(sp?.draft) ? sp.draft : undefined;
+
   const supabase = await createClient();
 
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    redirect("/login?next=/strategies/new/wizard");
+    redirect(
+      `/login?next=${encodeURIComponent(`/strategies/new/wizard${draftId ? `?draft=${draftId}` : ""}`)}`,
+    );
   }
 
   // Pull the most recent wizard draft (if any). The WizardClient will
@@ -100,7 +106,7 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
   // existed. The failed draft is never handed to WizardClient, so it stays out of finalize.
   let draftReadFailed = false;
   try {
-    const read = await readLatestWizardDraft(supabase, user.id, holdCapture);
+    const read = await readLatestWizardDraft(supabase, user.id, holdCapture, draftId);
     ({ draft, kind } = read);
     draftReadFailed = read.error !== null;
   } catch (err) {
@@ -155,9 +161,15 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
           We couldn&apos;t load your saved draft. Reload to try again.
         </p>
       ) : null}
-      <Suspense key={source} fallback={null}>
+      {draftId !== undefined && !draftReadFailed && initialDraft === null ? (
+        <p role="status" className="mb-3 text-caption text-text-secondary">
+          We could not open that draft here. It may have been submitted or
+          deleted, or it has no saved exchange key yet. You can start again below.
+        </p>
+      ) : null}
+      <Suspense key={`${source}:${draftId ?? ""}`} fallback={null}>
         <WizardClient
-          key={source}
+          key={`${source}:${draftId ?? ""}`}
           initialDraft={initialDraft}
           initialDraftKind={initialDraftKind}
         />

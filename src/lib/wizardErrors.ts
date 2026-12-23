@@ -3626,10 +3626,10 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
   SUBMIT_NOTIFY_FAILED: {
     title: "Strategy submitted — founder notification delayed.",
     cause:
-      "We saved your submission with status pending_review, but the notice to the founder did not go through. Review may take longer than usual.",
+      "We saved your submission and it is waiting for review, but the notice to the founder did not go through. Review may take longer than usual.",
     fix: [
-      "You do not need to take any action — the founder checks pending_review manually within 48 hours.",
-      "If you need a faster response, use Request a Call below.",
+      "You do not need to take any action — the founder also checks the waiting strategies by hand, within 48 hours.",
+      "If you need a faster response, use Request a call below.",
     ],
     docsHref: "/security#sync-timing",
     actions: ["request_call"],
@@ -3641,7 +3641,7 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
       "We couldn't find this wizard draft. It may have already been submitted, or it expired before you finished.",
     fix: [
       "Start a new strategy from the strategies page.",
-      "If you believe this is a mistake, use Request a Call below.",
+      "If you believe this is a mistake, use Request a call below.",
     ],
     docsHref: "/security#draft-resume",
     actions: ["start_fresh", "request_call"],
@@ -3653,7 +3653,7 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
       "The server rejected the submission — this draft isn't in a finalizable state for your account, or the page is out of date.",
     fix: [
       "Refresh the page and try again.",
-      "If it keeps failing, start a new strategy or use Request a Call below.",
+      "If it keeps failing, start a new strategy or use Request a call below.",
     ],
     docsHref: "/security#draft-resume",
     // `clear_and_retry` keeps the envelope recoverable so the Retry control
@@ -7174,8 +7174,21 @@ export const CSV_PREVIEW_STEP_HEADINGS = {
   title: "Preview your data",
   subtitle:
     "Confirm we parsed your file correctly. Validation runs across every row in your file before you can continue.",
-  continueLabel: "Submit strategy",
+  continueLabel: "Continue",
 } as const;
+
+/**
+ * What the preview step says about a file that passed. Keyed by the rule names
+ * `csv_validator.py` puts in `preview.info_rules`; a rule without an entry prints nothing.
+ */
+export const CSV_PREVIEW_NOTES: Readonly<Record<string, string>> = {
+  auto_normalized_percent_form:
+    "Your file lists returns in percent, so we divided every value by 100: 1.5 is read as 1.5%, not 150%. The rows below show the file as you uploaded it. If 1.5 means 150% in your file, go back and do not submit it.",
+  date_format_normalized:
+    "We changed the dates in your file to year-month-day. Check that the first and last day are right.",
+  daily_return_total_loss:
+    "We read at least one day in this file as a loss of 100% or more: -1 means -100%. If your file lists returns in percent, go back and divide them by 100. We accept such a day because a leveraged account can have one.",
+};
 
 /**
  * CsvSubmitStep.tsx user-visible chrome strings (heading, subtitle,
@@ -7183,7 +7196,7 @@ export const CSV_PREVIEW_STEP_HEADINGS = {
  * 170 / 174 / 226.
  */
 export const CSV_SUBMIT_STEP_HEADINGS = {
-  title: "Review and submit",
+  title: "Submit for review",
   subtitle:
     "The founder reviews CSV-uploaded strategies within 48 hours. You will receive an email when your listing is approved.",
   submitCtaLabel: "Submit strategy",

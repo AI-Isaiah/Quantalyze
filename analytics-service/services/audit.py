@@ -187,6 +187,8 @@ AuditAction = Literal[
     # test test_action_literal_matches_ts_union stays green.
     "strategy.ownership_mark",
     "strategy.rename",
+    # Phase 315, the owner saved the edit form (TS-only call site, kept for the parity test).
+    "strategy.details_update",
     # --- Phase 164 / SHARE-01 + SHARE-03: the strategy share capability
     # (TS-only call sites -- the mint and revoke routes are Next.js writes and
     # the worker never touches strategy_shares). Kept here so the TS<->Python

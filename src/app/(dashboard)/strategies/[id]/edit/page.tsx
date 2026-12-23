@@ -1,4 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
+import { StatusPage } from "@/components/error/StatusPage";
+import { ButtonLink } from "@/components/ui/Button";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { StrategyForm } from "@/components/strategy/StrategyForm";
@@ -65,18 +67,27 @@ export default async function EditStrategyPage({
   // read answers 42501 for the owner too. The owner's own figure comes through the gated
   // function below instead. `api_key_id` stays named: the owner needs it and the DBACC-04 pin
   // (api-key-id-owner-read-pin.test.ts) reads it from this select.
-  const { data: strategy } = await supabase
+  const { data: strategy, error: strategyError } = await supabase
     .from("strategies")
     .select(`${STRATEGY_OWNER_COLUMNS}, api_key_id`)
     .eq("id", id)
     .eq("user_id", user.id)
-    .single<OwnerStrategy & { source: string | null }>();
+    .maybeSingle<OwnerStrategy & { source: string | null }>();
 
+  // Phase 315: a failed read goes to the error page. It said "Strategy not found."
+  // 22P02 is an id that is not a uuid, which no strategy has.
+  if (strategyError && strategyError.code !== "22P02") {
+    throw new Error(strategyError.message);
+  }
   if (!strategy) {
     return (
-      <div className="text-center py-16 text-text-muted">
-        Strategy not found.
-      </div>
+      <StatusPage
+        eyebrow="Strategy"
+        title="Strategy not found"
+        actions={<ButtonLink href="/strategies">Back to strategies</ButtonLink>}
+      >
+        There is no strategy with this address in your account.
+      </StatusPage>
     );
   }
 

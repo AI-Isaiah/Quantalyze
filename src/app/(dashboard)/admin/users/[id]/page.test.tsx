@@ -7,6 +7,8 @@ import { render, screen } from "@testing-library/react";
 
 const state = vi.hoisted(() => ({
   profile: null as Record<string, unknown> | null,
+  profileError: null as { code: string; message: string } | null,
+  rolesError: null as { code: string; message: string } | null,
 }));
 
 vi.mock("next/navigation", () => ({
@@ -45,10 +47,16 @@ vi.mock("@/lib/supabase/admin", () => ({
         builder[method] = () => builder;
       }
       builder.maybeSingle = () =>
-        Promise.resolve({ data: state.profile, error: null });
+        Promise.resolve({
+          data: state.profileError ? null : state.profile,
+          error: state.profileError,
+        });
       // user_app_roles is awaited directly after .order(); make it thenable.
       builder.then = (resolve: (v: unknown) => unknown) =>
-        resolve({ data: table === "user_app_roles" ? [] : null, error: null });
+        resolve({
+          data: table === "user_app_roles" && !state.rolesError ? [] : null,
+          error: table === "user_app_roles" ? state.rolesError : null,
+        });
       return builder;
     },
   }),
@@ -81,6 +89,8 @@ function rowValue(label: string): string {
 
 beforeEach(() => {
   state.profile = profile();
+  state.profileError = null;
+  state.rolesError = null;
 });
 
 describe("/admin/users/[id] labels", () => {
@@ -113,5 +123,20 @@ describe("/admin/users/[id] labels", () => {
     render(await AdminUserDetailPage({ params }));
     expect(rowValue("Profile role")).toBe("Unknown role");
     expect(screen.queryByText("zzz")).toBeNull();
+  });
+});
+
+// Phase 315: a failed read used to say "no such user", or show a user with no roles beside the
+// controls that grant them.
+describe("/admin/users/[id] - a failed read", () => {
+  it.each(["profileError", "rolesError"] as const)("%s throws to the error page", async (which) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state[which] = { code: "57014", message: "timeout" };
+    await expect(AdminUserDetailPage({ params })).rejects.toThrow("user detail query failed");
+  });
+
+  it("an id that is not a uuid is a 404, not an error page", async () => {
+    state.profileError = { code: "22P02", message: "invalid input syntax for type uuid" };
+    await expect(AdminUserDetailPage({ params })).rejects.toThrow("unexpected notFound");
   });
 });

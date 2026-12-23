@@ -40,7 +40,9 @@ export function MandateSegmentedRadio({ label, helper, value, onChange, error }:
         )}
       </div>
       <div
-        role="radiogroup"
+        // Buttons, not radios: a second click clears the choice, and a radio group
+        // would promise arrow keys this row does not have.
+        role="group"
         aria-label={label}
         className="inline-flex rounded-md border border-border bg-surface overflow-hidden divide-x divide-border"
       >
@@ -50,8 +52,7 @@ export function MandateSegmentedRadio({ label, helper, value, onChange, error }:
             <button
               key={opt.value}
               type="button"
-              role="radio"
-              aria-checked={active}
+              aria-pressed={active}
               onClick={() => onChange(active ? null : opt.value)}
               className={`px-3 py-1.5 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/20 ${
                 active

@@ -15,6 +15,7 @@ import {
 import { usesLastSuccessSnapshot } from "@/lib/stored-analytics-result";
 import { annualizationPeriods } from "@/lib/closed-sets";
 import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
+import { isUuid } from "@/lib/utils";
 import { figureRecord, type FigureRecord } from "@/lib/figure-gate";
 import { redirect } from "next/navigation";
 import { PageHeader } from "@/components/layout/PageHeader";
@@ -50,10 +51,11 @@ type CompareProjectedRow = Partial<StrategyAnalytics> & {
   last_success_headline_since?: string | null;
 };
 
-// Phase 51 NAV-02 — the back-path crumb is identical across all three render
-// branches (empty-selection, not-available, results), so it lives in one place.
+// Phase 51 NAV-02 — one back-path crumb for all three render branches. No link to
+// this page carries its origin (sidebar, Discovery, factsheet), so the parent is the
+// allocator's own workspace, where the sidebar lists Compare.
 const COMPARE_BREADCRUMB = [
-  { label: "Discovery", href: "/discovery/crypto-sma" },
+  { label: "My allocation", href: "/allocations" },
   { label: "Compare" },
 ];
 
@@ -96,7 +98,9 @@ export default async function ComparePage({
   // Phase 09 / Pitfall 8: partition ids BEFORE the strategies fetch.
   // holding: prefixed ids go through the holding path; UUIDs go through strategies.
   const holdingIds = ids.filter((id) => parseHoldingCompareId(id) !== null);
-  const strategyIds = ids.filter((id) => parseHoldingCompareId(id) === null);
+  // A malformed id is left out of the read: Postgres refuses the whole query for one
+  // (22P02), and it is counted below with the ids that resolve to nothing.
+  const strategyIds = ids.filter((id) => isUuid(id));
 
   const [strategiesRes, holdingItemsRes] = await Promise.all([
     strategyIds.length > 0
@@ -284,6 +288,12 @@ export default async function ComparePage({
     it.kind === "strategy" ? it.strategy.id : it.holding_ref,
   );
 
+  // Ids that resolved to nothing are said, not dropped in silence. The wording is the
+  // same for a deleted, an unpublished and a never-existing id (D-15).
+  const missing = ids.length - items.length;
+  const missingNoun = holdingIds.length > 0 ? "item" : "strategy";
+  const missingPlural = missingNoun === "item" ? "items" : "strategies";
+
   // Remove link per strategy column: the same comparison without that id. Removing
   // the last one gives compareHref([]), which is /compare.
   const removeHrefs: Record<string, string> = {};
@@ -295,10 +305,10 @@ export default async function ComparePage({
     }
   }
 
-  // Title: mixed mode says "items", pure-strategy says "Strategies"
+  // Title: mixed mode says "items", pure-strategy says "strategies"
   const allStrategies = items.every((item) => item.kind === "strategy");
   const title = allStrategies
-    ? `Comparing ${items.length} ${items.length === 1 ? "Strategy" : "Strategies"}`
+    ? `Comparing ${items.length} ${items.length === 1 ? "strategy" : "strategies"}`
     : `Comparing ${items.length} ${items.length === 1 ? "item" : "items"}`;
 
   // CompareEquityOverlay and CompareCorrelationMatrix operate on
@@ -354,7 +364,7 @@ export default async function ComparePage({
     <>
       <PageHeader
         title={title}
-        breadcrumb={[{ label: "Discovery", href: "/discovery/crypto-sma" }, { label: "Compare" }]}
+        breadcrumb={COMPARE_BREADCRUMB}
       />
       {/* Phase 197 (D-04): one item gets a caption above the search; every state
           below the cap gets the search, built from the resolved ids. The cap caption
@@ -362,6 +372,13 @@ export default async function ComparePage({
           classes, so the box-inset match with loading.tsx (loading.test.tsx) holds. */}
       {items.length < COMPARE_MAX_ITEMS ? (
         <div className="space-y-4">
+          {missing > 0 ? (
+            <p className="text-caption text-text-secondary">
+              {missing === 1
+                ? `1 ${missingNoun} in this link is no longer available.`
+                : `${missing} ${missingPlural} in this link are no longer available.`}
+            </p>
+          ) : null}
           {items.length === 1 ? (
             <p className="text-caption text-text-muted">
               One strategy selected. Add another to compare.

@@ -197,9 +197,9 @@ export function ApiKeyForm({
         <p className="text-xs text-text-muted mt-3">
           {isSfox ? (
             <>
-              sFOX keys are used read-only by our adapter — no order or withdraw
-              path exists. sFOX does not expose a per-key scope check, so mint a
-              READ-ONLY token. See the{" "}
+              We only read from sFOX: there is no way to trade or withdraw through
+              us. sFOX does not tell us what a key may do, so create a read-only
+              token. See the{" "}
               {/* F6 (Phase 122): make the /security#sfox-readonly reference an
                   actual link to the (now-gated) sFOX read-only key guide, so a
                   user minting a token can follow the step-by-step. Same tab-safe

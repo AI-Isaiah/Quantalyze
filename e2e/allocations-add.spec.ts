@@ -330,7 +330,7 @@ test.describe("UPKP-01 — the nav 'Add allocation' entry opens the add-allocati
     // `openComposedScenario`): search by codename, add by test id, close.
     await page.getByRole("button", { name: "Browse strategies" }).click();
     await expect(
-      page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+      page.getByRole("dialog", { name: "Browse strategies" }),
     ).toBeVisible({ timeout: 10_000 });
     await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
     const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);

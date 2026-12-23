@@ -59,6 +59,8 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mockRouterRefresh, push: mockRouterPush }),
 }));
 
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+
 import { StrategyActions } from "./StrategyActions";
 
 const STRATEGY_ID = "11111111-1111-1111-1111-111111111111";
@@ -89,7 +91,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     // The status update fires first…
     await waitFor(() =>
@@ -133,7 +135,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     await waitFor(() => expect(mockRouterRefresh).toHaveBeenCalled());
 
@@ -157,7 +159,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     // Gate copy appears; no status update and no notify POST fire.
     expect(
@@ -196,7 +198,7 @@ describe("<StrategyActions> — M-1152", () => {
         expect.objectContaining({ method: "POST" }),
       ),
     );
-    expect(screen.queryByText("Connect Your Data")).not.toBeInTheDocument();
+    expect(screen.queryByText("Connect your data")).not.toBeInTheDocument();
   });
 
   // A save that did not happen looked like one that did: the button went back to idle, and the founder was told to review.
@@ -236,5 +238,33 @@ describe("<StrategyActions> — M-1152", () => {
         "This removes the strategy from discovery. It stays in your list, and you can submit it for review again.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("<StrategyActions> — an unanswered founder notice is reported", () => {
+  it("an HTTP error from the notify route is logged, not taken for success", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(global, "fetch").mockResolvedValue(new Response(null, { status: 429 }));
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    await waitFor(() =>
+      expect(errorSpy).toHaveBeenCalledWith(
+        "[StrategyActions] founder-submission notify failed:",
+        "HTTP 429",
+      ),
+    );
+  });
+});
+
+describe("<StrategyActions> — the data gate states only what the product does", () => {
+  it("makes no claim about interviews and sends a CSV to the page that can take one", () => {
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" />);
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).not.toMatch(/3x|interviews|significantly/i);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Start a new strategy from a CSV" }),
+    );
+    expect(mockRouterPush).toHaveBeenCalledWith("/strategies/new/wizard?source=csv");
   });
 });
