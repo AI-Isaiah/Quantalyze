@@ -1117,6 +1117,7 @@ function Kpm({ children }: { children: ReactNode }) {
   );
 }
 
+// `accent` is weight 500, not a colour: a green figure reads as a verdict, and nothing here compares.
 // UI-SPEC §6 (164.6.6.3.3): an `accent` row whose value is "—" renders as plain
 // primary text at weight 400, here and in `RollingRow` and the quantile `Kpi`.
 function Row({
@@ -1148,7 +1149,7 @@ function Row({
       <td
         className={
           "py-1.5 px-2 text-right font-mono tabular-nums " +
-          (accent && value !== "—" ? "text-accent font-medium" : "text-text-primary")
+          (accent && value !== "—" ? "text-text-primary font-medium" : "text-text-primary")
         }
       >
         {value}
@@ -1545,7 +1546,7 @@ function RollingRow({
   return (
     <tr className="border-b border-border/30 last:border-0">
       <td className="py-1 pr-2 text-text-2">{term ? <Term k={term}>{label}</Term> : label}</td>
-      <td className={"py-1 px-2 text-right font-mono tabular-nums " + (accent && f(stats.current) !== "—" ? "text-accent font-medium" : "text-text-primary")}>
+      <td className={"py-1 px-2 text-right font-mono tabular-nums " + (accent && f(stats.current) !== "—" ? "text-text-primary font-medium" : "text-text-primary")}>
         {f(stats.current)}
       </td>
       <td className="py-1 px-2 text-right font-mono tabular-nums text-text-2">{f(stats.avg)}</td>

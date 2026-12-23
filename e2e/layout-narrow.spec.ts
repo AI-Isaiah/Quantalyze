@@ -3540,6 +3540,25 @@ test.describe("/allocations charts — NARROWCHARTS", () => {
     });
   }
 
+  // Beside the 260 px sidebar a 1024 px screen has no room for a chart column and the metrics rail.
+  // The split was decided by the screen's width, which left the charts 135 px.
+  for (const surface of ["overview", "composer"] as const) {
+    test(`V1024 ${surface}: charts keep a readable width beside the sidebar`, async ({ page }) => {
+      test.setTimeout(150_000);
+      await openSurface(page, surface, { width: 1024, height: 800 });
+      await expect(page.locator('nav[aria-label="Primary"]'), "the sidebar is shown at this width").toBeVisible();
+      const chartWidth = async () => (await page.locator("#factsheet-main figure").first().boundingBox())?.width ?? 0;
+      const stacked = await chartWidth();
+      console.log(`NARROWCHARTS V1024 ${surface} first chart ${stacked} px wide`);
+      expect(stacked, "px of the first chart, metrics below it").toBeGreaterThanOrEqual(480);
+      // 1280 px minus a Windows scrollbar: still two columns, with a usable chart.
+      await page.setViewportSize({ width: 1263, height: 800 });
+      await expect.poll(chartWidth, { message: "px of the first chart, metrics beside it" }).toBeLessThan(420);
+      console.log(`NARROWCHARTS V1263 ${surface} first chart ${await chartWidth()} px wide`);
+      expect(await chartWidth()).toBeGreaterThanOrEqual(340);
+    });
+  }
+
   test("V390 overview: equity x labels do not overlap", async ({ page }) => {
     test.setTimeout(120_000);
     await openSurface(page, "overview", NARROW_VIEWPORTS[0]);
