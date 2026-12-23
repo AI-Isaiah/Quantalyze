@@ -209,6 +209,20 @@ describe("a chart on paper", () => {
   });
 });
 
+describe("the days before a rolling chart has a value", () => {
+  it("are named inside their band, and never over the line beside it", () => {
+    const beta = CHART_CONFIGS.find((c) => c.key === "rollingBeta")!;
+    const named = (w: number, p: FactsheetPayload) => {
+      cleanup();
+      boxW = w;
+      return mount(<TimeSeriesChart config={beta} />, p).container.textContent!.includes("no value yet");
+    };
+    expect(named(932, TWO_YEARS)).toBe(true);
+    // 90 of 2190 days on a phone is a 13 px band.
+    expect(named(358, LONG)).toBe(false);
+  });
+});
+
 describe("data gap labels", () => {
   const day = (i: number) => TWO_YEARS.dates[i];
   const labels = (at: number[]) => {

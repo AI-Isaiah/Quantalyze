@@ -345,7 +345,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     const xEndPx = Math.min(padLeft + plotW, X(warmupEndIdx));
     const bandW = xEndPx - padLeft;
     if (bandW <= 0) return null;
-    // A band narrower than its label prints it to the right of the band, not over the y axis.
+    // Only inside the band: beside it the words would sit on days that have a value.
     const label = "no value yet";
     const inside = bandW >= estLabelWidth(label, 10) + 8;
     return (
@@ -362,16 +362,18 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
           </pattern>
         </defs>
         <rect x={padLeft} y={PAD.top} width={bandW} height={plotH} fill={`url(#warmup-${config.key})`} />
-        <text
-          x={inside ? xEndPx - 4 : xEndPx + 4}
-          y={PAD.top + 12}
-          textAnchor={inside ? "end" : "start"}
-          fontSize={10}
-          fontFamily="var(--font-mono)"
-          fill="var(--color-text-muted)"
-        >
-          {label}
-        </text>
+        {inside && (
+          <text
+            x={xEndPx - 4}
+            y={PAD.top + 12}
+            textAnchor="end"
+            fontSize={10}
+            fontFamily="var(--font-mono)"
+            fill="var(--color-text-muted)"
+          >
+            {label}
+          </text>
+        )}
       </g>
     );
   }, [config.warmup, config.key, n, xStart, padLeft, plotW, plotH, X]);

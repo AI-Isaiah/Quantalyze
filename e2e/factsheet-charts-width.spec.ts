@@ -169,6 +169,24 @@ test.describe("factsheet charts are read at their real size", () => {
     expect(await page.evaluate(() => (window as unknown as { paper: string | null }).paper)).toBe("0 0 624 280");
   });
 
+  test("the tear sheet PDF numbers its pages with the route's own print options", async ({ page }) => {
+    await page.goto(`/factsheet/${id}/tearsheet`);
+    await expect(page.locator("#tearsheet-main")).toBeVisible({ timeout: 15_000 });
+    const print = () =>
+      page.pdf({ format: "Letter", printBackground: true, margin: { top: "0.75in", bottom: "0.75in", left: "0.75in", right: "0.75in" } });
+    const numbered = (await print()).length;
+    // The same document without the page number rule: if the browser had ignored it, nothing would change.
+    const removed = await page.evaluate(() => {
+      const style = Array.from(document.querySelectorAll("style")).find((s) => s.textContent?.includes("counter(pages)"));
+      if (style) style.textContent = style.textContent!.replace(/content: "Page "[^;]*;/, "content: none;");
+      return style?.textContent?.includes("content: none") ?? false;
+    });
+    expect(removed).toBe(true);
+    const plain = (await print()).length;
+    console.log(`TEARSHEETPDF numbered ${numbered} plain ${plain}`);
+    expect(numbered - plain).toBeGreaterThan(300);
+  });
+
   test("the timeline is set from the keyboard", async ({ page }) => {
     await open(page, 1440);
     const start = page.getByRole("slider", { name: "First day shown" });
