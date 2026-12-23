@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { config, proxy } from "./proxy";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { getRewrittenUrl } from "next/experimental/testing/server";
+import nextConfig from "../next.config";
+import { config, NO_SUCH_PAGE, proxy } from "./proxy";
 import { NextRequest } from "next/server";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 
@@ -204,6 +207,7 @@ describe("proxy /api/cron bypass", () => {
  * With no session:
  *   - public route       → `next()` (200, no redirect)
  *   - non-public page    → 307 to /login
+ *   - wrong address      → rewrite to NO_SUCH_PAGE, so the not-found page
  *   - non-public API     → 401 JSON, unless a browser opens it as a page
  */
 describe("proxy public-route gating (anonymous session)", () => {
@@ -277,27 +281,21 @@ describe("proxy public-route gating (anonymous session)", () => {
   describe("anonymous request to a non-public route redirects to /login", () => {
     it.each([
       // Authenticated dashboard surfaces.
-      "/dashboard",
-      "/dashboard/portfolio",
+      "/allocations",
+      "/strategies/new/wizard",
       "/discovery/crypto-sma",
       "/discovery/momentum/abc-123",
       "/admin",
       "/admin/strategies",
-      // Phase 192 D-11: the public demo was retired. It must never become
-      // public again, so /demo and its sub-paths redirect like any private path.
-      "/demo",
-      "/demo?persona=active",
-      "/demo/founder-view",
-      // Phase 192 D-11: the demo PDF endpoint went with it. /api/demo must
-      // never be public again, so it and its old sub-path redirect too.
+      // Phase 192 D-11: the demo PDF endpoint was retired with the demo. /api/demo
+      // must never be public again, so it and its old sub-path redirect.
       "/api/demo",
       "/api/demo/portfolio-pdf/abc-123",
       // C-0186 substring-attack guards. These MUST redirect: the public-route
       // predicate uses `path === route || path.startsWith(route + "/")`, NOT
       // bare `path.startsWith(route)`. A regression that swaps the predicate
-      // for the bare prefix would let any of these slip through.
-      "/loginx", // sibling of /login, no separator
-      "/signupwizard", // sibling of /signup
+      // for the bare prefix would let any of these slip through. The page
+      // siblings (/loginx) are in the wrong-address list below, same rule.
       "/api/factsheetx", // sibling of /api/factsheet
       // Phase 170.3 (D-01): only /api/og/factsheet is public. The parent, a
       // future OG route and the siblings of the entry must all still 307.
@@ -305,22 +303,14 @@ describe("proxy public-route gating (anonymous session)", () => {
       "/api/og/other-card/abc-123",
       "/api/og/factsheetx",
       "/api/og/factsheetx/abc-123",
-      "/browseFAKE", // C-0187: sibling of /browse — must NOT match
-      "/legalese", // sibling of /legal
-      "/securityaudit", // sibling of /security
-      "/contactus", // sibling of /contact, no separator
-      "/for-quants-eval", // sibling of /for-quants
-      // SHARE-02/03 sibling-bypass guards. The new /scenario-share +
-      // /api/benchmark/btc public entries use the same `=== route ||
-      // startsWith(route + "/")` predicate; these siblings MUST still 307 so a
-      // future regression to a bare `startsWith(route)` is caught loudly.
-      "/scenario-shareEVIL", // sibling of /scenario-share, no separator
-      "/scenario-share-x", // hyphenated sibling
+      // SHARE-02/03 sibling-bypass guards for /api/benchmark/btc.
       "/api/benchmark/btc-evil", // sibling of /api/benchmark/btc, no separator
       "/api/benchmarkX", // sibling of the /api/benchmark/btc parent
       // Authenticated API.
       "/api/keys-management/rotate", // sibling of /api/keys
       "/api/portfolios/list",
+      // A wrong address inside a guarded section says nothing about the section.
+      "/admin/no-such-page",
     ])("%s → 307 redirect to /login", async (path) => {
       const req = new NextRequest(`https://example.com${path}`, {
         method: "GET",
@@ -334,6 +324,60 @@ describe("proxy public-route gating (anonymous session)", () => {
       // The redirect URL preserves the host; assert by URL path equality
       // rather than full-string match so test stays resilient to host stub.
       expect(new URL(location!).pathname).toBe("/login");
+    });
+  });
+
+  // ---------- Wrong address: the not-found page, and the gate stays closed ----------
+  describe("anonymous request to a wrong address", () => {
+    it.each([
+      "/no-such-page?next=/admin",
+      // Phase 192 D-11: the public demo was retired and must never open again.
+      "/demo",
+      "/demo?persona=active",
+      "/demo/founder-view",
+      // C-0186 siblings of public routes: a bare `startsWith(route)` would let
+      // them through.
+      "/loginx", // sibling of /login, no separator
+      "/signupwizard", // sibling of /signup
+      "/browseFAKE", // C-0187: sibling of /browse — must NOT match
+      "/legalese", // sibling of /legal
+      "/securityaudit", // sibling of /security
+      "/contactus", // sibling of /contact, no separator
+      "/for-quants-eval", // sibling of /for-quants
+      "/scenario-shareEVIL", // sibling of /scenario-share, no separator
+      "/scenario-share-x", // hyphenated sibling
+      // Odd spellings; Next would open the encoded one as /allocations.
+      "/Allocations",
+      "/%61llocations",
+      "/index/allocations",
+    ])("%s is answered by the fixed address, never by the requested one", async (path) => {
+      for (const method of ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]) {
+        const res = await proxy(new NextRequest(`https://example.com${path}`, { method }));
+        // The whole address: no query is carried over.
+        expect(getRewrittenUrl(res)).toBe(`https://example.com${NO_SUCH_PAGE}`);
+        expect(res.headers.get("x-middleware-next")).toBeNull();
+        expect(res.headers.get("location")).toBeNull();
+      }
+    });
+
+    it("nothing of ours can answer the fixed address", async () => {
+      // Next leaves folders that start with an underscore out of routing.
+      expect(NO_SUCH_PAGE).toMatch(/^\/_[a-z-]+$/);
+      const name = NO_SUCH_PAGE.slice(1);
+      // `%5Fname` is Next's way to route such a name anyway, and a root folder in
+      // brackets answers every name.
+      const roots = readdirSync("src/app", { recursive: true, encoding: "utf8" })
+        .filter((file) => /(^|\/)(page|route)\.[jt]sx?$/.test(file))
+        .map((file) => file.split("/").filter((part) => !/^[(@]/.test(part))[0]);
+      expect(roots).toContain("allocations");
+      expect(roots.filter((root) => root.startsWith("[") || decodeURIComponent(root) === name)).toEqual([]);
+      expect(readdirSync("public")).not.toContain(name);
+      // A new rewrite must be looked at here: a pattern could match the name.
+      expect((await nextConfig.rewrites!()) as { source: string }[]).toMatchObject([{ source: "/security.txt" }]);
+      expect(JSON.parse(readFileSync("vercel.json", "utf8"))).not.toHaveProperty("rewrites");
+      expect(JSON.parse(readFileSync("vercel.json", "utf8"))).not.toHaveProperty("routes");
+      // The older router would answer beside `src/app`, with rules of its own.
+      expect(existsSync("pages") || existsSync("src/pages")).toBe(false);
     });
   });
 
