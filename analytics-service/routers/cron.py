@@ -17,7 +17,7 @@ from services import benchmark as benchmark_service
 from services import fx_rates
 from services.benchmark import get_benchmark_returns
 from services.error_contract import service_error
-from services import ops_alert
+from services import cron_checkins, ops_alert
 from services.db import db_execute, get_supabase, paginated_select, rows
 from services.encryption import decrypt_credentials, get_kek
 from services.exchange import aclose_exchange, create_exchange, fetch_all_trades, parse_since_ms, fetch_usdt_balance, validate_key_permissions, get_and_clear_last_dq_flags, EXCHANGE_CLASSES, DAILY_PNL_VENUES
@@ -2258,14 +2258,16 @@ def _heartbeat_cron_sync(
     """Route wrapper: every exit of ``cron_sync`` passes through ONE recording
     point. A return records the response; an exception (the two 500s, an
     unexpected fault) or a cancellation records an `error` row and then
-    re-raises UNCHANGED. The wrapper adds no behaviour of its own.
+    re-raises UNCHANGED. The wrapper adds no behaviour of its own. The run itself
+    also checks in at the Sentry cron monitor (306 D-26), without the row write.
     """
 
     @functools.wraps(fn)
     async def wrapper() -> dict[str, Any]:
         started_at = datetime.now(timezone.utc)
         try:
-            response = await fn()
+            with cron_checkins.cron_sync_monitor():
+                response = await fn()
         except (Exception, asyncio.CancelledError) as exc:
             await _record_cron_sync_run(None, started_at, aborted=exc)
             raise
