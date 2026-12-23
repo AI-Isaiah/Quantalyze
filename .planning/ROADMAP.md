@@ -174,6 +174,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
 - [ ] **Phase 308: TRUEPANELS — every panel on a factsheet covers the record it claims to cover** - Booked 2026-12-23 from the 2026-12-22 strategy and silent-failure hunts: cross-asset correlations rest on price files that ended in May 2026, the Trades & positions panel rests on fills that stopped in October and November, and one pending strategy lacks 64 stored days; correlations first, because published factsheets show them to investors
+- [ ] **Phase 312: SNAPCOUNT — the open-position count comes from the venue's own snapshot** - Booked 2026-12-23 as the approved follow-up of 308 TRUEPANELS: the Trades & positions panel works its open count out of matched fills, so a position that was open before the stored fills begin and a spot purchase both count as open; after 308, one published strategy shows about 2 where its venue has 1
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -804,6 +805,7 @@ Plans:
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
 | 308. TRUEPANELS | 0/? | Not started | - |
+| 312. SNAPCOUNT | 0/? | Not started | - |
 
 ### Phase 308: TRUEPANELS — every panel on a factsheet covers the record it claims to cover
 
@@ -827,6 +829,23 @@ Plans:
 - [ ] 308-02-PLAN.md — trades: funding is not a trade, one venue, new fills every night (#1605)
 - [ ] 308-03-PLAN.md — the 64 missing days of one pending OKX strategy (#1588)
 - [ ] 308-04-PLAN.md — benchmark figures over the headline's days (#1597, held until 155.2 passes)
+
+### Phase 312: SNAPCOUNT — the open-position count comes from the venue's own snapshot
+
+**Goal:** The "Open positions" figure of the Trades & positions panel is the number of positions the venue itself reported, with the day it was read. Today `reconstruct_positions` works it out of matched fills. A position that was already open when the stored fills begin, and a spot purchase, both count as open, so after Phase 308 one published strategy is expected to show about 2 where its venue has 1. The venue's own reading is already stored in `position_snapshots`. Owner: this phase, through its phase agent; it is not carried in `TODOS.md`.
+**Requirements**: none yet; approved as a follow-up of Phase 308 on 2026-12-23, and PROOF-01 applies
+**Depends on:** Phase 308
+**Success Criteria** (what must be TRUE):
+1. For a live ccxt strategy the open count equals the open positions in its venue's latest whole snapshot, and the page says which day that snapshot is from.
+2. A failed, partial or old snapshot never prints as 0 or as current: the count is withheld with its reason. A venue that reports no open position prints 0. The plan first measures how a flat account is stored, because no rows and no reading look the same.
+3. Total trades, win rate, holding times and the profit figures still come from matched fills, and the panel tells the two sources apart where they can differ.
+4. On PROD the published strategies' counts equal the venue's, checked against the latest snapshot in one read-only query recorded in the SUMMARY.
+5. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD — plans not listed yet
 
 ---
 
