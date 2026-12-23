@@ -10,7 +10,7 @@
 ### Fixed
 - **Sending an introduction works again** (`20261223050000_founder_intro_names_its_kind.sql`). With a strategy being replaced the decision is `bridge_recommended`; without one it is `voluntary_add`, the only kind the table accepts for a strategy that replaces nothing. The rest of the function and its access are unchanged.
 - **Keep, skip and snooze are saved again**, as `voluntary_add` for the same reason. The outcome calculation measures both kinds against the strategy's returns.
-- **Keep and skip replace each other.** Both used to be stored side by side, and the match engine leaves out any skipped strategy, so changing a skip to a keep had no effect.
+- **Keep and skip replace each other.** Both used to be stored side by side, and the match engine leaves out any skipped strategy, so changing a skip to a keep had no effect. The replaced decision is written to the audit log as `match.decision_delete`.
 - **The screen says when nobody was notified.** Email is not set up, so an introduction is stored but no email goes out. The panel now says so and asks you to tell the allocator yourself. The manager sees the request on the Strategies page.
 - **A failed audit entry no longer stops the emails**, and its warning is now shown.
 - **An erasure is not blocked by a founder decision.** `match_decisions.candidate_id` had no delete action, so the first stored decision would have made the erasure of that allocator fail. It is now ON DELETE SET NULL: the decision stays, the link goes.
