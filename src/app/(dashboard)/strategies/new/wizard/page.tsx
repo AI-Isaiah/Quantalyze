@@ -159,6 +159,12 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
           We couldn&apos;t load your saved draft. Reload to try again.
         </p>
       ) : null}
+      {draftId !== undefined && !draftReadFailed && initialDraft === null ? (
+        <p role="status" className="mb-3 text-caption text-text-secondary">
+          We could not open that draft here. It may have been submitted or
+          deleted, or it has no saved exchange key yet. You can start again below.
+        </p>
+      ) : null}
       <Suspense key={`${source}:${draftId ?? ""}`} fallback={null}>
         <WizardClient
           key={`${source}:${draftId ?? ""}`}

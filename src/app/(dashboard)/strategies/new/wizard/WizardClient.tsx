@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
 import { FormError } from "@/components/ui/FormError";
+import { captureToSentry } from "@/lib/sentry-capture";
 import { RequestCallModal } from "@/app/(marketing)/for-quants/RequestCallModal";
 import { WizardChrome, WIZARD_STEPS_CSV } from "./WizardChrome";
 import {
@@ -1257,6 +1258,9 @@ export function WizardClient({
         setShowResumeBanner(false);
       } else {
         console.error("[wizard] delete draft failed:", res.status, await res.text().catch(() => ""));
+        captureToSentry(new Error(`wizard draft delete answered ${res.status}`), {
+          tags: { area: "wizard-delete-draft" },
+        });
         setDeleteState("failed");
       }
     } catch (err) {
@@ -1947,8 +1951,7 @@ export function WizardClient({
         {deleteState === "failed" && (
           <div className="mt-3">
             <FormError>
-              The draft was not deleted. It is still here. Check your connection
-              and try again.
+              We could not confirm that the draft was deleted. Try again.
             </FormError>
           </div>
         )}

@@ -108,6 +108,11 @@ describe("[154 / WIZCONT-01] /strategies/new/wizard — the page applies the bra
     expect(readDraftMock.mock.calls.at(-1)?.[3]).toBeUndefined();
   });
 
+  it("says so when the draft the link names cannot be opened", async () => {
+    await renderPage(undefined, DRAFT.id);
+    expect(screen.getByRole("status").textContent).toContain("We could not open that draft");
+  });
+
   it("forwards the draft AND its kind on the branch it belongs to", async () => {
     readDraftMock.mockResolvedValue({
       draft: DRAFT,

@@ -1568,6 +1568,15 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
         </p>
       )}
 
+      {draftsError && (
+        <p className="mb-4 text-sm text-text-secondary">
+          <DegradeLine
+            id="strategies.drafts-unreadable"
+            segments={degradeSegments("strategies.drafts-unreadable", undefined)}
+          />
+        </p>
+      )}
+
       {isManager && introsUnreadable && (
         <p
           data-testid="strategies-intros-unreadable"
@@ -1659,9 +1668,9 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
       ) : !hasRows ? (
         // Phase 199 plan 10 (D-02): the empty state is the role's own. It is an
         // ACCOUNT-STATE claim ("you have nothing"), so a failed placeholder-key
-        // read (T-199-25) renders neither it nor a table: the line above is the
+        // read (T-199-25) or draft read (Phase 315) renders neither it nor a table: the line above is the
         // whole degraded surface.
-        placeholderKeysUnreadable ? null : isManager ? (
+        placeholderKeysUnreadable || draftsError ? null : isManager ? (
           // Phase 199 plan 16 (D-04): one registry id for the manager's empty card, in
           // both its variants (a draft in progress, or nothing at all).
           <Card className="text-center py-12" data-degrade-id="strategies.empty">

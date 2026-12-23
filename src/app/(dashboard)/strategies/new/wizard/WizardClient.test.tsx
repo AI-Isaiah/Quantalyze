@@ -1425,7 +1425,7 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
   });
 
   // Phase 315: a refused delete closed the dialog, so the draft looked deleted.
-  it("a refused delete keeps the dialog open and says the draft is still there", async () => {
+  it("an unconfirmed delete keeps the dialog open and says so", async () => {
     resumeOverrides = { showResumeBanner: true };
     vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 500 }));
@@ -1438,7 +1438,7 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
       .closest("dialog") as HTMLDialogElement;
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete draft" }));
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The draft was not deleted.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("We could not confirm that the draft was deleted.");
     expect(confirmDialogIsOpen()).toBe(true);
   });
 

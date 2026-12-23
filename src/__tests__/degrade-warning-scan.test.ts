@@ -224,6 +224,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "strategies.analytics-failed",
       "strategies.analytics-failed-undated",
       "strategies.compute-status-unreadable",
+      "strategies.drafts-unreadable",
       "strategies.empty",
       "strategies.intros-unreadable",
       "strategies.key-problem",

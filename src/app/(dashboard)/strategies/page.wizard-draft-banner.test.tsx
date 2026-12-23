@@ -166,6 +166,7 @@ const state = vi.hoisted(() => ({
   publishedStrategies: [] as MockStrategyRow[],
   wizardDraft: null as MockDraftRow | null,
   moreDrafts: [] as MockDraftRow[],
+  draftsError: null as { message: string } | null,
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -231,7 +232,7 @@ vi.mock("@/lib/supabase/server", () => ({
           then: (onF: (v: { data: unknown; error: unknown }) => unknown) =>
             Promise.resolve({
               data: isDraftQuery ? [state.wizardDraft, ...state.moreDrafts].filter(Boolean) : [],
-              error: null,
+              error: isDraftQuery ? state.draftsError : null,
             }).then(onF),
         }),
         order: () => builder,
@@ -454,6 +455,15 @@ describe("StrategiesPage — a rejected wizard draft's banner is amber (170.7 D-
 
   // Phase 315: only the newest draft was read, so the second strategy that was sent back
   // showed neither its feedback nor that it existed.
+  it("a failed draft read says so, and does not claim that there is nothing", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state.draftsError = { message: "timeout" };
+    const container = await renderPage();
+    state.draftsError = null;
+    expect(container.textContent).toContain("We could not load your unfinished drafts.");
+    expect(container.textContent).not.toContain("No strategies yet");
+  });
+
   it("shows every draft, the ones with feedback first, each with its own way in", async () => {
     const at = "2026-05-21T12:00:00Z";
     state.wizardDraft = { id: "draft-new", name: "Newest", created_at: at };
