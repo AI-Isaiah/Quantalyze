@@ -825,7 +825,7 @@ export function CsvSubmitStep({
             ref={echoPanelRef}
             tabIndex={-1}
             data-testid="wizard-csv-echo-notice"
-            className="mt-4 rounded-md border border-warning/30 bg-warning/5 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            className="mt-4 rounded-md border border-warning/30 bg-warning/5 px-4 py-3 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             <p className="text-body text-text-primary">{echoNotice.message}</p>
             {/* ⭐ 146.2-08 / B2 — THE SENTENCE'S OWN INSTRUCTION NEEDS A

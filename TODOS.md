@@ -2373,7 +2373,6 @@ purpose, not by omission.
 
 **Repo-wide sweeps:**
 
-- [ ] **~20 files still use `focus-visible:ring-accent/20` or `/50` without `ring-inset`.** A 20%-alpha accent ring is ~1.3:1 against the surface, far under WCAG 1.4.11's 3:1 floor. Four surfaces were fixed this round (AllocateDialog's money input and its "Remove allocation" button, StrategyTable's ghost row actions, FactsheetView's masthead Rename). The rest remain: **`ui/Button.tsx:35` and `ui/Modal.tsx:33`** (shared primitives mounted by every dialog — the Modal close button is icon-only, so its ring is also its entire keyboard affordance), plus `ui/Input.tsx`, `ui/Select.tsx`, `ui/Textarea.tsx`, the `mandate/*` family, `ApiKeyForm.tsx`, `RenameStrategyDialog.tsx`, `MatchQueueIndex.tsx` and several wizard steps. Most have a border or background so the ring is not the sole affordance, but the 1.4.11 argument is identical. ⚠️ `AllocateDialog.test.tsx`'s focus sweep carves the two primitives out **by identity** and asserts the exempted set still carries `ring-accent/50` — so it goes RED the day they are fixed. That is the signal to delete the carve-out.
 
 ### Phase 153.1-02 — deferred open questions from the venue-capability foundation (added 2026-08-09)
 

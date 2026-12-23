@@ -14,7 +14,7 @@ const ruleTester = new RuleTester({
 ruleTester.run("no-undefined-design-token", rule, {
   valid: [
     // Tokens, with variants and an opacity.
-    { code: 'const c = "bg-surface hover:bg-page focus-visible:ring-accent/50 border-t-border";' },
+    { code: 'const c = "bg-surface hover:bg-page focus-visible:ring-accent border-t-border";' },
     // The same prefixes carry sizes, sides and keywords. None of these is a colour.
     { code: 'const c = "text-micro text-left border-b-2 border-dashed ring-inset text-fixed-11 shadow-card outline-none";' },
     // Prose is not a class list.
@@ -32,6 +32,9 @@ ruleTester.run("no-undefined-design-token", rule, {
     { code: 'const c = "focus:border-focus";', errors: [{ messageId: "utility" }] },
     { code: "const c = `x ${y} hover:bg-bg-secondary`;", errors: [{ messageId: "utility" }] },
     { code: 'const c = "read-only:bg-surface-muted/50";', errors: [{ messageId: "utility" }] },
+    // Drawn, but outside the palette or too faint.
+    { code: 'const c = "text-amber-500 bg-red-50/50";', errors: [{ messageId: "stock" }, { messageId: "stock" }] },
+    { code: 'const c = "focus-visible:ring-accent/50 focus:ring-accent/20";', errors: [{ messageId: "ring" }, { messageId: "ring" }] },
     // A fallback hides the missing token, it does not define it.
     { code: 'const c = "var(--surface, white)";', errors: [{ messageId: "variable" }] },
     { code: 'const c = "var(--font-body)";', errors: [{ messageId: "variable" }] },

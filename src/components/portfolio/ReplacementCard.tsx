@@ -4,6 +4,7 @@ import { useState, useCallback, useEffect } from "react";
 import type { BridgeCandidate, BridgeFitLabel, Improvement } from "@/lib/types";
 import { asImprovement } from "@/lib/types";
 import { cn } from "@/lib/utils";
+import { TONE_CHIP } from "@/lib/design-tokens/tone";
 import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
 import {
   SHORT_TRACK_MARKER,
@@ -22,10 +23,10 @@ import {
 } from "@/lib/intro/refusal-codes";
 
 const FIT_STYLES: Record<BridgeFitLabel, string> = {
-  "Strong fit": "bg-positive/10 text-positive",
-  "Good fit": "bg-positive/10 text-positive",
-  "Moderate fit": "bg-warning/10 text-warning",
-  "Weak fit": "bg-badge-other/10 text-badge-other",
+  "Strong fit": TONE_CHIP.positive,
+  "Good fit": TONE_CHIP.positive,
+  "Moderate fit": TONE_CHIP.warning,
+  "Weak fit": TONE_CHIP.neutral,
 };
 
 // 170.6 D-02/D-03/D-05: the printed precision of each delta, shared by the text and the tone

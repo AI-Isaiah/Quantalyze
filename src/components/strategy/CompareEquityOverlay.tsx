@@ -12,7 +12,7 @@ import {
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
 import { EdgeFitXTick } from "@/components/charts/EdgeFitXTick";
 import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
-import { formatPercent, formatDay } from "@/lib/utils";
+import { STRATEGY_PALETTE, formatPercent, formatDay } from "@/lib/utils";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import { curveMethodFromFlags } from "@/lib/factsheet/resolve-series";
 import {
@@ -30,8 +30,6 @@ import {
 function formatTooltipDay(label: ReactNode): ReactNode {
   return typeof label === "string" ? formatDay(label) : label;
 }
-
-const LINE_COLORS = ["#1B6B5A", "#3B82F6", "#8B5CF6", "#F97316"];
 
 /**
  * Phase 170.2 (SC-3, D-07). Why a chain-broken row's covered-from date is or is
@@ -149,7 +147,7 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
       }
 
       const key = `s${i}`;
-      seriesKeys.push({ key, name, color: LINE_COLORS[i % LINE_COLORS.length] });
+      seriesKeys.push({ key, name, color: STRATEGY_PALETTE[i % STRATEGY_PALETTE.length] });
       seriesMap.set(key, resolved.line);
       if (resolved.measuredSince !== null) {
         noteLines.push(`Measured since ${formatDay(resolved.measuredSince)} (${name})`);

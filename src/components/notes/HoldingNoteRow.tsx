@@ -10,8 +10,8 @@
  * Icon states:
  *   hasNote=false, revoked=false → outlined glyph, text-text-muted
  *   hasNote=true,  revoked=false → solid glyph,    text-accent
- *   hasNote=true,  revoked=true  → solid glyph,    color-warning #D97706
- *   hasNote=false, revoked=true  → outlined glyph, color-warning #D97706
+ *   hasNote=true,  revoked=true  → solid glyph,    color-warning
+ *   hasNote=false, revoked=true  → outlined glyph, color-warning
  *
  * Sub-row: a full-width <tr> with a single colSpan-ed <td> hosting the
  * editing/read toggle. Per the no-unmount-flush contract, consumers rely on
@@ -89,11 +89,10 @@ export interface HoldingNoteIconButtonProps {
 
 export function HoldingNoteIconButton(props: HoldingNoteIconButtonProps) {
   // Revoked rows override the default accent-vs-muted palette with the
-  // amber warning hex. Non-revoked rows use accent when a note exists,
-  // muted when empty. We encode the amber directly in the class string so
-  // Tailwind's arbitrary-value pipeline emits the rule.
+  // amber warning token. Non-revoked rows use accent when a note exists,
+  // muted when empty.
   const colorClass = props.revoked
-    ? "text-[#D97706]"
+    ? "text-warning"
     : props.hasNote
       ? "text-accent"
       : "text-text-muted";

@@ -110,13 +110,14 @@ const eslintConfig = defineConfig([
       // SEAM-01 true after the merge — the third seam existed for months
       // because routing through the client was a convention, not a mechanism.
       "quantalyze/no-raw-analytics-fetch": "error",
-      // Phase 312 — a colour class or `var(--…)` that names no token draws nothing.
+      // Phase 312 — a colour class or `var(--…)` that names no token draws nothing; a stock
+      // Tailwind colour is outside the palette; a transparent accent ring is too faint.
       "quantalyze/no-undefined-design-token": "error",
     },
   },
-  // Phase 312 — these files still carry an undefined class, and each one is edited by a
-  // PR that is held until Phase 155.2 passes. The one-word fixes ride a PR stacked on
-  // those; it deletes this block. Do not add a file here.
+  // Phase 312 — these files still carry such a class, and each one is edited by an open PR
+  // that lands first: those held until Phase 155.2 passes, and the page work of Phases 314
+  // and 315 (the last three). Each is cleaned after its PR. Do not add a file here.
   {
     files: [
       "src/app/(dashboard)/allocations/ScenarioFlaggedHoldingsList.tsx",
@@ -124,8 +125,15 @@ const eslintConfig = defineConfig([
       "src/app/(dashboard)/allocations/components/HoldingsTable.tsx",
       "src/app/(dashboard)/allocations/components/OpenPositionsTable.tsx",
       "src/app/(dashboard)/allocations/components/ScenarioComposer.tsx",
+      "src/components/admin/AdminTabs.tsx",
       "src/components/exchanges/AllocatorExchangeManager.tsx",
       "src/components/exchanges/ExchangesTabContent.tsx",
+      "src/components/strategy/StrategyTable.tsx",
+      "src/lib/freshness.ts",
+      "src/lib/health-score.ts",
+      "src/app/(dashboard)/admin/compute-jobs/page.tsx",
+      "src/app/(dashboard)/allocations/widgets/risk/TailRisk.tsx",
+      "src/components/strategy/PercentileRankBadge.tsx",
     ],
     rules: { "quantalyze/no-undefined-design-token": "off" },
   },
