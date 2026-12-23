@@ -8,7 +8,7 @@ import { formatUsd } from "@/lib/dollar-validation";
 import type { KeyContribution } from "@/lib/book-performance";
 import type { KeyFeed } from "@/lib/key-feeds";
 import type { FailingKeyExit } from "@/lib/queries";
-import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
+import { formatFixedSigned, roundForDisplay, signTone } from "@/lib/factsheet/display-sign";
 import { formatDay, formatPercent } from "@/lib/utils";
 
 /**
@@ -43,6 +43,9 @@ import { formatDay, formatPercent } from "@/lib/utils";
 /** The founder's sr-only reason for a Return YTD dash (q6-copy). */
 const NO_RETURN_SR = "No return to show for this year yet.";
 
+/** The sr-only reason for a Contribution YTD dash (293 OI-8): the row's return may print. */
+const NO_CONTRIBUTION_SR = "No contribution to show for this year yet.";
+
 /** Whole dollars exactly as `formatUsd` prints them, so the printed rows can be summed honestly. */
 const printedDollars = (n: number): number => Number(n.toFixed(0)) + 0;
 
@@ -52,8 +55,8 @@ const toneClass = (v: number | null): string => {
 };
 
 /** A contribution in points: `+3.2 pts`. A value that rounds to zero prints `0.0 pts`. */
-const formatPoints = (v: number | null): string =>
-  formatFixedSigned(v, { dp: 1, scale: 100, suffix: " pts", plus: true });
+const formatPoints = (v: number, suffix = " pts"): string =>
+  formatFixedSigned(v, { dp: 1, scale: 100, suffix, plus: true });
 
 /**
  * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2): the venue, the key's account
@@ -119,6 +122,13 @@ function ReturnYtdCell({
 }
 
 function ContributionCell({ value }: { value: number | null }) {
+  if (value === null) {
+    return (
+      <>
+        —<span className="sr-only">{NO_CONTRIBUTION_SR}</span>
+      </>
+    );
+  }
   return (
     <span data-testid="aum-contribution-ytd" className={toneClass(value)}>
       {formatPoints(value)}
@@ -179,10 +189,17 @@ export function AumByStrategyTable({
   const keyById = new Map(apiKeys.map((k) => [k.id, k]));
   const exitById = new Map(failingKeyExits.map((e) => [e.apiKeyId, e]));
 
-  const contributionById = new Map(
-    (keyContributions ?? []).map((c) => [c.apiKeyId, c.contributionYtd]),
-  );
-  const totalContribution = (keyContributions ?? []).reduce((acc, c) => acc + c.contributionYtd, 0);
+  const hasContributionColumn = keyContributions !== null;
+  // One gate (OI-17): no YTD TWR on the glance, no contribution to it anywhere here.
+  const contributions = totalYtdTwr === null ? [] : (keyContributions ?? []);
+  const contributionById = new Map(contributions.map((c) => [c.apiKeyId, c.contributionYtd]));
+  const sumOf = (list: ReadonlyArray<KeyContribution>) =>
+    list.reduce((acc, c) => acc + c.contributionYtd, 0);
+  const totalContribution = contributions.length > 0 ? sumOf(contributions) : null;
+  // What the Total counts and no row shows, so the rows and the caption reach the Total.
+  const rowIds = new Set(rows.map((r) => r.apiKeyId));
+  const departedContribution = sumOf(contributions.filter((c) => !rowIds.has(c.apiKeyId)));
+  const showDeparted = roundForDisplay(departedContribution, 1, 100) !== 0;
 
   const share = (capital: number): string =>
     aum.usd > 0 ? formatPercent(capital / aum.usd, 1, { signed: false }) : "—";
@@ -229,7 +246,7 @@ export function AumByStrategyTable({
                 <th scope="col" className="px-4 py-3 text-right font-semibold">
                   Return YTD
                 </th>
-                {keyContributions !== null && (
+                {hasContributionColumn && (
                   <th scope="col" className="px-4 py-3 text-right font-semibold">
                     Contribution YTD
                   </th>
@@ -308,7 +325,7 @@ export function AumByStrategyTable({
                     <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
                       <ReturnYtdCell value={ytd?.value ?? null} fromDay={ytd?.fromDay ?? null} />
                     </td>
-                    {keyContributions !== null && (
+                    {hasContributionColumn && (
                       <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
                         <ContributionCell value={contributionById.get(r.apiKeyId) ?? null} />
                       </td>
@@ -337,7 +354,7 @@ export function AumByStrategyTable({
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
                   <ReturnYtdCell value={totalYtdTwr} fromDay={null} />
                 </td>
-                {keyContributions !== null && (
+                {hasContributionColumn && (
                   <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
                     <ContributionCell value={totalContribution} />
                   </td>
@@ -350,8 +367,18 @@ export function AumByStrategyTable({
           </table>
         </ResponsiveTable>
       </div>
+      {showDeparted && (
+        <p data-testid="aum-departed-caption" className="mt-4 text-caption text-text-muted">
+          Includes{" "}
+          <span className="font-mono tabular-nums">{formatPoints(departedContribution, "")}</span>{" "}
+          pts from keys no longer in your allocation.
+        </p>
+      )}
       {roundingCaption !== null && (
-        <p data-testid="aum-rounding-caption" className="mt-4 text-caption text-text-muted">
+        <p
+          data-testid="aum-rounding-caption"
+          className={`${showDeparted ? "mt-1" : "mt-4"} text-caption text-text-muted`}
+        >
           {roundingCaption}
         </p>
       )}
