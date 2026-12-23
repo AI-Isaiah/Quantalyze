@@ -447,7 +447,8 @@ export function MetricsColumn({
   // any non-empty string as a real comparator and renders "vs —" in the
   // header. Pass undefined instead so the "vs" label disappears entirely
   // when there's nothing to compare against.
-  const bn = cmpKey === "none" ? undefined : cmp.shortName;
+  // Phase 315: a scenario's BTC is a curve without summary figures, so it gets no column of dashes.
+  const bn = cmpKey === "none" || (scenarioMode && b == null) ? undefined : cmp.shortName;
   // Phase 169.5 (SFH-M-05, keeps D-54): a comparator whose prices stop before the
   // strategy's last date is measured over its covered days only, so its Main
   // Metrics / Returns / Max Drawdown figures cover a shorter span than the

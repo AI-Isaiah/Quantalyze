@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.95] - 2026-12-23 — Phase 315 APPPAGES: the BTC line and the benchmark chart work in a scenario
+
+No migration. No existing figure moves; one chart that was empty is now filled.
+
+### Fixed
+- **The "BTC Benchmark" checkbox of a scenario draws the BTC line.** The chart chose its comparator once, when it mounted. BTC's prices arrive later, so the choice stayed "none" and the checkbox did nothing. The chart now follows the data until the user picks a comparator (`factsheet-context.tsx`).
+- **"Cumulative Returns vs Benchmark" is no longer empty in a scenario.** It shows the scenario's curve divided by BTC's, both from 1.0, with a gap on a day without a BTC close.
+- **A chart without anything to draw is left out.** A scenario's BTC is a curve without a beta or summary figures, so there is no empty rolling beta chart and no column of dashes under "BTC" in Main metrics. The same rule covers a public factsheet whose BTC prices are unavailable: the empty comparison chart goes.
+
+### Tests
+- The chart mounts without BTC, receives it, and must name BTC; with the box cleared it must not. The ratio is checked against hand-computed values.
+
+### Notes
+- BTC's own CAGR, volatility and Sharpe, and alpha and beta, are still not shown in the scenario's Main metrics. Alpha and beta stay in the section below the chart.
+
 ## [0.133.162.59] - 2026-12-23 — Phase 310 CISTABLE: test recordings use made-up account values
 
 Test data and test tooling only. No product code, workflow, migration or figure changes.

@@ -1220,7 +1220,10 @@ function PerformanceCharts({ variant = "all" }: { variant?: PerformanceVariant }
   const configs = React.useMemo(() => {
     return CHART_CONFIGS
       .filter(cfg => variant === "all" || EQUITY_CHART_KEYS.has(cfg.key) === (variant === "equity"))
-      .filter(cfg => !(cmpKey === "none" && cfg.stratField === null && cfg.comparatorAsPrimary))
+      // Phase 315: the same for a comparator that carries no such series (a scenario's BTC has a
+      // curve but no beta): there is nothing to draw, so there is no chart.
+      .filter(cfg => !(cfg.comparatorAsPrimary && cfg.stratField === null && cfg.comparatorField !== null &&
+        (cmpKey === "none" || view.comparators[cmpKey]?.[cfg.comparatorField] == null)))
       // 2026-05-20: drop volMatched too when no comparator. Without one the
       // "Cumulative Returns — Volatility Matched" panel renders just the raw
       // strategy line (the comparator is what gets vol-scaled), which is
@@ -1261,7 +1264,7 @@ function PerformanceCharts({ variant = "all" }: { variant?: PerformanceVariant }
         // `null` returns `cfg` itself, so a USD chart is the config it always was.
         return applyChartUnit(cfg, returnsUnit);
       });
-  }, [cmpKey, volMatchedAbsent, roll.enough, roll.label, roll.window, beta.enough, beta.label, beta.window, returnsUnit, railAvgWithheld, worstDDsNote, worstDDsOmitted, rollWithheld, rollShortDays, effectiveRollChoice, roll1y, variant]);
+  }, [cmpKey, view.comparators, volMatchedAbsent, roll.enough, roll.label, roll.window, beta.enough, beta.label, beta.window, returnsUnit, railAvgWithheld, worstDDsNote, worstDDsOmitted, rollWithheld, rollShortDays, effectiveRollChoice, roll1y, variant]);
 
   const firstRollingKey = configs.find(cfg => ROLLING_CHART_KEYS.has(cfg.key))?.key;
   const rollingRecord = payload.figureRecord ?? null;
