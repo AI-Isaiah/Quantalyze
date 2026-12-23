@@ -5,13 +5,13 @@
 No migration, no figure moves.
 
 ### Fixed
-- **The key step no longer promises markets we do not read.** It said "Spot + Linear + Inverse supported" for Bybit and "Spot + USDⓈ-M Futures + COIN-M Futures supported" for Binance. The reader asks Bybit for USDT and USDC contracts only and Binance for the USDⓈ-M futures income only, so a manager trading anything else got a record without it. Both key steps now say what counts toward the returns and what does not. OKX says that options and coin-margined contracts are not supported, and Deribit names futures too.
+- **The key step no longer promises markets we do not read.** It said "Spot + Linear + Inverse supported" for Bybit and "Spot + USDⓈ-M Futures + COIN-M Futures supported" for Binance. The reader asks Bybit for USDT and USDC contracts only and Binance for the USDⓈ-M futures income only, so a manager trading anything else got a record without it. Both key steps now say what is counted from the trade history and what is not, and what is read once a day after connecting: the account's value on Bybit, the spot wallet and the open profit of the USDⓈ-M positions on Binance. OKX says that an account with results or fees in another coin usually cannot be read and that options are not supported; spot and margin are no longer promised. Deribit names futures too.
 
 ### Tests
 - `src/lib/venue-coverage.test.ts` reads the lists out of the analytics service (`_BYBIT_FILL_CATEGORIES`, the OKX instrument types, the Binance income call, Deribit's `classify_instrument`) and fails when a sentence and a reader differ. Both steps must take their captions from `src/lib/venue-coverage.ts`.
 
 ### Notes
-- The gap itself stays: a Bybit inverse, COIN-M or spot trade is still not counted. This entry only makes the page say so.
+- The gap itself stays: a Bybit inverse, COIN-M or spot trade in the history is still not counted. This entry only makes the page say so.
 - `/security` and `/for-quants` were read for the same claim. Neither names a market segment.
 
 ## [0.133.162.58] - 2026-12-23 — A signed-out change is no longer reported as saved
