@@ -17,7 +17,8 @@
 -- through the API (authenticator's; service_role has none of its own), and then all of it rolls back. Measured on the lane: a
 -- draft with 1.2 million key windows takes 3.8 s to delete, and a signed-in user inserts 50,000 of them in 0.7 s. So:
 --   * a run takes at most 50 drafts of one owner. They are chosen once, before anything is locked or joined, so the drafts
---     beyond the 50 cost one read and no more;
+--     beyond the 50 cost one read and no more. They are chosen at random: 50 that step 2 keeps, or that cannot be deleted,
+--     would otherwise be the same ones every night, and the owner's other drafts would never have a turn;
 --   * the first draft of every owner comes before any second one, in random order, so that the same heavy draft does not come
 --     first, and use up the time of the others, every night;
 --   * a run always tries one draft, and starts no further one once it is 4 s old. It then returns stopped_early;
@@ -63,11 +64,11 @@ DECLARE v_candidate_keys uuid[];
   v_draft record;
   v_started timestamptz := clock_timestamp();
 BEGIN
-  -- 0. Choose the drafts of this run, at most 50 per owner: the first of every owner, then the second ones, each round in
+  -- 0. Choose the drafts of this run, at most 50 per owner, at random: the first of every owner, then the second ones, each round in
   --    random order. Then lock them. A save that holds one is waited for, and steps 1 and 2, new statements with a fresh
   --    snapshot, then see what it wrote.
   SELECT array_agg(c.id ORDER BY c.nth_of_owner, random()) INTO v_drafts FROM (
-    SELECT s.id, row_number() OVER (PARTITION BY s.user_id ORDER BY s.id) AS nth_of_owner FROM strategies s
+    SELECT s.id, row_number() OVER (PARTITION BY s.user_id ORDER BY random()) AS nth_of_owner FROM strategies s
      WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days'
     ) c
      WHERE c.nth_of_owner <= 50;

@@ -14,11 +14,11 @@ DECLARE v_candidate_keys uuid[];
   v_draft record;
   v_started timestamptz := clock_timestamp();
 BEGIN
-  -- 0. Choose the drafts of this run, at most 50 per owner: the first of every owner, then the second ones, each round in
+  -- 0. Choose the drafts of this run, at most 50 per owner, at random: the first of every owner, then the second ones, each round in
   --    random order. Then lock them. A save that holds one is waited for, and steps 1 and 2, new statements with a fresh
   --    snapshot, then see what it wrote.
   SELECT array_agg(c.id ORDER BY c.nth_of_owner, random()) INTO v_drafts FROM (
-    SELECT s.id, row_number() OVER (PARTITION BY s.user_id ORDER BY s.id) AS nth_of_owner FROM strategies s
+    SELECT s.id, row_number() OVER (PARTITION BY s.user_id ORDER BY random()) AS nth_of_owner FROM strategies s
      WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days'
     ) c
      WHERE c.nth_of_owner <= 50;

@@ -3683,8 +3683,8 @@ export const FILES_FLOOR = 114;
 // Merged on top of 20261223050000 (+3 INTRO arms): 1452 -> 1455.
 // RAISED 1455 -> 1458 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224070000_blocked_draft_does_not_stop_the_sweep.sql): +3 twinned arms, KD-SWEEP-CRON-BLOCKED, -BLOCKED-REPORT and -OWNER-CAP in test_key_lifecycle_tombstone.sql (93 -> 96). The cron-sweep twins and KR6 to KR9 now edit this migration, which holds the newest body.
 // MEASURED: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1458/0`. The FULL corpus run is CI's `sql-mutation` on the PR. WAIVED_CEILING stays 0.
-// RAISED 1458 -> 1463 2026-12-23 (same migration): +5 twinned arms, KR10 to KR13 in test_key_link_race.sql (9 -> 13), the sweep under a statement timeout, and KD-SWEEP-CRON-KEY-INDEX in test_key_lifecycle_tombstone.sql (96 -> 97).
-export const ARMS_FLOOR = 1463;
+// RAISED 1458 -> 1464 2026-12-23 (same migration): +6 twinned arms, KR10 to KR13 in test_key_link_race.sql (9 -> 13), the sweep under a statement timeout, and KD-SWEEP-CRON-CAP-TURN and -KEY-INDEX in test_key_lifecycle_tombstone.sql (96 -> 98).
+export const ARMS_FLOOR = 1464;
 // RAISED 1100 -> 1109 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): +9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) in the NEW test_strategy_analytics_unit_segments.sql (FILES_FLOOR 99 -> 100, see its block above).
 // MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the DIAGNOSTIC run of the file printed `arms: 9/9/0   (executed/annotated/waived)`, `biting: 9`, `lane-invocations: 9`, every arm `RED (identity ok)`. WAIVED_CEILING stays 0. CI `sql-mutation` FULL on the PR is the run that compares against a real biting count.
 // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: RAISED 1110 -> 1117 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): +7 twinned arms, GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2 and KEEP 1 in the NEW test_strategy_analytics_anon_grants.sql (FILES_FLOOR 99 -> 100, see its block above).
