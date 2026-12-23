@@ -39,7 +39,8 @@ import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
  * count of derivative rows it could not size stated beneath it.
  *
  * The container-query host sits on its own ancestor (an element never queries its
- * own container); the three groups stack below `@lg` of the panel's own width.
+ * own container); the three groups stack below `@4xl` of the panel's own
+ * width: six cells side by side need about 150px each for a seven-figure amount.
  */
 
 type Payload = MyAllocationDashboardPayload;
@@ -96,7 +97,7 @@ function Cell({
 
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="min-w-0 border-t border-border first:border-t-0 @lg:border-t-0 @lg:border-l @lg:first:border-l-0">
+    <div className="min-w-0 border-t border-border first:border-t-0 @4xl:border-t-0 @4xl:border-l @4xl:first:border-l-0">
       <p className="px-4 pt-3 text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
         {title}
       </p>
@@ -170,7 +171,7 @@ export function GlancePanel({
         )}
       </div>
       <div className="@container">
-        <div className="grid grid-cols-1 @lg:grid-cols-3">
+        <div className="grid grid-cols-1 @4xl:grid-cols-3">
           <Group title="Return">
             <Cell
               label="Cumulative Return"

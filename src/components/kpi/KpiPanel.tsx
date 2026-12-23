@@ -59,11 +59,12 @@ export interface KpiPanelProps {
 /**
  * Interior hairlines for the panel variant (DESIGN.md data panel: square,
  * flat, hairline-divided). Right and top rules, suppressed on the last column
- * and the first row. Column count is 2 below `@lg` and 4 at `@lg`, so the
- * suppressors are container-scoped and do not fight each other.
+ * and the first row. Column count is 2 below `@3xl` and 4 from there: a cell needs
+ * about 180px for "vs current allocation". The suppressors are container-scoped and do
+ * not fight each other.
  */
 const PANEL_CELL =
-  "border-border px-4 py-3 border-r border-t @max-lg:nth-[2n]:border-r-0 @lg:nth-[4n]:border-r-0 @max-lg:nth-[-n+2]:border-t-0 @lg:nth-[-n+4]:border-t-0";
+  "border-border px-4 py-3 border-r border-t @max-3xl:nth-[2n]:border-r-0 @3xl:nth-[4n]:border-r-0 @max-3xl:nth-[-n+2]:border-t-0 @3xl:nth-[-n+4]:border-t-0";
 
 export function KpiPanel({
   cells,
@@ -79,12 +80,12 @@ export function KpiPanel({
     // containment spec), so the host wraps the grid rather than sharing its
     // class list. Inline-size containment ONLY — the size-containment variant
     // would collapse the panel's block size to 0. The panel variant keeps that
-    // split: `@lg` on the grid queries this host, it does not sit on it.
+    // split: `@3xl` on the grid queries this host, it does not sit on it.
     <div className="@container">
       <div
         className={
           panel
-            ? "grid grid-cols-2 @lg:grid-cols-4"
+            ? "grid grid-cols-2 @3xl:grid-cols-4"
             : "grid grid-cols-1 gap-3 @sm:grid-cols-2 @lg:grid-cols-4"
         }
         role="group"

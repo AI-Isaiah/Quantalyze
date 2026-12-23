@@ -83,7 +83,9 @@ describe('KpiPanel — variant="panel" (Blend-window row)', () => {
     // the characters `grid-cols-2` and would false-pass a toContain check.
     const tokens = grid.className.split(/\s+/);
     expect(tokens).toContain("grid-cols-2");
-    expect(tokens).toContain("@lg:grid-cols-4");
+    // Not earlier: at 655px (a tablet) "vs current allocation" touched the next cell.
+    expect(tokens).toContain("@3xl:grid-cols-4");
+    expect(tokens).not.toContain("@lg:grid-cols-4");
     expect(tokens).not.toContain("gap-3");
     expect(tokens).not.toContain("grid-cols-1");
     expect(tokens).not.toContain("@sm:grid-cols-2");
@@ -102,6 +104,8 @@ describe('KpiPanel — variant="panel" (Blend-window row)', () => {
       // Right and top hairlines, not a rounded card and not a shadow.
       expect(cell.className).toContain("border-r");
       expect(cell.className).toContain("border-t");
+      // The hairlines switch at the same width as the columns.
+      expect(cell.className.match(/@[\w-]+(?=:)/g)).toEqual(["@max-3xl", "@3xl", "@max-3xl", "@3xl"]);
       expect(cell.className).not.toMatch(/\brounded-/);
       expect(cell.className).not.toContain("shadow");
       expect(cell.className).not.toContain("p-4");

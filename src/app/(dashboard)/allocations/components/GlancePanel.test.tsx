@@ -321,7 +321,9 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     render(<AllocationDashboardV2 {...payload()} />);
     const html = glance().outerHTML;
     expect(html).toContain("@container");
-    expect(html).toContain("@lg:grid-cols-3");
+    // Not earlier: at 655px (a tablet) a seven-figure amount ran into the next cell.
+    expect(html).toContain("@4xl:grid-cols-3");
+    expect(html).not.toMatch(/@(sm|md|lg|xl|2xl|3xl):(grid-cols|border)/);
     expect(html).not.toMatch(/(^|\s)(sm|md|lg|xl):grid-cols/);
   });
 });
