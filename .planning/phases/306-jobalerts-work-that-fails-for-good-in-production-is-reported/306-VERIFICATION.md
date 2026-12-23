@@ -244,3 +244,13 @@ The verdict above is the verifier's, at `aef98d867`: 5/6, with SC-3 partial. The
 - Known remainder: `main_worker.py` configures logging inside `main()`, so a warning raised while its modules are imported is still plain text. `main.py` configures before it imports the service modules.
 
 The status is `human_needed` because the post-deploy checks P-1 to P-5 are open.
+
+## After the verification: the join with #1605 (2026-12-23)
+
+SC-2 above was verified on the `sync_trades` signal, which no longer exists. Its replacement is described in the CONTEXT amendment and tested in `test_reconcile_episode_alert.py`. The verifier did not run again on it.
+
+**P-3 changes.** After #1605 and #1601 are both live:
+
+- `reconcile_strategy` jobs end `done`. The Bybit strategy has about 83 days to catch up, so its job can end `failed_final` with one alert on the first night or two.
+- OKX strategies read clean, or mismatch. `stale_sync` means tonight's read was refused.
+- Read `reconciliation_reports` once by hand after the first night: a strategy that is still mismatched sends no alert, because its older reports count as the same episode.

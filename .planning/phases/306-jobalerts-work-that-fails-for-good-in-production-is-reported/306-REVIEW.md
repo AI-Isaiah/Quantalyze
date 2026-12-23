@@ -238,3 +238,10 @@ No CRITICAL or HIGH, two MEDIUMs, both fixed in `9d22b454f`:
 - the 500-character cut split one venue error page by the length of the url query.
 
 LOW/INFO, not fixed: a failed `fetch_positions` on a cold-start Binance account reads as "no fills" (older than this phase); two OKX codes with an empty message share one class; a stale report for never-read fills names the re-read bound's date.
+
+## Round 3: the join with #1605 (at `af6f6c780`, re-checked at `c429f5edc`)
+
+- **F1 HIGH:** a quiet day ended the stale episode of a never-stored strategy. Fixed in `c429f5edc`.
+- **F2 MEDIUM:** a strategy idle for about 85 days turned stale for good. Fixed in `c429f5edc`. The re-check, the 308 agent and the coordinator's review each found that the fix trusted a clean report of any age. Fixed in `9282ac852` with an 80-day limit; no reviewer has read that last commit.
+- **F3 MEDIUM, F4 MEDIUM:** a Binance symbol with more than about 6,700 fills a day, and an OKX contract delisted before the read, block the nightly store. Both are in #1605's reader, neither occurs on PROD today, both show as stale. Recorded by Phase 308.
+- **F5 MEDIUM, one-time:** a strategy mismatched before the deploy and still mismatched after it sends no alert. Release note: read the reports after the first night.

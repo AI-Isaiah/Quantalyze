@@ -125,3 +125,20 @@ The created file exists and the five commits are on the branch.
 | Gate | Neuter | RED | GREEN |
 |---|---|---|---|
 | a cut venue read is retried | the raise became `pass` | 6 failed, 1 passed | 7 passed |
+
+## Joined with Phase 308's nightly store (2026-12-23)
+
+`_reconcile_window` and `_load_last_fill_sync` are gone. See the CONTEXT amendment. PROOF-01, each restored from a byte backup:
+
+| Gate | Neuter | RED | GREEN |
+|---|---|---|---|
+| fills stored tonight are not stale, a refused read is | the old `sync_trades` signal | 24 failed | passed |
+| only tonight's read counts | a recent stored fill counts | 1 failed | passed |
+| a refused read stores nothing | it counts as whole | 14 failed | passed |
+| a partial read ends the window | it counts as whole | 2 failed | passed |
+| a failed read of the stored state fails the job | the check removed | 2 failed | passed |
+| a Bybit refusal is stale | it raises | 1 failed | passed |
+| the job logs no nightly ERROR | WARNING back to ERROR | 5 failed | passed |
+| the stored side ends with the window | the bound removed | 2 failed | passed |
+| a quiet day does not end a stale episode; a long pause starts none | code before the fix | 3 failed | passed |
+| an old clean report vouches for nothing | the age limit removed | 1 failed | passed |

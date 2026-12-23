@@ -108,3 +108,15 @@ Names inside new modules, test layout.
 - `src/lib/process-key-client.ts`, `src/lib/founder-alert.ts`, `src/lib/seam-discriminator.ts`, `src/app/api/cron/flag-monitor/route.ts`
 - `docs/runbooks/sentry-triage.md`, `docs/runbooks/compute-queue.md`
 </canonical_refs>
+
+## Amendment 2026-12-23: one signal for "stale" (joins #1605, Phase 308)
+
+This replaces the "last fill sync" signal of D-09 and the 25 h window of D-10. The rest of D-09 to D-14 stands.
+
+- Phase 308 stores new fills inside the nightly `reconcile_strategy` job, not through a `sync_trades` job. Read from `sync_trades`, every strategy would be stale for ever. The coordinating session asked for one source of truth.
+- **Signal:** `_store_fills_since_last` answers the instant through which fills are now stored without a hole, or nothing when it stored none. A whole read answers the job's start time, a Binance read that stopped early answers where it got.
+- **Window:** the 24 h before the run, ending at that instant. An instant older than 24 h, or none, is one `stale_sync` report.
+- **Refused reads are stale, not retried:** truncated, partial, clamped, unknown contract size, a recorded unread span, venue fills with none ever stored, and a Bybit refusal other than the time budget. A failed read of our own stored state fails the job.
+- A strategy with no stored fill and none at its venue is clean, unless its newest report is stale: only a stored fill ends that episode.
+- A clamped read is accepted when the newest report is clean and at most 80 days old. Those days were read while the venue still served them.
+- #1601 merges after #1605.

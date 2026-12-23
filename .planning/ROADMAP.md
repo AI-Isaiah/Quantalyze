@@ -803,7 +803,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
-| 306. JOBALERTS | 5/5 | In Progress: built, reviewed and verified (human_needed: post-deploy checks P-1 to P-5), code PR open | - |
+| 306. JOBALERTS | 5/5 | In Progress: built, reviewed and verified (human_needed: post-deploy checks P-1 to P-5), code PR #1601 open, merges after #1605 | - |
 
 ### Phase 306: JOBALERTS — work that fails for good in production is reported once
 
