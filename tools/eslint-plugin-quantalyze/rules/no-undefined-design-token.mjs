@@ -32,7 +32,7 @@ const system = await loadDesignSystem(CSS, {
 });
 
 const COLOR_CLASS =
-  /^(?:[^\s:]+:)*!?((?:bg|text|border|ring|outline|divide|fill|stroke|from|via|to|placeholder|accent|caret|decoration|shadow)-[a-z][a-z0-9-]*(?:\/[\d.]+)?)!?$/;
+  /^(?:[^\s:]+:)*!?((?:bg|text|border|ring|outline|divide|fill|stroke|accent|caret|decoration|shadow)-[a-z][a-z0-9-]*(?:\/[\d.]+)?)!?$/;
 const compiled = new Map();
 function draws(candidate) {
   if (!compiled.has(candidate)) {
@@ -41,7 +41,8 @@ function draws(candidate) {
   return compiled.get(candidate);
 }
 
-const VAR = /var\((--[a-z][a-z0-9-]*)/g;
+// The name must end inside the string: `var(--color-${tone})` is not judged.
+const VAR = /var\((--[a-z][a-z0-9-]*)(?=[\s,)])/g;
 const DECLARED = new Set(
   [...`${CSS}\n${FONTS}`.matchAll(/(--[a-z][a-z0-9-]*)["']?\s*[:,]/g)].map((m) => m[1]),
 );

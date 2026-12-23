@@ -17,6 +17,8 @@ interface DrawerProps {
   onClose: () => void;
   title: string;
   eyebrow?: ReactNode;
+  /** One sentence under the title; read out with it when the drawer opens. */
+  description?: ReactNode;
   children: ReactNode;
   /** Stays in view at the bottom while the body scrolls. */
   footer?: ReactNode;
@@ -35,6 +37,7 @@ export function Drawer({
   onClose,
   title,
   eyebrow,
+  description,
   children,
   footer,
   width = "lg",
@@ -43,6 +46,7 @@ export function Drawer({
 }: DrawerProps) {
   const dialogRef = useDialog(open);
   const titleId = useId();
+  const descriptionId = useId();
 
   return (
     <dialog
@@ -57,8 +61,9 @@ export function Drawer({
         if (e.target === e.currentTarget && !busy) onClose();
       }}
       aria-labelledby={titleId}
+      aria-describedby={description != null ? descriptionId : undefined}
       className={cn(
-        "ui-drawer ml-auto mr-0 my-0 h-dvh max-h-none w-full max-w-none bg-transparent p-0 backdrop:bg-black/40",
+        "ui-drawer my-0 ml-auto mr-0 h-dvh max-h-none w-full max-w-none whitespace-normal bg-transparent text-left p-0 backdrop:bg-black/40",
         WIDTH[width],
       )}
     >
@@ -69,6 +74,11 @@ export function Drawer({
             <h2 id={titleId} className="text-h3 font-semibold text-text-primary">
               {title}
             </h2>
+            {description != null && (
+              <p id={descriptionId} className="mt-1 text-caption text-text-muted">
+                {description}
+              </p>
+            )}
           </div>
           <CloseButton label={closeLabel} onClick={onClose} disabled={busy} />
         </header>
