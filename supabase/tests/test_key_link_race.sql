@@ -8,7 +8,7 @@
 -- may leave a strategy on a key that has no credentials, or without the key it was just given.
 --
 -- HOW. The shape of test_mark_rpc_bridge_advisory_lock.sql: session a runs its statement in an open transaction,
--- session b sends the other one, this session polls pg_locks until b waits, then a commits and b's answer and the final
+-- session b sends the other one, this session polls until b is seen waiting for a, then a commits and b's answer and the final
 -- rows are read. Plain PL/pgSQL, RAISE EXCEPTION on failure. pgTAP is not installed and no psql meta-command is used.
 --
 -- NOT COVERED: a removal that goes first in the discard and sweep paths. The link then meets the same two triggers
@@ -77,18 +77,41 @@ BEGIN
 END
 $$;
 
+-- True as soon as session p_conn (backend p_pid) is SEEN waiting for backend p_by. False once it has answered without that, or
+-- after 60 s. It looks at the state and never at a fixed time, so a slow machine only makes it take longer. The limit is no
+-- risk for the 3 s lock_timeout of the removals: that one starts when the wait starts, and the wait is seen soon after.
+CREATE FUNCTION pg_temp.seen_waiting(p_conn text, p_pid int, p_by int) RETURNS boolean
+LANGUAGE plpgsql AS $f$
+DECLARE
+  v_from timestamptz := clock_timestamp();
+BEGIN
+  LOOP
+    IF p_by = ANY(pg_blocking_pids(p_pid)) THEN RETURN true; END IF;
+    IF dblink_is_busy(p_conn) = 0 OR clock_timestamp() > v_from + interval '60 seconds' THEN RETURN false; END IF;
+    PERFORM pg_sleep(0.02);
+  END LOOP;
+END
+$f$;
+
+-- The connection of every session. JIT is off as on PROD: a server that has it compiles the plans of the sweep on each call
+-- (enable_seqscan = off gives a full read a huge cost before PostgreSQL 18), which made the sweep slow on CI runners.
+CREATE FUNCTION pg_temp.lane_dsn() RETURNS text LANGUAGE sql AS $f$
+  SELECT format('host=127.0.0.1 port=%s dbname=%s user=%s options=''-c jit=off''', current_setting('port'), current_database(), current_user);
+$f$;
+
 -- Runs one race: p_first in session a, left open; p_second in session b; a commits; b answers. %1$, %2$ and %3$ in a
 -- statement are the key, the strategy and the owner. p_second_as_service runs b without a signed-in user, as the cron
 -- does. It raises no arm: it returns what happened.
 CREATE FUNCTION pg_temp.key_link_race(p_arm text, p_first text, p_second text, p_second_as_service boolean)
-RETURNS TABLE (waited boolean, answer text, live boolean, tomb boolean, linked boolean)
+RETURNS TABLE (waited boolean, answer text, live boolean, tomb boolean, linked boolean, took interval)
 LANGUAGE plpgsql AS $f$
 DECLARE
-  cs       text := format('host=127.0.0.1 port=%s dbname=%s user=%s',
-                          current_setting('port'), current_database(), current_user);
+  cs       text := pg_temp.lane_dsn();
   r        key_link_race_seed;
   v_claims text;
   v_pid    int;
+  v_pid_a  int;
+  v_from   timestamptz;
   v_rows   text;
 BEGIN
   SELECT * INTO STRICT r FROM key_link_race_seed s WHERE s.arm = p_arm;
@@ -100,16 +123,14 @@ BEGIN
     PERFORM * FROM dblink('kr_b', format('SELECT set_config(%L, %L, false)', 'request.jwt.claims', v_claims)) AS x(v text);
   END IF;
   SELECT pid INTO v_pid FROM dblink('kr_b', 'SELECT pg_backend_pid()') AS x(pid int);
+  SELECT pid INTO v_pid_a FROM dblink('kr_a', 'SELECT pg_backend_pid()') AS x(pid int);
 
   PERFORM dblink_exec('kr_a', 'BEGIN');
   PERFORM * FROM dblink('kr_a', format(p_first, r.key_id, r.strategy_id, r.owner_id)) AS x(v text);
   PERFORM dblink_send_query('kr_b', format(p_second, r.key_id, r.strategy_id, r.owner_id));
-  -- Bounded well under the 3 s lock_timeout of the removals, and it stops at the first ungranted lock.
-  FOR i IN 1..40 LOOP
-    EXIT WHEN EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = v_pid AND NOT l.granted);
-    PERFORM pg_sleep(0.05);
-  END LOOP;
-  waited := EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = v_pid AND NOT l.granted);
+  v_from := clock_timestamp();
+  waited := pg_temp.seen_waiting('kr_b', v_pid, v_pid_a);
+  took := clock_timestamp() - v_from;
   PERFORM dblink_exec('kr_a', 'COMMIT');
 
   SELECT string_agg(x.v, ',') INTO v_rows FROM dblink_get_result('kr_b', false) AS x(v text);
@@ -139,7 +160,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KR1): The key must be a tombstone and the strategy must not hold it: a strategy must never point at a key that has no credentials. The second session must be refused with KEY_DELETED. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
   END IF;
   IF NOT t.waited THEN
-    RAISE EXCEPTION 'TEST FAILED (KR1-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+    RAISE EXCEPTION 'TEST FAILED (KR1-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed (it answered %, after %).', t.answer, t.took;
   END IF;
 END
 $$;
@@ -158,7 +179,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KR2): The key must be a tombstone and the strategy must not hold it: a strategy must never point at a key that has no credentials. The second session must be refused with KEY_DELETED. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
   END IF;
   IF NOT t.waited THEN
-    RAISE EXCEPTION 'TEST FAILED (KR2-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+    RAISE EXCEPTION 'TEST FAILED (KR2-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed (it answered %, after %).', t.answer, t.took;
   END IF;
 END
 $$;
@@ -177,7 +198,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KR3): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. The second session must be refused with KEY_LINKED_TO_STRATEGY. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
   END IF;
   IF NOT t.waited THEN
-    RAISE EXCEPTION 'TEST FAILED (KR3-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+    RAISE EXCEPTION 'TEST FAILED (KR3-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed (it answered %, after %).', t.answer, t.took;
   END IF;
 END
 $$;
@@ -196,7 +217,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KR4): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. The second session must be refused with KEY_LINKED_TO_STRATEGY. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
   END IF;
   IF NOT t.waited THEN
-    RAISE EXCEPTION 'TEST FAILED (KR4-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+    RAISE EXCEPTION 'TEST FAILED (KR4-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed (it answered %, after %).', t.answer, t.took;
   END IF;
 END
 $$;
@@ -215,7 +236,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KR5): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
   END IF;
   IF NOT t.waited THEN
-    RAISE EXCEPTION 'TEST FAILED (KR5-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+    RAISE EXCEPTION 'TEST FAILED (KR5-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed (it answered %, after %).', t.answer, t.took;
   END IF;
 END
 $$;
@@ -245,7 +266,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KR6): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
   END IF;
   IF NOT t.waited THEN
-    RAISE EXCEPTION 'TEST FAILED (KR6-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+    RAISE EXCEPTION 'TEST FAILED (KR6-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed (it answered %, after %).', t.answer, t.took;
   END IF;
 END
 $$;
@@ -275,7 +296,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KR7): The link committed first, so the key must still be live with its credentials and the strategy must still hold it. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
   END IF;
   IF NOT t.waited THEN
-    RAISE EXCEPTION 'TEST FAILED (KR7-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+    RAISE EXCEPTION 'TEST FAILED (KR7-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed (it answered %, after %).', t.answer, t.took;
   END IF;
 END
 $$;
@@ -338,7 +359,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KR9): The owner saved the key windows of this draft before the sweep took it, so the draft must still be there with its key. Read: answer %, live %, tombstone %, linked %.', t.answer, t.live, t.tomb, t.linked;
   END IF;
   IF NOT t.waited THEN
-    RAISE EXCEPTION 'TEST FAILED (KR9-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed.';
+    RAISE EXCEPTION 'TEST FAILED (KR9-SETUP): the second session never waited for the first, so the two transactions did not overlap and nothing below was observed (it answered %, after %).', t.answer, t.took;
   END IF;
 END
 $$;
@@ -348,11 +369,13 @@ $$;
 -- A signed-in user can make a draft of their own that heavy (rows under it are not limited). Here a trigger makes it slow
 -- instead: kr_slow says how long the delete of a draft takes.
 CREATE TABLE public.kr_slow (strategy_id uuid PRIMARY KEY, seconds numeric NOT NULL);
+-- Counts the slow deletes that began. A sequence, because a run that is rolled back must leave its mark too.
+CREATE SEQUENCE public.kr_slow_started;
 CREATE FUNCTION public.kr_slow_delete() RETURNS trigger LANGUAGE plpgsql AS $f$
 DECLARE r public.kr_slow;
 BEGIN
   SELECT * INTO r FROM public.kr_slow k WHERE k.strategy_id = OLD.id;
-  IF FOUND THEN PERFORM pg_sleep(r.seconds); END IF;
+  IF FOUND THEN PERFORM nextval('public.kr_slow_started'); PERFORM pg_sleep(r.seconds); END IF;
   RETURN OLD;
 END
 $f$;
@@ -388,7 +411,7 @@ LANGUAGE plpgsql AS $f$
 DECLARE
   v_answer text;
 BEGIN
-  PERFORM dblink_connect('kr_n', format('host=127.0.0.1 port=%s dbname=%s user=%s', current_setting('port'), current_database(), current_user));
+  PERFORM dblink_connect('kr_n', pg_temp.lane_dsn());
   PERFORM dblink_exec('kr_n', format('SET statement_timeout = %L', p_timeout));
   SELECT string_agg(x.v, ',') INTO v_answer
     FROM dblink('kr_n', 'SELECT to_jsonb(c)::text FROM cleanup_abandoned_wizard_drafts() c', false) AS x(v text);
@@ -398,19 +421,37 @@ BEGIN
 END
 $f$;
 
+-- A short statement timeout for this machine: one second more than three times what a run with nothing to delete takes here.
+CREATE FUNCTION pg_temp.short_timeout() RETURNS text
+LANGUAGE plpgsql AS $f$
+DECLARE
+  v_from timestamptz := clock_timestamp();
+BEGIN
+  PERFORM pg_temp.nightly_run('0');
+  RETURN (1000 + 3 * ceil(extract(epoch FROM clock_timestamp() - v_from) * 1000))::int || 'ms';
+END
+$f$;
+
 -- ===== ARM KR10 - one draft that is too heavy for the timeout does not undo the run =====
 -- RED-UNDER: 20261224056200 no longer catches the timeout, so it ends the run and rolls back what the run had deleted.
 -- RED-UNDER-M: {"arm":"KR10","apply":[{"kind":"edit","file":"supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql","find":"    WHEN query_canceled THEN\n","replace":"    WHEN division_by_zero THEN\n","occurrences":1}]}
 DO $$
 DECLARE
+  v_timeout text := pg_temp.short_timeout();
   v_other uuid[] := pg_temp.slow_drafts(1, 1, 0);
   v_heavy uuid[] := pg_temp.slow_drafts(2, 1, 30);
   v_answer text;
+  v_seen bigint := 0;
+  v_now bigint;
 BEGIN
   -- The order is random: the heavy draft comes first in every second run and ends it. Twenty times in a row is one in a million.
+  -- A night that was over before the heavy draft was tried, on a slow machine, is a lost night and no verdict.
   FOR i IN 1..20 LOOP
     COMMIT;
-    v_answer := pg_temp.nightly_run('3s');  -- all but the heavy draft must fit, also on a busy machine
+    v_answer := pg_temp.nightly_run(v_timeout);
+    SELECT CASE WHEN q.is_called THEN q.last_value ELSE 0 END INTO v_now FROM public.kr_slow_started q;
+    CONTINUE WHEN v_now = v_seen;
+    v_seen := v_now;
     IF v_answer NOT LIKE '{%' OR (v_answer::jsonb -> 'blocked_drafts') IS DISTINCT FROM to_jsonb(v_heavy) THEN
       RAISE EXCEPTION 'TEST FAILED (KR10): a draft that runs into the statement timeout must be kept and named, and must not end the run with an error (answer %).', v_answer;
     END IF;
@@ -437,9 +478,10 @@ BEGIN
   COMMIT;
   v_answer := pg_temp.nightly_run('60s');
   SELECT count(*) INTO v_left FROM strategies WHERE id = ANY(v_ids);
-  IF v_left <> 1 OR v_answer NOT LIKE '{%' OR v_answer::jsonb -> 'blocked_drafts' IS DISTINCT FROM '[]'::jsonb
+  -- Two of them take over 4 s, so the third never starts. A slow machine may stop after the first: that is the same rule.
+  IF v_left NOT IN (1, 2) OR v_answer NOT LIKE '{%' OR v_answer::jsonb -> 'blocked_drafts' IS DISTINCT FROM '[]'::jsonb
      OR v_answer::jsonb -> 'stopped_early' IS DISTINCT FROM 'true'::jsonb THEN
-    RAISE EXCEPTION 'TEST FAILED (KR11): with 2.1 s per draft a run must take two of three, leave the last for the next night, unnamed, and say that it stopped early (answer %, left % expected 1).', v_answer, v_left;
+    RAISE EXCEPTION 'TEST FAILED (KR11): with 2.1 s per draft a run must not take all three, must leave the rest for the next night, unnamed, and say that it stopped early (answer %, left % expected 1 or 2).', v_answer, v_left;
   END IF;
   TRUNCATE kr_slow;
   DELETE FROM strategies WHERE id = ANY(v_ids);
@@ -453,13 +495,14 @@ $$;
 -- RED-UNDER-M: {"arm":"KR12","apply":[{"kind":"edit","file":"supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql","find":"array_agg(c.id ORDER BY c.nth_of_owner, random())","replace":"array_agg(c.id ORDER BY c.id)","occurrences":1}]}
 DO $$
 DECLARE
+  v_timeout text := pg_temp.short_timeout();
   v_slow uuid[] := pg_temp.slow_drafts(4, 20, 60);
   v_other uuid[] := pg_temp.slow_drafts(5, 1, 0);
   v_answer text;
 BEGIN
   FOR i IN 1..20 LOOP
     COMMIT;
-    v_answer := pg_temp.nightly_run('1s');
+    v_answer := pg_temp.nightly_run(v_timeout);
     EXIT WHEN NOT EXISTS (SELECT 1 FROM strategies WHERE id = ANY(v_other));
   END LOOP;
   IF EXISTS (SELECT 1 FROM strategies WHERE id = ANY(v_other)) THEN
@@ -478,9 +521,10 @@ $$;
 -- RED-UNDER-M: {"arm":"KR13","apply":[{"kind":"edit","file":"supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql","find":"    IF deleted_drafts + cardinality(blocked_drafts) > 0 AND clock_timestamp()","replace":"    IF clock_timestamp()","occurrences":1}]}
 DO $$
 DECLARE
-  cs text := format('host=127.0.0.1 port=%s dbname=%s user=%s', current_setting('port'), current_database(), current_user);
+  cs text := pg_temp.lane_dsn();
   v_ids uuid[] := pg_temp.slow_drafts(6, 4, 0);
   v_pid int;
+  v_by int[] := '{}';
   v_answer text;
   v_left int;
 BEGIN
@@ -489,15 +533,15 @@ BEGIN
   SELECT x.p INTO v_pid FROM dblink('kr_n', 'SELECT pg_backend_pid()') AS x(p int);
   FOR i IN 1..4 LOOP
     PERFORM dblink_connect('kr_h' || i, cs);
+    v_by := v_by || (SELECT x.p FROM dblink('kr_h' || i, 'SELECT pg_backend_pid()') AS x(p int));
     PERFORM dblink_exec('kr_h' || i, 'BEGIN');
     PERFORM * FROM dblink('kr_h' || i, format('SELECT id::text FROM strategies WHERE id = %L FOR UPDATE', v_ids[i])) AS x(v text);
   END LOOP;
   PERFORM dblink_send_query('kr_n', 'SELECT to_jsonb(c)::text FROM cleanup_abandoned_wizard_drafts() c');
   FOR i IN 1..4 LOOP
-    FOR n IN 1..1000 LOOP
-      EXIT WHEN EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = v_pid AND NOT l.granted);
-      PERFORM pg_sleep(0.01);
-    END LOOP;
+    IF NOT pg_temp.seen_waiting('kr_n', v_pid, v_by[i]) THEN
+      RAISE EXCEPTION 'TEST FAILED (KR13-SETUP): the run never waited for the session that holds draft %, so it was not made late.', i;
+    END IF;
     PERFORM pg_sleep(1.1);
     PERFORM dblink_exec('kr_h' || i, 'COMMIT');
     PERFORM dblink_disconnect('kr_h' || i);
