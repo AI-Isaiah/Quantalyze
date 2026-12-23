@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.78] - 2026-12-23 — Phase 315 APPPAGES (after #1621): the admin pages
+
+No migration, no figure moves. Contains #1621 (and with it #1619): merge those first.
+
+### Fixed
+- **A review note cannot go to the wrong manager.** The reject window kept a cancelled note for the next strategy and did not say which strategy it was about. It names the strategy, and the note is dropped when it closes. A refused rejection shows inside the window, not behind it.
+- **The match engine switch says when it was refused.** The page ignored the answer.
+- Deletion requests: the approve and reject questions name the person.
+
+### Changed
+- Compute jobs has one jobs table instead of two, with the exchange, the trades and the kind of error. A count that could not be read is a dash.
+- Usage names events and widgets in words, not by their internal ids.
+- "Snoozed" on the match queue is "No attention needed", which is what the list holds.
+- Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
+
 ## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES: signed-in pages, what failed outright
 
 No migration, no figure moves. Contains #1619 (an archived strategy goes back to review), which changes the same button: merge that one first.
