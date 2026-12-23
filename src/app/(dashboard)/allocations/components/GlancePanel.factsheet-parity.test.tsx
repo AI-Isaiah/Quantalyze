@@ -284,6 +284,7 @@ describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)"
 
 const CELLS = ["glance-ytd", "glance-sharpe", "glance-maxdd"] as const;
 const POINTER = "No live figures yet. See the note below.";
+const NO_YTD = "—No return to show for this year yet.";
 
 function expectNoTone(id: string) {
   expect(cell(id).className, id).not.toMatch(/text-(positive|negative)/);
@@ -299,13 +300,18 @@ describe("the glance's states read as the factsheet's do (293 UI-SPEC S4)", () =
       expect(cell(id).textContent, id).toBe(`—${POINTER}`);
       expectNoTone(id);
     }
+    // The row keeps a compute time while the page withholds its series: no "Computed" under dashes.
+    expect(
+      screen.getByRole("region", { name: "Allocation at a glance" }).textContent,
+    ).not.toContain("Computed");
   });
 
   it("warm-up (one return): dashes, and the pointer only when a note renders below", () => {
     const one = RETURNS.slice(-1);
     const { unmount } = render(<AllocationDashboardV2 {...dashboard(one)} />);
     expect(screen.queryByTestId("overview-missing-data")).toBeNull();
-    for (const id of CELLS) expect(cell(id).textContent, id).toBe("—");
+    expect(cell("glance-ytd").textContent).toBe(NO_YTD);
+    for (const id of CELLS.slice(1)) expect(cell(id).textContent, id).toBe("—");
     unmount();
 
     const gap = {
@@ -351,7 +357,7 @@ describe("the glance's states read as the factsheet's do (293 UI-SPEC S4)", () =
   it("a series that starts after its year's first session: YTD TWR is a dash in the glance and the rail, the others print", () => {
     const midYear = series("2026-03-10", "2026-12-20");
     render(<AllocationDashboardV2 {...dashboard(midYear)} />);
-    expect(cell("glance-ytd").textContent).toBe("—");
+    expect(cell("glance-ytd").textContent).toBe(NO_YTD);
     expectNoTone("glance-ytd");
     expect(railValue("Year-to-date")).toBe("—");
     expect(cell("glance-sharpe").textContent).toMatch(/^-?\d+\.\d\d/);

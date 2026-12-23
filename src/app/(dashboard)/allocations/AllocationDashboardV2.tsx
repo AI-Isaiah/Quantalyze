@@ -367,8 +367,13 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           aum={aum}
           rows={strategyRows}
           perKeyReturnsByApiKeyId={props.perKeyReturnsByApiKeyId ?? {}}
-          // The Total's Return YTD is the glance's YTD TWR, at the same 1 decimal.
-          totalYtdTwr={glanceFigures.ytd}
+          // The Total's Return YTD is the glance's YTD TWR, at the same 1 decimal, unless the
+          // curve is already in a new year with no return yet: the rows have no year then either.
+          totalYtdTwr={
+            glanceFigures.seriesEndDay?.slice(0, 4) === aum.asOfDay.slice(0, 4)
+              ? glanceFigures.ytd
+              : null
+          }
           keyContributions={props.keyContributions ?? null}
           apiKeys={apiKeys ?? []}
           keyFeedsByApiKeyId={keyFeedsByApiKeyId}

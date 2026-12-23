@@ -17,6 +17,7 @@ import { annualizedCell } from "@/components/strategy/annualized-cell";
 import type { StrategyRow } from "@/lib/aum-breakdown";
 import { holdingsReadDay } from "../lib/book-figures";
 import type { BookGlanceFigures } from "../lib/book-glance";
+import { NO_RETURN_SR } from "./AumByStrategyTable";
 import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
 
 /**
@@ -287,7 +288,8 @@ export function GlancePanel({
               value={
                 <>
                   {formatSignedPercent(ytd, 1)}
-                  {noFiguresPointer(ytd)}
+                  {noFiguresPointer(ytd) ??
+                    (ytd === null && <span className="sr-only">{NO_RETURN_SR}</span>)}
                 </>
               }
               tone={ytdTone && TONE_CLASS[ytdTone]}
@@ -332,7 +334,8 @@ export function GlancePanel({
       </div>
       <p className="border-t border-border px-4 py-2 text-micro text-text-muted">
         {SERIES_CAPTION}
-        {derivedCurveComputedAt !== null &&
+        {figures.seriesEndDay !== null &&
+          derivedCurveComputedAt !== null &&
           ` Computed ${formatDayTime(derivedCurveComputedAt)}.`}
       </p>
     </section>

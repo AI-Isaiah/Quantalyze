@@ -41,7 +41,7 @@ import { formatDay, formatPercent } from "@/lib/utils";
  */
 
 /** The founder's sr-only reason for a Return YTD dash (q6-copy). */
-const NO_RETURN_SR = "No return to show for this year yet.";
+export const NO_RETURN_SR = "No return to show for this year yet.";
 
 /** The sr-only reason for a Contribution YTD dash (293 OI-8): the row's return may print. */
 const NO_CONTRIBUTION_SR = "No contribution to show for this year yet.";

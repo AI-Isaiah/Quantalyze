@@ -200,6 +200,26 @@ describe("293-09 S2: Contribution YTD (PERF-01)", () => {
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+15.5%");
   });
 
+  it("a curve that enters a new year before its first return prints no year in the Total: last year's figure would sit under this year's day", () => {
+    const day = "2027-01-01";
+    const returns = [{ date: "2026-01-01", value: 0.1 }, { date: "2026-12-31", value: 0.05 }];
+    render(
+      <AllocationDashboardV2
+        {...mountPayload({
+          keyContributions: [{ apiKeyId: "a", contributionYtd: A }, { apiKeyId: "b", contributionYtd: B }],
+          equityDailyReturns: returns,
+          equityDailyPoints: [...returns, { date: day }].map((r, i, all) => ({
+            date: r.date,
+            value: i === all.length - 1 ? AUM.usd : AUM.usd - 1,
+          })),
+        })}
+      />,
+    );
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("+15.5%");
+    expect(totalCells()[2].textContent).toBe("\u2014No return to show for this year yet.");
+    expectNoContribution(totalContribution());
+  });
+
   it("a payload without the field keeps the five-column table on the dashboard", () => {
     render(<AllocationDashboardV2 {...mountPayload()} />);
     expect(headers()).toBe(FIVE_COLUMNS);

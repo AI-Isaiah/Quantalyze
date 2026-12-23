@@ -521,7 +521,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
 
   it("a book with no returns yet prints dashes for return and risk and never throws", () => {
     render(<AllocationDashboardV2 {...payload({ equityDailyReturns: [] })} />);
-    expect(screen.getByTestId("glance-ytd").textContent).toBe("—");
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("—No return to show for this year yet.");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("—");
     expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
@@ -762,7 +762,7 @@ describe("198-14 SFH-01: the sr-only pointer is narrow", () => {
 
   it("a ready book with no returns yet renders dashes with no note and no pointer", () => {
     render(<AllocationDashboardV2 {...payload({ equityDailyReturns: [] })} />);
-    expect(screen.getByTestId("glance-ytd").textContent).toBe("—");
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("—No return to show for this year yet.");
     expect(screen.queryByTestId("overview-missing-data")).toBeNull();
     expect(glance().textContent).not.toContain(POINTER);
   });
