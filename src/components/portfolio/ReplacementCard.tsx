@@ -107,7 +107,7 @@ export function ReplacementCard({ candidate, replacementFor }: ReplacementCardPr
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           strategy_id: candidate.strategy_id,
-          message: `Suggested replacement for strategy ${replacementFor}. Composite score: ${formatFixedSigned(candidate.composite_score, { dp: 2 })}.`,
+          message: "I am looking at your strategy as a replacement for one I hold today.",
           source: "bridge",
           replacement_for: replacementFor,
         }),

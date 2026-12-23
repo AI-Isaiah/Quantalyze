@@ -16,6 +16,7 @@ No migration, no figure moves. Contains #1621, #1623 (the shared parts) and #161
 - A scenario row the server refused showed its raw text. It says what to do, and the raw text goes to Sentry.
 - **A comparison no longer drops strategies in silence.** A link to four could show three. The page says how many are no longer available. An id that is not a uuid counts as one of those and is not sent to the database.
 - The correlation grid uses the colour scale of the scenario heatmap, so the same number means the same in both. Hover is CSS.
+- **An introduction asked for from a replacement suggestion reads like a sentence.** The manager got an internal strategy id and a bare score.
 
 ### Changed
 - **The wizard on a phone starts with its form.** Five stacked steps filled the first screen; there is one line, "Step 2 of 5: Verify data", and a bar.
