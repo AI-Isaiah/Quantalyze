@@ -49,7 +49,7 @@ Workflow default: `permissions: contents: read`
 | `frontend-build` | (inherits default) | Builds `.next/`, uploads as artifact. Artifact upload uses the same workflow run's GITHUB_TOKEN; no special scope needed. |
 | `frontend` (aggregator) | (inherits default) | Pure shell check of `needs.*.result`. No external surface. |
 | `sql-tests` | (inherits default) | Runs `psql` against test Supabase via raw DB DSN secret. No GitHub API. |
-| `secret-scan` | `contents: read` + `pull-requests: write` | gitleaks-action posts finding summaries as PR comments so the author sees the diagnostic without digging into the workflow log. |
+| `secret-scan` | `contents: read` | Since Phase 310 (2026-12-23) the pinned gitleaks binary runs directly and posts nothing; the action it replaced needed `pull-requests: write` for PR comments. |
 | `docs-link-check` | (inherits default) | Runs lychee against checked-out docs. No GitHub API. |
 | `python` | (inherits default) | Runs pytest + mypy against the analytics-service tree. No GitHub API. |
 | `e2e` | (inherits default) | Runs the PUBLIC/smoke Playwright batch against a local `next start` of the placeholder-env artifact. Holds NO test-Supabase secrets (pinned by critical-regressions.test.ts), so its on-failure playwright-report upload is placeholder-only. |

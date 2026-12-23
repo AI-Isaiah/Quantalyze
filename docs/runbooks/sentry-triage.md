@@ -110,6 +110,20 @@ SELECT id, subject, created_at
 The Python service's ops alerts are separate. They carry `ops_alert_event` and
 have their own rule, "Ops alert: outage (164.6.8)".
 
+## Probe alerts (Phase 310)
+
+The nightly npm audit (`nightly.yml`) and the hourly production prober
+(`prod-prober.yml`) raise one ops alert when they find something new, with source
+`nightly_probe` or `prod_prober`. The event names the new findings, and its tag
+`probe_run_url` links the run. A standing finding is not repeated. The open GitHub
+issue lists everything that is still found.
+
+The alert goes through the analytics service (`POST /api/probe-alert`). When that
+service or Sentry does not take it, the workflow run shows a warning, the issue says
+the alert was not delivered, and the next run sends it again. The state is the hidden
+`probe-state` line in the issue's body. Deleting that line makes the next run alert on
+everything it finds.
+
 ## Unverified — confirm in the Sentry UI
 
 - The exact **project name** inside the `metaworld-fund-ltd` org is not recorded

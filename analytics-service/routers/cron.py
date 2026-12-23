@@ -3205,6 +3205,53 @@ async def prober_cadence_alert(alert: ProberCadenceAlert) -> dict[str, Any]:
     return {"acknowledged": True}
 
 
+# ---------------------------------------------------------------------------
+# POST /probe-alert: a scheduled GitHub probe found something new (Phase 310)
+# ---------------------------------------------------------------------------
+
+
+class ProbeAlert(BaseModel):
+    """What ``scripts/probe-alert.mjs`` posts: only the findings that are new."""
+
+    probe: Literal["prod_prober", "nightly_probe"]
+    # The first finding begins with its class, which names the alert's cause.
+    findings: Annotated[
+        list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._:#@/-]{0,159}$")]],
+        Field(min_length=1, max_length=20),
+    ]
+    run_url: Annotated[
+        str,
+        StringConstraints(
+            pattern=r"^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[0-9]+$",
+            max_length=200,
+        ),
+    ]
+
+
+@router.post("/probe-alert")
+async def probe_alert(alert: ProbeAlert) -> dict[str, Any]:
+    """Page the founder about new probe findings, one page per call.
+
+    The caller records a finding as alerted only after a 200, so a page Sentry did
+    not take answers 503 and is posted again by the probe's next run. The cause
+    carries a digest of the findings: a different set is a different Sentry issue and
+    is never held back by the throttle of an earlier one.
+    """
+    digest = hashlib.sha256("\n".join(sorted(alert.findings)).encode()).hexdigest()[:8]
+    first = re.sub(r"[^a-z0-9_.-]", "_", alert.findings[0].split()[0].lower())[:48]
+    delivery = await ops_alert.page(
+        alert.probe,
+        f"{first}.{digest}",
+        since=datetime.now(timezone.utc),
+        detail=f"{len(alert.findings)} new: " + "; ".join(alert.findings),
+        # A tag, not the detail: the detail's scrubber removes paths and long numbers.
+        extra_tags={"probe_run_url": alert.run_url},
+    )
+    if not await ops_alert.await_delivery(delivery):
+        raise HTTPException(status_code=503, detail="page not delivered")
+    return {"acknowledged": True}
+
+
 async def _stored_through(symbol: str, *, today: str) -> str | None:
     """The newest COMPLETED day stored in ``benchmark_prices`` for ``symbol``
     (``YYYY-MM-DD``), or None when there is none.
