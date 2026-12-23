@@ -48,6 +48,11 @@ function isReadFailure(err: { code?: string } | null | undefined): boolean {
   return Boolean(err) && err?.code !== POSTGREST_NO_ROWS;
 }
 
+// The cron job `retention_compute_jobs_done` deletes `done` compute_jobs rows this
+// long after created_at (supabase/migrations/20260515113853_retention_crons_safe.sql,
+// `interval '30 days'`). Keep the two equal.
+const DONE_JOB_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+
 // Handler body inlined (rather than wrapped via withAdminAuth) so we run a
 // single createClient + getUser + isAdminUser round-trip per request.
 export async function POST(req: NextRequest) {
@@ -454,10 +459,18 @@ export async function POST(req: NextRequest) {
           { status: 503 },
         );
       }
-      // Missing row OR any non-done terminal/in-flight state blocks publish.
+      // A missing row is a finished stitch only when retention explains it: the
+      // analytics are computed, the stitch itself stamped them, and they are
+      // older than the retention. Any other missing row, and every non-done
+      // state, blocks publish. A null computed_at parses to NaN, so it blocks too.
+      const doneJobExpired =
+        latestStitchJob === null &&
+        isComputedAnalytics(recheckAnalytics?.computation_status) &&
+        recheckAnalytics?.series_completeness === "composite_stitched" &&
+        Date.now() - Date.parse(recheckAnalytics.computed_at ?? "") > DONE_JOB_RETENTION_MS;
       // Least-disclosure message (no job ids / internals), matching the sibling
       // 409s above.
-      if (latestStitchJob?.status !== "done") {
+      if (latestStitchJob?.status !== "done" && !doneJobExpired) {
         return NextResponse.json(
           { error: "Cannot approve: composite computation is not complete.", code: "REVIEW_RECHECK_FAILED" },
           { status: 409 },

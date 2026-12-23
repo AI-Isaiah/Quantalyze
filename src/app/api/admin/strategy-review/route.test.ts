@@ -868,8 +868,8 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
   });
 
   it("PUB-01: composite with NO stitch_composite job row -> 409, never published", async () => {
-    // No latest stitch job at all (absent) is treated identically to not-done:
-    // a composite whose stitch generation is missing cannot publish.
+    // No latest stitch job at all, and nothing that explains why it is missing
+    // (no computed_at on the row): a composite whose stitch never ran cannot publish.
     mockAdminClient({
       recheckApiKeyId: null,
       recheckTradeCount: 0,
@@ -883,6 +883,62 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     const res = await postApprove();
     expect(res.status).toBe(409);
     expect((await res.json()).error).toMatch(/composite computation is not complete/i);
+  });
+
+  // WHY: the retention cron deletes `done` jobs after 30 days. Without this, a
+  // composite that waits longer for review can never be approved. The missing row
+  // counts as finished only when all three facts on the analytics row say so.
+  describe("PUB-01: the done stitch job was deleted by retention", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const daysAgo = (days: number) => ({
+      returns_series: [{ date: "2026-01-02", value: 0.01 }],
+      cumulative_return: 0.12,
+      data_quality_flags: { cumulative_method: "compounded" },
+      computed_at: new Date(Date.now() - days * DAY_MS).toISOString(),
+    });
+    const EXPIRED: RecheckMock = {
+      recheckApiKeyId: null,
+      recheckTradeCount: 0,
+      recheckCsvCount: 30,
+      mockSeriesCompleteness: "composite_stitched",
+      recheckStatus: "complete",
+      recheckEvidence: daysAgo(31),
+      strategyKeysCount: 2,
+      latestStitchJobStatus: undefined,
+      updateAffected: [{ id: "strat-1" }],
+    };
+
+    it.each(["complete", "complete_with_warnings"] as const)(
+      "%s, stitched, computed 31 days ago -> 200",
+      async (recheckStatus) => {
+        const tracker = mockAdminClient({ ...EXPIRED, recheckStatus });
+        const res = await postApprove();
+        expect(res.status).toBe(200);
+        expect(tracker.publishUpdateIssued).toBe(true);
+      },
+    );
+
+    it.each<[string, Partial<RecheckMock>]>([
+      ["analytics are being recomputed over a stored result", { recheckStatus: "computing" }],
+      ["the series was not stamped by the stitch", { mockSeriesCompleteness: "user_supplied" }],
+      ["the analytics are younger than the retention", { recheckEvidence: daysAgo(29) }],
+      ["computed_at is null", { recheckEvidence: { ...daysAgo(31), computed_at: null } }],
+      ["the job row exists and failed", { latestStitchJobStatus: "failed_final" }],
+      ["the job row exists and is running", { latestStitchJobStatus: "running" }],
+    ])("%s -> 409, never published", async (_name, override) => {
+      const tracker = mockAdminClient({ ...EXPIRED, ...override });
+      const res = await postApprove();
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/composite computation is not complete/i);
+      expect(tracker.publishUpdateIssued).toBe(false);
+    });
+
+    it("a failed job read is an error, not a missing row -> 503, never published", async () => {
+      const tracker = mockAdminClient({ ...EXPIRED, stitchJobLookupError: true });
+      const res = await postApprove();
+      expect(res.status).toBe(503);
+      expect(tracker.publishUpdateIssued).toBe(false);
+    });
   });
 
   it("PUB-01: fails LOUD (503) when the strategy_keys count read errors — never coerces to 0", async () => {
