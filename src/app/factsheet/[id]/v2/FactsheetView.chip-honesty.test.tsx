@@ -519,6 +519,20 @@ describe("FreshnessChip — the date line belongs to the subject (169 D-16)", ()
     expect(computedLineText(container)).toBeNull();
   });
 
+  it("a compute 20 hours old is 0 days old, as the trade line below it says 'less than a day'", () => {
+    const { container } = renderFactsheet(payloadWith(1, isoHoursAgo(20)));
+    expect(readChip(container).dateLine).toMatch(/\(0d\)$/);
+  });
+
+  it.each([
+    [3 * 24 + 14, "Computed · fresh", "(3d)"],
+    [7 * 24 + 14, "Computed · stale", "(7d)"],
+  ])("a compute %s hours old is judged on the number it prints", (hours, label, age) => {
+    const chip = readChip(renderFactsheet(payloadWith(1, isoHoursAgo(hours))).container);
+    expect(chip.label).toBe(label);
+    expect(chip.dateLine).toContain(age);
+  });
+
   it("D16-3: the chip and the recency line print the SAME series-end date (one derivation)", () => {
     const { container } = renderFactsheet(payloadWith(120, isoHoursAgo(24)));
 

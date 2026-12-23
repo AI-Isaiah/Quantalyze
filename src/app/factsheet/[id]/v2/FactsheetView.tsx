@@ -1711,7 +1711,7 @@ function FactsheetHeader({
   // Lead chip line — types / markets / subtypes / exchanges / leverage. Drop
   // empty members so the line stays tight when the registry row is sparse.
   const chips: string[] = [];
-  if (payload.strategyTypes.length > 0) chips.push(payload.strategyTypes.join(", "));
+  if (payload.strategyTypes.length > 0) chips.push(payload.strategyTypes.join(", ").replace(/_/g, " "));
   if (payload.subtypes.length > 0) chips.push(payload.subtypes.map(s => s.replace(/_/g, " ")).join(", "));
   if (payload.markets.length > 0) chips.push(payload.markets.join(" · "));
   // M-5: when the venue label renders, the venue is stated there and leaves the
@@ -2035,7 +2035,8 @@ function FreshnessChip({ computedAt, seriesDates }: { computedAt: string; series
     );
   }
   const d = new Date(computedAt);
-  const days = (nowMs - d.getTime()) / 86_400_000;
+  // Whole elapsed days, like "Last trades fetched", and the same number for the colour and the text.
+  const days = Math.floor((nowMs - d.getTime()) / 86_400_000);
   const jobTone = bucketByAge(days, "sync");
   // The series arm. `resolveSeriesEnd` is the SAME derivation SeriesRecencyLine
   // renders, so the chip and the sentence below it can never disagree about
@@ -2094,7 +2095,7 @@ function FreshnessChip({ computedAt, seriesDates }: { computedAt: string; series
   // tone was bucketed on: Math.round would call a bar dated 120 days ago "121d"
   // every afternoon UTC.
   const dateText = seriesIsBinding ? (seriesEnd?.formatted ?? "—") : formatIsoDate(computedAt);
-  const ageDays = seriesIsBinding ? seriesAgeDays : Math.round(days);
+  const ageDays = seriesIsBinding ? seriesAgeDays : days;
   return (
     <div>
       <div className="flex items-center sm:justify-end gap-1.5 text-micro font-mono uppercase tracking-[0.18em] text-text-muted">

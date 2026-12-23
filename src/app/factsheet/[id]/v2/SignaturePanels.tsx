@@ -141,7 +141,7 @@ function SignatureHorizon({
   // trace and the one reason, so no count and no chart can leak through.
   const sets = withheldReason === undefined ? set : null;
   return (
-    <div className="flex flex-col gap-4">
+    <div className="@container flex flex-col gap-4">
       <header>
         <div className="flex items-baseline gap-2">
           <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">{title}</h3>
@@ -156,7 +156,8 @@ function SignatureHorizon({
         </div>
         <p className="text-micro text-text-muted">{subtitle}</p>
       </header>
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
+      {/* Two charts beside each other only when this panel has room for both, whatever the screen is. */}
+      <div className="grid grid-cols-1 @lg:grid-cols-2 gap-x-8 gap-y-6">
         <SignatureSlot
           title={`${SIG_BENCH} around a win`}
           sig={sets?.winOfBenchmark ?? null}

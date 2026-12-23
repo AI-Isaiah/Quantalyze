@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.162.112] - 2026-12-23 — Phase 313: a client's own allocation is no longer described like a fund for sale
+
+### Fixed
+- My allocation read "My allocation operates as a allocator_portfolio strategy", listed fees "on request" and told the client to ask the manager for an offering memorandum. A scenario had the same fee list. Neither shows these blocks now. The factsheet of a published strategy keeps both.
+- The compute date of a client's own book came from the older portfolio record, not from the curve on the page, and with no date it was the time of the page view. It is the curve's own date now, and the line is left out when there is none.
+- The tear sheet said "(1d)" beside "less than a day ago". Both lines count whole elapsed days now, and the colour of the compute date follows the number it prints.
+- The small charts of returns around a win or a loss sat side by side by the width of the screen, so on My allocation at 1280 px each was 184 px wide. They now sit side by side only when their own section has room for two charts of 240 px. The public factsheet keeps its pairs, except in a window of 1024 to about 1036 px with a classic scrollbar, where they are one per row.
+- On a phone a long chart title touched its LOG button. There is room between them now.
+- The median in the return quantiles was printed in teal, even when it was negative.
+
+### Changed
+- My allocation and a scenario have a short section "How these figures are calculated": compute date, risk-free rate, and whether returns are compounded. A scenario's strategies, with their types and markets, are under "Composition".
+- The description of a published strategy reads "an arbitrage strategy", not "a arbitrage strategy". A strategy listed as "Other", or with no type, "is a strategy"; it was called systematic, which nobody had said. Stored codes print without underscores.
+
+### Tests
+- `MetricsColumn.offered-only.test.tsx` covers a client's own book, a scenario and a published strategy, in both layouts. The own-book page test reads the real payload.
+- `e2e/factsheet-charts-width.spec.ts` refuses a signature chart narrower than 240 px at four widths, and two in a row in a 400 px section.
+
 ## [0.133.162.111] - 2026-12-23 — Phase 312 UIKIT PR-1: one set of shared parts, one error page, and a lint check for colours that name no token
 
 Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to nine versions of a panel, a table header, a badge, a dialog. This PR ships the one version of each, with names and props that the page work of Phases 313 to 315 builds on. No migration, no figure moves.
