@@ -11,6 +11,9 @@
 ### Changed
 - `ledger_refresh_staleness` gains `last_return_row_date`, the last day with a return row, which is what `last_return_date` meant before. `ledger-refresh-go-live.md` says which of the two proves that new bars landed.
 
+### Removed
+- The spent `drop_erased_allocator_write` exception in `scripts/dump-sql-functions.ts`. The re-dump v0.133.162.36 carries that function, so the snapshot check asks for the deletion on every PR with a migration.
+
 ### Notes
 - A stated day counts only when a finished compute has published it, only when the whole list is readable, and never when the strategy has no return row at all. Every doubtful case falls back to the last return row, toward stale.
 - An account whose stated days stop still reads stale after four days.
