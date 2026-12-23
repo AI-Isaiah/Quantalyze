@@ -7051,6 +7051,7 @@ export function ScenarioComposer({
         // (the F-01 "Nothing to commit" error remains as the backstop guard).
         committableCount={scenario.draft.addedStrategies.length}
         deltaSummary={deltaSummary}
+        pending={legsPending}
         onResetRequested={() => setResetModalOpen(true)}
         onCommitRequested={handleCommit}
         // NEW-C18-10: block commit while a fingerprint mismatch is unresolved.

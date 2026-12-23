@@ -209,7 +209,7 @@ const FOOT_WRAP_VIEWPORTS: { id: string; width: number; height: number }[] = [
   { id: "V1280", width: 1280, height: 800 },
 ];
 // The composed book has no live allocation beside it (Phase 315 wording).
-const FOOT_SENTENCE = "Nothing to compare with yet.";
+const FOOT_SENTENCE = "No comparison yet.";
 // The bar sits inside the page's own gutters, and from md the sidebar takes its column too: at a
 // 768px viewport the bar is 396px wide, short of the ~482px a one-row bar needs (14rem summary +
 // gap + ~214px of actions + 32px padding). So 768 is a TWO-row width, not a one-row one. The

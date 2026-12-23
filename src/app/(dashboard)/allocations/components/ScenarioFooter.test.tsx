@@ -5,7 +5,7 @@
  * (NOT viewport — switching tabs hides it via the tabpanel hidden attr).
  *
  *   - diff count chip ("No changes yet" | "1 change" | "N changes")
- *   - delta summary line ("+0.3 Sharpe · −4% Max DD" | "The result is about the same.")
+ *   - delta summary line ("+0.3 Sharpe · −4% Max DD" | "Max DD, TWR: about the same.")
  *   - Reset (ghost; hover-destructive) — onResetRequested
  *   - Commit scenario (accent; disabled when diff_count = 0) — onCommitRequested
  *   - role="region" aria-label="Scenario draft summary and actions" landmark
@@ -114,8 +114,8 @@ describe("ScenarioFooter", () => {
     expect(monoEl!.textContent).toMatch(/Sharpe|Max DD/);
   });
 
-  it("T_F5 No deltas above noise floor (all tier=muted) → 'The result is about the same.'", () => {
-    render(
+  it("T_F5 all deltas below the noise floor → names only the figures it compared", () => {
+    const { rerender } = render(
       <ScenarioFooter
         diffCount={2}
         deltaSummary={ALL_MUTED_DELTAS}
@@ -123,16 +123,42 @@ describe("ScenarioFooter", () => {
         onCommitRequested={() => {}}
       />,
     );
+    expect(
+      screen.getByText(`${ALL_MUTED_DELTAS.map((d) => d.label).join(", ")}: about the same.`),
+    ).toBeTruthy();
 
-    expect(screen.getByText("The result is about the same.")).toBeTruthy();
+    // Sharpe withheld on a short record: the bar must not speak for it.
+    rerender(
+      <ScenarioFooter
+        diffCount={2}
+        deltaSummary={[{ label: "TWR", value: "+0.1%", tier: "muted" }]}
+        onResetRequested={() => {}}
+        onCommitRequested={() => {}}
+      />,
+    );
+    expect(screen.getByText("TWR: about the same.")).toBeTruthy();
   });
 
-  it("no delta at all (no live allocation) → says there is nothing to compare with", () => {
+  it("a strategy still loading → never 'about the same', the figures do not hold it yet", () => {
+    render(
+      <ScenarioFooter
+        diffCount={1}
+        deltaSummary={ALL_MUTED_DELTAS}
+        pending
+        onResetRequested={() => {}}
+        onCommitRequested={() => {}}
+      />,
+    );
+    expect(screen.getByText("Working out the result…")).toBeTruthy();
+    expect(screen.queryByText(/about the same/)).toBeNull();
+  });
+
+  it("no delta at all (no live allocation) → says there is no comparison", () => {
     render(
       <ScenarioFooter diffCount={4} deltaSummary={[]} onResetRequested={() => {}} onCommitRequested={() => {}} />,
     );
-    expect(screen.getByText("Nothing to compare with yet.")).toBeTruthy();
-    expect(screen.queryByText("The result is about the same.")).toBeNull();
+    expect(screen.getByText("No comparison yet.")).toBeTruthy();
+    expect(screen.queryByText(/about the same/)).toBeNull();
   });
 
   it("T_F6 click Reset → onResetRequested fires", () => {
