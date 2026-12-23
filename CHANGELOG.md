@@ -19,6 +19,7 @@
 - `FILES_FLOOR` 114 → 115, `ARMS_FLOOR` 1455 → 1474; `sql-tests`: `SENTINEL_FLOOR` 50 → 51, `ARMS_FLOOR` 902 → 921. Two dated `snapshot-only` rows wait for the re-dump.
 
 ### Notes
+- A new key of the same account is refused until the daily check has marked the old key as expired. The card says to try again the next day. Recorded as `[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` in `TODOS.md`.
 - Step 1 (the CSV route) has to be live before this is merged. Otherwise a CSV submission would be stored without its category and asset class.
 
 ## [0.133.162.92] - 2026-12-23 — Phase 305 ACCESSLOCK step 1: the server saves the details of a CSV submission
