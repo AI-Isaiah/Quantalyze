@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, onTestFinished, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 /**
@@ -59,7 +59,9 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+const emailState = vi.hoisted(() => ({ configured: true }));
 vi.mock("@/lib/email", () => ({
+  isEmailConfigured: () => emailState.configured,
   notifyManagerApproved: async () => undefined,
 }));
 
@@ -585,6 +587,26 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     expect(body.success).toBe(true);
   });
 
+  // Phase 311 D-09: the mail goes out after the response, so the answer itself
+  // must say when there is no sender and the manager hears nothing.
+  it.each([
+    [true, undefined],
+    [false, "Strategy approved but no email was sent."],
+  ])("approve with a mail sender configured=%s answers email_warning %j", async (configured, warning) => {
+    emailState.configured = configured;
+    onTestFinished(() => {
+      emailState.configured = true;
+    });
+    mockAdminClient({
+      recheckTradeCount: 12,
+      recheckStatus: "complete",
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove();
+    expect(res.status).toBe(200);
+    expect((await res.json()).email_warning).toBe(warning);
+  });
+
   it("M-1152: logs a tagged console.error when the manager-approval notify throws", async () => {
     // The post-approve "your strategy was approved" email is fire-and-forget
     // (Promise.resolve(...).then(...).catch(...)) — the admin already has a 200
@@ -599,6 +621,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
       updateAffected: [{ id: "strat-1" }],
     });
     vi.doMock("@/lib/email", () => ({
+      isEmailConfigured: () => emailState.configured,
       // ASYNC rejection — the real production failure mode (notifyManagerApproved
       // awaits send()). This only reaches the route's .catch() because the route
       // RETURNs the notify promise from its .then(); against the old no-`return`
