@@ -129,8 +129,8 @@ describe("MetricsColumn 170.6 D-02: a rounded zero prints unsigned in Main Metri
     const main = panel(container, "Main Metrics");
     expect(rowCells(main, "Sharpe")[1].textContent).toBe("1.23");
     expect(rowCells(main, "CAGR")[1].textContent).toBe("+5.00%");
-    expect(rowCells(main, "Skew")[1].textContent).toBe("-0.50");
-    expect(rowCells(panel(container, "Extended Metrics"), "Skew")[1].textContent).toBe("-0.50");
+    expect(rowCells(main, "Skew")[1].textContent).toBe("−0.50");
+    expect(rowCells(panel(container, "Extended Metrics"), "Skew")[1].textContent).toBe("−0.50");
     unmount();
   });
 });
@@ -167,9 +167,9 @@ describe("MetricsColumn 170.6 D-02 + D-03: the EoY table", () => {
     expect(d24.textContent).toBe("0.0pp");
     expect(d24.getAttribute("style") ?? "").not.toContain("--color-");
     const [, s25, , d25] = rowCells(eoy, "2025");
-    expect(s25.textContent).toBe("-20.00%");
+    expect(s25.textContent).toBe("−20.00%");
     expect(s25.style.color).toBe(NEG);
-    expect(d25.textContent).toBe("-20.0pp");
+    expect(d25.textContent).toBe("−20.0pp");
     expect(d25.style.color).toBe(NEG);
     unmount();
   });
@@ -206,7 +206,7 @@ describe("MetricsColumn 170.6 D-03: Best / Worst take their colour from the roun
   it("a worst day of -0.00004 reads 0.00% with no colour; a best day of -0.003 reads -0.30% in --color-negative", () => {
     const { cells, unmount } = bw({ best_day: -0.003, worst_day: -0.00004 });
     const [, best, worst] = cells("Day");
-    expect(best.textContent).toBe("-0.30%");
+    expect(best.textContent).toBe("−0.30%");
     expect(best.style.color).toBe(NEG);
     expect(worst.textContent).toBe("0.00%");
     expect(worst.getAttribute("style") ?? "").not.toContain("--color-");
@@ -218,7 +218,7 @@ describe("MetricsColumn 170.6 D-03: Best / Worst take their colour from the roun
     const [, best, worst] = cells("Month");
     expect(best.textContent).toBe("+4.00%");
     expect(best.style.color).toBe(POS);
-    expect(worst.textContent).toBe("-2.00%");
+    expect(worst.textContent).toBe("−2.00%");
     expect(worst.style.color).toBe(NEG);
     unmount();
   });
@@ -239,7 +239,7 @@ describe("MetricsColumn 170.6 D-02 + D-04: the Worst Drawdowns depth", () => {
     const [zero, deep] = depthCells(container);
     expect(zero.textContent).toBe("0.00%");
     expect(zero.getAttribute("style") ?? "").not.toContain("--color-");
-    expect(deep.textContent).toBe("-3.42%");
+    expect(deep.textContent).toBe("−3.42%");
     expect(deep.style.color).toBe(NEG);
     unmount();
   });

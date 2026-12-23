@@ -47,9 +47,9 @@ describe("AlphaBetaDecomposition chart labels follow the rounded sign (D-02)", (
   });
 
   it("non-zero values keep the digits they printed before: -1.23%, 1.23%, -12%, 5%", () => {
-    expect(formatDecompositionTooltip(-0.0123)).toBe("-1.23%");
+    expect(formatDecompositionTooltip(-0.0123)).toBe("−1.23%");
     expect(formatDecompositionTooltip(0.0123)).toBe("1.23%");
-    expect(formatDecompositionTick(-0.12)).toBe("-12%");
+    expect(formatDecompositionTick(-0.12)).toBe("−12%");
     expect(formatDecompositionTick(0.05)).toBe("5%");
   });
 
@@ -72,7 +72,7 @@ describe("ScenarioComposer percent contribution to risk follows the rounded sign
   });
 
   it("a hedge keeps its minus: -0.123 prints -12.3%; 0.456 prints 45.6%", () => {
-    expect(formatPcrPercent(-0.123)).toBe("-12.3%");
+    expect(formatPcrPercent(-0.123)).toBe("−12.3%");
     expect(formatPcrPercent(0.456)).toBe("45.6%");
   });
 });
@@ -127,7 +127,7 @@ describe("KpiStrip value colour follows the rounded sign (D-03)", () => {
   it("non-zero cells keep their colours: +12.00% green, -8.00% red, Sharpe 1.20 green", () => {
     renderStrip({ ytd_twr: 0.12, max_drawdown_12m: -0.08, sharpe: 1.2 });
     expect(screen.getByText("+12.00%").className).toContain("text-positive");
-    expect(screen.getByText("-8.00%").className).toContain("text-negative");
+    expect(screen.getByText("−8.00%").className).toContain("text-negative");
     expect(screen.getByText("1.20").className).toContain("text-positive");
   });
 });
@@ -221,6 +221,6 @@ describe("ReplacementCard intro message prints the composite score on the rounde
   it("an ordinary composite score keeps its digits: 0.82 and -0.41", async () => {
     expect(await sentMessage(0.82)).toBe("Suggested replacement for strategy old. Composite score: 0.82.");
     cleanup();
-    expect(await sentMessage(-0.41)).toBe("Suggested replacement for strategy old. Composite score: -0.41.");
+    expect(await sentMessage(-0.41)).toBe("Suggested replacement for strategy old. Composite score: −0.41.");
   });
 });

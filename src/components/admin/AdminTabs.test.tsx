@@ -598,7 +598,7 @@ describe("AdminTabs - Strategy Review cards withhold by the strategy's total rec
         ),
       ).not.toBeNull();
     }
-    expect(cell("Max DD").textContent).toContain("-10.0");
+    expect(cell("Max DD").textContent).toContain("−10.0");
   });
 
   it("a 200-day record prints the figures with the <1y marker and its reason", async () => {

@@ -358,7 +358,7 @@ describe("StrategyTable visibility — SC-4c: own private rows get the full metr
     expect(cellText(priv, 3)).toBe("+42.00%");
     expect(cellText(priv, 4)).toBe("+18.00%");
     expect(cellText(priv, 5)).toBe("1.50");
-    expect(cellText(priv, 6)).toBe("-12.00%");
+    expect(cellText(priv, 6)).toBe("−12.00%");
     expect(cellText(priv, 7)).toBe("22.00%");
     expect(cellText(priv, 8)).toBe("+21.00%");
 

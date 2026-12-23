@@ -66,15 +66,15 @@ describe("VarExpectedShortfall - the CVaR floor on the total record (236 FIG-03)
   it("30 returns: VaR95 and VaR99 show, ES95 is the dash", () => {
     renderBook(30);
     expect(screen.queryByText("Insufficient return data for VaR calculation")).toBeNull();
-    expect(cellAbove(/^VaR 95%$/)).toBe("-3.00%");
-    expect(cellAbove(/^VaR 99%$/)).toBe("-3.00%");
+    expect(cellAbove(/^VaR 95%$/)).toBe("−3.00%");
+    expect(cellAbove(/^VaR 99%$/)).toBe("−3.00%");
     expect(cellAbove(/CVaR 95%/)).toBe("\u2014");
   });
 
   it("60 returns: ES95 shows, the mean of the 3 smallest = -3.00%", () => {
     // n = 60 is at the floor: k = floor(0.05 * 60) = 3 and the 3 smallest are -0.03 each.
     renderBook(60);
-    expect(cellAbove(/CVaR 95%/)).toBe("-3.00%");
+    expect(cellAbove(/CVaR 95%/)).toBe("−3.00%");
   });
 
   it("59 returns: ES95 is still the dash, one under the floor", () => {

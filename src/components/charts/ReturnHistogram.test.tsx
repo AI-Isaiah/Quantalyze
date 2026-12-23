@@ -139,7 +139,7 @@ describe("ReturnHistogram — curve differencing (WR-05)", () => {
     for (const inc of increments) levels.push(levels[levels.length - 1] + inc);
     render(<ReturnHistogram returns={dated(levels)} curveMethod="simple" />);
     const data = histogramData();
-    expect(data[0].label).toBe("-5.0%");
+    expect(data[0].label).toBe("−5.0%");
     expect(data.reduce((a, d) => a + d.count, 0)).toBe(increments.length);
   });
 

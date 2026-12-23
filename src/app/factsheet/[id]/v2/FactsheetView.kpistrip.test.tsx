@@ -1010,7 +1010,7 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
     expect(strip(label)).toEqual({ text: "+5.1%", color: POS });
     up.unmount();
     const down = mountWith({ [key]: -0.0512 });
-    expect(strip(label)).toEqual({ text: "-5.1%", color: NEG });
+    expect(strip(label)).toEqual({ text: "−5.1%", color: NEG });
     down.unmount();
   });
 
@@ -1021,7 +1021,7 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
       unmount();
     }
     const real = mountWith({ max_dd: -0.0368 });
-    expect(strip("Max DD")).toEqual({ text: "-3.7%", color: NEG });
+    expect(strip("Max DD")).toEqual({ text: "−3.7%", color: NEG });
     real.unmount();
     mountWith({ max_dd: NaN });
     expect(strip("Max DD")).toEqual({ text: "—", color: PRIMARY });
@@ -1037,7 +1037,7 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
     expect(strip("α vs BTC")).toEqual({ text: "+12.3%", color: POS });
     up.unmount();
     mountWith({ alpha: -0.1234 });
-    expect(strip("α vs BTC")).toEqual({ text: "-12.3%", color: NEG });
+    expect(strip("α vs BTC")).toEqual({ text: "−12.3%", color: NEG });
   });
 
   it("IR vs BTC (2dp): -0.004 and 0.004 print 0.00 uncoloured; -0.006 prints -0.01 red; 0.5 prints 0.50 green", () => {
@@ -1047,7 +1047,7 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
       unmount();
     }
     const down = mountWith({ info_ratio: -0.006 });
-    expect(strip("IR vs BTC")).toEqual({ text: "-0.01", color: NEG });
+    expect(strip("IR vs BTC")).toEqual({ text: "−0.01", color: NEG });
     down.unmount();
     mountWith({ info_ratio: 0.5 });
     expect(strip("IR vs BTC")).toEqual({ text: "0.50", color: POS });

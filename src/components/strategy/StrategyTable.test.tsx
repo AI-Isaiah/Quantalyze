@@ -1013,7 +1013,7 @@ describe("StrategyTable — v1.11 sign-restricted color policy", () => {
     const { unmount } = render(
       <StrategyTable strategies={[neg]} categorySlug="crypto-sma" />,
     );
-    expect(screen.getByText("-12.00%").closest("td")!.className).toContain(
+    expect(screen.getByText("−12.00%").closest("td")!.className).toContain(
       "text-negative",
     );
     unmount();
@@ -1112,7 +1112,7 @@ describe("StrategyTable — renders correctly on the RANK-02 projected row shape
     expect(screen.getByText("1.50")).toBeInTheDocument(); // sharpe
     expect(screen.getByText("+42.00%")).toBeInTheDocument(); // cumulative_return
     expect(screen.getByText("+18.00%")).toBeInTheDocument(); // cagr
-    expect(screen.getByText("-12.00%")).toBeInTheDocument(); // max_drawdown
+    expect(screen.getByText("−12.00%")).toBeInTheDocument(); // max_drawdown
   });
 });
 

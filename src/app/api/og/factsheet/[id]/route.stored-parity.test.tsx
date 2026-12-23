@@ -374,7 +374,7 @@ describe("the share card equals the factsheet strip for a stored row (D-06, B9)"
     const { computeOgHeadline } = await import("@/lib/factsheet/og-metrics");
     const computed = computeOgHeadline(SHORT, "crypto");
     expect(computed.sharpe.toFixed(2)).not.toBe("0.12");
-    expect(computed.maxDd.toFixed(4)).not.toBe("-0.0368");
+    expect(computed.maxDd.toFixed(4)).not.toBe("−0.0368");
   });
 
   it("the Fibonacci Ghost shape: 25 points, stored Sharpe 0.12 and Max DD -0.0368 print the same on the card and in the strip", async () => {
@@ -382,7 +382,7 @@ describe("the share card equals the factsheet strip for a stored row (D-06, B9)"
     const strip = renderStrip(SHORT, STORED_SHORT);
     // Hand-typed oracles beside the equality, so two matching dashes cannot pass.
     expect(strip.sharpe).toBe("0.12");
-    expect(strip.maxDd).toBe("-3.7%");
+    expect(strip.maxDd).toBe("−3.7%");
     expect(card.sharpe.value).toBe(strip.sharpe);
     expect(card.maxDd.value).toBe(strip.maxDd);
   });
@@ -395,7 +395,7 @@ describe("the share card equals the factsheet strip for a stored row (D-06, B9)"
     const strip = renderStrip(SHORT, STORED_SHORT, {}, SHORT_SCALARS);
     expect([strip.sharpe, strip.cagr]).toEqual(["—", "—"]);
     expect([card.sharpe.value, card.cagr.value]).toEqual(["—", "—"]);
-    expect(strip.maxDd).toBe("-3.7%");
+    expect(strip.maxDd).toBe("−3.7%");
     expect(card.maxDd.value).toBe(strip.maxDd);
   });
 
@@ -409,7 +409,7 @@ describe("the share card equals the factsheet strip for a stored row (D-06, B9)"
     expect(card.sharpe.value).toBe(strip.sharpe);
     expect(card.cagr.value).toBe(strip.cagr);
     expect(card.maxDd.value).toBe(strip.maxDd);
-    expect(strip.maxDd).toBe("-3.7%");
+    expect(strip.maxDd).toBe("−3.7%");
   });
 
   it("exactly one exception is named, for CAGR (D-11): E2", () => {
@@ -427,7 +427,7 @@ describe("the share card equals the factsheet strip for a stored row (D-06, B9)"
       expect(card.sharpe.value).toBe(strip.sharpe);
       expect(card.maxDd.value).toBe(strip.maxDd);
       expect(strip.sharpe).toBe("0.12");
-      expect(strip.maxDd).toBe("-3.7%");
+      expect(strip.maxDd).toBe("−3.7%");
     },
   );
 
@@ -454,7 +454,7 @@ describe("the share card equals the factsheet strip for a stored row (D-06, B9)"
     const card = await renderOgCard(LONG, STORED_LONG, flags);
     const strip = renderStrip(LONG, STORED_LONG, flags);
     expect(card.sharpe.value).toBe("0.12");
-    expect(card.maxDd.value).toBe("-3.7%");
+    expect(card.maxDd.value).toBe("−3.7%");
     expect(card.sharpe.value).toBe(strip.sharpe);
     expect(card.maxDd.value).toBe(strip.maxDd);
   });
@@ -489,12 +489,12 @@ describe("the card colours only real, non-zero figures (D-07)", () => {
     expect(up.cagr.value).toBe("+0.7%");
     expect(up.cagr.tone).toBe("pos");
     expect(up.cagr.color).toBe("#15803D");
-    expect(up.maxDd.value).toBe("-3.7%");
+    expect(up.maxDd.value).toBe("−3.7%");
     expect(up.maxDd.tone).toBe("neg");
     expect(up.maxDd.color).toBe("#DC2626");
 
     const down = await renderOgCard(LONG, { sharpe: 0.12, cagr: -0.031, max_drawdown: -0.0368 });
-    expect(down.cagr.value).toBe("-3.1%");
+    expect(down.cagr.value).toBe("−3.1%");
     expect(down.cagr.tone).toBe("neg");
     expect(down.cagr.color).toBe("#DC2626");
   });
@@ -599,7 +599,7 @@ describe("a held re-run: the card shows the strip's stored figures plus the Upda
       // Hand-typed oracles beside the equality, so two matching dashes cannot pass.
       expect(strip.sharpe).toBe("0.12");
       expect(strip.cagr).toBe("+0.7%");
-      expect(strip.maxDd).toBe("-3.7%");
+      expect(strip.maxDd).toBe("−3.7%");
       expect(card.sharpe.value).toBe(strip.sharpe);
       expect(card.cagr.value).toBe(strip.cagr);
       expect(card.maxDd.value).toBe(strip.maxDd);
@@ -644,7 +644,7 @@ describe("a held re-run: the card shows the strip's stored figures plus the Upda
     });
     const strip = renderStrip(LONG, STORED_LONG, flags);
     expect(card.sharpe.value).toBe("0.12");
-    expect(card.maxDd.value).toBe("-3.7%");
+    expect(card.maxDd.value).toBe("−3.7%");
     expect(card.sharpe.value).toBe(strip.sharpe);
     expect(card.maxDd.value).toBe(strip.maxDd);
     // E2: the card still withholds the suffix-only CAGR the strip shows.
@@ -738,7 +738,7 @@ describe("a held re-run: the card shows the strip's stored figures plus the Upda
       computation_status: "computing",
     });
     expect(card.sharpe.value).toBe("0.12");
-    expect(card.maxDd.value).toBe("-3.7%");
+    expect(card.maxDd.value).toBe("−3.7%");
     // E2 reads the effective flags too: the stored CAGR covers only the suffix after the break.
     expect(card.cagr.value).toBe("—");
   });

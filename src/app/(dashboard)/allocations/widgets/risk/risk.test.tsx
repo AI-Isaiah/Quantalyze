@@ -330,8 +330,8 @@ describe("CorrelationMatrix — 3x3 cell count", () => {
     expect(cells[0].textContent).toBe("1.00");
     expect(cells[3].textContent).toBe("1.00");
     // Date-aligned off-diagonal = -1.00 (index-pairing bug would render 0.00).
-    expect(cells[1].textContent).toBe("-1.00");
-    expect(cells[2].textContent).toBe("-1.00");
+    expect(cells[1].textContent).toBe("−1.00");
+    expect(cells[2].textContent).toBe("−1.00");
   });
 
   it("renders pre-computed correlation matrix when analytics provides one", () => {
@@ -357,6 +357,6 @@ describe("CorrelationMatrix — 3x3 cell count", () => {
     expect(cells).toHaveLength(9);
     // Check a specific off-diagonal value
     expect(cells[1].textContent).toBe("0.45");
-    expect(cells[2].textContent).toBe("-0.32");
+    expect(cells[2].textContent).toBe("−0.32");
   });
 });

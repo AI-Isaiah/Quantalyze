@@ -526,7 +526,7 @@ function StrategyRowsTable({
           <div
             role="status"
             aria-live="polite"
-            className="rounded-lg border border-border bg-card px-4 py-3 text-small text-text-secondary"
+            className="rounded-lg border border-border bg-surface px-4 py-3 text-small text-text-secondary"
           >
             <DegradeLine
               id="allocation.holdings-strategies-read-failed"

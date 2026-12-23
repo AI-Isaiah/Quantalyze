@@ -179,7 +179,7 @@ describe("formatPercent call-site signed-flag contract (H-1208)", () => {
     expect(screen.getByText("+2.17%")).toBeInTheDocument();
 
     // Max DD: negative value renders the natural '-' sign.
-    expect(screen.getByText("-9.10%")).toBeInTheDocument();
+    expect(screen.getByText("−9.10%")).toBeInTheDocument();
   });
 
   it("HoldingDetail Metrics tab: Weight is '18.50%' (unsigned), MTD '+2.17%', Max DD '-9.10%'", () => {
@@ -197,7 +197,7 @@ describe("formatPercent call-site signed-flag contract (H-1208)", () => {
     expect(scope.getByText("+2.17%")).toBeInTheDocument();
 
     // Max DD negative.
-    expect(scope.getByText("-9.10%")).toBeInTheDocument();
+    expect(scope.getByText("−9.10%")).toBeInTheDocument();
   });
 
   // ───────────────────────────────────────────────────────────────────────────

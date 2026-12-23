@@ -26,7 +26,7 @@ import {
 describe("legacy unbranded formatters (NEW-C20-10 backward-compat)", () => {
   it("pctSigned formats with explicit + for non-negative", () => {
     expect(pctSigned(0.15)).toBe("+15.0%");
-    expect(pctSigned(-0.05)).toBe("-5.0%");
+    expect(pctSigned(-0.05)).toBe("−5.0%");
     expect(pctSigned(null)).toBe("—");
     expect(pctSigned(Number.NaN)).toBe("—");
   });
@@ -43,7 +43,7 @@ describe("legacy unbranded formatters (NEW-C20-10 backward-compat)", () => {
 
   it("signed formats with sign prefix at 2dp", () => {
     expect(signed(0.5)).toBe("+0.50");
-    expect(signed(-1.25)).toBe("-1.25");
+    expect(signed(-1.25)).toBe("−1.25");
   });
 
   it("intl integer with thousand separators", () => {
@@ -60,7 +60,7 @@ describe("legacy unbranded formatters (NEW-C20-10 backward-compat)", () => {
 
   it("ppDelta formats percentage-point delta", () => {
     expect(ppDelta(0.12, 0.08)).toBe("+4.0pp");
-    expect(ppDelta(0.05, 0.10)).toBe("-5.0pp");
+    expect(ppDelta(0.05, 0.10)).toBe("−5.0pp");
     expect(ppDelta(null, 0.1)).toBe("—");
   });
 });
@@ -85,17 +85,17 @@ describe("NEW-C20-10 — brand-aware formatters", () => {
 
   it("formatDecimalReturn defaults to signed, matches pctSigned for in-range values", () => {
     expect(formatDecimalReturn(safeDecimalReturn(0.15))).toBe("+15.0%");
-    expect(formatDecimalReturn(safeDecimalReturn(-0.05))).toBe("-5.0%");
+    expect(formatDecimalReturn(safeDecimalReturn(-0.05))).toBe("−5.0%");
     // Opt-out of sign for surfaces like Max DD that conventionally omit it.
     expect(formatDecimalReturn(safeDecimalReturn(-0.12), { signed: false })).toBe(
-      "-12.0%",
+      "−12.0%",
     );
     expect(formatDecimalReturn(null)).toBe("—");
   });
 
   it("formatRatio matches ratio for in-range values", () => {
     expect(formatRatio(safeRatio(1.234))).toBe("1.23");
-    expect(formatRatio(safeRatio(-2.5))).toBe("-2.50");
+    expect(formatRatio(safeRatio(-2.5))).toBe("−2.50");
     expect(formatRatio(null)).toBe("—");
   });
 
@@ -176,7 +176,7 @@ describe("170.6 D-02 — a rounded zero prints unsigned", () => {
 
   it("pct: a sub-precision negative prints 0.0%", () => {
     expect(pct(-0.0004)).toBe("0.0%");
-    expect(pct(-0.0368)).toBe("-3.7%");
+    expect(pct(-0.0368)).toBe("−3.7%");
   });
 
   it("ratio and signed: -0.004 prints 0.00, never -0.00", () => {
@@ -200,6 +200,6 @@ describe("170.6 D-02 — a rounded zero prints unsigned", () => {
 
   it("W3: no digit regression, 1.005 at 2dp keeps the digits toFixed prints", () => {
     expect(ratio(1.005)).toBe("1.00");
-    expect(ratio(-1.005)).toBe("-1.00");
+    expect(ratio(-1.005)).toBe("−1.00");
   });
 });

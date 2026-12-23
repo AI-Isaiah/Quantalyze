@@ -178,7 +178,7 @@ describe("PortfolioOptimizer metric formatting (F-2 honesty)", () => {
         computationStatus="complete"
       />,
     );
-    expect(metricValue("DD improve")).toBe("-0.87%");
+    expect(metricValue("DD improve")).toBe("−0.87%");
     const valueEl = screen
       .getByText("DD improve")
       .closest("div")

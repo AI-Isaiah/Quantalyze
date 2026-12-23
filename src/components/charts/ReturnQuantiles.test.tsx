@@ -163,7 +163,7 @@ describe("ReturnQuantiles y tick labels stay inside the svg (170.1.3 D-03c)", ()
     setBreakpoint("mobile");
     const { container } = render(<ReturnQuantiles data={NARROW} />);
     const texts = yLabelTexts(container);
-    expect(texts.map((t) => t.textContent)).toEqual(["-1.0%", "0.0%", "1.0%"]);
+    expect(texts.map((t) => t.textContent)).toEqual(["−1.0%", "0.0%", "1.0%"]);
     for (const t of texts) {
       // Right-aligned against the axis (gutter 76 minus the 8 gap).
       expect(t.getAttribute("text-anchor")).toBe("end");

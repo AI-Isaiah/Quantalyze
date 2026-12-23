@@ -149,7 +149,7 @@ describe("StrategyTable signColor (Cumulative, 6M Return) on the rounded sign", 
   it("a real gain stays text-positive and a real loss stays text-negative", () => {
     renderOne({ cumulative_return: 0.12, six_month_return: -0.05 });
     expect(screen.getByText("+12.00%").closest("td")!.className).toContain("text-positive");
-    for (const el of screen.getAllByText("-5.00%")) {
+    for (const el of screen.getAllByText("−5.00%")) {
       expect(el.closest("td, dd")!.className).toContain("text-negative");
     }
   });
@@ -173,7 +173,7 @@ describe("StrategyTable drawdownColor (Max DD, O-8) on the rounded sign", () => 
 
   it("a drawdown of -0.12 is text-negative", () => {
     renderOne({ max_drawdown: -0.12 });
-    expect(screen.getByText("-12.00%").closest("td")!.className).toContain("text-negative");
+    expect(screen.getByText("−12.00%").closest("td")!.className).toContain("text-negative");
   });
 
   it("a drawdown of 0 is text-text-primary", () => {

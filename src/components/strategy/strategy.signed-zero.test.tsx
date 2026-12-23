@@ -72,7 +72,7 @@ describe("HoldingFactsheet prints no signed zero (D-02)", () => {
     );
     const text = container.textContent ?? "";
     expect(text).toContain("0.00%");
-    expect(text).not.toContain("-0.00");
+    expect(text).not.toContain("−0.00");
     expect(screen.getAllByText("0.00%").length).toBe(1); // the return
     expect(screen.getAllByText("0.00").length).toBe(1); // the Sharpe
   });
@@ -83,9 +83,9 @@ describe("HoldingFactsheet prints no signed zero (D-02)", () => {
         item={holding({ cumulative_return: -0.0342, sharpe: -1.236, max_drawdown: -0.15, vol: 0.55, priced_days: 40 })}
       />,
     );
-    expect(screen.getByText("-3.42%")).toBeInTheDocument();
-    expect(screen.getByText("-1.24")).toBeInTheDocument();
-    expect(screen.getByText("-15.00%")).toBeInTheDocument();
+    expect(screen.getByText("−3.42%")).toBeInTheDocument();
+    expect(screen.getByText("−1.24")).toBeInTheDocument();
+    expect(screen.getByText("−15.00%")).toBeInTheDocument();
   });
 
   it("a drawdown of -0.00004 prints 0.00%", () => {
@@ -94,7 +94,7 @@ describe("HoldingFactsheet prints no signed zero (D-02)", () => {
         item={holding({ cumulative_return: 0.42, sharpe: 1.8, max_drawdown: -0.00004, vol: 0.55, priced_days: 40 })}
       />,
     );
-    expect(container.textContent).not.toContain("-0.00");
+    expect(container.textContent).not.toContain("−0.00");
     expect(screen.getByText("0.00%")).toBeInTheDocument();
   });
 });
@@ -121,7 +121,7 @@ describe("CompareEquityOverlay y ticks print no signed zero (D-02)", () => {
 
   it("real ticks keep their sign: -5 reads -5%, 10 reads 10%, 0 reads 0%", () => {
     render(<CompareEquityOverlay items={[overlayItem()]} />);
-    expect(captured.tickFormatter!(-5)).toBe("-5%");
+    expect(captured.tickFormatter!(-5)).toBe("−5%");
     expect(captured.tickFormatter!(10)).toBe("10%");
     expect(captured.tickFormatter!(0)).toBe("0%");
   });
@@ -158,7 +158,7 @@ describe("CompareCorrelationMatrix cells print no signed zero (D-02)", () => {
 
   it("a correlation of -0.35 keeps its sign and a null stays a dash", () => {
     captured.pearson = -0.35;
-    expect(pairCellText()).toBe("-0.35");
+    expect(pairCellText()).toBe("−0.35");
     cleanup();
     captured.pearson = null;
     expect(pairCellText()).toBe("—");

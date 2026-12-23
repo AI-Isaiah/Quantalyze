@@ -129,7 +129,7 @@ describe("AlphaBetaDecomposition — the Alpha callout follows the rounded sign 
 
   it("Alpha -0.0123 prints -1.2% in the negative tone", () => {
     const el = alphaCallout(-0.0123);
-    expect(el.textContent).toBe("-1.2%");
+    expect(el.textContent).toBe("−1.2%");
     expect(el.className).toContain("text-negative");
   });
 });
@@ -173,7 +173,7 @@ describe("OutcomesWidget.formatDelta — text and tone follow the rounded 1 dp v
     expect(formatDelta(0.012)).toEqual({ text: "+1.2%", tone: "positive" });
   });
   it("-0.012 is -1.2% negative", () => {
-    expect(formatDelta(-0.012)).toEqual({ text: "-1.2%", tone: "negative" });
+    expect(formatDelta(-0.012)).toEqual({ text: "−1.2%", tone: "negative" });
   });
   it("null is Pending neutral", () => {
     expect(formatDelta(null)).toEqual({ text: "Pending", tone: "neutral" });
@@ -267,7 +267,7 @@ describe("OutcomesWidget — KPI cell and row cell follow the rounded sign (D-02
       makeOutcome({ id: "down", delta_30d: -0.012 }),
     ]);
     const up = screen.getAllByText("+1.2%").find((n) => n.className.includes("text-fixed-13"));
-    const down = screen.getAllByText("-1.2%").find((n) => n.className.includes("text-fixed-13"));
+    const down = screen.getAllByText("−1.2%").find((n) => n.className.includes("text-fixed-13"));
     expect(up!.getAttribute("style")).toContain("15803D");
     expect(down!.getAttribute("style")).toContain("DC2626");
   });
@@ -303,7 +303,7 @@ describe("OutcomesWidget — the expanded column bar follows the rounded sign (D
   });
 
   it("a column delta of -0.012 draws the negative bar", async () => {
-    const { bar } = await barOf(-0.012, "-1.2%");
+    const { bar } = await barOf(-0.012, "−1.2%");
     expect(bar.getAttribute("style")).toContain("var(--color-negative)");
   });
 });

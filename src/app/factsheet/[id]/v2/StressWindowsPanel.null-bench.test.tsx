@@ -72,6 +72,6 @@ describe("StressWindowsPanel — CR-01 null bench fields", () => {
     expect(benchRet.getAttribute("style")).toContain("var(--color-text-muted)");
     expect(benchDD.getAttribute("style")).toContain("var(--color-text-muted)");
     // The strategy side is real data and still renders.
-    expect(cells[3].textContent).toBe("-3.1%");
+    expect(cells[3].textContent).toBe("−3.1%");
   });
 });

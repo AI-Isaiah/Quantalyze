@@ -200,7 +200,7 @@ describe("the share card is gated on the strategy's total record (B3, D-15)", ()
     expect(card.sharpe).toBe("—");
     expect(card.cagr).toBe("—");
     expect(card.cagrTone).toBeUndefined();
-    expect(card.maxDd).toBe("-3.7%");
+    expect(card.maxDd).toBe("−3.7%");
     expect(card.lines).toHaveLength(1);
     expect(card.lines[0].text).toBe(
       "Annualized figures appear once the record reaches 90 days. This record covers 25 days.",
@@ -217,7 +217,7 @@ describe("the share card is gated on the strategy's total record (B3, D-15)", ()
     const card = await renderCard();
     expect(card.sharpe).toBe("—");
     expect(card.cagr).toBe("—");
-    expect(card.maxDd).toBe("-3.7%");
+    expect(card.maxDd).toBe("−3.7%");
     expect(card.lines.map((l) => l.text)).toEqual([
       "Annualized figures appear once the record reaches 60 trading days. This record has 59 trading days.",
     ]);
@@ -245,7 +245,7 @@ describe("the share card is gated on the strategy's total record (B3, D-15)", ()
     expect(card.sharpe).toBe("0.12");
     expect(card.cagr).toBe("+40.0%");
     expect(card.cagrTone).toBe("pos");
-    expect(card.maxDd).toBe("-3.7%");
+    expect(card.maxDd).toBe("−3.7%");
     expect(card.lines.map((l) => l.text)).toEqual(["Annualized from 200 days of record, under one year."]);
     expect(card.lines[0].style.color).toBe("#64748B");
   });
@@ -258,7 +258,7 @@ describe("the share card is gated on the strategy's total record (B3, D-15)", ()
     const card = await renderCard();
     expect(card.sharpe).toBe("0.12");
     expect(card.cagr).toBe("+40.0%");
-    expect(card.maxDd).toBe("-3.7%");
+    expect(card.maxDd).toBe("−3.7%");
     expect(card.lines).toHaveLength(0);
   });
 
@@ -269,7 +269,7 @@ describe("the share card is gated on the strategy's total record (B3, D-15)", ()
     });
     const card = await renderCard();
     expect(card.sharpe).toBe("0.12");
-    expect(card.maxDd).toBe("-3.7%");
+    expect(card.maxDd).toBe("−3.7%");
     expect(card.lines).toHaveLength(0);
   });
 
@@ -336,7 +336,7 @@ describe("252: the share card names the options-book reason", () => {
     flagsOf({ composite: true });
     const card = await renderCard();
     expect([card.sharpe, card.cagr]).toEqual(["—", "—"]);
-    expect(card.maxDd).toBe("-3.7%");
+    expect(card.maxDd).toBe("−3.7%");
     expect(card.lines.map((l) => l.text)).toEqual([
       "Annualized figures appear once the record reaches 90 days. This record covers 25 days.",
     ]);
@@ -345,7 +345,7 @@ describe("252: the share card names the options-book reason", () => {
     setRow({ series: dated(400, "2025-01-01") });
     flagsOf({ composite: true });
     const full = await renderCard();
-    expect([full.sharpe, full.cagr, full.maxDd]).toEqual(["0.12", "+40.0%", "-3.7%"]);
+    expect([full.sharpe, full.cagr, full.maxDd]).toEqual(["0.12", "+40.0%", "−3.7%"]);
     expect(cardLines()).toHaveLength(0);
   });
 });

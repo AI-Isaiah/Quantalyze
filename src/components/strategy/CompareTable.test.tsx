@@ -253,7 +253,7 @@ describe("CompareTable: annualised rows follow the total record (D-04 as superse
     }
     // Rows the gate does not own keep their stored values in the withheld column.
     // (A tied or won row also carries the winner tick, so match the printed figure.)
-    expect(valueSpan(cell("Max Drawdown", 0)).textContent).toContain("-12.34%");
+    expect(valueSpan(cell("Max Drawdown", 0)).textContent).toContain("−12.34%");
     expect(valueSpan(cell("Cumulative Return", 0)).textContent).toContain("+42.31%");
   });
 

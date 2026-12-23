@@ -118,7 +118,7 @@ describe("TimeSeriesChart tooltip and legend values (D-02, D-06)", () => {
     const r = mount(cfg("dailyReturns"), { strategyReturns: series(0.012, { 5: -0.0004 }) });
     const texts = await hover(r, 5);
     expect(texts).toContain("0.0%");
-    expect(texts.join(" ")).not.toMatch(/-0\.0%|\+0\.0%/);
+    expect(texts.join(" ")).not.toMatch(/−0\.0%|\+0\.0%/);
   });
 
   it("the tooltip header reads 'Mon D, YYYY' (SC-3 / GC-02), never the ISO day", async () => {
@@ -143,14 +143,14 @@ describe("TimeSeriesChart tooltip and legend values (D-02, D-06)", () => {
     const r = mount(cfg("cumulative"), { strategyEquity: series(1.02, { 5: 0.9996 }) });
     const texts = await hover(r, 5);
     expect(texts).toContain("0.0%");
-    expect(texts.join(" ")).not.toMatch(/-0\.0%|\+0\.0%/);
+    expect(texts.join(" ")).not.toMatch(/−0\.0%|\+0\.0%/);
   });
 
   it("a ratio series at -0.004 reads 0.00 in the tooltip", async () => {
     const r = mount(cfg("rollingSharpe"), { strategyRollingSharpe: series(1.5, { 5: -0.004 }) });
     const texts = await hover(r, 5);
     expect(texts).toContain("0.00");
-    expect(texts.join(" ")).not.toMatch(/-0\.00|\+0\.00/);
+    expect(texts.join(" ")).not.toMatch(/−0\.00|\+0\.00/);
   });
 
   it("figures that round away from zero keep their sign: +25.0%, -3.0%, +1.50", async () => {
@@ -159,7 +159,7 @@ describe("TimeSeriesChart tooltip and legend values (D-02, D-06)", () => {
     pct.unmount();
 
     const neg = mount(cfg("dailyReturns"), { strategyReturns: series(0.012, { 5: -0.03 }) });
-    expect(await hover(neg, 5)).toContain("-3.0%");
+    expect(await hover(neg, 5)).toContain("−3.0%");
     neg.unmount();
 
     const growth = mount(cfg("cumulative"), { strategyEquity: series(1.02, { 5: 1.25 }) });
@@ -193,14 +193,14 @@ describe("TimeSeriesChart labels drawn on the plot (D-02, D-06)", () => {
     });
     const flatLabels = Array.from(flat.container.querySelectorAll("text")).map((t) => t.textContent ?? "");
     expect(flatLabels).toContain("#1 0.0%");
-    expect(flatLabels.join(" | ")).not.toContain("-0.0%");
+    expect(flatLabels.join(" | ")).not.toContain("−0.0%");
     flat.unmount();
 
     const deep = mount(cfg("worstDDs"), {
       strategyWorst10: [{ start: 1, trough: 4, recover: 8, depth: -0.153 }],
     });
     const deepLabels = Array.from(deep.container.querySelectorAll("text")).map((t) => t.textContent ?? "");
-    expect(deepLabels).toContain("#1 -15.3%");
+    expect(deepLabels).toContain("#1 −15.3%");
   });
 
   it("the drawdown-pit label for a depth that prints 0.0% is muted, not red; a real -15.3% depth stays red (D-03, found by the plan 12 guard)", () => {
@@ -215,7 +215,7 @@ describe("TimeSeriesChart labels drawn on the plot (D-02, D-06)", () => {
     const deep = mount(cfg("worstDDs"), {
       strategyWorst10: [{ start: 1, trough: 4, recover: 8, depth: -0.153 }],
     });
-    expect(pit(deep.container, "#1 -15.3%")?.getAttribute("fill")).toBe("var(--color-negative)");
+    expect(pit(deep.container, "#1 −15.3%")?.getAttribute("fill")).toBe("var(--color-negative)");
   });
 
   it("the avg label of a percent series at -0.0004 reads avg 0.0%; a ratio at -0.004 reads avg 0.00", () => {
@@ -284,7 +284,7 @@ describe("HistogramChart zoom ticks (D-02, D-06)", () => {
     });
     const hint = r.container.querySelector("header p")!.textContent ?? "";
     expect(hint, hint).toMatch(/zoom 0\.00% … /);
-    expect(hint).not.toContain("-0.00%");
+    expect(hint).not.toContain("−0.00%");
     expect(hint).not.toContain("+0.00%");
   });
 
@@ -335,7 +335,7 @@ describe("HistogramChart zoom ticks (D-02, D-06)", () => {
       </FactsheetProvider>,
     );
     const ticks = Array.from(r.container.querySelectorAll("svg text")).map((t) => t.textContent ?? "");
-    expect(ticks).toContain("-1.1%");
+    expect(ticks).toContain("−1.1%");
     expect(ticks).toContain("+1.1%");
     expect(ticks).toContain("0%");
   });
@@ -483,9 +483,9 @@ describe("HeatmapPanels printed text and tone (D-02, D-03, D-06)", () => {
   it("month cell title: -0.00004 reads 0.00%; -0.0004 stays -0.04% (it is not zero at 2 dp); +-0.153 keep their sign", () => {
     const row = cells(mountMonthly().container, 0);
     expect(row[3].getAttribute("title")).toBe("Apr\u00a02023: 0.00%");
-    expect(row[2].getAttribute("title")).toBe("Mar\u00a02023: -0.04%");
+    expect(row[2].getAttribute("title")).toBe("Mar\u00a02023: −0.04%");
     expect(row[0].getAttribute("title")).toBe("Jan\u00a02023: +15.30%");
-    expect(row[1].getAttribute("title")).toBe("Feb\u00a02023: -15.30%");
+    expect(row[1].getAttribute("title")).toBe("Feb\u00a02023: −15.30%");
   });
 
   it("YTD -0.0004 prints 0.0% with no colour; +0.2 is positive green; -0.153 is red", () => {
@@ -495,7 +495,7 @@ describe("HeatmapPanels printed text and tone (D-02, D-03, D-06)", () => {
     expect(ytd(0).style.color).toBe("");
     expect(ytd(1).textContent).toBe("+20.0%");
     expect(ytd(1).style.color).toBe("var(--color-positive)");
-    expect(ytd(2).textContent).toBe("-15.3%");
+    expect(ytd(2).textContent).toBe("−15.3%");
     expect(ytd(2).style.color).toBe("var(--color-negative)");
   });
 
@@ -552,7 +552,7 @@ describe("HeatmapPanels printed text and tone (D-02, D-03, D-06)", () => {
 
     it("a -0.012 day reads -1.20% in red", async () => {
       const down = (await reveal(2)).querySelectorAll("span")[1] as HTMLElement;
-      expect(down.textContent).toBe("-1.20%");
+      expect(down.textContent).toBe("−1.20%");
       expect(down.style.color).toBe("var(--color-negative)");
     });
   });

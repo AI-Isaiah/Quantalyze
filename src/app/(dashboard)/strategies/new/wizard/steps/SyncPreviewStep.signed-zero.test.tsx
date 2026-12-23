@@ -23,7 +23,7 @@ describe("formatCagr (CAGR, Max DD, cumulative return) prints no signed zero", (
   });
   it("a real gain keeps its plus and a real loss its minus", () => {
     expect(formatCagr(0.123)).toBe("+12.3%");
-    expect(formatCagr(-0.123)).toBe("-12.3%");
+    expect(formatCagr(-0.123)).toBe("−12.3%");
   });
   it("null stays a dash", () => {
     expect(formatCagr(null)).toBe("—");
@@ -55,7 +55,7 @@ describe("formatMetric prints no signed zero", () => {
   });
   it("real values keep their digits", () => {
     expect(formatMetric(1.87)).toBe("1.87");
-    expect(formatMetric(-1.236)).toBe("-1.24");
+    expect(formatMetric(-1.236)).toBe("−1.24");
     expect(formatMetric(0.2234, "%")).toBe("22.3%");
   });
   it("null and NaN stay a dash", () => {

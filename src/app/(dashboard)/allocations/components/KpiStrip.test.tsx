@@ -376,7 +376,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
       const rendered = valueCells.map((c) => c.textContent?.trim());
       // Phase 64 / PRESENT-01: the "$1.0M" AUM value is gone; the four
       // return-form values are the exact formatPercent / formatNumber outputs.
-      for (const v of ["+12.00%", "1.73", "-8.00%", "0.42"]) {
+      for (const v of ["+12.00%", "1.73", "−8.00%", "0.42"]) {
         expect(rendered).toContain(v);
       }
     });
@@ -447,7 +447,7 @@ describe("KpiStrip — Max DD 12m is never green (170.6 D-04)", () => {
 
   it("a real drawdown of -0.08 (-8.00%) is still red", () => {
     const cell = maxDdCell(-0.08);
-    expect(cell.textContent?.trim()).toBe("-8.00%");
+    expect(cell.textContent?.trim()).toBe("−8.00%");
     expect(cell.className).toContain("text-negative");
   });
 
@@ -505,14 +505,14 @@ describe("KpiStrip — an impossible drawdown on either scenario operand (170.6 
     expect(pill.children[1].textContent).toBe("vs current allocation");
     expect(pill.getAttribute("aria-label")).toBe("Max DD 12m delta vs current allocation: — (no change)");
     expect(figure.className).not.toMatch(/text-(positive|negative)/);
-    expect(pill.getAttribute("title")).toBe("Current allocation: -8.00%");
+    expect(pill.getAttribute("title")).toBe("Current allocation: −8.00%");
     expect(captureToSentry).toHaveBeenCalledTimes(1);
   });
 
   it("live value impossible (+0.04), scenario valid: no delta, no '+4.00%' tooltip, and it is reported", () => {
     const { container } = render(scenarioStrip(-0.04, 0.04));
     const { primary, pill, figure } = ddPartsIn(container);
-    expect(primary.textContent?.trim()).toBe("-4.00%");
+    expect(primary.textContent?.trim()).toBe("−4.00%");
     expect(primary.className).toContain("text-negative");
     // Before R3-SFH-1: pill "−4.0%" computed against the garbage baseline, tooltip "Current allocation: +4.00%", no report.
     expect(figure.textContent?.trim()).toBe("—");
@@ -527,7 +527,7 @@ describe("KpiStrip — an impossible drawdown on either scenario operand (170.6 
     const { container } = render(scenarioStrip(-0.04, -0.08));
     const { pill, figure } = ddPartsIn(container);
     expect(figure.textContent?.trim()).toBe("+4.0%");
-    expect(pill.getAttribute("title")).toBe("Current allocation: -8.00%");
+    expect(pill.getAttribute("title")).toBe("Current allocation: −8.00%");
     expect(figure.className).toContain("text-positive");
     expect(captureToSentry).not.toHaveBeenCalled();
   });

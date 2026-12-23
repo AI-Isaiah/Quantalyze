@@ -111,7 +111,7 @@ describe("D-19 on the rendered rail: a 5-day record withholds the benchmark colu
   });
 
   it("Max Drawdown: the SPX Max Drawdown stays", () => {
-    expect(bench(rail(), "Max Drawdown", "Max Drawdown")).toBe("-0.50%");
+    expect(bench(rail(), "Max Drawdown", "Max Drawdown")).toBe("−0.50%");
   });
 });
 

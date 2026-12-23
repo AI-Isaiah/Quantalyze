@@ -138,7 +138,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     render(<AllocationDashboardV2 {...payload()} />);
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("1.37");
-    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-6.80%");
+    expect(screen.getByTestId("glance-maxdd").textContent).toBe("−6.80%");
     // C5: the sum of the rows (50,000 + 2,000), never the baseline's `aum`.
     expect(screen.getByTestId("glance-book-equity").textContent).toBe(
       "$52,000",
@@ -213,7 +213,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     );
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("1.37");
-    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-6.80%");
+    expect(screen.getByTestId("glance-maxdd").textContent).toBe("−6.80%");
     expect(screen.getByTestId("glance-book-equity").textContent).toBe(
       "$52,000",
     );
@@ -381,7 +381,7 @@ describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding
       );
       expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
       expect(screen.getByTestId("glance-sharpe").textContent).toBe("1.37");
-      expect(screen.getByTestId("glance-maxdd").textContent).toBe("-6.80%");
+      expect(screen.getByTestId("glance-maxdd").textContent).toBe("−6.80%");
 
       const note = screen.getByTestId("overview-missing-data");
       expect(namesReturnOrRisk(note.textContent!)).toBe(false);

@@ -208,7 +208,7 @@ describe("HoldingFactsheet (finding g4)", () => {
     const dds = Array.from(
       screen.getByTestId("holding-factsheet").querySelectorAll("dd"),
     ).map((d) => d.textContent);
-    expect(dds).toEqual(["20.00%", "1.10", "-8.00%", "50.00%"]);
+    expect(dds).toEqual(["20.00%", "1.10", "−8.00%", "50.00%"]);
     const caption = screen.getByTestId("holding-factsheet-price-basis");
     expect(caption.textContent).toBe(`${RD_CAPTION} ${GAP_SENTENCE}`);
     expect(caption.tagName).toBe("P");
@@ -629,7 +629,7 @@ describe("HoldingFactsheet (finding g4)", () => {
     render(<HoldingFactsheet item={dailyRecord("2025-01-01", "2025-03-01", 60)} />);
     const [ret, sharpe, dd, vol] = cells();
     expect(ret.textContent).toBe("42.00%");
-    expect(dd.textContent).toBe("-15.00%");
+    expect(dd.textContent).toBe("−15.00%");
     for (const cell of [sharpe, vol]) {
       expect(cell.querySelector("span")!.getAttribute("title")).toBe(WITHHELD_60);
       expect(cell.textContent).toBe(`—${WITHHELD_60}`);
@@ -641,7 +641,7 @@ describe("HoldingFactsheet (finding g4)", () => {
     render(<HoldingFactsheet item={dailyRecord("2025-01-01", "2025-07-19", 200)} />);
     const [ret, sharpe, dd, vol] = cells();
     expect(ret.textContent).toBe("42.00%");
-    expect(dd.textContent).toBe("-15.00%");
+    expect(dd.textContent).toBe("−15.00%");
     const reason = "Annualized from 200 days of record, under one year.";
     expect(sharpe.textContent).toBe(`1.80<1y ${reason}`);
     expect(vol.textContent).toBe(`55.00%<1y ${reason}`);
@@ -651,7 +651,7 @@ describe("HoldingFactsheet (finding g4)", () => {
 
   it("B11: 400 days of record leave all four cells exactly as before (no title, no marker)", () => {
     render(<HoldingFactsheet item={dailyRecord("2025-01-01", "2026-02-04", 400)} />);
-    expect(cells().map((d) => d.textContent)).toEqual(["42.00%", "1.80", "-15.00%", "55.00%"]);
+    expect(cells().map((d) => d.textContent)).toEqual(["42.00%", "1.80", "−15.00%", "55.00%"]);
     expect(cells().some((d) => d.querySelector("span"))).toBe(false);
   });
 
@@ -701,7 +701,7 @@ describe("HoldingFactsheet (finding g4)", () => {
     render(<HoldingFactsheet item={dailyRecord("2025-01-01", "2025-02-14", 45)} />);
     const [ret, sharpe, dd, vol] = cells();
     expect(ret.textContent).toBe("42.00%");
-    expect(dd.textContent).toBe("-15.00%");
+    expect(dd.textContent).toBe("−15.00%");
     const reason = "Withheld until the record reaches 90 days (45 days so far).";
     expect(sharpe.textContent).toBe(`—${reason}`);
     expect(vol.textContent).toBe(`—${reason}`);
@@ -711,7 +711,7 @@ describe("HoldingFactsheet (finding g4)", () => {
     // SAMPLE carries 40 priced days and neither date field.
     expect(SAMPLE.analytics).not.toHaveProperty("first_priced_day");
     render(<HoldingFactsheet item={SAMPLE} />);
-    expect(cells().map((d) => d.textContent)).toEqual(["42.00%", "1.80", "-15.00%", "55.00%"]);
+    expect(cells().map((d) => d.textContent)).toEqual(["42.00%", "1.80", "−15.00%", "55.00%"]);
     expect(cells().some((d) => d.querySelector("span"))).toBe(false);
     expect(screen.getByTestId("holding-factsheet").innerHTML).not.toMatch(/title=/);
   });

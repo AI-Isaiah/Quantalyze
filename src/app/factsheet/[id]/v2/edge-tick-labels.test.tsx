@@ -149,7 +149,7 @@ describe("QuantileBoxPlotPanel P5/P95 reference labels anchor inward (D-02, D-03
     expect(p95.getAttribute("text-anchor")).toBe("end");
     expect(p95.textContent).toBe("P95 +1.0%");
     expect(p5.getAttribute("text-anchor")).toBe("start");
-    expect(p5.textContent).toBe("P5 -1.0%");
+    expect(p5.textContent).toBe("P5 −1.0%");
   });
 
   it("mobile: labels well inside the range keep text-anchor middle", () => {

@@ -238,7 +238,7 @@ describe("194.1 B5 · /recommendations - each card's CAGR and Sharpe follow its 
       expect(titleOf(c)).toBe(WITHHELD_40);
       expect(c.querySelector(".sr-only")?.textContent).toBe(WITHHELD_40);
     }
-    expect(cell(card, "Max DD").textContent).toBe("-20.00%");
+    expect(cell(card, "Max DD").textContent).toBe("−20.00%");
   });
 
   it("a 200-day record: the figures print, each with the <1y marker and its reason", async () => {
@@ -288,7 +288,7 @@ describe("194.1 B5 · /recommendations - each card's CAGR and Sharpe follow its 
       (c) => c.table === "strategy_analytics" && c.op === "select",
     )?.args[0] as string;
     expect(analyticsSelect).toContain("trades_fetched_at");
-    expect(analyticsSelect).toContain("series_end:returns_series->-1->>date");
+    expect(analyticsSelect).toContain("series_end:returns_series->−1->>date");
     expect(analyticsSelect).toContain("record_observations:metrics_json->record_observations");
     // Strip the four arrow aliases; no whole blob column may remain. Phase 237 FACT-02
     // (ruling 2): `data_quality_flags` is now read whole, server-side, so `analyticsHold`
@@ -382,7 +382,7 @@ describe("194.1 B5 · an unreadable or missing asset class fails closed", () => 
         expect(c.textContent, `${name} ${label} printed without a known asset class`).toBe("—");
         expect(titleOf(c)).toBeNull();
       }
-      expect(cell(card, "Max DD").textContent).toBe("-20.00%");
+      expect(cell(card, "Max DD").textContent).toBe("−20.00%");
     }
     expect(errSpy).toHaveBeenCalledTimes(1);
     expect(String(errSpy.mock.calls[0][0])).toMatch(/^\[recommendations\]/);
@@ -404,7 +404,7 @@ describe("194.1 B5 · an unreadable or missing asset class fails closed", () => 
       expect(titleOf(c)).toBeNull();
     }
     expect(missing.textContent).not.toContain("<1y");
-    expect(cell(missing, "Max DD").textContent).toBe("-20.00%");
+    expect(cell(missing, "Max DD").textContent).toBe("−20.00%");
 
     const other = cardFor("Meridian");
     expect(cell(other, "CAGR").textContent).toBe("+50.00%");
@@ -475,7 +475,7 @@ describe("252 W5 · /recommendations - an options book's card shows no cash-wall
     const card = cardFor("Orpheus");
     expect(cell(card, "CAGR").textContent).toContain("+50.00%");
     expect(cell(card, "Sharpe").textContent).toContain("2.10");
-    expect(cell(card, "Max DD").textContent).toBe("-20.00%");
+    expect(cell(card, "Max DD").textContent).toBe("−20.00%");
   });
 
   it("a card without the flag renders as before, and the select string gained no alias", async () => {
@@ -483,7 +483,7 @@ describe("252 W5 · /recommendations - an options book's card shows no cash-wall
     await renderPage();
     const card = cardFor("Orpheus");
     expect(cell(card, "CAGR").textContent).toContain("+50.00%");
-    expect(cell(card, "Max DD").textContent).toBe("-20.00%");
+    expect(cell(card, "Max DD").textContent).toBe("−20.00%");
     const sel = seeded.calls.find((c) => c.table === "strategy_analytics" && c.op === "select")?.args[0] as string;
     expect(sel).not.toContain("mtm_gated_reason");
     expect(sel).toContain("data_quality_flags,");

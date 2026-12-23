@@ -5214,7 +5214,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     const ethRow = within(list)
       .getAllByRole("listitem")
       .find((li) => (li.textContent ?? "").includes(REF_LABEL[REF_ETH]))!;
-    expect(ethRow.textContent).toMatch(/-\d+\.\d%/); // signed % preserved
+    expect(ethRow.textContent).toMatch(/−\d+\.\d%/); // signed % preserved
     const tag = within(ethRow).getByTestId("pcr-risk-reducing-tag");
     expect(tag).toBeInTheDocument();
     expect(tag.textContent).toMatch(/risk-reducing/i);
@@ -5254,8 +5254,8 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
         ?.querySelector('ul[role="list"]') as HTMLElement;
       const rows = within(list).getAllByRole("listitem");
       expect(rows).toHaveLength(2);
-      const zeroRow = rows.find((li) => li.textContent!.endsWith("0.0%") && !li.textContent!.endsWith("-0.0%") && !li.textContent!.endsWith("-0.1%"))!;
-      const hedgeRow = rows.find((li) => li.textContent!.endsWith("-0.1%"))!;
+      const zeroRow = rows.find((li) => li.textContent!.endsWith("0.0%") && !li.textContent!.endsWith("−0.0%") && !li.textContent!.endsWith("−0.1%"))!;
+      const hedgeRow = rows.find((li) => li.textContent!.endsWith("−0.1%"))!;
       expect(zeroRow).toBeDefined();
       expect(hedgeRow).toBeDefined();
       // Rounded zero: no chip, accent (neutral) bar, never green.
@@ -19934,7 +19934,7 @@ describe("ScenarioComposer — Phase 170 SC1-LAYERS blend window (C1-A2)", () =>
         "py-3",
       ]),
     );
-    expect(windowRow).toHaveAttribute("tabindex", "-1");
+    expect(windowRow).toHaveAttribute("tabindex", "−1");
   });
 
   it("C1-A1: with no window bounds the blend panel is the KPI row alone and that row has no leading hairline", () => {

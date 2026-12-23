@@ -291,7 +291,7 @@ describe("max_dd_floor gate", () => {
       [],
       [],
     );
-    expect(gate(rows, "max_dd_floor").gate).toBe("-7.5%");
+    expect(gate(rows, "max_dd_floor").gate).toBe("−7.5%");
   });
 
   it("ok=true when |current| <= |tolerance|", () => {
@@ -312,7 +312,7 @@ describe("max_dd_floor gate", () => {
       [],
     );
     expect(gate(rows, "max_dd_floor").ok).toBe(false);
-    expect(gate(rows, "max_dd_floor").current).toBe("-9.1%");
+    expect(gate(rows, "max_dd_floor").current).toBe("−9.1%");
   });
 
   it("treats positively-stored drawdown the same as negatively-stored", () => {

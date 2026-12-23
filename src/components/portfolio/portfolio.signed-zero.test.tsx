@@ -72,7 +72,7 @@ describe("170.6-09 ReplacementCard - delta text and tone on the rounded sign", (
     expect(screen.getByText("+0.12 Sharpe").className).toContain("text-positive");
     unmount();
     render(<ReplacementCard candidate={candidate({ sharpe_delta: -0.12 })} replacementFor="old" />);
-    expect(screen.getByText("-0.12 Sharpe").className).toContain("text-negative");
+    expect(screen.getByText("−0.12 Sharpe").className).toContain("text-negative");
   });
 });
 
@@ -159,9 +159,9 @@ describe("170.6-09 PortfolioImpactPanel formatDelta (D-02)", () => {
   });
   it("non-zero figures keep their digits and signs", () => {
     expect(formatDelta(0.0123, "percent")).toBe("+1.23%");
-    expect(formatDelta(-0.0123, "percent")).toBe("-1.23%");
+    expect(formatDelta(-0.0123, "percent")).toBe("−1.23%");
     expect(formatDelta(0.15, "ratio")).toBe("+0.150");
-    expect(formatDelta(-0.15, "ratio")).toBe("-0.150");
+    expect(formatDelta(-0.15, "ratio")).toBe("−0.150");
   });
   it("a null is still '—', distinct from a zero", () => {
     expect(formatDelta(null, "ratio")).toBe("—");
@@ -253,7 +253,7 @@ describe("170.6-09 CorrelationHeatmap - cell text and aria-label on the rounded 
     render(<CorrelationHeatmap correlationMatrix={matrix} strategyNames={{ a: "Alpha", b: "Beta" }} />);
     const cell = screen.getByLabelText("Alpha and Beta: 0.00 correlation");
     expect(cell.textContent).toBe("0.00");
-    expect(screen.queryByLabelText(/-0\.00/)).toBeNull();
+    expect(screen.queryByLabelText(/−0\.00/)).toBeNull();
   });
 
   it("the cell FILL is unchanged: it is the same colour correlationBg gives -0.004", () => {
@@ -271,6 +271,6 @@ describe("170.6-09 CorrelationHeatmap - cell text and aria-label on the rounded 
         strategyNames={{ a: "Alpha", b: "Beta" }}
       />,
     );
-    expect(screen.getByLabelText("Alpha and Beta: -0.35 correlation").textContent).toBe("-0.35");
+    expect(screen.getByLabelText("Alpha and Beta: −0.35 correlation").textContent).toBe("−0.35");
   });
 });

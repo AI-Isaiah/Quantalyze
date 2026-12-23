@@ -201,7 +201,7 @@ describe("[194.1 B6] SyncPreviewStep - single-key preview is judged on the total
     expect(tile("Sortino")).toBe("—");
     expect(tile("Volatility")).toBe("—");
     // Never gated: drawdown and cumulative keep their stored values.
-    expect(tile("Max DD")).toBe("-10.0%");
+    expect(tile("Max DD")).toBe("−10.0%");
     expect(tile("Cumulative")).toBe("+20.0%");
     expect(screen.getAllByTestId("factsheet-preview-figure-note")).toHaveLength(1);
     expect(screen.getByTestId("factsheet-preview-figure-note").textContent).toBe(
@@ -221,7 +221,7 @@ describe("[194.1 B6] SyncPreviewStep - single-key preview is judged on the total
     expect(tile("Sharpe")).toBe("2.10");
     expect(tile("Sortino")).toBe("3.00");
     expect(tile("Volatility")).toBe("3000.0%");
-    expect(tile("Max DD")).toBe("-10.0%");
+    expect(tile("Max DD")).toBe("−10.0%");
     expect(tile("Cumulative")).toBe("+20.0%");
     expect(screen.getByTestId("factsheet-preview-figure-note").textContent).toBe(
       "CAGR, volatility, Sharpe, Sortino and Calmar are annualized from 200 days of record, under one year.",
@@ -492,7 +492,7 @@ describe("[194.1 B6] SyncPreviewStep - composite preview is judged on the total 
     expect(tile("Sharpe")).toBe("—");
     expect(tile("Sortino")).toBe("—");
     expect(tile("Volatility")).toBe("—");
-    expect(tile("Max DD")).toBe("-10.0%");
+    expect(tile("Max DD")).toBe("−10.0%");
     expect(tile("Cumulative")).toBe("+20.0%");
     expect(screen.getAllByTestId("factsheet-preview-figure-note")).toHaveLength(1);
     expect(screen.getByTestId("factsheet-preview-figure-note").textContent).toBe(

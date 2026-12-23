@@ -93,7 +93,7 @@ describe("ReturnQuantiles — y-axis labels on the rounded sign (D-02)", () => {
     );
     const labels = Array.from(container.querySelectorAll("text")).map((t) => t.textContent);
     expect(labels).toContain("0.0%");
-    expect(labels).not.toContain("-0.0%");
+    expect(labels).not.toContain("−0.0%");
     expect(labels).toContain("0.3%");
   });
 });
@@ -133,7 +133,7 @@ describe("ReturnHistogram — bin label and bar fill on the rounded sign (D-02, 
     const inc = [-0.021, 0.021, 0.01, -0.01, 0.005, -0.005, 0.0, 0.002, -0.002, 0.003, -0.003, 0.004];
     render(<ReturnHistogram returns={curve(inc)} curveMethod="simple" bins={21} />);
     const data = histogramData();
-    expect(data[0].label).toBe("-2.1%");
+    expect(data[0].label).toBe("−2.1%");
     expect(data[20].label).toBe("1.9%");
     const fills = cellFills();
     expect(fills).toHaveLength(21);
@@ -157,9 +157,9 @@ describe("RollingSortinoChart — tick and tooltip on the rounded sign (D-02)", 
     const tick = propsOf("YAxis").tickFormatter as TickFormatter;
     const tooltip = propsOf("TouchTooltip").formatter as TooltipFormatter;
     expect(tick(-0.004)).toBe("0.00");
-    expect(tick(-1.234)).toBe("-1.23");
+    expect(tick(-1.234)).toBe("−1.23");
     expect(tooltip(-0.004, "value")).toEqual(["0.00", "Sortino"]);
-    expect(tooltip(-1.234, "value")).toEqual(["-1.23", "Sortino"]);
+    expect(tooltip(-1.234, "value")).toEqual(["−1.23", "Sortino"]);
   });
 });
 
@@ -176,7 +176,7 @@ describe("RollingMetrics — tooltip on the rounded sign (D-02)", () => {
     const tooltip = propsOf("TouchTooltip").formatter as TooltipFormatter;
     expect(tooltip(-0.004, "sharpe_30d")).toEqual(["0.00", "30d"]);
     expect(tooltip(1.234, "sharpe_30d")).toEqual(["1.23", "30d"]);
-    expect(tooltip(-1.234, "sharpe_30d")).toEqual(["-1.23", "30d"]);
+    expect(tooltip(-1.234, "sharpe_30d")).toEqual(["−1.23", "30d"]);
   });
 });
 

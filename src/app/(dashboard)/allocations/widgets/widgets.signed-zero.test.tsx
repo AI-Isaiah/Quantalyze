@@ -67,7 +67,7 @@ describe("allocations EquityChart — period return label (header)", () => {
   it("a window return of -0.0123 prints -1.23% in the negative colour", () => {
     render(<EquityChart equityDailyPoints={flatThenLast(30, 0.9877)} initialPeriod="ALL" />);
     const span = returnValueSpan("Return over ALL");
-    expect(span.textContent).toBe("-1.23%");
+    expect(span.textContent).toBe("−1.23%");
     expect(span.style.color).toBe("var(--color-negative)");
   });
 });
@@ -80,7 +80,7 @@ describe("allocations EquityChart — y ticks", () => {
     const labels = Array.from(container.querySelectorAll("svg text")).map((t) => t.textContent ?? "");
     expect(labels).toContain("0%");
     expect(labels).not.toContain("+0%");
-    expect(labels).not.toContain("-0%");
+    expect(labels).not.toContain("−0%");
   });
 
   it("a non-zero tick keeps its sign and digits: a rising window has +5.0% and a falling one has -20%", () => {
@@ -90,7 +90,7 @@ describe("allocations EquityChart — y ticks", () => {
     up.unmount();
     const down = render(<EquityChart equityDailyPoints={flatThenLast(30, 0.6)} initialPeriod="ALL" />);
     const downLabels = Array.from(down.container.querySelectorAll("svg text")).map((t) => t.textContent ?? "");
-    expect(downLabels).toContain("-20%");
+    expect(downLabels).toContain("−20%");
   });
 });
 
@@ -158,8 +158,8 @@ describe("allocations DrawdownChart — tick and tooltip text", () => {
   });
 
   it("a non-zero drawdown keeps its sign and digits", () => {
-    expect(formatDrawdownTick(-0.2)).toBe("-20%");
-    expect(formatDrawdownTooltip(-0.1234)).toBe("-12.34%");
+    expect(formatDrawdownTick(-0.2)).toBe("−20%");
+    expect(formatDrawdownTooltip(-0.1234)).toBe("−12.34%");
   });
 });
 
@@ -176,13 +176,13 @@ describe("allocations TailRisk — P5, P1 and bin labels", () => {
     render(<TailRisk data={{ strategies: [], analytics: null, compositeReturns }} {...base} />);
     const text = screen.getByTestId("tail-risk").textContent ?? "";
     expect(text).toContain("P5 0.0%");
-    expect(text).not.toContain("P5 -0.0%");
-    expect(text).toContain("P1 -3.0%");
+    expect(text).not.toContain("P5 −0.0%");
+    expect(text).toContain("P1 −3.0%");
   });
 
   it("a bin low of -0.0004 reads 0.0% and one of -0.0312 reads -3.1%", () => {
     expect(tailBinLabel(-0.0004)).toBe("0.0%");
-    expect(tailBinLabel(-0.0312)).toBe("-3.1%");
+    expect(tailBinLabel(-0.0312)).toBe("−3.1%");
   });
 });
 
@@ -220,8 +220,8 @@ describe("allocations CorrelationMatrix — cell text, aria-label and unchanged 
 
   it("a correlation of -0.45 keeps its sign and digits", () => {
     const cell = renderMatrix(-0.45);
-    expect(cell.textContent).toBe("-0.45");
-    expect(cell.getAttribute("aria-label")).toBe("Alpha and Beta: -0.45 correlation");
+    expect(cell.textContent).toBe("−0.45");
+    expect(cell.getAttribute("aria-label")).toBe("Alpha and Beta: −0.45 correlation");
   });
 });
 
@@ -232,7 +232,7 @@ describe("allocations RiskDecomposition — tooltip and bar fill", () => {
 
   it("non-zero contributions keep their sign and digits", () => {
     expect(formatRiskContribution(12.5)).toBe("12.5%");
-    expect(formatRiskContribution(-3.2)).toBe("-3.2%");
+    expect(formatRiskContribution(-3.2)).toBe("−3.2%");
   });
 
   it("a rounded-zero contribution is the muted colour, not red; 12.5 is the accent; -3.2 is red", () => {
@@ -294,7 +294,7 @@ describe("allocations VarExpectedShortfall — tone follows the printed sign (D-
 
   it("all returns -0.03: the three figures print -3.00% and each is red", () => {
     const cells = renderConstant(-0.03);
-    expect(cells.map((c) => c.textContent)).toEqual(["-3.00%", "-3.00%", "-3.00%"]);
+    expect(cells.map((c) => c.textContent)).toEqual(["−3.00%", "−3.00%", "−3.00%"]);
     for (const c of cells) {
       expect(c.style.color).toBe("rgb(220, 38, 38)");
     }

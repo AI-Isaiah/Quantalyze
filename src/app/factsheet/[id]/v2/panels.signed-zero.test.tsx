@@ -142,11 +142,11 @@ describe("StressWindowsPanel: signed zero and tone (D-02, D-03, D-04)", () => {
     const c = stressCells({});
     expect(c.stratRet.textContent).toBe("+2.1%");
     expect(styleOf(c.stratRet)).toContain(POSITIVE);
-    expect(c.stratDD.textContent).toBe("-4.2%");
+    expect(c.stratDD.textContent).toBe("−4.2%");
     expect(styleOf(c.stratDD)).toContain(NEGATIVE);
     expect(c.benchRet.textContent).toBe("+1.2%");
     expect(styleOf(c.benchRet)).toContain(POSITIVE);
-    expect(c.benchDD.textContent).toBe("-3.1%");
+    expect(c.benchDD.textContent).toBe("−3.1%");
     expect(styleOf(c.benchDD)).toContain(NEGATIVE);
   });
 
@@ -307,7 +307,7 @@ describe("BootstrapCIPanel: signed zero (D-02)", () => {
     const { container } = mount(payload, <BootstrapCIPanel wholeRecordWithheld={false} />);
     expect(rowCells(container, "Sharpe").map(c => c.textContent)).toEqual(["Sharpe", "0.00", "[0.00, 0.00]"]);
     expect(rowCells(container, "Max Drawdown").map(c => c.textContent)).toEqual(["Max Drawdown", "0.00%", "[0.00%, 0.00%]"]);
-    expect(container.textContent).not.toContain("-0.00");
+    expect(container.textContent).not.toContain("−0.00");
   });
 
   it("control: a Sharpe point of -0.42 keeps its sign and digits", () => {
@@ -318,7 +318,7 @@ describe("BootstrapCIPanel: signed zero (D-02)", () => {
       bootstrapCI: { ...b, sharpe: { ...b.sharpe, point: -0.42, lo: -0.9, hi: 0.05 } },
     };
     const { container } = mount(payload, <BootstrapCIPanel wholeRecordWithheld={false} />);
-    expect(rowCells(container, "Sharpe").map(c => c.textContent)).toEqual(["Sharpe", "-0.42", "[-0.90, 0.05]"]);
+    expect(rowCells(container, "Sharpe").map(c => c.textContent)).toEqual(["Sharpe", "−0.42", "[−0.90, 0.05]"]);
   });
 });
 
@@ -348,9 +348,9 @@ describe("QuantileBoxPlotPanel: signed zero (D-02)", () => {
         .find(p => p.textContent === label)
         ?.nextElementSibling?.textContent;
     expect(kpi("Median")).toBe("0.0%");
-    expect(kpi("P5")).toBe("-3.0%");
+    expect(kpi("P5")).toBe("−3.0%");
     expect(kpi("P95")).toBe("+3.0%");
-    expect(kpi("P25")).toBe("-1.0%");
+    expect(kpi("P25")).toBe("−1.0%");
     expect(kpi("P75")).toBe("+1.0%");
   });
 
@@ -361,7 +361,7 @@ describe("QuantileBoxPlotPanel: signed zero (D-02)", () => {
       quantiles: { p05: -0.0004, p25: -0.0002, p50: 0.0001, p75: 0.0003, p95: 0.0009, min: -0.0004, max: 0.0009, mean: 0.0001 },
     };
     const { container } = mount(payload, <QuantileBoxPlotPanel />);
-    expect(container.textContent).not.toContain("-0.0%");
+    expect(container.textContent).not.toContain("−0.0%");
     expect(container.textContent).not.toContain("+0.0%");
   });
 });
@@ -390,17 +390,17 @@ describe("CorrelationStripPanel and CorrelationsMatrixPanel: signed zero (D-02, 
     // Row value text: "0.00" (today "-0.00"), "+0.35", "-0.35".
     expect(texts).toContain("0.00");
     expect(texts).toContain("+0.35");
-    expect(texts).toContain("-0.35");
-    expect(texts).not.toContain("-0.00");
+    expect(texts).toContain("−0.35");
+    expect(texts).not.toContain("−0.00");
     expect(texts).not.toContain("+0.00");
     // Axis ticks unchanged: -1.0, -0.5, 0.0, 0.5, 1.0.
-    expect(texts).toEqual(expect.arrayContaining(["-1.0", "-0.5", "0.0", "0.5", "1.0"]));
+    expect(texts).toEqual(expect.arrayContaining(["−1.0", "−0.5", "0.0", "0.5", "1.0"]));
     strip.unmount();
 
     const matrix = mount(payload, <CorrelationsMatrixPanel />);
     const cells = Array.from(matrix.container.querySelectorAll("svg text")).map(t => t.textContent);
     expect(cells).toContain("0.00");
-    expect(cells).not.toContain("-0.00");
+    expect(cells).not.toContain("−0.00");
     expect(cells).toContain("0.35");
     expect(cells).toContain("1.00");
   });
@@ -417,8 +417,8 @@ describe("EndOfYearBarsPanel: signed zero (D-02, D-06)", () => {
     const texts = Array.from(container.querySelectorAll("svg text")).map(t => t.textContent);
     expect(texts).toContain("0.0%");
     expect(texts).toContain("+2.1%");
-    expect(texts).toContain("-3.4%");
-    expect(texts).not.toContain("-0.0%");
+    expect(texts).toContain("−3.4%");
+    expect(texts).not.toContain("−0.0%");
     expect(texts).not.toContain("+0.0%");
   });
 });

@@ -24,7 +24,7 @@ import {
 describe("formatSignedPercent", () => {
   it.each([
     [0.007192, 1, "+0.7%"],
-    [-0.031, 1, "-3.1%"],
+    [-0.031, 1, "−3.1%"],
     [0.25, 1, "+25.0%"],
     [0.0072, 2, "+0.72%"],
   ])("%s at %sdp prints %s", (v, dp, out) => {
@@ -36,7 +36,7 @@ describe("formatSignedPercent", () => {
   });
 
   it("the boundary is the ROUNDED value: -0.0005 rounds to -0.1%, -0.00049 to 0.0%", () => {
-    expect(formatSignedPercent(-0.001, 1)).toBe("-0.1%");
+    expect(formatSignedPercent(-0.001, 1)).toBe("−0.1%");
     expect(formatSignedPercent(-0.00049, 1)).toBe("0.0%");
   });
 
@@ -47,11 +47,11 @@ describe("formatSignedPercent", () => {
 
 describe("formatUnsignedPercent", () => {
   it.each([
-    [-0.0368, 1, "-3.7%"],
+    [-0.0368, 1, "−3.7%"],
     [0.0368, 1, "3.7%"],
     [-0.0004, 1, "0.0%"],
     [0, 1, "0.0%"],
-    [-0.0368, 2, "-3.68%"],
+    [-0.0368, 2, "−3.68%"],
   ])("%s at %sdp prints %s", (v, dp, out) => {
     expect(formatUnsignedPercent(v, dp)).toBe(out);
   });
@@ -65,7 +65,7 @@ describe("formatRatio", () => {
   it.each([
     [0.12, 2, "0.12"],
     [-0.004, 2, "0.00"],
-    [-1.234, 2, "-1.23"],
+    [-1.234, 2, "−1.23"],
     [2.345, 1, "2.3"],
   ])("%s at %sdp prints %s", (v, dp, out) => {
     expect(formatRatio(v, dp)).toBe(out);
@@ -115,7 +115,7 @@ describe("ratioTone (plan 09, the KPI strip's IR cell)", () => {
   it("agrees with formatRatio: a printed \"0.00\" never carries a tone, a printed \"-0.01\" is negative", () => {
     expect(formatRatio(-0.004)).toBe("0.00");
     expect(ratioTone(-0.004)).toBeUndefined();
-    expect(formatRatio(-0.006)).toBe("-0.01");
+    expect(formatRatio(-0.006)).toBe("−0.01");
     expect(ratioTone(-0.006)).toBe("negative");
   });
 
@@ -162,7 +162,7 @@ describe("signTone (D-03: the tone follows the ROUNDED value)", () => {
 describe("formatFixedSigned (D-02, W3: the raw value's own digits)", () => {
   it("keeps the digits toFixed prints today for a non-zero figure (no digit regression)", () => {
     expect(formatFixedSigned(1.005, { dp: 2 })).toBe("1.00");
-    expect(formatFixedSigned(-1.005, { dp: 2 })).toBe("-1.00");
+    expect(formatFixedSigned(-1.005, { dp: 2 })).toBe("−1.00");
     expect(formatFixedSigned(2.675, { dp: 2 })).toBe("2.67");
   });
 

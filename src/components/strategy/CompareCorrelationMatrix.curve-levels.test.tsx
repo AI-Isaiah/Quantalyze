@@ -83,7 +83,7 @@ describe("WR-05 CompareCorrelationMatrix correlates daily returns, not curve lev
     // Premise: both curves rise (the level-on-level reading would be near +1).
     expect(a[N - 1]).toBeGreaterThan(1.5);
     expect(b[N - 1]).toBeGreaterThan(1.5);
-    expect(pairCell([item("a", a), item("b", b)])).toBe("-1.00");
+    expect(pairCell([item("a", a), item("b", b)])).toBe("−1.00");
   });
 
   it("proportional daily returns on curves of different levels read +1.00", () => {
@@ -100,7 +100,7 @@ describe("WR-05 CompareCorrelationMatrix correlates daily returns, not curve lev
   it("a simple (arithmetic) curve is differenced, not divided: mirror-image increments read -1.00", () => {
     const a = simpleCurve(mirrorA);
     const b = simpleCurve(mirrorB);
-    expect(pairCell([item("a", a, "simple"), item("b", b, "simple")])).toBe("-1.00");
+    expect(pairCell([item("a", a, "simple"), item("b", b, "simple")])).toBe("−1.00");
   });
 
   it("the method is read per row: a simple curve read as geometric would not be -1.00", () => {

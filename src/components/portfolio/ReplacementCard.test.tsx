@@ -113,7 +113,7 @@ describe("<ReplacementCard> — H-1077", () => {
         replacementFor="old-1"
       />,
     );
-    const chip = screen.getByText("-0.25 Sharpe");
+    const chip = screen.getByText("−0.25 Sharpe");
     expect(chip.className).toContain("text-negative");
   });
 
@@ -136,7 +136,7 @@ describe("<ReplacementCard> — H-1077", () => {
         replacementFor="old-1"
       />,
     );
-    const chip = screen.getByText("-4.0% MaxDD");
+    const chip = screen.getByText("−4.0% MaxDD");
     expect(chip.className).toContain("text-negative");
   });
 
@@ -158,7 +158,7 @@ describe("<ReplacementCard> — H-1077", () => {
         replacementFor="old-1"
       />,
     );
-    const chip = screen.getByText("-10.0% Corr");
+    const chip = screen.getByText("−10.0% Corr");
     expect(chip.className).toContain("text-negative");
   });
 

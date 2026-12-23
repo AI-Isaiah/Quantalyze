@@ -221,8 +221,8 @@ describe("ScenarioCompareTable", () => {
     // a winner-inverted flag (false) would crown the WORST (-30%) — this asserts
     // we did NOT invert.
     const ddWinner = screen.getByTestId("winner-max_drawdown");
-    expect(ddWinner.textContent).toContain("-5.00%");
-    expect(ddWinner.textContent).not.toContain("-30.00%");
+    expect(ddWinner.textContent).toContain("−5.00%");
+    expect(ddWinner.textContent).not.toContain("−30.00%");
     expect(ddWinner.className).toContain("text-accent");
   });
 

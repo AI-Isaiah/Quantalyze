@@ -119,7 +119,7 @@ const STALE = {
   cumulative_return: 0.9134, // "+91.34%"
   cagr: 0.6612, //             "+66.12%"
   sharpe: 3.77, //             "3.77"
-  max_drawdown: -0.0311, //    "-3.11%"
+  max_drawdown: -0.0311, //    "−3.11%"
   volatility: 0.1855, //       "18.55%" (unsigned since Phase 197 D-05)
   six_month_return: 0.4409, // "+44.09%"
 } as const;
@@ -136,7 +136,7 @@ const LIVE = {
 
 // "18.55%" is unsigned (Phase 197 D-05: volatility carries no sign). It is a substring of both the
 // signed and unsigned forms, so the leak assertion stays meaningful whichever the table prints.
-const STALE_TEXT = ["+91.34%", "+66.12%", "3.77", "-3.11%", "18.55%", "+44.09%"];
+const STALE_TEXT = ["+91.34%", "+66.12%", "3.77", "−3.11%", "18.55%", "+44.09%"];
 
 /**
  * The metric bundle a fixture carries. Widened from `typeof STALE | typeof
@@ -737,7 +737,7 @@ const RERUN_KPIS: Metrics = {
   volatility: 0.14,
   six_month_return: 0.21,
 };
-const RERUN_TEXT = ["+77.00%", "+31.00%", "2.50", "-9.00%", "14.00%", "+21.00%"]; // volatility unsigned, Phase 197 D-05
+const RERUN_TEXT = ["+77.00%", "+31.00%", "2.50", "−9.00%", "14.00%", "+21.00%"]; // volatility unsigned, Phase 197 D-05
 
 /** A list row re-computing over a stored success: marker and series end projected. */
 function rerunDbRow(id: string, name: string, status = "computing"): Record<string, unknown> {

@@ -21,7 +21,7 @@ describe("formatPercent", () => {
     expect(formatPercent(0.1523)).toBe("+15.23%");
   });
   it("formats negative percentages", () => {
-    expect(formatPercent(-0.0342)).toBe("-3.42%");
+    expect(formatPercent(-0.0342)).toBe("−3.42%");
   });
   it("returns dash for null", () => {
     expect(formatPercent(null)).toBe("—");
@@ -39,11 +39,11 @@ describe("formatPercent", () => {
     expect(formatPercent(0.00004)).toBe("0.00%");
   });
   it("D-02: the first value that rounds to a non-zero digit keeps its sign", () => {
-    expect(formatPercent(-0.00005)).toBe("-0.01%");
+    expect(formatPercent(-0.00005)).toBe("−0.01%");
     expect(formatPercent(0.00005)).toBe("+0.01%");
   });
   it("signed: false drops the plus and keeps the minus", () => {
-    expect(formatPercent(-0.0342, 2, { signed: false })).toBe("-3.42%");
+    expect(formatPercent(-0.0342, 2, { signed: false })).toBe("−3.42%");
     expect(formatPercent(0.0342, 1, { signed: false })).toBe("3.4%");
   });
 
@@ -101,13 +101,13 @@ describe("formatNumber", () => {
     expect(formatNumber(-0.4, 0)).toBe("0");
   });
   it("keeps the sign and the thousands grouping on a non-zero negative", () => {
-    expect(formatNumber(-12345.678)).toBe("-12,345.68");
+    expect(formatNumber(-12345.678)).toBe("−12,345.68");
   });
   // Plan-check W3: Intl rounds the decimal, toFixed the binary. formatNumber stays
   // Intl so no non-zero figure changes by a digit (hand-typed from Intl's output).
   it("W3: no digit regression against Intl on half-way decimals", () => {
     expect(formatNumber(1.005)).toBe("1.01");
-    expect(formatNumber(-1.005)).toBe("-1.01");
+    expect(formatNumber(-1.005)).toBe("−1.01");
     expect(formatNumber(2.675)).toBe("2.68");
   });
   it("returns dash for null", () => {
@@ -177,19 +177,19 @@ describe("formatCurrency", () => {
   // malformed dollar-sign placement.
   // ─────────────────────────────────────────────────────────────────
   it("negative thousands: -$1,500 renders as -$1.5K not $-1500", () => {
-    expect(formatCurrency(-1_500)).toBe("-$1.5K");
+    expect(formatCurrency(-1_500)).toBe("−$1.5K");
   });
   it("negative thousands: -$250,000 renders as -$250K", () => {
-    expect(formatCurrency(-250_000)).toBe("-$250K");
+    expect(formatCurrency(-250_000)).toBe("−$250K");
   });
   it("negative millions: -$2,500,000 renders as -$2.5M", () => {
-    expect(formatCurrency(-2_500_000)).toBe("-$2.5M");
+    expect(formatCurrency(-2_500_000)).toBe("−$2.5M");
   });
   it("regression (M-01): negative sub-thousand renders -$500 not $-500", () => {
-    expect(formatCurrency(-500)).toBe("-$500");
+    expect(formatCurrency(-500)).toBe("−$500");
   });
   it("regression (M-01): negative sub-thousand -$999 renders correctly", () => {
-    expect(formatCurrency(-999)).toBe("-$999");
+    expect(formatCurrency(-999)).toBe("−$999");
   });
   // ─────────────────────────────────────────────────────────────────
   // M-02 regression guard: values near the K-to-M boundary must NOT
@@ -200,13 +200,13 @@ describe("formatCurrency", () => {
     expect(formatCurrency(999_999.5)).toBe("$1.0M");
   });
   it("regression (M-02): negative K-to-M boundary -999_999.5 renders -$1M not -$1000K", () => {
-    expect(formatCurrency(-999_999.5)).toBe("-$1.0M");
+    expect(formatCurrency(-999_999.5)).toBe("−$1.0M");
   });
   it("D-02: a negative that prints as zero dollars is $0, never -$0", () => {
     expect(formatCurrency(-0.4)).toBe("$0");
   });
   it("D-02: -0.6 rounds to a non-zero dollar and keeps its sign", () => {
-    expect(formatCurrency(-0.6)).toBe("-$1");
+    expect(formatCurrency(-0.6)).toBe("−$1");
   });
 });
 

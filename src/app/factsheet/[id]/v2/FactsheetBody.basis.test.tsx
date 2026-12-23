@@ -624,7 +624,7 @@ describe("FactsheetBody — Phase 103 MTM-04 per-basis SERIES (charts + panels f
     // Default cash: the MTM sentinels are ABSENT; the cash correlation is present.
     expect(container.textContent).not.toContain("5d — no data");
     expect(container.textContent).not.toContain("1999");
-    expect(container.textContent).not.toContain("P5 -9.0%");
+    expect(container.textContent).not.toContain("P5 −9.0%");
     expect(container.textContent).toContain("SENTINEL_BTC");
     expect(container.textContent).not.toContain("SENTINEL_MTM_RHO");
 
@@ -640,7 +640,7 @@ describe("FactsheetBody — Phase 103 MTM-04 per-basis SERIES (charts + panels f
     // (1b) DAILIES-DERIVABLE panels follow: Calmar-by-year (sentinel year) AND the
     //      quantile box (sentinel P5). Both go RED if the merge is neutered.
     expect(container.textContent).toContain("1999");
-    expect(container.textContent).toContain("P5 -9.0%");
+    expect(container.textContent).toContain("P5 −9.0%");
 
     // (1c) CORRELATIONS FOLLOW MTM (MTM-04 correction): the correlation strip SWAPS
     //      from the cash "SENTINEL_BTC" to the bundle's "SENTINEL_MTM_RHO", and the
@@ -748,15 +748,15 @@ describe("FactsheetBody — Phase 103 MTM-04 dailies-derivable rail follow-throu
     const extSection = () =>
       getByText("Extended Metrics").closest("section") as HTMLElement;
     // Cash: the sentinel skew is absent.
-    expect(extSection().textContent).not.toContain("-7.77");
+    expect(extSection().textContent).not.toContain("−7.77");
     fireEvent.click(getByText("Mark-to-market"));
     const ext = extSection();
     // Extended scalars follow MTM (skew sentinel from the bundle's strategyMetrics).
     // Neuter (strip strategyMetrics from the bundle) → cash skew → RED.
-    expect(ext.textContent).toContain("-7.77");
+    expect(ext.textContent).toContain("−7.77");
     // The shown P5/P95 rows and the Tail Ratio are arithmetically consistent:
     // Tail Ratio = |P95 / P5| = |0.08 / -0.09| = 0.89.
-    expect(ext.textContent).toContain("-9.00%"); // P5 row
+    expect(ext.textContent).toContain("−9.00%"); // P5 row
     expect(ext.textContent).toContain("+8.00%"); // P95 row
     expect(ext.textContent).toContain("0.89"); // Tail Ratio == |P95/|P5||
   });
@@ -868,7 +868,7 @@ describe("FactsheetBody — Phase 103 MTM-04 dailies-derivable rail follow-throu
       getByText("Extended Metrics").closest("section") as HTMLElement;
 
     // Cash: §I Skew is the calm-scenario value, NOT the bundle's -7.77 sentinel.
-    expect(railValue(container, "Main Metrics", "Skew")).not.toBe("-7.77");
+    expect(railValue(container, "Main Metrics", "Skew")).not.toBe("−7.77");
 
     fireEvent.click(getByText("Mark-to-market"));
 
@@ -876,8 +876,8 @@ describe("FactsheetBody — Phase 103 MTM-04 dailies-derivable rail follow-throu
     // read the SAME view.strategyMetrics — before the root-cause flip §I stayed cash
     // while Extended followed MTM (the double-display contradiction). Both show the
     // bundle sentinel -7.77. Neuter §I (`m` → payload) → §I reverts to cash → RED.
-    expect(railValue(container, "Main Metrics", "Skew")).toBe("-7.77");
-    expect(extSection().textContent).toContain("-7.77");
+    expect(railValue(container, "Main Metrics", "Skew")).toBe("−7.77");
+    expect(extSection().textContent).toContain("−7.77");
   });
 });
 

@@ -148,7 +148,7 @@ describe("/recommendations Max DD cell tone", () => {
 
   it("a drawdown of -0.0342 (prints -3.42%) is red", async () => {
     const cell = await maxDdValue(-0.0342);
-    expect(cell.textContent).toBe("-3.42%");
+    expect(cell.textContent).toBe("−3.42%");
     expect(cell.className).toContain("text-negative");
   });
 
