@@ -425,7 +425,7 @@ function KeyFeedsLine({
 
 /**
  * Phase 305: do both keys read one exchange account? The same rule as guard_reviewed_strategy_columns
- * (migration 20261224074000), which decides; this only keeps the picker from offering a key it refuses.
+ * (migration 20261224056010), which decides; this only keeps the picker from offering a key it refuses.
  */
 function sameAccount(a: ApiKey, b: ApiKey): boolean {
   if (a.exchange !== b.exchange) return false;

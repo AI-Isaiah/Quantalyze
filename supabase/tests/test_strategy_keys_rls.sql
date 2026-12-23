@@ -47,7 +47,7 @@
 -- Supabase's bootstrap default privileges, `anon` never held a grant on a table a
 -- migration creates, so this migration's `REVOKE ALL … FROM anon` would be a no-op
 -- and RLS 4 would pass for a reason unrelated to the migration.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql"]}
 
 -- --------------------------------------------------------------------------
 -- Defensive pre-clean (a prior aborted run may have committed synthetic rows).
@@ -264,7 +264,7 @@ BEGIN
 
   -- ----- RLS 2c: a tenant writes NO row directly, not even a coherent one ------
   -- set_wizard_composite_members is the one writer. It accepts drafts only and runs with its owner's rights, so
-  -- the client role lost INSERT, UPDATE and DELETE in migration 20261224074000. The policy's WITH CHECK has had no
+  -- the client role lost INSERT, UPDATE and DELETE in migration 20261224056010. The policy's WITH CHECK has had no
   -- client writer since then; the two arms that held it (RLS 3 and RLS 3b) went with the grant.
   -- RED-UNDER: GRANT INSERT on the table TO authenticated. The coherent row is then accepted.
   -- RED-UNDER-M: {"arm":"RLS 2c","apply":[{"kind":"sql","stmt":"GRANT INSERT ON TABLE public.strategy_keys TO authenticated"}]}

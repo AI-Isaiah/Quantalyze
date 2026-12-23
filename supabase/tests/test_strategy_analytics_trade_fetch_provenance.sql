@@ -237,7 +237,7 @@ BEGIN
     VALUES (v_user, 'sa-tfp-arms-' || v_user || '@invalid.local');
   INSERT INTO public.profiles (id, display_name)
     VALUES (v_user, 'sa-tfp-arms') ON CONFLICT (id) DO NOTHING;
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = v_user;
   INSERT INTO public.strategies (user_id, name)
     VALUES (v_user, 'sa-tfp-arm-4') RETURNING id INTO v_sid;

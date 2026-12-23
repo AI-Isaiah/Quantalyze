@@ -326,7 +326,7 @@ BEGIN
   INSERT INTO profiles (id, display_name, email)
   VALUES (test_uid, 'b11-zero', 'test-b11-zero@quantalyze.test')
   ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name, email = EXCLUDED.email;
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = test_uid;
   INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted, is_active)
   VALUES (test_uid, 'binance', 'b11-zero', 'encrypted-blob', TRUE) RETURNING id INTO test_kid;
@@ -384,7 +384,7 @@ BEGIN
   INSERT INTO profiles (id, display_name, email)
   VALUES (test_uid, 'b11-empty', 'test-b11-empty@quantalyze.test')
   ON CONFLICT (id) DO UPDATE SET display_name = EXCLUDED.display_name, email = EXCLUDED.email;
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = test_uid;
   INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted, is_active)
   VALUES (test_uid, 'binance', 'b11-empty', 'encrypted-blob', TRUE) RETURNING id INTO test_kid;

@@ -28,7 +28,7 @@
 -- ⛔ DELIBERATELY NO DATA-READING STEP. No row is changed. The behaviour is proved by
 -- supabase/tests/test_strategy_owner_limits.sql.
 --
--- Rollback: supabase/migrations/down/20261224074000-rollback.sql (manual, off the apply path).
+-- Rollback: supabase/migrations/down/20261224056010-rollback.sql (manual, off the apply path).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -88,7 +88,7 @@ BEGIN
      OR has_table_privilege('authenticated', 'public.strategy_keys', 'DELETE')
      OR NOT has_table_privilege('authenticated', 'public.strategy_keys', 'SELECT')
      OR NOT has_table_privilege('service_role', 'public.strategy_keys', 'INSERT') THEN
-    RAISE EXCEPTION 'migration 20261224074000 failed: strategy_keys must be read-only for authenticated and writable by service_role';
+    RAISE EXCEPTION 'migration 20261224056010 failed: strategy_keys must be read-only for authenticated and writable by service_role';
   END IF;
 END
 $verify$;

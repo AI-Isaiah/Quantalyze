@@ -98,7 +98,7 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_a, 'contrib-private owner a', 'test-contrib-private-owner-a@quantalyze.test', 'allocator')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_a;
 
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
@@ -107,7 +107,7 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_b, 'contrib-private owner b', 'test-contrib-private-owner-b@quantalyze.test', 'allocator')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_b;
 
   -- Owner A's private strategy. This INSERT is the CHECK-widen probe: it throws

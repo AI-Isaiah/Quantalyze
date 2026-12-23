@@ -2,7 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261224075000_approval_before_strategy_and_share.sql
+-- source migration: 20261224056020_approval_before_strategy_and_share.sql
 CREATE FUNCTION public.require_approved_caller()
 RETURNS trigger
 LANGUAGE plpgsql

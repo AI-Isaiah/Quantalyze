@@ -319,7 +319,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-atom-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   -- 10 elements; the 6th carries a date the ::DATE cast must refuse. The
@@ -424,7 +424,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-priv-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
@@ -500,7 +500,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-pub-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
@@ -589,7 +589,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-nullstatus-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
@@ -649,7 +649,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-trades-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
@@ -711,7 +711,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-cap-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   SELECT jsonb_agg(jsonb_build_object('date', (DATE '2000-01-01' + i)::text, 'daily_return', 0.0001))
@@ -800,7 +800,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-guards-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
@@ -1214,7 +1214,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-conform-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
@@ -1275,7 +1275,7 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-namefmt-' || probe_user || '@quantalyze.test', now(), now());
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',

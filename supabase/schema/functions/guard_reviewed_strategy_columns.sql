@@ -2,7 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261224074000_reviewed_strategy_columns_locked.sql
+-- source migration: 20261224056010_reviewed_strategy_columns_locked.sql
 CREATE FUNCTION public.guard_reviewed_strategy_columns()
 RETURNS trigger
 LANGUAGE plpgsql

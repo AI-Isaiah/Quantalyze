@@ -1,6 +1,6 @@
 -- Test: what the owner of a strategy may do on their own (Phase 305 ACCESSLOCK).
--- Guards migrations 20261224074000_reviewed_strategy_columns_locked.sql and
--- 20261224075000_approval_before_strategy_and_share.sql.
+-- Guards migrations 20261224056010_reviewed_strategy_columns_locked.sql and
+-- 20261224056020_approval_before_strategy_and_share.sql.
 --
 -- WHY THIS FILE EXISTS. A strategy is reviewed before it is published, and an account is approved before it
 -- creates one. The pages and routes keep both rules. The database API answers the same user on its own
@@ -17,7 +17,7 @@
 -- Usage: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_strategy_owner_limits.sql
 --
 -- Twin schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/55-fixture-strategy-reviewed-columns.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","supabase/migrations/20261224075000_approval_before_strategy_and_share.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/55-fixture-strategy-reviewed-columns.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","supabase/migrations/20261224056020_approval_before_strategy_and_share.sql"]}
 
 BEGIN;
 
@@ -132,7 +132,7 @@ BEGIN
 
   -- ===== ARM LOCK-PUBLISHED - the owner of a published strategy changes none of the reviewed columns =====
   -- RED-UNDER: let the owner edit one more column.
-  -- RED-UNDER-M: {"arm":"LOCK-PUBLISHED","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"'draft_edited_at'];","replace":"'draft_edited_at', 'asset_class'];","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"LOCK-PUBLISHED","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"'draft_edited_at'];","replace":"'draft_edited_at', 'asset_class'];","occurrences":1}]}
   v_bad := pg_temp.ol_unlocked(u_manager, s_pub);
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (LOCK-PUBLISHED): the owner of a published strategy could change: %', v_bad;
@@ -140,7 +140,7 @@ BEGIN
 
   -- ===== ARM LOCK-PENDING - nor does the owner of one that is in review =====
   -- RED-UNDER: lock published strategies only.
-  -- RED-UNDER-M: {"arm":"LOCK-PENDING","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"OLD.status IN ('published', 'pending_review')","replace":"OLD.status IN ('published')","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"LOCK-PENDING","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"OLD.status IN ('published', 'pending_review')","replace":"OLD.status IN ('published')","occurrences":1}]}
   v_bad := pg_temp.ol_unlocked(u_manager, s_pend);
   IF v_bad IS NOT NULL THEN
     RAISE EXCEPTION 'TEST FAILED (LOCK-PENDING): the owner of a strategy in review could change: %', v_bad;
@@ -148,7 +148,7 @@ BEGIN
 
   -- ===== ARM KEEP-FORM - the owner still saves the edit form and the ownership mark on a published strategy =====
   -- RED-UNDER: take one form field off the list.
-  -- RED-UNDER-M: {"arm":"KEEP-FORM","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"'aum', ","replace":"","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"KEEP-FORM","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"'aum', ","replace":"","occurrences":1}]}
   v_res := pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET description = ''x'', category_id = %L, strategy_types = ''{a}'', subtypes = ''{a}'', markets = ''{a}'', supported_exchanges = ''{okx}'', leverage_range = ''1x'', aum = 5, max_capacity = 6, public_contact_email = ''a@b.test'', review_note = NULL, capital_ownership = ''own_capital'' WHERE id = %L', c_two, s_pub));
   IF v_res <> 'ok:1' THEN
     RAISE EXCEPTION 'TEST FAILED (KEEP-FORM): saving the edit form on a published strategy answered %, expected one row', v_res;
@@ -156,7 +156,7 @@ BEGIN
 
   -- ===== ARM LOCK-CATEGORY - nor does the owner empty the category, which would reopen the CSV classification =====
   -- RED-UNDER: drop the category condition.
-  -- RED-UNDER-M: {"arm":"LOCK-CATEGORY","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"OR (OLD.category_id IS NOT NULL AND NEW.category_id IS NULL)","replace":"","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"LOCK-CATEGORY","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"OR (OLD.category_id IS NOT NULL AND NEW.category_id IS NULL)","replace":"","occurrences":1}]}
   v_res := pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET category_id = NULL WHERE id = %L', s_pub))
         || ' ' || pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET category_id = NULL WHERE id = %L', s_pend));
   IF v_res <> '42501:strategy_reviewed_locked 42501:strategy_reviewed_locked' THEN
@@ -166,7 +166,7 @@ BEGIN
   -- ===== ARM KEEP-RENEWAL - an expired key is replaced by a new key of the same account, without archiving =====
   -- The same stored account id, then a key marked as sharing that account, then back to the key it is marked against.
   -- RED-UNDER: drop the renewal exception.
-  -- RED-UNDER-M: {"arm":"KEEP-RENEWAL","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"v_owner_may := v_owner_may || 'api_key_id'::text;","replace":"NULL;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"KEEP-RENEWAL","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"v_owner_may := v_owner_may || 'api_key_id'::text;","replace":"NULL;","occurrences":1}]}
   -- The old key is disconnected: one owner has one connected key per account.
   UPDATE public.api_keys SET venue_account_id = 'acct-1', is_active = false, disconnected_at = now() WHERE id = k_linked;
   k_same   := pg_temp.ol_key(u_manager, 'binance', 'acct-1', NULL, NULL);
@@ -184,7 +184,7 @@ BEGIN
   -- Another account, an unknown one, the same id on another exchange; for MT5 the same login on
   -- another broker server and on an unknown one.
   -- RED-UNDER: accept any key of the same exchange.
-  -- RED-UNDER-M: {"arm":"LOCK-ACCOUNT","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"OR (n.venue_account_id = o.venue_account_id\n                AND (n.exchange <> 'mt5' OR n.venue_server = o.venue_server))","replace":"OR true","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"LOCK-ACCOUNT","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"OR (n.venue_account_id = o.venue_account_id\n                AND (n.exchange <> 'mt5' OR n.venue_server = o.venue_server))","replace":"OR true","occurrences":1}]}
   k_mt5 := pg_temp.ol_key(u_manager, 'mt5', '1001', 'broker-a', NULL);
   UPDATE public.strategies SET api_key_id = k_mt5 WHERE id = s_pend;
   SELECT string_agg(r.res, ' ') INTO v_res FROM (
@@ -202,7 +202,7 @@ BEGIN
 
   -- ===== ARM KEEP-ARCHIVE - archive, change, submit again is open: the way to change a locked column =====
   -- RED-UNDER: lock archived strategies too.
-  -- RED-UNDER-M: {"arm":"KEEP-ARCHIVE","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"OLD.status IN ('published', 'pending_review')","replace":"OLD.status IN ('published', 'pending_review', 'archived')","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"KEEP-ARCHIVE","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"OLD.status IN ('published', 'pending_review')","replace":"OLD.status IN ('published', 'pending_review', 'archived')","occurrences":1}]}
   v_res := pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET status = ''archived'', review_note = NULL WHERE id = %L', s_pub))
         || ' ' || pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET asset_class = ''crypto'', api_key_id = NULL WHERE id = %L', s_pub))
         || ' ' || pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET status = ''pending_review'' WHERE id = %L', s_pub));
@@ -212,7 +212,7 @@ BEGIN
 
   -- ===== ARM KEEP-DRAFT - a draft stays open: the wizard and the key card write it as the owner =====
   -- RED-UNDER: lock drafts too.
-  -- RED-UNDER-M: {"arm":"KEEP-DRAFT","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"OLD.status IN ('published', 'pending_review')\n     AND","replace":"OLD.status IN ('published', 'pending_review', 'draft')\n     AND","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"KEEP-DRAFT","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"OLD.status IN ('published', 'pending_review')\n     AND","replace":"OLD.status IN ('published', 'pending_review', 'draft')\n     AND","occurrences":1}]}
   v_res := pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET asset_class = ''crypto'', name = ''n2'' WHERE id = %L', s_draft));
   IF v_res <> 'ok:1' THEN
     RAISE EXCEPTION 'TEST FAILED (KEEP-DRAFT): changing a draft answered %, expected one row', v_res;
@@ -220,7 +220,7 @@ BEGIN
 
   -- ===== ARM KEEP-SERVER - server code is not limited: review, key removal, nightly jobs, erasure =====
   -- RED-UNDER: let the role check miss this arm's write.
-  -- RED-UNDER-M: {"arm":"KEEP-SERVER","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"IF current_user NOT IN ('authenticated', 'anon') THEN","replace":"IF current_user NOT IN ('authenticated', 'anon') AND NEW.name <> 'n3' THEN","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"KEEP-SERVER","apply":[{"kind":"edit","file":"supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","find":"IF current_user NOT IN ('authenticated', 'anon') THEN","replace":"IF current_user NOT IN ('authenticated', 'anon') AND NEW.name <> 'n3' THEN","occurrences":1}]}
   v_res := pg_temp.ol_try(NULL, format('UPDATE public.strategies SET asset_class = ''traditional'', name = ''n3'', start_date = ''2025-01-01'' WHERE id = %L', s_pend));
   IF v_res <> 'ok:1' THEN
     RAISE EXCEPTION 'TEST FAILED (KEEP-SERVER): a server write on a strategy in review answered %, expected one row', v_res;
@@ -245,7 +245,7 @@ BEGIN
 
   -- ===== ARM APPROVE-RPC - nor through a function that runs with its owner rights =====
   -- RED-UNDER: look at the role instead of the signed-in user.
-  -- RED-UNDER-M: {"arm":"APPROVE-RPC","apply":[{"kind":"edit","file":"supabase/migrations/20261224075000_approval_before_strategy_and_share.sql","find":"IF v_caller IS NOT NULL\n","replace":"IF current_setting('role') = 'authenticated'\n","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"APPROVE-RPC","apply":[{"kind":"edit","file":"supabase/migrations/20261224056020_approval_before_strategy_and_share.sql","find":"IF v_caller IS NOT NULL\n","replace":"IF current_setting('role') = 'authenticated'\n","occurrences":1}]}
   -- finalize_csv_strategy_with_returns inserts as its owner while the session still names the caller.
   v_res := pg_temp.ol_try_as_owner(u_waiting, format(c_new, u_waiting));
   IF v_res <> '42501:account_not_approved' THEN
@@ -270,7 +270,7 @@ BEGIN
 
   -- ===== ARM KEEP-REVOKE - it still revokes a link =====
   -- RED-UNDER: check approval on every change of revoked_at.
-  -- RED-UNDER-M: {"arm":"KEEP-REVOKE","apply":[{"kind":"edit","file":"supabase/migrations/20261224075000_approval_before_strategy_and_share.sql","find":"FOR EACH ROW WHEN (NEW.revoked_at IS NULL) EXECUTE","replace":"FOR EACH ROW EXECUTE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"KEEP-REVOKE","apply":[{"kind":"edit","file":"supabase/migrations/20261224056020_approval_before_strategy_and_share.sql","find":"FOR EACH ROW WHEN (NEW.revoked_at IS NULL) EXECUTE","replace":"FOR EACH ROW EXECUTE","occurrences":1}]}
   v_res := pg_temp.ol_try(u_waiting, format('SELECT * FROM public.revoke_strategy_share(%L)', s_wait_c));
   IF v_res <> 'ok:1' THEN
     RAISE EXCEPTION 'TEST FAILED (KEEP-REVOKE): an account that waits for approval could not revoke its link (%)', v_res;
@@ -278,7 +278,7 @@ BEGIN
 
   -- ===== ARM APPROVE-BOTH - the role `both` needs both approvals =====
   -- RED-UNDER: accept either approval for `both`.
-  -- RED-UNDER-M: {"arm":"APPROVE-BOTH","apply":[{"kind":"edit","file":"supabase/migrations/20261224075000_approval_before_strategy_and_share.sql","find":"p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status","replace":"p.role = 'both' AND p.allocator_status = 'verified' OR p.manager_status","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"APPROVE-BOTH","apply":[{"kind":"edit","file":"supabase/migrations/20261224056020_approval_before_strategy_and_share.sql","find":"p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status","replace":"p.role = 'both' AND p.allocator_status = 'verified' OR p.manager_status","occurrences":1}]}
   v_res := pg_temp.ol_try(u_half, format(c_new, u_half));
   IF v_res <> '42501:account_not_approved' THEN
     RAISE EXCEPTION 'TEST FAILED (APPROVE-BOTH): a `both` account with one approval created a strategy: %, expected 42501:account_not_approved', v_res;
@@ -286,7 +286,7 @@ BEGIN
 
   -- ===== ARM KEEP-APPROVED - an admin and every approved role still create =====
   -- RED-UNDER: forget the admin.
-  -- RED-UNDER-M: {"arm":"KEEP-APPROVED","apply":[{"kind":"edit","file":"supabase/migrations/20261224075000_approval_before_strategy_and_share.sql","find":"(p.is_admin\n               OR (p.role","replace":"(FALSE\n               OR (p.role","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"KEEP-APPROVED","apply":[{"kind":"edit","file":"supabase/migrations/20261224056020_approval_before_strategy_and_share.sql","find":"(p.is_admin\n               OR (p.role","replace":"(FALSE\n               OR (p.role","occurrences":1}]}
   SELECT string_agg(x.who || '=' || x.res, ', ' ORDER BY x.who) INTO v_bad
     FROM (SELECT w.who, pg_temp.ol_try(w.id, format(c_new, w.id)) AS res
             FROM (VALUES ('admin', u_admin), ('allocator', u_allocator), ('both', u_both), ('manager', u_manager)) AS w(who, id)) x
@@ -297,7 +297,7 @@ BEGIN
 
   -- ===== ARM KEEP-NO-USER - a session with no signed-in user is not limited: admin import, service role =====
   -- RED-UNDER: require a caller always.
-  -- RED-UNDER-M: {"arm":"KEEP-NO-USER","apply":[{"kind":"edit","file":"supabase/migrations/20261224075000_approval_before_strategy_and_share.sql","find":"IF v_caller IS NOT NULL\n     AND NOT","replace":"IF (v_caller IS NOT NULL OR to_jsonb(NEW) ->> 'name' = 'ownerlimits new')\n     AND NOT","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"KEEP-NO-USER","apply":[{"kind":"edit","file":"supabase/migrations/20261224056020_approval_before_strategy_and_share.sql","find":"IF v_caller IS NOT NULL\n     AND NOT","replace":"IF (v_caller IS NOT NULL OR to_jsonb(NEW) ->> 'name' = 'ownerlimits new')\n     AND NOT","occurrences":1}]}
   v_res := pg_temp.ol_try(NULL, format(c_new, u_waiting));
   IF v_res <> 'ok:1' THEN
     RAISE EXCEPTION 'TEST FAILED (KEEP-NO-USER): a server insert for an account that waits for approval answered %, expected one row', v_res;

@@ -1,4 +1,4 @@
--- Rollback for 20261224075000_approval_before_strategy_and_share.sql (Phase 305 ACCESSLOCK).
+-- Rollback for 20261224056020_approval_before_strategy_and_share.sql (Phase 305 ACCESSLOCK).
 -- MANUAL ONLY: this directory is off the auto-apply path. It restores the wider access that was in force before.
 
 BEGIN;

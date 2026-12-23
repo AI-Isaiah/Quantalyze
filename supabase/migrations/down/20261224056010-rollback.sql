@@ -1,4 +1,4 @@
--- Rollback for 20261224074000_reviewed_strategy_columns_locked.sql (Phase 305 ACCESSLOCK).
+-- Rollback for 20261224056010_reviewed_strategy_columns_locked.sql (Phase 305 ACCESSLOCK).
 -- MANUAL ONLY: this directory is off the auto-apply path. It restores the wider access that was in force before.
 
 BEGIN;

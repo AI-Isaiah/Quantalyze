@@ -1,14 +1,14 @@
 # Changelog
 
-## [0.133.162.94] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
+## [0.133.162.101] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
 
 **Merging applies three migrations to TEST and then to PROD.** They add two trigger functions and three triggers, make one table read-only for signed-in users and drop one unused storage policy. No existing function is replaced, no content of a row changes, and no figure moves (P-12).
 
 ### Security
-- **A published or pending strategy keeps the columns its figures and its identity rest on** (`20261224074000_reviewed_strategy_columns_locked.sql`). Its owner still edits what the edit form saves, the contact address, the ownership mark and the status. The linked key can be replaced by another key of the same exchange account, because credentials expire; a key of another or an unknown account is refused. The account is the one our server stored when it checked the key. Every other column is fixed until the strategy is archived, changed and submitted for review again. The category can be changed but not emptied. A column added later is fixed until someone adds it to the list. The service role, the database's own functions, key removal and the erasure are not limited.
+- **A published or pending strategy keeps the columns its figures and its identity rest on** (`20261224056010_reviewed_strategy_columns_locked.sql`). Its owner still edits what the edit form saves, the contact address, the ownership mark and the status. The linked key can be replaced by another key of the same exchange account, because credentials expire; a key of another or an unknown account is refused. The account is the one our server stored when it checked the key. Every other column is fixed until the strategy is archived, changed and submitted for review again. The category can be changed but not emptied. A column added later is fixed until someone adds it to the list. The service role, the database's own functions, key removal and the erasure are not limited.
 - **The member keys of a composite are written by `set_wizard_composite_members` only.** Signed-in users keep reading their own rows.
-- **An account that waits for approval creates no strategy and no share link** (`20261224075000_approval_before_strategy_and_share.sql`). The pages and routes that create a strategy already asked for approval; the share route now asks too, and the database holds the rule for both. Nothing in the sign-up path needs a strategy before approval. Existing strategies and links stay as they are, and a link can always be revoked.
-- **No client uploads files to storage** (`20261224076000_no_client_upload_to_storage.sql`). The bucket `portfolio-documents` belonged to a page removed in Phase 195 and is empty; its upload policy is gone. Personal-data exports are written by the server as before.
+- **An account that waits for approval creates no strategy and no share link** (`20261224056020_approval_before_strategy_and_share.sql`). The pages and routes that create a strategy already asked for approval; the share route now asks too, and the database holds the rule for both. Nothing in the sign-up path needs a strategy before approval. Existing strategies and links stay as they are, and a link can always be revoked.
+- **No client uploads files to storage** (`20261224056030_no_client_upload_to_storage.sql`). The bucket `portfolio-documents` belonged to a page removed in Phase 195 and is empty; its upload policy is gone. Personal-data exports are written by the server as before.
 
 ### Changed
 - While a strategy is published or in review, "Change key…" on its edit page lists only keys of the same exchange account. The card says how to renew an expired key, and how to use a different account: archive the strategy, change the key and submit it again, or use the contact form while it is in review. Resync stays.
@@ -16,7 +16,7 @@
 
 ### Tests
 - New gate `test_strategy_owner_limits.sql`, 18 arms, each with a twin. New arm `STORAGE-WRITE` in `test_direct_database_access.sql`. In `test_strategy_keys_rls.sql` the three arms over a user's direct write became one arm that expects the refusal. Nine older gates and the live-database helpers seed approved accounts.
-- `FILES_FLOOR` 114 → 115, `ARMS_FLOOR` 1455 → 1474; `sql-tests`: `SENTINEL_FLOOR` 50 → 51, `ARMS_FLOOR` 902 → 921. Two dated `snapshot-only` rows wait for the re-dump.
+- `FILES_FLOOR` 114 → 115, `ARMS_FLOOR` 1459 → 1478; `sql-tests`: `SENTINEL_FLOOR` 50 → 51, `ARMS_FLOOR` 906 → 925. Two dated `snapshot-only` rows wait for the re-dump.
 
 ### Notes
 - A new key of the same account is refused until the daily check has marked the old key as expired. The card says to try again the next day. Recorded as `[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` in `TODOS.md`.
@@ -34,6 +34,39 @@ No migration, and no figure moves.
 
 ### Notes
 - This ships before the database rule that fixes the reviewed columns, so a CSV submission keeps its details whichever of the two is live first.
+
+## [0.133.162.90] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 6e8fb817
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51340802124`, after the PROD apply of merge `6e8fb817`: sha256 `ee4d5008…` → `c128b492…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 165 → 165, distinct function names 163 → 163, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056000_bridge_outcomes_stay_valid_and_owned.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.89 → 0.133.162.90.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=376 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 165 — MATCH 162, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51340802124` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51340802124` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.89] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held one outcome on 2026-12-23, and it meets the new constraints.
+
+### Fixed
+- **Deleting a decision to remove or change a holding no longer fails with 23514.** Such a decision names no strategy, so the delete left an outcome with neither. The former decision's id now counts, and the outcome stays.
+- **A stored outcome no longer becomes invalid by its age.** The 365-day limit counted from today, so once an outcome's date was a year old, deleting its decision or changing any column failed with 23514. The limit now counts from the day of recording. The outcome route still counts from today, so posting an old outcome again is refused there; the page offers no such edit.
+- **A measured delta does not follow an outcome to another strategy or decision.** The row is measured again instead of showing one strategy with another's result.
+
+### Security
+- **A signed-in allocator writes only the nine columns the outcome route sends**, by grant. Before, a direct database call could write its own measured deltas or the duplicate-guard key. `anon` writes nothing.
+
+### Tests
+- Four new twinned arms, `OD9` to `OD12`, in `test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12); each goes red on its own mutation. `ARMS_FLOOR` 1455 -> 1459, and the `sql-tests` anti-skip floor 902 -> 906.
+
+### Notes
+- Closed in `TODOS.md`: `164.9.3.1-VOLUNTARY-REMOVE-23514` and `164.9.3.1-HOLDING-REF-DIRECT-UPDATE`. Booked: `309-OUTCOME-EDIT-DATE-LIMIT`, the route's own date limit.
+- The dated `stamp_strategy_draft_edit` row in `NAME_SET_RATCHET` is deleted: its re-dump is on main.
+- The rollback is `supabase/migrations/down/20261224056000-rollback.sql`.
 
 ## [0.133.162.88] - 2026-12-23 — Phase 313: a finished year is named, so 1 January does not show 2026's return as "Year-to-date"
 

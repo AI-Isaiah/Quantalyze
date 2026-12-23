@@ -148,7 +148,7 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_a, 'csv dup a', 'test-csv-dup-' || uid_a || '@quantalyze.test', 'manager')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_a;
 
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
@@ -157,7 +157,7 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid_b, 'csv dup b', 'test-csv-dup-' || uid_b || '@quantalyze.test', 'manager')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
-  -- Approved, because an account that waits for approval creates no strategy and no share (20261224075000).
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
   UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid_b;
 
   -- ======================================================================

@@ -1,4 +1,4 @@
--- Rollback for 20261224076000_no_client_upload_to_storage.sql (Phase 305 ACCESSLOCK).
+-- Rollback for 20261224056030_no_client_upload_to_storage.sql (Phase 305 ACCESSLOCK).
 -- MANUAL ONLY: this directory is off the auto-apply path. It restores the wider access that was in force before.
 
 BEGIN;

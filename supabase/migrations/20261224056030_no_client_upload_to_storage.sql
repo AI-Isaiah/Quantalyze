@@ -11,7 +11,7 @@
 -- IF EXISTS because the baseline dump carries schema public only, so a database restored from it may lack the policy.
 -- The behaviour is proved by the arm STORAGE-WRITE of supabase/tests/test_direct_database_access.sql.
 --
--- Rollback: supabase/migrations/down/20261224076000-rollback.sql (manual, off the apply path).
+-- Rollback: supabase/migrations/down/20261224056030-rollback.sql (manual, off the apply path).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

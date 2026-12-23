@@ -18,7 +18,7 @@
 -- ⛔ DELIBERATELY NO DATA-READING STEP. No row is changed. The behaviour is proved by
 -- supabase/tests/test_strategy_owner_limits.sql.
 --
--- Rollback: supabase/migrations/down/20261224075000-rollback.sql (manual, off the apply path).
+-- Rollback: supabase/migrations/down/20261224056020-rollback.sql (manual, off the apply path).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';

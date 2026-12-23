@@ -2200,27 +2200,11 @@ Re-registering the cron job gives it a fresh PROD jobid and moves `supabase/test
 as booked, latent work. Recorded in CONTEXT ("Research clarifications") and in the ROADMAP phase section.
 **Owner / Trigger:** the first caller that enqueues with parents, or any PROD `compute_jobs` row with parents.
 
-### 164.9.3.1-VOLUNTARY-REMOVE-23514 — deleting a voluntary_remove decision fails 23514 through the same ON DELETE SET NULL cascade (booked 2026-10-15, FANINGRAPH research)
+### 309-OUTCOME-EDIT-DATE-LIMIT — posting an outcome again is refused once its date is a year old (booked 2026-12-23, Phase 309 verification, LOW IMPACT)
 
-**Failure scenario.** The outcome of a `voluntary_remove` decision has `strategy_id IS NULL`. Deleting the decision
-makes the `ON DELETE SET NULL` foreign key null `match_decision_id`, which leaves `strategy_id IS NULL AND
-match_decision_id IS NULL` and violates `bridge_outcomes_kind_rejected` / `bridge_outcomes_kind_allocated`. Lane result:
-`23514`. The admin decisions route cannot reach it (it requires a strategy id), and the option this phase takes for
-the 23505 (re-keying the index on a preserved former decision id) does not change it.
-**Fix.** Decide what a voluntary-remove outcome should become when its decision is deleted (keep it with a former
-decision id, or refuse the delete with a named error), then make the CHECKs and the cascade agree.
-**Owner / Trigger:** the next phase that adds a delete path for voluntary decisions.
+**Reading.** Migration `20261224056000` counts the 365-day limit on `bridge_outcomes.allocated_at` from the day of recording. `POST /api/bridge/outcome` counts from today in its schema, and so does `ALLOCATED_FIELDS` in `src/lib/bridge-outcome-schema.ts`. Relaxing them is not enough: the route upserts, and PostgreSQL checks the proposed row, whose `created_at` is now, before it looks for the conflict. No page offers an edit of a recorded outcome, and PROD held one outcome on 2026-12-23, recorded that day.
 
-### 164.9.3.1-HOLDING-REF-DIRECT-UPDATE — an owner can bypass the md-NULL duplicate guard by updating original_holding_ref directly (booked 2026-10-15, FANINGRAPH research, reasoned and not measured)
-
-**Failure scenario.** `bridge_outcomes_update_own` plus the table-level UPDATE grant let an allocator change
-`original_holding_ref` on its own `match_decision_id IS NULL` row. `bridge_outcomes_sync_holding_ref_trigger` fires on
-`INSERT OR UPDATE OF match_decision_id` only, so it does not run for that column, and a second born-NULL row with the
-same `(allocator, strategy)` then passes the partial unique index under a different holding key. Pre-existing. This
-phase makes the NEW column `former_match_decision_id` trigger-owned but leaves `original_holding_ref` as it is.
-**Fix.** Measure first. If it reproduces, extend the sync trigger to `UPDATE OF original_holding_ref` (or revoke the
-column UPDATE from `authenticated`).
-**Owner / Trigger:** the next phase touching the sync trigger.
+**Owner / Trigger:** the first page that lets an allocator edit a recorded outcome. **Closed when:** the route updates an existing outcome instead of upserting it, and checks the date only when it is new or changed, with a test for an outcome older than a year.
 
 ### 164.9.3.1-FL8-SEAM-RESTORE — the FL8 arm renames the lock helper and restores it in a DO block, so an error before the restore leaves the wrapper installed (booked 2026-10-16, FANINGRAPH round-4 review, accepted by the founder brief)
 
