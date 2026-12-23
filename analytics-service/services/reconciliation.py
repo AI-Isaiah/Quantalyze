@@ -232,6 +232,20 @@ def stale_sync_report(
     )
 
 
+def fills_in_window(
+    fills: list[dict[str, Any]], start: datetime, end: datetime
+) -> list[dict[str, Any]]:
+    """The fills from ``start`` to ``end``, both included. A fill whose time cannot be read
+    is kept: dropping it here would hide it from the diff."""
+    first, last = start.timestamp() * 1000, end.timestamp() * 1000
+    kept = []
+    for row in fills:
+        at = _to_ms(_f(row, "timestamp", "ts", "datetime"))
+        if at is None or first <= at <= last:
+            kept.append(row)
+    return kept
+
+
 def diff_strategy_fills(
     strategy_id: str,
     date_range: tuple[datetime, datetime],

@@ -19905,6 +19905,7 @@ async def _reconcile_window(
             .eq("strategy_id", strategy_id)
             .eq("is_fill", True)
             .gte("timestamp", since_iso)
+            .lte("timestamp", until.isoformat())
         )
         return paginated_select(
             builder,
@@ -19917,25 +19918,30 @@ async def _reconcile_window(
     db_fills = await db_execute(_load_db_fills)
 
     # Step 3: run the pure-function diff.
-    from services.reconciliation import diff_strategy_fills
+    from services.reconciliation import diff_strategy_fills, fills_in_window
 
     return diff_strategy_fills(
         strategy_id=strategy_id,
         date_range=(since, until),
-        exchange_fills=exchange_fills,
+        # A venue read has no end: it answers up to now.
+        exchange_fills=fills_in_window(exchange_fills, since, until),
         db_fills=db_fills,
     )
 
 
 async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
-    """Compare live exchange fills against stored `trades` rows for the past 24h.
+    """Compare live exchange fills against stored `trades` rows.
+
+    The compared window is the 25 hours that END at the strategy's last fill sync: a later
+    fill cannot be stored yet. When that sync is more than 24 hours old, or not known,
+    nothing is compared and the report is one `stale_sync` entry (steps 1 to 3 are skipped).
 
     Pre-flight: same as sync_trades (strategy + api_key load, circuit
     breaker, decrypt, exchange create). Then:
       1. Fetch raw fills from the exchange via services.exchange.fetch_raw_trades
          (the same seam sync_trades uses — fill-level, not daily aggregates).
       2. Select `trades` rows for this strategy with is_fill=true and
-         timestamp in the past 24h.
+         timestamp in that window.
       3. Call services.reconciliation.diff_strategy_fills to classify
          each mismatch (two-stage: PRIMARY by fill_id, SECONDARY by tuple
          with id_drift/N:M review escalation).
@@ -19993,7 +19999,7 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
     try:
         last_fill_sync = await db_execute(_load_last_fill_sync)
         if last_fill_sync is not None and now - last_fill_sync <= timedelta(hours=24):
-            until = now
+            until = last_fill_sync
     finally:
         if until is None:  # no venue read follows, so nothing else closes the handle
             try:
@@ -20001,12 +20007,15 @@ async def run_reconcile_strategy_job(job: dict[str, Any]) -> DispatchResult:
             except Exception:  # pragma: no cover - defensive cleanup
                 pass
 
+    run_date = now.strftime("%Y-%m-%d")
     if until is None:
         from services.reconciliation import stale_sync_report
 
-        report = stale_sync_report(strategy_id, now.strftime("%Y-%m-%d"), last_fill_sync)
+        report = stale_sync_report(strategy_id, run_date, last_fill_sync)
     else:
-        report = await _reconcile_window(ctx, strategy_id, until - timedelta(hours=24), until)
+        # The extra hour covers a sync that starts later than the night before.
+        report = await _reconcile_window(ctx, strategy_id, until - timedelta(hours=25), until)
+        report.report_date = run_date  # not the window's end, which can be yesterday
 
     # Step 4: UPSERT the report row.
     def _upsert_report() -> None:
