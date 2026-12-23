@@ -5,7 +5,7 @@ import { render, screen } from "@testing-library/react";
  * Phase 235 HOLD-04. When the dashboard's marker read fails, the Holdings rows
  * are KEPT (hiding them would blank the book), so the Positions section carries
  * one sentence saying the rows may include an account's positions from an earlier
- * day. Without it the Allocation equity header and every row below would be shown
+ * day. Without it the Positions header's read day and every row below would be shown
  * silently as if each account's newest day had been checked. Each arm fails if the
  * note goes missing, shows without rows, shows when the read succeeded, or sits
  * somewhere that no longer qualifies the header and the tables.
@@ -81,10 +81,10 @@ describe("HoldingsTabPanel: the unpriced-check note follows a failed marker read
     expect(note.className).not.toContain("md:block");
   });
 
-  it("V2: follows the Allocation equity header and precedes the first table of the Positions section", () => {
+  it("V2: follows the Positions header and precedes the first table of the Positions section", () => {
     renderPanel([spot("BTC", 40_000)], { holdingsUnpricedCheckFailed: true });
     const note = screen.getByTestId(NOTE);
-    const header = screen.getByTestId("positions-book-equity");
+    const header = screen.getByTestId("positions-header");
     const table = (document.querySelector("section#positions") as HTMLElement).querySelector("table");
     expect(table).not.toBeNull();
     expect(header.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
@@ -100,7 +100,7 @@ describe("HoldingsTabPanel: the unpriced-check note follows a failed marker read
 
   it("V4: flag false, and flag absent, show nothing and leave no id marker in the DOM", () => {
     const { unmount } = renderPanel([spot("BTC", 40_000)], { holdingsUnpricedCheckFailed: false });
-    expect(screen.getByTestId("positions-book-equity")).not.toBeNull();
+    expect(screen.getByTestId("positions-header")).not.toBeNull();
     expect(screen.queryByTestId(NOTE)).toBeNull();
     expect(document.querySelector(ID_SELECTOR)).toBeNull();
     unmount();

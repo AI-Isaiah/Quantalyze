@@ -9,6 +9,11 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // a key, or holds the book at its last complete read, the Overview names the
 // key (the owner's own label) and the day the total counts it through, in the
 // founder-approved sentences. Muted, never a warning.
+//
+// Phase 289 plan 08 (G7, BAUM-03): those sentences MOVED into S3 "Not in AUM", one line
+// per key (the old note joined keys sharing a clause), and the old
+// `dashboard-failing-key-note` mount is gone, so one fact prints once. The sentences
+// are the registry's, unchanged.
 // ---------------------------------------------------------------------------
 
 import { vi } from "vitest";
@@ -98,7 +103,8 @@ const E = (
   day: string | null = "2026-06-03",
 ): Exit => ({ apiKeyId: `id-${label}`, label, reason, day });
 
-const TID = "dashboard-failing-key-note";
+const TID = "aum-not-in-aum";
+const OLD_TID = "dashboard-failing-key-note";
 
 // Phase 199 plan 03 (CD-05): each clause ends with its one action, per clause kind.
 const ACT_FAILING = "Reconnect the key on the Exchanges page.";
@@ -119,47 +125,58 @@ function renderWith(
   );
 }
 
-describe("AllocationDashboardV2: the key the total stopped counting is named (186 SC-4)", () => {
+/** The S3 lines, one <p> per key. */
+const linesOf = () =>
+  Array.from(screen.getByTestId(TID).querySelectorAll("p[data-degrade-id]")) as HTMLElement[];
+
+describe("AllocationDashboardV2: the key the total stopped counting is named in S3 (186 SC-4, 289-08 G7)", () => {
   afterEach(() => cleanup());
 
   it("one sync-failing key: the approved sentence with the label and the formatted day", () => {
     renderWith([E("Main")]);
-    const note = screen.getByTestId(TID);
-    expect(note.textContent).toBe(
+    const [line, ...rest] = linesOf();
+    expect(rest).toHaveLength(0);
+    expect(line.textContent).toBe(
       "The total counts Main through Jun\u00a03,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
     );
-    expect(note.getAttribute("role")).toBe("status");
-    expect(note.tagName).toBe("P");
-    expect(note.className).toBe("mb-3 px-1 text-sm text-text-secondary");
+    expect(line.getAttribute("role")).toBeNull();
+    expect(line.tagName).toBe("P");
+    expect(line.className).toContain("max-w-prose");
+    expect(line.className).toContain("text-sm text-text-secondary");
+    expect(screen.getByTestId(TID).firstElementChild?.textContent).toBe("Not in AUM");
   });
 
   it("a read that came back incomplete: the total holds the last complete day", () => {
     renderWith([E("Main", "read_incomplete")]);
-    expect(screen.getByTestId(TID).textContent).toBe(
+    expect(linesOf()[0].textContent).toBe(
       "The total counts Main through Jun\u00a03,\u00a02026: the latest read of its exchange history came back incomplete, so the total holds its last complete day. " + ACT_INCOMPLETE,
     );
   });
 
   it("no day (the key never counted): the total leaves it out, for either reason", () => {
     renderWith([E("Main", "sync_failing", null)]);
-    expect(screen.getByTestId(TID).textContent).toBe(
+    expect(linesOf()[0].textContent).toBe(
       "The total leaves out Main: its exchange key has not returned a complete history yet. " + ACT_UNDATED,
     );
     cleanup();
     renderWith([E("Main", "read_incomplete", null)]);
-    expect(screen.getByTestId(TID).textContent).toBe(
+    expect(linesOf()[0].textContent).toBe(
       "The total leaves out Main: its exchange key has not returned a complete history yet. " + ACT_UNDATED,
     );
   });
 
-  it("keys sharing a reason and a day are one clause and take 'their'", () => {
+  it("keys sharing a reason and a day get one line each (S3 is one <p> per key), ordered by label", () => {
     renderWith([E("Main"), E("Alpha"), E("Zed")]);
-    expect(screen.getByTestId(TID).textContent).toBe(
-      "The total counts Alpha, Main and Zed through Jun\u00a03,\u00a02026: their exchange key is failing to sync, so their capital is no longer counted after that day. " + ACT_FAILING,
+    expect(linesOf().map((l) => l.textContent)).toEqual(
+      ["Alpha", "Main", "Zed"].map(
+        (label) =>
+          `The total counts ${label} through Jun\u00a03,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. ` +
+          ACT_FAILING,
+      ),
     );
   });
 
-  it("keys that differ in day or reason get their own sentence, each tied to its own day", () => {
+  it("keys that differ in day or reason each get their own line, tied to their own day, ordered by label", () => {
     renderWith([
       E("Main", "sync_failing", "2026-06-03"),
       E("Alpha", "sync_failing", "2026-06-01"),
@@ -167,33 +184,40 @@ describe("AllocationDashboardV2: the key the total stopped counting is named (18
       E("Beta", "sync_failing", null),
       E("Gamma", "read_incomplete", null),
     ]);
-    expect(screen.getByTestId(TID).textContent).toBe(
-      [
-        "The total counts Alpha through Jun\u00a01,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
-        "The total counts Main through Jun\u00a03,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
-        "The total counts Zed through Jun\u00a03,\u00a02026: the latest read of its exchange history came back incomplete, so the total holds its last complete day. " + ACT_INCOMPLETE,
-        "The total leaves out Beta and Gamma: their exchange key has not returned a complete history yet. " + ACT_UNDATED,
-      ].join(" "),
-    );
+    expect(linesOf().map((l) => l.textContent)).toEqual([
+      "The total counts Alpha through Jun\u00a01,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
+      "The total leaves out Beta: its exchange key has not returned a complete history yet. " + ACT_UNDATED,
+      "The total leaves out Gamma: its exchange key has not returned a complete history yet. " + ACT_UNDATED,
+      "The total counts Main through Jun\u00a03,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
+      "The total counts Zed through Jun\u00a03,\u00a02026: the latest read of its exchange history came back incomplete, so the total holds its last complete day. " + ACT_INCOMPLETE,
+    ]);
   });
 
-  it("each clause kind carries its own registry id, and each clause its own action link", () => {
+  it("each clause kind carries its own registry id, and each line its own action link", () => {
     renderWith([
       E("Main", "sync_failing", "2026-06-03"),
       E("Zed", "read_incomplete", "2026-06-03"),
       E("Beta", "sync_failing", null),
     ]);
     const note = screen.getByTestId(TID);
-    const ids = Array.from(note.querySelectorAll("[data-degrade-id]")).map((n) =>
-      n.getAttribute("data-degrade-id"),
-    );
-    expect(ids).toEqual([
+    expect(linesOf().map((n) => n.getAttribute("data-degrade-id"))).toEqual([
+      "allocation.failing-key-undated",
       "allocation.failing-key-sync-failing",
       "allocation.failing-key-read-incomplete",
-      "allocation.failing-key-undated",
     ]);
-    // One reconnect link per clause: the action is a link, not just words.
+    // One reconnect link per line: the action is a link, not just words.
     expect(note.querySelectorAll('a[href="/profile?tab=exchanges"]')).toHaveLength(3);
+  });
+
+  // Phase 289 plan 08 (G7, Rule 9; N8-D): one fact, one sentence. The note's old mount is gone,
+  // and a failing-key line renders nowhere but inside S3.
+  it("once: no element carries the old note's test id, and the failing-key ids appear only inside S3", () => {
+    const { container } = renderWith([E("Main"), E("Zed", "read_incomplete"), E("Beta", "sync_failing", null)]);
+    expect(container.querySelector(`[data-testid="${OLD_TID}"]`)).toBeNull();
+    const all = Array.from(container.querySelectorAll('[data-degrade-id^="allocation.failing-key-"]'));
+    expect(all).toHaveLength(3);
+    const s3 = screen.getByTestId(TID);
+    for (const el of all) expect(s3.contains(el)).toBe(true);
   });
 
   // Founder rule (CD-05): a revoked key affects only itself. With two keys on the
@@ -227,13 +251,14 @@ describe("AllocationDashboardV2: the key the total stopped counting is named (18
   it("renders nothing while the book is rebuilding, whatever the list holds", () => {
     renderWith([E("Main")], "rebuilding");
     expect(screen.queryByTestId(TID)).toBeNull();
+    expect(screen.queryByTestId(OLD_TID)).toBeNull();
   });
 
   // Phase 198 plan 09 (D-01, one fact one sentence). The missing-data message
-  // names a key for its range, so the exit note must not name it again; an exit
-  // the message does not name keeps its sentence. Without the filter the same
-  // key would be named twice, in two phrasings, one line apart.
-  describe("a key the missing-data message names is not named again by the exit note", () => {
+  // names a key for its range, so S3 must not name it again; an exit the message
+  // does not name keeps its sentence. Without the filter the same key would be
+  // named twice, in two phrasings, one line apart.
+  describe("a key the missing-data message names is not named again by S3", () => {
     const keyRow = (id: string, label: string) => ({
       id,
       exchange: "okx",
@@ -251,7 +276,7 @@ describe("AllocationDashboardV2: the key the total stopped counting is named (18
       ranges: [{ from: "2026-06-04", to: "2026-06-10" }],
     });
     const GAP_LINE =
-      "OKX — Main: no data for Jun\u00a04,\u00a02026 – Jun\u00a010,\u00a02026. Reconnect the key on the Exchanges page or wait for the next sync.";
+      "OKX \u2014 Main: no data for Jun\u00a04,\u00a02026 \u2013 Jun\u00a010,\u00a02026. Reconnect the key on the Exchanges page or wait for the next sync.";
 
     function renderGaps(exits: Exit[], gaps: ReturnType<typeof gapFor>[] | undefined) {
       return render(
@@ -265,33 +290,34 @@ describe("AllocationDashboardV2: the key the total stopped counting is named (18
       );
     }
 
-    it("K1 named by a gap: the message names K1 and the exit note does not render", () => {
+    it("K1 named by a gap: the message names K1 and S3 does not render", () => {
       renderGaps([E("Main")], [gapFor("id-Main")]);
       expect(screen.getByTestId("overview-missing-data").textContent).toContain(GAP_LINE);
       expect(screen.queryByTestId(TID)).toBeNull();
     });
 
-    it("a second exit with no gap entry: the exit note renders and names that key only", () => {
+    it("a second exit with no gap entry: S3 renders and names that key only", () => {
       renderGaps([E("Main"), E("Zed")], [gapFor("id-Main")]);
       expect(screen.getByTestId("overview-missing-data").textContent).toContain(GAP_LINE);
-      const note = screen.getByTestId(TID);
-      expect(note.textContent).toBe(
-        "The total counts Zed through Jun\u00a03,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
+      const [line, ...rest] = linesOf();
+      expect(rest).toHaveLength(0);
+      expect(line.textContent).toBe(
+        "The total counts OKX \u2014 Zed through Jun\u00a03,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
       );
-      expect(note.textContent).not.toContain("Main");
+      expect(line.textContent).not.toContain("Main");
     });
 
-    it("a gap whose key the owner's list does not label names nothing, so the exit note keeps that key", () => {
+    it("a gap whose key the owner's list does not label names nothing, so S3 keeps that key", () => {
       renderGaps([E("Ghost")], [gapFor("id-Ghost")]);
       expect(screen.queryByTestId("overview-missing-data")).toBeNull();
       expect(screen.getByTestId(TID).textContent).toContain("Ghost");
     });
 
-    it("no gaps at all (a legacy payload): the exit note renders exactly as it did", () => {
+    it("no gaps at all (a legacy payload): S3 renders the line exactly as the note did", () => {
       renderGaps([E("Main")], undefined);
       expect(screen.queryByTestId("overview-missing-data")).toBeNull();
-      expect(screen.getByTestId(TID).textContent).toBe(
-        "The total counts Main through Jun\u00a03,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
+      expect(linesOf()[0].textContent).toBe(
+        "The total counts OKX \u2014 Main through Jun\u00a03,\u00a02026: its exchange key is failing to sync, so its capital is no longer counted after that day. " + ACT_FAILING,
       );
     });
   });

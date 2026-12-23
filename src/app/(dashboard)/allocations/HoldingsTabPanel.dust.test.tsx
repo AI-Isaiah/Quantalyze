@@ -9,6 +9,11 @@ import { keyAttentionChipLabel } from "@/lib/closed-sets";
  * never "small"), and that every total, count and note is identical whether the
  * dust is hidden or shown. A table that filtered its rows array instead of
  * skipping ids would move the derivatives footer and fail the totals case.
+ *
+ * 289-10 (G4, EXPO-02): the 0.1% test divides by AUM, the curve's last point
+ * (`allocationAum`), never by the holdings sum. The cases that exercise the share
+ * pass the AUM through `renderBook`'s second argument; without one the AUM is a
+ * dash and only the $50 test applies.
  */
 
 vi.mock("@/components/portfolio/PortfolioOptimizer", () => ({
@@ -59,7 +64,10 @@ const KEYS = [
   { id: "key-bad", sync_status: "revoked", exchange: "binance", label: "Old" },
 ];
 
-function payload(holdingsSummary: Row[]) {
+/** An AUM the curve's last point supplies; `null` is the dash (history rebuilding). */
+type Aum = number | null;
+
+function payload(holdingsSummary: Row[], aum: Aum = null) {
   return {
     portfolio: null,
     analytics: null,
@@ -71,7 +79,8 @@ function payload(holdingsSummary: Row[]) {
     allKeysStale: false,
     lastSyncAt: null,
     hasSyncing: false,
-    equityDailyPoints: [],
+    equityHistoryState: aum === null ? ("rebuilding" as const) : ("ready" as const),
+    equityDailyPoints: aum === null ? [] : [{ date: "2026-11-07", value: aum }],
     activeVenues: [],
     flaggedHoldings: [],
     matchDecisionsByHoldingRef: {},
@@ -80,9 +89,9 @@ function payload(holdingsSummary: Row[]) {
   };
 }
 
-function renderBook(book: Row[]) {
+function renderBook(book: Row[], aum: Aum = null) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return render(<HoldingsTabPanel {...(payload(book) as any)} />);
+  return render(<HoldingsTabPanel {...(payload(book, aum) as any)} />);
 }
 
 const positions = () => document.querySelector("section#positions") as HTMLElement;
@@ -102,7 +111,7 @@ function symbols(wrap: HTMLElement): string[] {
 function figures() {
   const exposure = document.querySelector('section[aria-label="Exposure"]');
   return {
-    header: screen.getByTestId("positions-book-equity").textContent,
+    header: screen.getByTestId("positions-header").textContent,
     caption: screen.queryByTestId("positions-unreported-caption")?.textContent ?? null,
     exposure: exposure?.textContent,
     footer: positions().querySelector("tfoot")?.textContent ?? null,
@@ -125,7 +134,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-// Book equity 40042: BTC 40000 + DOGE 12 + the derivative's 30 of P&L.
+// DOGE (12) and SMALL-PERP (30 notional) are under $50 whatever the AUM is.
 const DUST_BOOK = [spot("DOGE", 12), spot("BTC", 40_000), perp("SMALL-PERP", 30, 30)];
 
 describe("dust is hidden by default behind one control", () => {
@@ -191,33 +200,46 @@ describe("hiding dust never moves a figure", () => {
     expect(figures()).toEqual(hidden);
   });
 
-  it("the glance-facing row count includes dust: the header's Book equity is the same either way", () => {
+  it("the Positions header reads the same hidden and shown (no row-derived figure in it)", () => {
     renderBook(BOOK);
-    const before = screen.getByTestId("positions-book-equity").textContent;
+    const before = screen.getByTestId("positions-header").textContent;
     fireEvent.click(screen.getByRole("button", { name: /Show \d small positions?/ }));
-    expect(screen.getByTestId("positions-book-equity").textContent).toBe(before);
-    expect(before).toBe("Allocation equity $40,542");
+    expect(screen.getByTestId("positions-header").textContent).toBe(before);
+    expect(before).toBe("Positions");
   });
 });
 
 describe("the rule's edges", () => {
   it("exactly $50 stays visible", () => {
-    // Book 40050: 0.1% is 40.05, so $50 is neither under $50 nor under 0.1%.
-    renderBook([spot("BTC", 40_000), spot("FIFTY", 50), spot("FORTY9", 49.99)]);
+    // AUM 40050: 0.1% is 40.05, so $50 is neither under $50 nor under 0.1%.
+    renderBook([spot("BTC", 40_000), spot("FIFTY", 50), spot("FORTY9", 49.99)], 40_050);
     expect(symbols(spotWrap())).toEqual(["BTC", "FIFTY"]);
   });
 
-  it("exactly 0.1% of Book equity stays visible; a dollar under it hides", () => {
-    // Book 1,000,000: 0.1% is exactly 1000.
-    renderBook([spot("BIG", 998_001), spot("EXACT", 1000), spot("UNDER", 999)]);
+  it("exactly 0.1% of AUM stays visible; a dollar under it hides", () => {
+    // AUM 1,000,000: 0.1% is exactly 1000.
+    renderBook([spot("BIG", 998_001), spot("EXACT", 1000), spot("UNDER", 999)], 1_000_000);
     expect(symbols(spotWrap())).toEqual(["BIG", "EXACT"]);
   });
 
-  it("with no usable Book equity only the $50 test applies", () => {
-    // Derivatives with no reported P&L: Book equity is 0, so no 0.1% share exists.
+  it("with AUM a dash only the $50 test applies", () => {
+    // History rebuilding: no AUM, so no 0.1% share exists.
     renderBook([perp("SIXTY", 60, null), perp("THIRTY", 30, null)]);
     expect(symbols(derivWrap())).toEqual(["SIXTY"]);
     expect(screen.getByRole("button", { name: "Show 1 small position" })).toBeTruthy();
+  });
+
+  it("289 G4 / N10-A: the 0.1% share divides by AUM, never by the holdings sum", () => {
+    // WHY (EXPO-02): holdings sum 40,000 would make 0.1% = $40, so an $80 row is not small;
+    // against AUM 100,000 it is (0.1% = $100). The row is only hidden if AUM is the base.
+    renderBook([spot("BTC", 39_920), spot("EIGHTY", 80)], 100_000);
+    expect(symbols(spotWrap())).toEqual(["BTC"]);
+    expect(screen.getByRole("button", { name: "Show 1 small position" })).toBeTruthy();
+  });
+
+  it("289 G4: with AUM a dash the same $80 row is not small, a $30 row still is", () => {
+    renderBook([spot("BTC", 39_890), spot("EIGHTY", 80), spot("THIRTY", 30)], null);
+    expect(symbols(spotWrap())).toEqual(["BTC", "EIGHTY"]);
   });
 
   it("an unpriced spot row worth $3 is never dust", () => {

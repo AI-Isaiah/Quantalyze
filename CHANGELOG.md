@@ -1,5 +1,70 @@
 # Changelog
 
+## [0.133.162.43] - 2026-12-23 — Phase 302 NOCAPDAY PR-B: My allocation names a key left out for having no capital, and since when
+
+Second half of the founder ruling of 2026-12-21 ("q2-backend"). **HELD until Phase 155.2 passes and #1564 is on main:** it changes the Not in AUM list that #1564 ships.
+
+### Fixed
+- **A key left out because its equity is zero or below no longer disappears without a word.** The Not in AUM list on My allocation prints 288's no-capital line for it, verbatim, with the day PR-A stores (`NotInAumList.tsx`, `aum-breakdown.ts`, `readKeyOmissions` in `queries.ts`). No reason in that list waits for a ruling any more.
+
+### Notes
+- **When the day is not known the line shows a dash:** "no capital since —: the account's equity is zero or below." No new copy was written. By PR-A's first known limit this is what most such keys will show, so the wording is with the founder.
+- A row composed before PR-A, a `null` day and a damaged day all read as not known. The key stays named in each case.
+
+### Tests
+- `NotInAumList.test.tsx`: the line with its day, the line without one, and the enumeration that no reason is left without a line. `queries.test.ts`: the five shapes of the stored day. Each rule was removed in turn and its own test went red.
+
+## [0.133.162.40] - 2026-12-23 — Phase 289 BOOKAUM UI: My allocation shows one AUM figure, its per-strategy breakdown adds up to it, and every key left out is named with its reason
+
+UI PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-03, BAUM-04, BAUM-05, EXPO-02, PROOF-01). It reads the per-key AUM terminals, basis pairs and out-of-AUM lists that v0.133.162.10 (#1555) writes. It changes `src/` and `e2e/` only, with no migration, workflow or analytics-service file. ⛔ **HELD under P-12:** this PR moves displayed MT5 figures (the AUM headline, the breakdown and the Profile key-list balance), so it is not merged until Phase 155.2 LIVEPARITY passes.
+
+### Added
+- **The AUM headline (S1, BAUM-01, EXPO-02).** The glance opens with one AUM figure: the accepted book equity curve's last point, the sum of each key's account equity in USD. It is stamped "As of {day} · computed {computed_at}" from the compose row, never `last_sync_at` or the page load. Every non-ready state reads `—` with its reason. Its eyebrow is a glossary term with the founder's allocation context (2026-12-21, verbatim): "The capital in your allocation's accounts: each counts its balance plus open profit and loss once. A derivative's notional is exposure, not capital, and never counts."
+- **AUM by strategy (S2, BAUM-03, new `AumByStrategyTable`).** One row per key terminal: Capital, Share of AUM, Return YTD, Priced through, sorted by capital. Line 2 names the venue, the account unit and the strategies the key feeds. The Total row is the S1 figure itself, with its Priced through cell set to the S1 as-of day. Captions cover an incomplete key, a wallet-only basis and the whole-dollar rounding bound. A Return YTD `—` carries the screen-reader text "No return to show for this year yet." A failing key that is still in AUM gets a muted line under its row, reusing the shipped failing-key sentence for its reason.
+- **Not in AUM (S3, BAUM-03, new `NotInAumList`).** Every key the allocation does not count is named once, with the 288 sentence from the degrade registry. That covers departed, revoked, sign-in failed, no capital, the compose's key omissions, whole-unpriced and failing exits, in one precedence order. Two founder lines are new (2026-12-21, verbatim): "{label}: {disconnected|deleted} {day}. Its history is not included, because it has no daily returns to add." and "{label}: {disconnected|deleted} {day}. Its history is not included yet, while we check whether it read the same exchange account as a key you still have connected.", each with the Check it action.
+- **The key-list balance (S9, BAUM-04, BAUM-05).** On Profile → Exchanges, a contributing key's balance comes from the same terminal S2 prints, with its reading day, and the row names its AUM basis (account equity or wallet only). A live key that is outside a ready book reads " · Balance —". The terminals are read only when My allocation would show the book as ready. On a shared account, the balance sits on the key that holds the terminal.
+- `src/lib/aum-breakdown.ts`, a client-safe reader for the terminals, the AUM figure, the strategy rows and the stored key lists. `src/lib/equity-history-readiness.ts`: `equityHistoryReadiness` and its predicates, moved unchanged out of `queries.ts`, which re-exports them.
+
+### Changed
+- **Holdings is exposure only (EXPO-02, reopens WINDOWS #66 under the founder's AUM ruling).**
+  - The glance's holdings-sum "Allocation equity" cell is replaced by a Strategies count, which reads `—` when there is no breakdown.
+  - The Positions header reads "Positions · read {day}" and prints no sum.
+  - The dust rule's 0.1% test divides by AUM, and only the $50 test applies when AUM is `—`.
+  - `bookEquityUsd`, the holdings-sum helper, is deleted. An import census forbids it in every AUM file.
+- **Add allocation is sized against AUM (EXPO-02).** The share line, the two refusals and the stored `percent_allocated` use AUM. The commit route sizes the audit row on the same figure and refuses with 422 when AUM is `—`.
+- The shipped whole-unpriced and failing-key notes moved into S3 (G7); `FailingKeyExitNote` is gone. The note that stays keeps Phase 291's per-price-input sentences: a euro history gap names the ECB fixing, and the "no BTC close" sentence still names BTC accounts only. A whole-unpriced account beside a euro gap prints in S3 alone.
+- The Bybit exchange badge foreground moves to orange-800 (`#9A3412`), which is 6.03:1 on its background. The old colour was 4.27:1, under 4.5:1, and failed axe `color-contrast` on `/profile?tab=exchanges`.
+
+### Fixed
+Defects found in review before release. None of them ever ran:
+- **WR-01, SF-01, SF-02.** A partly readable terminal list was shown as the full breakdown, so the rows could stop adding up to the Total, for example after a hard delete. `readKeyTerminals` now reads the whole list or `null` (pending).
+- **R2-WR-01, R3-WR-01.** While the list is unreadable, S3 never says "not counted" for a key the Total counts. It still prints each line the stored row proves true.
+- **WR-02.** On a shared account, the S9 balance could sit on a key the compose does not count.
+- **WR-03, SF-04.** Profile read the terminals under a looser gate than My allocation.
+- **WR-04.** On an AUM refusal of a retry, the Add allocation flow dropped its Idempotency-Key, so a send that had landed could be recorded twice. A keyed 422 no longer claims "Nothing was recorded".
+- **A deleted key reads as deleted.** "Not in AUM" called a deleted key "disconnected" and asked its owner to reconnect it, but a deleted key has no Reconnect button. It now prints the 288 line: "{label}: deleted {day}, and its credentials are removed. …", ending "Add the key again on the Exchanges page to count it again." The history lines say "deleted" too.
+- **A dust exit no longer says the account is empty.** A key that left AUM as dust can still hold up to $100. It now prints the dust line instead of "the account's equity is zero or below".
+- **SR4-M1.** A key added or reconnected after the page loaded read " · Balance —" until a reload.
+- **Holdings tab accessibility (found by this PR's new seeded axe rows; the markup predates 289).** The Notes and Status header cells in `HoldingsTable` carry screen-reader text instead of an `aria-label` on an empty cell (`empty-table-header`). The Holdings tab's section headings (Strategies, Positions, Exposure, Outcomes, Watchlist & Optimizer, Notes) are `<h2>` and the Exposure card titles `<h3>`, so the outline no longer skips from the page `<h1>` to `<h3>` (`heading-order`). There is no visual change: the classes are unchanged. The axe scan now waits for the Positions table before it runs.
+
+### Tests
+- New suites for every new surface: `aum-breakdown`, `AumByStrategyTable`, `NotInAumList`, `AllocatorExchangeManager.aum-terminal`, `route.allocation-aum`, plus `aum-source-census` and the cross-language literal pin `aum-breakdown-literal-pin`. GlancePanel, HoldingsTabPanel, AddAllocationFlow, dust, queries, glossary and degrade-warnings were extended.
+- The seeded e2e reflow sweep and the app-wide axe spec gained one-strategy and several-strategy S2 fixtures. The 289-07 seeded run passed 21 of 21 after the badge fix.
+- The census ledgers that moved: `unbounded-select-census` (the key-feeds reads), the degrade-warning scan ids, and the display-sign R6 pin for `printedDollars` (a rounding used for the sum check, never printed).
+- PROOF-01: every new gate and every review-fix test was shown RED on a neutered byte copy, restored with `cp` and `cmp`, and run GREEN. The records are in the plan SUMMARYs and the review fix report.
+
+### Notes
+- **Reviews:** gsd-code-reviewer and silent-failure-hunter ran four rounds on the UI half. Round 3's survivors went into plan 13, and round 4 is clean once SR4-M1 is fixed. Secure-phase: SECURED, 29 of 29 threats closed.
+- **Verification: human_needed.** The code meets all five success criteria. Still open: the SC-4 live re-measure of MT5 key-list balances against the book, which needs this build deployed (after 155.2), and the founder UAT.
+- **Open founder item, q8.** The founder chose "a T1 BTC row (basis null) prints the muted account-equity line", on the premise that plan 11 prints it. Plan 11 prints no basis line for a null basis (the 2026-12-20 SF-02 amendment), and this PR keeps that until the founder decides.
+- **Not built here (q2-backend):** a backend follow-up must write the exit day on a `nonpositive` key omission. Until then, such a key prints no S3 line (the enumeration test names it).
+- **Known limits, recorded rather than fixed (LOW):**
+  - The Total row's "No return to show for this year yet." also shows when every key is stale.
+  - The `no_returns` line uses the dashboard's 730-day returns window.
+  - The Profile balance can briefly flicker when the terminal read lands.
+  - While the terminal list is unreadable, a carried `read_incomplete` key has no sentence.
+- No `TODOS.md` entry is opened or closed.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.

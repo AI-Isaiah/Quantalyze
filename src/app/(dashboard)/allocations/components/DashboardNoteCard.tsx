@@ -62,7 +62,7 @@ export function DashboardNoteCard(props: DashboardNoteCardProps) {
   return (
     <div className="rounded-lg border border-border bg-surface p-6">
       <div className="mb-1 flex items-start justify-between gap-4">
-        <h3 className="text-h3 font-semibold">Notes</h3>
+        <h2 className="text-h3 font-semibold">Notes</h2>
         <NoteSaveStatus saveState={saveState} lastSavedAt={lastSavedAt} />
       </div>
       <p className="text-caption text-text-muted mb-3">

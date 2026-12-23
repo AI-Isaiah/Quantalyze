@@ -9,6 +9,10 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // out of the dollar total because the BTC close for one of its days is not
 // stored, the Overview names it: a drop in the total is never silent. The day
 // is the one the writer recorded, the labels are the owner's own.
+//
+// Phase 289 plan 08 (G7): the WHOLE kind (the writer could not date the account) moved into
+// S3 "Not in AUM", one line per key; this note keeps the dated and history kinds, so a fact
+// prints once. The whole-kind arms below assert it in S3 and nowhere else.
 // ---------------------------------------------------------------------------
 
 import { vi } from "vitest";
@@ -173,28 +177,42 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
     );
   });
 
-  // R2-WR-02: three kinds, three sentences. Each states only what its kind guarantees.
-  describe("a whole-out account (the writer could not date it): the total leaves it out entirely", () => {
-    it("one account: says it is out of the total, right now, with no date and no 'yet'", () => {
+  // R2-WR-02: three kinds, three sentences. Each states only what its kind guarantees. The whole
+  // kind is S3's now (289-08 G7): one line per key, the shipped sentence, no `also`.
+  describe("a whole-out account (the writer could not date it): the total leaves it out entirely, in S3", () => {
+    const WHOLE = (label: string) =>
+      `The total leaves out ${label} entirely: it cannot be priced in USD right now.` + CONTACT_CHECK;
+    const s3Lines = () =>
+      Array.from(screen.getByTestId("aum-not-in-aum").querySelectorAll("p[data-degrade-id]")).map(
+        (n) => n.textContent,
+      );
+
+    it("one account: says it is out of the total, right now, with no date and no 'yet'; the old note does not render", () => {
       renderWith([W("BTC desk")]);
-      expect(screen.getByTestId(TID).textContent).toBe(
-        "The total leaves out BTC desk entirely: it cannot be priced in USD right now." + CONTACT_CHECK,
-      );
+      expect(s3Lines()).toEqual([WHOLE("BTC desk")]);
+      expect(screen.queryByTestId(TID)).toBeNull();
     });
 
-    it("several: joined by ' and ', plural, sorted by label", () => {
+    it("several: one line per key, sorted by label", () => {
       renderWith([W("Zed"), W("Alpha"), W("Mid")]);
-      expect(screen.getByTestId(TID).textContent).toBe(
-        "The total leaves out Alpha, Mid and Zed entirely: they cannot be priced in USD right now." + CONTACT_CHECK,
-      );
+      expect(s3Lines()).toEqual([WHOLE("Alpha"), WHOLE("Mid"), WHOLE("Zed")]);
     });
 
-    it("after a dated sentence it reads 'also', so the two facts are not run together", () => {
+    it("beside a dated account: the note prints the dated sentence only, S3 prints the whole line without 'also'", () => {
       renderWith([W("Alpha"), A("Mid"), A("Zed")]);
       expect(screen.getByTestId(TID).textContent).toBe(
-        `The total leaves out Mid and Zed for Oct\u00a08,\u00a02026: ${TAIL_MANY} ` +
-          "The total also leaves out Alpha entirely: it cannot be priced in USD right now." + CONTACT_CHECK,
+        `The total leaves out Mid and Zed for Oct\u00a08,\u00a02026: ${TAIL_MANY}`,
       );
+      expect(s3Lines()).toEqual([WHOLE("Alpha")]);
+    });
+
+    // Rule 9 (N8-D): one fact, one sentence.
+    it("once: the whole id renders only inside S3, never in the note", () => {
+      const { container } = renderWith([W("Alpha"), A("Mid"), H("Zed", 2)]);
+      const els = Array.from(container.querySelectorAll('[data-degrade-id="allocation.unpriced-whole"]'));
+      expect(els).toHaveLength(1);
+      expect(screen.getByTestId("aum-not-in-aum").contains(els[0])).toBe(true);
+      expect(screen.getByTestId(TID).querySelector('[data-degrade-id="allocation.unpriced-whole"]')).toBeNull();
     });
   });
 
@@ -224,11 +242,10 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
       );
     });
 
-    it("follows the total's sentences when both are present, and never merges into them", () => {
+    it("follows the total's dated sentence when both are present, and never merges into it", () => {
       renderWith([H("Alpha", 2), A("Mid"), W("Zed")]);
       expect(screen.getByTestId(TID).textContent).toBe(
         `The total leaves out Mid for Oct\u00a08,\u00a02026: ${TAIL_ONE} ` +
-          "The total also leaves out Zed entirely: it cannot be priced in USD right now." + CONTACT_CHECK + " " +
           "The equity history leaves out Alpha on 2 days: no BTC close is stored for those days, so it could not be priced in USD." + WAIT_CLOSE,
       );
     });
@@ -279,9 +296,10 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
       );
     });
 
-    it("a whole account beside only a euro dated entry says 'leaves out', because no dated sentence printed", () => {
+    it("a whole account beside only a euro dated entry prints in S3 alone, and the note stays absent", () => {
       renderWith([E(A("Alpha EUR")), W("Zed")]);
-      expect(screen.getByTestId(TID).textContent).toBe(
+      expect(screen.queryByTestId(TID)).toBeNull();
+      expect(screen.getByTestId("aum-not-in-aum").textContent).toContain(
         "The total leaves out Zed entirely: it cannot be priced in USD right now." + CONTACT_CHECK,
       );
     });
@@ -297,19 +315,22 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
     });
   });
 
-  it("each sentence kind carries its own registry id; the whole sentence's action is the contact-form link", () => {
+  it("each sentence kind carries its own registry id; the whole line (in S3) links the contact form", () => {
     renderWith([H("Alpha", 2), A("Mid"), W("Zed")]);
     const note = screen.getByTestId(TID);
     expect(
       Array.from(note.querySelectorAll("[data-degrade-id]")).map((n) => n.getAttribute("data-degrade-id")),
-    ).toEqual([
-      "allocation.unpriced-dated",
-      "allocation.unpriced-whole",
-      "allocation.unpriced-history",
-    ]);
-    const link = note.querySelector("a");
+    ).toEqual(["allocation.unpriced-dated", "allocation.unpriced-history"]);
+    const whole = screen.getByTestId("aum-not-in-aum").querySelector('[data-degrade-id="allocation.unpriced-whole"]');
+    const link = whole?.querySelector("a");
     expect(link?.textContent).toBe("contact form");
     expect(link?.getAttribute("href")).toContain("topic=support");
+  });
+
+  it("a list holding only whole accounts renders no note (no empty status paragraph), only S3", () => {
+    renderWith([W("Alpha")]);
+    expect(screen.queryByTestId(TID)).toBeNull();
+    expect(screen.getByTestId("aum-not-in-aum")).toBeTruthy();
   });
 
   it("is absent when nothing is omitted, when the prop is absent, and while the history is rebuilding", () => {

@@ -65,7 +65,7 @@
 # .limit(1). First commit carrying HOLDINGS_ROW_CAP: a953d5b5b (Phase 167.1.2). The other five
 # named candidates were defects, fixed by plans 277-08, 277-09 and 277-15: fixed, never ledgered.
 #
-# ENTRY_COUNT: 82
+# ENTRY_COUNT: 84
 ts	src/app/(dashboard)/admin/deletion-requests/page.tsx	profiles	AdminDeletionRequestsPage	1	IN	# id list = user_id of the rows of a .limit(200) read of data_deletion_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	profiles	AdminIntrosPage	1	IN	# id list = allocator ids of the rows of a .limit(200) read of contact_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	strategies	AdminIntrosPage	1	IN	# id list = strategy_id and replacement_for of the same .limit(200) read; strategies.id is the primary key
@@ -137,6 +137,8 @@ ts	src/lib/queries.ts	portfolio_strategies	getPortfolioStrategies	1	PS	# members
 ts	src/lib/queries.ts	strategies	getOwnCapitalStrategies	1	PS	# one manager's own strategies, created by that manager
 ts	src/lib/queries.ts	portfolios	getAllocatorAggregates	1	PS	# one allocator's own portfolios, created by that allocator
 ts	src/lib/queries.ts	api_keys	getUserApiKeys	1	PS	# one user's own keys, created by the user's own connect action
+ts	src/lib/queries.ts	strategy_keys	readKeyFeedsByApiKeyId	1	PS	# the links of one user's keys (in the owner's own key ids), each an explicit user action
+ts	src/lib/queries.ts	strategies	readKeyFeedsByApiKeyId	1	PS	# the strategies of one user (user_id = the owner) linked to the owner's own keys, created by that user
 ts	src/lib/queries.ts	allocator_equity_derived	readMarksStart	1	IN	# allocator_equity_derived_pkey (allocator_id, kind): the caller's rows over a short kind list
 ts	src/lib/queries.ts	match_decisions	getMyAllocationDashboard	1	PS	# one allocator's decisions, each an explicit user action, at most one per strategy seen
 ts	src/lib/queries.ts	bridge_outcomes	getMyAllocationDashboard	2	PS	# one allocator's own allocate or reject outcomes, each an explicit user action
