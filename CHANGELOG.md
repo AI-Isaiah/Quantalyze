@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.133.162.56] - 2026-12-23 — Phase 311 ROLEWALK PR-1: a scenario shows its author the same figures as the people it is shared with
+
+From the production role walk of 2026-12-22, problems 1 and 4. No migration. No factsheet, key or book figure moves.
+
+### Root cause
+- The scenario composer copied its default window from the first strategy whose returns arrived. The later ones fell out as "outside window". The shared page and the saved scenario's compare row derive the common period of all selected strategies from the same draft. In the walk the author read +22.17% and the shared link +6.64%.
+
+### Fixed
+- **One window and one member set** for the composer, the saved scenario and the shared page: the window the user set, else the common period of the selected strategies, whatever order the returns arrive in. One fixture runs through all three readers. A window the user set is never moved.
+- **YTD TWR in a scenario is the return since 1 January**, not the whole-period return. The cell beside it had the same fault: **Max DD 12m** now covers the last 12 months. A window that starts after 1 January shows a dash and says so. The "vs current allocation" side of both uses the allocation's own daily returns, and is a dash when there are none.
+- **A strategy that is left out is said.** The composer's blend line counts selected strategies that are not in the figures. The shared page names them. A strategy still loading is no longer listed as "outside window".
+- **The shared page no longer sends the name of a strategy that has since been unpublished.** It is counted, not named.
+
+### Changed
+- Adding a strategy with a shorter history to a book scenario now narrows the default window to the common period, as the shared page and the compare row already did. "Full range" and "Set window" are unchanged.
+
+### Notes
+- A scenario that contains an MT5 strategy can show another figure in the composer than before: the one its shared page already shows.
+- The Overview's "YTD TWR" tile still prints the whole-period return until Phase 293 moves it to the composed series.
+- A scenario link has no share card image, so there was none to align.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
