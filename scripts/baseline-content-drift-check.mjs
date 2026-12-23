@@ -597,7 +597,7 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * `is_intro_requester_of_caller(uuid)` and `guard_strategy_reference()` enter via 20261223030000,
  * `clear_verification_credentials()` via 20261223040000. MEASURED by `node scripts/baseline-content-drift-check.mjs`
  * on this tree: `functions compared 164 - MATCH 157, DRIFT 4, SNAPSHOT_MISSING 3, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`,
- * `findings 0`, `awaiting-redump 4` (the three and sanitize_user/1, re-based by 20261223040000). NO allowlist row was added.
+ * `findings 0`, `awaiting-redump 3` (the three). NO allowlist row was added.
  * MOVED 2026-12-22 (Phase 303 ERASEBOOK), 160 -> 161: one ADDITION, not a parser gain.
  * `public.drop_erased_allocator_write()` enters the chain via forward migration
  * 20261222230000_sanitize_user_erases_derived_book.sql. MEASURED by `node scripts/baseline-content-drift-check.mjs`

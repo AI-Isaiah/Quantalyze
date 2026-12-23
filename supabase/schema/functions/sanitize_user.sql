@@ -2,7 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261223040000_clear_stored_credential_copies.sql
+-- source migration: 20261222230000_sanitize_user_erases_derived_book.sql
 CREATE OR REPLACE FUNCTION public.sanitize_user(p_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -38,10 +38,6 @@ BEGIN
     -- Phase 303 ERASEBOOK: a repeat call also removes a scenario or a derived row that got in after the first erasure.
     DELETE FROM scenarios WHERE allocator_id = p_user_id;
     DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;
-    -- Phase 305: and a credential copy a verification stored after the first erasure.
-    UPDATE strategy_verifications SET encrypted_credentials = NULL
-     WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id)
-       AND encrypted_credentials IS NOT NULL;
     RETURN FALSE;
   END IF;
 
@@ -130,12 +126,6 @@ BEGIN
   DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;
 
   DELETE FROM api_keys WHERE user_id = p_user_id;
-
-  -- Phase 305: a verification keeps its own wrapped copy of the exchange credentials. The delete above clears the
-  -- copies of strategies that still used a key; this clears the rest, such as one whose key was replaced earlier.
-  UPDATE strategy_verifications SET encrypted_credentials = NULL
-   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id)
-     AND encrypted_credentials IS NOT NULL;
 
   UPDATE strategies SET
     name                 = '[deleted strategy]',

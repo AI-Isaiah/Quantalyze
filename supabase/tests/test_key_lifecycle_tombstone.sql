@@ -996,9 +996,9 @@ BEGIN
   -- tombstone twin of KD-ERASURE-SANITIZE cannot reach this arm), one with a holdings row: after sanitize_user the
   -- call returned true, raised nothing, and the user's keys and holdings are gone. This arm runs BEFORE
   -- KD-ERASURE-SANITIZE, which also seeds holdings, so the twin names this arm first.
-  -- RED-UNDER: remove the holdings delete from sanitize_user in migration 20261223040000 (its newest body). The call then
+  -- RED-UNDER: remove the holdings delete from sanitize_user in migration 20261222230000 (its newest body). The call then
   --            raises 23503 on the RESTRICT foreign key and the user's keys survive.
-  -- RED-UNDER-M: {"arm": "KD-SANITIZE-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261223040000_clear_stored_credential_copies.sql", "find": "  DELETE FROM allocator_holdings WHERE allocator_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
+  -- RED-UNDER-M: {"arm": "KD-SANITIZE-HOLDINGS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql", "find": "  DELETE FROM allocator_holdings WHERE allocator_id = p_user_id;\n", "replace": "", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'sanitizeholdings');
   k_b := pg_temp.kd_key(u_a, 'sanitizeholdingsplain');
@@ -1044,8 +1044,8 @@ BEGIN
   -- no code writes, because the kind column has no CHECK and a new family needs no migration). One erasure is read by
   -- this arm and the two after it; a control allocator with the same rows is read by KD-SANITIZE-DERIVED-CONTROL. No
   -- tombstone here: the keep-tombstone twin of KD-ERASURE-SANITIZE, which holds that case, must not reach these arms.
-  -- RED-UNDER: remove the added derived-book delete from sanitize_user in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-SANITIZE-DERIVED","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;\n\n  DELETE FROM api_keys","replace":"  DELETE FROM api_keys","occurrences":1}]}
+  -- RED-UNDER: remove the added derived-book delete from sanitize_user in migration 20261222230000.
+  -- RED-UNDER-M: {"arm":"KD-SANITIZE-DERIVED","apply":[{"kind":"edit","file":"supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","find":"  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;\n\n  DELETE FROM api_keys","replace":"  DELETE FROM api_keys","occurrences":1}]}
   u_a := pg_temp.kd_user();
   u_c := pg_temp.kd_user();
   k_a := pg_temp.kd_key(u_a, 'sanitizederived');
@@ -1073,8 +1073,8 @@ BEGIN
   -- ===== ARM KD-SANITIZE-DERIVED-FAMILIES - every other stored derivative of the book goes too =========
   -- Phase 303 ERASEBOOK (SC-1). After the erasure above no derived row of ANY family is left for the subject, and none
   -- of the per-key derivatives (daily returns, nav marks, flow prices, clock readings) or holdings of either key.
-  -- RED-UNDER: narrow the added delete to kind equity_curve in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-SANITIZE-DERIVED-FAMILIES","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;\n\n  DELETE FROM api_keys","replace":"  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id AND kind = 'equity_curve';\n\n  DELETE FROM api_keys","occurrences":1}]}
+  -- RED-UNDER: narrow the added delete to kind equity_curve in migration 20261222230000.
+  -- RED-UNDER-M: {"arm":"KD-SANITIZE-DERIVED-FAMILIES","apply":[{"kind":"edit","file":"supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","find":"  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;\n\n  DELETE FROM api_keys","replace":"  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id AND kind = 'equity_curve';\n\n  DELETE FROM api_keys","occurrences":1}]}
   SELECT string_agg(kind, ', ' ORDER BY kind) INTO v_str FROM public.allocator_equity_derived WHERE allocator_id = u_a;
   v_hist := pg_temp.kd_hist(u_a, k_a);
   v_hist2 := pg_temp.kd_hist(u_a, k_b);
@@ -1087,8 +1087,8 @@ BEGIN
   -- ===== ARM KD-SANITIZE-DERIVED-CONTROL - another allocator's derived book is untouched ===============
   -- Phase 303 ERASEBOOK (SC-1). The control allocator's derived rows and key history read the same before and after
   -- the subject's erasure.
-  -- RED-UNDER: drop the allocator filter of the added delete in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-SANITIZE-DERIVED-CONTROL","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;\n\n  DELETE FROM api_keys","replace":"  DELETE FROM allocator_equity_derived;\n\n  DELETE FROM api_keys","occurrences":1}]}
+  -- RED-UNDER: drop the allocator filter of the added delete in migration 20261222230000.
+  -- RED-UNDER-M: {"arm":"KD-SANITIZE-DERIVED-CONTROL","apply":[{"kind":"edit","file":"supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","find":"  DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;\n\n  DELETE FROM api_keys","replace":"  DELETE FROM allocator_equity_derived;\n\n  DELETE FROM api_keys","occurrences":1}]}
   v_hist_c2 := pg_temp.kd_hist(u_c, k_c) || ' ' || COALESCE(pg_temp.kd_derived(u_c), 'none');
   SELECT count(*) INTO v_n FROM public.allocator_equity_derived WHERE allocator_id = u_c;
   IF v_n <> 3 OR v_hist_c2 IS DISTINCT FROM v_hist_c THEN
@@ -1163,8 +1163,8 @@ BEGIN
   -- ===== ARM KD-SANITIZE-REPEAT - a second erasure call removes a row that got in after the first ======
   -- Phase 303 ERASEBOOK. With the trigger off, a derived row is written for the erased subject (the state an erasure
   -- before the trigger existed could leave). A second sanitize_user still answers false and removes the row.
-  -- RED-UNDER: remove the delete from the already-erased early return in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-SANITIZE-REPEAT","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"    DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;\n    -- Phase 305","replace":"    -- Phase 305","occurrences":1}]}
+  -- RED-UNDER: remove the delete from the already-erased early return in migration 20261222230000.
+  -- RED-UNDER-M: {"arm":"KD-SANITIZE-REPEAT","apply":[{"kind":"edit","file":"supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","find":"    DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;\n    RETURN FALSE;","replace":"    RETURN FALSE;","occurrences":1}]}
   ALTER TABLE public.allocator_equity_derived DISABLE TRIGGER allocator_equity_derived_drop_erased;
   INSERT INTO public.allocator_equity_derived (allocator_id, kind, payload) VALUES (u_a, 'equity_curve', '{}'::jsonb);
   ALTER TABLE public.allocator_equity_derived ENABLE TRIGGER allocator_equity_derived_drop_erased;
@@ -1179,8 +1179,8 @@ BEGIN
   -- Phase 303 ERASEBOOK. scenarios and scenario_shares reference profiles, which sanitize_user keeps, so no cascade
   -- fired and get_shared_scenario kept serving an erased user's draft. The link resolves before the erasure and not
   -- after it, and no scenario or share row of the subject is left. The control's link is read by the next arm.
-  -- RED-UNDER: remove the scenarios delete from sanitize_user in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-SANITIZE-SCENARIOS","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"  DELETE FROM scenarios WHERE allocator_id = p_user_id;\n\n","replace":"\n","occurrences":1}]}
+  -- RED-UNDER: remove the scenarios delete from sanitize_user in migration 20261222230000.
+  -- RED-UNDER-M: {"arm":"KD-SANITIZE-SCENARIOS","apply":[{"kind":"edit","file":"supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","find":"  DELETE FROM scenarios WHERE allocator_id = p_user_id;\n\n","replace":"\n","occurrences":1}]}
   u_a := pg_temp.kd_user();
   u_c := pg_temp.kd_user();
   INSERT INTO public.scenarios (allocator_id, name, draft, schema_version)
@@ -1198,8 +1198,8 @@ BEGIN
   END IF;
 
   -- ===== ARM KD-SANITIZE-SCENARIOS-CONTROL - another user's scenario and link still work ===============
-  -- RED-UNDER: drop the allocator filter of the scenarios delete in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-SANITIZE-SCENARIOS-CONTROL","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"  DELETE FROM scenarios WHERE allocator_id = p_user_id;\n\n","replace":"  DELETE FROM scenarios;\n\n","occurrences":1}]}
+  -- RED-UNDER: drop the allocator filter of the scenarios delete in migration 20261222230000.
+  -- RED-UNDER-M: {"arm":"KD-SANITIZE-SCENARIOS-CONTROL","apply":[{"kind":"edit","file":"supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","find":"  DELETE FROM scenarios WHERE allocator_id = p_user_id;\n\n","replace":"  DELETE FROM scenarios;\n\n","occurrences":1}]}
   SELECT count(*) INTO v_n FROM public.get_shared_scenario('kd-' || u_c::text);
   IF v_n <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (KD-SANITIZE-SCENARIOS-CONTROL): erasing one user broke another user''s scenario share link (resolves % expected 1).', v_n;
@@ -1221,8 +1221,8 @@ BEGIN
   -- ===== ARM KD-SANITIZE-REPEAT-SCENARIOS - a second erasure call removes a scenario saved after the first
   -- Phase 303 ERASEBOOK. With the trigger off, a scenario and a link are saved for the erased subject (the state an
   -- erasure before the trigger existed could leave). A second sanitize_user still answers false and the link stops resolving.
-  -- RED-UNDER: remove the scenarios delete from the already-erased early return in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-SANITIZE-REPEAT-SCENARIOS","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"    DELETE FROM scenarios WHERE allocator_id = p_user_id;\n    DELETE","replace":"    DELETE","occurrences":1}]}
+  -- RED-UNDER: remove the scenarios delete from the already-erased early return in migration 20261222230000.
+  -- RED-UNDER-M: {"arm":"KD-SANITIZE-REPEAT-SCENARIOS","apply":[{"kind":"edit","file":"supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","find":"    DELETE FROM scenarios WHERE allocator_id = p_user_id;\n    DELETE","replace":"    DELETE","occurrences":1}]}
   ALTER TABLE public.scenarios DISABLE TRIGGER scenarios_drop_erased;
   INSERT INTO public.scenarios (allocator_id, name, draft, schema_version) VALUES (u_a, 'kd scenario', '{}'::jsonb, 4);
   ALTER TABLE public.scenarios ENABLE TRIGGER scenarios_drop_erased;
@@ -1277,29 +1277,6 @@ BEGIN
   DELETE FROM public.api_keys WHERE id = k_b;
   IF pg_temp.kd_creds(s_3) <> 0 THEN
     RAISE EXCEPTION 'TEST FAILED (KD-CREDS-DELETE): a removed key row left a credential copy on its strategy''s verification (copies left % expected 0)', pg_temp.kd_creds(s_3);
-  END IF;
-
-  -- ===== ARM KD-CREDS-SANITIZE - an erasure clears a copy no key points at any more ====================
-  -- The strategy has no key, so neither trigger reaches it: only sanitize_user's own statement does. Another user's
-  -- copy stays.
-  -- RED-UNDER: remove the added clear from the main path of sanitize_user in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-CREDS-SANITIZE","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"\n  UPDATE strategy_verifications SET encrypted_credentials = NULL\n   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id)\n     AND encrypted_credentials IS NOT NULL;\n","replace":"\n","occurrences":1}]}
-  u_a := pg_temp.kd_user();
-  u_c := pg_temp.kd_user();
-  s_1 := pg_temp.kd_verified_strategy(u_a, NULL);
-  s_3 := pg_temp.kd_verified_strategy(u_c, NULL);
-  v_san := public.sanitize_user(u_a);
-  IF v_san IS NOT TRUE OR pg_temp.kd_creds(s_1) <> 0 OR pg_temp.kd_creds(s_3) <> 1 THEN
-    RAISE EXCEPTION 'TEST FAILED (KD-CREDS-SANITIZE): sanitize_user returned %, the subject''s credential copies left % (expected 0), another user''s % (expected 1)', v_san, pg_temp.kd_creds(s_1), pg_temp.kd_creds(s_3);
-  END IF;
-
-  -- ===== ARM KD-CREDS-REPEAT - a second erasure call clears a copy stored after the first ==============
-  -- RED-UNDER: remove the added clear from the already-erased early return in migration 20261223040000.
-  -- RED-UNDER-M: {"arm":"KD-CREDS-REPEAT","apply":[{"kind":"edit","file":"supabase/migrations/20261223040000_clear_stored_credential_copies.sql","find":"\n    UPDATE strategy_verifications SET encrypted_credentials = NULL\n     WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id)\n       AND encrypted_credentials IS NOT NULL;\n","replace":"\n","occurrences":1}]}
-  UPDATE public.strategy_verifications SET encrypted_credentials = '{"stand_in":true}'::jsonb WHERE strategy_id = s_1;
-  v_san := public.sanitize_user(u_a);
-  IF v_san IS NOT FALSE OR pg_temp.kd_creds(s_1) <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (KD-CREDS-REPEAT): a second sanitize_user returned % (expected false) and left % credential copies (expected 0)', v_san, pg_temp.kd_creds(s_1);
   END IF;
 
   -- ===== ARM KD-CREDS-ACL - no client role can select the copy, and the other columns stay readable =====
@@ -2098,7 +2075,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (ACL-HAS-HISTORY-SVC): service_role holds EXECUTE on public._api_key_has_history. Only the two definer sweeps call it, and they run as the owner.';
   END IF;
 
-  RAISE NOTICE 'ALL 84 ARMS EXECUTED (FN-ONE-DELETE, FN-ARGS-DELETE, FN-SECDEF-DELETE, FN-PATH-DELETE, FN-LOCKTIMEOUT-DELETE, ACL-DELETE-PUBLIC, ACL-DELETE-ANON, ACL-DELETE-AUTH, ACL-DELETE-SVC, ACL-TOMBSTONE-PUBLIC, ACL-TOMBSTONE-ANON, ACL-TOMBSTONE-AUTH, ACL-TOMBSTONE-SVC, COL-DELETED-AT, ACL-TABLE-DELETE-AUTH, ACL-TABLE-DELETE-ANON, KD-TOMBSTONE-SHAPE, KD-HISTORY-KEPT, KD-NO-LAST-KEY-WIPE, KD-ENQUEUE, KD-IDEMPOTENT, KD-SET-DEPARTED, KD-INCLUDE-ARG, KD-OWNER, KD-DISCONNECT-NOOP, KD-CHECK-CRED-REQUIRED, KD-CHECK-DEPARTED, KD-CHECK-NO-CRED, KD-SANITIZE-HOLDINGS, KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, KD-SANITIZE-DERIVED-FAMILIES, KD-SANITIZE-DERIVED-CONTROL, KD-ERASED-WRITE-DROPPED, KD-ERASED-WRITE-LIVE-NAME, KD-ERASED-WRITE-RENAMED, KD-ERASED-WRITE-LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, KD-SANITIZE-SCENARIOS-CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS, KD-CREDS-REPLACED, KD-CREDS-MEMBER, KD-CREDS-CONTROL, KD-CREDS-DELETE, KD-CREDS-SANITIZE, KD-CREDS-REPEAT, KD-CREDS-ACL, KD-ERASURE-SANITIZE, KD-ERASURE-AUTH, KD-SLOT-FREED, KD-LINKED-SINGLE, KD-LINKED-COMPOSITE, KD-LINKED-ROLES, KD-LINKED-NO-NAME, KD-LINKED-DISCONNECT-OK, KD-LINK-TOMBSTONE-STRATEGIES, KD-LINK-TOMBSTONE-SK, KD-LINK-UNRELATED-UPDATE, KD-PREDICATE-PARITY, KD-RECONNECT-REFUSED, KD-SWEEP-IFUNREF-HISTORY, KD-SWEEP-IFUNREF-NOHISTORY, KD-SWEEP-IFUNREF-LINKED, KD-SWEEP-IFUNREF-OWNER, KD-SWEEP-IFUNREF-TOMBSTONE, KD-SWEEP-IFUNREF-HOLDINGS, KD-HISTORY-NAV, KD-HISTORY-KEYINPUTS, KD-SWEEP-NO-ENQUEUE, KD-SWEEP-CRON-HISTORY, KD-SWEEP-CRON-NOHISTORY, KD-SWEEP-CRON-SPARE-STRATEGIES, KD-SWEEP-CRON-SPARE-SK, KD-SWEEP-CRON-SPARE-HOLDINGS, KD-SWEEP-CRON-NOHIST-STRATEGIES, KD-SWEEP-CRON-NOHIST-SK, KD-SWEEP-CRON-NOHIST-HOLDINGS, KD-SWEEP-CRON-RECHECK-LINK, ACL-HAS-HISTORY-PUBLIC, ACL-HAS-HISTORY-ANON, ACL-HAS-HISTORY-AUTH, ACL-HAS-HISTORY-SVC): delete_allocator_api_key is one three-argument SECURITY DEFINER function with the pinned search_path and lock_timeout and the shipped argument names, PUBLIC and anon hold no EXECUTE on it while authenticated and service_role do, no API role holds EXECUTE on the private writer, authenticated reads deleted_at, a delete leaves a credential-free tombstone with its identity intact, keeps every history row including when it was the last key, enqueues one compose, is idempotent, stores the history choice, refuses a non-owner, leaves disconnect a no-op and the include switch working, the three CHECKs refuse a credential-less live row, a revived tombstone and a re-credentialled tombstone, and account erasure through sanitize_user and through auth.users still removes a tombstone with its history while a tombstone frees its venue-account slot, and a reconnect of a tombstone is refused 55000 KEY_DELETED with nothing changed or queued (KD-RECONNECT-REFUSED), and the draft route''s sweep (delete_api_key_if_unreferenced) tombstones a key with a key-mode history row, keeping its credentials wiped and its history, instead of erasing it (KD-SWEEP-IFUNREF-HISTORY), and the same sweep still hard-deletes a history-free key and leaves a strategy-linked key, another user''s key and an existing tombstone alone (KD-SWEEP-IFUNREF-NOHISTORY, -LINKED, -OWNER, -TOMBSTONE), a key whose only history is a nav mark or a key_inputs row is tombstoned (KD-HISTORY-NAV, KD-HISTORY-KEYINPUTS), neither sweep queues a compose (KD-SWEEP-NO-ENQUEUE), the cron tombstones an abandoned draft''s key with history and still hard-deletes a history-free one (KD-SWEEP-CRON-HISTORY, KD-SWEEP-CRON-NOHISTORY), and leaves a key with history live when a surviving strategy links it, a surviving composite lists it or it carries holdings (KD-SWEEP-CRON-SPARE-*), leaves a key WITHOUT history live in the same three cases (KD-SWEEP-CRON-NOHIST-*), spares a key that a strategy linked after the sweep cursor opened (KD-SWEEP-CRON-RECHECK-LINK), and no API role holds EXECUTE on the private history predicate (ACL-HAS-HISTORY-*), and sanitize_user erases a user whose key has holdings (KD-SANITIZE-HOLDINGS), a tombstone and a live key with holdings included (KD-ERASURE-SANITIZE)';
+  RAISE NOTICE 'ALL 82 ARMS EXECUTED (FN-ONE-DELETE, FN-ARGS-DELETE, FN-SECDEF-DELETE, FN-PATH-DELETE, FN-LOCKTIMEOUT-DELETE, ACL-DELETE-PUBLIC, ACL-DELETE-ANON, ACL-DELETE-AUTH, ACL-DELETE-SVC, ACL-TOMBSTONE-PUBLIC, ACL-TOMBSTONE-ANON, ACL-TOMBSTONE-AUTH, ACL-TOMBSTONE-SVC, COL-DELETED-AT, ACL-TABLE-DELETE-AUTH, ACL-TABLE-DELETE-ANON, KD-TOMBSTONE-SHAPE, KD-HISTORY-KEPT, KD-NO-LAST-KEY-WIPE, KD-ENQUEUE, KD-IDEMPOTENT, KD-SET-DEPARTED, KD-INCLUDE-ARG, KD-OWNER, KD-DISCONNECT-NOOP, KD-CHECK-CRED-REQUIRED, KD-CHECK-DEPARTED, KD-CHECK-NO-CRED, KD-SANITIZE-HOLDINGS, KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, KD-SANITIZE-DERIVED-FAMILIES, KD-SANITIZE-DERIVED-CONTROL, KD-ERASED-WRITE-DROPPED, KD-ERASED-WRITE-LIVE-NAME, KD-ERASED-WRITE-RENAMED, KD-ERASED-WRITE-LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, KD-SANITIZE-SCENARIOS-CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS, KD-CREDS-REPLACED, KD-CREDS-MEMBER, KD-CREDS-CONTROL, KD-CREDS-DELETE, KD-CREDS-ACL, KD-ERASURE-SANITIZE, KD-ERASURE-AUTH, KD-SLOT-FREED, KD-LINKED-SINGLE, KD-LINKED-COMPOSITE, KD-LINKED-ROLES, KD-LINKED-NO-NAME, KD-LINKED-DISCONNECT-OK, KD-LINK-TOMBSTONE-STRATEGIES, KD-LINK-TOMBSTONE-SK, KD-LINK-UNRELATED-UPDATE, KD-PREDICATE-PARITY, KD-RECONNECT-REFUSED, KD-SWEEP-IFUNREF-HISTORY, KD-SWEEP-IFUNREF-NOHISTORY, KD-SWEEP-IFUNREF-LINKED, KD-SWEEP-IFUNREF-OWNER, KD-SWEEP-IFUNREF-TOMBSTONE, KD-SWEEP-IFUNREF-HOLDINGS, KD-HISTORY-NAV, KD-HISTORY-KEYINPUTS, KD-SWEEP-NO-ENQUEUE, KD-SWEEP-CRON-HISTORY, KD-SWEEP-CRON-NOHISTORY, KD-SWEEP-CRON-SPARE-STRATEGIES, KD-SWEEP-CRON-SPARE-SK, KD-SWEEP-CRON-SPARE-HOLDINGS, KD-SWEEP-CRON-NOHIST-STRATEGIES, KD-SWEEP-CRON-NOHIST-SK, KD-SWEEP-CRON-NOHIST-HOLDINGS, KD-SWEEP-CRON-RECHECK-LINK, ACL-HAS-HISTORY-PUBLIC, ACL-HAS-HISTORY-ANON, ACL-HAS-HISTORY-AUTH, ACL-HAS-HISTORY-SVC): delete_allocator_api_key is one three-argument SECURITY DEFINER function with the pinned search_path and lock_timeout and the shipped argument names, PUBLIC and anon hold no EXECUTE on it while authenticated and service_role do, no API role holds EXECUTE on the private writer, authenticated reads deleted_at, a delete leaves a credential-free tombstone with its identity intact, keeps every history row including when it was the last key, enqueues one compose, is idempotent, stores the history choice, refuses a non-owner, leaves disconnect a no-op and the include switch working, the three CHECKs refuse a credential-less live row, a revived tombstone and a re-credentialled tombstone, and account erasure through sanitize_user and through auth.users still removes a tombstone with its history while a tombstone frees its venue-account slot, and a reconnect of a tombstone is refused 55000 KEY_DELETED with nothing changed or queued (KD-RECONNECT-REFUSED), and the draft route''s sweep (delete_api_key_if_unreferenced) tombstones a key with a key-mode history row, keeping its credentials wiped and its history, instead of erasing it (KD-SWEEP-IFUNREF-HISTORY), and the same sweep still hard-deletes a history-free key and leaves a strategy-linked key, another user''s key and an existing tombstone alone (KD-SWEEP-IFUNREF-NOHISTORY, -LINKED, -OWNER, -TOMBSTONE), a key whose only history is a nav mark or a key_inputs row is tombstoned (KD-HISTORY-NAV, KD-HISTORY-KEYINPUTS), neither sweep queues a compose (KD-SWEEP-NO-ENQUEUE), the cron tombstones an abandoned draft''s key with history and still hard-deletes a history-free one (KD-SWEEP-CRON-HISTORY, KD-SWEEP-CRON-NOHISTORY), and leaves a key with history live when a surviving strategy links it, a surviving composite lists it or it carries holdings (KD-SWEEP-CRON-SPARE-*), leaves a key WITHOUT history live in the same three cases (KD-SWEEP-CRON-NOHIST-*), spares a key that a strategy linked after the sweep cursor opened (KD-SWEEP-CRON-RECHECK-LINK), and no API role holds EXECUTE on the private history predicate (ACL-HAS-HISTORY-*), and sanitize_user erases a user whose key has holdings (KD-SANITIZE-HOLDINGS), a tombstone and a live key with holdings included (KD-ERASURE-SANITIZE)';
 END $$;
 
 ROLLBACK;

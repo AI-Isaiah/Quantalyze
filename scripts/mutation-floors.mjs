@@ -1425,7 +1425,7 @@
 // RAISED 111 -> 112 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql): +1 NEW annotated gate file, test_direct_database_access.sql (the client roles reach only the rows and functions they need; 14 twinned arms).
 // MEASURED: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1413/0`; the `--file` run of the gate printed `arms: 14/14/0`, `biting: 14`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally.
 // RAISED 112 -> 113 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): +1 NEW annotated gate file, test_profiles_and_strategy_references.sql (14 twinned arms).
-// MEASURED: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1434/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 84/84/0` for test_key_lifecycle_tombstone.sql. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally.
+// MEASURED: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 82/82/0` for test_key_lifecycle_tombstone.sql. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally.
 export const FILES_FLOOR = 113;
 
 // ARMS_FLOOR — PINNED 2026-08-29 BY MEASUREMENT (plan 164.3-08), not chosen.
@@ -3672,9 +3672,9 @@ export const FILES_FLOOR = 113;
 // MEASURED: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399/0`; the `--file` run of the gate printed `arms: 77/77/0`, `biting: 77`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
 // RAISED 1399 -> 1413 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql): +14 twinned arms, all in the NEW test_direct_database_access.sql (FILES_FLOOR 111 -> 112, see its block above).
 // MEASURED: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1413/0`; the `--file` run of the gate printed `arms: 14/14/0`, `biting: 14`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
-// RAISED 1413 -> 1434 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): +14 twinned arms in the NEW test_profiles_and_strategy_references.sql and +7 (KD-CREDS-*) in test_key_lifecycle_tombstone.sql (77 -> 84).
-// MEASURED: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1434/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 84/84/0` for test_key_lifecycle_tombstone.sql. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
-export const ARMS_FLOOR = 1434;
+// RAISED 1413 -> 1432 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): +14 twinned arms in the NEW test_profiles_and_strategy_references.sql and +5 (KD-CREDS-*) in test_key_lifecycle_tombstone.sql (77 -> 82).
+// MEASURED: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 82/82/0` for test_key_lifecycle_tombstone.sql. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
+export const ARMS_FLOOR = 1432;
 // RAISED 1100 -> 1109 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): +9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) in the NEW test_strategy_analytics_unit_segments.sql (FILES_FLOOR 99 -> 100, see its block above).
 // MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the DIAGNOSTIC run of the file printed `arms: 9/9/0   (executed/annotated/waived)`, `biting: 9`, `lane-invocations: 9`, every arm `RED (identity ok)`. WAIVED_CEILING stays 0. CI `sql-mutation` FULL on the PR is the run that compares against a real biting count.
 // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: RAISED 1110 -> 1117 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): +7 twinned arms, GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2 and KEEP 1 in the NEW test_strategy_analytics_anon_grants.sql (FILES_FLOOR 99 -> 100, see its block above).
