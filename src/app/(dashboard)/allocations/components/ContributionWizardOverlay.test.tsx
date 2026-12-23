@@ -5,7 +5,7 @@
  * Two describes, two levels, deliberately:
  *
  *   1. The OVERLAY WIRING contract (WizardClient mocked): the
- *      `{ isOpen, onClose, onSuccess }` seam, the createPortal panel, Esc
+ *      `{ isOpen, onClose, onSuccess }` seam, the drawer, Esc
  *      dismissal, the keyed CSV↔API remount driven by the internal source
  *      selector (NOT route searchParams — Pitfall 3), the deferred mount while
  *      the draft read is in flight, the close-reset, and the degrade-to-fresh
@@ -149,25 +149,6 @@ const API_DRAFT = {
 
 const WIZARD_DRAFT_URL = "/api/strategies/wizard-draft";
 
-// jsdom implements neither HTMLDialogElement.showModal() nor .close(). The
-// stubs are the repo's existing pattern (Modal.test.tsx:23-39,
-// WizardClient.test.tsx:993-1006) and are required here because Start fresh
-// opens the confirm dialog — the TRAP-4 case below drives that path for real.
-if (typeof HTMLDialogElement !== "undefined") {
-  if (!HTMLDialogElement.prototype.showModal) {
-    HTMLDialogElement.prototype.showModal = function showModal() {
-      this.setAttribute("open", "");
-      (this as unknown as { open: boolean }).open = true;
-    };
-  }
-  if (!HTMLDialogElement.prototype.close) {
-    HTMLDialogElement.prototype.close = function close() {
-      this.removeAttribute("open");
-      (this as unknown as { open: boolean }).open = false;
-    };
-  }
-}
-
 let fetchSpy: ReturnType<typeof vi.spyOn>;
 
 /**
@@ -223,7 +204,7 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("[110-03] ContributionWizardOverlay — portal + keying wiring", () => {
+describe("[110-03] ContributionWizardOverlay — drawer + keying wiring", () => {
   it("renders nothing when isOpen=false (null gate) and never asks for a draft", () => {
     const { container } = render(
       <ContributionWizardOverlay isOpen={false} onClose={vi.fn()} />,
@@ -233,7 +214,8 @@ describe("[110-03] ContributionWizardOverlay — portal + keying wiring", () => 
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it("renders the portal panel mounting WizardClient in contribution mode", async () => {
+  it("opens a modal dialog mounting WizardClient in contribution mode", async () => {
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     render(
       <ContributionWizardOverlay isOpen onClose={vi.fn()} onSuccess={vi.fn()} />,
     );
@@ -241,6 +223,8 @@ describe("[110-03] ContributionWizardOverlay — portal + keying wiring", () => 
     expect(
       screen.getByRole("dialog", { name: "Add a strategy" }),
     ).toBeInTheDocument();
+    // `showModal` is what moves focus in and keeps Tab out of the page behind (WCAG 2.4.3).
+    expect(showModal).toHaveBeenCalledTimes(1);
     expect(await screen.findByTestId("mock-wizard")).toBeInTheDocument();
     expect(screen.getByTestId("wizard-entry")).toHaveTextContent("contribution");
     // Default branch is the API-key source.
@@ -272,11 +256,12 @@ describe("[110-03] ContributionWizardOverlay — portal + keying wiring", () => 
     expect(screen.queryByTestId("overlay-draft-pending")).toBeNull();
   });
 
-  it("calls onClose on Escape keydown", () => {
+  it("calls onClose on Escape", () => {
     const onClose = vi.fn();
     render(<ContributionWizardOverlay isOpen onClose={onClose} />);
 
-    fireEvent.keyDown(document, { key: "Escape" });
+    // The browser closes a modal dialog on Esc and fires `close`.
+    fireEvent(screen.getByRole("dialog"), new Event("close"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -385,16 +370,16 @@ describe("[110-03] ContributionWizardOverlay — portal + keying wiring", () => 
     expect(onSuccess).toHaveBeenCalledWith("id-1");
   });
 
-  it("clicking the backdrop dismisses via onClose but a click inside the panel does not", async () => {
+  it("a press on the backdrop dismisses via onClose but one inside the panel does not", async () => {
     const onClose = vi.fn();
     render(<ContributionWizardOverlay isOpen onClose={onClose} />);
 
-    // A click inside the wizard body must NOT close the overlay.
-    fireEvent.click(await screen.findByTestId("mock-wizard"));
+    // A press inside the wizard body must NOT close the overlay.
+    fireEvent.mouseDown(await screen.findByTestId("mock-wizard"));
     expect(onClose).not.toHaveBeenCalled();
 
-    // A click on the backdrop (the dialog element itself) closes it.
-    fireEvent.click(screen.getByRole("dialog"));
+    // A press on the backdrop (the dialog element itself) closes it.
+    fireEvent.mouseDown(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
@@ -445,7 +430,8 @@ describe("[154-05] ContributionWizardOverlay — resume, through the real Wizard
   });
 
   it("Start fresh only OPENS the confirm dialog — it never deletes (TRAP-4)", async () => {
-    render(<ContributionWizardOverlay isOpen onClose={vi.fn()} />);
+    const onClose = vi.fn();
+    render(<ContributionWizardOverlay isOpen onClose={onClose} />);
 
     fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
 
@@ -467,7 +453,13 @@ describe("[154-05] ContributionWizardOverlay — resume, through the real Wizard
       (call) => (call[1] as RequestInit | undefined)?.method === "DELETE",
     );
     expect(deleteCalls).toHaveLength(0);
-    // The draft is still there to resume if the founder cancels.
+    // The draft is still there to resume if the founder cancels, and dismissing the
+    // question must not dismiss the wizard: React passes its `close` on to the drawer.
+    fireEvent(
+      screen.getByRole("dialog", { name: "Delete this draft?" }),
+      new Event("close"),
+    );
+    expect(onClose).not.toHaveBeenCalled();
     expect(screen.getByTestId("wizard-resume")).toBeInTheDocument();
   });
 
