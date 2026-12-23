@@ -1,8 +1,8 @@
 # Changelog
 
-## [0.133.162.80] - 2026-12-23 — Phase 315 APPPAGES (after #1621, #1623 and #1624): the wizard and the Strategies pages
+## [0.133.162.80] - 2026-12-23 — Phase 315 APPPAGES PR-2: My allocation, Compare, the wizard and Strategies look finished and work on a phone
 
-No migration, no figure moves. Contains #1621, #1623 (the shared parts) and #1624: merge those first.
+No migration, no figure moves. Contains #1621, #1623 (the shared parts) and #1619: merge those first.
 
 ### Fixed
 - **Every unfinished or returned draft is in the banner, not only the newest.** A manager with two returned strategies saw the feedback for one. Each has its own way back into the wizard (`?draft=<id>`), and the ones with feedback come first.
@@ -11,6 +11,11 @@ No migration, no figure moves. Contains #1621, #1623 (the shared parts) and #162
 - **One draft never takes another draft's session.** With a link to every draft, a key added to one multi-key draft could have been filed under another. The stored session is used only for the draft it belongs to, and signing in again returns to the same draft.
 - The edit page tells a failed read from a strategy that does not exist, and both have a way back. A failed category list says so. A save says that it saved.
 - A new wizard step takes the keyboard focus. Text typed on the profile form survives a look at another tab.
+- **"Send intro" in the bridge drawer never sent anything.** It stores the allocator's interest. The button now says "Record interest", and the next screen says that it is recorded and that no message was sent.
+- The mandate quick-set accepted 0 to 100% while the server accepts 5 to 50, so a save outside that range could never succeed. The field has the same limits now and says so.
+- A scenario row the server refused showed its raw text. It says what to do, and the raw text goes to Sentry.
+- **A comparison no longer drops strategies in silence.** A link to four could show three. The page says how many are no longer available. An id that is not a uuid counts as one of those and is not sent to the database.
+- The correlation grid uses the colour scale of the scenario heatmap, so the same number means the same in both. Hover is CSS.
 
 ### Changed
 - **The wizard on a phone starts with its form.** Five stacked steps filled the first screen; there is one line, "Step 2 of 5: Verify data", and a bar.
@@ -18,31 +23,10 @@ No migration, no figure moves. Contains #1621, #1623 (the shared parts) and #162
 - **One review step by name:** Continue to review, Review, Continue to submit, Submit for review. "Review and submit" appeared three times.
 - The verified preview card uses 12 px text and has lines between its rows on a phone.
 - Labels and pressed states for the search fields, the view switch, the choice chips and the introduction form. Sentence case, and plain words instead of `pending_review` and "adapter".
-
-## [0.133.162.83] - 2026-12-23 — Phase 315 APPPAGES (after #1621 and #1623): My allocation
-
-No migration, no figure moves. Contains #1621 and #1623 (the shared parts): merge those first.
-
-### Changed
 - **The risk section reads as one set of panels.** Each of the six tiles has a title, says what it counts and, where the book's own series feeds it, its last day. Loading keeps the same frame. The value-at-risk zones read Low, Medium and High, and the trend tile Uptrend, Downtrend or No crossover.
 - **The bridge, browse, commit and add-a-strategy panels are the shared `Drawer`**: one backdrop, one title size, a 44 px close button, and focus that stays inside and returns. Esc in the commit confirmation closes only the confirmation; it used to close the whole drawer and lose what was typed.
 - **My allocation has one side margin on a phone, not two.** Watchlist, Saved scenarios and Open positions stack or scroll inside their panel at 390 px. Long and short positions are no longer green and red: a direction is not a gain.
 - Saved scenarios has a real "Try again" button, and "Link copied" without an exclamation mark.
-
-### Fixed
-- **"Send intro" in the bridge drawer never sent anything.** It stores the allocator's interest. The button now says "Record interest", and the next screen says that it is recorded and that no message was sent.
-- The mandate quick-set accepted 0 to 100% while the server accepts 5 to 50, so a save outside that range could never succeed. The field has the same limits now and says so.
-- A scenario row the server refused showed its raw text. It says what to do, and the raw text goes to Sentry.
-
-## [0.133.162.82] - 2026-12-23 — Phase 315 APPPAGES (after #1623): Compare
-
-No migration, no figure moves. Contains #1623 (the shared parts): merge that one first.
-
-### Fixed
-- **A comparison no longer drops strategies in silence.** A link to four could show three. The page says how many are no longer available. An id that is not a uuid counts as one of those and is not sent to the database.
-- The correlation grid uses the colour scale of the scenario heatmap, so the same number means the same in both. Hover is CSS.
-
-### Changed
 - **Compare has three titled panels** with a unit and, where the data gives one, a date. Each strategy has one colour swatch in the legend, the table header and the correlation labels.
 - The table has row and column headers, the best value is also said to a screen reader, and on a phone the metric column stays in place.
 - The breadcrumb leads back to My allocation, the page's own workspace.
