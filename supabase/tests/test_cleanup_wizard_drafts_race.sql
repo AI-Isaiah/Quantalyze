@@ -168,6 +168,7 @@ BEGIN
   UPDATE public.strategies SET draft_edited_at = created_at WHERE user_id = v_user;
   ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
   UPDATE public.strategy_keys SET created_at = now() - interval '31 days' WHERE owner_id = v_user;
+  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = v_user;
 
   -- Finalize WINS the race first: the committed guarded-UPDATE shape promotes the
   -- draft. Runs as the service/migration role (current_user <> 'authenticated'),
@@ -225,6 +226,7 @@ BEGIN
   UPDATE public.strategies SET draft_edited_at = created_at WHERE user_id = v_user;
   ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
   UPDATE public.strategy_keys SET created_at = now() - interval '31 days' WHERE owner_id = v_user;
+  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = v_user;
 
   -- Cron WINS: the sweep deletes the stale draft; the strategy_keys member cascades.
   PERFORM public.cleanup_abandoned_wizard_drafts();
@@ -307,6 +309,7 @@ BEGIN
   UPDATE public.strategies SET draft_edited_at = created_at WHERE user_id = v_user;
   ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
   UPDATE public.strategy_keys SET created_at = now() - interval '31 days' WHERE owner_id = v_user;
+  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = v_user;
 
   PERFORM public.cleanup_abandoned_wizard_drafts();
 

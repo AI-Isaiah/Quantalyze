@@ -52,7 +52,7 @@
 --
 -- AUTHENTICATED_HIDDEN_COLUMN_EXEMPTIONS. One array per table, declared below, each entry with its
 -- reason on its own comment line (the form test_strategies_anon_grants.sql uses). strategies holds
--- exactly `aum`; strategy_analytics holds exactly `trade_metrics`, `volume_metrics`,
+-- exactly `aum` and `draft_edited_at`; strategy_analytics holds exactly `trade_metrics`, `volume_metrics`,
 -- `exposure_metrics`. The failure text of a sweep arm names both remedies: grant the new column to
 -- `authenticated` in the migration that adds it, or add it to the array with a reason.
 -- max_capacity and avg_daily_turnover are OUTSIDE scope (285.1 founder ruling, D-02): they stay

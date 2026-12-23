@@ -45,7 +45,7 @@
 -- grant the column to anon in the migration that added it, or add it to the
 -- HIDDEN_COLUMN_EXEMPTIONS array below with a reason beside it, which records "anon
 -- must NOT see this" as a decision instead of an accident. The list was EMPTY until
--- Phase 285.1 ANONGRANTS (2026-12-14), which added one entry: aum. Migration
+-- Phase 285.1 ANONGRANTS (2026-12-14), which added one entry: aum (Phase 294 added draft_edited_at). Migration
 -- 20261211120000 takes anon's column SELECT on it (D-04), so GRANT 3 would go RED on it
 -- without the entry. max_capacity and avg_daily_turnover are NOT exempted: they stay
 -- anon-readable by decision (D-02), so GRANT 3 still requires them.
@@ -104,8 +104,8 @@ BEGIN;
 DO $$
 DECLARE
   v_rel         regclass := 'public.strategies'::regclass;
-  -- HIDDEN_COLUMN_EXEMPTIONS: strategies columns deliberately hidden from anon. One
-  -- entry since Phase 285.1 (2026-12-14); it was EMPTY before. Each entry must carry a
+  -- HIDDEN_COLUMN_EXEMPTIONS: strategies columns deliberately hidden from anon. aum
+  -- since Phase 285.1 (2026-12-14), draft_edited_at since Phase 294; it was EMPTY before. Each entry must carry a
   -- reason beside it, as a comment on its own line (for example: 'internal_notes', --
   -- reason: staff-only, never shown to a visitor). max_capacity and avg_daily_turnover
   -- are deliberately NOT listed: they stay anon-readable (285.1 D-02).
