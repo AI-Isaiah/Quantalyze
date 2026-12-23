@@ -70,7 +70,7 @@ function chart(portfolioDaily: DailyPoint[]) {
 
 /** The two edge dates the brush header prints. */
 function brushEdges(container: HTMLElement): string {
-  const brush = within(container).getByLabelText("Master timeline brush");
+  const brush = within(container).getByLabelText("Timeline");
   return brush.querySelector(".normal-case")?.textContent ?? "";
 }
 

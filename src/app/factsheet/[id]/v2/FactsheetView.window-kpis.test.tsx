@@ -155,7 +155,7 @@ function expectedSeven(m: ReturnType<typeof compute>): Record<(typeof SEVEN)[num
     Sharpe: num(m.sharpe),
     Sortino: num(m.sortino),
     Calmar: num(m.calmar),
-    "Max DD": pct(m.max_dd, 1),
+    "Max DD": pct(m.max_dd, 2),
     "Ann. Vol": pct(m.ann_vol, 1),
   };
 }
@@ -330,7 +330,7 @@ describe("the window holds across basis and leverage and never fabricates a figu
     expect(stripCells().Sharpe).toBe(num(levered.sharpe));
     expect(stripCells().Sortino).toBe(num(levered.sortino));
     expect(stripCells().CAGR).toBe(pctSigned(levered.cagr, 1));
-    expect(stripCells()["Max DD"]).toBe(pct(levered.max_dd, 1));
+    expect(stripCells()["Max DD"]).toBe(pct(levered.max_dd, 2));
   });
 
   it("a BTC comparator whose prices stop inside the window is measured over the paired intervals only; a window wholly after them is the unavailable form", async () => {
@@ -563,7 +563,7 @@ describe("the window holds across basis and leverage and never fabricates a figu
     const cells = stripCells();
     expect(cells.Sharpe).toBe(num(slice.sharpe));
     expect(cells.CAGR).toBe(pctSigned(slice.cagr, 1));
-    expect(cells["Max DD"]).toBe(pct(slice.max_dd, 1));
+    expect(cells["Max DD"]).toBe(pct(slice.max_dd, 2));
     // The BTC column keeps its unavailable form: the same text as at full history.
     expect(railRow("Main Metrics", "Sharpe")[2]).toBe(benchBefore);
     const w = windowReads[windowReads.length - 1];

@@ -133,7 +133,7 @@ describe("[196 OQ-3] the token page reads whether a session exists, and nothing 
 
   it("never hands the session to the payload builder or the AUM rule", () => {
     const { stripped } = pageSource();
-    expect(stripped).toMatch(/fetchAndBuildPayload\(match\.strategy_id, withTokenBearer\)/);
+    expect(stripped).toMatch(/fetchAndBuildPayloadWithReason\(match\.strategy_id, withTokenBearer\)/);
     expect(stripped).toContain("withViewerAum(payload, false)");
   });
 

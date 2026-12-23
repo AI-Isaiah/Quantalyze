@@ -31,6 +31,132 @@ Phase 312 UIKIT PR-1. The pages drew the same object in several ways: three to n
 - Colours outside the palette, the chart palette, navigation, and the hand-made side panels follow in the next PRs of this phase.
 - Found in the review of this PR and fixed: a second Esc closed a dialog during a request; a press on the backdrop lost keyboard focus; the sign-in error page did not fit its column.
 
+## [0.133.162.110] - 2026-12-23 — The new factsheet look, and a home page with only true claims; owners read their own strategy through the server
+
+One CI run for #1620 (Phase 313), #1633 (Phase 314) and the owner reads (Phase 305). The founder approved the look of the first two. Each was reviewed on its own. No migration, no analytics change.
+
+**#1620.** The factsheet's charts were drawings of a fixed size, scaled to the screen. On a phone the equity chart's axis text came out at about 4 px, and a chart saved from the page lost its curve, its colours and its name. Caveats were 9 or 10 px, in italics or in mono. No figure changes. Maximum drawdown is shown at two decimals on the headline strip, on the share card and in the stress table, as the display contract says for tail risk.
+
+**Phase 305, owner reads.** Web only. No migration, no analytics change, no figure moves. It prepares a later migration that limits who may read eleven internal columns of `strategies` and `strategy_analytics`.
+
+### Security (#1633)
+- **Every page that carries a share token now answers `noindex, nofollow` as a response header**, on `/factsheet-share/*` and `/scenario-share/*`, so redirects, 404s and errors are covered too. The shared scenario had no noindex at all before this. `robots.txt` allows everything and names neither path: a crawler has to be able to open a page to read its noindex, and naming the path would advertise it. Both ship in this one release, with a test that reads the token routes from disk and fails when a new one lacks either.
+- **A tab that opened a share link never starts Plausible or any of the three PostHog clients**, also after the reader clicks away, reloads and presses Back. PostHog records the first address and the referrer when it starts, and one of the three, the factsheet's own client, had no such gate. A browser that refuses storage is covered until the reload only. Sentry already removes share tokens from every event.
+- The shared scenario sends no referrer, like the shared factsheet.
+
+### Changed — charts (#1620)
+- **Every factsheet chart is drawn at the width of its own box** (`useChartWidth` in `ResponsiveChartFrame.tsx`), so 10 px text is 10 px at 390, 768, 1024 and 1440 px. Heights are fixed, so nothing moves when the page takes over from the server. Dates thin out by the room they have.
+- **A chart saved as SVG or PNG is a complete picture**: 960 px wide whatever the screen, with its curve, colours and fonts, the strategy's name, the chart's title and legend, the days it covers and where the record comes from. It repeats what the page says about leverage, basis, unit, conversion to USD, days that are missing, rebuilt or extreme, accounts that could not be included, and a strategy that is not published. If the image cannot be made, the menu says so.
+- On paper every chart is redrawn for the printed column, including the ones that printing itself loads.
+- The timeline's two handles work from the keyboard: arrows for a day, Page Up and Page Down for 30, Home and End for the limits. The figures follow when the key is released.
+- The daily returns key shows the two colours the bars are drawn in, the signature charts draw the strategy in the accent, and the end-of-year key names both bars.
+- The correlation matrix keeps every cell and scrolls on a phone. Its text is dark on light tints, where white was hard to read, and its tints follow the colour-blind palette.
+- The box plot states what its whiskers are and draws no end cap on a whisker that is cut short.
+
+### Changed — page and tear sheet (#1620)
+- **Caveats are upright 12 px text.** They were 9 or 10 px, in italics or in mono. Every panel heading has one style.
+- **Notes about the data sit in one block under the masthead**, across the page: an update in progress, the last trade fetch, days that are missing and days rebuilt from a statement. They used to be stacked in the narrow date column. The block takes no room when there is nothing to say.
+- **Plain wording.** The event charts read "BTC around a win" and "Strategy around a loss" and say what their lines and bands are. "Underwater chart for accumulated capital" is "Drawdown", "N<126 — noisy" is "no value yet", and "heavy compute, defaults open" is gone. The line that promised a full thesis from the author is gone, because no page collects one.
+- **The figures in Main metrics line up** in one column across Record, Returns and Risk, and the worst-drawdowns table fits its column, with the length of each leg under its date, counted in days that have a return.
+- The headline strip has one hairline between cells, and seven figures leave no empty box.
+- The tear sheet carries the full addresses of the factsheet and of the disclaimer, the factsheet's document number, and page numbers. It is called "Tear sheet" everywhere.
+- Phones get a hint about tapping a chart and dragging the ends of the timeline, instead of one about wheels and keys.
+- A visitor's factsheet ends with the legal links, like every other public page.
+
+### Changed (#1633)
+- The home page explains the three sources with the same labels the factsheets use, is left-aligned, and has one action per section. It still does not wait for its figure (#1590); the three figures of that version are replaced by the one exact count.
+- The dead-link page is a finished page: header, one sentence, one action, legal links, in the product's own fonts and on the home page's left edge. It still requests nothing from another host: the two fonts are small copies served from `/factsheet-share/fonts`, with their licences.
+- A shared scenario has a header, the risk line, legal links and a neutral title. Shared factsheets end with the legal links.
+- Home, Contact and the legal pages have their own titles, descriptions and canonical addresses, and links to them show one share image. Legal text is unchanged.
+- The two factsheet PDF routes are noindex, so search results lead to the factsheet page and not to a copy of it. `/portfolio-pdf` and the tear sheet page already were.
+
+### Changed (Phase 305, owner reads)
+- **The sync status of a strategy comes from a new route, `GET /api/strategies/[id]/sync-status`.** It checks that the strategy belongs to the signed-in user and then reads on the server. The wizard, the key card and the progress line used to read the columns directly from the browser. A strategy that is not theirs and one that does not exist get the same answer.
+- **Review notes and the wizard session id are read on the server too**, always limited to the signed-in user. If the notes cannot be read, the list shows its error, as before, so a row never silently loses its feedback.
+
+### Fixed (#1620)
+- `/factsheet/<id>/v2` answered 200 for a strategy that is not published, where the factsheet's other addresses answer 404. No name or figure was shown. Its loading skeleton started the response before the page could say so; the skeleton is gone.
+- A public link that could not be copied says so. The failure was only logged.
+- A factsheet that was never computed shows a dash for its date, not "N/A".
+- "Page 1 / 1" is gone from the foot of a page many screens long.
+- **No headline figure breaks over two lines and no headline label is cut.** On the tear sheet "-19.1%" was split and "CUM. RETURN" lost its end. The number of columns now follows the longest figure: nine on a laptop, three on the tear sheet and on paper, two on a phone. A long description no longer pushes the dates under the name.
+- The Terms panel says "added up, not compounded" for a composite whose returns are summed. It said "compounded" for every strategy.
+- The rolling beta chart no longer says "90 days" when a short record uses a 30-day window.
+- On the cumulative returns chart, "recorded equity from" and the unit codes have their own room above the curves. They were printed across them. The average of a rolling chart is named at the left, where there is no line.
+- A screen reader hears the rolling beta and correlation charts as the strategy against the benchmark. It heard them as the strategy divided by it, which is true only of the ratio chart.
+- Drawdown labels, data-gap labels and warm-up labels no longer run into each other or over the axis.
+- Client components print numbers in one fixed format, so a German browser no longer disagrees with the server (`BatchDPanels`, `AnalyticalPanels`, `HistogramChart`).
+- The Y-axis scale switch is announced as two pressed or unpressed buttons, not as tabs without panels.
+
+### Fixed (#1633)
+- **The preview card of a factsheet link printed "verified" for every strategy.** It now draws the strategy's own source label: API verified, CSV uploaded or self-reported. When the label cannot be read, the card draws none and is not cached. The card uses the brand's typefaces and steps the name down in size instead of cutting it.
+- **The home page is laid out around the source of each record.** The sentences themselves were corrected in v0.133.162.106.
+- **The home page's counts.** The introductions count was always 0 for a visitor, because row security answers them with nothing. The assets figure was typed by managers. Both are gone. What is left is the exact number of published strategies with the day it was read. If that read fails, the page prints no number.
+- **The sample factsheet on For quants carried invented figures and a verified badge.** It is now labelled "Sample, not a real strategy", and every figure is computed from the sample's own curve.
+- **On a Browse category the filter bar slid over the header while scrolling** and hid the logo, "Log in" and "Sign up" from 768 px up. The header is now drawn above it (`header-over-filters.test.tsx`, seen red without the fix).
+- The browser tab showed the framework's default icon. It shows the site's own now, and phones get a home-screen icon.
+- **A shared factsheet link called itself dead after a database error.** A failed read now shows the error page with "Try again". Unknown and revoked links still get the same answer as each other. A live link whose factsheet could not be read also offers "Try again"; it used to say the data was not available yet.
+- `/sitemap.xml` and `/robots.txt` led to the sign-in page or nowhere. The sitemap lists the public pages and the published, non-example factsheets. If the read fails it answers an error, not an empty list.
+
+### Fixed (Phase 305, owner reads)
+- A lost request does not end a running sync: the status read repeats after 1, 2 and 4 seconds, and a rate limiter whose store is down lets it through.
+
+### Removed (#1633)
+- Five starter-template images in `public/` that nothing used.
+- Two census exemptions for the assets read and one row for the sample card's date, neither of which exists any more.
+
+### Tests (#1620)
+- `e2e/factsheet-charts-width.spec.ts` measures text size, overlap and chart heights in a real browser at four widths, and saves a real SVG and PNG. It joins the seeded list (`SEEDED_SPEC_COUNT` 28 -> 29).
+- `charts-at-width.test.tsx` and `chart-export.test.tsx` are new. `no-hover-panels-viewport.test.tsx` is deleted: it pinned the scaled drawings this change removes.
+- The chart goldens and the two 1280 px readings are taken again in CI, because the charts are drawn differently on purpose.
+- Two censuses moved: the constant negative tones (`TimeSeriesChart` 1 -> 3, `DistributionPanels` new at 1) and the readers of `computed_at` (one new plumbing row).
+- `page-type.test.tsx` refuses text below 10 px, italics outside the display serif and letter spacing off the scale anywhere under `src/app/factsheet`, and pins the notes block and the failed copy.
+- The tear sheet's test pins its addresses, its document number and its page numbers. Tests that pinned the old wording read the new one.
+- The browser test also checks every headline figure, label and benchmark line at six widths on the factsheet and the tear sheet, and on paper.
+
+### Tests (#1633)
+- `route.trust-tier.test.tsx` renders the real card for each source and for a failed read. `route.cache-ttl.test.tsx` now proves that a card with figures is not cached when its source or its fonts could not be read. `tab-icon.test.ts`, `sample-factsheet.test.ts` and new bans in `public-truth-census` hold the rest. The card, the count, the old claims and the sample curve were each seen red with the fix removed; the icon test was checked against the rejected file only.
+- New: `token-routes-noindex`, `sitemap-published-only`, `public-metadata`, the scenario share layout and the usage-events client. The factsheet client's tests open each share link, go to a public factsheet and fail on the old code. The share-lane header, Plausible, share page and dead-link tests grew.
+
+### Tests (Phase 305, owner reads)
+- `src/lib/signed-in-dollar-census.test.ts` fails when code outside the server's own client selects, filters, orders by, embeds or returns one of the eleven columns, or asks for every column.
+
+### Notes (#1620)
+- `DESIGN.md` gains a Charts section with these rules.
+
+### Notes (#1633)
+- Five legal sentences make the same claim and stay as they are until the founder rules on them: one in the Privacy Policy ("exchange-verified trading strategies"), two in the Risk Disclaimer, one in the Terms and one in the investor attestation (all "exchange APIs"). The census names each with an exact count.
+- The three typefaces are bundled in `assets/og-fonts` under the Open Font License, licence texts included.
+- The shared scenario page itself still answers a database error with a 404. That file is being changed by a held PR, so the fix is stacked on it and held too.
+- The error page's second link still leads a visitor to sign-in. A share-specific error page follows with the shared error component.
+
+### Notes (Phase 305, owner reads)
+- Deploy order: this version has to be live before the migration that takes the read rights away.
+
+## [0.133.162.109] - 2026-12-23 — Phase 315 APPPAGES: export my data, honest answers on introductions and sign-out, and the BTC line in a scenario
+
+No migration. No figure is calculated differently and no MT5 figure moves; one chart that was always empty is now drawn.
+
+### Added
+- **Profile, Account: "Export my data".** The export has existed as `POST /api/account/export`, but no page called it. The button downloads the file. A refusal says why: one export a day and when the next is possible, signed out, or too large.
+
+### Fixed
+- **A repeated introduction request shows where the first one stands.** The factsheet normally shows the stored status. When that read failed, or in an old tab, the request could be sent again; `/api/intro` then answered 409 without a status and the button showed "Pending review", even after a decline. The answer now carries the status of the existing request. If it cannot be read, the page says the request exists and claims no status.
+- **A failed sign-out keeps the drafts and says so.** The browser's saved drafts were removed before the sign-out was known to have worked, and a failure showed nothing. They are now removed after a successful sign-out and before the login page opens, so the next person on the device still finds nothing (T-13-02-01). A session that was already gone counts as signed out.
+- **The "BTC Benchmark" checkbox of a scenario draws the BTC line.** The chart chose its comparator once, when it mounted. BTC's prices arrive later, so the choice stayed "none" and the checkbox did nothing. The chart now follows the data until the user picks a comparator (`factsheet-context.tsx`).
+- **"Cumulative Returns vs Benchmark" is no longer empty in a scenario.** It shows the scenario's curve divided by BTC's, both from 1.0, with a gap on a day without a BTC close.
+- **A scenario chart says "vs BTC" only where a BTC line is drawn.** The daily returns, rolling, drawdown and underwater charts would otherwise have named BTC, for screen readers and partly under the title, without a BTC line. The names on published factsheets do not change (`namesComparator` in `TimeSeriesChart.tsx`).
+- **A chart without anything to draw is left out.** A scenario's BTC is a curve without a beta or summary figures, so there is no empty rolling beta chart and no column of dashes under "BTC" in Main metrics. Other factsheets keep every chart they had.
+
+### Tests
+- Each fix has cases that fail on the old code: the click calls the route, a 409 with "declined" does not show "Pending review", a failed sign-out leaves a draft in place and a successful one removes it before the redirect.
+- The two stored 1280 px readings of the scenario hold the new scale of "Cumulative Returns" and the added chart.
+- The chart mounts without BTC, receives it, and must name BTC; with the box cleared it must not. The ratio is checked against hand-computed values.
+
+### Notes
+- Whether someone may ask again after a decline is a product decision and is not changed.
+- BTC's own CAGR, volatility and Sharpe, and alpha and beta, are still not shown in the scenario's Main metrics. Alpha and beta stay in the section below the chart.
+
 ## [0.133.162.108] - 2026-12-23 — Six reviewed changes in one: signing in leads to the page you wanted, a wrong address says so, the Admin role asks first, and the landing page does not wait for its figures
 
 One CI run for #1648 and a wrong-address fix (Phase 314), a confirmation step for the Admin role (Phase 311, UX-22, seen live on 2026-12-23: one click on "Grant" on a user's admin page made that user an admin), #1590 (Phase 310), the name of the return at the top of My allocation and Scenario (Phase 293, U29) and a hand-started picture run. Each was reviewed on its own. No migration, no analytics change, no figure moves.

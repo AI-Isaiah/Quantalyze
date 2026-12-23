@@ -4,20 +4,16 @@ import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "r
 import type { WheelEvent as ReactWheelEvent } from "react";
 import { usePayload, useXRange, useActiveComparator } from "./factsheet-context";
 import { useBasisSeriesView } from "./basis-context";
-import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
+import { ResponsiveChartFrame, useChartWidth } from "@/components/ResponsiveChartFrame";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
+import { intl } from "./format";
 import { isZoomWheel } from "./wheel-zoom";
 import { ChartHintContext } from "./chart-hint";
 
-const VB_W = 880;
-// Desktop viewBox height = today's literal (200). CHART-03 portrait: a taller
-// mobile viewBox is selected per-render so the desktop SSR render stays
-// byte-identical. PLOT_H is derived per-render from the selected VB_H.
-const VB_H_DESKTOP = 200;
-const VB_H_MOBILE = 280;
-const PAD = { top: 20, right: 30, bottom: 32, left: 50 };
-const PLOT_W = VB_W - PAD.left - PAD.right;
+const INITIAL_W = 880;
+const VB_H = 200;
+const PAD = { top: 12, right: 24, bottom: 26, left: 24 };
+const PLOT_H = VB_H - PAD.top - PAD.bottom;
 const DEFAULT_BIN_COUNT = 40;
 const MIN_SPAN = 0.0005; // 5bps — finest meaningful daily-return bin
 /** Quantile of the STRATEGY's |daily return| used as the default visible range.
@@ -64,15 +60,17 @@ export function HistogramChart() {
   // Byte-identical under cash (the view returns the payload by reference).
   const { key: cmpKey } = useActiveComparator();
   const cmp = payload.comparators[cmpKey];
-  const isMobile = useBreakpoint() === "mobile";
+  const { ref: widthRef, width } = useChartWidth(INITIAL_W);
+  const plotW = width - PAD.left - PAD.right;
   const svgRef = useRef<SVGSVGElement | null>(null);
+  const frameRef = useCallback(
+    (el: SVGSVGElement | null) => {
+      svgRef.current = el;
+      return widthRef(el);
+    },
+    [widthRef],
+  );
   const [zoom, setZoom] = useState<{ lo: number; hi: number } | null>(null);
-
-  // Desktop arms = today's literals (VB_H 200, fontSize 10). Mobile: taller
-  // viewBox + bigger axis font. PLOT_H derives from the selected VB_H.
-  const VB_H = isMobile ? VB_H_MOBILE : VB_H_DESKTOP;
-  const PLOT_H = VB_H - PAD.top - PAD.bottom;
-  const xTickFont = isMobile ? 16 : 10;
 
   const [xStart, xEnd] = xRange;
 
@@ -154,7 +152,7 @@ export function HistogramChart() {
     return { strat: sCounts, bench: bCounts, maxCount: m, inWindowStrat: inS, inWindowBench: inB };
   }, [stratVals, benchVals, lo, hi, binCount]);
 
-  const barW = PLOT_W / binCount;
+  const barW = plotW / binCount;
   const barH = (c: number) => (maxCount > 0 ? (c / maxCount) * PLOT_H : 0);
 
   // X-axis: lo, 0 (if in range), hi.
@@ -163,7 +161,7 @@ export function HistogramChart() {
   if (lo < 0 && hi > 0) xTicks.push({ value: 0, label: "0%" });
   xTicks.push({ value: hi, label: pctTick(hi) });
 
-  const xPos = (v: number) => PAD.left + ((v - lo) / (hi - lo || 1)) * PLOT_W;
+  const xPos = (v: number) => PAD.left + ((v - lo) / (hi - lo || 1)) * plotW;
 
   const onWheel = useCallback(
     (e: ReactWheelEvent<SVGSVGElement>) => {
@@ -173,10 +171,10 @@ export function HistogramChart() {
       const svg = svgRef.current;
       if (!svg) return;
       const rect = svg.getBoundingClientRect();
-      const vbX = ((e.clientX - rect.left) / rect.width) * VB_W;
+      const vbX = ((e.clientX - rect.left) / rect.width) * width;
       const plotPx = vbX - PAD.left;
-      if (plotPx < 0 || plotPx > PLOT_W) return;
-      const t = plotPx / PLOT_W;
+      if (plotPx < 0 || plotPx > plotW) return;
+      const t = plotPx / plotW;
       const anchor = lo + t * (hi - lo);
       // deltaY > 0 → zoom out, < 0 → zoom in. 12% per wheel tick (matches lines).
       const factor = Math.exp(e.deltaY * 0.0012);
@@ -199,7 +197,7 @@ export function HistogramChart() {
         setZoom({ lo: newLo, hi: newHi });
       }
     },
-    [lo, hi, naturalLo, naturalHi, outerLo, outerHi],
+    [width, plotW, lo, hi, naturalLo, naturalHi, outerLo, outerHi],
   );
 
   const onDoubleClick = useCallback(() => setZoom(null), []);
@@ -223,7 +221,7 @@ export function HistogramChart() {
       ? ` · ${droppedStrat > 0 ? `${droppedStrat} strategy` : ""}${droppedStrat > 0 && droppedBench > 0 ? " · " : ""}${droppedBench > 0 ? `${droppedBench} ${cmp.shortName}` : ""} outside range`
       : "";
   const zoomedHint = zoom
-    ? ` · zoom ${pctTick(lo)} … ${pctTick(hi)} (${inWindowStrat.toLocaleString()} of ${totalStrat.toLocaleString()} in window)`
+    ? ` · zoom ${pctTick(lo)} … ${pctTick(hi)} (${intl(inWindowStrat)} of ${intl(totalStrat)} in window)`
     : droppedNote;
 
   return (
@@ -233,11 +231,11 @@ export function HistogramChart() {
     >
       <header className="flex items-baseline justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             Distribution of Daily Returns
           </h3>
           <p className="text-[11px] text-text-muted">
-            {totalStrat.toLocaleString()} samples in visible window
+            {intl(totalStrat)} samples in visible window
             {bench ? ` · overlay: ${cmp.name}` : ""}
             {zoomedHint}
           </p>
@@ -246,7 +244,7 @@ export function HistogramChart() {
           <button
             type="button"
             onClick={onDoubleClick}
-            className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border border-border bg-surface-subtle text-text-2 hover:bg-surface"
+            className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-[0.14em] rounded-sm border border-border bg-surface-subtle text-text-2 hover:bg-surface"
           >
             Reset zoom
           </button>
@@ -261,20 +259,21 @@ export function HistogramChart() {
         {bench && (
           <span className="inline-flex items-center gap-1.5">
             <span aria-hidden className="inline-block w-2.5 h-2.5" style={{ background: "var(--color-text-muted)" }} />
-            <span className="text-text-2">{cmp.name}{zoom ? ` · ${inWindowBench.toLocaleString()} of ${totalBench.toLocaleString()}` : ""}</span>
+            <span className="text-text-2">{cmp.name}{zoom ? ` · ${intl(inWindowBench)} of ${intl(totalBench)}` : ""}</span>
           </span>
         )}
         {sharedHintId === null && (
-          <span className="ml-auto text-[10px] italic text-text-muted">
+          <span className="ml-auto text-[12px] text-text-muted">
             Ctrl/Cmd + wheel to zoom · double-click to reset
           </span>
         )}
       </div>
 
       <ResponsiveChartFrame
-        ref={svgRef}
-        width={VB_W}
+        ref={frameRef}
+        width={width}
         height={VB_H}
+        atWidth
         role="img"
         aria-label={`Distribution of daily returns: ${payload.strategyName}${bench ? ` overlaid with ${cmp.name}` : ""}`}
         aria-describedby={sharedHintId ?? undefined}
@@ -286,7 +285,7 @@ export function HistogramChart() {
         <line
           x1={PAD.left}
           y1={PAD.top + PLOT_H}
-          x2={PAD.left + PLOT_W}
+          x2={PAD.left + plotW}
           y2={PAD.top + PLOT_H}
           stroke="var(--color-text)"
           strokeWidth={1}
@@ -319,7 +318,7 @@ export function HistogramChart() {
               x={xPos(t.value)}
               y={PAD.top + PLOT_H + 18}
               textAnchor="middle"
-              fontSize={xTickFont}
+              fontSize={10}
               fontFamily="var(--font-mono)"
               fill="var(--color-text-muted)"
             >

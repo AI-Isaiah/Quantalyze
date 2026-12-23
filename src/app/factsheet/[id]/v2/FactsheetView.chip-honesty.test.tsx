@@ -364,7 +364,7 @@ describe("FreshnessChip — the badge cannot outrun the data (HONEST-02)", () =>
     const chip = readChip(container);
     expect(chip.label).toBe("Computed · not yet");
     expect(chip.tone).toBe(MUTED);
-    expect(chip.dateLine).toBe("N/A");
+    expect(chip.dateLine).toBe("—");
     expect(chip.dateLine).not.toContain("1970");
     // 169 D-16 leaves this arm alone: no "Computed" line under "not yet".
     expect(computedLineText(container)).toBeNull();

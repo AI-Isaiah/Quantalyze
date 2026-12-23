@@ -10,10 +10,15 @@
  *   rebuilds the URL WITHOUT the token — handing out a link that 404s for the
  *   next person. That is the founder-hit defect, one lane over.
  *
- *   MISS → 410 — unknown, malformed and read-failed tokens must all converge on
+ *   MISS → 410 — unknown, malformed and revoked tokens must all converge on
  *   `/factsheet-share/gone`, never `notFound()`. 410 is honest on THIS lane
  *   (the holder already had the token); 404 stays the bare-id lane's answer,
  *   because telling an id holder that an id exists is an existence oracle.
+ *
+ *   READ FAILED ≠ DEAD (Phase 314 D-06) — a failed share read throws to the
+ *   error boundary, which offers "Try again". Answering 410 told a recipient
+ *   that a live link was dead because the database was briefly unreachable.
+ *   The throw is one fixed text for every token, so it is no oracle either.
  *
  *   ORDERING — the limiter runs BEFORE any DB or crypto work, and the format
  *   guard before any DB work. Both are asserted by proving the admin client was
@@ -33,6 +38,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { inspect } from "node:util";
 import type { ReactElement, ReactNode } from "react";
 import { AuthSessionMissingError } from "@supabase/supabase-js";
 
@@ -216,9 +222,13 @@ const buildMock = vi.hoisted(() =>
       ({ strategyId: "stub" }) as unknown as Record<string, unknown> | null,
   ),
 );
+/** Why the builder has no payload, when `buildMock` answers null. */
+const buildReason = vi.hoisted(() => ({ value: "not_built" }));
 vi.mock("@/lib/factsheet/fetch-and-build-payload", () => ({
-  fetchAndBuildPayload: (id: string, visibility: unknown) =>
-    buildMock(id, visibility),
+  fetchAndBuildPayloadWithReason: async (id: string, visibility: unknown) => {
+    const payload = await buildMock(id, visibility);
+    return payload === null ? { payload, reason: buildReason.value } : { payload };
+  },
 }));
 
 // FactsheetView is a heavy client tree; stub it to a sentinel that ECHOES the
@@ -470,7 +480,8 @@ describe("Phase 196 ROUTE-04 / ROUTE-02 — the visitor header, and a session ch
     const html = await renderPage(VALID_TOKEN);
     expect(html).toContain("<header");
     expect(html).toContain("Quantalyze");
-    expect(html).toContain("What is Quantalyze?");
+    expect(html).toContain('href="/"');
+    expect(html).toContain(">Quantalyze<");
     expect(html).toContain(">Sign up<");
     expect(html.match(/<main/g)).toHaveLength(1);
     // The factsheet view sits INSIDE the main landmark, and the header before it.
@@ -488,7 +499,8 @@ describe("Phase 196 ROUTE-04 / ROUTE-02 — the visitor header, and a session ch
   it("a session wins: no Sign up anywhere, no sign-up line, the header still names Quantalyze", async () => {
     getUserMock.mockResolvedValue({ data: { user: { id: "u1" } }, error: null });
     const html = await renderPage(VALID_TOKEN);
-    expect(html).toContain("What is Quantalyze?");
+    expect(html).toContain('href="/"');
+    expect(html).toContain(">Quantalyze<");
     expect(html).not.toContain("Sign up");
     expect(html).toContain('data-has-slot="false"');
     expect(html).toContain('data-testid="factsheet-view"');
@@ -561,7 +573,8 @@ describe("Phase 196 ROUTE-04 / ROUTE-02 — the visitor header, and a session ch
     const html = await renderPage(VALID_TOKEN);
     expect(html).toContain(KCS11_A_HEADING);
     expect(html).toContain(KCS11_A_BODY);
-    expect(html).toContain("What is Quantalyze?");
+    expect(html).toContain('href="/"');
+    expect(html).toContain(">Quantalyze<");
     expect(html.indexOf("<header")).toBeLessThan(html.indexOf("<main"));
     expect(html.indexOf("<main")).toBeLessThan(html.indexOf(KCS11_A_HEADING));
     expect(html.match(/<main/g)).toHaveLength(1);
@@ -625,19 +638,6 @@ describe("every miss class lands on a genuine 410, never notFound()", () => {
     expect(paths).toEqual(["/factsheet-share/gone"]);
   });
 
-  it("a DB error on the share read redirects to gone and NEVER echoes the error", async () => {
-    // error-absent ≠ legit-absent: PostgREST returns {data:null,error} without
-    // throwing. The recipient must get the uniform miss, and the schema detail
-    // must not reach them.
-    sharesReadMock.mockResolvedValue({
-      data: null,
-      error: { message: 'column "secret_column" does not exist' },
-    });
-    const paths = await renderExpectingRedirect(VALID_TOKEN);
-    expect(paths).toEqual(["/factsheet-share/gone"]);
-    expect(buildMock).not.toHaveBeenCalled();
-  });
-
   it("a MALFORMED token redirects WITHOUT ever constructing the admin client", async () => {
     for (const bad of ["", "short", "a".repeat(44), `${"a".repeat(42)}%`]) {
       vi.clearAllMocks();
@@ -647,6 +647,82 @@ describe("every miss class lands on a genuine 410, never notFound()", () => {
       expect(createAdminMock).not.toHaveBeenCalled();
       expect(adminFromMock).not.toHaveBeenCalled();
     }
+  });
+});
+
+describe("a failed share read is an error, never a dead link (Phase 314 D-06)", () => {
+  // error-absent ≠ legit-absent: PostgREST returns {data:null,error} without
+  // throwing, so the page has to make the difference itself.
+  //
+  // Both tokens must reject with the SAME text. If they differed, an outage
+  // would tell a prober which tokens exist.
+  it.each([
+    ["a valid token", VALID_TOKEN],
+    ["an unknown but well-formed token", UNKNOWN_TOKEN],
+  ])("%s: the page rejects with one fixed text and says nothing about the database", async (_name, token) => {
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      sharesReadMock.mockResolvedValue({
+        data: null,
+        error: { message: 'column "secret_column" does not exist' },
+      });
+      const Page = await loadPage();
+      const err = await Page({ params: Promise.resolve({ token }) }).then(
+        () => null,
+        (e: unknown) => e as Error,
+      );
+      expect(err?.message).toBe("factsheet share read failed");
+      expect(err?.cause).toBeUndefined();
+      // `inspect` prints every own property, so detail hung on the error under
+      // any other name is caught too.
+      expect(inspect(err)).not.toContain("secret_column");
+      expect(inspect(err)).not.toContain(token);
+
+      expect(redirectMock).not.toHaveBeenCalled();
+      expect(notFoundMock).not.toHaveBeenCalled();
+      expect(buildMock).not.toHaveBeenCalled();
+      // `onRequestError` reports the throw once. A capture here would be a second.
+      expect(captureToSentryMock).not.toHaveBeenCalled();
+      // The detail stays available where it belongs: the server log.
+      expect(errSpy).toHaveBeenCalledWith("[factsheet-share/page] active share read failed", {
+        message: 'column "secret_column" does not exist',
+      });
+    } finally {
+      errSpy.mockRestore();
+    }
+  });
+});
+
+it("a live link whose factsheet could not be READ is an error with a retry, never 'not available yet' (Phase 314)", async () => {
+  sharesReadMock.mockResolvedValue({ data: [ROW], error: null });
+  buildMock.mockResolvedValue(null);
+  buildReason.value = "read_error";
+  try {
+    await expect(renderPage(VALID_TOKEN)).rejects.toThrow(/^factsheet share payload read failed$/);
+    expect(jobsReadMock).not.toHaveBeenCalled();
+  } finally {
+    buildReason.value = "not_built";
+  }
+});
+
+describe("Phase 314: every render of the lane is a finished page", () => {
+  it.each([
+    ["rate-limited", () => checkLimitMock.mockResolvedValue({ success: false })],
+    ["pending", () => buildMock.mockResolvedValue(null)],
+    ["factsheet", () => undefined],
+  ])("%s: header, one main, then the legal links", async (_name, arrange) => {
+    sharesReadMock.mockResolvedValue({ data: [ROW], error: null });
+    arrange();
+    const html = await renderPage(VALID_TOKEN);
+    expect(html.match(/<main/g)).toHaveLength(1);
+    expect(html.indexOf(">Quantalyze<")).toBeGreaterThan(-1);
+    expect(html.indexOf(">Quantalyze<")).toBeLessThan(html.indexOf("<main"));
+    expect(html.indexOf('aria-label="Legal"')).toBeGreaterThan(html.indexOf("</main>"));
+  });
+
+  it("the rate-limit card shows no Sign up: that path reads no session, so it cannot know", async () => {
+    checkLimitMock.mockResolvedValue({ success: false });
+    expect(await renderPage(VALID_TOKEN)).not.toContain("Sign up");
   });
 });
 

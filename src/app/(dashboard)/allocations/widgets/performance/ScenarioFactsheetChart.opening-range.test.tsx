@@ -108,3 +108,30 @@ describe("ScenarioFactsheetChart — opens on the full range when the series gro
     assertOpensOnFullHistory(container);
   });
 });
+
+/**
+ * Phase 315: the composer fetches BTC's closes after the chart has mounted, so a comparator
+ * seeded once stayed "none" and the "BTC Benchmark" checkbox drew nothing at all.
+ */
+describe("ScenarioFactsheetChart — BTC follows the checkbox (Phase 315)", () => {
+  const series = makeReturnsSeries(120);
+  const btc = series.map((p, i) => ({ date: p.date, value: 1 + i / 100 }));
+  const chartLabels = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll("[aria-label]")).map((el) => el.getAttribute("aria-label") ?? "");
+  const equityLabel = (container: HTMLElement) =>
+    chartLabels(container).find((label) => label.startsWith("Cumulative Returns:")) ?? "";
+
+  it("draws when the closes land after the mount, and goes when the box is cleared", () => {
+    const { container, rerender } = render(<ScenarioFactsheetChart {...chartProps(series)} />);
+    expect(equityLabel(container)).not.toBe("");
+    expect(equityLabel(container)).not.toContain("BTC");
+    rerender(<ScenarioFactsheetChart {...chartProps(series)} benchmark={btc} />);
+    expect(equityLabel(container)).toContain("BTC");
+    // A scenario's BTC carries no beta, so that chart is left out instead of drawn empty.
+    expect(chartLabels(container).some((label) => /^Rolling (β|Beta)/i.test(label))).toBe(false);
+    // Nor does any table get a BTC column of dashes.
+    expect(Array.from(container.querySelectorAll("th")).map((th) => th.textContent)).not.toContain("BTC");
+    rerender(<ScenarioFactsheetChart {...chartProps(series)} />);
+    expect(equityLabel(container)).not.toContain("BTC");
+  });
+});

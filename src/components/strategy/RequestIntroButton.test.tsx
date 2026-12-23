@@ -194,16 +194,31 @@ describe("RequestIntroButton — one request per click burst", () => {
 });
 
 describe("RequestIntroButton — duplicate and failure outcomes", () => {
-  it("a 409 from /api/intro shows the pending badge, not an error", async () => {
-    fetchMock.mockResolvedValue(jsonResponse(409, { error: "Already requested" }));
+  it.each([
+    ["pending", "Pending review"],
+    ["declined", "Request declined"],
+  ])("a 409 for a %s request shows that status, not an error", async (status, words) => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: "Already requested", status }));
     render(<RequestIntroButton strategyId={STRATEGY_ID} />);
     await openModal();
 
     fireEvent.click(screen.getByRole("button", { name: "Send request" }));
 
-    expect(await screen.findByText("Pending review")).toBeInTheDocument();
+    expect(await screen.findByText(words)).toBeInTheDocument();
+    if (status === "declined") expect(screen.queryByText("Pending review")).toBeNull();
     expect(screen.queryByText("Already requested")).toBeNull();
     expect(screen.queryByText(NOT_SENT)).toBeNull();
+  });
+
+  it("a 409 whose status could not be read claims none", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(409, { error: "Already requested", status: null }));
+    render(<RequestIntroButton strategyId={STRATEGY_ID} />);
+    await openModal();
+
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+
+    expect(await screen.findByText(/You already asked for this introduction/)).toBeInTheDocument();
+    expect(screen.queryByText("Pending review")).toBeNull();
   });
 
   it("a network failure keeps the dialog open, says the request was not sent and re-enables Send request", async () => {

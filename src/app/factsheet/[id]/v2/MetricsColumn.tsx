@@ -242,7 +242,7 @@ export function PanelWithheldNote({
   testId?: string;
 }) {
   return (
-    <p data-testid={testId} className="text-fixed-10 italic" style={{ color: headlineNoteColor(note.variant) }}>
+    <p data-testid={testId} className="text-caption" style={{ color: headlineNoteColor(note.variant) }}>
       {headlineNoteGlyph(note.variant)}
       {note.text}
     </p>
@@ -448,7 +448,8 @@ export function MetricsColumn({
   // any non-empty string as a real comparator and renders "vs —" in the
   // header. Pass undefined instead so the "vs" label disappears entirely
   // when there's nothing to compare against.
-  const bn = cmpKey === "none" ? undefined : cmp.shortName;
+  // Phase 315: a scenario's BTC is a curve without summary figures, so it gets no column of dashes.
+  const bn = cmpKey === "none" || (scenarioMode && b == null) ? undefined : cmp.shortName;
   // Phase 169.5 (SFH-M-05, keeps D-54): a comparator whose prices stop before the
   // strategy's last date is measured over its covered days only, so its Main
   // Metrics / Returns / Max Drawdown figures cover a shorter span than the
@@ -550,9 +551,9 @@ export function MetricsColumn({
       <table className="w-full text-fixed-11">
         <thead>
           <tr className="border-b border-text">
-            <th className="text-left py-1 pr-2 font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">Scale</th>
-            <th className="text-right py-1 px-2 font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">Best</th>
-            <th className="text-right py-1 pl-2 font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">Worst</th>
+            <th className="text-left py-1 pr-2 font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Scale</th>
+            <th className="text-right py-1 px-2 font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Best</th>
+            <th className="text-right py-1 pl-2 font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Worst</th>
           </tr>
         </thead>
         <tbody>
@@ -619,11 +620,11 @@ export function MetricsColumn({
   const gapDaysInScope = payload.markGapDays?.filter((d) => !selected || (d >= scope.start && d <= scope.end));
   const markGapNote =
     gapDaysInScope && gapDaysInScope.length > 0 ? (
-      <p className="mt-2 text-fixed-11 text-text-muted" data-testid="metrics-mark-gap-note">
+      <p data-image-note className="mt-2 text-caption text-text-muted" data-testid="metrics-mark-gap-note">
         {markGapKpiNote(gapDaysInScope)}
       </p>
     ) : payload.markGapDaysUnavailable ? (
-      <p className="mt-2 text-fixed-11 text-text-muted" data-testid="metrics-mark-gap-unavailable">
+      <p data-image-note className="mt-2 text-caption text-text-muted" data-testid="metrics-mark-gap-unavailable">
         {markGapUnavailableNote()}
       </p>
     ) : null;
@@ -643,12 +644,12 @@ export function MetricsColumn({
               rendered here; the KPI strip's note is the page's one small-sample statement.
               `bench-figure-gate-note` (comparator-specific) and the span note stay. */}
           {benchNote && (
-            <p className="mb-2 text-fixed-10 italic text-text-muted" data-testid="bench-figure-gate-note">
+            <p className="mb-2 text-caption text-text-muted" data-testid="bench-figure-gate-note">
               {benchNote}
             </p>
           )}
           {spanNote && (
-            <p className="mb-2 text-fixed-10 italic" style={{ color: headlineNoteColor(spanNote.variant) }}>
+            <p className="mb-2 text-caption" style={{ color: headlineNoteColor(spanNote.variant) }}>
               {headlineNoteGlyph(spanNote.variant)}
               {spanNote.text}
             </p>
@@ -665,7 +666,7 @@ export function MetricsColumn({
               The trailing and since-inception returns end on the record&apos;s last date, so they are hidden while a range is selected; resetting the range shows them.
             </p>
           )}
-          {returnsSpan && <p className="mb-2 text-fixed-10 italic text-text-muted">{returnsSpan.text}</p>}
+          {returnsSpan && <p className="mb-2 text-caption text-text-muted">{returnsSpan.text}</p>}
           <Kpm>
             {!selected && (
               <>
@@ -682,7 +683,7 @@ export function MetricsColumn({
             <Row term="profit_factor" label="Profit Factor" value={wr(ratio(m.profit_factor))} bench={wr(ratio(b?.profit_factor))} />
           </Kpm>
           <GroupHeading>Risk</GroupHeading>
-          {maxDdSpan && <p className="mb-2 text-fixed-10 italic text-text-muted">{maxDdSpan.text}</p>}
+          {maxDdSpan && <p className="mb-2 text-caption text-text-muted">{maxDdSpan.text}</p>}
           <Kpm>
             <Row term="dd_duration" label="Longest DD (days)" value={wr(count(m.longest_dd))} bench={wr(count(b?.longest_dd))} />
             <Row term="var_95" label="VaR 95%" value={wr(pctSigned(m.var95, 2))} bench="" />
@@ -690,9 +691,9 @@ export function MetricsColumn({
             <Row label="Avg Win" value={wr(pctSigned(m.avg_win, 2))} bench="" />
             <Row label="Avg Loss" value={wr(pctSigned(m.avg_loss, 2))} bench="" />
             <Row term="skew" label="Skew" value={wr(signed(m.skew))} bench="" />
-            <Row term="kurtosis" label="Kurtosis (excess)" value={wr(ratio(m.kurt))} bench="" accent={m.kurt > 6} />
+            <Row term="kurtosis" label="Kurtosis (excess)" value={wr(ratio(m.kurt))} bench="" />
           </Kpm>
-          <p className="mt-2 text-fixed-10 italic text-text-muted" data-testid="var-method-line">{VAR_METHOD_LINE}</p>
+          <p className="mt-2 text-caption text-text-muted" data-testid="var-method-line">{VAR_METHOD_LINE}</p>
         </Panel>
       </aside>
     );
@@ -702,7 +703,7 @@ export function MetricsColumn({
     return (
       <aside className="flex flex-col gap-12">
         <header className="border-b border-border pb-1">
-          <h3 className="text-fixed-12 font-semibold uppercase tracking-[0.18em] text-text-primary">Detailed metrics</h3>
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">Detailed metrics</h3>
         </header>
         <StrategyThesisPanel />
         <NumberedSections
@@ -780,17 +781,17 @@ export function MetricsColumn({
           {/* Phase 194 (D-15): the amber observation-count sentence of 167.1.2 plan 07
               is gone; `figure-gate-note` below is the one note, from the shared gate. */}
           {gateNote && (
-            <p className="mb-2 text-fixed-10 italic text-text-muted" data-testid="figure-gate-note">
+            <p className="mb-2 text-caption text-text-muted" data-testid="figure-gate-note">
               {gateNote}
             </p>
           )}
           {benchNote && (
-            <p className="mb-2 text-fixed-10 italic text-text-muted" data-testid="bench-figure-gate-note">
+            <p className="mb-2 text-caption text-text-muted" data-testid="bench-figure-gate-note">
               {benchNote}
             </p>
           )}
           {spanNote && (
-            <p className="mb-2 text-fixed-10 italic" style={{ color: headlineNoteColor(spanNote.variant) }}>
+            <p className="mb-2 text-caption" style={{ color: headlineNoteColor(spanNote.variant) }}>
               {headlineNoteGlyph(spanNote.variant)}
               {spanNote.text}
             </p>
@@ -803,7 +804,7 @@ export function MetricsColumn({
             <Row term="cagr" label={withUnit("CAGR", payload.returnsUnit ?? null)} value={rw(pctSigned(gv(m.cagr), 2))} bench={pctSigned(gv(hb?.cagr), 2)} />
             {cagrSpanText && (
               <tr data-testid="cagr-span-row">
-                <td colSpan={3} className="pb-1.5 text-fixed-10 italic text-text-muted" data-testid="cagr-span">
+                <td colSpan={3} className="pb-1.5 text-caption text-text-muted" data-testid="cagr-span">
                   {cagrSpanText}
                 </td>
               </tr>
@@ -831,7 +832,7 @@ export function MetricsColumn({
               The trailing and since-inception returns end on the record&apos;s last date, so they are hidden while a range is selected; resetting the range shows them.
             </p>
           )}
-          {returnsSpan && <p className="mb-2 text-fixed-10 italic text-text-muted">{returnsSpan.text}</p>}
+          {returnsSpan && <p className="mb-2 text-caption text-text-muted">{returnsSpan.text}</p>}
           <Kpm>
             {!selected && (
               <>
@@ -861,7 +862,7 @@ export function MetricsColumn({
         {/* SFH-M-05: this panel carries no bench header at full coverage; it gains
             the dated one only when the comparator's figures stop early. */}
         <Panel term="max_drawdown" title="Max Drawdown" benchHeader={benchThrough != null ? bnDated : undefined}>
-          {maxDdSpan && <p className="mb-2 text-fixed-10 italic text-text-muted">{maxDdSpan.text}</p>}
+          {maxDdSpan && <p className="mb-2 text-caption text-text-muted">{maxDdSpan.text}</p>}
           <Kpm>
             <Row term="max_drawdown" label="Max Drawdown" value={rw(pct(m.max_dd, 2))} bench={pct(hb?.max_dd, 2)} accent />
             <Row term="dd_duration" label="Longest DD (days)" value={wr(count(m.longest_dd))} bench={wr(count(b?.longest_dd))} />
@@ -870,7 +871,7 @@ export function MetricsColumn({
             <Row label="Avg Win" value={wr(pctSigned(m.avg_win, 2))} bench="" />
             <Row label="Avg Loss" value={wr(pctSigned(m.avg_loss, 2))} bench="" />
           </Kpm>
-          <p className="mt-2 text-fixed-10 italic text-text-muted" data-testid="var-method-line">{VAR_METHOD_LINE}</p>
+          <p className="mt-2 text-caption text-text-muted" data-testid="var-method-line">{VAR_METHOD_LINE}</p>
         </Panel>
         {/* D-04 / D-15: the panel follows the windowed view, so it gets the same record-scope verdict as the headline rows. */}
         <BootstrapCIPanel wholeRecordWithheld={wholeRecordWithheld} figureState={gateState} />
@@ -948,7 +949,7 @@ function EditorialSection({
     <section className="flex flex-col gap-6">
       <header className="border-b-[2px] border-text pb-2">
         <div className="flex items-baseline gap-3">
-          <span className="font-mono text-fixed-10 uppercase tracking-[0.28em] text-text-muted">
+          <span className="font-mono text-fixed-10 uppercase tracking-[0.22em] text-text-muted">
             §{label}
           </span>
           <h2 className="font-serif italic text-fixed-22 leading-tight text-text-primary">{name}</h2>
@@ -1061,7 +1062,7 @@ function Panel({
   scopeNote?: string;
 }) {
   const heading = (
-    <h3 className="text-fixed-12 font-semibold uppercase tracking-[0.18em] text-text-primary">
+    <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
       {term ? <Term k={term}>{title}</Term> : title}
     </h3>
   );
@@ -1082,7 +1083,7 @@ function Panel({
           heading
         )}
         {benchHeader != null && benchHeader !== "" && (
-          <span className="text-fixed-9 font-mono uppercase tracking-[0.18em] text-text-muted">
+          <span className="text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
             vs {benchHeader}
           </span>
         )}
@@ -1109,9 +1110,11 @@ function GroupHeading({ children, first = false }: { children: ReactNode; first?
   );
 }
 
+// Fixed columns: each group is its own table, and content-sized columns put the figures of
+// Record, Returns and Risk at three different right edges.
 function Kpm({ children }: { children: ReactNode }) {
   return (
-    <table className="w-full text-fixed-12">
+    <table className="w-full table-fixed text-fixed-12">
       <tbody>{children}</tbody>
     </table>
   );
@@ -1144,17 +1147,17 @@ function Row({
     <tr className="border-b border-border/30 last:border-0" data-window-key={windowKey}>
       <td className="py-1.5 pr-2 text-text-2">
         {term ? <Term k={term}>{label}</Term> : label}
-        {note && <span className="block text-fixed-10 italic text-text-muted" data-testid="cvar-floor-note">{note}</span>}
+        {note && <span className="block text-caption text-text-muted" data-testid="cvar-floor-note">{note}</span>}
       </td>
       <td
         className={
-          "py-1.5 px-2 text-right font-mono tabular-nums " +
+          "w-[6.5rem] py-1.5 px-2 text-right font-mono tabular-nums " +
           (accent && value !== "—" ? "text-text-primary font-medium" : "text-text-primary")
         }
       >
         {value}
       </td>
-      <td className="py-1.5 pl-2 text-right font-mono tabular-nums text-text-2">{bench}</td>
+      <td className="w-[5.5rem] py-1.5 pl-2 text-right font-mono tabular-nums text-text-2">{bench}</td>
     </tr>
   );
 }
@@ -1460,7 +1463,7 @@ function RollingMetricsPanel({
     <>
       <Panel title={`Rolling Metrics (${view.rollingWindow?.label ?? "6mo"})`}>
         {note && (
-          <p className="mb-2 text-fixed-10 italic text-text-muted" data-testid="rolling-annualization-note">
+          <p className="mb-2 text-caption text-text-muted" data-testid="rolling-annualization-note">
             {note}
           </p>
         )}
@@ -1512,11 +1515,11 @@ function RollingTable({
     <table className="w-full text-fixed-12">
       <thead>
         <tr className="border-b border-border/60">
-          <th className="py-1 pr-2 text-left font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">Metric</th>
-          <th className="py-1 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">Now</th>
-          <th className="py-1 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">Avg</th>
-          <th className="py-1 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">Min</th>
-          <th className="py-1 pl-2 text-right font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">Max</th>
+          <th className="py-1 pr-2 text-left font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Metric</th>
+          <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Now</th>
+          <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Avg</th>
+          <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Min</th>
+          <th className="py-1 pl-2 text-right font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Max</th>
         </tr>
       </thead>
       <tbody>
@@ -1586,7 +1589,7 @@ function CumulativeReturnsPanel({ figureState }: { figureState: FigureState }) {
   // Inception return = cum_ret (no need to recompute).
   return (
     <Panel title="Cumulative Return Metrics">
-      {spanNote && <p className="mb-2 text-fixed-10 italic text-text-muted">{spanNote.text}</p>}
+      {spanNote && <p className="mb-2 text-caption text-text-muted">{spanNote.text}</p>}
       <Kpm>
         <Row label={monthRowLabel(m.end)} value={pctSigned(m.mtd, 2)} bench="" />
         <Row label="3 Month" value={pctSigned(m.p3m, 2)} bench="" />
@@ -1648,7 +1651,7 @@ function ExtendedMetricsPanel({
         {full && (
           <>
             <Row term="skew" label="Skew" value={wr(signed(m.skew))} bench="" />
-            <Row term="kurtosis" label="Kurtosis (excess)" value={wr(ratio(m.kurt))} bench="" accent={m.kurt > 6} />
+            <Row term="kurtosis" label="Kurtosis (excess)" value={wr(ratio(m.kurt))} bench="" />
             <Row term="var_95" label="VaR 95%" value={wr(pctSigned(m.var95, 2))} bench="" />
             <Row term="cvar_95" label="CVaR 95%" value={wr(pctSigned(m.cvar95, 2))} bench="" note={cvarFloorNote(view)} />
             <Row term="percentile" label="P5 (daily)" value={wr(pctSigned(q.p05, 2))} bench="" />
@@ -1660,12 +1663,12 @@ function ExtendedMetricsPanel({
         <Row term="omega" label="Omega (θ=0)" value={wr(ratio(m.omega_ratio))} bench="" />
         <Row term="tail_ratio" label="Tail Ratio (P95/|P5|)" value={wr(ratio(tailRatio))} bench="" />
         <Row term="common_sense_ratio" label="Common-sense Ratio" value={wr(ratio(commonSenseRatio))} bench="" />
-        <Row term="recovery_factor" label="Recovery Factor" value={wr(ratio(m.recovery_factor))} bench="" accent={m.recovery_factor != null && m.recovery_factor >= 3} />
+        <Row term="recovery_factor" label="Recovery Factor" value={wr(ratio(m.recovery_factor))} bench="" />
         <Row term="pain_index" label="Pain Index" value={wr(pct(m.pain_index, 2))} bench="" />
         <Row term="ulcer_index" label="Ulcer Index" value={wr(pct(m.ulcer_index, 2))} bench="" />
         <Row term="avg_win_loss" label="Avg Win / Avg Loss" value={wr(ratioStr(m.avg_win, m.avg_loss))} bench="" />
       </Kpm>
-      {full && <p className="mt-2 text-fixed-10 italic text-text-muted" data-testid="var-method-line">{VAR_METHOD_LINE}</p>}
+      {full && <p className="mt-2 text-caption text-text-muted" data-testid="var-method-line">{VAR_METHOD_LINE}</p>}
     </Panel>
   );
 }
@@ -1705,8 +1708,9 @@ function ratioStr(win: number, loss: number): string {
 /**
  * Worst-N drawdowns as a compact ranked table. The same periods are shaded on
  * the Worst-10 Drawdown Periods chart; this gives readers exact peak/trough/
- * recovery dates plus depth and three duration columns (peak→trough,
- * trough→recovery, total). Indices map to dates via payload.dates.
+ * recovery dates, each with the length of its leg under it, plus depth and the total.
+ * A length counts the days that have a return, so a weekday record's weekend is not in it.
+ * Six columns, because eight were cut at the rail's 380 px. Indices map to dates via payload.dates.
  */
 function WorstDrawdownsTablePanel({
   wholeRecordWithheld,
@@ -1741,26 +1745,14 @@ function WorstDrawdownsTablePanel({
       <table className="w-full text-[0.65625rem]">
         <thead>
           <tr className="border-b border-border/60">
-            <th className="py-1 pr-1 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">#</th>
-            <th className="py-1 px-1 text-left font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Peak</th>
-            <th className="py-1 px-1 text-left font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Trough</th>
-            <th className="py-1 px-1 text-left font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Recov.</th>
-            <th className="py-1 px-1 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Depth</th>
+            <th className="py-1 pr-1 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">#</th>
+            <th className="py-1 px-0.5 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Peak</th>
+            <th className="py-1 px-0.5 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Trough</th>
+            <th className="py-1 px-0.5 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Recovered</th>
+            <th className="py-1 px-0.5 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Depth</th>
             <th
-              className="py-1 px-1 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted whitespace-nowrap"
-              title="Days from peak to trough"
-            >
-              DD d
-            </th>
-            <th
-              className="py-1 px-1 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted whitespace-nowrap"
-              title="Days from trough to recovery"
-            >
-              Rec d
-            </th>
-            <th
-              className="py-1 pl-1 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted whitespace-nowrap"
-              title="Total period peak to recovery"
+              className="py-1 pl-1 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap"
+              title="Days with a return, from peak to recovery"
             >
               Total
             </th>
@@ -1775,16 +1767,20 @@ function WorstDrawdownsTablePanel({
             // whether it recovered off the drawdown itself: `findDrawdownPeriods` closes at >= -1e-9.
             const open = r.recover === view.dates.length - 1 && !(view.strategyDrawdowns[r.recover] >= -1e-9);
             return (
-              <tr key={i} className="border-b border-border/30 last:border-0">
+              <tr key={i} className="border-b border-border/30 last:border-0 align-top">
                 <td className="py-1 pr-1 text-right font-mono tabular-nums text-text-2">#{i + 1}</td>
-                <td className="py-1 px-1 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.start])}</td>
-                <td className="py-1 px-1 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.trough])}</td>
-                <td className="py-1 px-1 font-mono whitespace-nowrap text-text-2">{open ? "Unrecovered" : formatDay(view.dates[r.recover])}</td>
-                <td className="py-1 px-1 text-right font-mono tabular-nums" style={toneStyle(drawdownTone(r.depth, 2, 100))}>
+                <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.start])}</td>
+                <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">
+                  {formatDay(view.dates[r.trough])}
+                  <span className="block text-text-muted" title="Days with a return, from peak to trough">{ddDays} data {ddDays === 1 ? "day" : "days"}</span>
+                </td>
+                <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">
+                  {open ? "Unrecovered" : formatDay(view.dates[r.recover])}
+                  {!open && <span className="block text-text-muted" title="Days with a return, from trough to recovery">{recDays} data {recDays === 1 ? "day" : "days"}</span>}
+                </td>
+                <td className="py-1 px-0.5 text-right font-mono tabular-nums" style={toneStyle(drawdownTone(r.depth, 2, 100))}>
                   {pct(r.depth, 2)}
                 </td>
-                <td className="py-1 px-1 text-right font-mono tabular-nums text-text-primary">{ddDays}d</td>
-                <td className="py-1 px-1 text-right font-mono tabular-nums text-text-primary">{open ? "—" : `${recDays}d`}</td>
                 <td className="py-1 pl-1 text-right font-mono tabular-nums text-text-2">{open ? "—" : total}</td>
               </tr>
             );
@@ -1821,7 +1817,8 @@ function EoyReturnsPanel({ scopeNote, withheldNote }: { scopeNote?: string; with
     cmpKey !== "none" && Array.isArray(cmp.dailyReturns) && Array.isArray(cmp.cumulative)
       ? yearlyFromCumulative(cmp.cumulative, view.dates)
       : {};
-  const hasBench = cmpKey !== "none";
+  // Phase 315: a scenario's BTC is a curve without daily returns, so no year can be filled.
+  const hasBench = cmpKey !== "none" && !(cmp.cumulative != null && cmp.dailyReturns == null);
   const years = Array.from(new Set([...Object.keys(stratYearly), ...Object.keys(benchYearly)])).sort();
   // SFH-M-05 (keeps D-54): the year whose comparator cell covers part of it only.
   const partialYear = hasBench ? comparatorPartialYear(cmp.through, view.dates, COMPARATOR_CALENDARS[cmpKey]) : null;
@@ -1842,14 +1839,14 @@ function EoyReturnsPanel({ scopeNote, withheldNote }: { scopeNote?: string; with
       <table className="w-full text-fixed-11">
         <thead>
           <tr className="border-b border-border/60">
-            <th className="py-1 pr-2 text-left font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">Year</th>
-            <th className="py-1 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">Strategy</th>
+            <th className="py-1 pr-2 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Year</th>
+            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Strategy</th>
             {hasBench && (
               <>
-                <th className="py-1 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">
+                <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">
                   {cmp.shortName}
                 </th>
-                <th className="py-1 pl-2 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">Δ</th>
+                <th className="py-1 pl-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Δ</th>
               </>
             )}
           </tr>
@@ -1890,7 +1887,7 @@ function EoyReturnsPanel({ scopeNote, withheldNote }: { scopeNote?: string; with
         </tbody>
       </table>
       {partialYear != null && typeof cmp.through === "string" && (
-        <p className="mt-1 text-fixed-10 italic text-text-muted">
+        <p className="mt-1 text-caption text-text-muted">
           {cmp.shortName} {partialYear}: prices through {isoToMonthDay(cmp.through)} only.
         </p>
       )}

@@ -1,17 +1,18 @@
 /** @vitest-environment jsdom */
 /**
- * SF-05 (Phase 196 round 1) — the error / loading / not-found boundaries sit at
+ * SF-05 (Phase 196 round 1) — the error / not-found boundaries sit at
  * `src/app/factsheet/[id]/`, so the canonical `/factsheet/[id]` (the one URL
  * every retired route now 308s to) and the `/v2` alias beneath it are both
  * covered. They used to live under `v2/` only; a throw or a miss on the
  * canonical URL fell through to the root boundary. The one-`<main>`-per-state
- * pin for loading and not-found is in `v2/page.viewer-chrome.test.tsx`.
+ * pin for not-found is in `v2/page.viewer-chrome.test.tsx`.
  *
- * `loading.tsx` stays under `v2/` (round 2, R2-01). A `loading.tsx` starts the
- * stream, the stream fixes the status at 200 (loading.md, "Status codes"), and
- * a `[id]/loading.tsx` would wrap `/factsheet/[id]` AND `/factsheet/[id]/tearsheet`:
- * every throw and `notFound()` there would answer 200, and `tearsheet.pdf` would
- * print and publicly cache the error page.
+ * There is no `loading.tsx` anywhere below (round 2, R2-01; the `/v2` one went in
+ * Phase 313). A `loading.tsx` starts the stream and the stream fixes the status at
+ * 200 (loading.md, "Status codes"): every throw and `notFound()` would answer 200,
+ * and `tearsheet.pdf` would print and publicly cache the error page. `/v2` kept one
+ * and answered 200 for a strategy that is not published, where `/factsheet/[id]`
+ * answers 404. `e2e/factsheet-charts-width.spec.ts` reads the real statuses.
  *
  * WHY the retry arm: a server-component throw is not cured by clearing the
  * boundary's state, which re-renders the same failed result. `retry()` re-runs
@@ -82,8 +83,8 @@ describe("the way out works for every reader (311 D-12)", () => {
 });
 
 describe("loading boundary placement (R2-01)", () => {
-  it("there is no loading.tsx at factsheet/[id]/, so the canonical route and the tear sheet keep real 404 and 500 statuses", () => {
-    expect(existsSync(join(__dirname, "loading.tsx"))).toBe(false);
+  it("there is no loading.tsx on any factsheet route, so each keeps real 404 and 500 statuses", () => {
+    for (const route of ["", "v2", "tearsheet"]) expect(existsSync(join(__dirname, route, "loading.tsx")), route).toBe(false);
     // The boundaries that do not start the stream stay here.
     expect(existsSync(join(__dirname, "error.tsx"))).toBe(true);
     expect(existsSync(join(__dirname, "not-found.tsx"))).toBe(true);

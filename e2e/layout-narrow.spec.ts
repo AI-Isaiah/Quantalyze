@@ -3100,7 +3100,7 @@ const SHARED_EMITTERS: SvgTextEmitterDef[] = [
 ];
 
 const COMPOSER_EMITTERS: SvgTextEmitterDef[] = [
-  { key: "brush", selector: '[aria-label="Master timeline brush"] svg' },
+  { key: "brush", selector: '[aria-label="Timeline"] svg' },
   {
     key: "quantile-box",
     selector: `svg[aria-label="Quantile box plot for the strategy's daily return distribution"]`,
@@ -3145,11 +3145,13 @@ const COMPOSER_LONG_EMITTERS: SvgTextEmitterDef[] = [
 
 // Floors are the counts measured on the local-stack lane at V390, V640 and V1280 (the minimum over
 // the three; they differ only for return-quantiles, which draws fewer y ticks on the mobile arm).
-// The Overview does not mount ReturnQuantiles.
+// The Overview does not mount ReturnQuantiles. Phase 313: the end-of-year legend is page text now, so
+// its names no longer count here, and the time-series floors are lower (102 -> 90, long book 129 -> 113):
+// a chart drawn at its real width thins its dates by room and leaves out a label that would touch another or does not fit its band.
 const OVERVIEW_REQUIRED: RequiredEmitter[] = [
-  { key: "eoy-legend", minTexts: 3 },
+  { key: "eoy-legend", minTexts: 2 },
   { key: "heatmap-months", minTexts: 15 },
-  { key: "timeseries-y", minTexts: 102 },
+  { key: "timeseries-y", minTexts: 90 },
 ];
 
 const COMPOSER_REQUIRED: RequiredEmitter[] = [
@@ -3158,7 +3160,7 @@ const COMPOSER_REQUIRED: RequiredEmitter[] = [
   { key: "rolling-sharpe", minTexts: 2, minXAxisTexts: 2 },
   { key: "rolling-volatility", minTexts: 2, minXAxisTexts: 2 },
   { key: "rolling-sortino", minTexts: 2, minXAxisTexts: 2 },
-  { key: "eoy-legend", minTexts: 5 },
+  { key: "eoy-legend", minTexts: 3 },
   { key: "heatmap-months", minTexts: 30 },
   { key: "return-quantiles", minTexts: 4 },
   { key: "timeseries-y", minTexts: 41 },
@@ -3173,10 +3175,10 @@ const COMPOSER_REQUIRED: RequiredEmitter[] = [
 // rolling charts (fewer x ticks), where the V390 count is the minimum. The Overview does not mount
 // the brush, the quantile box, the rolling charts nor ReturnQuantiles.
 const OVERVIEW_LONG_REQUIRED: RequiredEmitter[] = [
-  { key: "eoy-values", minTexts: 8, textPattern: EOY_SIX_DIGIT_PATTERN },
+  { key: "eoy-values", minTexts: 6, textPattern: EOY_SIX_DIGIT_PATTERN },
   { key: "heatmap-2023", minTexts: 15, textPattern: JAN_PATTERN },
   { key: "heatmap-months", minTexts: 15 },
-  { key: "timeseries-y", minTexts: 129 },
+  { key: "timeseries-y", minTexts: 113 },
 ];
 
 const COMPOSER_LONG_REQUIRED: RequiredEmitter[] = [
@@ -3185,7 +3187,7 @@ const COMPOSER_LONG_REQUIRED: RequiredEmitter[] = [
   { key: "rolling-sharpe", minTexts: 9, minXAxisTexts: 4 },
   { key: "rolling-volatility", minTexts: 9, minXAxisTexts: 4 },
   { key: "rolling-sortino", minTexts: 9, minXAxisTexts: 4 },
-  { key: "eoy-values", minTexts: 5, textPattern: EOY_SIX_DIGIT_PATTERN },
+  { key: "eoy-values", minTexts: 3, textPattern: EOY_SIX_DIGIT_PATTERN },
   { key: "heatmap-2023", minTexts: 15, textPattern: JAN_PATTERN },
   { key: "heatmap-months", minTexts: 15 },
   { key: "return-quantiles", minTexts: 4 },
@@ -3305,7 +3307,7 @@ async function openNarrowComposer(
     timeout: 10_000,
   });
   await expect(
-    page.locator('[aria-label="Master timeline brush"]'),
+    page.locator('[aria-label="Timeline"]'),
     "composed factsheet charts did not mount",
   ).toBeVisible({ timeout: 20_000 });
 }
@@ -3331,7 +3333,7 @@ async function expandAll(page: Page, surface: Surface): Promise<void> {
         })
         .toBeGreaterThanOrEqual(2);
     }
-    await waitForStableWidth(page, '[aria-label="Master timeline brush"] svg');
+    await waitForStableWidth(page, '[aria-label="Timeline"] svg');
   } else {
     await waitForStableWidth(page, `${EQUITY_ROOT} ${EQUITY_SVG}`);
   }
