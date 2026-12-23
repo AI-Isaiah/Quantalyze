@@ -1782,27 +1782,37 @@ def _defer_lost_ownership(exc: Exception) -> bool:
     )
 
 
-#: Phase 307 D-07: how long a deferred MT5 job waits, and the age past which a job is
-#: not deferred any more. Derives are claimed up to 86 minutes after creation (PROD,
-#: 14 days to 2026-12-22), so 4 hours leaves a real window and still ends the same night.
-_MT5_SILENCE_DEFER_SECONDS: Final[int] = 10 * 60
-_MT5_SILENCE_DEFER_MAX_AGE: Final[timedelta] = timedelta(hours=4)
+#: Phase 307 D-07: how long a deferred MT5 job waits, and the age by which its last
+#: deferral must have ended. Derives are claimed up to 86 minutes after creation (PROD,
+#: 14 days to 2026-12-22), so 3 hours leaves a real window; the 00:40Z derives stop
+#: waiting at 03:40Z. 20 minutes, below the 30-minute ``backfill_queue_stalled`` ceiling,
+#: leaves the lane to other jobs and the terminal to the session check in between.
+_MT5_SILENCE_DEFER_SECONDS: Final[int] = 20 * 60
+_MT5_SILENCE_DEFER_MAX_AGE: Final[timedelta] = timedelta(hours=3)
+
+
+def _mt5_wait_left_s(job: dict[str, Any]) -> float:
+    """Seconds left in which this job may still wait for the MT5 terminal; an
+    unreadable ``created_at`` leaves none. Past it a job fails at its first silence:
+    about ten MT5 derives share one serial lane, and three attempts of each waiting
+    out a dead gateway would run into the morning."""
+    try:
+        created = datetime.fromisoformat(str(job.get("created_at")).replace("Z", "+00:00"))
+        age = datetime.now(timezone.utc) - created
+    except (TypeError, ValueError):
+        return 0.0
+    return max(0.0, (_MT5_SILENCE_DEFER_MAX_AGE - age).total_seconds())
 
 
 async def _defer_mt5_terminal_wait(
     supabase: Client, job: dict[str, Any]
 ) -> DispatchResult | None:
     """Defer a job that could not use the MT5 terminal, spending no attempt
-    (``defer_compute_job``). ``None`` when the job is older than
-    ``_MT5_SILENCE_DEFER_MAX_AGE`` or its age cannot be read: the caller then fails it
-    transient, so the wait always ends in ``failed_final`` and never loops silently."""
-    try:
-        age = datetime.now(timezone.utc) - datetime.fromisoformat(
-            str(job.get("created_at")).replace("Z", "+00:00")
-        )
-    except (TypeError, ValueError):
-        age = _MT5_SILENCE_DEFER_MAX_AGE
-    if age >= _MT5_SILENCE_DEFER_MAX_AGE:
+    (``defer_compute_job``). ``None`` when the deferral would end past the job's window
+    (``_mt5_wait_left_s``): the caller then fails it transient, so the wait always ends
+    in ``failed_final`` and never loops silently."""
+    left_s = _mt5_wait_left_s(job)
+    if left_s < _MT5_SILENCE_DEFER_SECONDS:
         logger.error(
             "%s: job %s could not use the MT5 terminal and is too old to be deferred "
             "again; it fails and spends an attempt",
@@ -1827,9 +1837,8 @@ async def _defer_mt5_terminal_wait(
         return DispatchResult(outcome=DispatchOutcome.DEFERRED)
     logger.warning(
         "%s: job %s could not use the MT5 terminal; deferred %d s with no attempt "
-        "spent (job age %d min, deferred until %d min)",
-        job.get("kind"), job["id"], _MT5_SILENCE_DEFER_SECONDS,
-        age.total_seconds() // 60, _MT5_SILENCE_DEFER_MAX_AGE.total_seconds() // 60,
+        "spent (%d min of its window left)",
+        job.get("kind"), job["id"], _MT5_SILENCE_DEFER_SECONDS, left_s // 60,
     )
     return DispatchResult(outcome=DispatchOutcome.DEFERRED)
 
@@ -10864,7 +10873,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         # Phase 307 D-05: a second read must still leave the derive
                         # its own reserve under the handler's 15 minutes.
                         until=min(
-                            time.monotonic() + _MT5_GATEWAY_SILENCE_WAIT_S,
+                            time.monotonic()
+                            + min(_MT5_GATEWAY_SILENCE_WAIT_S, _mt5_wait_left_s(job)),
                             _derive_start
                             + _DERIVE_OUTER_BUDGET_S
                             - _DERIVE_POST_CRAWL_RESERVE_S

@@ -81,9 +81,10 @@ The lease changes no stored value and sits outside the 155.2 freeze.
     never a bodyless 500.
 - **A silent gateway** (Phase 307): a job whose read got no answer in 30 s keeps the lease until the
   gateway answers and reads once more, so a derive can hold the job terminal for about 10 minutes
-  (`_MT5_GATEWAY_SILENCE_WAIT_S`). When the wait runs out the job is deferred for 10 minutes with
-  `last_error = mt5_terminal_wait`, no attempt spent, and one WARNING per deferral. A job older than
-  4 hours is not deferred; it fails as before. To find waiting jobs, read
+  (`_MT5_GATEWAY_SILENCE_WAIT_S`). When the wait runs out the job is deferred for 20 minutes with
+  `last_error = mt5_terminal_wait`, no attempt spent, and one WARNING per deferral. No
+  deferral ends later than 3 hours after the job was created (`_MT5_SILENCE_DEFER_MAX_AGE`); after
+  that a job fails at its first silence, without waiting. To find waiting jobs, read
   `compute_jobs` rows with that `last_error`.
 - **A lease RPC that does not exist** (SQLSTATE 42883, or PGRST202 for a function absent from
   PostgREST's schema cache) is not a failure: the caller keeps only the in-process lock, as before

@@ -7,9 +7,9 @@ In the 14 days to 2026-12-22, 21 MT5 jobs ended failed. 12 of them died while co
 ### Fixed
 - **A slow gateway no longer freezes the worker.** An MT5 job opens its connection inside the terminal lease and off the event loop (`Mt5Client(connect_now=False)`, `connect()`).
 - **A slow answer no longer fails the job.** A job whose read got no answer in 30 seconds keeps the lease until the gateway answers, for at most 10 minutes, and runs the same read once more (`mt5_read_through_silence`). Before, it released the lease, and the next job met the same silence.
-- **When the wait runs out, the job waits its turn without spending an attempt.** It is deferred for 10 minutes, with a warning in the log and `mt5_terminal_wait` in `last_error`. A job older than 4 hours is not deferred. It fails as before, so a wait always ends.
+- **When the wait runs out, the job waits its turn without spending an attempt.** It is deferred for 20 minutes, with a warning in the log and `mt5_terminal_wait` in `last_error`. Three hours after the job was created the waiting stops: it then fails at the first silence, as before, so one dead gateway cannot hold the job queue into the morning.
 - **A holdings poll no longer spends its 3 minutes queueing** behind another job. After 90 seconds it is deferred the same way.
-- **A trade sync that never reached the gateway no longer counts as synced.** It is deferred the same way, and fails once it is 4 hours old.
+- **A trade sync that never reached the gateway no longer counts as synced.** It is deferred the same way, and fails once its 3 hours are over.
 - **Terminal copies no longer pile up unnoticed.** Two session checks in a row without an answer now restart the terminal, still at most twice an hour. On 2026-12-22 every check read between 15:30 and 21:11Z ended this way while about 70 terminals piled up, and nothing acted. A restart is not tried while the bridge itself is silent, because it travels through that bridge, nor when the terminal answers again by itself. A bridge that stays silent for an hour is an error in the log, also when it does not even accept a connection.
 - **A connect that times out is reported as a connect timeout** (QUANTALYZE-1K). It used to say that the 250-second budget had been used up, 30 seconds in.
 
@@ -24,7 +24,7 @@ In the 14 days to 2026-12-22, 21 MT5 jobs ended failed. 12 of them died while co
 - Why unanswered checks were left out before: code 0 also means "the terminal's answer was unreadable", and a flickering bridge had once caused a restart every other check. That case still restarts nothing, and its test is unchanged. The two cases are now told apart by type.
 - A restart deletes the terminal's deal cache, so the next read of every account downloads its history again. That is why one unanswered check is not enough.
 - The last build is remembered per process. A build that changes while no worker runs shows only in the log lines.
-- A wizard user whose first MT5 import meets a silent gateway now sees it computing for longer, up to 4 hours, instead of an error after a few minutes.
+- A wizard user whose first MT5 import meets a silent gateway now sees it computing for longer, up to about 3 hours, instead of an error after a few minutes.
 - Booked in `TODOS.md`: `[307-SETTLE-CHECK-DEALS-TOTAL]` (held until 155.2 passes) and `[307-LOGIN-10005-BLAMES-KEY]`.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation

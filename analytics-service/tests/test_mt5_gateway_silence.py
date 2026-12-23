@@ -197,14 +197,14 @@ async def test_a_gateway_that_stays_silent_defers_the_derive_without_an_attempt(
     assert _defers(capture) == [
         {
             "p_job_id": "j-mt5",
-            "p_defer_seconds": 600,
+            "p_defer_seconds": 1200,
             "p_reason": "mt5_terminal_wait",
             "p_claim_token": "tok-1",
         }
     ]
     assert "shutdown" not in transport.calls, "a restart cannot pass a silent gateway"
     assert capture["upserts"] == []
-    assert any("deferred 600 s" in r.getMessage() for r in caplog.records), "a silent wait"
+    assert any("deferred 1200 s" in r.getMessage() for r in caplog.records), "a silent wait"
 
 
 async def test_a_second_silence_defers_instead_of_reading_a_third_time() -> None:
@@ -219,6 +219,10 @@ async def test_a_second_silence_defers_instead_of_reading_a_third_time() -> None
     "created_at",
     [
         pytest.param((datetime.now(timezone.utc) - timedelta(hours=5)).isoformat(), id="old"),
+        # 10 minutes left: a 20-minute deferral would end past the window.
+        pytest.param(
+            (datetime.now(timezone.utc) - timedelta(hours=2, minutes=50)).isoformat(), id="too-late"
+        ),
         pytest.param(None, id="unreadable"),
     ],
 )
@@ -231,6 +235,34 @@ async def test_the_deferral_ends_and_the_job_then_fails_with_an_attempt_spent(
     )
     assert _defers(capture) == []
     assert (result.outcome, result.error_kind) == (DispatchOutcome.FAILED, "transient")
+
+
+@pytest.mark.parametrize("age_h, may_wait", [(1, True), (5, False)])
+async def test_a_job_past_its_window_fails_without_waiting_out_the_silence(
+    monkeypatch: pytest.MonkeyPatch, age_h: int, may_wait: bool
+) -> None:
+    """Ten MT5 derives share one serial lane: past the window, three attempts of each
+    waiting 10 minutes on a dead gateway would hold the lane into the morning."""
+    waits: list[float] = []
+
+    def _wait(_self: Any, wait_s: float) -> bool:
+        waits.append(wait_s)
+        return False
+
+    monkeypatch.setattr(Mt5Client, "wait_until_answering", _wait)
+    result, capture = await _derive(
+        _Silent(silent_logins=99), _derive_job(age=timedelta(hours=age_h))
+    )
+    assert len(waits) == 1 and (waits[0] > 500) is may_wait, waits
+    assert (result.outcome == DispatchOutcome.DEFERRED) is may_wait
+    assert len(_defers(capture)) == int(may_wait)
+
+
+def test_the_window_ends_before_the_morning_and_under_the_stalled_queue_alert() -> None:
+    assert jw._MT5_SILENCE_DEFER_SECONDS < 30 * 60, "ops_staleness_check c_backfill_ceiling"
+    longest_claim_delay = timedelta(minutes=86)
+    assert jw._MT5_SILENCE_DEFER_MAX_AGE - longest_claim_delay >= timedelta(hours=1)
+    assert jw._MT5_SILENCE_DEFER_MAX_AGE <= timedelta(hours=3), "00:40Z derives: 03:40Z"
 
 
 async def test_a_read_bound_that_ends_during_login_does_not_free_the_lease(
