@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.48] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 9a0ca10e
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51279236300`, after the PROD apply of merge `9a0ca10e`: sha256 `3e0c9a80…` → `dcea6606…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 161 → 164, distinct function names 159 → 162, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223030000_profiles_and_strategy_references.sql`, `20261223040000_clear_stored_credential_copies.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.47 → 0.133.162.48.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=372 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 164 — MATCH 161, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51279236300` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51279236300` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
 
 **Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
