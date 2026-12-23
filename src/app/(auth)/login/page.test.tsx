@@ -82,6 +82,22 @@ describe("login page redirectTo (CD-02, CD-13)", () => {
   it("gives the form null for an array value", async () => {
     expect(await renderLogin({ redirect: ["/compare"] })).toBe("null");
   });
+
+  // UX walk 2026-12-23: a visitor sent here from a protected page got no reason.
+  it("says why it is asking when a page is waiting, without printing the address", async () => {
+    await renderLogin({ redirect: "/compare" });
+    expect(screen.getByText("Sign in to open that page.")).toBeInTheDocument();
+    expect(document.body.textContent).not.toContain("/compare");
+  });
+
+  it.each([
+    ["no page is waiting", {}],
+    ["the address is hostile", { redirect: "//evil.example" }],
+    ["an email link failed, which has its own notice", { redirect: "/compare", error: "auth" }],
+  ])("does not say it when %s", async (_name, params) => {
+    await renderLogin(params as Record<string, string>);
+    expect(screen.queryByText("Sign in to open that page.")).toBeNull();
+  });
 });
 
 // 2026-11-26 (password reset fix): the code branch is gone. A Server Component

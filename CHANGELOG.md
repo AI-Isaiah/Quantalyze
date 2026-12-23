@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.125] - 2026-12-23 — Phase 315 APPPAGES: export my data, honest answers on introductions and sign-out, and the BTC line in a scenario
+## [0.133.162.109] - 2026-12-23 — Phase 315 APPPAGES: export my data, honest answers on introductions and sign-out, and the BTC line in a scenario
 
 No migration. No figure is calculated differently and no MT5 figure moves; one chart that was always empty is now drawn.
 
@@ -23,6 +23,80 @@ No migration. No figure is calculated differently and no MT5 figure moves; one c
 ### Notes
 - Whether someone may ask again after a decline is a product decision and is not changed.
 - BTC's own CAGR, volatility and Sharpe, and alpha and beta, are still not shown in the scenario's Main metrics. Alpha and beta stay in the section below the chart.
+
+## [0.133.162.108] - 2026-12-23 — Six reviewed changes in one: signing in leads to the page you wanted, a wrong address says so, the Admin role asks first, and the landing page does not wait for its figures
+
+One CI run for #1648 and a wrong-address fix (Phase 314), a confirmation step for the Admin role (Phase 311, UX-22, seen live on 2026-12-23: one click on "Grant" on a user's admin page made that user an admin), #1590 (Phase 310), the name of the return at the top of My allocation and Scenario (Phase 293, U29) and a hand-started picture run. Each was reviewed on its own. No migration, no analytics change, no figure moves.
+
+### Added (picture run)
+- **`.github/workflows/ux-pictures.yml`**, started by hand only. It boots the local-stack lane on its own runner, seeds one invented allocator and photographs three pages at 390, 768, 1024 and 1440 px: the first screen and the whole page. The pictures are an artifact kept for 3 days.
+- **`e2e/ux-pictures.spec.ts`**, the one test it runs. The allocator has two accounts, a book of $1,000,000, 400 days of returns and two open positions, plus two sample strategies in a scenario. The test refuses any database that is not on its own machine, and it checks that the pages are filled before it takes a picture.
+
+### Security (#1648)
+- For the record: before 0.133.162.102 a crafted sign-in link could send a signed-in user on to another site. That version closed it, and the live site was checked on 2026-12-23, signed in and signed out.
+
+### Security (Phase 314, wrong address)
+- The sign-in gate lets nothing new through. For a wrong address the requested one is never passed on: the proxy answers with one fixed address that no page, file or handler has, without the query. A real route that somebody forgets to list in `route-contract-manifest.ts` therefore says "not found" to a signed-out visitor and does not open. The list decides only which of the two messages is shown.
+- A wrong address inside a guarded section, such as `/admin/no-such-page`, still asks for a sign-in and reveals nothing.
+
+### Security (picture run)
+- The repository is public, and so are the log and the artifact. The run reads no repository secret, masks the keys of its own database, uploads only `.jpg` files and logs out of the image registry before the product is built.
+- It writes no cache, because `main` trusts what a cache holds. It only restores.
+
+### Fixed (#1648)
+- **A link to a protected page ended on a bare sign-in form, and the page was forgotten.** The sign-in form now says "Sign in to open that page." and leads there afterwards, query included, so a shared comparison link works. The proxy never set the `redirect` value that the sign-in page already accepted.
+- The protected page's own query no longer reaches the sign-in page as if it were its own. A page address with `error` in it made the form talk about a failed email link.
+
+### Fixed (Phase 314, wrong address)
+- **A mistyped address asked a signed-out visitor to sign in**, which promised a page that does not exist. It now shows the not-found page with status 404. A signed-in reader already got that page.
+
+### Fixed (Phase 311, UX-22)
+- **Granting or revoking Admin takes a second step.** A window names the person and says what an admin can do. Cancel, Escape and the X send nothing, confirming sends one request. The other roles keep one click.
+
+### Fixed (#1590)
+- **A visitor sees the landing page at once, also when the database does not answer.** The page read three figures (published strategies, AUM tracked, introductions) before it sent anything, and a failed read is retried for about 7 seconds, so the headline and the buttons waited too. The figures now stream in behind the page (`src/app/(marketing)/page.tsx`).
+
+### Fixed (Phase 293, U29)
+- **"YTD TWR" named the wrong period.** The figure is the return of the whole record, so the label was wrong for every record that began before 1 January. It now reads "Cumulative Return", the name the scenario comparison table and the factsheet already use for it. My allocation adds "since" and the first day, Scenario adds the first and the last day of its period. A day that is not known is left out.
+- The first day on My allocation is that of the oldest key that counts in the figure. A key with no weight is skipped, as is a day its key sits out.
+
+### Tests (Phase 314, wrong address)
+- `proxy.test.ts` pins the fixed answer for every method and fails if something of ours could answer the fixed address.
+
+### Tests (Phase 293, U29)
+- `whole-record-return-label.test.tsx` pins a hand-computed +4.50% for a record that began in November 2025. On the old components the figure is the same and the label fails.
+
+### Tests (picture run)
+- `ghcr-login-before-image-pull` lists the new job. `ci-apt-bounded` counts 19 steps that install system packages and 15 callers of the wrapper.
+
+### Notes (#1648)
+- An API address opened as a page is not remembered.
+- A session the server has revoked while its cookie looks valid still ends at the plain sign-in page.
+
+### Notes (#1590)
+- Until a figure is read, and when it cannot be read, it shows the same dash as before, never a 0. Failed reads are logged and reported to Sentry as before.
+- With JavaScript switched off the three figures stay dashes, because the browser swaps streamed content in with a script.
+- `/browse` still waits for its read: the category list is that read.
+
+### Notes (Phase 293, U29)
+- No figure moves, MT5 accounts included. The page data carries one more field, the first day.
+- This repairs the words only. #1604 and #1609 bring the real year-to-date figure and its label.
+
+### Notes (picture run)
+- Two trial runs on throwaway branches, `51355475971` and `51360060910`, delivered 24 pictures each. Every page was looked at.
+- The Overview at 390 px is longer than the tallest picture (16,000 px), so its end is missing there.
+- The log shows the standard key that the Supabase CLI prints for every local stack. It opens nothing outside such a stack.
+- A second PR will add more views and photograph two versions of the product with the same data, only from branches of this repository.
+
+## [0.133.162.107] - 2026-12-23 — Phase 313: charts are readable beside the sidebar at 1024 px
+
+### Fixed
+- On My allocation and Scenario at 1024 px the charts were 135 px wide, with buttons and headings cut and the right half of the page empty further down. The page split into charts and figures by the width of the screen, and the sidebar takes 260 px of it. It now splits by the width of its own area as well, so beside the sidebar the figures sit under the charts until there is room for both. The public factsheet has no sidebar and keeps its layout.
+- Key figures in the metrics list (Sharpe, maximum drawdown, return since inception, alpha and the current rolling Sharpe among them) were printed in teal to stand out. Teal reads as "good", so a drawdown of -43.21% and a Sharpe of -0.26 looked like good news. They stand out by weight now.
+
+### Tests
+- `e2e/layout-narrow.spec.ts` measures the first chart on My allocation and on Scenario at 1024 px with the sidebar shown, and at 1263 px (1280 px beside a Windows scrollbar).
+- Tests that read the teal on these figures read the weight. The one for the main figures also refuses the teal.
 
 ## [0.133.162.106] - 2026-12-23 — Seven reviewed changes in one: public pages state where a record comes from, contact messages are never dropped, introductions work to the end, and composites and process-key alerts are fixed
 

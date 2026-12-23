@@ -176,7 +176,7 @@ describe("rail rolling table - the payload's verdict (D-11 as superseded by D-15
     mount(withRows(buildWith(401, record), "6mo", { state: "withheld", days: 59, cause: "gate" }));
     const section = panel("Rolling Metrics (6mo)");
     for (const label of ROWS) expect(cells(section, label)).toEqual(["—", "—", "—", "—"]);
-    expect(section.querySelector(".text-accent")).toBeNull();
+    expect(section.querySelector(".font-medium")).toBeNull();
     expect(document.querySelectorAll('[data-testid="rolling-annualization-note"]')).toHaveLength(1);
     expect(rowsNote()?.textContent).toBe(widenedWithheldReason("rolling", record));
   });

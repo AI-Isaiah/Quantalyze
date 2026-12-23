@@ -564,7 +564,10 @@ export function FactsheetBody({
         tabIndex={-1}
         data-theme="light"
         data-colorblind={colorblind ? "1" : "0"}
-        className="factsheet-v2-shell mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10 py-6 sm:py-10 lg:py-12"
+        // The two columns split on THIS box's width (`/page`), not the screen's alone: beside the app's
+        // sidebar a 1024 px screen leaves 570 px here, and the charts were 135 px wide.
+        // 48rem (`@3xl`) and not more: a 1280 px screen leaves 828 px, about 811 beside a Windows scrollbar.
+        className="factsheet-v2-shell @container/page print:[container-type:normal] mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10 py-6 sm:py-10 lg:py-12"
         style={{ background: "var(--color-page)", ...shellStyle }}
       >
         {/* Phase 148 (OWN-02): viewer context ("who can see this") precedes
@@ -606,7 +609,7 @@ export function FactsheetBody({
             {/* The opening view: one equity figure (curve, drawdown beneath) beside
                 one Main metrics table. data-census-section is the DOM contract the
                 SC-5 census counts (scripts/factsheet-census/count.ts). */}
-            <div className="mt-6 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
+            <div className="mt-6 grid grid-cols-1 lg:@3xl/page:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
               <div data-census-section="equity" className="flex flex-col gap-10 min-w-0">
                 {/* The full layout's Performance <h2> sits on its CollapsibleSection, which this
                     layout does not render; without one the figure's <h3> skips a level
@@ -640,7 +643,7 @@ export function FactsheetBody({
               onShareLiveChange={setShareLive}
             />
 
-            <div className="mt-6 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
+            <div className="mt-6 grid grid-cols-1 lg:@3xl/page:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
               <section className="flex flex-col gap-10 min-w-0">
                 <MasterBrush />
                 <FactsheetSections
@@ -821,7 +824,7 @@ function DocumentAdvanced({
   if (sections.length === 0 && !hasRailContent) return null;
   return (
     <AdvancedDisclosure sections={sections} hasRailContent={hasRailContent}>
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
+      <div className="grid grid-cols-1 lg:@3xl/page:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
         <section className="flex flex-col gap-10 min-w-0">
           <FactsheetSections
             payload={payload}
