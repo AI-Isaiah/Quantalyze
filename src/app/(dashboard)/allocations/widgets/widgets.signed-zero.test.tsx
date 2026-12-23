@@ -215,10 +215,10 @@ describe("allocations CorrelationMatrix — cell text, aria-label and unchanged 
     expect(cell.getAttribute("aria-label")).toBe("Alpha and Beta: 0.00 correlation");
   });
 
-  it("the cell FILL for -0.004 is the string it was before this plan (D-06: fills unchanged)", () => {
-    // Typed by hand: 255 - 35 * 0.004 = 254.86 -> 255; 255 - 217 * 0.004 = 254.132 -> 254.
+  it("the cell FILL for -0.004 is the shared scale's neutral, one step toward the hedge side (Phase 315)", () => {
+    // Both correlation grids use one scale now. Its middle stop is a light grey, not white.
     const cell = renderMatrix(-0.004);
-    expect(cell.style.backgroundColor).toBe("rgb(255, 254, 254)");
+    expect(cell.style.backgroundColor).toBe("rgb(239, 244, 248)");
   });
 
   it("a correlation of -0.45 keeps its sign and digits", () => {
