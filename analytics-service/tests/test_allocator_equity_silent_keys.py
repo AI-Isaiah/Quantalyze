@@ -206,3 +206,90 @@ async def test_an_empty_second_key_no_longer_hides_the_book() -> None:
     assert payload["is_trustworthy"] is True
     assert payload["curve"][-1]["equity_usd"] == pytest.approx(110.0)
     assert payload["key_omissions"] == [{"api_key_id": "EMPTY", "reason": "dust"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("balance", "reason"),
+    [
+        pytest.param({"USDC": 0.0}, "dust", id="cash_read_as_nothing"),
+        # The equity map reads a missing field as 0.0, so 0.0 alone is not a reading.
+        pytest.param({}, "nonpositive", id="cash_not_in_the_answer"),
+    ],
+)
+async def test_a_deribit_account_is_empty_only_when_every_cash_balance_was_read(
+    balance: dict[str, float], reason: str
+) -> None:
+    from unittest.mock import AsyncMock, MagicMock
+
+    from services.deribit_ingest import DeribitNativeAccountState
+    from services.job_worker import run_derive_broker_dailies_job
+    from tests.test_mtm_single_key import _apply, _base_patches, _ctx, _ledger_meta, _report
+
+    ctx, capture = _ctx(strategy_row=None, key_mode=True)
+    state = DeribitNativeAccountState(
+        native_equity={"USDC": 0.0},
+        native_upnl={"USDC": 0.0},
+        collapsed_equity_usd=0.0,
+        collapsed_upnl_usd=0.0,
+        balance_error=False,
+        upnl_unreadable=False,
+        native_options_value={},
+        native_balance=balance,
+    )
+    patches = _base_patches(
+        ctx,
+        key_mode=True,
+        ledger_mock=AsyncMock(return_value=(MagicMock(), _report(has_option_activity=False))),
+        combine_mock=MagicMock(return_value=(_no_returns(), _ledger_meta())),
+        state_spy=AsyncMock(return_value=state),
+    )
+    with _apply(patches):
+        await run_derive_broker_dailies_job(
+            {"id": "j-drb", "kind": "derive_broker_dailies", "api_key_id": "key-drb"}
+        )
+    assert _persisted_ki_payload(capture)["anchor_null_reason"] == reason
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("balance", "reason"),
+    [
+        pytest.param(0.0, "dust", id="nothing_in_it"),
+        pytest.param(500.0, "nonpositive", id="an_open_loss_ate_the_balance"),
+    ],
+)
+async def test_an_mt5_account_is_empty_only_when_its_balance_is_nothing_too(
+    monkeypatch: pytest.MonkeyPatch, balance: float, reason: str
+) -> None:
+    from unittest.mock import AsyncMock, patch
+
+    import services.mt5_concurrency as mt5_conc
+    from services.job_worker import run_derive_broker_dailies_job
+    from tests.test_mt5_derive_branch import (
+        _apply,
+        _build_ctx as _mt5_build_ctx,
+        _FakeMt5Transport,
+    )
+
+    monkeypatch.setenv("MT5_ENABLED", "true")
+    ctx, capture = _mt5_build_ctx(
+        _FakeMt5Transport(
+            account={"equity": 0.0, "balance": balance, "currency": "USD", "login": 123456},
+            deals=[],
+        )
+    )
+    ctx.strategy_row = None
+    mt5_conc.reset_terminal_state_for_tests()
+    try:
+        with _apply([
+            patch("services.job_worker._allocator_key_preflight", new=AsyncMock(return_value=ctx)),
+            patch("services.job_worker.aclose_exchange", new=AsyncMock()),
+            patch("services.job_worker.db_execute", new=AsyncMock(side_effect=lambda fn: fn())),
+        ]):
+            await run_derive_broker_dailies_job(
+                {"id": "j-mt5", "kind": "derive_broker_dailies", "api_key_id": "key-mt5"}
+            )
+    finally:
+        mt5_conc.reset_terminal_state_for_tests()
+    assert _persisted_ki_payload(capture)["anchor_null_reason"] == reason
