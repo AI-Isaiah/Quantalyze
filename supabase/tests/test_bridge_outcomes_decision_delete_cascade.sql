@@ -88,6 +88,9 @@
 --        outcome route sends, so never a delta, created_at or original_holding_ref; anon none.
 --   OD11 (Phase 309) an outcome dated more than a year ago can still be updated, and its decision
 --        deleted. A new outcome dated more than 365 days ago, or in the future, is refused.
+--   OD12 (Phase 309) pointing a measured outcome at another strategy or decision clears its
+--        deltas; a deleted decision or a new note keeps them. The lane fixture has no updated_at
+--        trigger, so the arm attaches the function itself.
 --   Arms that read the new column first check the catalog for it and raise their
 --   own identity when it is absent, so a tree without the migration reports the
 --   arm, not a raw 42703.
@@ -1020,4 +1023,76 @@ END $$;
 ROLLBACK;
 -- <<< ARM OD11
 
-DO $$ BEGIN RAISE NOTICE 'ALL 11 ARMS EXECUTED (OD1, OD2, OD3, OD4, OD5, OD6, OD7, OD8, OD9, OD10, OD11) and passed — OD1 deleting decisions whose outcomes share (allocator, strategy) never raises, in three shapes and both statement forms; OD2 every outcome survives with a NULL decision, a NULL holding and its former decision id; OD3 two born-NULL outcomes for one pair still collide on the md-NULL index; OD4 a forged former id on INSERT is ignored and still collides; OD5 a direct UPDATE cannot change the trigger-owned former id; OD6 re-attaching a decision clears it; OD7 a voluntary detach from a live decision is born-NULL and meets the duplicate guard; OD8 an outcome cannot name a decision of another allocator, on INSERT or UPDATE, and no foreign holding ref is copied; OD9 an outcome with no strategy outlives its decision; OD10 a client writes only the columns the outcome route sends; OD11 an outcome never expires by age.'; END $$;
+-- >>> ARM OD12
+BEGIN;
+
+DO $$
+DECLARE
+  uid    UUID := gen_random_uuid();
+  s1     UUID;
+  s2     UUID;
+  d1     UUID;
+  d2     UUID;
+  o_s    UUID;
+  o_d    UUID;
+  v_kept INT;
+  v_s    INT;
+  v_d    INT;
+BEGIN
+  DROP TRIGGER IF EXISTS bridge_outcomes_set_updated_at_trigger ON public.bridge_outcomes;
+  CREATE TRIGGER bridge_outcomes_set_updated_at_trigger
+    BEFORE UPDATE ON public.bridge_outcomes
+    FOR EACH ROW EXECUTE FUNCTION public.bridge_outcomes_set_updated_at();
+
+  INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
+  VALUES (uid, '00000000-0000-0000-0000-000000000000',
+          'od12-' || uid::text || '@quantalyze.test', now(), now());
+  INSERT INTO profiles (id, display_name, email, role)
+  VALUES (uid, 'od12', 'od12-' || uid::text || '@quantalyze.test', 'allocator')
+  ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role;
+  INSERT INTO strategies (user_id, name) VALUES (uid, 'od12 measured') RETURNING id INTO s1;
+  INSERT INTO strategies (user_id, name) VALUES (uid, 'od12 other') RETURNING id INTO s2;
+  INSERT INTO match_decisions (allocator_id, strategy_id, decision, decided_by,
+                               original_strategy_id, original_holding_ref, kind)
+  VALUES (uid, s1, 'thumbs_up', uid, NULL, 'holding:od12:h1', 'bridge_recommended')
+  RETURNING id INTO d1;
+  INSERT INTO match_decisions (allocator_id, strategy_id, decision, decided_by,
+                               original_strategy_id, original_holding_ref, kind)
+  VALUES (uid, s2, 'thumbs_up', uid, NULL, 'holding:od12:h2', 'bridge_recommended')
+  RETURNING id INTO d2;
+  INSERT INTO bridge_outcomes (allocator_id, strategy_id, match_decision_id, kind, percent_allocated,
+                               allocated_at, delta_30d, needs_recompute)
+  VALUES (uid, s1, d1, 'allocated', 10, CURRENT_DATE - 40, 0.25, false) RETURNING id INTO o_s;
+  INSERT INTO bridge_outcomes (allocator_id, strategy_id, match_decision_id, kind, percent_allocated,
+                               allocated_at, delta_30d, needs_recompute)
+  VALUES (uid, s2, NULL, 'allocated', 10, CURRENT_DATE - 40, 0.25, false) RETURNING id INTO o_d;
+
+  -- ----- a note and a deleted decision keep the measurement ----------------
+  UPDATE bridge_outcomes SET note = 'od12' WHERE id = o_s;
+  DELETE FROM match_decisions WHERE id = d1;
+  SELECT count(*) INTO v_kept FROM bridge_outcomes
+   WHERE id = o_s AND former_match_decision_id = d1 AND delta_30d = 0.25 AND NOT needs_recompute;
+
+  -- ----- another decision, another strategy, each asking to keep it --------
+  UPDATE bridge_outcomes SET match_decision_id = d2, needs_recompute = false WHERE id = o_d;
+  UPDATE bridge_outcomes SET strategy_id = s2, needs_recompute = false WHERE id = o_s;
+  SELECT count(*) INTO v_d FROM bridge_outcomes WHERE id = o_d AND delta_30d IS NULL AND needs_recompute;
+  SELECT count(*) INTO v_s FROM bridge_outcomes WHERE id = o_s AND delta_30d IS NULL AND needs_recompute;
+
+  -- RED-UNDER: take the strategy out of the list of changes that clear a measurement.
+  -- RED-UNDER-M: {"arm":"OD12","apply":[{"kind":"edit","file":"supabase/migrations/20261224010000_bridge_outcomes_stay_valid_and_owned.sql","find":"       OR NEW.strategy_id       IS DISTINCT FROM OLD.strategy_id\n","replace":"","occurrences":1}]}
+  IF v_s <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (OD12): an outcome pointed at another strategy kept the delta measured for the first one, so an allocator can show one strategy with the result of another.';
+  END IF;
+  IF v_d <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (OD12): an outcome pointed at another decision kept the delta measured before it.';
+  END IF;
+  IF v_kept <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (OD12): a new note or a deleted decision cleared a measured delta. Nothing the measurement rests on changed.';
+  END IF;
+END $$;
+
+ROLLBACK;
+-- <<< ARM OD12
+
+DO $$ BEGIN RAISE NOTICE 'ALL 12 ARMS EXECUTED (OD1, OD2, OD3, OD4, OD5, OD6, OD7, OD8, OD9, OD10, OD11, OD12) and passed — OD1 deleting decisions whose outcomes share (allocator, strategy) never raises, in three shapes and both statement forms; OD2 every outcome survives with a NULL decision, a NULL holding and its former decision id; OD3 two born-NULL outcomes for one pair still collide on the md-NULL index; OD4 a forged former id on INSERT is ignored and still collides; OD5 a direct UPDATE cannot change the trigger-owned former id; OD6 re-attaching a decision clears it; OD7 a voluntary detach from a live decision is born-NULL and meets the duplicate guard; OD8 an outcome cannot name a decision of another allocator, on INSERT or UPDATE, and no foreign holding ref is copied; OD9 an outcome with no strategy outlives its decision; OD10 a client writes only the columns the outcome route sends; OD11 an outcome never expires by age; OD12 a measurement does not follow an outcome to another strategy.'; END $$;
