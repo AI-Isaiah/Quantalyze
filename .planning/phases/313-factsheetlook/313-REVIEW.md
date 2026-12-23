@@ -1,0 +1,46 @@
+---
+phase: 313-factsheetlook
+reviewed: 2026-12-23T08:30:00Z
+depth: deep
+rounds: 2
+head: 405a2a797478ef5ed88c45347f550fea1def08f8
+findings: {critical: 1, high: 1, medium: 17}
+status: fixed, re-review pending
+---
+
+# Phase 313 Review
+
+Two readers per round: gsd-code-reviewer and silent-failure-hunter. MEDIUM and above.
+
+## Round 1: charts (ff12e3acb)
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | MEDIUM | A chart that printing mounts misses the paper width and prints oversized | 865bb001f |
+| 2 | MEDIUM | A saved image drops the USD conversion and unit switch statements (both readers) | 865bb001f |
+| 3 | MEDIUM | A saved image of an unpublished strategy carries the Quantalyze mark without saying so | 865bb001f |
+| 4 | MEDIUM | A gap label is dropped for a neighbour that is not drawn | 865bb001f |
+| 5 | MEDIUM | The daily bars are keyed in a colour they are not drawn in | 865bb001f |
+| 6 | MEDIUM | A held arrow key on the timeline derives the figures at every repeat | 865bb001f |
+
+## Round 2: fixes and page (405a2a797)
+
+| # | Severity | Finding | Fix |
+|---|---|---|---|
+| 1 | CRITICAL | The headline strip read a variable an edit had deleted; every factsheet would throw. Never pushed | 4afdfd764 |
+| 2 | HIGH | Tests outside the diff pinned the old page; two absence checks measured nothing | 4afdfd764, fixtures with the CI bake |
+| 3 | MEDIUM | A saved image drops missing and rebuilt days | 4afdfd764 |
+| 4 | MEDIUM | The image test read a hand-written copy of the page | 4afdfd764 |
+| 5 | MEDIUM | Rolling charts state the wrong warm-up on short and weekday records (both readers) | 4afdfd764 |
+| 6 | MEDIUM | Terms says "compounded" for summed composites (both readers) | 4afdfd764 |
+| 7 | MEDIUM | The browser strip check printed one page only and skipped the benchmark line | 4afdfd764 |
+| 8 | MEDIUM | The touch hint names a gesture that does nothing on the full record | 4afdfd764 |
+| 9 | MEDIUM | Two picker caveats were still capitals in mono, and no test looked | 4afdfd764 |
+| 10 | MEDIUM | The one-line test never drew nine cells | 4afdfd764 |
+
+## Below the bar, recorded only
+
+- LOW: a handle that has focus releases the hold when a mouse drag starts elsewhere, so that drag derives at every move.
+- LOW: a preview deployment without NEXT_PUBLIC_APP_URL prints a localhost address on the tear sheet. A production build without it is refused.
+- LOW: one failed font fetch leaves every embedded font out of a saved image; the named system fonts are used.
+- INFO: /factsheet-share has no legal links (Phase 314 owns that page).
