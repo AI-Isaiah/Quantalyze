@@ -340,6 +340,7 @@ export function SavedScenariosList({
           // Honest failure — the share stays active, onMutated NOT fired.
           // Dismiss the inline confirm so the still-active Copy link + Revoke
           // controls surface alongside the role=alert error.
+          console.warn("[scenarios] share revoke refused", { scenarioId: row.id, status: res.status });
           setMutationError(revokeFailure(res.status));
           setConfirmingRevokeId(null);
           return;
@@ -355,7 +356,8 @@ export function SavedScenariosList({
         });
         setConfirmingRevokeId(null);
         onMutated?.();
-      } catch {
+      } catch (err) {
+        console.warn("[scenarios] share revoke failed", { scenarioId: row.id, err });
         setMutationError(revokeFailure(null));
         setConfirmingRevokeId(null);
       }

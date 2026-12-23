@@ -415,11 +415,13 @@ function hexEquals(a: string, b: string): boolean {
  */
 export async function saveWizardState(
   state: WizardSaveInput,
-): Promise<void> {
+): Promise<boolean> {
   // Chain onto the previous save. `writeWizardState` never rejects, so the
   // queue cannot be poisoned by one bad write.
-  saveQueue = saveQueue.then(() => writeWizardState(state));
-  return saveQueue;
+  // Answers whether the state was really stored.
+  const stored = saveQueue.then(() => writeWizardState(state));
+  saveQueue = stored.then(() => undefined);
+  return stored;
 }
 
 /**
@@ -444,8 +446,8 @@ export function flushWizardStateSaves(): Promise<void> {
 
 async function writeWizardState(
   state: WizardSaveInput,
-): Promise<void> {
-  if (!hasLocalStorage()) return;
+): Promise<boolean> {
+  if (!hasLocalStorage()) return false;
   try {
     // RT-3 sticky carry-forward. Only pay for the extra read+verify when the
     // caller did not speak to the field.
@@ -499,7 +501,7 @@ async function writeWizardState(
         console.warn(
           "[wizard] saveWizardState skipped: subtle crypto unavailable, refusing to write an unsigned envelope",
         );
-        return;
+        return false;
       }
       envelope = JSON.stringify({ v: ENVELOPE_VERSION, p: payloadJson, h });
     } else {
@@ -509,13 +511,15 @@ async function writeWizardState(
       console.warn(
         "[wizard] saveWizardState skipped: no per-tab signing nonce (sessionStorage unavailable)",
       );
-      return;
+      return false;
     }
     window.localStorage.setItem(STORAGE_KEY, envelope);
+    return true;
   } catch (err) {
     // Storage full, Safari private mode, or user-denied. Non-fatal:
     // the server-side draft is still the source of truth.
     console.warn("[wizard] saveWizardState failed:", err);
+    return false;
   }
 }
 

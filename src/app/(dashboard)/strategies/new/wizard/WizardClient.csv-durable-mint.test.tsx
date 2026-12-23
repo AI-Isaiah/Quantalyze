@@ -70,7 +70,7 @@ vi.mock("@/lib/wizard/localStorage", async (importOriginal) => {
   return {
     ...actual,
     loadWizardState: vi.fn(async () => null),
-    saveWizardState: vi.fn(async () => {}),
+    saveWizardState: vi.fn(async () => true),
     clearWizardState: vi.fn(),
     newWizardSessionId: () => newWizardSessionIdMock(),
     deriveWizardResumeOverrides: () => ({}),
