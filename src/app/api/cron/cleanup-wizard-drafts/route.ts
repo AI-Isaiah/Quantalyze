@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeCompare } from "@/lib/timing-safe-compare";
 import { recomposeSweptBooks } from "@/lib/recompose-swept-books";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 /**
  * Vercel Cron — daily (02:00 UTC). Deletes ABANDONED wizard-draft strategies
@@ -23,16 +24,18 @@ import { recomposeSweptBooks } from "@/lib/recompose-swept-books";
  * them would CASCADE-delete a row the user may still re-edit. The exemption
  * (`review_note IS NULL`) is now enforced INSIDE the RPC.
  *
- * Race safety (CLEAN-01): the sweep is a single guarded DELETE re-checking
- * `status='draft'`. finalize (`finalize_wizard_strategy`) promotes
+ * Race safety (CLEAN-01): the sweep first locks the drafts it may delete,
+ * re-checking `status='draft'`. finalize (`finalize_wizard_strategy`) promotes
  * draft→pending_review via a committed guarded UPDATE under `SELECT … FOR
  * UPDATE` (verified in 96-01) — READ-COMMITTED EvalPlanQual serializes the two
  * on the row lock, so no torn state. Residual "cron wins → finalize 404s
  * (GATE_DRAFT_GONE)" is clean/recoverable.
  *
  * Response is monitor-stable: `{deleted, orphaned_keys_revoked,
- * key_sweep_errors}`. `key_sweep_errors` is now CONSTANTLY 0 — the sweep is
- * one transaction, so a partial failure is impossible: any failure fails the
+ * key_sweep_errors, blocked_drafts}`. `blocked_drafts` counts the drafts another
+ * row refused to let go: they are kept, reported to Sentry and tried again the
+ * next night, and the others still go (migration 20261224070000).
+ * `key_sweep_errors` is now CONSTANTLY 0 — any other failure fails the
  * WHOLE call → a plain 500, which Vercel Cron treats as FAILED and alerts on
  * (preserving H-1251's loud-degradation intent without the old per-key
  * machinery). The key is kept in the shape so monitors read it uniformly.
@@ -69,8 +72,8 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   const startedAt = new Date();
 
   // One atomic transaction owns the whole job (draft sweep + scoped orphaned-
-  // key revoke). RETURNS TABLE(deleted_drafts int, swept_keys int) → supabase-js
-  // hands back `data` as an array of one row.
+  // key revoke). RETURNS TABLE(deleted_drafts int, swept_keys int,
+  // blocked_drafts uuid[]) → supabase-js hands back `data` as an array of one row.
   const { data, error } = await admin.rpc("cleanup_abandoned_wizard_drafts");
 
   if (error) {
@@ -87,16 +90,28 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   const row = (Array.isArray(data) ? data[0] : data) as
-    | { deleted_drafts?: number; swept_keys?: number }
+    | { deleted_drafts?: number; swept_keys?: number; blocked_drafts?: string[] }
     | null
     | undefined;
 
   const deleted = row?.deleted_drafts ?? 0;
   const orphanedKeysRevoked = row?.swept_keys ?? 0;
+  const blockedDrafts = row?.blocked_drafts ?? [];
 
   // 294 KEYREMOVAL: a swept key with history was tombstoned, and the RPC queues no recompute.
   // @audit-skip: queues a derived-figures recompute; the key removal itself is swept by the cron.
   if (orphanedKeysRevoked > 0) await recomposeSweptBooks(admin, { startedAt });
+
+  // Another row still names these drafts, so the database kept them, with their credentials. The run itself succeeded,
+  // so this is the only place that says so. They are tried again every night.
+  if (blockedDrafts.length > 0) {
+    console.error(`[cron/cleanup-wizard-drafts] ${blockedDrafts.length} abandoned draft(s) could not be deleted`);
+    await captureToSentry(new Error("cleanup-wizard-drafts: abandoned drafts could not be deleted"), {
+      tags: { route: "cron.cleanup-wizard-drafts", stage: "blocked" },
+      extra: { blocked_draft_ids: blockedDrafts },
+      level: "error",
+    });
+  }
 
   // Observability for a DESTRUCTIVE cron: Vercel Cron only alerts on non-2xx, so a
   // large SUCCESSFUL deletion would otherwise be invisible. Always log the
@@ -115,10 +130,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   return NextResponse.json({
     deleted,
     orphaned_keys_revoked: orphanedKeysRevoked,
-    // Constant 0: a partial sweep is structurally impossible (one transaction);
-    // any failure short-circuits above to a 500. Kept for monitor-shape
-    // continuity across clean runs.
+    // Constant 0: a key that fails to go ends the transaction and short-circuits
+    // above to a 500. Kept for monitor-shape continuity across clean runs.
     key_sweep_errors: 0,
+    blocked_drafts: blockedDrafts.length,
   });
 }
 

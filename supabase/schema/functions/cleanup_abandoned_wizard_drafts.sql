@@ -2,14 +2,15 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261224055000_draft_sweep_spares_submitted_and_older_key.sql
-CREATE OR REPLACE FUNCTION public.cleanup_abandoned_wizard_drafts()
-  RETURNS TABLE(deleted_drafts int, swept_keys int)
+-- source migration: 20261224070000_blocked_draft_does_not_stop_the_sweep.sql
+CREATE FUNCTION public.cleanup_abandoned_wizard_drafts()
+  RETURNS TABLE(deleted_drafts int, swept_keys int, blocked_drafts uuid[])
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog
   SET lock_timeout = '3s'
 AS $$
 DECLARE v_candidate_keys uuid[];
   v_key uuid;
+  v_draft record;
 BEGIN
   -- 0. Lock the abandoned drafts first. A save that holds one is waited for, and steps 1 and 2, new statements with a
   --    fresh snapshot, then see what it wrote.
@@ -27,23 +28,36 @@ BEGIN
    WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
      AND s.draft_edited_at < now() - interval '30 days';
 
-  -- 2. Atomic single DELETE of the drafts; RETURNING adds single-key api_key_ids. A draft is abandoned when nothing in it
-  --    changed for 30 days: not the row (draft_edited_at, NULL for a strategy that was ever submitted), not its key windows
-  --    (set_wizard_composite_members writes new strategy_keys rows on every save), and, for a composite draft, no new key
-  --    of its owner (add_wizard_composite_key leaves no other trace).
-  WITH doomed AS (
-    DELETE FROM strategies s
+  -- 2. Delete the drafts one by one, each on its own savepoint, and add their single keys. A draft is abandoned when nothing
+  --    in it changed for 30 days: not the row (draft_edited_at, NULL for a strategy that was ever submitted), not its key
+  --    windows (set_wizard_composite_members writes new strategy_keys rows on every save), and, for a composite draft, no
+  --    new key of its owner (add_wizard_composite_key leaves no other trace).
+  --    A row that still names the draft through a foreign key without ON DELETE refuses the delete. That draft is kept and
+  --    named in blocked_drafts, and the others go on. Step 3 finds its key in use. An error of another class ends the run.
+  --    At most 50 drafts of one owner go in one run, so their number cannot push the call past its timeout for all.
+  deleted_drafts := 0;
+  blocked_drafts := '{}';
+  FOR v_draft IN
+    SELECT c.id, c.api_key_id, c.created_at FROM (
+    SELECT s.id, s.api_key_id, s.created_at, row_number() OVER (PARTITION BY s.user_id ORDER BY s.id) AS nth_of_owner
+      FROM strategies s
      WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
        AND s.draft_edited_at < now() - interval '30 days'
        AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days')
        AND (s.api_key_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM api_keys n WHERE n.user_id = s.user_id AND n.created_at >= now() - interval '30 days'))
-     RETURNING s.id, s.api_key_id, s.created_at
-  )
-  SELECT count(*)::int,
-         COALESCE(v_candidate_keys, '{}') || COALESCE(array_remove(array_agg(k.id), NULL), '{}')
-    INTO deleted_drafts, v_candidate_keys
-    FROM doomed d
-    LEFT JOIN api_keys k ON k.id = d.api_key_id AND k.created_at >= d.created_at;
+    ) c
+     WHERE c.nth_of_owner <= 50
+     ORDER BY c.id
+  LOOP
+    BEGIN
+      DELETE FROM strategies WHERE id = v_draft.id;
+      deleted_drafts := deleted_drafts + 1;
+      v_candidate_keys := COALESCE(v_candidate_keys, '{}') || ARRAY(
+        SELECT k.id FROM api_keys k WHERE k.id = v_draft.api_key_id AND k.created_at >= v_draft.created_at);
+    EXCEPTION WHEN integrity_constraint_violation THEN
+      blocked_drafts := blocked_drafts || v_draft.id;
+    END;
+  END LOOP;
 
   -- 3. Sweep the candidate keys one by one, in id order: skip a key that is in use, LOCK the row of any other, check it
   --    AGAIN, then remove it. A link (strategies.api_key_id or a strategy_keys row) and a holdings row each take a share

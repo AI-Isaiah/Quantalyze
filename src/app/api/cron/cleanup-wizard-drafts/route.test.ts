@@ -39,6 +39,8 @@ vi.mock("server-only", () => ({}));
 // 294 KEYREMOVAL: the recompute after a sweep has its own tests (recompose-swept-books.test.ts).
 const recompose = vi.hoisted(() => ({ recomposeSweptBooks: vi.fn(async () => {}) }));
 vi.mock("@/lib/recompose-swept-books", () => recompose);
+const sentry = vi.hoisted(() => ({ captureToSentry: vi.fn(async () => {}) }));
+vi.mock("@/lib/sentry-capture", () => sentry);
 
 // ---------------------------------------------------------------------------
 // Types & helpers
@@ -122,6 +124,7 @@ describe.each([
     process.env.CRON_SECRET = "cron-secret-at-least-16-chars";
     recorders = makeRecorders();
     recompose.recomposeSweptBooks.mockClear();
+    sentry.captureToSentry.mockClear();
     vi.resetModules();
     // Silence the route's bare console.error (Sentry-deferral pattern) plus the
     // success-path console.info/console.warn observability logs (96-FIX-1).
@@ -250,6 +253,7 @@ describe.each([
       deleted: 3,
       orphaned_keys_revoked: 2,
       key_sweep_errors: 0,
+      blocked_drafts: 0,
     });
 
     // Exactly ONE rpc call, to the atomic cleanup function, with no args.
@@ -263,6 +267,37 @@ describe.each([
     });
     // Purity: the atomic RPC owns the whole sweep — the route builds no table chain itself.
     expect(recorders.fromCalls).toHaveLength(0);
+  });
+
+  // --- A draft that cannot be deleted ---------------------------------------
+
+  // The sweep goes on without it, so the run is a success and nothing else would tell anyone that the draft and its
+  // stored credentials stay.
+  it("reports the drafts that the sweep had to keep, and still answers 200", async () => {
+    recorders.rpcResult = {
+      data: [{ deleted_drafts: 3, swept_keys: 2, blocked_drafts: ["draft-1", "draft-2"] }],
+      error: null,
+    };
+
+    const handler = await getHandler();
+    const res = await handler(makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }));
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ deleted: 3, blocked_drafts: 2 });
+    expect(sentry.captureToSentry).toHaveBeenCalledExactlyOnceWith(
+      expect.any(Error),
+      expect.objectContaining({ level: "error", extra: { blocked_draft_ids: ["draft-1", "draft-2"] } }),
+    );
+  });
+
+  it("reports nothing when no draft was blocked, also while the database has the old function without that column", async () => {
+    recorders.rpcResult = { data: [{ deleted_drafts: 1, swept_keys: 1 }], error: null };
+
+    const handler = await getHandler();
+    const res = await handler(makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }));
+
+    expect(await res.json()).toMatchObject({ deleted: 1, blocked_drafts: 0 });
+    expect(sentry.captureToSentry).not.toHaveBeenCalled();
   });
 
   // --- Zero-work run ------------------------------------------------------
@@ -287,6 +322,7 @@ describe.each([
       deleted: 0,
       orphaned_keys_revoked: 0,
       key_sweep_errors: 0,
+      blocked_drafts: 0,
     });
     expect(recorders.rpcCalls).toHaveLength(1);
     expect(recorders.rpcCalls[0].fn).toBe("cleanup_abandoned_wizard_drafts");
@@ -341,6 +377,7 @@ describe.each([
       deleted: 501,
       orphaned_keys_revoked: 12,
       key_sweep_errors: 0,
+      blocked_drafts: 0,
     });
     const warnedLarge = warnSpy.mock.calls.some((call) =>
       call.some(
