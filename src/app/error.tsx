@@ -3,7 +3,7 @@
 import { RouteError } from "@/components/error/RouteError";
 
 /**
- * Root error boundary: every public page, and a failure in the dashboard shell itself.
+ * Root error boundary: every public page but Browse, and a failure in the dashboard shell itself.
  * The escape is `/browse` because it opens for everyone. Discovery and the role home
  * send a visitor to the login page. A failure in the root layout is `global-error.tsx`.
  */

@@ -535,7 +535,7 @@ test.describe("DISCO-01 watchlist — public/anon path (no allocator chrome)", (
     // row or its explicit "No strategies match your filters." row, and the root
     // error boundary holds neither. Phase 244 SFH-M1.
     await expect(
-      page.getByRole("heading", { name: "Something went wrong" }),
+      page.getByRole("heading", { name: "This page could not be loaded" }),
       "anon /browse/crypto-sma rendered the root error boundary, so the " +
         "absence checks below would pass without the table ever mounting",
     ).toHaveCount(0);

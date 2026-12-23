@@ -39,7 +39,7 @@ describe("compare/error.tsx — STATE-01 boundary contract", () => {
       screen.getByRole("heading", { name: "This comparison could not be loaded" }),
     ).toBeTruthy();
     expect(
-      screen.getByText(/your data is unchanged/i),
+      screen.getByText(/something failed while loading it/i),
     ).toBeTruthy();
   });
 

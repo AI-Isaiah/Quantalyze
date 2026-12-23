@@ -24,8 +24,7 @@ export default function DashboardError({
       escape={{ href: ROLE_HOME_ROUTE, label: "Go to your home page" }}
     >
       <p>
-        Something failed while loading it. Your data is unchanged. Try again,
-        or open another page.
+        Something failed while loading it. Try again, or open another page.
       </p>
     </RouteError>
   );
