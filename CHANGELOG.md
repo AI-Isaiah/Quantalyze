@@ -1,5 +1,43 @@
 # Changelog
 
+## [0.133.162.126] - 2026-12-23 — Phase 314 PUBLICFACE PR-1: only true claims in public, and private share links that stay private
+
+### Security
+- **Every page that carries a share token now answers `noindex, nofollow` as a response header**, on `/factsheet-share/*` and `/scenario-share/*`, so redirects, 404s and errors are covered too. The shared scenario had no noindex at all before this. `robots.txt` allows everything and names neither path: a crawler has to be able to open a page to read its noindex, and naming the path would advertise it. Both ship in this one release, with a test that reads the token routes from disk and fails when a new one lacks either.
+- **A tab that opened a share link never starts Plausible or any of the three PostHog clients**, also after the reader clicks away, reloads and presses Back. PostHog records the first address and the referrer when it starts, and one of the three, the factsheet's own client, had no such gate. A browser that refuses storage is covered until the reload only. Sentry already removes share tokens from every event.
+- The shared scenario sends no referrer, like the shared factsheet.
+
+### Fixed
+- **The preview card of a factsheet link printed "verified" for every strategy.** It now draws the strategy's own source label: API verified, CSV uploaded or self-reported. When the label cannot be read, the card draws none and is not cached. The card uses the brand's typefaces and steps the name down in size instead of cutting it.
+- **The home page is laid out around the source of each record.** The sentences themselves were corrected in v0.133.162.106.
+- **The home page's counts.** The introductions count was always 0 for a visitor, because row security answers them with nothing. The assets figure was typed by managers. Both are gone. What is left is the exact number of published strategies with the day it was read. If that read fails, the page prints no number.
+- **The sample factsheet on For quants carried invented figures and a verified badge.** It is now labelled "Sample, not a real strategy", and every figure is computed from the sample's own curve.
+- **On a Browse category the filter bar slid over the header while scrolling** and hid the logo, "Log in" and "Sign up" from 768 px up. The header is now drawn above it (`header-over-filters.test.tsx`, seen red without the fix).
+- The browser tab showed the framework's default icon. It shows the site's own now, and phones get a home-screen icon.
+- **A shared factsheet link called itself dead after a database error.** A failed read now shows the error page with "Try again". Unknown and revoked links still get the same answer as each other. A live link whose factsheet could not be read also offers "Try again"; it used to say the data was not available yet.
+- `/sitemap.xml` and `/robots.txt` led to the sign-in page or nowhere. The sitemap lists the public pages and the published, non-example factsheets. If the read fails it answers an error, not an empty list.
+
+### Changed
+- The home page explains the three sources with the same labels the factsheets use, is left-aligned, and has one action per section. It still does not wait for its figure (#1590); the three figures of that version are replaced by the one exact count.
+- The dead-link page is a finished page: header, one sentence, one action, legal links, in the product's own fonts and on the home page's left edge. It still requests nothing from another host: the two fonts are small copies served from `/factsheet-share/fonts`, with their licences.
+- A shared scenario has a header, the risk line, legal links and a neutral title. Shared factsheets end with the legal links.
+- Home, Contact and the legal pages have their own titles, descriptions and canonical addresses, and links to them show one share image. Legal text is unchanged.
+- The two factsheet PDF routes are noindex, so search results lead to the factsheet page and not to a copy of it. `/portfolio-pdf` and the tear sheet page already were.
+
+### Removed
+- Five starter-template images in `public/` that nothing used.
+- Two census exemptions for the assets read and one row for the sample card's date, neither of which exists any more.
+
+### Tests
+- `route.trust-tier.test.tsx` renders the real card for each source and for a failed read. `route.cache-ttl.test.tsx` now proves that a card with figures is not cached when its source or its fonts could not be read. `tab-icon.test.ts`, `sample-factsheet.test.ts` and new bans in `public-truth-census` hold the rest. The card, the count, the old claims and the sample curve were each seen red with the fix removed; the icon test was checked against the rejected file only.
+- New: `token-routes-noindex`, `sitemap-published-only`, `public-metadata`, the scenario share layout and the usage-events client. The factsheet client's tests open each share link, go to a public factsheet and fail on the old code. The share-lane header, Plausible, share page and dead-link tests grew.
+
+### Notes
+- Five legal sentences make the same claim and stay as they are until the founder rules on them: one in the Privacy Policy ("exchange-verified trading strategies"), two in the Risk Disclaimer, one in the Terms and one in the investor attestation (all "exchange APIs"). The census names each with an exact count.
+- The three typefaces are bundled in `assets/og-fonts` under the Open Font License, licence texts included.
+- The shared scenario page itself still answers a database error with a 404. That file is being changed by a held PR, so the fix is stacked on it and held too.
+- The error page's second link still leads a visitor to sign-in. A share-specific error page follows with the shared error component.
+
 ## [0.133.162.108] - 2026-12-23 — Six reviewed changes in one: signing in leads to the page you wanted, a wrong address says so, the Admin role asks first, and the landing page does not wait for its figures
 
 One CI run for #1648 and a wrong-address fix (Phase 314), a confirmation step for the Admin role (Phase 311, UX-22, seen live on 2026-12-23: one click on "Grant" on a user's admin page made that user an admin), #1590 (Phase 310), the name of the return at the top of My allocation and Scenario (Phase 293, U29) and a hand-started picture run. Each was reviewed on its own. No migration, no analytics change, no figure moves.

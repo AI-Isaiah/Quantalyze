@@ -1,6 +1,7 @@
 /**
- * Phase 164 / SHARE-01 — the share lane's Referrer-Policy, asserted on the
- * RESOLVED header table rather than on the config file's text.
+ * Phase 164 / SHARE-01 — the share lanes' Referrer-Policy, asserted on the
+ * RESOLVED header table rather than on the config file's text. Phase 314 added
+ * the scenario lane (its token is the path too) and `X-Robots-Tag` on both.
  *
  * WHY THIS EXISTS. The recipient route carries a capability token in its PATH
  * (ruling D-01). The site-wide policy is
@@ -32,9 +33,8 @@ import { describe, it, expect } from "vitest";
 import nextConfig from "../../next.config";
 
 /** Oracles typed by hand — never read back from the config under test. */
-const SHARE_SOURCE = "/factsheet-share/:path*";
+const SHARE_LANES = ["/factsheet-share", "/scenario-share"];
 const GLOBAL_SOURCE = "/(.*)";
-const KEY = "Referrer-Policy";
 
 type HeaderEntry = { key: string; value: string };
 type HeaderBlock = { source: string; headers: HeaderEntry[] };
@@ -47,39 +47,42 @@ async function resolvedHeaderBlocks(): Promise<HeaderBlock[]> {
   return (await nextConfig.headers!()) as unknown as HeaderBlock[];
 }
 
-function referrerPolicyFor(blocks: HeaderBlock[], source: string) {
+function headerFor(blocks: HeaderBlock[], source: string, key: string) {
   const block = blocks.find((b) => b.source === source);
   expect(block, `no header block with source ${source}`).toBeDefined();
-  return block!.headers.find((h) => h.key === KEY)?.value;
+  return block!.headers.find((h) => h.key === key)?.value;
 }
 
-describe("[164 SHARE-01] per-route no-referrer on the share lane", () => {
-  it("the share route resolves to Referrer-Policy: no-referrer", async () => {
+describe.each(SHARE_LANES)("[164 SHARE-01] per-route headers on %s", (lane) => {
+  // `:path*` is Next's catch-all segment matcher. Pinned as a literal because
+  // the bare prefix alone would MISS every real share URL: a header that looks
+  // present and covers nothing.
+  const source = `${lane}/:path*`;
+
+  it("resolves to Referrer-Policy: no-referrer", async () => {
     const blocks = await resolvedHeaderBlocks();
-    expect(referrerPolicyFor(blocks, SHARE_SOURCE)).toBe("no-referrer");
+    expect(headerFor(blocks, source, "Referrer-Policy")).toBe("no-referrer");
   });
 
-  it("the share source pattern covers the token path, not just the bare prefix", async () => {
+  it("resolves to X-Robots-Tag: noindex, nofollow", async () => {
+    // Covers what the page metadata cannot: a redirect, a 404 or a 500 on the lane.
     const blocks = await resolvedHeaderBlocks();
-    const block = blocks.find((b) => b.source === SHARE_SOURCE)!;
-    // `:path*` is Next's catch-all segment matcher. Pinned as a literal
-    // because `/factsheet-share` alone (no `:path*`) would match the prefix
-    // and MISS every real share URL — a header that looks present and covers
-    // nothing.
-    expect(block.source).toContain(":path*");
+    expect(headerFor(blocks, source, "X-Robots-Tag")).toBe("noindex, nofollow");
   });
 
+  it("exactly one block scopes the lane (one policy, one place)", async () => {
+    const blocks = await resolvedHeaderBlocks();
+    expect(blocks.filter((b) => b.source.startsWith(lane))).toHaveLength(1);
+  });
+});
+
+describe("[164 SHARE-01] everything else", () => {
   it("the GLOBAL policy is untouched — this is an addition, not a swap", async () => {
     const blocks = await resolvedHeaderBlocks();
-    expect(referrerPolicyFor(blocks, GLOBAL_SOURCE)).toBe(
+    expect(headerFor(blocks, GLOBAL_SOURCE, "Referrer-Policy")).toBe(
       "strict-origin-when-cross-origin",
     );
-  });
-
-  it("exactly one block scopes the share route (one policy, one place)", async () => {
-    const blocks = await resolvedHeaderBlocks();
-    const matches = blocks.filter((b) => b.source.startsWith("/factsheet-share"));
-    expect(matches).toHaveLength(1);
+    expect(headerFor(blocks, GLOBAL_SOURCE, "X-Robots-Tag")).toBeUndefined();
   });
 
   it("anti-vacuity: the resolved table is non-empty and every block is shaped", async () => {

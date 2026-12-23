@@ -1,0 +1,1 @@
+Quantalyze. Each track record states its source: exchange API, CSV upload or self-reported.

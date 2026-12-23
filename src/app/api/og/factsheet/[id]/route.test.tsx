@@ -137,6 +137,7 @@ vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     if (STATE.clientThrows) throw new Error("supabase client unavailable");
     return {
+      rpc: async () => ({ data: [], error: null }), // Phase 314 D-01: no trust signal
       from: (table: string) => {
         STATE.observed.tables.push(table);
         const builder = {
