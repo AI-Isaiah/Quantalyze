@@ -1918,7 +1918,7 @@ export function StrategyTable({
                           <div className="flex items-center gap-1.5">
                             <Link
                               href={buildFactsheetHref(s.id, linkOrigin)}
-                              className={`font-medium text-text-primary hover:text-accent transition-colors ${hasOverlongWord(s.name) ? "block w-[calc(60cqw-2rem)] @3xl:w-80" : ""}`}
+                              className={`font-medium text-text-primary hover:text-accent transition-colors${hasOverlongWord(s.name) ? " block w-[calc(60cqw-2rem)] @3xl:w-80" : ""}`}
                             >
                               <NowrapWords text={s.name} breakOverlong={hasOverlongWord(s.name)} />
                             </Link>
