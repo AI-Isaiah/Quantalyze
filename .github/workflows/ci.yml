@@ -4543,7 +4543,7 @@ jobs:
           # Re-measured 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000), no file joined:
           #   test_key_lifecycle_tombstone.sql 64 -> 77 (`ALL 77 ARMS EXECUTED`: KD-LIFECYCLE-KEEPS-DERIVED, KD-SANITIZE-DERIVED, -FAMILIES, -CONTROL, KD-ERASED-WRITE-DROPPED, -LIVE-NAME, -RENAMED, -LOCK, KD-SANITIZE-REPEAT, KD-SANITIZE-SCENARIOS, -CONTROL, KD-ERASED-SCENARIO-DROPPED, KD-SANITIZE-REPEAT-SCENARIOS),
           #   so ARMS_FLOOR 833 -> 846.
-          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261223050000), one file joined, LANE-ONLY:
+          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000), one file joined, LANE-ONLY:
           #   test_key_lifecycle_tombstone.sql 77 -> 78 (`ALL 78 ARMS EXECUTED`: KD-SWEEP-CRON-SHARE-BATCH) and test_key_link_race.sql, NEW, 8 arms,
           #   so SENTINEL_FLOOR 47 -> 48 and ARMS_FLOOR 846 -> 855.
           # Read off each file's own sentinel, never off this table.

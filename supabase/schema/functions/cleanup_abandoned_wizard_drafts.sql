@@ -2,8 +2,8 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261223050000_cron_sweep_locks_key_first.sql
--- 20261223050000_cron_sweep_locks_key_first.sql
+-- source migration: 20261224030000_cron_sweep_locks_key_first.sql
+-- 20261224030000_cron_sweep_locks_key_first.sql
 -- ============================================================================
 -- Phase 294 KEYREMOVAL (KEY-02), follow-up to 20261221120000.
 --
