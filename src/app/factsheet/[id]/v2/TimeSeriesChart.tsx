@@ -6,6 +6,7 @@ import { usePayload, useXRange, useActiveComparator, useRegimes } from "./factsh
 import { useBasisOrCash, useBasisSeriesView, useRangeGesture } from "./basis-context";
 import { resolveSeries, resolveUnitSwitchChart, type ChartConfig, type ChartValueFormat, type ResolvedSeries } from "./chart-configs";
 import { unitTag } from "@/lib/factsheet/returns-unit";
+import type { ComparatorBlock } from "@/lib/factsheet/types";
 import {
   composeUnitSwitchSentence,
   unitSwitchBaseOnlyFigcaption,
@@ -946,7 +947,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
             {config.title}
           </h3>
           <p className="text-[11px] text-text-muted">
-            {config.subtitle ?? subtitleFor(config, cmp.name, !!cmp.cumulative)}
+            {config.subtitle ?? subtitleFor(config, cmp.name, namesComparator(config, cmp))}
           </p>
         </div>
         <div className="flex items-center gap-2">
@@ -1031,7 +1032,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
         width={VB_W}
         height={height}
         role="img"
-        aria-label={ariaLabel(config, view.strategyName, cmp.name, !!cmp.cumulative)}
+        aria-label={ariaLabel(config, view.strategyName, cmp.name, namesComparator(config, cmp))}
         aria-describedby={sharedHintId ?? `chart-help-${config.key}`}
         tabIndex={0}
         focusable="true"
@@ -1749,6 +1750,15 @@ function nativeGrowthText(s: ResolvedSeries, idx: number): string {
 
 function truncate(s: string, n: number): string {
   return s.length <= n ? s : s.slice(0, n - 1) + "…";
+}
+
+/**
+ * Phase 315: a scenario's BTC is a curve without daily returns or rolling figures, so a chart names
+ * it only when it draws one of its series. Every other comparator has daily returns and is named as before.
+ */
+function namesComparator(cfg: ChartConfig, cmp: ComparatorBlock): boolean {
+  if (!cmp.cumulative) return false;
+  return cmp.dailyReturns != null || (cfg.comparatorField != null && cmp[cfg.comparatorField] != null);
 }
 
 /**

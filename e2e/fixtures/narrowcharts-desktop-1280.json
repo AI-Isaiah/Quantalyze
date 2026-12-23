@@ -1693,7 +1693,7 @@
       {
         "surface": "composer",
         "index": 3,
-        "label": "Daily Returns: Scenario vs BTC",
+        "label": "Daily Returns: Scenario",
         "emitter": "timeseries-y",
         "width": 400,
         "texts": [
@@ -1768,7 +1768,7 @@
       {
         "surface": "composer",
         "index": 4,
-        "label": "Rolling Volatility (6mo): Scenario vs BTC",
+        "label": "Rolling Volatility (6mo): Scenario",
         "emitter": "timeseries-y",
         "width": 400,
         "texts": [
@@ -1843,7 +1843,7 @@
       {
         "surface": "composer",
         "index": 5,
-        "label": "Rolling Sharpe (6mo): Scenario vs BTC",
+        "label": "Rolling Sharpe (6mo): Scenario",
         "emitter": "timeseries-y",
         "width": 400,
         "texts": [
@@ -1930,7 +1930,7 @@
       {
         "surface": "composer",
         "index": 6,
-        "label": "Rolling Sortino (6mo): Scenario vs BTC",
+        "label": "Rolling Sortino (6mo): Scenario",
         "emitter": "timeseries-y",
         "width": 400,
         "texts": [
@@ -2035,7 +2035,7 @@
       {
         "surface": "composer",
         "index": 7,
-        "label": "Worst 10 Drawdown Periods: Scenario vs BTC",
+        "label": "Worst 10 Drawdown Periods: Scenario",
         "emitter": "timeseries-y",
         "width": 400,
         "texts": [
@@ -2110,7 +2110,7 @@
       {
         "surface": "composer",
         "index": 8,
-        "label": "Underwater Chart for Accumulated Capital: Scenario vs BTC",
+        "label": "Underwater Chart for Accumulated Capital: Scenario",
         "emitter": "timeseries-y",
         "width": 400,
         "texts": [
