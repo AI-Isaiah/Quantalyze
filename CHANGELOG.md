@@ -18,6 +18,7 @@ Between 9 and 22 December, 17 Lighthouse jobs, 9 local-stack boots and 4 downloa
 - **`lighthouse-mobile` no longer waits 7 s for a host that does not resolve.** `/` and `/browse` scored 0.07 on Speed Index in every run, passing or failing. A preload answers their Supabase reads, and the job fails when a read is not answered. The floor rises from 0.82 to 0.95: all four routes scored 1.00 in four runs, and the 7 s wait scores 0.91, which the old floor let through.
 - **The local-stack lane reserves its ports before it boots.** They lie in the range Linux takes outgoing ports from. That such a connection held the port is likely but was never seen; if a boot fails again, the log now shows the holder.
 - **The two CSV event-loop tests wait for an event only a free loop can set** instead of measuring a gap against 0.5 s.
+- **The mutation lane no longer waits for the disk.** `sql-mutation` builds about 1,650 PostgreSQL clusters, one per arm plus two per file, and deletes each at once, but every one was synced to disk as if it had to survive a crash. On a slow runner that took the job past its fixed 20 minutes and cancelled it with no failed arm (PR #1596). `scripts/pg-lane/run.sh` now uses `initdb --no-sync` and `fsync=off`. Measured with both versions in turn on the same runner, 19 gate files and 296 arms: 168 to 190 s became 121 to 125 s on two runners, and 173 s became 154 s on a third. All 296 arms ran and bit in every run, with identical verdicts. Floors, timeout and concurrency are unchanged.
 - **A leaked exchange client no longer turns another Python test red.** A client that one test leaves open is garbage-collected during a later test, and ccxt and asyncio log about it into that test; one such line turned `main` red on 2026-12-23. `tests/conftest.py` drops exactly three messages: ccxt's "requires to release all resources…", and asyncio's "Unclosed connector" and "Unclosed client session". With those lines replayed into every test that captures logs, 58 cases in 38 test functions failed without the filter and none with it.
 
 ### Notes
@@ -25,7 +26,7 @@ Between 9 and 22 December, 17 Lighthouse jobs, 9 local-stack boots and 4 downloa
 - The prober's `mt5-ssh-transport` defect stays until the founder replaces the `RAILWAY_API_TOKEN` secret. The first run after the analytics deploy raises one alert for it. Runs between the merge and that deploy cannot deliver, so one "could not be delivered" issue may open and close again.
 - The nightly stays red until Vite and es-toolkit are updated (Phase 305).
 - The test that leaks the client has not been found, so the filter hides that leak in test output.
-- Not fixed here: the mutation step of a full `sql-mutation` run takes 8 to more than 17 minutes depending on the runner, against a fixed ceiling of 20 for the job, so a slow runner cancels it without a defect. It happened on this PR's first run.
+- The lane without disk syncing buys time, it does not remove the ceiling: every new gate still adds to the full run.
 - Closed in `TODOS.md`: `CI-LOCALSTACK-DB-PORT-IN-USE` and "`gitleaks-allowlist.test.ts`'s real-scanner arm is probably skipped in CI". `[CI-LIVE-DB-LANE-GATEWAY-502]` stays open with its second occurrence recorded.
 
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
