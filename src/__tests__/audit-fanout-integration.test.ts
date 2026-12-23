@@ -71,6 +71,7 @@ vi.mock("@/lib/admin", () => ({
 }));
 
 vi.mock("@/lib/email", () => ({
+  isEmailConfigured: () => true,
   notifyManagerApproved: vi.fn(),
   notifyAllocatorIntroStatus: vi.fn(),
   sendAlertDigest: vi.fn(),

@@ -12,7 +12,8 @@ interface Props {
   candidate: CandidateRow;
   alreadySent: boolean;
   onClose: () => void;
-  onSuccess: () => void;
+  /** `noEmail`: the intro is recorded but no mail went out. */
+  onSuccess: (noEmail: boolean) => void;
 }
 
 type Holding = { id: string; name: string };
@@ -31,7 +32,7 @@ export function SendIntroPanel({
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // The introduction is stored, but the founder still has something to do.
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<{ text: string; noEmail: boolean } | null>(null);
 
   // Phase 5 — holdings dropdown state
   const [holdings, setHoldings] = useState<Holding[] | null>(null);
@@ -128,16 +129,21 @@ export function SendIntroPanel({
       if (!res.ok) {
         throw new Error(body.error || "Failed to send intro");
       }
+      const noEmail = body.email_configured === false;
       if (body.was_already_sent) {
-        setError("Intro already exists for this allocator × strategy pair. No new message sent.");
+        setError(
+          noEmail
+            ? "This intro is already recorded, but no email went out for it. Tell the allocator and the manager yourself."
+            : "Intro already exists for this allocator × strategy pair. No new message sent.",
+        );
       } else {
         const todo = [
           body.audit_warning,
-          body.email_configured === false &&
-            "The introduction is saved, but email is not set up, so nobody was notified. The manager sees the request on the Strategies page. Please tell the allocator yourself.",
+          noEmail &&
+            "Intro recorded. No email went out, so tell the allocator and the manager yourself.",
         ].filter(Boolean);
-        if (todo.length > 0) setNotice(todo.join(" "));
-        else onSuccess();
+        if (todo.length > 0) setNotice({ text: todo.join(" "), noEmail });
+        else onSuccess(false);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
@@ -147,7 +153,7 @@ export function SendIntroPanel({
   }
 
   // After a stored introduction, closing must also refresh the queue.
-  const close = notice ? onSuccess : onClose;
+  const close = notice ? () => onSuccess(notice.noEmail) : onClose;
 
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
@@ -192,11 +198,11 @@ export function SendIntroPanel({
         {/* Already-sent banner */}
         {alreadySent && (
           <div className="px-6 py-4 border-b border-border bg-negative/5">
-            <p className="text-small text-negative font-semibold">Intro already sent</p>
+            <p className="text-small text-negative font-semibold">Intro already recorded</p>
             <p className="mt-1 text-caption text-text-secondary">
               There&apos;s already a contact request for this allocator ×
-              strategy pair. You can still close this panel and send a new
-              message through your usual channel.
+              strategy pair. It does not mean an email went out, so make sure
+              both sides know.
             </p>
           </div>
         )}
@@ -280,7 +286,7 @@ export function SendIntroPanel({
             <p className="text-small text-negative">{error}</p>
           )}
           {notice && (
-            <p role="status" className="text-small text-text-primary">{notice}</p>
+            <p role="status" className="text-small text-text-primary">{notice.text}</p>
           )}
 
           <div className="flex items-center gap-2">
