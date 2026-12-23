@@ -340,7 +340,7 @@ describe("AlphaBetaDecomposition — the book's total record gates the annualise
     expect(Number.isFinite(result.beta!)).toBe(true);
     expect(Number.isFinite(result.betaContribution!)).toBe(true);
     render(<AlphaBetaDecomposition data={data} {...base} />);
-    expect(screen.getByTestId("beta-value").textContent).toMatch(/^-?\d+\.\d{2}$/);
+    expect(screen.getByTestId("beta-value").textContent).toMatch(/^−?\d+\.\d{2}$/);
     expect(screen.getByTestId("beta-contribution").textContent).toMatch(/Beta contributed/);
   });
 

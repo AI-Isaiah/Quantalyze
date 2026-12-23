@@ -74,7 +74,7 @@ describe("deriveOutcomeLabel", () => {
       created_at: daysAgo(7),
       today: TODAY,
     });
-    expect(result).toEqual({ label: "Estimated", value: "Estimated: -0.5% (7d)", tone: "neutral" });
+    expect(result).toEqual({ label: "Estimated", value: "Estimated: −0.5% (7d)", tone: "neutral" });
   });
 
   it("case 5 — Estimated boundary day 29: +1.8% (29d) stays Estimated", () => {
@@ -170,7 +170,7 @@ describe("deriveOutcomeLabel", () => {
       created_at: daysAgo(180),
       today: TODAY,
     });
-    expect(result).toEqual({ label: "180-day", value: "180-day: -2.3%", tone: "negative" });
+    expect(result).toEqual({ label: "180-day", value: "180-day: −2.3%", tone: "negative" });
   });
 
   it("case 11 — cron-failed: day 30+ with null delta stays Pending (D-14)", () => {
@@ -250,7 +250,7 @@ describe("deriveOutcomeLabel", () => {
   });
 
   it("W-A — 30-day -0.0006 prints -0.1% and is negative", () => {
-    expect(thirtyDay(-0.0006)).toEqual({ label: "30-day", value: "30-day: -0.1%", tone: "negative" });
+    expect(thirtyDay(-0.0006)).toEqual({ label: "30-day", value: "30-day: −0.1%", tone: "negative" });
   });
 
   it("W-A — 90-day +4.3% stays positive", () => {
@@ -282,7 +282,7 @@ describe("deriveOutcomeLabel", () => {
       created_at: daysAgo(200),
       today: TODAY,
     });
-    expect(result).toEqual({ label: "180-day", value: "180-day: -15.0%", tone: "negative" });
+    expect(result).toEqual({ label: "180-day", value: "180-day: −15.0%", tone: "negative" });
   });
 
   it("case 15 — future allocated_at → Pending (daysSinceAllocated clamped to 0)", () => {

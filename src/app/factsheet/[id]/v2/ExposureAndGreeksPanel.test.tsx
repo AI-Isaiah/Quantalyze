@@ -407,7 +407,7 @@ describe("Net & gross exposure: a static, time-proportional chart", () => {
       expect(Math.abs(x3 - x2 - 10 * (x2 - x1))).toBeLessThan(1);
     }
     expect(fig.querySelector('[data-testid="exposure-caption"]')?.textContent).toBe(
-      "Latest Mar 12, 2026: gross $3,333,334 · net -$500,001.",
+      "Latest Mar 12, 2026: gross $3,333,334 · net −$500,001.",
     );
     const chart = fig.querySelector('[data-testid="static-series-chart"]')!;
     expect(chart.getAttribute("aria-label")).toMatch(/^Net & gross exposure, /);

@@ -155,7 +155,7 @@ const STALE_METRICS = {
   volatility: 0.6161,
   cumulative_return: 0.7373,
 };
-const STALE_RENDERED = ["+42.4%", "1.87", "2.53", "-19.2%", "61.6%", "+73.7%"];
+const STALE_RENDERED = ["+42.4%", "1.87", "2.53", "−19.2%", "61.6%", "+73.7%"];
 
 /** Long enough for the kickoff plus several terminal ticks. */
 const SETTLE_MS = 30_000;

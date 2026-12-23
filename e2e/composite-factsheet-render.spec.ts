@@ -71,7 +71,7 @@ const HAS_SEED_ENV =
 // Formatter-derived expectations (see file header — NOT hand-guessed rounding).
 const EXPECT_CUM_CASH = "+62.7%"; // pctSigned(0.6266, 1)
 const EXPECT_CUM_MTM = "+61.9%"; // pctSigned(0.6189, 1)  (basis-toggle proof)
-const EXPECT_MAXDD_CASH = "-4.1%"; // pct(-0.0413, 1)
+const EXPECT_MAXDD_CASH = "−4.1%"; // pct(-0.0413, 1)
 
 /**
  * Navigate the factsheet with the target-size HTTP-status guard (throw on

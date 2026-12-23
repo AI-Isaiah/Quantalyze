@@ -85,7 +85,7 @@ describe("FactsheetView KPI strip, 170.6 D-02: a rounded zero prints unsigned", 
 
   it("the strip carries no -0.00 and no -0.0% anywhere", () => {
     const text = renderStrip().textContent ?? "";
-    expect(text).not.toContain("-0.00");
-    expect(text).not.toContain("-0.0%");
+    expect(text).not.toContain("−0.00");
+    expect(text).not.toContain("−0.0%");
   });
 });

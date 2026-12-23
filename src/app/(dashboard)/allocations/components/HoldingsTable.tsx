@@ -926,7 +926,7 @@ function LegacyHoldingsTable({
                         ) : null}
                         {flagged?.flaggedRowIds.has(h.id) ? (
                           <>
-                            <span className="rounded bg-track px-1.5 py-0.5 text-fixed-10 tracking-wider text-text-muted">
+                            <span className="rounded bg-track px-1.5 py-0.5 text-fixed-10 tracking-wider text-text-secondary">
                               Flagged
                             </span>
                             <button

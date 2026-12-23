@@ -46,9 +46,9 @@ export const isValidDollar = (v: unknown): v is number =>
  *
  * Phase 169 review round 1 (IN-04, SFH L-3), 2026-09-29: the value is rounded
  * to whole dollars BEFORE it is formatted, and a negative that rounds to zero
- * is normalised (`+ 0` turns -0 into 0), so -0.4 reads "$0", never "-$0". This
+ * is normalised (`+ 0` turns -0 into 0), so -0.4 reads "$0", never "−$0". This
  * is the rounded-value sign rule `formatUsdSigned` follows. `toFixed` rounds
- * half away from zero, as `toLocaleString` does, so -0.5 still reads "-$1".
+ * half away from zero, as `toLocaleString` does, so -0.5 still reads "−$1".
  */
 export function formatUsd(n: number | null): string {
   if (n == null || !Number.isFinite(n)) return "—";
@@ -58,15 +58,15 @@ export function formatUsd(n: number | null): string {
     currency: "USD",
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  });
+  }).replace("-", "−");
 }
 
 /**
  * Phase 291 FXCONVERT plan 03 (FX-03) — whole-euro rendering, symbol first with
- * en-US separators (`€400,000`, `-€100,000`), the euro twin of `formatUsd`
+ * en-US separators (`€400,000`, `−€100,000`), the euro twin of `formatUsd`
  * (UI-SPEC § Number formats, FQ-9). The same rounded-value rule: the value is
  * rounded to whole euros BEFORE it is formatted and a negative that rounds to
- * zero is normalised, so -0.4 reads `€0`, never `-€0`. `null` and non-finite
+ * zero is normalised, so -0.4 reads `€0`, never `−€0`. `null` and non-finite
  * input render the em-dash, never `€0` (no-invented-data).
  */
 export function formatEur(n: number | null): string {
@@ -77,7 +77,7 @@ export function formatEur(n: number | null): string {
     currency: "EUR",
     minimumFractionDigits: 0,
     maximumFractionDigits: 0,
-  });
+  }).replace("-", "−");
 }
 
 /**

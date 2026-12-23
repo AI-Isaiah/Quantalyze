@@ -206,7 +206,7 @@ const FULL_ROWS: [string, string][] = [
   ["Closed positions", "10"],
   ["Avg duration (days)", "3.5"],
   ["Risk-reward ratio", "1.80"],
-  ["Weighted risk-reward ratio", "-0.40"],
+  ["Weighted risk-reward ratio", "−0.40"],
   ["Trade profit factor", "1.30"],
   ["Payoff ratio", "1.50"],
   ["Long profit factor", "1.20"],

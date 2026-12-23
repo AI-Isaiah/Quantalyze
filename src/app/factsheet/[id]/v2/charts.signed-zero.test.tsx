@@ -181,7 +181,7 @@ describe("TimeSeriesChart y-axis tick labels (D-02, D-06)", () => {
     for (const [key, patch] of charts) {
       const labels = yTickLabels(mount(cfg(key), patch).container);
       expect(labels.length, `${key} ticks`).toBeGreaterThanOrEqual(3);
-      expect(labels.join(" "), `${key}: ${labels.join(" ")}`).not.toMatch(/[-+]0\.0+%?(\s|$)/);
+      expect(labels.join(" "), `${key}: ${labels.join(" ")}`).not.toMatch(/[−+]0\.0+%?(\s|$)/);
     }
   });
 });
@@ -439,7 +439,7 @@ describe("SignaturePanels and CrossSignaturePanels y ticks (D-02, D-06)", () => 
     );
     const ticks = svgYTickTexts(r.container);
     expect(ticks).toContain("0.0%");
-    expect(ticks.some((t) => /^-\d/.test(t)), ticks.join(" ")).toBe(true);
+    expect(ticks.some((t) => /^−\d/.test(t)), ticks.join(" ")).toBe(true);
     expect(ticks.some((t) => /^\+\d/.test(t)), ticks.join(" ")).toBe(true);
   });
 });

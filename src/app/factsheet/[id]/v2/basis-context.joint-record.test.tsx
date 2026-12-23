@@ -181,6 +181,6 @@ describe("the KPI strip prints what the block says (D-15)", () => {
     expect(payload!.comparators.btc.jointAnnualization).toEqual({ state: "short", days: 60 });
     mount({ ...payload!, activeComparator: "btc" } as FactsheetPayload);
     expect(stripCell("α vs BTC")).toMatch(/%$/);
-    expect(stripCell("IR vs BTC")).toMatch(/^-?\d+\.\d{2}$/);
+    expect(stripCell("IR vs BTC")).toMatch(/^−?\d+\.\d{2}$/);
   });
 });

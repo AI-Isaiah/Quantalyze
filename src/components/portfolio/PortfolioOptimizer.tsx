@@ -102,7 +102,7 @@ type MetricUnit = "percent" | "decimal" | "signedDecimal";
 function formatMetric(value: number | null, unit: MetricUnit): string {
   if (unit === "percent") return formatPercent(value);
   if (value == null || !Number.isFinite(value)) return "—";
-  const decimal = formatNumber(value, 2); // negatives keep their natural "-".
+  const decimal = formatNumber(value, 2); // negatives carry "−".
   // 170.6 D-02: the "+" goes only on a figure that prints above zero; a rounded zero prints
   // unsigned. (formatNumber's own signed zero is plan 02's, via utils delegation.)
   return unit === "signedDecimal" && signTone(value, 2) === "positive" ? `+${decimal}` : decimal;

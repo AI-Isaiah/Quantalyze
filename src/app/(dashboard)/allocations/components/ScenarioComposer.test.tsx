@@ -5135,8 +5135,8 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     }
     // Descending sort: each row's signed % is ≥ the next row's %.
     const pcts = items.map((li) => {
-      const m = li.textContent?.match(/(-?\d+\.\d)%/);
-      return m ? parseFloat(m[1]) : NaN;
+      const m = li.textContent?.match(/(−?\d+\.\d)%/);
+      return m ? parseFloat(m[1].replace("−", "-")) : NaN;
     });
     for (let i = 1; i < pcts.length; i++) {
       expect(pcts[i - 1]).toBeGreaterThanOrEqual(pcts[i]);
@@ -5183,7 +5183,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     const btcRow = items.find((li) =>
       (li.textContent ?? "").includes(REF_LABEL[REF_BTC]),
     )!;
-    const btcPct = parseFloat(btcRow.textContent!.match(/(-?\d+\.\d)%/)![1]);
+    const btcPct = parseFloat(btcRow.textContent!.match(/(−?\d+\.\d)%/)![1]);
     expect(btcPct).toBeGreaterThan(100);
     // Every bar track clamps overflow so a >100% fill can never bleed out.
     for (const li of items) {
@@ -17469,7 +17469,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("");
     const hint = screen.getByTestId("scenario-aum-required-note");
     expect(hint.textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention.",
+      "Required to size and commit. The live-holdings total is −$4,000, which includes $1,000 from keys needing attention.",
     );
     // D-08: ONE marker, nested in the hint as a clause on the total it names.
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
@@ -17483,7 +17483,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(markers[0].hasAttribute("class")).toBe(false);
     // The blank field's accessible description is the hint that explains it.
     expect(aumField()).toHaveAccessibleDescription(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention.",
+      "Required to size and commit. The live-holdings total is −$4,000, which includes $1,000 from keys needing attention.",
     );
   });
 
@@ -17574,7 +17574,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(markers).toHaveLength(1);
     // Hyphen-minus, as the composer's whole-dollar renderer emits it.
     expect(markers[0].textContent).toBe(
-      "Includes -$1,235 from keys needing attention.",
+      "Includes −$1,235 from keys needing attention.",
     );
   });
 
@@ -18084,7 +18084,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     expect(aumField().value).toBe("");
     expect(screen.getByTestId("scenario-aum-required-note").textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention. 1 derivative without reported P&L left out.",
+      "Required to size and commit. The live-holdings total is −$4,000, which includes $1,000 from keys needing attention. 1 derivative without reported P&L left out.",
     );
     expect(screen.getAllByTestId(MISSING_ID)).toHaveLength(1);
     expect(screen.getAllByTestId("scenario-aum-untrusted-note")).toHaveLength(1);
@@ -18643,7 +18643,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     // Non-vacuity: before the commit the live total is named in the hint
     // (State C), and the excludes clause is there.
     expect(screen.getByTestId("scenario-aum-required-note").textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$5,000, which excludes $8,000 from keys needing attention.",
+      "Required to size and commit. The live-holdings total is −$5,000, which excludes $8,000 from keys needing attention.",
     );
     commitAum("75000");
     expect(atManualAumOnWire()).toBe(75_000);
@@ -19934,7 +19934,7 @@ describe("ScenarioComposer — Phase 170 SC1-LAYERS blend window (C1-A2)", () =>
         "py-3",
       ]),
     );
-    expect(windowRow).toHaveAttribute("tabindex", "−1");
+    expect(windowRow).toHaveAttribute("tabindex", "-1");
   });
 
   it("C1-A1: with no window bounds the blend panel is the KPI row alone and that row has no leading hairline", () => {

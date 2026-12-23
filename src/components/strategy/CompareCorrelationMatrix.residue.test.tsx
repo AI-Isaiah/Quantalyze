@@ -89,7 +89,7 @@ describe("T6 CompareCorrelationMatrix: a constant yield renders the all-zero pic
   it("control: two noisy picks keep a finite cell", () => {
     const cell = pairCell([item("a", levelsFromReturns(noisy(0))), item("b", levelsFromReturns(noisy(0.9)))]);
     expect(cell.text).not.toBe("—");
-    expect(Number.isFinite(Number(cell.text))).toBe(true);
+    expect(Number.isFinite(Number(cell.text.replace("−", "-")))).toBe(true);
     expect(cell.title).toBeNull();
   });
 
@@ -97,6 +97,6 @@ describe("T6 CompareCorrelationMatrix: a constant yield renders the all-zero pic
     const cents = navLevelsConstantYield(CONSTANT_YIELDS["apy_1pct"], N, 10_000, true);
     const cell = pairCell([item("cents", cents), item("noisy", levelsFromReturns(noisy(0)))]);
     expect(cell.text).not.toBe("—");
-    expect(Number.isFinite(Number(cell.text))).toBe(true);
+    expect(Number.isFinite(Number(cell.text.replace("−", "-")))).toBe(true);
   });
 });

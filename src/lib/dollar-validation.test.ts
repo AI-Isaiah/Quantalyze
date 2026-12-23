@@ -79,7 +79,7 @@ describe("isValidDollar — the AUM / max-capacity bound", () => {
 describe("formatEur — whole euros, symbol first, en-US separators (291 FX-03)", () => {
   it.each([
     [400000, "€400,000"],
-    [-100000, "-€100,000"],
+    [-100000, "−€100,000"],
     [1234.5, "€1,235"],
     [-0.4, "€0"],
     [0, "€0"],
@@ -119,7 +119,7 @@ describe("formatUsd — the ONE money formatter for the allocations surface", ()
   });
 
   it("renders negatives with the locale's leading-minus form", () => {
-    expect(formatUsd(-2500)).toBe("-$2,500");
+    expect(formatUsd(-2500)).toBe("−$2,500");
   });
 
   it("renders the em-dash for a null amount — never $0 (no-invented-data)", () => {
@@ -141,7 +141,7 @@ describe("formatUsd — the ONE money formatter for the allocations surface", ()
     expect(formatUsd(-0)).toBe("$0");
     expect(formatUsd(-0.4)).toBe("$0");
     // Half away from zero, as toLocaleString rounds: -0.5 is a real -$1.
-    expect(formatUsd(-0.5)).toBe("-$1");
+    expect(formatUsd(-0.5)).toBe("−$1");
   });
 });
 

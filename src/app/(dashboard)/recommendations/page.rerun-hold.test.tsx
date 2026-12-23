@@ -115,8 +115,8 @@ const HELD_ID = "51a10001-0000-4000-8000-0000000000a1";
 const CTRL_ID = "51a10001-0000-4000-8000-0000000000a2";
 
 // Unique rendered strings per card: held and control never share a figure.
-const HELD_TEXT = { cagr: "+66.12%", sharpe: "3.77", max_dd: "-3.11%" } as const;
-const CTRL_TEXT = { cagr: "+5.00%", sharpe: "0.60", max_dd: "-40.00%" } as const;
+const HELD_TEXT = { cagr: "+66.12%", sharpe: "3.77", max_dd: "−3.11%" } as const;
+const CTRL_TEXT = { cagr: "+5.00%", sharpe: "0.60", max_dd: "−40.00%" } as const;
 
 const COMPUTED_AT = "2026-11-20T09:15:00.000Z";
 

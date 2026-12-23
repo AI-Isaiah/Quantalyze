@@ -144,7 +144,7 @@ describe("HI3-02: Calmar by Year reads \"—\" for a year with no drawdown", () 
     it(`the no-drawdown year reads "—", the drawdown year a number (${name})`, () => {
       const cells = calmarCells(wrap(payloadFrom(TWO_YEARS)));
       expect(cells["2022"]).toBe("—");
-      expect(cells["2023"]).toMatch(/^-?\d+\.\d{2}$/);
+      expect(cells["2023"]).toMatch(/^−?\d+\.\d{2}$/);
     });
   }
 });
@@ -168,8 +168,8 @@ describe("WR3-01: Skew and Kurtosis read \"—\" for a series with no dispersion
 
     it(`control: a dispersing book keeps a numeric Skew and Kurtosis (${name})`, () => {
       const read = renderColumn(wrap(payloadFrom(TWO_SIDED)));
-      expect(read("Main Metrics", "Skew")).toMatch(/^[+-]\d+\.\d{2}$/);
-      expect(read("Main Metrics", "Kurtosis")).toMatch(/^-?\d+\.\d{2}$/);
+      expect(read("Main Metrics", "Skew")).toMatch(/^[+−]\d+\.\d{2}$/);
+      expect(read("Main Metrics", "Kurtosis")).toMatch(/^−?\d+\.\d{2}$/);
     });
   }
 });
@@ -192,14 +192,14 @@ describe("SFH-R3 MEDIUM-2: Avg Loss reads \"—\" for a book with no losing day 
     it(`no winning day: Avg Win "—", Avg Loss a loss (${name})`, () => {
       const read = renderColumn(wrap(payloadFrom(NO_WIN)));
       expect(read("Max Drawdown", "Avg Win")).toBe("—");
-      expect(read("Max Drawdown", "Avg Loss")).toMatch(/^-\d+\.\d{2}%$/);
+      expect(read("Max Drawdown", "Avg Loss")).toMatch(/^−\d+\.\d{2}%$/);
       expect(read("Extended Metrics", "Avg Win / Avg Loss")).toBe("—");
     });
 
     it(`control: a two-sided book keeps both averages and their ratio (${name})`, () => {
       const read = renderColumn(wrap(payloadFrom(TWO_SIDED)));
       expect(read("Max Drawdown", "Avg Win")).toMatch(/^\+\d+\.\d{2}%$/);
-      expect(read("Max Drawdown", "Avg Loss")).toMatch(/^-\d+\.\d{2}%$/);
+      expect(read("Max Drawdown", "Avg Loss")).toMatch(/^−\d+\.\d{2}%$/);
       expect(read("Extended Metrics", "Avg Win / Avg Loss")).toMatch(/^\d+\.\d{2}×$/);
     });
   }

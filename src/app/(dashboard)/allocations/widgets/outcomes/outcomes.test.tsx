@@ -278,7 +278,7 @@ describe("OutcomesWidget — KPI strip (inline KpiStrip)", () => {
       makeOutcome({ id: "o2", percent_allocated: 10, delta_30d: -0.04 }),
     ]);
     const avgLossKpi = screen
-      .getAllByText("-4.0%")
+      .getAllByText("−4.0%")
       .find((n) => n.className.includes("text-fixed-22"));
     expect(avgLossKpi).toBeDefined();
     expect(avgLossKpi!.getAttribute("style")).toContain("DC2626");
@@ -424,7 +424,7 @@ describe("OutcomesWidget — Timeline (inline TimelineTable + TimelineRow)", () 
     expect(winCell!.getAttribute("style")).toContain("15803D");
     // Loss: -3.0% in red (delta_30d row cell — same disambiguation).
     const lossCell = screen
-      .getAllByText("-3.0%")
+      .getAllByText("−3.0%")
       .find((n) => n.className.includes("text-fixed-13"));
     expect(lossCell).toBeDefined();
     expect(lossCell!.getAttribute("style")).toContain("DC2626");

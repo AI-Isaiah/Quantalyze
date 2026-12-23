@@ -186,7 +186,7 @@ describe("TimeSeriesChart y tick labels stay inside the svg and off the plot (D-
   /** The y tick labels: end-anchored 10 px mono texts whose string is a signed 2-decimal number. */
   function yTicks(container: HTMLElement): { label: string; x: string | null; anchor: string | null }[] {
     return Array.from(container.querySelectorAll("svg text"))
-      .filter((t) => t.getAttribute("font-size") === "10" && /^[+-]?\d+\.\d\d$/.test(t.textContent ?? ""))
+      .filter((t) => t.getAttribute("font-size") === "10" && /^[+−]?\d+\.\d\d$/.test(t.textContent ?? ""))
       .map((t) => ({ label: t.textContent ?? "", x: t.getAttribute("x"), anchor: t.getAttribute("text-anchor") }));
   }
 
@@ -293,7 +293,7 @@ describe("EndOfYearBarsPanel value labels stay inside the svg (G-01, D-02)", () 
       </FactsheetProvider>,
     );
   const valueTexts = (container: HTMLElement) =>
-    Array.from(container.querySelectorAll("svg text")).filter((t) => /^[+-]\d+\.\d%$/.test(t.textContent ?? ""));
+    Array.from(container.querySelectorAll("svg text")).filter((t) => /^[+−]\d+\.\d%$/.test(t.textContent ?? ""));
 
   it("mobile: the six-digit label moves the gutter to 116, so x = 770 and its box ends inside 880", () => {
     vi.mocked(useBreakpoint).mockReturnValue("mobile");

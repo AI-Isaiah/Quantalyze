@@ -127,8 +127,8 @@ import RecommendationsPage from "./page";
 const DEAD_ID = "51a10001-0000-4000-8000-00000000000d";
 const LIVE_ID = "51a10001-0000-4000-8000-00000000000e";
 
-const STALE_TEXT = { cagr: "+66.12%", sharpe: "3.77", max_dd: "-3.11%" } as const;
-const LIVE_TEXT = { cagr: "+5.00%", sharpe: "0.60", max_dd: "-40.00%" } as const;
+const STALE_TEXT = { cagr: "+66.12%", sharpe: "3.77", max_dd: "−3.11%" } as const;
+const LIVE_TEXT = { cagr: "+5.00%", sharpe: "0.60", max_dd: "−40.00%" } as const;
 
 function rec(
   id: string,

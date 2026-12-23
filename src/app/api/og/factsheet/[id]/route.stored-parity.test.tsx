@@ -374,7 +374,7 @@ describe("the share card equals the factsheet strip for a stored row (D-06, B9)"
     const { computeOgHeadline } = await import("@/lib/factsheet/og-metrics");
     const computed = computeOgHeadline(SHORT, "crypto");
     expect(computed.sharpe.toFixed(2)).not.toBe("0.12");
-    expect(computed.maxDd.toFixed(4)).not.toBe("−0.0368");
+    expect(computed.maxDd.toFixed(4)).not.toBe("-0.0368");
   });
 
   it("the Fibonacci Ghost shape: 25 points, stored Sharpe 0.12 and Max DD -0.0368 print the same on the card and in the strip", async () => {

@@ -287,7 +287,7 @@ describe("EquityChart", () => {
     );
     const pctLabels = Array.from(container.querySelectorAll("svg text"))
       .map((t) => t.textContent ?? "")
-      .filter((s) => /^[+-]?\d+(\.\d+)?%$/.test(s));
+      .filter((s) => /^[+−]?\d+(\.\d+)?%$/.test(s));
     // We expect at least 2 percentage ticks (0% + at least one other).
     expect(pctLabels.length).toBeGreaterThanOrEqual(2);
   });
@@ -603,7 +603,7 @@ describe("EquityChart — audit-2026-05-07 safety guards", () => {
 function pctTickLabels(container: HTMLElement): string[] {
   return Array.from(container.querySelectorAll("svg text"))
     .map((t) => t.textContent ?? "")
-    .filter((s) => /^[+-]?\d+(\.\d+)?%$/.test(s));
+    .filter((s) => /^[+−]?\d+(\.\d+)?%$/.test(s));
 }
 
 describe("EquityChart — M-1057 yTicks MIN_TICKS floor", () => {

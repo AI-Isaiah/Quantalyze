@@ -129,15 +129,15 @@ const STALE_TEXT = {
   cagr: "+66.12%",
   sharpe: "3.77",
   sortino: "5.21",
-  max_drawdown: "-3.11%",
+  max_drawdown: "−3.11%",
   volatility: "+18.55%",
   calmar: "4.09",
   six_month_return: "+44.09%",
   cumulative_return: "+91.34%",
-  var_1d_95: "-2.71%",
-  cvar: "-3.88%",
+  var_1d_95: "−2.71%",
+  cvar: "−3.88%",
   best_day: "+6.12%",
-  worst_day: "-4.33%",
+  worst_day: "−4.33%",
 } as const;
 
 function analytics(status: string) {

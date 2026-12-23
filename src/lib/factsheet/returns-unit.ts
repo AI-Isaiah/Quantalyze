@@ -68,12 +68,12 @@ export function nativeAmount(v: number | null | undefined, unit: string): string
   if (v == null || !Number.isFinite(v)) return "—";
   const abs = Math.abs(v);
   if (abs === 0) return `${NATIVE_WHOLE_FMT.format(0)} ${unit}`;
-  if (abs >= 1) return `${NATIVE_WHOLE_FMT.format(v)} ${unit}`;
+  if (abs >= 1) return `${NATIVE_WHOLE_FMT.format(v)} ${unit}`.replace("-", "−");
   const fraction = NATIVE_FRACTION_FMT.format(v);
   // 0.99996 rounds to "1" at 4 s.f.; keep the whole-number shape rather than
   // print a bare `1 BTC` beside `1.00 BTC`.
   const body = Math.abs(Number(fraction.replace(/,/g, ""))) >= 1 ? NATIVE_WHOLE_FMT.format(v) : fraction;
-  return `${body} ${unit}`;
+  return `${body} ${unit}`.replace("-", "−");
 }
 
 /** The one `in BTC` tag; no call site inlines that text. */

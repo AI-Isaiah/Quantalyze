@@ -635,17 +635,17 @@ export const FRESHNESS_COLORS: Record<
   fresh: {
     dot: "bg-positive",
     badge:
-      "bg-positive/5 text-positive border border-positive/20",
+      "bg-surface text-positive border border-positive/20",
   },
   warm: {
     dot: "bg-warning",
     badge:
-      "bg-warning/5 text-warning border border-warning/20",
+      "bg-surface text-warning border border-warning/20",
   },
   stale: {
     dot: "bg-negative",
     badge:
-      "bg-negative/4 text-negative border border-negative/20",
+      "bg-surface text-negative border border-negative/20",
   },
 };
 

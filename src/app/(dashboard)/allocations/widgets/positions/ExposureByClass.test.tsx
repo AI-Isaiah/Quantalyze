@@ -62,7 +62,7 @@ describe("<ExposureByClass> — KPI strip (D-P2 signed math)", () => {
       { holdingType: "derivative", venue: "deribit", symbol: "BTC-PERP", side: "short", valueUsd: 300000, signedValueUsd: -300000 },
     ]);
     render(<ExposureByClass snapshot={netShort} />);
-    expect(screen.getByTestId("kpi-net").textContent).toBe("-$200,000");
+    expect(screen.getByTestId("kpi-net").textContent).toBe("−$200,000");
     expect(screen.getByTestId("kpi-long").textContent).toBe("$100,000");
     expect(screen.getByTestId("kpi-short").textContent).toBe("$300,000");
     expect(screen.getByTestId("net-caption").textContent).toBe("net short");

@@ -208,10 +208,10 @@ describe("the factsheet page and the OG card agree on a Sharpe that does not exi
   it("control: a dispersing series reads a number on both surfaces, so the dash is not universal", async () => {
     const og = await renderOgCard(NOISY);
     const page = renderPage(NOISY);
-    expect(og).toMatch(/^-?\d+\.\d{2}$/);
-    expect(page.kpi).toMatch(/^-?\d+\.\d{2}$/);
-    expect(page.row).toMatch(/^-?\d+\.\d{2}$/);
-    expect(page.sortino).toMatch(/^-?\d+\.\d{2}$/);
-    expect(page.calmar).toMatch(/^-?\d+\.\d{2}$/);
+    expect(og).toMatch(/^−?\d+\.\d{2}$/);
+    expect(page.kpi).toMatch(/^−?\d+\.\d{2}$/);
+    expect(page.row).toMatch(/^−?\d+\.\d{2}$/);
+    expect(page.sortino).toMatch(/^−?\d+\.\d{2}$/);
+    expect(page.calmar).toMatch(/^−?\d+\.\d{2}$/);
   });
 });

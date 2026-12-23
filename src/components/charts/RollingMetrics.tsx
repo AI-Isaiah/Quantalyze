@@ -149,6 +149,7 @@ export function RollingMetrics({
             tick={CHART_TICK_STYLE}
             tickLine={false}
             axisLine={false}
+            tickFormatter={(v: number) => formatFixedSigned(v, { dp: 2 })}
           />
           <TouchTooltip
             contentStyle={{ fontSize: 12, borderColor: CHART_BORDER }}

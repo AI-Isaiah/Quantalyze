@@ -139,7 +139,7 @@ describe("TimeSeriesChart daily-returns y-ticks, server vs browser (169.1.1 SC-3
   it("non-vacuity pin: the seeded span crosses zero, so a zero tick is in play", () => {
     const labels = yTicks(renderUnder("node-inexact")).map((t) => t.label);
     expect(labels.length, "y-tick groups found in the markup").toBeGreaterThanOrEqual(3);
-    expect(labels.some((l) => /^-\d/.test(l) && l !== "-0.0%"), `a negative tick in ${labels.join(" ")}`).toBe(true);
+    expect(labels.some((l) => /^−\d/.test(l) && l !== "−0.0%"), `a negative tick in ${labels.join(" ")}`).toBe(true);
     expect(labels.some((l) => /^\+\d/.test(l) && l !== "+0.0%"), `a positive tick in ${labels.join(" ")}`).toBe(true);
   });
 

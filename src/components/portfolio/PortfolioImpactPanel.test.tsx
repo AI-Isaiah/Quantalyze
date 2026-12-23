@@ -954,7 +954,7 @@ describe("<PortfolioImpactPanel>", () => {
       />,
     );
 
-    const value = await screen.findByText("-0.150");
+    const value = await screen.findByText("−0.150");
     expect(value).toBeInTheDocument();
     expect(value.className).toContain("text-negative");
   });

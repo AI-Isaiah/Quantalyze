@@ -148,7 +148,7 @@ function firstBench(container: HTMLElement, title: string): string {
 const dash = "—";
 const fin = (v: number | null | undefined): v is number => v != null && Number.isFinite(v);
 // Phase 170.6 D-02: a figure whose printed digits are all zero carries no sign (`-0.00`, `+0.00%` never print).
-const unsignedZero = (s: string) => s.replace(/^[-+](?=0(?:\.0+)?%$)/, "").replace(/^-(?=0\.0+$)/, "");
+const unsignedZero = (s: string) => s.replace(/^[-+](?=0(?:\.0+)?%$)/, "").replace(/^-(?=0\.0+$)/, "").replace(/^-/, "−");
 const pctS = (v: number | null | undefined) => (fin(v) ? unsignedZero(`${v * 100 >= 0 ? "+" : ""}${(v * 100).toFixed(2)}%`) : dash);
 const pctU = (v: number | null | undefined) => (fin(v) ? unsignedZero(`${(v * 100).toFixed(2)}%`) : dash);
 const n2 = (v: number | null | undefined) => (fin(v) ? unsignedZero(v.toFixed(2)) : dash);

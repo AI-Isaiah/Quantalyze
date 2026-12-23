@@ -288,7 +288,7 @@ describe("194.1 B5 · /recommendations - each card's CAGR and Sharpe follow its 
       (c) => c.table === "strategy_analytics" && c.op === "select",
     )?.args[0] as string;
     expect(analyticsSelect).toContain("trades_fetched_at");
-    expect(analyticsSelect).toContain("series_end:returns_series->−1->>date");
+    expect(analyticsSelect).toContain("series_end:returns_series->-1->>date");
     expect(analyticsSelect).toContain("record_observations:metrics_json->record_observations");
     // Strip the four arrow aliases; no whole blob column may remain. Phase 237 FACT-02
     // (ruling 2): `data_quality_flags` is now read whole, server-side, so `analyticsHold`

@@ -179,7 +179,7 @@ function RiskDecompositionInner({ data }: { data: RiskWidgetData } & BaseWidgetP
             tick={{ fontSize: 10, fill: "#64748B" }}
             tickLine={false}
             axisLine={{ stroke: "#E2E8F0" }}
-            tickFormatter={(v: number) => `${v}%`}
+            tickFormatter={(v: number) => `${v}%`.replace("-", "−")}
           />
           <YAxis
             type="category"

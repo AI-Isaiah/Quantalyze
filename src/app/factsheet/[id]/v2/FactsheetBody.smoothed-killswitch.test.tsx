@@ -225,7 +225,7 @@ describe("G252-MTM-PROMOTION — a promoted composite's factsheet with the UI fl
       return (tr?.querySelectorAll("td")[1]?.textContent ?? "").trim();
     };
     const { container } = renderBody(fixturePromotedComposite());
-    for (const label of ["3 Month", "6 Month"]) expect(railCell(container, label), `${label} on smoothed`).toMatch(/^[+-]?\d/);
+    for (const label of ["3 Month", "6 Month"]) expect(railCell(container, label), `${label} on smoothed`).toMatch(/^[+−]?\d/);
     fireEvent.click(segments(container).getByText("Cash settlement"));
     for (const label of ["3 Month", "6 Month"]) expect(railCell(container, label), `${label} on cash`).toBe("\u2014");
   });

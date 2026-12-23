@@ -123,7 +123,7 @@ describe("a flat strategy leg on the factsheet (D-04, B13), Section IV", () => {
   it("control: a leg that varies shows numbers in §IV and no flat-leg reason", () => {
     // 194 plan 21 (D-15): 400 days, so the record clears the 90-day crypto minimum and alpha shows.
     mount({ ...build(START, i => ((i % 7) - 3) / 1000, 400), activeComparator: "btc" });
-    expect(rowCell("Beta").textContent).toMatch(/^-?\d+\.\d{2}$/);
+    expect(rowCell("Beta").textContent).toMatch(/^−?\d+\.\d{2}$/);
     expect(rowCell("Alpha (ann)").textContent).toMatch(/%$/);
     expect(screen.queryByTestId("joint-flat-leg-reason")).toBeNull();
   });
@@ -180,7 +180,7 @@ describe("a flat strategy leg on the factsheet (D-04, B13), the KPI strip", () =
     // 194 plan 21 (D-15): 400 days, so the record clears the 90-day crypto minimum and alpha shows.
     mount({ ...build(START, i => ((i % 7) - 3) / 1000, 400), activeComparator: "btc" });
     expect(stripCell("α vs BTC").textContent).toMatch(/%$/);
-    expect(stripCell("IR vs BTC").textContent).toMatch(/^-?\d+\.\d{2}$/);
+    expect(stripCell("IR vs BTC").textContent).toMatch(/^−?\d+\.\d{2}$/);
     expect(reasonsBySlot()).toEqual({ strip: [], four: [] });
   });
 

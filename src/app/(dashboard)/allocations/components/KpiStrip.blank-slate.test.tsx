@@ -72,7 +72,7 @@ describe("KpiStrip — blank-slate Scenario (COPY-01)", () => {
     expect(screen.queryByText(/Warming up/)).toBeNull();
     expect(screen.queryByText(/vs current allocation/)).toBeNull();
     // No live-book or scenario figure leaks into the tiles.
-    for (const figure of ["18.00%", "+18.0%", "50.00%", "1.50", "3.20", "-12.00%", "0.40", "0.90"]) {
+    for (const figure of ["18.00%", "+18.0%", "50.00%", "1.50", "3.20", "−12.00%", "0.40", "0.90"]) {
       expect(container.textContent).not.toContain(figure);
     }
   });
