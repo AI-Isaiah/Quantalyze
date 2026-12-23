@@ -266,4 +266,15 @@ describe("a chart's labels have their own room above the curves", () => {
     expect(marked.top).toBeGreaterThan(marked.labels[0]);
     expect(marked.curveSpace).toBeCloseTo(plain.curveSpace, 0);
   });
+
+  it("names a rolling chart's average over the days without a value, not on a line", () => {
+    boxW = 932;
+    for (const config of CHART_CONFIGS.filter((c) => c.showStratAverage)) {
+      const { container, unmount } = mount(<TimeSeriesChart config={config} />, TWO_YEARS);
+      const band = container.querySelector('rect[fill^="url(#warmup"]')!;
+      const label = textBoxes(container.querySelector("svg")!).find((t) => t.text.startsWith("avg "))!;
+      expect(label.x1, config.key).toBeLessThanOrEqual(Number(band.getAttribute("x")) + Number(band.getAttribute("width")));
+      unmount();
+    }
+  });
 });

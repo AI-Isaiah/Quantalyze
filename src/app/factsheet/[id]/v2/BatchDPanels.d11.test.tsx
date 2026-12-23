@@ -188,7 +188,7 @@ describe("StyleDriftPanel - halves follow the record, the note follows the short
 
   it("thin halves (n below 126): the sentence is muted, with no warning colour and no glyph (A-194-D13-03)", () => {
     const { container, getByText } = mount(styleDriftPayload(crypto(800), 400, 400, 100), <StyleDriftPanel />);
-    const line = getByText(/One or both halves have/);
+    const line = getByText(/One or both halves are shorter/);
     expect(line.className).toContain("text-text-muted");
     expect(line.getAttribute("style") ?? "").not.toContain("warning");
     expect(line.textContent).not.toContain("⚠");

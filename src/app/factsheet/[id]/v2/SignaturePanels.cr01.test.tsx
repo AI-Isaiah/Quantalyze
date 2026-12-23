@@ -153,7 +153,7 @@ describe("R2 CR-01: the signatures are BTC whatever comparator is active", () =>
     const { container } = renderWith(spxActive(payload), <CrossSignaturesSection />);
     const text = container.textContent ?? "";
     expect(text).not.toContain("SPX");
-    expect(text).toContain("BTC-indexed mean");
+    expect(text).toContain("against BTC's");
     expect(text).toContain("BTC events");
     const s = payload.eventSignatures!.h1;
     const b = payload.benchEventSignatures!.h1;

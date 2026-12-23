@@ -62,3 +62,11 @@ These last fixes were tested (152 and 147 tests green) and were not read a third
 
 - gsd-code-reviewer: nothing at MEDIUM or above. silent-failure-hunter: 1 MEDIUM, fixed: a saved chart left out the caveats about extreme days, day-level flow timing and accounts that could not be included. The saved sentence about accounts names no key and no venue.
 - LOW, not fixed: a manual zoom on the value axis can still move a curve over the label rows; the label room is reserved when the label itself is not drawn; a window with no value in either unit changes the chart's height; a date in a saved note can break over two lines; a warm-up band too narrow for its words has no other label.
+
+## Found in the bake run (51297673625, head 2625ee52b)
+
+- The share card printed the maximum drawdown at one decimal beside a strip that prints two: fixed, both print two.
+- The worst-drawdowns table was still cut at the 380 px rail: six columns now, with the days under the dates.
+- The average of a rolling chart was printed on the lines: it is named at the left, over the days without a value.
+- 16 unit tests failed: the card above, and pins of old wording. All read again.
+- The bake run runs only the picture test, so `e2e/factsheet-charts-width.spec.ts` has not run in a browser yet.

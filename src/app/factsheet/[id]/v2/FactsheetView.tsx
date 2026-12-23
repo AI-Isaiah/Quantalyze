@@ -157,7 +157,6 @@ function PanelSkeleton({ h }: { h: number }) {
   );
 }
 import { venueLabel as venueDisplayName } from "@/lib/display-labels";
-import { formatDay } from "@/lib/utils";
 import { isNeverComputedStamp } from "@/lib/factsheet/never-computed-stamp";
 import { resolvePalette, paletteToCssVars } from "./palette";
 import { trackFactsheetEvent } from "./factsheet-analytics";

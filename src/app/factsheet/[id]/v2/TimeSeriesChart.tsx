@@ -1378,9 +1378,9 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
                 strokeWidth={1}
               />
               <text
-                x={padLeft + plotW - 4}
+                // At the left, over the days that have no rolling value yet, so it is not printed on a line.
+                x={padLeft + 4}
                 y={yAvg - 3}
-                textAnchor="end"
                 fontSize={10}
                 fontFamily="var(--font-mono)"
                 fill={series[0].color}

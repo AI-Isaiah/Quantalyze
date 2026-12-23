@@ -82,6 +82,10 @@ test.describe("factsheet charts are read at their real size", () => {
       expect(height("Drawdown"), "drawdown chart").toBeGreaterThanOrEqual(120);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, "sideways page scroll").toBeLessThanOrEqual(0);
+      if (width >= 768) {
+        const cut = await page.getByRole("region", { name: "Worst 10 drawdowns" }).evaluate((el) => el.scrollWidth - el.clientWidth);
+        expect(cut, "px of the drawdown table cut at the side").toBeLessThanOrEqual(0);
+      }
     });
   }
 

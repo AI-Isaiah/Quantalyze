@@ -894,7 +894,7 @@ describe("Rolling correlation with BTC: the say-why ladder, first match wins", (
     const fig = corrFigure(container);
     expect(sayWhy(fig)).toBe("BTC benchmark prices are unavailable for this record.");
     expect(fig.querySelectorAll(ACCENT_LINE)).toHaveLength(0);
-    expect(fig.textContent).toContain("rolling 90-day window");
+    expect(fig.textContent).toContain("over the last 90 days");
   });
 
   it("60 paired days: names the 91-day need and the record's own count", async () => {

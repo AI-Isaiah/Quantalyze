@@ -1694,8 +1694,8 @@ function ratioStr(win: number, loss: number): string {
 /**
  * Worst-N drawdowns as a compact ranked table. The same periods are shaded on
  * the Worst-10 Drawdown Periods chart; this gives readers exact peak/trough/
- * recovery dates plus depth and three duration columns (peak→trough,
- * trough→recovery, total). Indices map to dates via payload.dates.
+ * recovery dates, each with the days it took under it, plus depth and the total.
+ * Six columns, because eight were cut at the rail's 380 px. Indices map to dates via payload.dates.
  */
 function WorstDrawdownsTablePanel({
   wholeRecordWithheld,
@@ -1733,20 +1733,8 @@ function WorstDrawdownsTablePanel({
             <th className="py-1 pr-1 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">#</th>
             <th className="py-1 px-0.5 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Peak</th>
             <th className="py-1 px-0.5 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Trough</th>
-            <th className="py-1 px-0.5 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Recov.</th>
+            <th className="py-1 px-0.5 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Recovered</th>
             <th className="py-1 px-0.5 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap">Depth</th>
-            <th
-              className="py-1 px-0.5 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap"
-              title="Days from peak to trough"
-            >
-              DD d
-            </th>
-            <th
-              className="py-1 px-0.5 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap"
-              title="Days from trough to recovery"
-            >
-              Rec d
-            </th>
             <th
               className="py-1 pl-1 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted whitespace-nowrap"
               title="Total period peak to recovery"
@@ -1764,17 +1752,21 @@ function WorstDrawdownsTablePanel({
             // whether it recovered off the drawdown itself: `findDrawdownPeriods` closes at >= -1e-9.
             const open = r.recover === view.dates.length - 1 && !(view.strategyDrawdowns[r.recover] >= -1e-9);
             return (
-              <tr key={i} className="border-b border-border/30 last:border-0">
+              <tr key={i} className="border-b border-border/30 last:border-0 align-top">
                 <td className="py-1 pr-1 text-right font-mono tabular-nums text-text-2">#{i + 1}</td>
                 <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.start])}</td>
-                <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">{formatDay(view.dates[r.trough])}</td>
-                <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">{open ? "Unrecovered" : formatDay(view.dates[r.recover])}</td>
+                <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">
+                  {formatDay(view.dates[r.trough])}
+                  <span className="block text-text-muted">after {ddDays}d</span>
+                </td>
+                <td className="py-1 px-0.5 font-mono whitespace-nowrap text-text-2">
+                  {open ? "Unrecovered" : formatDay(view.dates[r.recover])}
+                  {!open && <span className="block text-text-muted">after {recDays}d</span>}
+                </td>
                 <td className="py-1 px-0.5 text-right font-mono tabular-nums" style={toneStyle(drawdownTone(r.depth, 2, 100))}>
                   {pct(r.depth, 2)}
                 </td>
-                <td className="py-1 px-0.5 text-right font-mono tabular-nums text-text-primary">{ddDays}d</td>
-                <td className="py-1 px-0.5 text-right font-mono tabular-nums text-text-primary">{open ? "—" : `${recDays}d`}</td>
-                <td className="py-1 pl-1 text-right font-mono tabular-nums text-text-2">{open ? "—" : total}</td>
+                <td className="py-1 pl-1 text-right font-mono tabular-nums text-text-2">{open ? "—" : `${total}d`}</td>
               </tr>
             );
           })}

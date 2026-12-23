@@ -437,7 +437,7 @@ export async function GET(
   // (rounded below zero) drawdown is `neg`; a drawdown is never "good", so it has
   // no positive tone. NaN and rounded zeros carry no tone (D-07).
   const cagrTone = percentTone(cagr, 1);
-  const maxDdTone = percentTone(maxDd, 1);
+  const maxDdTone = percentTone(maxDd, 2);
 
   const response = new ImageResponse(
     (
@@ -475,7 +475,7 @@ export async function GET(
           />
           <Stat
             label="Max DD"
-            value={formatUnsignedPercent(maxDd, 1)}
+            value={formatUnsignedPercent(maxDd, 2)}
             tone={maxDdTone === "negative" ? "neg" : undefined}
           />
         </div>
