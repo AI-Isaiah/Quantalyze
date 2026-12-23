@@ -15,6 +15,7 @@ import re
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import ccxt.async_support as ccxt
 import pytest
 from cryptography.fernet import InvalidToken
 
@@ -184,6 +185,22 @@ def test_the_hash_is_the_same_when_only_numbers_or_uuids_differ():
     assert first != error_class("sync_trades", f"row 9 of {_UUID_B} accepted")
 
 
+def test_two_signed_urls_of_one_venue_timeout_are_one_class():
+    """ccxt puts the signed url in its timeout text, and the signature changes every time."""
+
+    def _timeout(stamp: int, signature: str) -> str:
+        url = f"https://api.venue.test/v3/myTrades?timestamp={stamp}&signature={signature}"
+        return job_worker.classify_exception(ccxt.RequestTimeout(f"binance GET {url}"))[1]
+
+    first = error_class("sync_trades", _timeout(1, "ab12" * 16))
+    assert first == error_class("sync_trades", _timeout(2, "cdef" * 16))
+
+
+def test_a_long_hex_request_id_does_not_split_a_class():
+    first = error_class("sync_trades", f"gateway refused {'deadbeef' * 4}")
+    assert first == error_class("sync_trades", f"gateway refused {'cafebabe' * 4}")
+
+
 def test_every_real_job_kind_with_the_longest_class_is_a_valid_cause():
     """A cause outside the charset or the 64 characters is paged as `unrecognised`."""
     for kind in _routed_kinds():
@@ -342,21 +359,23 @@ async def test_a_venue_read_that_exceeds_its_bound_is_sent(world, monkeypatch):
 
 
 @pytest.mark.parametrize(
-    "message, error_kind, sent",
+    "flow, message, error_kind, sent",
     [
-        ("validate failed: KEY_INVALID_PERMISSIONS", "permanent", 0),
-        ("validate failed: KEY_NETWORK_TIMEOUT", "transient", 1),
-        ("process_key_long: API key not found", "permanent", 1),
-        ("Handler exceeded timeout: ", "transient", 1),
+        ("onboard", "validate failed: KEY_INVALID_PERMISSIONS", "permanent", 0),
+        # A stored key that worked before: nobody typed it just now.
+        ("resync", "validate failed: AUTH_FAILED", "permanent", 1),
+        (None, "validate failed: AUTH_FAILED", "permanent", 1),
+        ("onboard", "validate failed: KEY_NETWORK_TIMEOUT", "transient", 1),
+        ("onboard", "process_key_long: API key not found", "permanent", 1),
+        ("onboard", "Handler exceeded timeout: ", "transient", 1),
     ],
 )
 async def test_only_the_users_own_refused_key_is_silent_for_process_key_long(
-    world, message: str, error_kind: str, sent: int
+    world, flow: str | None, message: str, error_kind: str, sent: int
 ):
     world.read_open_page.return_value = None
-    await job_failure_alert.page_final_job_failure(
-        _job("process_key_long"), _failed(message, error_kind)
-    )
+    job = _job("process_key_long", metadata={"flow_type": flow} if flow else None)
+    await job_failure_alert.page_final_job_failure(job, _failed(message, error_kind))
     assert world.page.await_count == sent
 
 

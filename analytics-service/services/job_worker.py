@@ -19808,6 +19808,16 @@ if TYPE_CHECKING:
     from services.reconciliation import ReconciliationReport
 
 
+_CUT_BINANCE_READ_FLAGS: Final = frozenset(
+    {
+        "binance_partial_symbols",
+        "binance_page_cap_symbols",
+        "binance_untimed_page_symbols",
+        "binance_deadline_symbols",
+    }
+)
+
+
 async def _reconcile_window(
     ctx: _ExchangeContext, strategy_id: str, since: datetime, until: datetime
 ) -> ReconciliationReport:
@@ -19828,13 +19838,10 @@ async def _reconcile_window(
             ctx.exchange, strategy_id, ctx.supabase, since_ms=since_ms
         )
         # Audit-2026-05-07 C-0225 / M-0663 / H-0670 — drain the per-task
-        # DQ buffer per the contract in ``services.exchange``. Reconcile
-        # is an informational, read-only diff; it does not own a
-        # strategy_analytics row to stamp these into, so we discard the
-        # value. The drain is still required so the buffer is not left
+        # DQ buffer per the contract in ``services.exchange``, so it is not left
         # populated for the NEXT call on this asyncio task (worker pools
         # reuse tasks).
-        get_and_clear_last_dq_flags()
+        read_flags = get_and_clear_last_dq_flags()
     except ccxt.RateLimitExceeded as exc:
         await _stamp_429(ctx.supabase, ctx.key_row, exc)
         # Drain so a rate-limit-truncated partial accumulation does not
@@ -19864,6 +19871,7 @@ async def _reconcile_window(
             strategy_id, exc,
         )
         exchange_fills = []
+        read_flags = {}
         # ColdStart raised before the per-exchange branch could populate
         # the DQ buffer with any meaningful data, but drain defensively
         # in case the entry-seam reset+partial work left a residue.
@@ -19886,6 +19894,14 @@ async def _reconcile_window(
             await aclose_exchange(ctx.exchange)
         except Exception:  # pragma: no cover - defensive cleanup
             pass
+
+    # A cut venue read returns normally and says so only in its flags. Its diff would name
+    # stored fills as unknown, or miss a real mismatch, so it is retried and never stored.
+    if any(
+        value and (key.startswith("sync_truncated_") or key in _CUT_BINANCE_READ_FLAGS)
+        for key, value in read_flags.items()
+    ):
+        raise RuntimeError("run_reconcile_strategy_job: the venue fill read was incomplete")
 
     # Step 2: load DB fills for the same window. We only select the
     # columns that diff_strategy_fills actually reads (verified against

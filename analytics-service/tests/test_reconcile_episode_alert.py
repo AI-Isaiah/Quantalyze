@@ -14,6 +14,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+import sentry_sdk
 
 from services import job_worker, ops_alert
 from services.job_worker import DispatchOutcome, run_reconcile_strategy_job
@@ -119,7 +120,11 @@ def _db(*jobs: dict[str, Any], held: bool = True) -> _EpisodeDb:
 
 
 async def _night(
-    db: _EpisodeDb, *, now: datetime = NIGHT, venue: list[dict[str, Any]] | None = None
+    db: _EpisodeDb,
+    *,
+    now: datetime = NIGHT,
+    venue: list[dict[str, Any]] | None = None,
+    read_flags: dict[str, Any] | None = None,
 ) -> Any:
     """One real run at ``now``. Only the venue, the clock and the audit sink are replaced."""
 
@@ -137,6 +142,7 @@ async def _night(
     fetch = AsyncMock(side_effect=_venue)
     with patch("services.job_worker._exchange_preflight", new=AsyncMock(return_value=ctx)), \
          patch("services.job_worker.fetch_raw_trades", new=fetch), \
+         patch("services.job_worker.get_and_clear_last_dq_flags", return_value=read_flags or {}), \
          patch("services.job_worker.datetime", new=_Clock), \
          patch("services.job_worker.log_audit_event", new=MagicMock()):
         try:
@@ -152,6 +158,8 @@ async def _night(
 @pytest.fixture(autouse=True)
 def sentry(real_sentry: Any) -> Any:  # noqa: F811
     """The real SDK over a fake wire that answers 200: every night can send its alert."""
+    # Log lines of earlier tests stay on the SDK's shared scope and would ride along.
+    sentry_sdk.get_isolation_scope().clear_breadcrumbs()
     return real_sentry
 
 
@@ -515,3 +523,27 @@ async def test_the_event_holds_state_and_count_and_nothing_from_a_fill(sentry: A
         assert event["tags"]["ops_alert_source"] == "reconciliation"
     for planted in ("PLANTED", "98765.4321"):
         assert planted not in str(sentry.events)
+
+
+@pytest.mark.parametrize(
+    "flag, cut",
+    [
+        ("sync_truncated_bybit", True),
+        ("sync_truncated_okx", True),
+        ("binance_partial_symbols", True),
+        ("binance_page_cap_symbols", True),
+        ("binance_untimed_page_symbols", True),
+        ("binance_deadline_symbols", True),
+        ("binance_unlisted_symbols", False),
+    ],
+)
+async def test_a_cut_venue_read_is_retried_and_never_becomes_a_state(
+    sentry: Any, flag: str, cut: bool
+):
+    """Half a venue read would call stored fills unknown, or end a real episode."""
+    db = _db(_job_row(NIGHT - timedelta(hours=3)))
+    run = await _night(db, read_flags={flag: ["ETHUSDT"]})
+    assert isinstance(run.result, RuntimeError) is cut
+    assert bool(db.reports) is not cut
+    assert _alerts(sentry) == []
+    run.close.assert_awaited_once()

@@ -37,7 +37,11 @@ _CAUSE_MAX: Final = 64
 #: A whole word: only a space, comma, full stop, semicolon or the end may follow it, so
 #: the letters of an id never count.
 _WORD_RE = re.compile(r"(mt5|[a-z_]+)(?:[\s,.;]+|$)", re.IGNORECASE)
-_UUID_RE = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}", re.IGNORECASE)
+#: What differs between two reports of one fault: a uuid, a url's query (ccxt puts the
+#: signed url in its timeout text) and any long hex id.
+_VARIABLE_RE = re.compile(
+    r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}|\?\S+|[0-9a-f]{16,}", re.IGNORECASE
+)
 
 
 def _leading_words(text: str) -> list[str]:
@@ -66,7 +70,7 @@ def error_class(kind: str, message: str | None) -> str:
                 words.pop()
             if words:
                 return "_".join(words)
-    stable = re.sub(r"\d", "", _UUID_RE.sub("", text))
+    stable = re.sub(r"\d", "", _VARIABLE_RE.sub("", text))
     digest = hashlib.md5(stable.encode(), usedforsecurity=False).hexdigest()
     return f"other_{digest[:8]}"
 
@@ -133,10 +137,14 @@ async def _covered_by_mt5_outage_page(
         return False
 
 
-def _is_users_refused_key(kind: str, result: DispatchResult) -> bool:
-    """The user's own key was refused at onboarding, and they were told (D-07)."""
+def _is_users_refused_key(
+    job: Mapping[str, Any], kind: str, result: DispatchResult
+) -> bool:
+    """The user's own key was refused at onboarding, and they were told (D-07). A resync
+    uses a stored key that worked before, so its refusal is sent."""
     return (
         kind == "process_key_long"
+        and (job.get("metadata") or {}).get("flow_type") == "onboard"
         and result.error_kind == "permanent"
         and (result.error_message or "").startswith("validate failed: ")
     )
@@ -151,7 +159,7 @@ async def page_final_job_failure(job: Mapping[str, Any], result: DispatchResult)
         if not _hop2_failure_is_final(dict(job), result):
             return
         kind = str(job.get("kind"))
-        if _is_users_refused_key(kind, result):
+        if _is_users_refused_key(job, kind, result):
             return
         cause = f"{kind}:{error_class(kind, result.error_message)}"
         if await _covered_by_mt5_outage_page(job, result):
