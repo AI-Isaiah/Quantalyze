@@ -5,7 +5,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isAdminUser } from "@/lib/admin";
 import { assertSameOrigin } from "@/lib/csrf";
 import { adminActionLimiter, checkLimit, rateLimitDenyJson } from "@/lib/ratelimit";
-import { notifyAllocatorIntroStatus } from "@/lib/email";
+import { isEmailConfigured, notifyAllocatorIntroStatus } from "@/lib/email";
 import { logAuditEventAsUser } from "@/lib/audit";
 import { captureToSentry } from "@/lib/sentry-capture";
 
@@ -224,5 +224,11 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  return NextResponse.json({ success: true });
+  // The mail goes out after this answer, so the only thing known here is
+  // whether a sender exists. AdminTabs shows the warning.
+  const emailWarning =
+    status === "pending" || isEmailConfigured()
+      ? undefined
+      : "Request updated but no email was sent.";
+  return NextResponse.json({ success: true, email_warning: emailWarning });
 }

@@ -991,10 +991,23 @@ describe("POST /api/admin/match/send-intro — success path", () => {
     expect(afterRan.ran).toBe(true);
   });
 
-  it("says when no email can go out", async () => {
-    dispatchControl.configured = false;
+  it.each([
+    ["a first send", false, false, 200],
+    ["a repeat", true, false, 200],
+    ["a first send whose audit write fails", false, true, 207],
+    ["a repeat whose audit write fails", true, true, 207],
+  ])("%s says when no email can go out", async (_label, was_already_sent, auditFails, status) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rpcState.data = [{ contact_request_id: "cr-1", match_decision_id: "md-1", was_already_sent }];
+    auditControl.reject = auditFails;
     const { POST } = await importRoute();
-    expect((await (await POST(makeReq())).json()).email_configured).toBe(false);
+    for (const configured of [false, true]) {
+      dispatchControl.configured = configured;
+      const res = await POST(makeReq());
+      expect(res.status).toBe(status);
+      expect((await res.json()).email_configured).toBe(configured);
+    }
+    vi.restoreAllMocks();
   });
 
   it("returns 500 when RPC fails, and reports it without the row's values", async () => {
