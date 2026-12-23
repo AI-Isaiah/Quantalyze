@@ -823,7 +823,7 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
-| 307. MT5RESIL | 2/2 | In Progress: built and in review; merge HELD until the Phase 155.2 data capture is taken | - |
+| 307. MT5RESIL | 2/2 | In Progress: built, reviewed in three rounds, verification passed (7/7), security secured; PR #1595 (v0.133.162.48) is open and HELD until the Phase 155.2 data capture is taken | - |
 
 ---
 
