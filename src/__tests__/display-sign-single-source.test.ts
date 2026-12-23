@@ -1046,7 +1046,7 @@ export const ALLOWLIST: Allowlist = {
   "src/components/strategy/StrategyActions.tsx": {
     R5: {
       count: 1,
-      reason: "The one role=alert line that says a submit, an archive or a resubmission was not saved; it prints no figure.",
+      reason: "The error line 'Not saved. Please try again.', a sentence.",
     },
   },
   "src/components/strategy/StrategyForm.tsx": {

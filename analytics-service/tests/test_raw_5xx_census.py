@@ -37,8 +37,9 @@ The equality is deliberate, following ``test_limiter_identity.py``'s
 site, DELETE its row here.
 
 ⚠️ **A ``frozenset`` of ``(module, function, status)`` triples would NOT be
-sufficient, and this is measured, not asserted.** The 12 sites collapse to only
-**9 distinct triples** (12 and 9 until 2026-11-15, Phase 215 SC-4: the CSV runner's
+sufficient, and this is measured, not asserted.** The 13 sites collapse to only
+**10 distinct triples** (12 and 9 until Phase 310 added ``probe_alert``'s deliberate 503;
+also 12 and 9 before 2026-11-15, Phase 215 SC-4: the CSV runner's
 500 is the worker domain exception ``CsvComputationFailed`` now, so its row left the
 roster; 11 and 8 between then and Phase 246, which added ``prober_cadence_alert``'s
 deliberate 503), because three functions each raise the same status
@@ -138,6 +139,7 @@ QUARANTINE: Counter[CensusKey] = Counter(
     {
         ("cron.py", "cron_sync", 500): 2,
         ("cron.py", "prober_cadence_alert", 503): 1,
+        ("cron.py", "probe_alert", 503): 1,
         ("csv.py", "csv_validate", 500): 1,
         ("debug_key_flow.py", "_read_test_creds", 503): 1,
         ("debug_key_flow.py", "_verify_internal_token", 503): 1,
@@ -151,8 +153,8 @@ QUARANTINE: Counter[CensusKey] = Counter(
 #: Total construction SITES, which is deliberately larger than the number of
 #: distinct triples. Hand-typed so that collapsing the Counter back to a set
 #: cannot pass unnoticed.
-EXPECTED_SITE_COUNT = 12
-EXPECTED_TRIPLE_COUNT = 9
+EXPECTED_SITE_COUNT = 13
+EXPECTED_TRIPLE_COUNT = 10
 
 #: The triples that occur twice — the exact reason this is a Counter and not a
 #: frozenset. Deleting one member of any of these pairs is invisible to a set.
@@ -195,6 +197,12 @@ NON_500_REASONS: dict[CensusKey, str] = {
         "why in a comment (the cron runner only alarms on non-2xx). Two statuses "
         "for one fault is a real wrinkle to settle when these sites are re-homed "
         "onto service_error(); it is not this plan's to change."
+    ),
+    ("cron.py", "probe_alert", 503): (
+        "Phase 310: /api/probe-alert answers 503 when Sentry did not take the page. The "
+        "caller is a scheduled GitHub probe (scripts/probe-alert.mjs), which reads only "
+        "whether the status is 200 and sends the alert again on its next run. Same shape "
+        "and same reason as prober_cadence_alert below."
     ),
     ("cron.py", "prober_cadence_alert", 503): (
         "Phase 246 (review WR-03): /api/prober-cadence-alert answers 503 when no "

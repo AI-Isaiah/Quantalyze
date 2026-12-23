@@ -20,6 +20,8 @@ const h = vi.hoisted(() => ({
 
 vi.mock("@/lib/csrf", () => ({ assertSameOrigin: () => h.csrf }));
 const captureMock = vi.hoisted(() => vi.fn());
+const auditMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/audit", () => ({ logAuditEvent: auditMock }));
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: captureMock }));
 vi.mock("@/lib/ratelimit", () => ({
   isRateLimitMisconfigured: (rl: { reason?: string }) => rl.reason === "ratelimit_misconfigured",
@@ -79,6 +81,7 @@ beforeEach(() => {
   h.allowed = true;
   h.limiterDown = false;
   captureMock.mockClear();
+  auditMock.mockClear();
   h.limiterCalls = 0;
   h.payload = null;
   h.filters = {};
@@ -118,6 +121,20 @@ describe("PATCH /api/strategies/[id]", () => {
       leverage_range: "x".repeat(80),
     };
     expect((await send(edge)).status).toBe(200);
+  });
+
+  it("keeps who restated the AUM and to what, without copying the description", async () => {
+    await send(GOOD);
+    expect(auditMock).toHaveBeenCalledTimes(1);
+    expect(auditMock.mock.calls[0][1]).toEqual({
+      action: "strategy.details_update",
+      entity_type: "strategy",
+      entity_id: ID,
+      metadata: { aum: 1_000_000, max_capacity: null },
+    });
+    h.result = { data: [], error: null };
+    await send(GOOD);
+    expect(auditMock).toHaveBeenCalledTimes(1);
   });
 
   it("never writes a name, a status, an owner or a key, whatever is sent", async () => {

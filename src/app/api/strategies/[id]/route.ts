@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 import { assertSameOrigin } from "@/lib/csrf";
 import { mandateAutoSaveLimiter, checkLimit, isRateLimitMisconfigured } from "@/lib/ratelimit";
 import { captureToSentry } from "@/lib/sentry-capture";
+import { logAuditEvent } from "@/lib/audit";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { isUuid } from "@/lib/utils";
 import { strategyDetailErrors } from "@/lib/strategy-details";
@@ -108,6 +109,14 @@ export async function PATCH(
       { status: 404, headers: NO_STORE_HEADERS },
     );
   }
+
+  // The figures an allocator acts on are kept as stated. The description is not copied here.
+  logAuditEvent(supabase, {
+    action: "strategy.details_update",
+    entity_type: "strategy",
+    entity_id: id,
+    metadata: { aum: parsed.data.aum, max_capacity: parsed.data.max_capacity },
+  });
 
   return NextResponse.json({ ok: true }, { headers: NO_STORE_HEADERS });
 }
