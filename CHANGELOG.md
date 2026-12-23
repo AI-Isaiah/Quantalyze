@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.133.162.101] - 2026-12-23 — Phase 293 BOOKPERF: an empty second account no longer hides the allocation, and a silent one stays in it
+
+From the multi-key check of 2026-12-23, defects D1 (first half) and D3. It changes the analytics service only, with no migration.
+
+### Root cause
+- An account that had never held money produced no equity history and no reason the daily recompute accepts, so the recompute withheld the whole allocation.
+- When a new key's history began, the recompute took every key that had already gone silent as replaced by it. A key that was still connected and only silent then left the curve without being named.
+
+### Fixed
+- **An empty account that never held money is left out and named, and the rest of the allocation stays on screen** (`job_worker.py`, `exchange.py`). "Empty" needs proof from the venue's own balance answer: exactly nothing in it, no deposit or withdrawal, no return day. A failed or partial reading, an account in debt and an account that lost everything are not taken as empty and still withhold the figures. Binance, OKX, Bybit, Deribit and MT5 are covered.
+- **Only a key that was disconnected or left may be replaced by a new one** (`allocator_equity_compose.py`, `allocator_equity_derive.py`). A connected key that has gone silent keeps its last level and is named, as it already was when no new key arrived. The log counts each refused replacement, without a key id.
+
+### Tests
+- 21 new tests with figures worked out by hand. Each rule was taken out in turn: its test failed, and passed again with the rule back.
+- Three existing test files relied on a silent key being replaced; they now say that the key was disconnected.
+
+### Notes
+- **Which figures move.** Empty account: no stored figure; an allocation that was hidden appears. Silent key: the curve moves only for an allocation in which a connected key was silent for two nights or more when a new key's first returns came. The same holds for MT5 keys.
+- The page prints the name of a left-out empty account once #1564 is on main. Until then it is only stored, as for an account below one dollar.
+- Money that sits only in OKX's Funding wallet is not in the balance OKX reports for trading, so such an account reads as empty.
+- An sFOX account is not covered: its balance answer cannot prove that it is empty.
+- A newly connected account that holds money and has fewer than two days of returns still withholds the figures. Changing that is a separate decision.
+
 ## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
 
 #1606 is Phase 311 ROLEWALK PR-3, from the production role walk of 2026-12-22, problem 9. #1638 is Phase 305 ACCESSLOCK step 1. Both were reviewed and green on their own. The resubmission fix is from Phase 315 APPPAGES and was reviewed on its own. All three share one CI run here. No migration, no figure moves. No mail provider is chosen and no sender is added.
