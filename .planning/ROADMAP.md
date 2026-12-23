@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 313: FACTSHEETLOOK — the published factsheet is readable and beautiful on phone, tablet, laptop and paper** - Booked 2026-12-23 from the founder's production-readiness review ("Not just working, but beautiful frontend"): charts are drawn at the width they are shown at, a downloaded chart is a complete dated picture, caveats are readable, and the page says what it means in plain words; no figure changes; beside 312 UIKIT, 314 PUBLICFACE and 315 APPPAGES
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -802,7 +803,27 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 313. FACTSHEETLOOK | 0/? | Not started | - |
 
+### Phase 313: FACTSHEETLOOK — the published factsheet is readable and beautiful on phone, tablet, laptop and paper
+
+**Goal:** A visitor who opens a published factsheet can read every chart, caveat and label at 390, 768, 1024 and 1440 px and on Letter paper, and a chart they download is a complete, dated, sourced picture. Booked 2026-12-23 from the founder's words ("run a full depth test review. This is for production readines.. Especially frontend. Not just working, but beautiful frontend"; "include also beauty tests, not only functinoal."). Owns `src/app/factsheet/**`, the factsheet's charts and `ResponsiveChartFrame`. The allocator view, the composer, the shared scenario, print and the PDF use the same components and keep working. No figure changes and no migration.
+**Requirements**: none yet; booked from the 2026-12-23 frontend review, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. Every factsheet chart is drawn at the width of its own container: axis text is 10 px or larger on screen at 390, 768, 1024 and 1440 px, tick labels do not overlap or clip, the equity chart is at least 220 px high and the drawdown chart at least 120 px, and the page does not jump when the browser takes over. A browser test measures this at the four widths.
+2. A chart downloaded as SVG or PNG keeps its curve, colours and font, and carries the strategy name, the chart title, the date range and the source of the track record.
+3. No text on the factsheet is smaller than 10 px, no caveat sentence is set in mono or italic, and the notes about data sit in one full-width block under the masthead.
+4. Every legend names the colour that is drawn, no label overlaps another for a long strategy name, the box plot states what its whiskers are, and no internal or unfinished wording is left on the page.
+5. The factsheet and the tear sheet print on Letter with chart text of at least 7 pt, and the tear sheet carries the full factsheet address, a document id and one name for itself.
+6. No figure on the page, in the PDF, in the allocator view or in the composer changes value.
+7. The founder choices (document frame and others) are written down with a recommendation each.
+8. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first, is restored from a byte backup and goes GREEN; the neuter edit, the command and both lines are recorded in the plan SUMMARY.
+**Plans:** 0 plans
+**UI hint**: yes
+
+Plans:
+- [ ] TBD (run /gsd-plan-phase 313 to break down)
 
 ---
 
