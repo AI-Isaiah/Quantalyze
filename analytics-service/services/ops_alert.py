@@ -88,6 +88,8 @@ OPS_ALERT_SOURCES: Final = frozenset(
         "cron_sync",
         "backfill",
         "prod_prober",
+        # Phase 310: the nightly npm audit found a new advisory.
+        "nightly_probe",
         "drill",
         "unrecognised",
     }
