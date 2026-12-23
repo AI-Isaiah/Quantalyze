@@ -28,6 +28,7 @@ The Trades & positions panel said it covered the whole record, but fills were st
 
 ### Notes
 - **No headline return, risk figure or MT5 figure moves.** Fills feed only this panel, the trade counts in the admin review and the wizard's trade gate. MT5 stores no fills.
+- **Approve no account erasure between this release and #1602.** The saved copies hold order and fill ids. `sanitize_user` clears those on `trades` today, and in `funding_fees` only from #1602 on.
 - **After the Railway deploy, count the Bybit `Funding` fills on PROD once and run the migration's statement again if any are left.** The migration applies before the new worker is live, so a sync in between could store some again.
 - Known limits: a Binance symbol opened and closed between two daily snapshots is never found; an OKX backlog above 10,000 fills per instrument type stores nothing and logs an error every night; two venue accounts on the same exchange cannot be told apart, because `trades` carries no key id.
 - The open count is still worked out from fills, so a position that was already open when the stored fills begin can be wrong. Taking the count from the venue's own position snapshot is a founder decision.

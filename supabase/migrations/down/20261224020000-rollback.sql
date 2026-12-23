@@ -5,7 +5,8 @@
 --
 -- Puts every removed row back, column for column, from the copy the migration saved in
 -- public.funding_fees.raw_data under 'stored_as_fill', then removes the copies. A row that has been
--- stored again since keeps its current version.
+-- stored again since keeps its current version. Do not run it between this migration and
+-- 20261224050000 if a user was erased in between: it would write that user's order ids back.
 --
 -- Expected on PROD: 2,563 rows. They make the open positions and trade statistics wrong again,
 -- because each is a funding settlement stored as a trade of the whole position size.
