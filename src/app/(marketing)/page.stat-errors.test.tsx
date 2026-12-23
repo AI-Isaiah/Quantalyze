@@ -27,7 +27,7 @@
  * must dash the AUM stat alone.
  */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 
 type Result = { count?: number | null; data?: unknown; error: { code: string; message: string } | null };
 
@@ -152,8 +152,18 @@ import Home from "./page";
 const DENIED = { code: "42501", message: "permission denied for table strategies" };
 const TIMEOUT_ERR = { code: "57014", message: "canceling statement due to statement timeout" };
 
+/** The page, once the reads behind its figures have settled (they are not awaited by it). */
+async function settledHome() {
+  const page = await Home();
+  await new Promise((r) => setTimeout(r, 0));
+  return page;
+}
+
 async function renderHome() {
-  render(await Home());
+  const page = await settledHome();
+  await act(async () => {
+    render(page);
+  });
 }
 
 function statValue(label: string): string {
@@ -183,6 +193,35 @@ beforeEach(async () => {
   seeded.adminThrows = false;
   seeded.sessionStrategySelects = [];
   vi.spyOn(console, "error").mockImplementation(() => undefined);
+});
+
+describe("the page does not wait for its figures (Phase 310)", () => {
+  // WHY: with Supabase down the reads are retried for about 7 s. A visitor must get the
+  // headline and the buttons at once, and a figure nobody has read yet is a dash, not a 0.
+  it("renders the headline and dashes while a read is still open, then the figures", async () => {
+    let answer!: (v: { count: number; error: null }) => void;
+    seeded.strategiesCount = new Promise((resolve) => {
+      answer = resolve;
+    });
+    const page = await Promise.race([
+      Home(),
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 1000)),
+    ]);
+    expect(page, "the page waited for a read that never settled").not.toBeNull();
+    await act(async () => {
+      render(page);
+    });
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toContain("Quant Strategies");
+    for (const label of ["Published strategies", "AUM tracked", "Introductions made"]) {
+      expect(statValue(label)).toBe("—");
+    }
+    await act(async () => {
+      answer({ count: 7, error: null });
+      await new Promise((r) => setTimeout(r, 0));
+    });
+    expect(statValue("Published strategies")).toBe("7+");
+    expect(statValue("AUM tracked")).toBe("$4.0M");
+  });
 });
 
 describe("landing social-proof stats", () => {
@@ -350,7 +389,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
     seeded.capture = new Promise<void>((resolve) => {
       release = resolve;
     });
-    await Home();
+    await settledHome();
     expect(seeded.afterCallbacks).toHaveLength(1);
     let settled = false;
     const held = Promise.resolve(seeded.afterCallbacks[0]()).then(() => {
@@ -374,7 +413,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
       new Promise<boolean>((resolve) => {
         releaseFlush = () => resolve(true);
       });
-    await Home();
+    await settledHome();
     expect(seeded.afterCallbacks).toHaveLength(1);
     let settled = false;
     const held = Promise.resolve(seeded.afterCallbacks[0]()).then(() => {
@@ -395,7 +434,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
   it("a rejecting flush never rejects the held work", async () => {
     seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
     sentryFlush.impl = () => Promise.reject(new Error("flush blew up"));
-    await Home();
+    await settledHome();
     await expect(Promise.resolve(seeded.afterCallbacks[0]())).resolves.toBeUndefined();
     expect(sentryFlush.calls).toHaveLength(1);
   });
@@ -403,7 +442,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
   it("distinct codes are all named: strategies 42501 plus aum 57014 tag code 42501,57014", async () => {
     seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
     seeded.aumError = TIMEOUT;
-    await Home();
+    await settledHome();
     expect(seeded.sentry).toHaveLength(1);
     expect(seeded.sentry[0].opts).toEqual({
       tags: { op: "getSocialProofStats", stat: "strategies,aum", code: "42501,57014" },
@@ -429,7 +468,7 @@ describe("landing capture: one held event per view, at most one per window (Phas
 
   it("a thrown read hands its one capture to after() too", async () => {
     seeded.strategiesCount = { get count(): number { throw new Error("boom"); }, error: null };
-    await Home();
+    await settledHome();
     expect(seeded.sentry).toHaveLength(1);
     expect(seeded.sentry[0].opts).toEqual({
       tags: { op: "getSocialProofStats", stat: "all" },
@@ -449,11 +488,11 @@ describe("landing capture: one held event per view, at most one per window (Phas
     const t0 = 1_000_000;
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(t0);
     try {
-      await Home();
+      await settledHome();
       expect(seeded.sentry).toHaveLength(1);
       expect(logged()).toBe(1);
       nowSpy.mockReturnValue(t0 + 1_000);
-      await Home();
+      await settledHome();
       expect(seeded.sentry).toHaveLength(1);
       expect(logged()).toBe(2);
     } finally {
@@ -466,13 +505,13 @@ describe("landing capture: one held event per view, at most one per window (Phas
     const t0 = 2_000_000;
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(t0);
     try {
-      await Home();
+      await settledHome();
       expect(seeded.sentry).toHaveLength(1);
       nowSpy.mockReturnValue(t0 + 59_999);
-      await Home();
+      await settledHome();
       expect(seeded.sentry).toHaveLength(1);
       nowSpy.mockReturnValue(t0 + 60_000);
-      await Home();
+      await settledHome();
       expect(seeded.sentry).toHaveLength(2);
     } finally {
       nowSpy.mockRestore();
@@ -483,11 +522,11 @@ describe("landing capture: one held event per view, at most one per window (Phas
     const t0 = 3_000_000;
     const nowSpy = vi.spyOn(Date, "now").mockReturnValue(t0);
     try {
-      await Home();
+      await settledHome();
       expect(seeded.sentry).toHaveLength(0);
       seeded.strategiesCount = { count: null, error: STRATEGIES_ERR };
       nowSpy.mockReturnValue(t0 + 1_000);
-      await Home();
+      await settledHome();
       expect(seeded.sentry).toHaveLength(1);
     } finally {
       nowSpy.mockRestore();
