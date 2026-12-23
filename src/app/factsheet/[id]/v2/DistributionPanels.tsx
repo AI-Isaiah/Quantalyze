@@ -535,7 +535,7 @@ export function CorrelationStripPanel() {
         })}
       </ResponsiveChartFrame>
       {/* Phase 308: each row's days and last price day, under the bars. */}
-      <dl className="grid grid-cols-[auto_1fr] gap-x-3 font-mono text-micro tabular-nums text-text-muted">
+      <dl className="factsheet-v2-print-grid grid grid-cols-[auto_1fr] gap-x-3 font-mono text-micro tabular-nums text-text-muted">
         {rows.map((r) => {
           const coverage = correlationCoverage(r);
           return coverage === null ? null : (
