@@ -147,7 +147,7 @@ function pairCellText(): string {
     <CompareCorrelationMatrix items={[matrixItem("a", 0), matrixItem("b", 1)]} />,
   );
   const row = container.querySelectorAll("tbody tr")[0];
-  return (row.querySelectorAll("td")[2] as HTMLElement).textContent ?? "";
+  return (row.querySelectorAll("td")[1] as HTMLElement).textContent ?? "";
 }
 
 describe("CompareCorrelationMatrix cells print no signed zero (D-02)", () => {
