@@ -45,7 +45,7 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 - **Saving the edit form leaves an audit entry** (`strategy.details_update`) with the stated AUM and capacity. The browser used to write them with no trace.
 
 ### Fixed (Phase 315, ended session)
-- **An ended session is named where a link is revoked, a strategy is submitted and a profile is saved.** A refused revoke said "Try again", and nothing said that the link was still open. The message opens the sign-in in a new tab, so typed details stay on the page, and it goes away once the person has signed in again. No connection is not called "signed out".
+- **An ended session is named where a link is revoked, a strategy is submitted and a profile is saved.** A refused revoke said "Try again", and nothing said that the link was still open. These three now say "Sign in again in another tab". In the strategy wizard the message opens the sign-in in a new tab, so typed details stay on the page, and it goes away once the person has signed in again. No connection is not called "signed out".
 - **A profile save that stored nothing reads as refused**, not as "saved".
 - **The wizard says only what it keeps.** The CSV wizard said "Draft saved", but only the strategy name survives a reload; it says "Name saved", and only when the browser stored it. Opening the wizard no longer shows "Progress saved" before anything was saved.
 - A failed link revoke in the scenario list is logged.
@@ -81,6 +81,9 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 ### Tests (#1658)
 - 27 new tests with figures worked out by hand. One runs an empty wallet whose trades or flows could not be read: no reason is stored for it, so the figures stay withheld. Each rule was taken out in turn: its test failed, and passed again with the rule back.
 - Three existing test files relied on a silent key being replaced; they now say that the key was disconnected.
+
+### Tests (SQL function gate)
+- Two entries of the list of known differences in `scripts/dump-sql-functions.ts` are deleted (`guard_reviewed_strategy_columns` and `require_approved_caller`). The re-dump of v0.133.162.105 brought both functions into the baseline, and the gate has failed every new migration PR since then.
 
 ### Notes (#1621)
 - `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
