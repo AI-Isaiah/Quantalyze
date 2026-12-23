@@ -128,6 +128,8 @@ export function WizardChrome({
     if (focusedStep.current === currentStep) return;
     focusedStep.current = currentStep;
     if (navigator.userActivation?.hasBeenActive === false) return;
+    // The step already chose, e.g. the field the server refused.
+    if (stepRef.current?.contains(document.activeElement)) return;
     const field = stepRef.current?.querySelector<HTMLElement>(
       "input:not([type=hidden]):not([type=file]):not([disabled]), select:not([disabled]), textarea:not([disabled])",
     );

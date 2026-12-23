@@ -238,7 +238,7 @@ describe("[154 / WIZCONT-01] /strategies/new/wizard — the page applies the bra
     getUserMock.mockResolvedValue({ data: { user: null } });
 
     await expect(renderPage()).rejects.toThrow(
-      "REDIRECT:/login?next=/strategies/new/wizard",
+      "REDIRECT:/login?next=%2Fstrategies%2Fnew%2Fwizard",
     );
     expect(readDraftMock).not.toHaveBeenCalled();
   });

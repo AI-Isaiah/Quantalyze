@@ -265,6 +265,20 @@ describe("WizardChrome: the phone's one line, and focus on a new step", () => {
     expect(screen.getByLabelText("Name")).toHaveFocus();
   });
 
+  it("leaves the focus where the new step put it, e.g. on a refused field", () => {
+    const { rerender } = render(at("submit", <button>Submit</button>));
+    rerender(
+      at(
+        "metadata",
+        <section>
+          <input aria-label="Name" />
+          <input aria-label="AUM" ref={(el) => el?.focus()} />
+        </section>,
+      ),
+    );
+    expect(screen.getByLabelText("AUM")).toHaveFocus();
+  });
+
   it("moves it to the heading of a step that only shows something", () => {
     const { rerender } = render(at("metadata", <input aria-label="Name" />));
     rerender(at("review", <section><h2>Review</h2><button>Continue</button></section>));

@@ -30,6 +30,19 @@ import { UUID_RE } from "@/lib/utils";
 // silently re-introduce the trap.
 
 describe("deriveWizardResumeOverrides — pure LS-derivation helper", () => {
+  // Phase 315. Both multi-key drafts have a null key, so the key gates cannot tell them apart.
+  it("a pointer to another draft does not lend its session id to the draft on screen", () => {
+    const pointer = {
+      strategyId: "draft-B",
+      wizardSessionId: "session-B",
+      step: "connect_key",
+      apiKeyId: null,
+      source: "api",
+    } as unknown as WizardLocalState;
+    expect(deriveWizardResumeOverrides(pointer, "api", "draft-A").wizardSessionId).toBeUndefined();
+    expect(deriveWizardResumeOverrides(pointer, "api", "draft-B").wizardSessionId).toBe("session-B");
+  });
+
   it("returns no overrides when loaded is null AND there is no draft (SSR + fresh client)", () => {
     expect(deriveWizardResumeOverrides(null, "csv", null)).toEqual({});
     expect(deriveWizardResumeOverrides(null, "api", null)).toEqual({});

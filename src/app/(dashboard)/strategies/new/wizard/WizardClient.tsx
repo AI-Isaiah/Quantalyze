@@ -1256,6 +1256,15 @@ export function WizardClient({
         setConfirmDelete(false);
         setDeleteState("idle");
         setShowResumeBanner(false);
+        // The address may still name the deleted draft (`?draft=`), and a reload would
+        // look for it instead of the new one.
+        if (!isContribution) {
+          window.history.replaceState(
+            null,
+            "",
+            `/strategies/new/wizard${source === "csv" ? "?source=csv" : ""}`,
+          );
+        }
       } else {
         console.error("[wizard] delete draft failed:", res.status, await res.text().catch(() => ""));
         captureToSentry(new Error(`wizard draft delete answered ${res.status}`), {
@@ -1385,7 +1394,9 @@ export function WizardClient({
           <div className="mb-4 rounded-md border border-border bg-page px-3 py-2 text-caption text-text-secondary">
             Your session expired. Your draft is saved.{" "}
             <a
-              href="/login?next=/strategies/new/wizard"
+              href={`/login?next=${encodeURIComponent(
+                `/strategies/new/wizard${source === "csv" ? "?source=csv" : strategyId ? `?draft=${strategyId}` : ""}`,
+              )}`}
               className="font-medium text-accent underline-offset-4 hover:underline"
             >
               Sign in again
@@ -1430,7 +1441,9 @@ export function WizardClient({
         {showResumeBanner && initialDraft && (
           <div className="mb-4 rounded-md border border-border bg-white px-4 py-3">
             <p className="text-body font-medium text-text-primary">
-              We saved your progress.
+              {initialDraft.name
+                ? `We saved your progress on "${initialDraft.name}".`
+                : "We saved your progress."}
             </p>
             <p className="mt-1 text-caption text-text-muted">
               {resumeBannerBody({

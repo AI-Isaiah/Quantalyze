@@ -428,11 +428,11 @@ describe("wizardErrors", () => {
       expect(CSV_PREVIEW_STEP_HEADINGS.subtitle).toBe(
         "Confirm we parsed your file correctly. Validation runs across every row in your file before you can continue.",
       );
-      expect(CSV_PREVIEW_STEP_HEADINGS.continueLabel).toBe("Submit strategy");
+      expect(CSV_PREVIEW_STEP_HEADINGS.continueLabel).toBe("Continue");
     });
 
     it("CSV_SUBMIT_STEP_HEADINGS exposes the heading, subtitle, and submit-CTA labels for CsvSubmitStep", () => {
-      expect(CSV_SUBMIT_STEP_HEADINGS.title).toBe("Review and submit");
+      expect(CSV_SUBMIT_STEP_HEADINGS.title).toBe("Submit for review");
       expect(CSV_SUBMIT_STEP_HEADINGS.subtitle).toBe(
         "The founder reviews CSV-uploaded strategies within 48 hours. You will receive an email when your listing is approved.",
       );

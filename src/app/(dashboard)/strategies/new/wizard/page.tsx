@@ -63,7 +63,9 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    redirect("/login?next=/strategies/new/wizard");
+    redirect(
+      `/login?next=${encodeURIComponent(`/strategies/new/wizard${draftId ? `?draft=${draftId}` : ""}`)}`,
+    );
   }
 
   // Pull the most recent wizard draft (if any). The WizardClient will
