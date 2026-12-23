@@ -2,15 +2,10 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20260418060747_bridge_outcomes.sql
--- --------------------------------------------------------------------------
--- STEP 3: updated_at + needs_recompute trigger
--- --------------------------------------------------------------------------
--- Mirrors migration 037's user_notes_set_updated_at trigger.
--- Extension: when UPDATE changes pivot columns (allocated_at, percent_allocated,
--- kind), the trigger also flips needs_recompute=TRUE and nulls out all delta
--- columns so the cron recomputes from scratch (D-16, D-17).
-CREATE OR REPLACE FUNCTION bridge_outcomes_set_updated_at()
+-- source migration: 20261224056000_bridge_outcomes_stay_valid_and_owned.sql
+-- ── D. measured deltas belong to what the row names ─────────────────────────
+-- Re-based on the only earlier definition, 20260418060747_bridge_outcomes.sql.
+CREATE OR REPLACE FUNCTION public.bridge_outcomes_set_updated_at()
 RETURNS TRIGGER
 LANGUAGE plpgsql
 SET search_path = public, pg_catalog
@@ -21,6 +16,9 @@ BEGIN
        NEW.allocated_at       IS DISTINCT FROM OLD.allocated_at
        OR NEW.percent_allocated IS DISTINCT FROM OLD.percent_allocated
        OR NEW.kind              IS DISTINCT FROM OLD.kind
+       OR NEW.strategy_id       IS DISTINCT FROM OLD.strategy_id
+       OR (NEW.match_decision_id IS NOT NULL
+           AND NEW.match_decision_id IS DISTINCT FROM OLD.match_decision_id)
      ) THEN
     NEW.needs_recompute       := TRUE;
     NEW.delta_30d             := NULL;
