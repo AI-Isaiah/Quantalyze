@@ -134,14 +134,17 @@ const ESCAPE_BOUNDARIES: readonly string[] = [
  */
 const ROLE_FREE_ESCAPE_BOUNDARIES: Readonly<Record<string, string>> = {
   "src/app/(dashboard)/strategies/error.tsx": "/profile",
+  "src/app/factsheet/[id]/error.tsx": "/browse",
+  "src/app/factsheet/[id]/not-found.tsx": "/browse",
 };
 
 /**
- * The only production importers of DISCOVERY_LANDING_ROUTE (R-02): the three
- * Discovery-labelled links plus the escape boundaries. None of them names
+ * The only production importers of DISCOVERY_LANDING_ROUTE (R-02): the four
+ * links into Discovery plus the escape boundaries. None of them names
  * ROLE_HOME_ROUTE.
  */
 const DISCOVERY_CONSTANT_CONSUMERS: readonly string[] = [
+  "src/app/(dashboard)/allocations/components/WatchlistPanel.tsx",
   "src/app/browse/BrowseDiscoveryLink.tsx",
   "src/components/factsheet/BackLink.tsx",
   "src/lib/factsheet/origin.ts",
@@ -164,6 +167,8 @@ const ADMIN_GUARDS: readonly string[] = [
   "src/app/(dashboard)/admin/for-quants-leads/page.tsx",
   "src/app/(dashboard)/admin/intros/page.tsx",
   "src/app/(dashboard)/admin/match/page.tsx",
+  "src/app/(dashboard)/admin/partner-import/page.tsx",
+  "src/app/(dashboard)/admin/partner-roi/page.tsx",
   "src/app/(dashboard)/admin/match/[allocator_id]/page.tsx",
   "src/app/(dashboard)/admin/match/eval/page.tsx",
   "src/app/(dashboard)/admin/partner-pilot/[partner_tag]/page.tsx",
@@ -233,7 +238,7 @@ describe("Phase 199 go-home call-site census (CD-01)", () => {
   });
 
   it("positive arm: every home site reads ROLE_HOME_ROUTE", () => {
-    expect(HOME_SITES.length).toBe(5 + 3 + 13);
+    expect(HOME_SITES.length).toBe(5 + 3 + 15);
     const without = HOME_SITES.filter((rel) => !code(rel).includes("ROLE_HOME_ROUTE"));
     expect(without).toEqual([]);
   });
@@ -258,7 +263,7 @@ describe("Phase 199 Discovery-constant arm (R-01, R-02)", () => {
       .filter(([, src]) => src.includes("DISCOVERY_LANDING_ROUTE"))
       .map(([rel]) => rel)
       .sort();
-    expect(DISCOVERY_CONSTANT_CONSUMERS.length).toBe(3 + 3);
+    expect(DISCOVERY_CONSTANT_CONSUMERS.length).toBe(4 + 3);
     expect(naming).toEqual([DEFAULT_ROUTE_FILE, ...DISCOVERY_CONSTANT_CONSUMERS].sort());
   });
 

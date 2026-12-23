@@ -371,7 +371,9 @@ run_lane() {
   [ ! -e "$PGD" ] || fail "--workdir already contains $PGD, and this lane would DELETE it on exit. Pass an empty workdir (every caller in this repo passes a fresh mktemp slot)."
   mkdir -p "$PGD"
   CREATED=1
-  initdb -D "$PGD/data" -U postgres --auth=trust -E UTF8 >/dev/null
+  # --no-sync here and fsync=off below: this cluster is deleted when the lane exits, so
+  # surviving a crash is worth nothing, and the runner waits for every sync. No gate reads it.
+  initdb --no-sync -D "$PGD/data" -U postgres --auth=trust -E UTF8 >/dev/null
   # -k '' => TCP only. A unix socket under a scratch path blows the 103-byte limit.
   # -w waits for startup; the harness's `sleep 2` here was a measured race.
   # -c shared_preload_libraries=pg_cron => pg_cron refuses to load outside
@@ -389,7 +391,7 @@ run_lane() {
   #    cron.job ROWS; no gate needs a tick (RESEARCH § Q3), so this deletes a
   #    per-lane nondeterminism for free.
   if ! pg_ctl -D "$PGD/data" \
-       -o "-p $PORT -c listen_addresses=127.0.0.1 -k '' -c shared_preload_libraries=pg_cron -c cron.database_name=postgres -c cron.max_running_jobs=0" \
+       -o "-p $PORT -c fsync=off -c listen_addresses=127.0.0.1 -k '' -c shared_preload_libraries=pg_cron -c cron.database_name=postgres -c cron.max_running_jobs=0" \
        -l "$PGD/pg.log" -w start >/dev/null; then
     pg_cron_diagnose_log
     fail "pg_ctl could not start the lane cluster on 127.0.0.1:$PORT (see $PGD/pg.log)"

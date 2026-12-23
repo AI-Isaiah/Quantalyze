@@ -2687,6 +2687,7 @@ export type Database = {
           created_at: string
           description: string | null
           disclosure_tier: string
+          draft_edited_at: string | null
           fingerprint: Json | null
           id: string
           is_example: boolean
@@ -2721,6 +2722,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           disclosure_tier?: string
+          draft_edited_at?: string | null
           fingerprint?: Json | null
           id?: string
           is_example?: boolean
@@ -2755,6 +2757,7 @@ export type Database = {
           created_at?: string
           description?: string | null
           disclosure_tier?: string
+          draft_edited_at?: string | null
           fingerprint?: Json | null
           id?: string
           is_example?: boolean

@@ -30,7 +30,9 @@ export function Modal({ open, onClose, onCancel, title, children }: ModalProps) 
       ref={dialogRef}
       onClose={onClose}
       onCancel={onCancel}
-      className="backdrop:bg-black/40 bg-transparent p-0 m-auto"
+      // Text styles inherit from where the dialog is mounted. Table rows set nowrap and right
+      // alignment, which ran long sentences out of the card.
+      className="backdrop:bg-black/40 bg-transparent p-0 m-auto whitespace-normal text-left"
     >
       <div className="bg-surface rounded-xl border border-border shadow-elevated w-full max-w-lg p-6">
         <div className="flex items-center justify-between mb-4">

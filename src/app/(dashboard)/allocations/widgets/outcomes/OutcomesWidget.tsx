@@ -154,7 +154,7 @@ function WidgetHeader({ pendingCount }: { pendingCount: number }) {
         </div>
       </div>
       <a
-        href="/holdings"
+        href="/allocations?tab=holdings"
         className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
         style={{
           borderColor: "var(--color-border)",
@@ -874,7 +874,7 @@ function OutcomesWidgetInner({
             Your replacement outcomes will appear here after you act on a suggestion
           </p>
           <a
-            href="/holdings"
+            href="/allocations?tab=holdings"
             className="inline-block rounded-md px-4 py-2 text-sm font-medium"
             style={{ backgroundColor: "var(--color-accent)", color: "var(--color-surface)" }}
           >
