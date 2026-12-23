@@ -405,12 +405,6 @@ export function ScenarioCompareTable({
                             {formatDay(c.metrics.effective_end)}
                           </>
                         ) : null}
-                        {c.leftOutCount ? (
-                          <span className="block font-sans">
-                            {c.leftOutCount} selected{" "}
-                            {c.leftOutCount === 1 ? "strategy" : "strategies"} not included
-                          </span>
-                        ) : null}
                       </span>
                     ) : (
                       <span className="block text-fixed-11 text-text-muted">
@@ -420,6 +414,14 @@ export function ScenarioCompareTable({
                         </span>
                       </span>
                     )}
+                    {/* Outside the verdict: a column under the sample floor still
+                        prints Cumulative Return and Max Drawdown. */}
+                    {c.leftOutCount ? (
+                      <span className="block text-fixed-11 text-text-muted">
+                        {c.leftOutCount} selected{" "}
+                        {c.leftOutCount === 1 ? "strategy" : "strategies"} not included
+                      </span>
+                    ) : null}
                   </td>
                 );
               })}

@@ -215,7 +215,7 @@ import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
 import type { ProvenanceTier } from "@/lib/design-tokens/trust-tier";
 import { deriveProvenance } from "../lib/provenance";
 import { liveBookFigures } from "../lib/book-figures";
-import { calendarFigures } from "../lib/calendar-figures";
+import { calendarFigures, calendarFiguresAlongside } from "../lib/calendar-figures";
 import { constituentCell, constituentFigure, parseConstituentRecord, UNKNOWN_CONSTITUENT_FIGURE, type ConstituentFigure, type SettledMetrics } from "../lib/constituent-figure";
 import { CoverageTimeline } from "./CoverageTimeline";
 import { DefaultChangeNote } from "./DefaultChangeNote";
@@ -4552,29 +4552,21 @@ export function ScenarioComposer({
     : deltaRecords !== undefined
       ? gateAnnualized(deltaRecords.book)
       : "null";
-  // A delta needs both sides to end on the same day. A window that ends in June is
-  // compared with the book's record up to June, not up to today; a book with no record
-  // in that year has no live side.
-  const scenarioLastDay = portfolioDaily.at(-1)?.date;
-  const liveCalendarFiguresToWindowEnd = useMemo(() => {
-    const upTo =
-      scenarioLastDay === undefined
-        ? []
-        : baselineEquityDailyReturns.filter((d) => d.date <= scenarioLastDay);
-    return upTo.at(-1)?.date.slice(0, 4) === scenarioLastDay?.slice(0, 4)
-      ? calendarFigures(upTo)
-      : { ytd_twr: null, max_drawdown_12m: null };
-  }, [baselineEquityDailyReturns, scenarioLastDay]);
+  // The deltas compare one period on both sides; see `calendarFiguresAlongside`.
+  const liveCalendarFiguresAlongside = useMemo(
+    () => calendarFiguresAlongside(baselineEquityDailyReturns, portfolioDaily),
+    [baselineEquityDailyReturns, portfolioDaily],
+  );
   const gatedLiveMetrics = useMemo<KpiStripMetrics>(
     () => ({
       ...liveMetricsForKpi,
-      ...liveCalendarFiguresToWindowEnd,
+      ...liveCalendarFiguresAlongside,
       // Phase 213 decision (d), UI-SPEC 4.3: the "Current allocation" tooltip's book
       // Sharpe reads the dash while a leg's probe is open (the delta it sits beside
       // is held).
       sharpe: legsPending ? null : gatedValue(liveFigures.sharpe, liveSharpeState),
     }),
-    [liveMetricsForKpi, liveCalendarFiguresToWindowEnd, liveFigures, liveSharpeState, legsPending],
+    [liveMetricsForKpi, liveCalendarFiguresAlongside, liveFigures, liveSharpeState, legsPending],
   );
 
   // -------------------------------------------------------------------------

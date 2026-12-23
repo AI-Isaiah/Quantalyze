@@ -128,6 +128,59 @@ describe("ScenarioComparePanel — strategies outside the allocation (311)", () 
     expect(screen.getAllByText("1 selected strategy not included")).toHaveLength(2);
   });
 
+  it("a strategy that is no longer available (404) is left out, not a reason to reload", async () => {
+    mount();
+    await act(async () => answer({ ok: false, status: 404 }));
+    await waitFor(() =>
+      expect(screen.getAllByText("1 selected strategy not included")).toHaveLength(2),
+    );
+    expect(screen.getAllByText(OWN_ALONE_DD)).toHaveLength(2);
+    expect(screen.queryByText(/Reload the page/)).toBeNull();
+  });
+
+  it("under the sample floor, and for a book key outside the window, the left-out line still shows", () => {
+    const K1 = "key-long";
+    const K2 = "key-late";
+    const bookDraft = {
+      ...draft,
+      addedStrategies: [],
+      toggleByScopeRef: {},
+      weightOverrides: {},
+      memberKeyIds: [K1, K2, "manager-key"],
+      window: { start: "2025-01-01", end: "2025-02-14" }, // 45 days, before K2 starts
+    };
+    render(
+      <ScenarioComparePanel
+        selectedRows={[
+          { ...row("A"), draft: bookDraft },
+          { ...row("B"), draft: bookDraft },
+        ]}
+        includeLiveBook={false}
+        payload={
+          {
+            ...payload,
+            holdingsSummary: [K1, K2].map((id) => ({
+              symbol: "BTC",
+              venue: "binance",
+              holding_type: "spot",
+              value_usd: 100,
+              api_key_id: id,
+            })),
+            perKeyReturnsByApiKeyId: {
+              [K1]: SERIES[OWN],
+              [K2]: series("2025-03-01", 100, [0.001]),
+            },
+            eligibleApiKeyIds: [K1, K2, "manager-key"],
+            contributingApiKeyIds: [K1, K2],
+          } as unknown as ScenarioComparePanelProps["payload"]
+        }
+      />,
+    );
+    // K2 only: the manager key is kept out on purpose and is not "left out".
+    expect(screen.getAllByText("1 selected strategy not included")).toHaveLength(2);
+    expect(screen.getAllByText(/Not enough history/i).length).toBeGreaterThan(0);
+  });
+
   it("a strategy that is switched off is neither fetched nor waited for", () => {
     const off = { ...row("A"), draft: { ...draft, toggleByScopeRef: { [OWN]: true, [ADDED]: false } } };
     render(

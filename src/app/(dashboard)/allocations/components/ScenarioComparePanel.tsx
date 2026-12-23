@@ -275,7 +275,9 @@ interface FetchedStrategy {
  * 311 D-01: the returns of a strategy that is not in the allocation, read the way
  * the composer reads them (`fetchAddedReturns`): the USD series for a strategy
  * recorded in a coin, the asset class for the blend clock, the tiny-base days.
- * Anything but a 200 with a series array is "failed", never an empty series.
+ * A 404 means it is no longer available to this allocator: no series, so the column
+ * says it is left out, as the shared page does, and no reload would change that. Any
+ * other answer but a 200 with a series array is "failed", never an empty series.
  */
 async function fetchStrategy(
   id: string,
@@ -283,6 +285,12 @@ async function fetchStrategy(
 ): Promise<FetchedStrategy | "failed"> {
   try {
     const res = await fetch(`/api/strategies/${encodeURIComponent(id)}/returns`, { signal });
+    if (res.status === 404) {
+      return {
+        returns: [],
+        metadata: { disclosure_tier: "public", cagr: null, sharpe: null, asset_class: null },
+      };
+    }
     if (!res.ok) throw new Error(`returns route responded ${res.status}`);
     const d = (await res.json()) as Record<string, unknown>;
     if (!Array.isArray(d?.daily_returns)) {
@@ -437,15 +445,27 @@ export function ScenarioComparePanel({
             normalized,
             liveInputs,
           );
-          // The engine's own member set; on the union path it lists a strategy with
-          // no returns too, so an empty series counts as left out.
+          // The engine's own member set; on the union path it lists a unit with no
+          // returns too, so an empty series counts as left out. Book keys count as in
+          // the composer: only the ones its engine would blend.
           const memberIds = metrics.member_ids;
+          const contributing =
+            liveInputs.contributingApiKeyIds ?? liveInputs.eligibleApiKeyIds ?? [];
+          const activeIds = [
+            ...activeAddedIds(normalized),
+            ...(normalized.memberKeyIds ?? []).filter(
+              (id) =>
+                contributing.includes(id) && normalized.toggleByScopeRef[id] !== false,
+            ),
+          ];
           const leftOutCount = memberIds
-            ? activeAddedIds(normalized).filter(
-                (id) =>
-                  !memberIds.includes(id) ||
-                  liveInputs.addedStrategyReturnsLookup[id]?.length === 0,
-              ).length
+            ? activeIds.filter((id) => {
+                const series =
+                  liveInputs.addedStrategyReturnsLookup[id] ??
+                  liveInputs.perKeyReturnsByApiKeyId?.[id] ??
+                  [];
+                return !memberIds.includes(id) || series.length === 0;
+              }).length
             : 0;
           return {
             name: row.name,

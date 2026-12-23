@@ -9,9 +9,9 @@ From the production role walk of 2026-12-22, problems 1 and 4. No migration. No 
 
 ### Fixed
 - **One window and one member set** for the composer, the saved scenario and the shared page: the window the user set, else the common period of the selected strategies, whatever order the returns arrive in. One fixture runs through all three readers. A window the user set is never moved.
-- **YTD TWR in a scenario is the return since 1 January**, not the whole-period return. The cell beside it had the same fault: **Max DD 12m** now covers the last 12 months. A window that starts after 1 January shows a dash and says so. The "vs current allocation" side of both uses the allocation's own daily returns up to the scenario's last day, and is a dash when there are none.
+- **YTD TWR in a scenario is the return since 1 January**, not the whole-period return. The cell beside it had the same fault: **Max DD 12m** now covers the last 12 months. A window that starts after 1 January shows a dash and says so. The "vs current allocation" side of both covers the same period as the scenario, and is a dash when the allocation's own record does not reach that far.
 - **A strategy that is left out is said.** The composer's blend line counts selected strategies that are not in the figures. The shared page names them. A strategy still loading is no longer listed as "outside window".
-- **The compare table shows the whole scenario.** It had no returns for a strategy that is not in the allocation and printed the remaining ones as if they were the scenario. It now loads them, prints no figure until they are in, and says when a selected strategy has none.
+- **The compare table shows the whole scenario.** It had no returns for a strategy that is not in the allocation and printed the remaining ones as if they were the scenario. It now loads them, prints no figure until they are in, and each column says how many selected strategies or keys it leaves out, one that is no longer available included.
 - **More than five added strategies load.** `GET /api/strategies/[id]/returns` shared the 5 per minute budget of sensitive writes, so the sixth failed on every reload. It has its own limit of 60 per minute.
 - **The shared page no longer sends the name of a strategy that has no published returns.** It is counted, not named.
 
