@@ -533,6 +533,13 @@ export function deriveSeriesBundle(
   const from = args.headlineCoversFrom;
   const spanAl =
     from != null ? alignComparators(dates.filter((d) => d >= from), args.benchmarkPrices, args.tinyBaseDays) : null;
+  // One absent day before the span is the guard day itself. After a longer gap the first return may
+  // be a stored mark that covers several absent days (the engine keeps the guard rows and compounds
+  // the benchmark over those days; this series has no row for either), so its pair is left out.
+  const spanStart = from != null ? dates.findIndex((d) => d >= from) : -1;
+  if (spanAl && spanStart > 0 && Date.parse(dates[spanStart]) - Date.parse(dates[spanStart - 1]) > 2 * 86_400_000) {
+    for (const a of Object.values(spanAl)) if (a) a.paired[0] = false;
+  }
 
   // Phase 103 (MTM-04, correction) — correlations + the pairwise matrix are
   // derived HERE, per basis, NOT top-level cash. A correlation is

@@ -368,3 +368,35 @@ describe("169.5-01 D-59: a comparator's summary annualizes on the smaller of the
     expect(firstClose.returns[1]).toBeCloseTo(0.040000000000000036, 12);
   });
 });
+
+/**
+ * Phase 308. The strategy earns exactly 0.75 of BTC's move over every interval of the headline
+ * span, so beta is 0.75 by construction. After a gap of more than one absent day the span's first
+ * return may cover several days, and the payload cannot tell: pairing it with BTC's one-day move
+ * (here +1% for a four-day +8%) would report a beta nobody earned.
+ */
+describe("Phase 308: the first pair of a headline span after a break", () => {
+  const before = days("2026-01-01", "2026-03-31");
+  const after = days("2026-04-05", "2026-04-25");
+
+  function beta(gap: string[]) {
+    const btcMove = (d: string) => (after.includes(d) && d !== after[0] ? (dow(d) % 2 ? 0.01 : -0.01) : 0.01);
+    let c = 100;
+    const btc = days("2025-12-31", "2026-04-25").map((date) => ({ date, close: (c *= 1 + btcMove(date)) }));
+    const dates = [...before, ...days("2026-04-01", "2026-04-04").filter((d) => !gap.includes(d)), ...after];
+    const rows = dates.map((date) => ({
+      date,
+      value: date < after[0] ? 0.002 : date === after[0] && gap.length > 1 ? 0.06 : 0.75 * btcMove(date),
+    }));
+    const p = buildFactsheetPayload(STRATEGY, rows, {
+      benchmarkPrices: opt(btc),
+      dataQuality: { composite: false, insufficientWindow: false, twrChainBroken: true, headlineCoversFrom: after[0] },
+    })!;
+    return p.comparators.btc.joint!;
+  }
+
+  it("is left out after a longer gap, and kept when only the guard day is absent", () => {
+    expect(beta(["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"]).beta).toBeCloseTo(0.75, 10);
+    expect(beta(["2026-04-04"]).beta).toBeCloseTo(0.75, 10);
+  });
+});
