@@ -2,7 +2,7 @@
 
 ## [0.133.162.131] - 2026-12-23 — Phase 315 APPPAGES PR-2: My allocation, Compare, the wizard and Strategies look finished and work on a phone
 
-No migration, no figure moves. Contains #1621, #1623 (the shared parts), #1627 and #1619: merge those first.
+No migration, no figure moves. Goes after #1621.
 
 ### Fixed
 - **Every unfinished or returned draft is in the banner, not only the newest.** A manager with two returned strategies saw the feedback for one. Each has its own way back into the wizard (`?draft=<id>`), and the ones with feedback come first.

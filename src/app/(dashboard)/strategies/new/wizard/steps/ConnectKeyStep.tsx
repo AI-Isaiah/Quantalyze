@@ -446,6 +446,8 @@ export interface ConnectKeyDraft {
 
 export interface ConnectKeyStepProps {
   wizardSessionId: string;
+  /** False in the add-a-strategy drawer: it has its own CSV switch, and the card's link leaves it. */
+  csvCard?: boolean;
   onSuccess: (result: ConnectKeySuccess) => void;
   /**
    * Phase 88 / ONB-01 (A1). Optional slot rendered between the primary CTA and
@@ -630,6 +632,7 @@ export function ConnectKeyStep({
   onDraftChange,
   preselectKey = null,
   onUseDifferentKey,
+  csvCard = true,
 }: ConnectKeyStepProps) {
   // 162-06 — seeded from the preselect when there is one. The credential form is
   // not rendered in that state, so this is not a form default: it is the venue
@@ -1863,7 +1866,7 @@ export function ConnectKeyStep({
           </p>
         </fieldset>
 
-        <CsvEscapeHatchCard />
+        {csvCard && <CsvEscapeHatchCard />}
 
         <Input
           label={keyLabel}

@@ -171,8 +171,9 @@ vi.mock("./steps/MultiKeyConnectStep", () => ({
       heldSession?: boolean;
     }) => void;
     onDirtyChange?: (dirty: boolean) => void;
+    csvCard?: boolean;
   }) => (
-    <div data-testid="mock-connect-step">
+    <div data-testid="mock-connect-step" data-csv-card={String(props.csvCard)}>
       <span data-testid="connect-session">{props.wizardSessionId}</span>
       {/* F1: drive handleConnectSuccess (a re-connect after a member change).
           WizardClient must invalidate any cached syncSnapshot on this path. */}
@@ -1267,6 +1268,14 @@ describe("[110-03] WizardClient — contribution-mode terminal paths", () => {
     await waitFor(() => expect(onSuccess).toHaveBeenCalledWith("strat-final"));
     expect(pushMock).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it("offers the CSV card to a manager and not in the drawer, whose own switch does that", () => {
+    const { unmount } = render(<WizardClient initialDraft={null} />);
+    expect(screen.getByTestId("mock-connect-step").dataset.csvCard).toBe("true");
+    unmount();
+    render(<WizardClient initialDraft={null} entryContext="contribution" onClose={vi.fn()} />);
+    expect(screen.getByTestId("mock-connect-step").dataset.csvCard).toBe("false");
   });
 
   it("defaults entryContext to 'manager' and keeps the /strategies navigation when no override is given", async () => {

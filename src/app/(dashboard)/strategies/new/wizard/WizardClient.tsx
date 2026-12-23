@@ -1523,6 +1523,7 @@ export function WizardClient({
               // frozen WizardClient.test.tsx passes unmodified).
               <MultiKeyConnectStep
                 wizardSessionId={wizardSessionId}
+                csvCard={!isContribution}
                 onSuccess={handleConnectSuccess}
                 draftStrategyId={strategyId}
                 // Phase 94.1 / F2 — dirty signal gates forward stepper jumps.

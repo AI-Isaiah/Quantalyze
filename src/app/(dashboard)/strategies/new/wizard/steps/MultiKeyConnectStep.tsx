@@ -560,6 +560,8 @@ function computeValidation(panels: PanelState[]): {
 
 export interface MultiKeyConnectStepProps {
   wizardSessionId: string;
+  /** False in the add-a-strategy drawer: it has its own CSV switch, and the card's link leaves it. */
+  csvCard?: boolean;
   onSuccess: (result: ConnectKeySuccess) => void;
   /**
    * WIZ-02: the composite draft's strategy id, threaded from WizardClient so a
@@ -645,6 +647,7 @@ export function MultiKeyConnectStep({
   onDirtyChange,
   preselectKey = null,
   onUseDifferentKey,
+  csvCard = true,
 }: MultiKeyConnectStepProps) {
   const [mode, setMode] = useState<"single" | "multi">("single");
   const [panels, setPanels] = useState<PanelState[]>([]);
@@ -1810,6 +1813,7 @@ export function MultiKeyConnectStep({
         )}
         <ConnectKeyStep
           wizardSessionId={wizardSessionId}
+          csvCard={csvCard}
           onSuccess={onSuccess}
           onDraftChange={onSingleDraftChange}
           preselectKey={preselectKey}
@@ -1967,7 +1971,7 @@ export function MultiKeyConnectStep({
         </Button>
       </div>
 
-      <CsvEscapeHatchCard />
+      {csvCard && <CsvEscapeHatchCard />}
 
       <div
         role="status"
