@@ -817,7 +817,11 @@ class TestLoopFailureIsolation:
                     raise RuntimeError("reclaim RPC blip")
                 shutdown.set()
 
-            with patch("main_worker.watchdog_tick", new=_flaky_tick):
+            with (
+                patch("main_worker.watchdog_tick", new=_flaky_tick),
+                patch("main_worker.page_readmit_exhaustions", new=AsyncMock()),
+                patch("main_worker.check_in_ops_staleness", new=AsyncMock()),
+            ):
                 loop_task = asyncio.create_task(watchdog_loop(interval=0.01))
                 done, pending = await asyncio.wait({loop_task}, timeout=2.0)
                 for p in pending:
@@ -831,6 +835,43 @@ class TestLoopFailureIsolation:
             assert loop_task.exception() is None, (
                 f"tick exception escaped watchdog_loop: {loop_task.exception()!r}"
             )
+        finally:
+            restore()
+
+    @pytest.mark.asyncio
+    async def test_watchdog_loop_checks_in_on_each_pass_and_survives_it_raising(self) -> None:
+        """Phase 306 D-27: the check-in runs on every pass, also when the tick and the
+        readmit reader fail, and a failing check-in cannot end the loop."""
+        from main_worker import watchdog_loop
+
+        shutdown, restore = self._fresh_shutdown()
+        try:
+            calls = 0
+
+            async def _check_in() -> bool:
+                nonlocal calls
+                calls += 1
+                if calls == 3:
+                    shutdown.set()
+                raise RuntimeError("fixture: check-in blew up")
+
+            failing = AsyncMock(side_effect=RuntimeError("fixture: another task blew up"))
+            with (
+                patch("main_worker.watchdog_tick", new=failing),
+                patch("main_worker.page_readmit_exhaustions", new=failing),
+                patch("main_worker.check_in_ops_staleness", new=_check_in),
+            ):
+                loop_task = asyncio.create_task(watchdog_loop(interval=0.01))
+                done, pending = await asyncio.wait({loop_task}, timeout=2.0)
+                for p in pending:
+                    p.cancel()
+
+            assert loop_task in done, "watchdog_loop hung"
+            assert loop_task.exception() is None, (
+                f"check-in exception escaped watchdog_loop: {loop_task.exception()!r}"
+            )
+            assert calls == 3, f"the check-in ran {calls} time(s) in 3 passes"
+            assert failing.await_count == 6
         finally:
             restore()
 
