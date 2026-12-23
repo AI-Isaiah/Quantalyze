@@ -405,7 +405,7 @@ export function AllocateDialog({
               // re-open exactly the hazard this closes.
               //
               // 151 review E7 — WCAG 1.4.11 (≥3:1 non-text contrast). This was
-              // `focus:ring-accent/20`, a 20%-alpha ring that measures ~1.3:1
+              // `focus:ring-accent`, a 20%-alpha ring that measures ~1.3:1
               // against `bg-surface` — an indicator a sighted keyboard user
               // cannot see, on the money field of the phase's primary CTA. It
               // also dropped the `border-focus` companion every shared input

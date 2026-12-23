@@ -33,7 +33,7 @@ export function MandateChipGroup<T extends string>({
 }: Props<T>) {
   const activeClass =
     variant === "negative"
-      ? "border-negative bg-negative/10 text-negative"
+      ? "border-negative bg-surface text-negative"
       : "border-accent bg-accent/10 text-accent";
   return (
     <div className="space-y-1">
@@ -43,7 +43,7 @@ export function MandateChipGroup<T extends string>({
           <button
             type="button"
             onClick={onReset}
-            className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20"
+            className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Reset
           </button>
@@ -59,7 +59,7 @@ export function MandateChipGroup<T extends string>({
               role="checkbox"
               aria-checked={active}
               onClick={() => onToggle(value)}
-              className={`rounded-md border px-2.5 py-1.5 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20 ${
+              className={`rounded-md border px-2.5 py-1.5 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-accent ${
                 active
                   ? `${activeClass} font-medium`
                   : "border-border bg-surface text-text-secondary hover:border-border-focus hover:text-text-primary"

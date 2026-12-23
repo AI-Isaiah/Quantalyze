@@ -56,7 +56,7 @@ type Severity = "high" | "medium" | "low";
 
 const SEVERITY_DOT: Record<Severity, string> = {
   high: "bg-negative",
-  medium: "bg-amber-500",
+  medium: "bg-warning",
   low: "bg-text-muted",
 };
 

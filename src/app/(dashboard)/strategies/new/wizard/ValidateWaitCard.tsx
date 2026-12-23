@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 
+import { Button } from "@/components/ui/Button";
 import { LiveRegion } from "@/components/ui/LiveRegion";
 import { EXCHANGE_DISPLAY, venueIsSerialized } from "@/lib/closed-sets";
 import {
@@ -280,37 +281,9 @@ export function ValidateWaitCard({
 
       {showStopWaiting && (
         <div className="mt-2">
-          {/*
-            ⚠️ A PLAIN `<button>`, NOT `<Button variant="ghost" size="sm">` — a conflict
-            surfaced and resolved (Rule 7), not blended.
-
-            The UI-SPEC specifies the shared `Button`. But `ui/Button.tsx:35` hard-codes
-            `focus-visible:ring-accent/50` on EVERY variant, and `cn` (`lib/utils.ts:72`)
-            is a plain `filter(Boolean).join(" ")` — NOT tailwind-merge — so a caller
-            cannot override it; a passed className merely appends a losing declaration.
-            UI-SPEC forbidden item #9 forbids a `/50` ring on a control this phase
-            creates (a 50%-alpha accent ring is far under WCAG 1.4.11's 3:1 floor), and
-            the same contract ⛔ forbids fixing `Button.tsx` here, because
-            `AllocateDialog.test.tsx`'s focus sweep carves it out BY IDENTITY and asserts
-            it still carries `ring-accent/50`.
-
-            So the classes below are the ghost variant's own look (`text-text-secondary
-            hover:bg-page`) plus size `sm` (`px-3 py-1.5 text-caption`), VERBATIM, so the
-            day `Button.tsx` is fixed this becomes a drop-in swap with no visual delta —
-            and the focus contract is written out at full opacity with `ring-inset`.
-            ⚠️ Known and accepted: `hover:bg-page` is a no-op against this card's own
-            `bg-page`. Copying the ghost variant exactly is what keeps the future swap
-            free; the keyboard affordance (the ring) is the one that carries the
-            accessibility argument, and it is correct. Logged in TODOS.md with the
-            `Button` item.
-          */}
-          <button
-            type="button"
-            onClick={onStopWaiting}
-            className="inline-flex items-center justify-center rounded-md px-3 py-1.5 text-caption font-medium text-text-secondary transition-colors hover:bg-page focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
-          >
+          <Button type="button" variant="ghost" size="sm" onClick={onStopWaiting}>
             {STOP_WAITING_LABEL}
-          </button>
+          </Button>
         </div>
       )}
 

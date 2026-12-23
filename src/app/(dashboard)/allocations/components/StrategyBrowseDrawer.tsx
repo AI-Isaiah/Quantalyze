@@ -164,9 +164,9 @@ const TIER_CLASS: Record<MandateFitTier, string> = {
 };
 
 const TIER_BG: Record<MandateFitTier, string> = {
-  green: "rgba(21,128,61,0.10)",
-  yellow: "rgba(217,119,6,0.10)",
-  red: "rgba(220,38,38,0.10)",
+  green: "rgba(21,128,61,0.05)",
+  yellow: "rgba(180,83,9,0.05)",
+  red: "rgba(220,38,38,0.04)",
 };
 
 /**
@@ -605,7 +605,7 @@ export function StrategyBrowseDrawer({
               type="button"
               onClick={onAddOwn}
               data-testid="browse-connect-own"
-              className="mt-3 inline-flex items-center rounded-md border border-accent px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+              className="mt-3 inline-flex items-center rounded-md border border-accent px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Connect a key
             </button>
@@ -832,7 +832,7 @@ export function StrategyBrowseDrawer({
                 type="button"
                 onClick={onAddOwn}
                 data-testid="browse-contribute-own"
-                className="text-sm text-accent underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                className="text-sm text-accent underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 Can&apos;t find it? Add your own
               </button>

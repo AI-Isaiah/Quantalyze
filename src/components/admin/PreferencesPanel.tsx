@@ -359,7 +359,7 @@ export function PreferencesPanel({
                     // reserved for the "Preferred …" inclusion groups).
                     className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
                       active
-                        ? "border-negative bg-negative/10 text-negative"
+                        ? "border-negative bg-surface text-negative"
                         : "border-border bg-surface text-text-secondary hover:border-border-focus"
                     }`}
                   >
@@ -435,7 +435,7 @@ export function PreferencesPanel({
                     onClick={() => toggle(excludedExchanges, exchange, setExcludedExchanges)}
                     className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
                       active
-                        ? "border-negative bg-negative/10 text-negative"
+                        ? "border-negative bg-surface text-negative"
                         : "border-border bg-surface text-text-secondary hover:border-border-focus"
                     }`}
                   >

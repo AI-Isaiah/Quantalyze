@@ -482,7 +482,7 @@ export function SavedScenariosList({
               <label className="flex items-center gap-2 cursor-pointer">
                 <input
                   type="checkbox"
-                  className="h-4 w-4 rounded border-border text-accent focus:ring-2 focus:ring-accent/50"
+                  className="h-4 w-4 rounded border-border text-accent focus:ring-2 focus:ring-accent"
                   checked={includeLiveBook}
                   onChange={() => toggleSelected(LIVE_BOOK_KEY)}
                   aria-label="Live allocation"
@@ -512,7 +512,7 @@ export function SavedScenariosList({
                   <div className="flex items-center gap-2 min-w-0">
                     <input
                       type="checkbox"
-                      className="h-4 w-4 rounded border-border text-accent focus:ring-2 focus:ring-accent/50"
+                      className="h-4 w-4 rounded border-border text-accent focus:ring-2 focus:ring-accent"
                       checked={selected.has(row.id)}
                       onChange={() => toggleSelected(row.id)}
                       aria-label={row.name}
@@ -527,7 +527,7 @@ export function SavedScenariosList({
                             setRenameValue(e.target.value);
                             setRenameError(null);
                           }}
-                          className="rounded-md border border-border px-2 py-1 text-sm focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/50"
+                          className="rounded-md border border-border px-2 py-1 text-sm focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent"
                         />
                         {renameError && (
                           <span className="text-xs text-negative">

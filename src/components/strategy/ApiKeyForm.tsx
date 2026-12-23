@@ -176,7 +176,7 @@ export function ApiKeyForm({
                 onClick={() => setShowSecret((s) => !s)}
                 aria-pressed={showSecret}
                 aria-label={showSecret ? "Hide API secret" : "Show API secret"}
-                className="absolute bottom-0 right-0 flex h-[44px] items-center px-3 text-micro font-mono uppercase tracking-[0.14em] text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/20"
+                className="absolute bottom-0 right-0 flex h-[44px] items-center px-3 text-micro font-mono uppercase tracking-[0.14em] text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {showSecret ? "Hide" : "Show"}
               </button>

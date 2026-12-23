@@ -319,7 +319,7 @@ export function RequestIntroButton({
                       id="mandate-asset-class"
                       value={assetClass}
                       onChange={(e) => setAssetClass(e.target.value as AssetClass)}
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent"
                     >
                       <option value="">— No preference —</option>
                       {ASSET_CLASS_OPTIONS.map((opt) => (
@@ -366,7 +366,7 @@ export function RequestIntroButton({
                       id="mandate-aum-range"
                       value={aumRange}
                       onChange={(e) => setAumRange(e.target.value as AumRange)}
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent"
                     >
                       <option value="">— No preference —</option>
                       {AUM_RANGE_OPTIONS.map((opt) => (

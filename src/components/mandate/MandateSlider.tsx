@@ -148,7 +148,7 @@ export function MandateSlider({
             <button
               type="button"
               onClick={onReset}
-              className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20"
+              className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
             >
               Reset
             </button>
