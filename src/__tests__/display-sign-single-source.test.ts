@@ -1081,8 +1081,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/lib/utils.ts": {
     R5: {
-      count: 7,
-      reason: "STRATEGY_PALETTE's red series swatch (series identity) and the alert-severity maps SEVERITY_STYLES (text and `bg-negative/10`, for critical and high) / SEVERITY_HEX: severity categories keyed by AlertSeverity, not a sign.",
+      count: 2,
+      reason: "SEVERITY_HEX's `critical` and `high`: alert-severity categories keyed by AlertSeverity, not a sign.",
     },
     R6: {
       count: 8,
