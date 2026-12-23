@@ -1,14 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { purgeAppNamespacedStorage } from "@/lib/storage-namespaces";
 
 export function SignOutButton() {
   const router = useRouter();
+  const [failed, setFailed] = useState(false);
 
   async function handleSignOut() {
+    setFailed(false);
     const supabase = createClient();
     // T-13-02-01 cross-account isolation: purge every app-namespaced
     // localStorage entry before the auth round-trip so a shared device
@@ -21,6 +25,7 @@ export function SignOutButton() {
     const { error } = await supabase.auth.signOut();
     if (error) {
       console.error("Sign out failed:", error.message);
+      setFailed(true);
       return;
     }
     router.push("/login");
@@ -28,8 +33,11 @@ export function SignOutButton() {
   }
 
   return (
-    <Button variant="secondary" onClick={handleSignOut}>
-      Sign out
-    </Button>
+    <div className="space-y-2">
+      <Button variant="secondary" onClick={handleSignOut}>
+        Sign out
+      </Button>
+      {failed && <FormError>You are still signed in. Try again.</FormError>}
+    </div>
   );
 }

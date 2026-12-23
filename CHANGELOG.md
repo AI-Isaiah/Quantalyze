@@ -2,7 +2,7 @@
 
 ## [0.133.162.80] - 2026-12-23 — Phase 315 APPPAGES PR-2: My allocation, Compare, the wizard and Strategies look finished and work on a phone
 
-No migration, no figure moves. Contains #1621, #1623 (the shared parts) and #1619: merge those first.
+No migration, no figure moves. Contains #1621, #1623 (the shared parts), #1627 and #1619: merge those first.
 
 ### Fixed
 - **Every unfinished or returned draft is in the banner, not only the newest.** A manager with two returned strategies saw the feedback for one. Each has its own way back into the wizard (`?draft=<id>`), and the ones with feedback come first.
@@ -17,6 +17,7 @@ No migration, no figure moves. Contains #1621, #1623 (the shared parts) and #161
 - **A comparison no longer drops strategies in silence.** A link to four could show three. The page says how many are no longer available. An id that is not a uuid counts as one of those and is not sent to the database.
 - The correlation grid uses the colour scale of the scenario heatmap, so the same number means the same in both. Hover is CSS.
 - **An introduction asked for from a replacement suggestion reads like a sentence.** The manager got an internal strategy id and a bare score.
+- **A sign-out that failed says so.** The button did nothing visible, and the session stayed open.
 
 ### Changed
 - **The wizard on a phone starts with its form.** Five stacked steps filled the first screen; there is one line, "Step 2 of 5: Verify data", and a bar.
@@ -120,6 +121,27 @@ No migration, and no figure moves.
 
 ### Notes
 - The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
+
+## [0.133.162.72] - 2026-12-23 — A signed-out change is no longer reported as saved
+
+### Root cause
+- The proxy answered every signed-out request with a redirect to the login page, API calls included. A browser `fetch` follows that redirect and reads the login page as a 200, so a screen that checks only for success said "saved" when nothing was. Seen on production for the account deletion request, the mandate, the watchlist star and the last wizard step.
+
+### Fixed
+- **A signed-out call to a protected `/api` route answers 401 with a short JSON body** (`src/proxy.ts`). Its code is `DASHBOARD_SIGNED_OUT`, which our routes already send for this, so the rename, ownership, key secret and allocation dialogs show their existing "You are signed out." text. Pages still redirect to the login page, and so does an API link opened as a page, such as the one in an alert email.
+- **The account deletion request, the mandate and the last wizard step say that you are signed out**, and what you typed stays on the page. The wizard's answers exist only on its page, so that step asks you to sign in again in another tab. The watchlist star already had the right text for a 401.
+- **Deleting a wizard draft no longer looks successful when it failed.** The dialog closed on any error while the draft and its linked key were still stored. It now stays open and says that the draft was not deleted.
+- The weight optimizer, the replacement intro and the intro responses say "signed out" too, instead of blaming the selected strategies or the account's permissions.
+- A refused deletion request shows the reason instead of the raw JSON answer.
+
+### Removed
+- The private link button's own check for the login redirect, which can no longer happen.
+
+### Tests
+- The proxy test covers the four calls seen on production and the API paths that must never become public. Each changed screen has a test that fails on its old source. Two browser specs that expected the redirect now expect the 401.
+
+### Notes
+- Public API routes, scheduled jobs and the digest never reach this check and are unchanged. `/api/webhooks/resend` is not a public route, so it was already unreachable; it now answers 401 instead of a redirect.
 
 ## [0.133.162.48] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 9a0ca10e
 

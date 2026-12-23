@@ -82,7 +82,8 @@ function humanizeIntroError(status: number | null, code: string | null = null): 
     return "We could not check your attestation. Try again in a minute.";
   }
   if (status === 429) return "Too many requests — try again in a minute.";
-  if (status === 401 || status === 403) return "You don't have permission to request this intro.";
+  if (status === 401) return "You are signed out. Sign in again to request this intro.";
+  if (status === 403) return "You don't have permission to request this intro.";
   if (status === 400) return "Couldn't request intro — please reload and retry.";
   return "Couldn't reach the server — retry shortly.";
 }

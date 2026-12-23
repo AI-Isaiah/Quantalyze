@@ -1267,9 +1267,11 @@ export function WizardClient({
         }
       } else {
         console.error("[wizard] delete draft failed:", res.status, await res.text().catch(() => ""));
-        captureToSentry(new Error(`wizard draft delete answered ${res.status}`), {
-          tags: { area: "wizard-delete-draft" },
-        });
+        if (res.status !== 401) {
+          captureToSentry(new Error(`wizard draft delete answered ${res.status}`), {
+            tags: { area: "wizard-delete-draft" },
+          });
+        }
         setDeleteState("failed");
       }
     } catch (err) {
@@ -1378,7 +1380,7 @@ export function WizardClient({
         currentStep={step}
         savedAt={savedAt}
         canDelete={Boolean(strategyId)}
-        onDeleteDraft={() => setConfirmDelete(true)}
+        onDeleteDraft={handleStartFresh}
         onRequestCall={handleOpenRequestCall}
         toastKey={toastKey}
         steps={source === "csv" ? WIZARD_STEPS_CSV : undefined}
@@ -1964,7 +1966,8 @@ export function WizardClient({
         {deleteState === "failed" && (
           <div className="mt-3">
             <FormError>
-              We could not confirm that the draft was deleted. Try again.
+              We could not confirm that the draft was deleted. If you are signed
+              out, sign in again in another tab, then try again.
             </FormError>
           </div>
         )}

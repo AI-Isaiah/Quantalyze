@@ -1424,11 +1424,15 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     );
   });
 
-  // Phase 315: a refused delete closed the dialog, so the draft looked deleted.
-  it("an unconfirmed delete keeps the dialog open and says so", async () => {
-    resumeOverrides = { showResumeBanner: true };
+  it.each([
+    ["a 401 (signed out)", () => Promise.resolve(new Response("{}", { status: 401 }))],
+    ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("a delete refused with %s keeps the dialog open and says so", async (_label, answer) => {
+    // Closing the dialog on a failure reads as "deleted" while the draft and
+    // its linked key are still stored.
     vi.spyOn(console, "error").mockImplementation(() => {});
-    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 500 }));
+    resumeOverrides = { showResumeBanner: true };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answer);
 
     render(<WizardClient initialDraft={DRAFT} />);
     fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
@@ -1436,10 +1440,16 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     const dialog = screen
       .getByText(/Delete this draft\?/i)
       .closest("dialog") as HTMLDialogElement;
-    fireEvent.click(within(dialog).getByRole("button", { name: "Delete draft" }));
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" }),
+    );
 
-    expect(await within(dialog).findByRole("alert")).toHaveTextContent("We could not confirm that the draft was deleted.");
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "We could not confirm that the draft was deleted. If you are signed out, sign in again in another tab, then try again.",
+    );
+    expect(draftDeletes(fetchSpy)).toHaveLength(1);
     expect(confirmDialogIsOpen()).toBe(true);
+    expect(clearWizardStateMock).not.toHaveBeenCalled();
   });
 
   // ⚠️ RE-ARGUED 161-04 / WIZERR-02. This slot held "ANTI-REGRESSION — the
