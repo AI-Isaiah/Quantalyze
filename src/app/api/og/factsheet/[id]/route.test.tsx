@@ -406,7 +406,7 @@ describe("GET /api/og/factsheet/[id]", () => {
     const strings = latestCardStrings();
     expect(strings).toContain("2.34");
     expect(strings).toContain("+56.7%");
-    expect(strings).toContain("-8.9%");
+    expect(strings).toContain("-8.90%");
   });
 
   it("O1d-170.6 — D-02, D-06: a persisted Sharpe of -0.004 prints 0.00 on the card, never -0.00", async () => {
@@ -468,7 +468,7 @@ describe("GET /api/og/factsheet/[id]", () => {
     const strings = latestCardStrings();
     expect(strings).not.toContain("+56.7%");
     expect(strings).toContain("2.34");
-    expect(strings).toContain("-8.9%");
+    expect(strings).toContain("-8.90%");
     expect(strings.filter(s => s === "—")).toHaveLength(1);
   });
 
@@ -491,7 +491,7 @@ describe("GET /api/og/factsheet/[id]", () => {
     const strings = latestCardStrings();
     expect(strings).not.toContain("2.34");
     expect(strings).not.toContain("+56.7%");
-    expect(strings).not.toContain("-8.9%");
+    expect(strings).not.toContain("-8.90%");
     expect(strings.filter(s => s === "—")).toHaveLength(3);
   });
 
@@ -536,7 +536,7 @@ describe("GET /api/og/factsheet/[id]", () => {
     const strings = latestCardStrings();
     expect(strings).not.toContain("2.34");
     expect(strings).not.toContain("+56.7%");
-    expect(strings).not.toContain("-8.9%");
+    expect(strings).not.toContain("-8.90%");
     expect(strings.filter(s => s === "—")).toHaveLength(3);
   });
 

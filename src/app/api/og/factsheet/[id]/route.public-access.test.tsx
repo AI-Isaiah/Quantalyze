@@ -411,7 +411,7 @@ describe("GET /api/og/factsheet/[id] — signed-out caller (OGPUBLIC)", () => {
     expect(strings).toContain(UNPUBLISHED_NAME);
     expect(strings).toContain("1.87");
     expect(strings).toContain("+43.2%");
-    expect(strings).toContain("-12.3%");
+    expect(strings).toContain("-12.34%");
     expect(res.headers.get("Cache-Control")).toBe(LONG_CACHE);
   });
 
