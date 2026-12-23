@@ -32,6 +32,7 @@ No migration, no figure moves. Contains #1619 (an archived strategy goes back to
 
 ### Tests
 - 22 new cases fail on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
+- The long-book desktop reading (`narrowcharts-longlabels-desktop-1280.json`) gains its 22nd chart, the Alpha/Beta chart that had no height before. The other 21 are unchanged. The entry is taken from the CI log.
 
 ### Notes
 - `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
