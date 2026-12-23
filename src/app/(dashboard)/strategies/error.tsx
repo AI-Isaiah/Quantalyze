@@ -24,8 +24,7 @@ export default function StrategiesError({
       escape={{ href: "/profile", label: "Go to your profile" }}
     >
       <p>
-        Something failed while loading it. Your data is unchanged. Try again in
-        a moment.
+        Something failed while loading it. Try again in a moment.
       </p>
     </RouteError>
   );

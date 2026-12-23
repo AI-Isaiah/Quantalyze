@@ -51,6 +51,23 @@ describe("<Drawer>", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["Drawer", Drawer],
+    ["Modal", Modal],
+  ])("%s: a browser close while busy (a second Esc) is reopened, not reported", (_name, Part) => {
+    const onClose = vi.fn();
+    render(
+      <Part open onClose={onClose} title="Send intro" busy>
+        x
+      </Part>,
+    );
+    const dialog = screen.getByRole<HTMLDialogElement>("dialog");
+    dialog.open = false;
+    fireEvent(dialog, new Event("close"));
+    expect(dialog.open).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("stays open when a dialog opened inside it closes", () => {
     const onDrawerClose = vi.fn();
     const onModalClose = vi.fn();

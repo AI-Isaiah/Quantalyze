@@ -54,7 +54,11 @@ export function Drawer({
       // `close` and `cancel` do not bubble in the DOM, but React hands them to ancestors:
       // a dialog opened from inside this drawer must not close the drawer with it.
       onClose={(e) => {
-        if (e.target === e.currentTarget) onClose();
+        if (e.target !== e.currentTarget) return;
+        // The browser lets a page refuse Esc once: a second press closes the dialog
+        // whatever `cancel` says. Reopen it, or a failure would have nowhere to show.
+        if (busy && open) e.currentTarget.showModal();
+        else onClose();
       }}
       onCancel={(e) => {
         if (busy && e.target === e.currentTarget) e.preventDefault();
