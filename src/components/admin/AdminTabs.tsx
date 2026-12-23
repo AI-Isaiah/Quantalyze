@@ -471,7 +471,8 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
         setError(data.error ?? "Rejection failed.");
         return;
       }
-      closeReject();
+      setRejectId(null);
+      setRejectNote("");
       router.refresh();
     } catch {
       setError("Network error.");
