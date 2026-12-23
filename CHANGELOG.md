@@ -7,10 +7,10 @@
 
 ### Fixed
 - **The three places that blend your keys use each key's capital from the daily recompute** (`capitalByKeyId`): the Scenario tab, the scenario comparison and the live strip beside them. It is the level "AUM by strategy" prints. The scenario's size in dollars is the sum of the same capital, so a row's dollars and its notional agree.
-- **A key counts only once its capital is known.** A key with returns and no capital in the allocation is not in the scenario, and the note beside the size counts it. While the history is rebuilt no capital is known: the Scenario tab then does not offer "From my allocation" and says why, instead of showing one added strategy as if it were the whole scenario.
+- **A key counts only once its capital is known.** A key with returns and no capital in the allocation is not in the scenario, and the note beside the size counts it. While the history is rebuilt no capital is known: the Scenario tab then does not offer "From my allocation" and says why, instead of showing one added strategy as if it were the whole scenario. A saved scenario of the allocation shows no figure then, in the tab and in the comparison, and cannot be saved or committed until the capital is known: a save would have stored it as a blank one.
 - **A key no longer counts at 0% on the days before its first return** in the live strip, as the Scenario tab already did.
-- **An added strategy is recorded at the size shown.** The commit sized it on the holdings rows, so a 50% add on a 100,000 allocation with 16,000 in holdings rows was recorded as 8,000. It now asks the server to size on the allocation's AUM. The recorded percentage was always right.
-- **A finished year is named** (follows #1637): "YTD TWR" in the glance and "Return YTD" and "Contribution YTD" in the table read "2026" once the year of their last day is over. The figures do not move.
+- **An added strategy is recorded on the allocation's AUM.** The commit sized it on the holdings rows, so a 50% add on a 100,000 allocation with 16,000 in holdings rows was recorded as 8,000. It now asks the server to size on the allocation's AUM. The recorded percentage was always right. If the AUM has become unavailable since the page loaded, the drawer prints that reason instead of "malformed response".
+- **A finished year is named** (follows #1637): "YTD TWR" in the glance reads "Last year (2026)", or "Final year (2026)" for a record that stopped earlier, as the factsheet does. "Return YTD" and "Contribution YTD" in the table read "Return 2026" and "Contribution 2026". The figures do not move.
 
 ### Tests
 - Every weight, the size, the start day, the unknown-capital rule, the recorded base and the year names go red when their fix is taken out. Expected figures are worked out by hand.
@@ -20,6 +20,7 @@
 - Figures of scenarios move for every allocation whose capital differs from its holdings rows, MT5 accounts included. This stays held until Phase 155.2 has passed.
 - A scenario whose weights were edited by hand before this keeps the stored weights, a Deribit 0 included, until it is reset.
 - An allocation whose only accounts report no holdings rows still cannot start a scenario from itself: a saved one could not be told from a blank one. Booked as `[293-SCENARIO-NO-ROWS-BOOK]`.
+- While a key with capital has no returns yet, the AUM is larger than the size the scenario shows, and so is the recorded size. The size shown is stored beside it.
 - Typing the size by hand still compares it with the holdings rows in the record.
 
 ## [0.133.162.69] - 2026-12-23 — Phase 293 BOOKPERF PR-D: the return beside the equity curve no longer counts deposits and withdrawals

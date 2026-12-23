@@ -6193,7 +6193,7 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
   // -------------------------------------------------------------------------
   it("DSRC-02 book mode + D3 gate NOT satisfied → no per-key rows, InfoBanner fallback note (NOT role=alert)", () => {
     renderPerKey(
-      makePerKeyPayload({ perKeyDailiesGateSatisfied: false }),
+      makePerKeyPayload({ perKeyDailiesGateSatisfied: false, perKeyReturnsByApiKeyId: {} }),
     );
     expect(
       screen.queryAllByTestId("scenario-constituent-perkey"),
@@ -6214,7 +6214,7 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
   // rows used (`{Exchange} — {nickname}`), and the shipped "One or more connected
   // keys" wording is gone.
   it("the per-source fallback names the eligible keys that have no per-key series and ends on the named wait (199-15)", () => {
-    renderPerKey(makePerKeyPayload({ perKeyDailiesGateSatisfied: false }));
+    renderPerKey(makePerKeyPayload({ perKeyDailiesGateSatisfied: false, perKeyReturnsByApiKeyId: {} }));
     const fallback = screen.getByTestId("scenario-constituent-fallback");
     const line = fallback.querySelector('[data-degrade-id="scenario.per-source-fallback"]');
     expect(line).not.toBeNull();
@@ -6232,6 +6232,7 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     renderPerKey(
       makePerKeyPayload({
         perKeyDailiesGateSatisfied: false,
+        perKeyReturnsByApiKeyId: {},
         eligibleApiKeyIds: ["key-A"],
       }),
     );
@@ -11428,6 +11429,146 @@ describe("ScenarioComposer — MEMBER-04 membership stamping + reopen derive + i
     // Pre-fix the book-session stamp overwrote [] with the eligible ids (silent
     // blank→book conversion); post-fix the mode-sync keeps it blank.
     expect(savedDraft(fetchMock).memberKeyIds).toEqual([]);
+  });
+
+  // 293 (D2): the saved scenario is the allocation plus one strategy. With no key's capital
+  // known only the strategy is left, and its own figures are not the scenario's.
+  it.each([
+    ["the capital is not known", null, false],
+    ["the capital is known (the same scenario prints and saves)", undefined, true],
+  ])("a saved scenario of the allocation with an added strategy: %s", (_name, keyTerminals, shown) => {
+    const STRAT = "bbbbbbbb-1111-2222-3333-444444444444";
+    renderM4(
+      m4Payload({
+        strategies: [
+          { strategy: { id: STRAT, disclosure_tier: "verified", strategy_analytics: { daily_returns: M4_SERIES_A } } },
+        ] as unknown as MyAllocationDashboardPayload["strategies"],
+        ...(shown
+          ? {}
+          : {
+              keyTerminals,
+              contributingApiKeyIds: [],
+              bookEntryGateSatisfied: false,
+              equityHistoryState: "rebuilding",
+              equityHistoryRebuildReason: "derivation_rejected",
+            }),
+      }),
+    );
+    act(() => {
+      registeredOpen!({
+        id: "book-plus-one",
+        name: "Book plus one",
+        draft: {
+          ...defaultDraftFromHoldings(M4_HOLDINGS),
+          memberKeyIds: ["key-A", "key-B"],
+          addedStrategies: [
+            { id: STRAT as never, name: "Added", markets: ["binance"], strategy_types: ["momentum"] },
+          ],
+          weightOverrides: { [STRAT]: 0.5 },
+        },
+      });
+    });
+    const twr = vi.mocked(KpiStrip).mock.calls.at(-1)?.[0]?.scenarioMetrics?.twr ?? null;
+    expect(twr !== null).toBe(shown);
+    for (const name of [/Update scenario/i, /Save as new scenario/i]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(!shown);
+    }
+    expect(screen.queryByTestId("scenario-capital-unknown") !== null).toBe(!shown);
+    if (!shown) {
+      expect(screen.getByTestId("scenario-capital-unknown").textContent).toContain("built on your allocation");
+      expect(screen.getByTestId("scenario-footer-commit")).toBeDisabled();
+    }
+  });
+
+  const NO_CAPITAL: Partial<MyAllocationDashboardPayload> = {
+    keyTerminals: null,
+    contributingApiKeyIds: [],
+    bookEntryGateSatisfied: false,
+    equityHistoryState: "rebuilding",
+    equityHistoryRebuildReason: "derivation_rejected",
+  };
+  const savedRow = (memberKeyIds: string[] | undefined) => ({
+    id: "row",
+    name: "Row",
+    draft: { ...defaultDraftFromHoldings(M4_HOLDINGS), memberKeyIds },
+  });
+
+  it.each([
+    ["a stored membership", ["key-A", "key-B"]],
+    ["no stored membership (an older row)", undefined],
+  ])("when the capital comes back without a reload, an Update keeps the keys: %s", async (_name, members) => {
+    const fetchMock = okSave();
+    vi.stubGlobal("fetch", fetchMock);
+    const at = (overrides: object) => (
+      <ScenarioComposer
+        payload={m4Payload(overrides)}
+        allocatorId={ALLOCATOR_A}
+        allocatorMandate={null}
+        onRegisterOpen={(open) => {
+          registeredOpen = open as typeof registeredOpen;
+        }}
+      />
+    );
+    const { rerender } = render(at(NO_CAPITAL));
+    act(() => registeredOpen!(savedRow(members)));
+    expect(screen.getByRole("button", { name: /Update scenario/i })).toBeDisabled();
+    rerender(at({}));
+    expect(screen.getAllByTestId("scenario-constituent-perkey")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /Update scenario/i }));
+    await waitFor(() => expect(saveCalls(fetchMock)).toHaveLength(1));
+    expect(savedDraft(fetchMock).memberKeyIds).toEqual(["key-A", "key-B"]);
+  });
+
+  it("holds a scenario saved in this session when the capital goes missing afterwards", async () => {
+    // The save answers with an id, so the next save is an Update of the stored row.
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "new-row", name: "Mine" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const at = (overrides: Partial<MyAllocationDashboardPayload>) => (
+      <ScenarioComposer payload={m4Payload(overrides)} allocatorId={ALLOCATOR_A} allocatorMandate={null} />
+    );
+    const { rerender } = render(at({}));
+    await saveNew("Mine", fetchMock);
+    expect(await screen.findByRole("button", { name: /Update scenario/i })).toBeEnabled();
+    rerender(at(NO_CAPITAL));
+    expect(screen.getByRole("button", { name: /Update scenario/i })).toBeDisabled();
+  });
+
+  it("holds a scenario of the allocation when levels are stored but none of its keys has one", () => {
+    renderM4(
+      m4Payload({
+        keyTerminals: [
+          { apiKeyId: "key-gone", levelUsd: 5_000, pricedThrough: "2026-03-01", readingDay: "2026-03-01", basis: "account_equity" },
+        ],
+        contributingApiKeyIds: [],
+        bookEntryGateSatisfied: false,
+      }),
+    );
+    act(() => registeredOpen!(savedRow(["key-A"])));
+    expect(screen.getByRole("button", { name: /Save as new scenario/i })).toBeDisabled();
+  });
+
+  // "Blank slate" on a clean allocation draft keeps the allocation's fingerprint, so an empty
+  // stored membership is what says the row is blank.
+  it("does not hold a saved blank scenario", () => {
+    renderM4(m4Payload(NO_CAPITAL));
+    act(() => registeredOpen!(savedRow([])));
+    expect(screen.getByRole("button", { name: /Update scenario/i })).toBeEnabled();
+    expect(screen.queryByText(/built on your allocation/)).toBeNull();
+  });
+
+  it("says that the capital is missing when the keys have returns and the history is ready", () => {
+    renderM4(
+      m4Payload({
+        keyTerminals: null,
+        contributingApiKeyIds: [],
+        bookEntryGateSatisfied: false,
+        perKeyDailiesGateSatisfied: false,
+        equityHistoryState: "ready",
+      }),
+    );
+    expect(screen.queryByRole("radio", { name: "From my allocation" })).toBeNull();
+    expect(screen.getByTestId("scenario-capital-unknown").textContent).toContain("known capital");
+    expect(screen.queryByTestId("scenario-constituent-fallback")).toBeNull();
   });
 
   // --- (3) INELIGIBLE DISCLOSURE ------------------------------------------

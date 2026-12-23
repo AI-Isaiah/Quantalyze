@@ -5,6 +5,7 @@ import { ScenarioComparePanel, type ScenarioComparePanelProps } from "../compone
 import { liveBaselineMetricsFromPerKeyDailies } from "@/lib/queries";
 import { capitalByKeyId, type KeyTerminal } from "@/lib/aum-breakdown";
 import type { DailyPoint } from "@/lib/portfolio-math-utils";
+import { defaultDraftFromHoldings } from "./scenario-state";
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
@@ -108,6 +109,41 @@ describe("the live allocation column of a comparison", () => {
     render(<ScenarioComparePanel selectedRows={[OLD_ROW]} includeLiveBook payload={payload(TERMINALS)} />);
     // 1.0068^20 - 1 = +14.52%; the holdings weights gave -18.21%.
     expect(screen.getByTestId("cell-Live allocation-twr").textContent).toContain("14.5");
+  });
+
+  // The scenario is the two keys plus a strategy earning +2% a day. With no key counting, the
+  // strategy alone would print +48.59% (1.02^20 - 1) under the scenario's name.
+  it("a saved scenario of the allocation is a dash too, never its added strategy alone", () => {
+    const STRAT = "bbbbbbbb-1111-2222-3333-444444444444";
+    const saved = {
+      id: "saved",
+      name: "Saved",
+      draft: {
+        ...defaultDraftFromHoldings(HOLDINGS as never),
+        memberKeyIds: ["key-deribit", "key-okx"],
+        addedStrategies: [{ id: STRAT, name: "Added", markets: ["binance"], strategy_types: ["momentum"] }],
+        weightOverrides: { [STRAT]: 0.5 },
+      },
+    } as unknown as ScenarioComparePanelProps["selectedRows"][number];
+    const strategies = [
+      { strategy: { id: STRAT, disclosure_tier: "verified", strategy_analytics: { daily_returns: flat(0.02) } } },
+    ];
+    const at = (contributingApiKeyIds: string[], keyTerminals: KeyTerminal[] | null) =>
+      ({ ...payload(keyTerminals), strategies, contributingApiKeyIds }) as ScenarioComparePanelProps["payload"];
+    const { unmount } = render(
+      <ScenarioComparePanel selectedRows={[saved]} includeLiveBook payload={at([], null)} />,
+    );
+    expect(screen.getByTestId("cell-Saved-twr").textContent).toContain("—");
+    unmount();
+    // The same scenario prints once the capital is known.
+    render(
+      <ScenarioComparePanel
+        selectedRows={[saved]}
+        includeLiveBook
+        payload={at(["key-deribit", "key-okx"], TERMINALS)}
+      />,
+    );
+    expect(screen.getByTestId("cell-Saved-twr").textContent).toMatch(/\d/);
   });
 
   it("is a dash when no key's capital is known", () => {

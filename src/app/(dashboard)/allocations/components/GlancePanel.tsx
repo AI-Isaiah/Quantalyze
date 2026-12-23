@@ -7,6 +7,7 @@ import { formatUsd } from "@/lib/dollar-validation";
 import { Term } from "@/components/ui/Term";
 import type { TermContext, TermKey } from "@/lib/glossary";
 import { endedYear } from "@/lib/ended-year";
+import { yearRowLabel } from "@/app/factsheet/[id]/v2/MetricsColumn";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import {
   drawdownTone,
@@ -285,7 +286,8 @@ export function GlancePanel({
         <div className="grid grid-cols-1 @lg:grid-cols-3">
           <Group title="Return · USD">
             <Cell
-              label={`${ytdYear ?? "YTD"} TWR`}
+              // The factsheet's year rule: "Last year (2026)" once the year of the figure is over.
+              label={figures.seriesEndDay && ytdYear ? yearRowLabel(figures.seriesEndDay) : "YTD TWR"}
               term="twr"
               testId="glance-ytd"
               value={
