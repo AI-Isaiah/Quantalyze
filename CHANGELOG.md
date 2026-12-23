@@ -1,5 +1,70 @@
 # Changelog
 
+## [0.133.162.134] - 2026-12-24 — Three reviewed changes in one run: exchange keys must prove that they are read-only, outside prices are compared before they are used, and a key without capital says since when
+
+One CI run. Each part was reviewed on its own. No migration, and no shown figure moves.
+
+- **Exchange keys**: a key is accepted only when every right it holds is known to be read-only
+- **#1585**: a key left out for having no capital says since which day (Phase 302, first half)
+- **Price check**: outside prices are compared before they are used, and a difference pages the founder
+
+**Exchange keys.** **No migration. No figure moves (P-12). Stored keys are neither disabled nor removed.** The security page promises that a key which can trade or withdraw is refused, "no exceptions". Running the check showed exceptions (VEN-01, VEN-02).
+
+**#1585.** First half of the founder ruling of 2026-12-21 ("q2-backend"). When the compose leaves a key out of AUM because its account equity is zero or below, the stored entry now says which day that started. Nothing displays the day yet: the line on My allocation ships in PR-B, which waits for #1564 and Phase 155.2.
+
+**Price check.** No migration. No stored close is rewritten and no displayed figure moves.
+
+### Security (Exchange keys)
+- **Binance:** six more write rights refuse the key: margin, options, portfolio margin, FIX trading, internal transfer and universal transfer. Only withdrawals, spot/margin trading and futures were checked. Each of the nine documented switches must be present and off, reading must be on, and a right we do not know refuses the key when it is on.
+- **Bybit:** a read-write key is always refused, whichever rights it lists. One with only Options, Derivatives, Earn, copy trading, fiat or card rights passed as read-only.
+- **OKX, Bybit, Binance:** an empty, missing or unreadable permission answer no longer counts as read-only. OKX must answer exactly `read_only`.
+- **Deribit:** write scopes were refused already. A scope we do not know now refuses the key too.
+
+### Added (#1585)
+- **`day` on every `nonpositive` entry of `payload.key_omissions`** (`allocator_equity_compose.py`, `job_worker.py`). An ISO day, the field and format a `no_capital_exited_keys` entry uses, or `null` when the day is not known. The job works it out from the key's own stored row: it rolls the stored closing balance back through the stored flows and daily P&L to the first day of the last stretch at zero or below.
+- **A day that is not proven is `null`.** The run day, the read time and the last return day are never used in its place. The day is `null` when the row has no closing balance or no daily P&L, still shows capital, holds something dated after the closing balance, never shows capital at all, books a P&L or a withdrawal after the balance was gone, or, for MT5, does not add up to its closing balance.
+
+### Added (Price check)
+- **The nightly benchmark refresh now compares daily closes from several sources** (`services/daily_prices.py`, run after the BTC refresh inside `POST /api/benchmark-refresh`). BTC and ETH: Binance, OKX, Bybit, Coinbase and Kraken, all for the 00:00 UTC close. Gold (GLD), US 10Y (IEF) and the S&P 500: Yahoo and CNBC, for the New York close.
+  - A price counts only when at least two sources agree and they are more than half of those that answered. The agreed price is the median, because one wrong venue moves a mean by its share of the error and does not move a median.
+  - **Limits, set from real history.** Crypto 0.5%: over the 1,000 days to 2026-12-22 no venue was more than 0.28% from the middle price, and the three USDT venues are usually within 0.01% of each other. Listed 0.1%: Yahoo and CNBC gave the same close on all 918 days since April 2023.
+- **ETH, gold, US 10Y and S&P 500 closes are stored every night** in `benchmark_prices`, insert-only. A day that could not be confirmed stays empty and is tried again for 30 nights. No page reads these rows yet.
+- **The founder is paged through Sentry** (source `daily_prices`) when sources disagree, a close cannot be confirmed, a stored close is off, an old day is missing, or fewer than three crypto venues answer. The page names the source. The table is in `docs/runbooks/sentry-triage.md`.
+
+### Changed (Exchange keys)
+- **An answer we cannot read is not called "your key can trade".** Connecting answers `PROBE_FAILED` with a retry, and the text says that the key is not necessarily wrong. At Submit it no longer reads "We could not reach the exchange".
+- **A key that is already stored is not refused because of an odd answer.** The worker marks a key it loaded from the database (`KeySubmissionRequest.stored_key`). An unreadable answer then leaves the rights "not verified" and logs that. A write right the exchange names still refuses a sync the owner starts; Binance and Bybit now name more of them.
+- **The nightly trade sync no longer passes over a stored key that can write in silence.** It read only whether the login works, so a key that gained trading or withdrawal rights passed without a word (SEC-15). It is now logged, and the sync goes on.
+- **Every night the rights of all active, connected OKX, Bybit, Binance and Deribit keys are looked at and counted** (`services/key_rights_sweep.py`), also of keys used only in an allocator's book, which the trade sync never opens. One log line gives the counts per exchange, the rights seen and how many keys could not be verified. It changes no key and alerts nobody. The founder decided that a stored key that can write will no longer be used; that stop is a later change and is switched on only after this count has been zero. A hit is treated as a fault in our check until the exchange's raw answer proves it. MT5 and sFOX keys are counted as not checked.
+- Texts: transfer rights are named beside withdrawal, the Submit refusal no longer claims that the key was read-only earlier, and the Binance steps on /security say to leave every trading, options and transfer box off.
+
+### Tests (Exchange keys)
+- One made-up answer per right and exchange, each switched on alone, plus the unreadable answers and today's truly read-only ones. Both worker flows, the nightly sync and Submit are pinned for a stored key.
+
+### Tests (#1585)
+- `test_derive_allocator_equity_job.py`: the day through the real job and compose for MT5 and Deribit, with and without a return series, after a second emptying, after a broker clears a debit, and on the reverted compose; fourteen shapes that must read `null`; four other reasons that must carry no day. `test_allocator_equity_terminals.py`: the day changes one entry and nothing else. Each rule was removed in turn and its own test went red.
+
+### Tests (Price check)
+- `tests/test_daily_prices.py` runs every source's own answer format with made-up prices: one wrong venue, two against two, one or no answer, a hole, a frozen series, a wrong stored close, a failed database, a deadline.
+
+### Notes (Exchange keys)
+- Sources, all read 2026-12-23: Binance "Get API Key Permission", OKX "Get account configuration", Bybit "Get API Key Information", Deribit "Access scope", sFOX "Authentication".
+- sFOX and MT5 are unchanged. sFOX has no way to ask what a key may do, and its documentation says that a key has the rights of the user who made it.
+- Not proven without a real key: that Binance sends all documented switches for every account type. If it leaves one out, a good key is refused with "try again".
+
+### Notes (#1585)
+- **No figure moves.** AUM, the per-key amounts and their checked sum, returns, flags and every other omission reason are unchanged: 529 payloads composed by 454 existing tests are identical before and after, apart from `day` on the 13 `nonpositive` entries. No MT5 figure can change, so Phase 155.2's freeze does not hold this PR.
+- **Known limit: most accounts emptied from now on will read `null`.** Once a daily NAV mark is stored for a key, its row ends on the last mark, and a mark is never zero. OKX, Bybit, Binance and sFOX rows carry no daily P&L basis either. A day therefore appears only for an MT5 or Deribit key that was never marked. Naming the day for the others needs the per-key derive to store it, which is not in this PR.
+- **Known limit:** on such a key, a position still open when the balance reached zero leaves no trace if nothing was booked afterwards, so the day is the day the balance reached zero.
+- An existing row gets the field at its next compose. No migration.
+
+### Notes (Price check)
+- **BTC is compared, not changed.** It is still written by the first source that answers. Storing the agreed price moves MT5 figures, so it is a separate PR that waits for Phase 155.2, with the factsheet half that reads the new rows.
+- Measured on the 1,000 BTC closes stored since 2024-03-28: 979 equal Binance's close exactly, 21 came from CoinGecko and differ by 0.00% to 0.28%. None is over the limit, so none is reported and none is rewritten.
+- Positions held on a venue keep that venue's own price, because they must match its statement. The ECB euro fixing is an official number and is not averaged.
+- The refresh now answers up to 10 seconds later, inside the 100-second budget of its caller. BTC is stored at the same moment as before.
+- Whether Coinbase, Kraken, Yahoo and CNBC answer from Railway was not measured before the merge. The first night shows it: a silent venue is named.
+
 ## [0.133.162.131] - 2026-12-24 — Five reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
 
 One CI run. Each part was reviewed on its own. No migration.
