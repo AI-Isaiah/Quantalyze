@@ -92,6 +92,7 @@ __pycache__/
 .playwright-mcp/
 /test-results/
 /playwright-report/
+/ux-pictures/
 
 # Phase 48-05 / A11Y-03: @lhci/cli writes its run output (HTML/JSON Lighthouse
 # reports + link records) here on every `lhci autorun`. Runtime artifact only —
