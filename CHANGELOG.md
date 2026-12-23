@@ -23,6 +23,9 @@ The Trades & positions panel said it covered the whole record, but fills were st
 - The panel reads "Computed from the strategy's trades through {day}." Until a strategy is computed again it reads "Computed from the strategy's stored trades."
 - The factsheet payload cache version goes to v37.
 
+### Removed
+- The spent `drop_erased_allocator_write` exception in `scripts/dump-sql-functions.ts`: Phase 303's function is in the baseline now, and the check asks for the row's deletion. #1588 removes the same row.
+
 ### Notes
 - **No headline return, risk figure or MT5 figure moves.** Fills feed only this panel, the trade counts in the admin review and the wizard's trade gate. MT5 stores no fills.
 - **After the Railway deploy, count the Bybit `Funding` fills on PROD once and run the migration's DELETE again if any are left.** The migration applies before the new worker is live, so a sync in between could store some again.
