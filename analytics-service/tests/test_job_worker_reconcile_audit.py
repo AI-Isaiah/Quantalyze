@@ -25,6 +25,7 @@ exercised is the audit-emission decision tree.
 """
 from __future__ import annotations
 
+from datetime import datetime, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -90,17 +91,20 @@ class TestReconcileAuditOwnerLookup:
             name = getattr(fn, "__name__", "")
             if name == "_load_strategy_owner":
                 raise RuntimeError("PostgREST 503 simulating transient failure")
+            if name == "_load_last_fill_sync":
+                return datetime.now(timezone.utc)
             # Default: pretend everything else succeeds with empty data.
             return [] if "fills" in name or "ids" in name else None
 
         mock_log_audit = MagicMock()
+        fetch = AsyncMock(return_value=[])
 
         with patch(
             "services.job_worker._exchange_preflight",
             new=AsyncMock(return_value=ctx),
         ), patch(
             "services.job_worker.fetch_raw_trades",
-            new=AsyncMock(return_value=[]),
+            new=fetch,
         ), patch(
             "services.reconciliation.diff_strategy_fills",
             return_value=report,
@@ -118,6 +122,7 @@ class TestReconcileAuditOwnerLookup:
 
         # Reconcile completed successfully despite owner lookup failing.
         assert result.outcome == DispatchOutcome.DONE
+        fetch.assert_awaited_once()  # the compared path, not the stale one
         # Audit must NOT be emitted when owner_id is unresolvable —
         # log_audit_event rejects user_id=None upfront.
         mock_log_audit.assert_not_called()
@@ -138,16 +143,19 @@ class TestReconcileAuditOwnerLookup:
             name = getattr(fn, "__name__", "")
             if name == "_load_strategy_owner":
                 return None  # strategy was deleted
+            if name == "_load_last_fill_sync":
+                return datetime.now(timezone.utc)
             return []
 
         mock_log_audit = MagicMock()
+        fetch = AsyncMock(return_value=[])
 
         with patch(
             "services.job_worker._exchange_preflight",
             new=AsyncMock(return_value=ctx),
         ), patch(
             "services.job_worker.fetch_raw_trades",
-            new=AsyncMock(return_value=[]),
+            new=fetch,
         ), patch(
             "services.reconciliation.diff_strategy_fills",
             return_value=report,
@@ -163,6 +171,7 @@ class TestReconcileAuditOwnerLookup:
             )
 
         assert result.outcome == DispatchOutcome.DONE
+        fetch.assert_awaited_once()  # the compared path, not the stale one
         mock_log_audit.assert_not_called()
 
     @pytest.mark.asyncio
@@ -179,16 +188,19 @@ class TestReconcileAuditOwnerLookup:
             name = getattr(fn, "__name__", "")
             if name == "_load_strategy_owner":
                 return "owner-uuid-42"
+            if name == "_load_last_fill_sync":
+                return datetime.now(timezone.utc)
             return []
 
         mock_log_audit = MagicMock()
+        fetch = AsyncMock(return_value=[])
 
         with patch(
             "services.job_worker._exchange_preflight",
             new=AsyncMock(return_value=ctx),
         ), patch(
             "services.job_worker.fetch_raw_trades",
-            new=AsyncMock(return_value=[]),
+            new=fetch,
         ), patch(
             "services.reconciliation.diff_strategy_fills",
             return_value=report,
@@ -204,6 +216,7 @@ class TestReconcileAuditOwnerLookup:
             )
 
         assert result.outcome == DispatchOutcome.DONE
+        fetch.assert_awaited_once()  # the compared path, not the stale one
         mock_log_audit.assert_called_once()
         kwargs = mock_log_audit.call_args.kwargs
         assert kwargs["user_id"] == "owner-uuid-42"

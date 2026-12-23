@@ -92,8 +92,13 @@ async def _night(
         def now(cls, tz: Any = None) -> datetime:
             return now
 
+    def _venue(*_a: Any, since_ms: int) -> list[dict[str, Any]]:
+        # Like the real walk, the venue may answer up to one hour before the asked start.
+        first = datetime.fromtimestamp(since_ms / 1000 - 3600, timezone.utc).isoformat()
+        return [f for f in venue or [] if f["timestamp"] >= first]
+
     ctx = _ctx(db)
-    fetch = AsyncMock(return_value=list(venue or []))
+    fetch = AsyncMock(side_effect=_venue)
     with patch("services.job_worker._exchange_preflight", new=AsyncMock(return_value=ctx)), \
          patch("services.job_worker.fetch_raw_trades", new=fetch), \
          patch("services.job_worker.datetime", new=_Clock), \
@@ -230,3 +235,101 @@ async def test_an_unreadable_sync_closes_the_handle_and_fails_the_job(table: str
     assert db.reports == []
     run.fetch.assert_not_awaited()
     run.close.assert_awaited_once()
+
+
+# ---------------------------------------------------------------------------
+# The compared window (D-10, D-11)
+# ---------------------------------------------------------------------------
+
+
+def _fill(fill_id: str, when: datetime | str, **over: Any) -> dict[str, Any]:
+    return {
+        "id": fill_id,
+        "strategy_id": STRATEGY_ID,
+        "is_fill": True,
+        "exchange": "binance",
+        "exchange_fill_id": fill_id,
+        "symbol": "BTCUSDT",
+        "side": "buy",
+        "price": 100.0,
+        "quantity": 1.0,
+        "timestamp": when if isinstance(when, str) else when.isoformat(),
+        **over,
+    }
+
+
+def _found(db: _EpisodeDb) -> list[tuple[str, str]]:
+    """(kind, fill id) of every discrepancy in the newest report."""
+    newest = max(db.reports, key=lambda r: r["report_date"])
+    return sorted((d["kind"], d["exchange_fill_id"]) for d in newest["discrepancies"])
+
+
+async def test_a_venue_fill_after_the_sync_is_not_missing_tonight_and_is_compared_tomorrow():
+    """Nothing could have stored it yet. The next window starts before this one ends, so a
+    fill that is never stored is still found one night later."""
+    db = _db(_job_row(SYNC))
+    venue = [_fill("after-the-sync", SYNC + timedelta(minutes=10))]
+
+    run = await _night(db, venue=venue)
+
+    assert _found(db) == []
+    run.fetch.assert_awaited_once()
+    start = SYNC - timedelta(hours=25)
+    assert run.fetch.await_args.kwargs["since_ms"] == int(start.timestamp() * 1000)
+
+    db.tables["compute_jobs"].append(_job_row(SYNC + DAY))
+    await _night(db, now=NIGHT + DAY, venue=venue)
+    assert _found(db) == [("missing_in_db", "after-the-sync")]
+
+
+async def test_a_fill_just_before_the_windows_start_is_ignored_on_both_sides():
+    before = SYNC - timedelta(hours=25, seconds=1)
+    db = _db(_job_row(SYNC))
+    db.tables["trades"] = [_fill("db-only", before, symbol="ETHUSDT")]
+
+    await _night(db, venue=[_fill("venue-only", before)])
+
+    assert _found(db) == []
+
+
+async def test_two_syncs_24_h_10_min_apart_leave_no_fill_uncompared():
+    late = SYNC + timedelta(hours=24, minutes=10)
+    db = _db(_job_row(SYNC), _job_row(late))
+
+    await _night(
+        db,
+        now=late + timedelta(minutes=80),
+        venue=[_fill("between-the-windows", SYNC + timedelta(minutes=5))],
+    )
+
+    assert _found(db) == [("missing_in_db", "between-the-windows")]
+
+
+async def test_a_fill_at_exactly_the_sync_time_is_compared_on_both_sides():
+    db = _db(_job_row(SYNC))
+    db.tables["trades"] = [_fill("db-only", SYNC, symbol="ETHUSDT")]
+
+    await _night(db, venue=[_fill("venue-only", SYNC)])
+
+    assert _found(db) == [("missing_in_db", "venue-only"), ("unknown_in_exchange", "db-only")]
+
+
+async def test_the_report_date_is_the_runs_date_when_the_sync_was_before_midnight():
+    """Dated by the end of the window, tonight's report would overwrite yesterday's."""
+    db = _db(_job_row(NIGHT - timedelta(hours=3)))
+    yesterday = {"strategy_id": STRATEGY_ID, "report_date": "2026-12-21", "status": "clean",
+                 "discrepancy_count": 0, "discrepancies": []}
+    db.tables["reconciliation_reports"] = [yesterday]
+
+    await _night(db)
+
+    assert [r["report_date"] for r in db.reports] == ["2026-12-21", "2026-12-22"]
+    assert db.reports[0] is yesterday
+
+
+async def test_a_fill_with_an_unreadable_time_stays_in_the_comparison():
+    db = _db(_job_row(SYNC))
+
+    await _night(db, venue=[_fill("no-time", "unreadable")])
+
+    assert _found(db) == [("missing_in_db", "no-time")]

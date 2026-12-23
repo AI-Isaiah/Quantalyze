@@ -5102,6 +5102,8 @@ class TestRedTeamReconcileUntypedExceptionDrainsBuffer:
     async def test_untyped_exception_in_fetch_raw_trades_drains_buffer(
         self,
     ) -> None:
+        from datetime import datetime, timezone
+
         from services.exchange import (
             _record_dq_flag,
             get_and_clear_last_dq_flags,
@@ -5141,6 +5143,10 @@ class TestRedTeamReconcileUntypedExceptionDrainsBuffer:
         ), patch(
             "services.job_worker.fetch_raw_trades",
             new=AsyncMock(side_effect=_fetch_raw_partial_then_fail),
+        ), patch(
+            # The one read before the fetch: when this strategy's fills were last synced.
+            "services.job_worker.db_execute",
+            new=AsyncMock(return_value=datetime.now(timezone.utc)),
         ):
             with pytest.raises(ccxt.NetworkError):
                 await run_reconcile_strategy_job(job)

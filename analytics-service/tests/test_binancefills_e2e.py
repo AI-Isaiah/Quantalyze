@@ -779,6 +779,8 @@ class TestBinanceFillsReadBudgetPerCaller:
         ctx = _build_mock_ctx()
 
         async def _db_execute_dispatch(fn: Any) -> Any:
+            if getattr(fn, "__name__", "") == "_load_last_fill_sync":
+                return datetime.now(timezone.utc)
             return []
 
         fetch_raw = AsyncMock(return_value=[])

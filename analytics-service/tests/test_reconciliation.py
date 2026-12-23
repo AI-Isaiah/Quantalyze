@@ -20,6 +20,7 @@ import pytest
 from services.reconciliation import (
     ReconciliationReport,
     diff_strategy_fills,
+    fills_in_window,
     stale_sync_report,
 )
 
@@ -277,3 +278,24 @@ def test_a_stale_report_is_one_stale_sync_entry(last_fill_sync, stored) -> None:
             }
         ],
     )
+
+
+# ---------------------------------------------------------------------------
+# (i) the compared window (Phase 306 D-10)
+# ---------------------------------------------------------------------------
+
+def test_fills_in_window_keeps_both_ends_and_a_fill_with_no_readable_time() -> None:
+    start, end = WINDOW
+    second = timedelta(seconds=1)
+    kept = [
+        _fill("start", timestamp=start.isoformat()),
+        _fill("end", timestamp=end.isoformat()),
+        _fill("unreadable", timestamp="yesterday"),
+        {"exchange_fill_id": "none"},
+    ]
+    outside = [
+        _fill("early", timestamp=(start - second).isoformat()),
+        _fill("late", timestamp=(end + second).isoformat()),
+    ]
+
+    assert fills_in_window([*outside, *kept], start, end) == kept

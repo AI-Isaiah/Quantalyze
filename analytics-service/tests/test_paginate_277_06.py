@@ -83,6 +83,25 @@ class _Report:
         self.discrepancies: list[Any] = []
 
 
+@pytest.fixture(autouse=True)
+def _raw_storage_on(monkeypatch: pytest.MonkeyPatch) -> None:
+    """With raw fill storage off the reconcile job has no fill sync and compares nothing."""
+    monkeypatch.setattr("services.job_worker._RAW_TRADE_INGESTION_ENABLED", True)
+
+
+def _synced() -> list[dict[str, Any]]:
+    """A fill sync that ended just now, so the job compares the 25 hours before it."""
+    return [
+        {
+            "id": "job-s-277",
+            "strategy_id": STRATEGY_ID,
+            "kind": "sync_trades",
+            "status": "done",
+            "claimed_at": datetime.now(timezone.utc).isoformat(),
+        }
+    ]
+
+
 def _fill(i: int, when: datetime, *, strategy_id: str = STRATEGY_ID, is_fill: bool = True) -> dict[str, Any]:
     return {
         "id": f"t-{strategy_id}-{i:06d}",
@@ -115,23 +134,26 @@ async def _run_reconcile(
     """Drive the REAL ``run_reconcile_strategy_job`` (real ``db_execute``, real loaders) with only
     the exchange, the diff and the audit sink replaced. Returns the result and the diff mock."""
     diff = MagicMock(return_value=report or _Report())
+    fetch = AsyncMock(return_value=exchange_fills or [])
     with patch(
         "services.job_worker._exchange_preflight", new=AsyncMock(return_value=_ctx(db))
     ), patch(
-        "services.job_worker.fetch_raw_trades", new=AsyncMock(return_value=exchange_fills or [])
+        "services.job_worker.fetch_raw_trades", new=fetch
     ), patch("services.reconciliation.diff_strategy_fills", new=diff), patch(
         "services.job_worker.log_audit_event", new=MagicMock()
     ):
         result = await run_reconcile_strategy_job(
             {"id": "job-r-277", "kind": "reconcile_strategy", "strategy_id": STRATEGY_ID}
         )
+    fetch.assert_awaited_once()  # the compared path, not the stale one
     return result, diff
 
 
 def _fills_db(n: int, *, extra: list[dict[str, Any]] | None = None) -> _Db:
-    recent = datetime.now(timezone.utc) - timedelta(hours=2)
+    # One second apart, so 50,001 of them span 13.9 hours: all inside the 25 hour window.
+    recent = datetime.now(timezone.utc) - timedelta(hours=20)
     rows = [_fill(i, recent) for i in range(n)]
-    return _Db({"trades": rows + (extra or []), "strategies": [{"id": STRATEGY_ID, "user_id": "user-1", "name": "S"}]})
+    return _Db({"compute_jobs": _synced(), "trades": rows + (extra or []), "strategies": [{"id": STRATEGY_ID, "user_id": "user-1", "name": "S"}]})
 
 
 # --- L-3: the reconcile job's DB-fill read ----------------------------------------------------------
@@ -189,7 +211,7 @@ async def test_the_reconcile_of_matching_fills_reports_no_phantom_discrepancy_pa
 @pytest.mark.asyncio
 async def test_every_fills_page_carries_the_strategy_fill_and_window_predicates() -> None:
     now = datetime.now(timezone.utc)
-    stale = [_fill(i, now - timedelta(days=3)) for i in range(40)]  # outside the 24h window
+    stale = [_fill(i, now - timedelta(days=3)) for i in range(40)]  # outside the 25h window
     other = [_fill(i, now - timedelta(hours=2), strategy_id="strat-other") for i in range(1200)]
     not_fills = [_fill(5000 + i, now - timedelta(hours=2), is_fill=False) for i in range(1200)]
     db = _fills_db(2500, extra=stale + other + not_fills)
@@ -204,6 +226,7 @@ async def test_every_fills_page_carries_the_strategy_fill_and_window_predicates(
         assert ("strategy_id", STRATEGY_ID) in page.eq
         assert ("is_fill", True) in page.eq
         assert [c for c, _ in page.gte] == ["timestamp"]
+        assert page.filters == (("lte", "timestamp", db.tables["compute_jobs"][0]["claimed_at"]),)
 
 
 @pytest.mark.asyncio
@@ -255,6 +278,7 @@ def _fanout_db(n_portfolios: int, alerts: list[dict[str, Any]] | None = None) ->
     elsewhere = [{"portfolio_id": _pid(900_000 + i), "strategy_id": "strat-other"} for i in range(1200)]
     return _Db(
         {
+            "compute_jobs": _synced(),
             "portfolio_strategies": held + elsewhere,
             "portfolio_alerts": alerts or [],
             "trades": [],
