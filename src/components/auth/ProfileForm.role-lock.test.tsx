@@ -20,7 +20,9 @@ import { render, fireEvent } from "@testing-library/react";
  */
 
 const updateMock = vi.fn();
-const eqMock = vi.fn(() => Promise.resolve({ error: null }));
+const eqMock = vi.fn(
+  (): Promise<{ error: { code: string; message: string } | null }> => Promise.resolve({ error: null }),
+);
 const fromMock = vi.fn(() => ({ update: updateMock }));
 
 vi.mock("next/navigation", () => ({
@@ -102,6 +104,18 @@ describe("ProfileForm — role lock (2026-05-20 regression)", () => {
     // Sanity: other editable fields ARE still in the payload.
     expect(payload).toHaveProperty("display_name");
     expect(payload).toHaveProperty("company");
+  });
+
+  it.each([
+    ["42501", "You are signed out. Sign in again in another tab, then save."],
+    ["57014", "We could not save your profile. Try again."],
+  ])("a refused save (%s) is told in plain words, never in the database's (Phase 315)", async (code, words) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    eqMock.mockResolvedValueOnce({ error: { code, message: "permission denied for table profiles" } });
+    const { getByText, findByText, queryByText } = render(<ProfileForm profile={BASE_PROFILE} />);
+    fireEvent.click(getByText("Save changes"));
+    expect(await findByText(words)).toBeTruthy();
+    expect(queryByText(/permission denied/)).toBeNull();
   });
 
   it("displays the correct role label for each role value", () => {

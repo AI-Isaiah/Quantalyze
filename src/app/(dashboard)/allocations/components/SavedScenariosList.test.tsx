@@ -769,6 +769,39 @@ describe("SavedScenariosList — Share affordance (Plan 25-03)", () => {
     ).toBeInTheDocument();
   });
 
+  it("T_SH_UI7a revoke without a session says that the link is still open", async () => {
+    const rows: SavedScenarioListRow[] = [
+      { ...ROWS[0], has_active_share: true },
+    ];
+    mockFetch.mockResolvedValueOnce({
+      ok: false,
+      status: 401,
+      json: async () => ({}),
+    } as Response);
+    const onMutated = vi.fn();
+    render(
+      <SavedScenariosList
+        rows={rows}
+        onOpen={vi.fn()}
+        onCompare={vi.fn()}
+        onMutated={onMutated}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /^Revoke$/ }));
+    const confirmRevoke = screen
+      .getAllByRole("button", { name: /^Revoke$/ })
+      .at(-1) as HTMLElement;
+    fireEvent.click(confirmRevoke);
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toContain("This link is still open: you are signed out");
+    expect(onMutated).not.toHaveBeenCalled();
+    // The share stays active — Copy link is still offered.
+    expect(
+      screen.getByRole("button", { name: /^Copy link$/ }),
+    ).toBeInTheDocument();
+  });
+
   // -------------------------------------------------------------------------
   // T_SH_UI7b — Revoke IDEMPOTENCY: a 404 (already-revoked / stale flag /
   //             double-revoke) is convergence-to-revoked, NOT a failure. The

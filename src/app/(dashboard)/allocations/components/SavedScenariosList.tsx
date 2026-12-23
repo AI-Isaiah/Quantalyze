@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
+import { revokeFailure } from "@/lib/share-revoke-failure";
 import { cn, formatDay } from "@/lib/utils";
 
 /**
@@ -339,7 +340,7 @@ export function SavedScenariosList({
           // Honest failure — the share stays active, onMutated NOT fired.
           // Dismiss the inline confirm so the still-active Copy link + Revoke
           // controls surface alongside the role=alert error.
-          setMutationError("Couldn't revoke this link. Try again.");
+          setMutationError(revokeFailure(res.status));
           setConfirmingRevokeId(null);
           return;
         }
@@ -355,7 +356,7 @@ export function SavedScenariosList({
         setConfirmingRevokeId(null);
         onMutated?.();
       } catch {
-        setMutationError("Couldn't revoke this link. Try again.");
+        setMutationError(revokeFailure(null));
         setConfirmingRevokeId(null);
       }
     },

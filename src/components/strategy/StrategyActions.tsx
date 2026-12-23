@@ -18,12 +18,12 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   const [loading, setLoading] = useState(false);
   const [confirmArchive, setConfirmArchive] = useState(false);
   const [showDataGate, setShowDataGate] = useState(false);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const router = useRouter();
 
   async function updateStatus(newStatus: string) {
     setLoading(true);
-    setFailed(false);
+    setFailed(null);
     const supabase = createClient();
     const { data, error } = await supabase
       .from("strategies")
@@ -38,7 +38,13 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
       captureToSentry(new Error(`strategy status update failed: ${cause}`), {
         tags: { component: "StrategyActions", stage: newStatus },
       });
-      setFailed(true);
+      // Without a session the write runs as nobody and changes no row.
+      const { data: auth } = await supabase.auth.getSession();
+      setFailed(
+        auth.session
+          ? "Not saved. Please try again."
+          : "Not saved: you are signed out. Sign in again in another tab, then try again.",
+      );
       return false;
     }
     setConfirmArchive(false);
@@ -77,22 +83,26 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   }
 
   const failure = failed && (
-    <span role="alert" className="text-xs text-negative">
-      Not saved. Please try again.
+    <span role="alert" className="block whitespace-normal text-left text-xs text-negative">
+      {failed}
     </span>
   );
+  // Under the row's button and no wider than it: beside it, the text ran out of the table.
+  const rowFailure = failure && <span className="block w-0 min-w-full">{failure}</span>;
 
   if (status === "draft") {
     return (
       <>
-        {failure}
-        <Button
-          size="sm"
-          onClick={handleSubmitForReview}
-          disabled={loading}
-        >
-          {loading ? "Submitting..." : "Submit for Review"}
-        </Button>
+        <span className="inline-flex flex-col items-end gap-1">
+          <Button
+            size="sm"
+            onClick={handleSubmitForReview}
+            disabled={loading}
+          >
+            {loading ? "Submitting..." : "Submit for Review"}
+          </Button>
+          {rowFailure}
+        </span>
 
         <Modal
           open={showDataGate}
@@ -150,7 +160,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           size="sm"
           variant="ghost"
           onClick={() => {
-            setFailed(false);
+            setFailed(null);
             setConfirmArchive(true);
           }}
           disabled={loading}
@@ -184,8 +194,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
   // list hides them. It was published before, so the data gate is not asked again.
   if (status === "archived") {
     return (
-      <>
-        {failure}
+      <span className="inline-flex flex-col items-end gap-1">
         <Button
           size="sm"
           variant="ghost"
@@ -194,7 +203,8 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         >
           {loading ? "Submitting..." : "Submit for Review"}
         </Button>
-      </>
+        {rowFailure}
+      </span>
     );
   }
 
