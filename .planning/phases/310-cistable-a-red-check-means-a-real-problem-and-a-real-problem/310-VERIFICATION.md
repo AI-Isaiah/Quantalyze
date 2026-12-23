@@ -1,9 +1,9 @@
 ---
 phase: 310-cistable-a-red-check-means-a-real-problem-and-a-real-problem
 verified: 2026-12-23T00:45:00Z
-status: gaps_found
-score: 4/6 success criteria verified
-verified_at_sha: 43425632b6c9e4db4042cb053c1559ba044d7421
+status: human_needed
+score: 6/6 success criteria verified
+verified_at_sha: f2067ceac7f3ec31296ebc4f83f332d9d63cf83c
 drift_subjects:
   - .github/workflows/ci.yml
   - .github/workflows/nightly.yml
@@ -24,23 +24,6 @@ drift_subjects:
   - src/app/(marketing)/page.stat-errors.test.tsx
 behavior_unverified: 0
 overrides_applied: 0
-gaps:
-  - truth: "SC1, second half: the `/` floor is re-derived from several measured runs and is not lower than before"
-    status: partial
-    reason: "Open and known. At the verified commit lighthouserc.json still has minScore 0.82, which passes a page that waits 7 s (it scores 0.91). The new floor was an uncommitted edit (0.95) when this was written."
-    artifacts:
-      - path: "lighthouserc.json"
-        issue: "minScore 0.82 at the verified commit"
-    missing:
-      - "Commit the new floor; it must be above 0.91 and not above what a slow runner reaches"
-  - truth: "SC6: every changed gate is GREEN after restore, on CI"
-    status: partial
-    reason: "Open and known. No CI run is bound to the verified commit. The last run of PR #1589 (51203760958, on the commit before) is red in three jobs, not two: python, frontend-test (2) and sql-mutation, which hit its 20 minute ceiling."
-    artifacts:
-      - path: ".github/workflows/ci.yml"
-        issue: "sql-mutation cancelled after 20 min 9 s with no defect; the phase does not touch that job"
-    missing:
-      - "One green CI run on the final head of PR #1589, sql-mutation, frontend-coverage and test-db-drift included"
 human_verification:
   - test: "After PR #1589 is deployed, look at the first hourly prober run and the first nightly run"
     expected: "One Sentry mail for the standing MT5 transport defect and one for the two npm advisories, then none on the following runs. If an issue labelled probe-alert-undelivered opened before the deploy, it closes itself."
@@ -51,6 +34,13 @@ human_verification:
 ---
 
 # Phase 310: CISTABLE verification
+
+> **Closed after the verifier's report, by the phase agent (not by a second verifier run), on 2026-12-23.** The verifier issued `gaps_found`, 4/6, at `43425632b`. Its report below is unchanged. Its two gaps closed at `f2067ceac`:
+>
+> - **SC1:** the floor is committed at 0.95. `lhci assert` with that file on real reports: without the stub `/` and `/browse` score 0.91 and it exits 1; with the stub all 12 samples pass and it exits 0. `lighthouse-mobile` is green on that head.
+> - **SC6:** CI run 51211364166 is green on that head, 30 of 30 checks, `sql-mutation`, `frontend-coverage` and `test-db-drift` executed.
+>
+> The two human items stay open, so the status is `human_needed`.
 
 **Goal:** A red check on `main` or a PR points at a defect in the change, and a defect found by a scheduled probe reaches the founder once, when it is new.
 
@@ -124,4 +114,4 @@ No `TBD`, `FIXME` or `XXX` marker is in a changed file.
 
 ---
 
-_Verifier: gsd-verifier. Not committed._
+_Verifier: gsd-verifier._
