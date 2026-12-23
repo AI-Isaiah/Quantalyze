@@ -129,6 +129,8 @@ describe("ScenarioFactsheetChart — BTC follows the checkbox (Phase 315)", () =
     expect(equityLabel(container)).toContain("BTC");
     // A scenario's BTC carries no beta, so that chart is left out instead of drawn empty.
     expect(chartLabels(container).some((label) => /^Rolling (β|Beta)/i.test(label))).toBe(false);
+    // Nor does any table get a BTC column of dashes.
+    expect(Array.from(container.querySelectorAll("th")).map((th) => th.textContent)).not.toContain("BTC");
     rerender(<ScenarioFactsheetChart {...chartProps(series)} />);
     expect(equityLabel(container)).not.toContain("BTC");
   });

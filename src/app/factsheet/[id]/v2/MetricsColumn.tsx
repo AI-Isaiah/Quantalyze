@@ -1809,7 +1809,8 @@ function EoyReturnsPanel({ scopeNote, withheldNote }: { scopeNote?: string; with
     cmpKey !== "none" && Array.isArray(cmp.dailyReturns) && Array.isArray(cmp.cumulative)
       ? yearlyFromCumulative(cmp.cumulative, view.dates)
       : {};
-  const hasBench = cmpKey !== "none";
+  // Phase 315: a scenario's BTC is a curve without daily returns, so no year can be filled.
+  const hasBench = cmpKey !== "none" && !(cmp.cumulative != null && cmp.dailyReturns == null);
   const years = Array.from(new Set([...Object.keys(stratYearly), ...Object.keys(benchYearly)])).sort();
   // SFH-M-05 (keeps D-54): the year whose comparator cell covers part of it only.
   const partialYear = hasBench ? comparatorPartialYear(cmp.through, view.dates, COMPARATOR_CALENDARS[cmpKey]) : null;
