@@ -133,7 +133,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    expect(screen.getByText("Confirm intro")).toBeInTheDocument();
+    expect(screen.getByText("Record your interest")).toBeInTheDocument();
     for (const v of readable()) expect(v).not.toMatch(/\bBridge\b/);
   });
 
@@ -179,16 +179,16 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     );
     fireEvent.click(candidateButton);
 
-    expect(screen.getByText("Confirm intro")).toBeInTheDocument();
+    expect(screen.getByText("Record your interest")).toBeInTheDocument();
     expect(screen.getByText("From")).toBeInTheDocument();
     expect(screen.getByText("To")).toBeInTheDocument();
     expect(screen.getByText("Momentum Alpha")).toBeInTheDocument();
     expect(
-      screen.getByRole("button", { name: /Send intro/ }),
+      screen.getByRole("button", { name: /Record interest/ }),
     ).toBeInTheDocument();
   });
 
-  it("Send intro → calls sendBridgeIntro with extracted helper, then closes", async () => {
+  it("Record interest → calls sendBridgeIntro, then says what was stored and that nobody was told", async () => {
     const onClose = vi.fn();
     render(
       <BridgeDrawer
@@ -201,7 +201,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Send intro/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
 
     // Wait for the async helper to settle.
     await new Promise((r) => setTimeout(r, 0));
@@ -214,7 +214,15 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
       // dismiss can cancel the POST.
       signal: expect.any(AbortSignal),
     });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    // The route stores a decision and sends nothing (Phase 315), so the drawer must not close as
+    // if a message went out: it says what was stored and where an introduction is requested.
+    const done = await screen.findByRole("status");
+    expect(done.textContent).toContain("No message was sent to the manager.");
+    expect(screen.getByRole("link", { name: "Open factsheet" })).toHaveAttribute(
+      "href",
+      "/factsheet/strat-a?from=allocations",
+    );
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("F9 H-0084: dismissing (Esc) mid-flight aborts the in-flight send signal", () => {
@@ -236,9 +244,9 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Send intro/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
     // The POST is in flight (button reads "Sending…") and not yet aborted.
-    expect(screen.getByRole("button", { name: /Sending/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Recording/ })).toBeInTheDocument();
     expect(capturedSignal?.aborted).toBe(false);
     // Esc while the send is pending must abort it (no phantom match_decision for
     // an action the allocator believes they canceled).
@@ -265,7 +273,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Send intro/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
     expect(capturedSignal?.aborted).toBe(false);
     fireEvent.click(screen.getByTestId("bridge-drawer-backdrop"));
     expect(capturedSignal?.aborted).toBe(true);
@@ -289,7 +297,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Send intro/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
 
     // setTimeout(r, 0) was racing the React state flush under CI load —
     // waitFor polls until the alert mounts, deterministic on slow runners.
@@ -299,7 +307,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
 
     expect(onClose).not.toHaveBeenCalled();
     // Still on confirm stage
-    expect(screen.getByText("Confirm intro")).toBeInTheDocument();
+    expect(screen.getByText("Record your interest")).toBeInTheDocument();
   });
 
   it("Back button → returns to browse stage", () => {
@@ -314,7 +322,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    expect(screen.getByText("Confirm intro")).toBeInTheDocument();
+    expect(screen.getByText("Record your interest")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Back to candidates/ }));
     expect(screen.getByText("Review candidates")).toBeInTheDocument();
@@ -430,7 +438,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
   // re-enabled (finally), AND the error surfaced via setError (catch), mirroring
   // the resolved {ok:false} path. This test pins BOTH halves of that contract.
   it(
-    "H-0081: sendBridgeIntro that REJECTS (throws) re-enables the button AND surfaces the rejection message for retry",
+    "H-0081: sendBridgeIntro that REJECTS (throws) re-enables the button AND says so in plain words",
     async () => {
       mockSendBridgeIntro.mockRejectedValueOnce(new Error("network exploded"));
       const onClose = vi.fn();
@@ -445,14 +453,14 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
       fireEvent.click(
         screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
       );
-      fireEvent.click(screen.getByRole("button", { name: /Send intro/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
 
       // CORRECT behaviour assertion: the button should recover to "Send intro"
       // (no longer submitting) so the allocator can retry.
       await waitFor(() => {
-        const btn = screen.getByRole("button", { name: /Send intro|Sending/ });
+        const btn = screen.getByRole("button", { name: /Record interest|Recording/ });
         expect(btn).not.toBeDisabled();
-        expect(btn).toHaveTextContent("Send intro");
+        expect(btn).toHaveTextContent("Record interest");
       });
       // The rejection's message must be SURFACED to the allocator — not just the
       // button recovered. The catch block does TWO things (finally re-enables
@@ -460,7 +468,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
       // the finally but dropped the setError would still pass the recovery
       // assertion above yet leave the allocator with a stuck-looking failure and
       // no message. Mirror the sibling {ok:false} case's role="alert" assertion.
-      expect(screen.getByRole("alert")).toHaveTextContent("network exploded");
+      expect(screen.getByRole("alert")).toHaveTextContent("Your interest was not recorded. Try again.");
       // And the drawer must not have silently closed on a failed send.
       expect(onClose).not.toHaveBeenCalled();
     },
@@ -483,7 +491,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Send intro/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
 
     await waitFor(() => {
       expect(screen.getByRole("alert")).toHaveTextContent(
@@ -491,7 +499,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
       );
     });
     // Button is re-enabled so the allocator can retry; drawer stays open.
-    const btn = screen.getByRole("button", { name: /Send intro/ });
+    const btn = screen.getByRole("button", { name: /Record interest/ });
     expect(btn).not.toBeDisabled();
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -517,7 +525,7 @@ describe("BridgeDrawer — Phase 09.1 Plan 09 / D-15 / D-16", () => {
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    const sendBtn = screen.getByRole("button", { name: /Send intro/ });
+    const sendBtn = screen.getByRole("button", { name: /Record interest/ });
     fireEvent.click(sendBtn);
     // Second click while the first is in flight (button now disabled/"Sending…").
     fireEvent.click(sendBtn);
@@ -583,8 +591,8 @@ describe("BridgeDrawer — Phase 10 Plan 05 / Task 3 'Add to scenario' CTA", () 
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
     // Confirm stage rendered.
-    expect(screen.getByText("Confirm intro")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Send intro/ })).toBeInTheDocument();
+    expect(screen.getByText("Record your interest")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Record interest/ })).toBeInTheDocument();
     // No second CTA.
     expect(
       screen.queryByRole("button", { name: /Add to scenario/ }),
@@ -592,7 +600,7 @@ describe("BridgeDrawer — Phase 10 Plan 05 / Task 3 'Add to scenario' CTA", () 
     expect(screen.queryByTestId("bridge-add-to-scenario")).not.toBeInTheDocument();
   });
 
-  it("T_AS2 — onAddToScenario provided → confirm stage renders BOTH 'Send intro' AND 'Add to scenario'", () => {
+  it("T_AS2 — onAddToScenario provided → confirm stage renders BOTH 'Record interest' AND 'Add to scenario'", () => {
     render(
       <BridgeDrawer
         isOpen
@@ -605,7 +613,7 @@ describe("BridgeDrawer — Phase 10 Plan 05 / Task 3 'Add to scenario' CTA", () 
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    expect(screen.getByRole("button", { name: /Send intro/ })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Record interest/ })).toBeInTheDocument();
     expect(
       screen.getByRole("button", { name: /Add to scenario/ }),
     ).toBeInTheDocument();
@@ -695,7 +703,7 @@ describe("BridgeDrawer — Phase 10 Plan 05 / Task 3 'Add to scenario' CTA", () 
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    fireEvent.click(screen.getByRole("button", { name: /Send intro/ }));
+    fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
 
     await new Promise((r) => setTimeout(r, 0));
 
@@ -707,7 +715,15 @@ describe("BridgeDrawer — Phase 10 Plan 05 / Task 3 'Add to scenario' CTA", () 
       // dismiss can cancel the POST.
       signal: expect.any(AbortSignal),
     });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    // The route stores a decision and sends nothing (Phase 315), so the drawer must not close as
+    // if a message went out: it says what was stored and where an introduction is requested.
+    const done = await screen.findByRole("status");
+    expect(done.textContent).toContain("No message was sent to the manager.");
+    expect(screen.getByRole("link", { name: "Open factsheet" })).toHaveAttribute(
+      "href",
+      "/factsheet/strat-a?from=allocations",
+    );
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("T_AS7 — both confirm-stage CTAs are non-submitting buttons (type='button')", () => {
@@ -723,7 +739,7 @@ describe("BridgeDrawer — Phase 10 Plan 05 / Task 3 'Add to scenario' CTA", () 
     fireEvent.click(
       screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
     );
-    const sendBtn = screen.getByRole("button", { name: /Send intro/ });
+    const sendBtn = screen.getByRole("button", { name: /Record interest/ });
     const addBtn = screen.getByTestId("bridge-add-to-scenario");
 
     // The load-bearing contract: a bare <button> defaults to type="submit", so
@@ -806,7 +822,7 @@ describe("BridgeDrawer — Phase 10 Plan 05 / Task 3 'Add to scenario' CTA", () 
     expect(screen.getByRole("alert")).toHaveTextContent("host blew up");
     expect(escaped.length).toBe(0);
     // Drawer stays on the confirm stage so the allocator can see the error.
-    expect(screen.getByText("Confirm intro")).toBeInTheDocument();
+    expect(screen.getByText("Record your interest")).toBeInTheDocument();
   });
 
   it("H-0085 — non-throwing onAddToScenario still closes the drawer (happy path preserved)", () => {
@@ -858,7 +874,7 @@ describe("BridgeDrawer — Phase 10 Plan 05 / Task 3 'Add to scenario' CTA", () 
       fireEvent.click(
         screen.getByTestId("bridge-candidate-holding:binance:BTC/USDT:spot"),
       );
-      fireEvent.click(screen.getByRole("button", { name: /Send intro/ }));
+      fireEvent.click(screen.getByRole("button", { name: /Record interest/ }));
       await waitFor(() => {
         expect(screen.getByRole("alert")).toHaveTextContent("server fell over");
       });

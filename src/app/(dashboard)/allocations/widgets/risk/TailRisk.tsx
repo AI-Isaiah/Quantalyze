@@ -98,13 +98,13 @@ function TailRiskInner({ data }: { data: RiskWidgetData } & BaseWidgetProps) {
           so the guides never rendered. Surface them as honest header text. */}
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <span className="text-caption text-text-secondary">
-          <span className="font-metric tabular-nums">{tailCount}</span> days lost more than 2%
+          {tailCount} days lost more than 2%
         </span>
-        <span className="flex gap-4 font-metric text-caption tabular-nums text-text-primary">
-          <span>
+        <span className="flex gap-4 text-caption text-text-primary">
+          <span className="font-metric tabular-nums">
             <Term k="percentile">P5</Term> {formatUnsignedPercent(p5, 2)}
           </span>
-          <span>P1 {formatUnsignedPercent(p1, 2)}</span>
+          <span className="font-metric tabular-nums">P1 {formatUnsignedPercent(p1, 2)}</span>
         </span>
       </div>
 

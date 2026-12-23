@@ -804,7 +804,7 @@ export const ALLOWLIST: Allowlist = {
   "src/app/(dashboard)/allocations/widgets/intelligence/RegimeDetector.tsx": {
     R5: {
       count: 1,
-      reason: "The Bear Market regime label colour: a regime category (census table E), not a number's sign.",
+      reason: "The Downtrend label colour: a regime category (census table E), not a number's sign.",
     },
   },
   "src/app/(dashboard)/allocations/widgets/outcomes/OutcomesWidget.tsx": {
@@ -833,14 +833,14 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/widgets/risk/TailRisk.tsx": {
     R5: {
-      count: 3,
-      reason: "The 'Extreme losses (below -2%)' panel's category red on the P1 figure, the event-count chip and the histogram bars; the panel renders only with at least 3 such events and P1 prints through formatUnsignedPercent, so a rounded zero is unsigned.",
+      count: 1,
+      reason: "The histogram bars: every bar counts days that lost more than 2%, a category, and prints no figure.",
     },
   },
   "src/app/(dashboard)/allocations/widgets/risk/VarExpectedShortfall.tsx": {
     R5: {
       count: 2,
-      reason: "ZONE_COLORS.red and the red third of the risk-zone bar: risk-zone category colours (plan-check W-B); the three VaR / CVaR figures take figureColor, i.e. the rounded sign.",
+      reason: "The High risk zone's bar and label (`ZONES`): risk-zone category colours (plan-check W-B); the three VaR / CVaR figures take figureColor, i.e. the rounded sign.",
     },
   },
   "src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx": {

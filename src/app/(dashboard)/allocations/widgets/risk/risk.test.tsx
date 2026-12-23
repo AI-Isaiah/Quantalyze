@@ -159,7 +159,7 @@ describe("Risk Widgets — render without crash", () => {
       />,
     );
     expect(screen.getByTestId("tail-risk")).toBeInTheDocument();
-    expect(screen.getByText(/6 events/)).toBeInTheDocument();
+    expect(screen.getByText(/6 days lost more than 2%/)).toBeInTheDocument();
     expect(screen.queryByText(/No extreme loss/i)).toBeNull();
   });
 
@@ -226,7 +226,7 @@ describe("Risk Widgets — render without crash", () => {
     );
     expect(screen.queryByTestId("tail-risk")).toBeNull();
     expect(
-      screen.getByText(/No extreme loss events detected/i),
+      screen.getByText(/No daily loss beyond 2%|No extreme loss events/i),
     ).toBeInTheDocument();
   });
 });

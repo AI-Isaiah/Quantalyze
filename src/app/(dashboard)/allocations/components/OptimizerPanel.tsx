@@ -140,7 +140,7 @@ export function OptimizerPanel({
           href="/profile?tab=exchanges"
           className="mt-4 inline-flex items-center justify-center rounded-lg border border-border bg-white px-3 py-1.5 text-caption font-medium text-text-primary transition-colors hover:bg-page"
         >
-          Connect an exchange →
+          Connect exchange →
         </Link>
       </Card>
     );
