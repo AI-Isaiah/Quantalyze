@@ -29,6 +29,7 @@ const captureToSentry = vi.hoisted(() => vi.fn());
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry }));
 
 import FactsheetError from "./error";
+import FactsheetNotFound from "./not-found";
 
 beforeEach(() => {
   captureToSentry.mockReset();
@@ -63,6 +64,20 @@ describe("factsheet error boundary", () => {
 
     expect(captureToSentry).toHaveBeenCalledTimes(1);
     expect(captureToSentry.mock.calls[0][0]).toBe(err);
+  });
+});
+
+describe("the way out works for every reader (311 D-12)", () => {
+  // Both pages are reached signed out, and by roles /discovery turns away. /browse opens for all.
+  it("both boundaries link to /browse", () => {
+    render(<FactsheetNotFound />);
+    render(<FactsheetError error={new Error("x")} retry={vi.fn()} reset={vi.fn()} />);
+    expect(screen.getAllByRole("link").map((l) => l.getAttribute("href"))).toEqual(["/browse", "/browse"]);
+  });
+
+  it("the not-available page names no internal table", () => {
+    const { container } = render(<FactsheetNotFound />);
+    expect(container.textContent).not.toMatch(/strategy_analytics|\brow\b|\bcompute\b/i);
   });
 });
 

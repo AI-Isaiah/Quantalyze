@@ -12,6 +12,9 @@ import type { ReactElement } from "react";
 
 vi.mock("server-only", () => ({}));
 vi.mock("next/navigation", () => ({
+  notFound: () => {
+    throw new Error("__NOT_FOUND__");
+  },
   redirect: () => {
     throw new Error("__REDIRECT__");
   },
@@ -42,7 +45,7 @@ import {
   getStrategiesByCategory,
   getPercentiles,
 } from "@/lib/queries";
-import CategoryPage from "./page";
+import CategoryPage, { generateMetadata } from "./page";
 
 async function render(): Promise<string> {
   return renderToStaticMarkup(
@@ -95,5 +98,15 @@ describe("/browse/<cat> renders no AUM (Phase 285.1 D-05, 194 D-22)", () => {
     getUser.mockResolvedValue({ data: { user: { id: "u-1" } }, error: null });
     await render();
     expect(vi.mocked(getStrategiesByCategory).mock.calls).toEqual([["crypto-sma"]]);
+  });
+});
+
+describe("/browse/<unknown> (311 D-14)", () => {
+  // It rendered an empty list titled with whatever was typed in the address bar.
+  it("answers not found, before any strategy is read", async () => {
+    const params = Promise.resolve({ slug: "nope" });
+    await expect(CategoryPage({ params })).rejects.toThrow("__NOT_FOUND__");
+    await expect(generateMetadata({ params })).rejects.toThrow("__NOT_FOUND__");
+    expect(vi.mocked(getStrategiesByCategory)).not.toHaveBeenCalled();
   });
 });

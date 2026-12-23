@@ -57,10 +57,10 @@ export default function FactsheetError({
           Try again
         </button>
         <Link
-          href="/discovery"
+          href="/browse"
           className="px-4 py-2 text-sm rounded-md border border-border text-text-primary hover:bg-surface"
         >
-          Back to discovery
+          Browse published strategies
         </Link>
       </div>
     </article>
