@@ -24,7 +24,7 @@ describe("compare/loading.tsx — STATE-01 route skeleton", () => {
     expect(screen.getAllByRole("heading").map((h) => h.textContent)).toEqual([
       "Metrics",
       "Cumulative return",
-      "Correlation",
+      "Correlation of daily returns",
     ]);
   });
 

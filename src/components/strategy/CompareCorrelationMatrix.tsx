@@ -87,7 +87,7 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
 
   if (items.length < 2) {
     return (
-      <DataPanel title="Correlation" headingLevel={2}>
+      <DataPanel title="Correlation of daily returns" headingLevel={2}>
         <p className="py-8 text-center text-sm text-text-muted">
           Select at least 2 strategies to see correlation.
         </p>
@@ -97,13 +97,13 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
 
   return (
     <DataPanel
-      title="Correlation"
+      title="Correlation of daily returns"
       headingLevel={2}
       stamp={`Last ${TRAILING_DAYS} daily returns of each`}
       note={`Correlation of daily returns, from -1 to 1, over the days two strategies share. A dash means fewer than ${MIN_OVERLAP} shared days, or returns that do not vary.`}
       flush
     >
-      <ResponsiveTable label="Correlation" className="@container">
+      <ResponsiveTable label="Correlation of daily returns" className="@container">
         <Table aria-label="Correlation of daily returns">
           <TableHead>
             <tr>

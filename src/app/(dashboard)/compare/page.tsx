@@ -291,7 +291,7 @@ export default async function ComparePage({
   // Ids that resolved to nothing are said, not dropped in silence. The wording is the
   // same for a deleted, an unpublished and a never-existing id (D-15).
   const missing = ids.length - items.length;
-  const missingNoun = ids.some((id) => id.startsWith("holding:")) ? "item" : "strategy";
+  const missingNoun = holdingIds.length > 0 ? "item" : "strategy";
   const missingPlural = missingNoun === "item" ? "items" : "strategies";
 
   // Remove link per strategy column: the same comparison without that id. Removing
