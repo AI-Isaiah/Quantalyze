@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.162.59] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held one outcome on 2026-12-23, and it meets the new constraints.
+
+### Fixed
+- **Deleting a decision to remove or change a holding no longer fails with 23514.** Such a decision names no strategy, so the delete left an outcome with neither. The former decision's id now counts, and the outcome stays.
+- **A stored outcome no longer becomes invalid by its age.** The 365-day limit counted from today, so once an outcome's date was a year old, deleting its decision or changing any column failed with 23514. The limit now counts from the day of recording. The outcome route still counts from today, so posting an old outcome again is refused there; the page offers no such edit.
+- **A measured delta does not follow an outcome to another strategy or decision.** The row is measured again instead of showing one strategy with another's result.
+
+### Security
+- **A signed-in allocator writes only the nine columns the outcome route sends**, by grant. Before, a direct database call could write its own measured deltas or the duplicate-guard key. `anon` writes nothing.
+
+### Tests
+- Four new twinned arms, `OD9` to `OD12`, in `test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12); each goes red on its own mutation. `ARMS_FLOOR` 1455 -> 1459, and the `sql-tests` anti-skip floor 902 -> 906.
+
+### Notes
+- Closed in `TODOS.md`: `164.9.3.1-VOLUNTARY-REMOVE-23514` and `164.9.3.1-HOLDING-REF-DIRECT-UPDATE`. Booked: `309-OUTCOME-EDIT-DATE-LIMIT`, the route's own date limit.
+- The dated `stamp_strategy_draft_edit` row in `NAME_SET_RATCHET` is deleted: its re-dump is on main.
+- The rollback is `supabase/migrations/down/20261224056000-rollback.sql`.
+
 ## [0.133.162.58] - 2026-12-23 — A signed-out change is no longer reported as saved
 
 ### Root cause

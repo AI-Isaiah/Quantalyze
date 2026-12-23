@@ -2196,7 +2196,7 @@ as booked, latent work. Recorded in CONTEXT ("Research clarifications") and in t
 
 ### 309-OUTCOME-EDIT-DATE-LIMIT — posting an outcome again is refused once its date is a year old (booked 2026-12-23, Phase 309 verification, LOW IMPACT)
 
-**Reading.** Migration `20261224056000` counts the 365-day limit on `bridge_outcomes.allocated_at` from the day of recording. `POST /api/bridge/outcome` counts from today in its schema, and so does `ALLOCATED_FIELDS` in `src/lib/bridge-outcome-schema.ts`. Relaxing them is not enough: the route upserts, and PostgreSQL checks the proposed row, whose `created_at` is now, before it looks for the conflict. No page offers an edit of a recorded outcome, and PROD held no outcome on 2026-12-23.
+**Reading.** Migration `20261224056000` counts the 365-day limit on `bridge_outcomes.allocated_at` from the day of recording. `POST /api/bridge/outcome` counts from today in its schema, and so does `ALLOCATED_FIELDS` in `src/lib/bridge-outcome-schema.ts`. Relaxing them is not enough: the route upserts, and PostgreSQL checks the proposed row, whose `created_at` is now, before it looks for the conflict. No page offers an edit of a recorded outcome, and PROD held one outcome on 2026-12-23, recorded that day.
 
 **Owner / Trigger:** the first page that lets an allocator edit a recorded outcome. **Closed when:** the route updates an existing outcome instead of upserting it, and checks the date only when it is new or changed, with a test for an outcome older than a year.
 
