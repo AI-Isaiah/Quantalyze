@@ -4056,7 +4056,7 @@ jobs:
           #   test_api_key_nav_marks.sql                      11
           #   test_api_keys_user_id_immutable.sql              6
           #   test_bridge_outcome_deltas_derived.sql          14
-          #   test_bridge_outcomes_decision_delete_cascade.sql    8
+          #   test_bridge_outcomes_decision_delete_cascade.sql   12
           #   test_client_role_timeouts.sql                    6
           #   test_compute_job_attempt_failures.sql            22
           #   test_compute_job_claim_renewal.sql               5
@@ -4579,8 +4579,10 @@ jobs:
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql): no file
           #   joined; test_contact_requests_insert_intro_authz.sql 15 -> 18. ARMS_FLOOR 879 -> 882 (+3).
           # Merged on top of 20261223050000 (+3 INTRO arms): 899 -> 902.
+          # Re-measured 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql),
+          #   no file joined: test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (OD9 to OD12). ARMS_FLOOR 902 -> 906 (+4).
           SENTINEL_FLOOR=50  # files declaring a sentinel
-          ARMS_FLOOR=902     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 93 + 45 + 14 + 14 + 9
+          ARMS_FLOOR=906     # 16 + 8 + 11 + 6 + 14 + 12 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 93 + 45 + 14 + 14 + 9
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

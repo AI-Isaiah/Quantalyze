@@ -156,7 +156,7 @@ const updateOutcome = vi.hoisted(
  * makes a raced-out writer indistinguishable from a winner unless the route
  * counts rows.
  */
-const casRow = vi.hoisted(() => ({ categoryIdIsNull: true }));
+const casRow = vi.hoisted(() => ({ categoryIdIsNull: true, publishedMeanwhile: false }));
 
 /**
  * 159-06 / RANK-07 — the metadata UPDATE builder.
@@ -188,6 +188,8 @@ const makeUpdateChain = vi.hoisted(() => (payload: Record<string, unknown>) => {
       isFilters,
       "category_id",
     );
+    // Published after the read: only an UPDATE that names the status it expects misses the row.
+    if (casRow.publishedMeanwhile && eqFilters.status !== undefined) return { data: [], error: null };
     if (casFiltered && !casRow.categoryIdIsNull) {
       // Raced out. NOTE THE `error: null` — this is the whole hazard.
       return { data: [], error: null };
@@ -229,9 +231,6 @@ vi.mock("@/lib/supabase/server", () => ({
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
       (rpcMock as any)(name, args),
     from: (table: string) => ({
-      // The metadata UPDATE — must run ONLY after a successful create or a
-      // successful resolve (Pitfall 6).
-      update: (payload: Record<string, unknown>) => makeUpdateChain(payload),
       select: (cols: string) => {
         if (table === "strategies") {
           // The resolve arm's C-08 scoped re-fetch:
@@ -309,7 +308,14 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: (name: string, rpcArgs: Record<string, unknown>) =>
       enqueueRpcMock(name, rpcArgs),
-    from: (table: string) => adminFromMock(table),
+    from: (table: string) => ({
+      ...adminFromMock(table),
+      // The metadata UPDATE — must run ONLY after a successful create or a
+      // successful resolve (Pitfall 6). On the admin client since Phase 305.
+      ...(table === "strategies" && {
+        update: (payload: Record<string, unknown>) => makeUpdateChain(payload),
+      }),
+    }),
   }),
 }));
 
@@ -445,6 +451,7 @@ beforeEach(() => {
   // row's `category_id` still reads SQL NULL, so the first CAS-filtered UPDATE
   // matches.
   casRow.categoryIdIsNull = true;
+  casRow.publishedMeanwhile = false;
   afterCallbacks.length = 0;
   // `vi.clearAllMocks()` above strips the implementation, and the enqueue
   // callback destructures the result — restore it every test.
@@ -2073,6 +2080,24 @@ describe("[159-06 / RANK-07] two same-session resubmits race the FILL arm — SQ
     expect(losers).toHaveLength(1);
   });
 
+  it("a strategy published after the read is not touched, and the submitter is told so (Phase 305)", async () => {
+    arm23505({
+      id: EXISTING_ID,
+      name: "Alpha",
+      status: "pending_review",
+      category_id: null,
+      asset_class: "traditional",
+    });
+    armCommitted2024();
+    casRow.publishedMeanwhile = true;
+    const res = await postWithMetadata(SERIES_2024, { asset_class: "crypto", category_id: CATEGORY_ID });
+    await flushAfter();
+    expect(updateCalls).toHaveLength(1);
+    expect(updateCalls[0].eqFilters.status).toBe("pending_review");
+    expect(res.status).toBe(503);
+    expect(casRow.categoryIdIsNull).toBe(true);
+  });
+
   it("🔴 NO FALSE RECEIPT: the raced-out writer gets the refusal, never the FILL's success copy", async () => {
     const { losers } = await raceTwoFills();
     await flushAfter();
@@ -2180,10 +2205,11 @@ describe("[159-06 / RANK-07] two same-session resubmits race the FILL arm — SQ
         "discriminator is re-checked nowhere, so the check and the set are two " +
         "statements again and any concurrent resubmit can slip between them",
     ).toEqual({ category_id: null });
-    // The row scope is unchanged: still this strategy, still this user.
+    // The row scope is unchanged: this strategy, this user, and the status it was read with.
     expect(updateCalls[0].eqFilters).toEqual({
       id: EXISTING_ID,
       user_id: USER_ID,
+      status: "pending_review",
     });
   });
 

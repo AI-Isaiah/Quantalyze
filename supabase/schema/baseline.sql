@@ -2006,6 +2006,9 @@ BEGIN
        NEW.allocated_at       IS DISTINCT FROM OLD.allocated_at
        OR NEW.percent_allocated IS DISTINCT FROM OLD.percent_allocated
        OR NEW.kind              IS DISTINCT FROM OLD.kind
+       OR NEW.strategy_id       IS DISTINCT FROM OLD.strategy_id
+       OR (NEW.match_decision_id IS NOT NULL
+           AND NEW.match_decision_id IS DISTINCT FROM OLD.match_decision_id)
      ) THEN
     NEW.needs_recompute       := TRUE;
     NEW.delta_30d             := NULL;
@@ -15523,11 +15526,11 @@ CREATE TABLE IF NOT EXISTS "public"."bridge_outcomes" (
     "created_at" timestamp with time zone DEFAULT "now"() NOT NULL,
     "original_holding_ref" "text",
     "former_match_decision_id" "uuid",
-    CONSTRAINT "bridge_outcomes_allocated_at_check" CHECK ((("allocated_at" IS NULL) OR (("allocated_at" <= CURRENT_DATE) AND ("allocated_at" >= (CURRENT_DATE - '365 days'::interval))))),
+    CONSTRAINT "bridge_outcomes_allocated_at_check" CHECK ((("allocated_at" IS NULL) OR (("allocated_at" <= CURRENT_DATE) AND ("allocated_at" >= ((("created_at" AT TIME ZONE 'UTC'::"text"))::"date" - 365))))),
     CONSTRAINT "bridge_outcomes_estimated_days_check" CHECK ((("estimated_days" IS NULL) OR (("estimated_days" >= 0) AND ("estimated_days" <= 180)))),
-    CONSTRAINT "bridge_outcomes_kind_allocated" CHECK ((("kind" <> 'allocated'::"text") OR (("percent_allocated" IS NOT NULL) AND ("allocated_at" IS NOT NULL) AND ("rejection_reason" IS NULL) AND (("strategy_id" IS NOT NULL) OR ("match_decision_id" IS NOT NULL))))),
+    CONSTRAINT "bridge_outcomes_kind_allocated" CHECK ((("kind" <> 'allocated'::"text") OR (("percent_allocated" IS NOT NULL) AND ("allocated_at" IS NOT NULL) AND ("rejection_reason" IS NULL) AND (("strategy_id" IS NOT NULL) OR ("match_decision_id" IS NOT NULL) OR ("former_match_decision_id" IS NOT NULL))))),
     CONSTRAINT "bridge_outcomes_kind_check" CHECK (("kind" = ANY (ARRAY['allocated'::"text", 'rejected'::"text"]))),
-    CONSTRAINT "bridge_outcomes_kind_rejected" CHECK ((("kind" <> 'rejected'::"text") OR (("rejection_reason" IS NOT NULL) AND ("percent_allocated" IS NULL) AND ("allocated_at" IS NULL) AND (("strategy_id" IS NOT NULL) OR ("match_decision_id" IS NOT NULL))))),
+    CONSTRAINT "bridge_outcomes_kind_rejected" CHECK ((("kind" <> 'rejected'::"text") OR (("rejection_reason" IS NOT NULL) AND ("percent_allocated" IS NULL) AND ("allocated_at" IS NULL) AND (("strategy_id" IS NOT NULL) OR ("match_decision_id" IS NOT NULL) OR ("former_match_decision_id" IS NOT NULL))))),
     CONSTRAINT "bridge_outcomes_note_check" CHECK ((("note" IS NULL) OR ("char_length"("note") <= 2000))),
     CONSTRAINT "bridge_outcomes_percent_allocated_range_check" CHECK ((("percent_allocated" IS NULL) OR (("percent_allocated" >= (0)::numeric) AND ("percent_allocated" <= (100)::numeric)))),
     CONSTRAINT "bridge_outcomes_rejection_reason_check" CHECK ((("rejection_reason" IS NULL) OR ("rejection_reason" = ANY (ARRAY['mandate_conflict'::"text", 'already_owned'::"text", 'timing_wrong'::"text", 'underperforming_peers'::"text", 'other'::"text"]))))
@@ -15606,6 +15609,10 @@ COMMENT ON COLUMN "public"."bridge_outcomes"."original_holding_ref" IS 'Phase 09
 
 
 COMMENT ON COLUMN "public"."bridge_outcomes"."former_match_decision_id" IS 'Phase 164.9.3.1 D-05. The match_decisions row this outcome was recorded under, kept after that decision was deleted and the ON DELETE SET NULL cascade nulled match_decision_id. Written only by bridge_outcomes_sync_holding_ref_trigger: NULL whenever match_decision_id is set, NULL on INSERT, the old match_decision_id when an UPDATE removes the link and that decision row no longer exists (the cascade), NULL when an UPDATE removes the link of a decision that still exists (a voluntary detach), unchanged when an UPDATE leaves it NULL. No foreign key by design (the decision it names is deleted by the event that fills it). Keys the md-NULL partial unique index, so cascade orphans of different decisions never collide.';
+
+
+
+COMMENT ON CONSTRAINT "bridge_outcomes_allocated_at_check" ON "public"."bridge_outcomes" IS 'Not in the future, and at most 365 days before the outcome was recorded. Counted from created_at and not from today, so a stored row never becomes invalid. Phase 309.';
 
 
 
@@ -21787,9 +21794,45 @@ GRANT ALL ON TABLE "public"."bridge_outcome_dismissals" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."bridge_outcomes" TO "anon";
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."bridge_outcomes" TO "authenticated";
+GRANT SELECT,REFERENCES,DELETE ON TABLE "public"."bridge_outcomes" TO "anon";
+GRANT SELECT,REFERENCES,DELETE ON TABLE "public"."bridge_outcomes" TO "authenticated";
 GRANT ALL ON TABLE "public"."bridge_outcomes" TO "service_role";
+
+
+
+GRANT INSERT("allocator_id"),UPDATE("allocator_id") ON TABLE "public"."bridge_outcomes" TO "authenticated";
+
+
+
+GRANT INSERT("strategy_id"),UPDATE("strategy_id") ON TABLE "public"."bridge_outcomes" TO "authenticated";
+
+
+
+GRANT INSERT("match_decision_id"),UPDATE("match_decision_id") ON TABLE "public"."bridge_outcomes" TO "authenticated";
+
+
+
+GRANT INSERT("kind"),UPDATE("kind") ON TABLE "public"."bridge_outcomes" TO "authenticated";
+
+
+
+GRANT INSERT("percent_allocated"),UPDATE("percent_allocated") ON TABLE "public"."bridge_outcomes" TO "authenticated";
+
+
+
+GRANT INSERT("allocated_at"),UPDATE("allocated_at") ON TABLE "public"."bridge_outcomes" TO "authenticated";
+
+
+
+GRANT INSERT("rejection_reason"),UPDATE("rejection_reason") ON TABLE "public"."bridge_outcomes" TO "authenticated";
+
+
+
+GRANT INSERT("note"),UPDATE("note") ON TABLE "public"."bridge_outcomes" TO "authenticated";
+
+
+
+GRANT INSERT("needs_recompute"),UPDATE("needs_recompute") ON TABLE "public"."bridge_outcomes" TO "authenticated";
 
 
 

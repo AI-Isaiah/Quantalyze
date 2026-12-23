@@ -67,6 +67,7 @@ vi.mock("@/lib/supabase/admin", () => ({
 }));
 
 vi.mock("@/lib/email", () => ({
+  isEmailConfigured: () => true,
   notifyAllocatorIntroStatus: async () => undefined,
 }));
 
@@ -180,6 +181,7 @@ describe("POST /api/admin/intro-request — M-1152 allocator-notify failure logg
       }),
     }));
     vi.doMock("@/lib/email", () => ({
+      isEmailConfigured: () => false,
       notifyAllocatorIntroStatus: async () => {
         throw new Error("smtp boom");
       },
@@ -201,6 +203,10 @@ describe("POST /api/admin/intro-request — M-1152 allocator-notify failure logg
     });
     const res = await (mod.POST as (r: NextRequest) => Promise<Response>)(req);
     expect(res.status).toBe(200);
+    // Phase 311 D-09: no mail sender, so the answer tells the admin.
+    expect((await res.json()).email_warning).toBe(
+      "Request updated but no email was sent.",
+    );
 
     // Run the captured fire-and-forget after() callback (and await its
     // internal lookups + the throwing notify).

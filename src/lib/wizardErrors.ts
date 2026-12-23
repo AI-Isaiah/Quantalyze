@@ -7198,7 +7198,7 @@ export const CSV_PREVIEW_NOTES: Readonly<Record<string, string>> = {
 export const CSV_SUBMIT_STEP_HEADINGS = {
   title: "Review and submit",
   subtitle:
-    "The founder reviews CSV-uploaded strategies within 48 hours. You will receive an email when your listing is approved.",
+    "The founder reviews CSV-uploaded strategies within 48 hours. When your listing is approved, its status on your Strategies page changes from Pending review to Published.",
   submitCtaLabel: "Submit strategy",
   submittingCtaLabel: "Submitting…",
 } as const;
