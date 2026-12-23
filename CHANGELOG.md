@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.162.76] - 2026-12-23 — Phase 315 APPPAGES (after #1582): the unfinished Organizations tab is hidden
+
+HELD until #1582 is on main: it edits the same page, and this branch contains it. No migration, no figure moves.
+
+### Removed
+- **The Organizations tab on the profile page is hidden.** Creating an organization, inviting a member and accepting an invitation were each refused by the database, and the tab said nothing. An old link to the tab opens the first tab. No row is touched, and the table and the component stay, so the tab can come back.
+
 ## [0.133.162.39] - 2026-12-23 — Phase 294 KEYREMOVAL PR-3: the removal dialog says what a removal does, and the page says when the new figures will appear
 
 The screen half of Phase 294 (KEY-01, KEY-02, KEY-03), after the migration (#1563), the draft follow-up (#1573) and the worker and payload half (#1569). It carries the founder's wording answers of 2026-12-23. No migration, no worker code, and no MT5 figure moves (P-12).
