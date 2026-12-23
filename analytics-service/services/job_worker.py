@@ -22668,7 +22668,11 @@ async def run_derive_allocator_equity_job(
         if k in last_return_day
     }
     if _last_good_day:
-        _book_last_day = max(_last_good_day.values())
+        # A key with no anchor is left out whole: it adds no day to the curve.
+        _book_last_day = max(
+            (d for k, d in _last_good_day.items() if anchors_by_key.get(k) is not None),
+            default=max(_last_good_day.values()),
+        )
         for _group in account_groups(key_rows):
             _eligible_members = [row for row in _group if row["id"] in eligible_ids]
             if len(_eligible_members) == 1:

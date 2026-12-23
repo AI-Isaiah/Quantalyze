@@ -5635,6 +5635,45 @@ async def test_a_drained_key_that_left_does_not_push_the_books_last_day() -> Non
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("a_days", [2, 5], ids=["stated_to_day_5", "returns_to_day_5"])
+async def test_a_key_left_out_whole_does_not_push_the_books_last_day(a_days: int) -> None:
+    """302 plan 03. A has no price for its latest close, so it is left out of the book whole and adds
+    no day to the curve. B, failing, ends on the curve's last day and its 60000.0 IS the AUM shown,
+    so B is not named as a key whose capital "is no longer counted"."""
+    fake = _sc2_book(a_status="connected", a_days=_SC2_DAYS[:a_days], b_days=_SC2_DAYS[:3])
+    for row in fake.rows["api_keys"]:
+        if row["id"] == "key-B":
+            row["sync_status"] = "error"
+    for row in fake.rows[DERIVED_TABLE]:
+        if row["kind"] == "key_inputs:key-A":
+            row["payload"].update({
+                "anchor_usd": None, "anchor_null_reason": "native_unpriced",
+                "tiny_base_days": _SC2_DAYS[a_days:],
+            })
+    assert (await _run_gate(fake, _SC2_ALLOC)).outcome.name == "DONE"
+    payload = _composed_payload(fake)
+
+    assert [e["api_key_id"] for e in payload["unpriced_native_keys"]] == ["key-A"]
+    assert payload["curve"][-1]["date"] == _SC2_DAYS[2]
+    assert [t["api_key_id"] for t in payload["key_terminals"]] == ["key-B"]
+    assert "failing_key_exits" not in payload
+
+
+@pytest.mark.asyncio
+async def test_a_book_where_no_key_has_an_anchor_still_ends_in_its_refusal() -> None:
+    """302 plan 03. Every balance read failed and A is marked: no key sets the book's last day from
+    the curve, which is empty. The job records the empty-curve refusal, it does not crash on a day."""
+    fake = _sc2_book(a_status="connected", a_days=_SC2_DAYS, a_marked=True)
+    for row in fake.rows[DERIVED_TABLE]:
+        if row["kind"].startswith("key_inputs:"):
+            row["payload"].update({"anchor_usd": None, "anchor_null_reason": "balance_error"})
+    result = await _run_gate(fake, _SC2_ALLOC)
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    _assert_refusal_recorded(fake, _SC2_ALLOC, "compose_empty_blocked")
+
+
+@pytest.mark.asyncio
 async def test_a_return_after_a_stated_small_balance_day_is_the_last_good_day() -> None:
     """302 plan 03. Day 2 is a stated small-balance day and A returned normally on day 3, its last
     day before it stopped: it leaves after day 3, the later of the two."""
