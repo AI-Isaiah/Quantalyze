@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.133.162.65] - 2026-12-23 — Phase 302 plan 04: a small account no longer looks stale to the refreshers
+
+**HELD until Phase 155.2 plan 14 is done.** It changes when MT5 strategies are recomputed. It writes no figure itself. Merging applies one migration to TEST and then to PROD.
+
+### Fixed
+- **The hourly refresh no longer calls a healthy small account stale** (`20261223120000_ledger_staleness_covers_stated_days.sql`). A day whose starting balance is under 5% of the account's 30-day peak has no return row on purpose, and the finished run states it in `tiny_base_days`. `ledger_refresh_staleness` judged the last return row only, so a drained account read stale five days later. On 2026-12-23 one MT5 strategy was refreshed at 00:31Z for that reason. That used up its 20-hour attempt window before its key's own derive ran at 01:24Z, so nothing recomputed it after the newer day arrived. `last_return_date` is now the last covered day.
+- **A key's derive now recomputes its strategy when the newer day is a stated one** (`job_worker.py`, both key-mode exits of `run_derive_broker_dailies_job`). The re-entry looked for a newer return row, which such an account never writes.
+
+### Changed
+- `ledger_refresh_staleness` gains `last_return_row_date`, the last day with a return row, which is what `last_return_date` meant before. `ledger-refresh-go-live.md` says which of the two proves that new bars landed.
+
+### Notes
+- A stated day counts only when a finished compute has published it, only when the whole list is readable, and never when the strategy has no return row at all. Every doubtful case falls back to the last return row, toward stale.
+- An account whose stated days stop still reads stale after four days.
+- To undo this, roll back the view with `down/20261223120000-rollback.sql` and revert the worker change together. With the view alone rolled back, a small account's strategy is recomputed after its key's derive about once a day.
+- The freshness labels users see have the same flaw. They are fixed in a separate PR that needs no migration.
+
+### Tests
+- `test_ledger_refresh_staleness.sql`: arms O to U. `test_ledger_refresh_fanout.sql`: arm TB1 runs the hourly function itself, with a control that must still be refreshed. Every arm failed on the old view or under its own mutation; `ARMS_FLOOR` 1399 to 1407 (nightly runner) and 846 to 854 (`ci.yml`).
+- `test_key_mode_linked_strategy_recompute.py`: both exits through the real derive, a derive that states days but writes no row, and a last mark day that nobody stated, which must not count.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
