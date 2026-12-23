@@ -23,7 +23,7 @@
  *    code instead of timing out after 30s with a generic "Timeout exceeded".
  *  - Adds two new tests required by the e2e/all-user-groups rule
  *    (`feedback_e2e_all_user_groups`):
- *      (a) unauthenticated PUT is bounced to /login (307) by the proxy
+ *      (a) unauthenticated PUT is refused with a 401 by the proxy
  *          session gate before the route runs — public path coverage.
  *      (b) user-B cannot read user-A's favorites via GET — RLS proof,
  *          the entire reason the table is RLS-scoped.
@@ -269,7 +269,7 @@ test.describe("DISCO-01 watchlist", () => {
     await expect(page.locator(SELECTORS.tableRows)).toHaveCount(1);
   });
 
-  test("unauthenticated PUT to /api/watchlist is bounced to /login by the proxy session gate before the route runs", async ({
+  test("unauthenticated PUT to /api/watchlist gets a 401 from the proxy session gate before the route runs", async ({
     request,
     baseURL,
   }) => {
@@ -279,13 +279,10 @@ test.describe("DISCO-01 watchlist", () => {
     //
     // WHICH guard answers: src/proxy.ts. `/api/watchlist` is not in
     // PUBLIC_ROUTES, so the proxy's session gate answers a cookie-less request
-    // with a 307 to /login BEFORE the route handler runs. The route's own
-    // `if (!user) return 401` guard is therefore unreachable for an anonymous
-    // caller; it stays proven by
-    // src/app/api/watchlist/[strategyId]/route.test.ts. A 401 here would mean
-    // the proxy gate stopped running for this path (e.g. `/api/watchlist` was
-    // added to PUBLIC_ROUTES), and a 2xx means the request was followed to the
-    // login page, which is why redirects are switched off below.
+    // with a 401 BEFORE the route handler runs. Its code tells it apart from the
+    // route's own `if (!user) return 401`, which stays proven by
+    // src/app/api/watchlist/[strategyId]/route.test.ts. A redirect here would be
+    // followed by the star's fetch and read as success, so redirects are off.
     //
     // We use a syntactically-valid UUID so the failure can only come
     // from the auth gate, not a 400 on malformed input.
@@ -306,17 +303,13 @@ test.describe("DISCO-01 watchlist", () => {
     });
     expect(
       res.status(),
-      "anonymous PUT /api/watchlist was not answered by the proxy session " +
-        "gate with a 307 to /login — the PUBLIC_ROUTES gate no longer covers " +
-        "this path",
-    ).toBe(307);
+      "anonymous PUT /api/watchlist was not refused by the proxy session gate — " +
+        "the PUBLIC_ROUTES gate no longer covers this path",
+    ).toBe(401);
     expect(
-      new URL(
-        res.headers()["location"] ?? "",
-        origin || "http://localhost:3000",
-      ).pathname,
-      "the proxy session gate redirected the anonymous PUT somewhere other than /login",
-    ).toBe("/login");
+      (await res.json()).code,
+      "the 401 did not come from the proxy session gate",
+    ).toBe("DASHBOARD_SIGNED_OUT");
   });
 
   test("user-B cannot read user-A's favorites (RLS proof)", async ({
