@@ -37,6 +37,12 @@ vi.mock("@/lib/founder-alert", () => ({
   resendQueuedFounderAlerts: () => sweepSpy(),
 }));
 
+// Phase 308: the committed price files' age, null while none is overdue.
+const stalePricesSpy = vi.fn<() => { files: string[]; oldest: string } | null>(() => null);
+vi.mock("@/lib/factsheet/benchmarks", () => ({
+  staleBenchmarkFiles: () => stalePricesSpy(),
+}));
+
 // OPS-07 (Phase 163): the terminal denominator arms now capture to Sentry as
 // well as answering non-200. Mocked (rather than left real) so the capture is
 // ASSERTABLE — the real helper swallows everything by design, so a route that
@@ -269,6 +275,7 @@ describe.each([["GET"], ["POST"]] as const)(
       sendAlertSpy.mockReset();
       sendAlertSpy.mockResolvedValue(true);
       sweepSpy.mockClear();
+      stalePricesSpy.mockReturnValue(null);
       captureToSentrySpy.mockClear();
       vi.resetModules();
       vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -907,6 +914,16 @@ describe.each([["GET"], ["POST"]] as const)(
       expect(res.status).toBe(200);
       expect(sweepSpy).toHaveBeenCalledTimes(1);
       expect(sendAlertSpy).not.toHaveBeenCalled();
+    });
+
+    it("overdue factsheet prices alert the founder, also when Sentry is not configured", async () => {
+      delete process.env.SENTRY_ORG_SLUG;
+      stalePricesSpy.mockReturnValue({ files: ["eth"], oldest: "2026-05-11" });
+      const handler = await getHandler();
+      await handler(authedReq());
+      expect(sendAlertSpy.mock.calls).toStrictEqual([
+        [{ kind: "factsheet_prices_stale", files: ["eth"], oldest: "2026-05-11" }],
+      ]);
     });
 
     it("an unauthorised call sweeps nothing", async () => {
