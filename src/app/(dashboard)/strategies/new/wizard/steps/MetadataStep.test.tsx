@@ -50,6 +50,7 @@ const baseProps = {
   initial: null,
   detectedMarkets: [] as string[],
   detectedExchange: null as string | null,
+  serverAssetClass: null as "crypto" | "traditional" | null,
   onComplete: vi.fn(),
   onBack: vi.fn(),
 };
@@ -1112,7 +1113,7 @@ describe("[H-0191] MetadataStep", () => {
     }
 
     it("locks the picker to 'crypto' (value + disabled) when a crypto exchange is detected", async () => {
-      render(<MetadataStep {...baseProps} detectedExchange="binance" />);
+      render(<MetadataStep {...baseProps} detectedExchange="binance" serverAssetClass="crypto" />);
       const select = (await screen.findByLabelText(
         /Asset class/i,
       )) as HTMLSelectElement;
@@ -1121,8 +1122,8 @@ describe("[H-0191] MetadataStep", () => {
     });
 
     // P2 regression guard: a RESUMED broker draft whose row carries the DB
-    // default 'traditional' must STILL lock to 'crypto' — the detected-exchange
-    // lock wins over the stale `initial` value. If someone reverts the state
+    // default 'traditional' must STILL lock to 'crypto' — the server's class
+    // wins over the stale `initial` value. If someone reverts the state
     // initializer to `initial?.assetClass ?? ...` (letting the stale default
     // short-circuit detection), this reddens.
     it("locks to 'crypto' even when a resumed draft carries initial.assetClass='traditional'", async () => {
@@ -1130,6 +1131,7 @@ describe("[H-0191] MetadataStep", () => {
         <MetadataStep
           {...baseProps}
           detectedExchange="binance"
+          serverAssetClass="crypto"
           initial={draftWithAssetClass("traditional")}
         />,
       );
@@ -1154,6 +1156,117 @@ describe("[H-0191] MetadataStep", () => {
       expect(select.value).toBe("traditional");
       expect(select).not.toBeDisabled();
     });
+  });
+
+  // ── 311 D-11 — on a CSV the day basis follows the category until it is picked ──
+  //
+  // WHY. The category defaulted to Crypto SMA and the asset class to Traditional, so an
+  // untouched form annualized a crypto record on 252 days: the walk's Sharpe came out 0.81
+  // instead of 0.98.
+  describe("311 D-11 the CSV day basis follows the category", () => {
+    beforeEach(() => {
+      orderResult = {
+        data: [
+          { id: "cat-sma", name: "Crypto SMA", slug: "crypto-sma" },
+          { id: "cat-cfd", name: "CFD", slug: "cfd" },
+          { id: "cat-tradfi", name: "TradFi Decks", slug: "tradfi-decks" },
+        ],
+        error: null,
+      };
+    });
+
+    async function settled(props: Partial<React.ComponentProps<typeof MetadataStep>> = {}) {
+      const onComplete = vi.fn();
+      const view = render(<MetadataStep {...baseProps} onComplete={onComplete} {...props} />);
+      const category = (await screen.findByLabelText("Category")) as HTMLSelectElement;
+      await waitFor(() => expect(category.value).not.toBe(""));
+      const assetClass = screen.getByLabelText(/Asset class/i) as HTMLSelectElement;
+      const chooseCategory = (id: string) => fireEvent.change(category, { target: { value: id } });
+      const submit = (): MetadataDraft => {
+        fireEvent.change(screen.getByLabelText("Description"), {
+          target: { value: "A perfectly valid description." },
+        });
+        fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+        return onComplete.mock.calls[0][0] as MetadataDraft;
+      };
+      return { view, assetClass, chooseCategory, submit };
+    }
+
+    it("an untouched form submits Crypto SMA on 365 days, and names both for the recap", async () => {
+      const { assetClass, submit } = await settled();
+      expect(assetClass.value).toBe("crypto");
+      expect(submit()).toMatchObject({
+        categoryId: "cat-sma",
+        categoryName: "Crypto SMA",
+        assetClass: "crypto",
+      });
+    });
+
+    it("changing the category moves an untouched class with it, both ways", async () => {
+      const { assetClass, chooseCategory } = await settled();
+      chooseCategory("cat-tradfi");
+      expect(assetClass.value).toBe("traditional");
+      chooseCategory("cat-sma");
+      expect(assetClass.value).toBe("crypto");
+    });
+
+    it("CFD is on 252 days, the class an MT5 key stores", async () => {
+      const { assetClass, chooseCategory } = await settled();
+      chooseCategory("cat-cfd");
+      expect(assetClass.value).toBe("traditional");
+    });
+
+    it("a class the user picked is never moved, also after a round trip to Review", async () => {
+      const first = await settled();
+      fireEvent.change(first.assetClass, { target: { value: "traditional" } });
+      first.chooseCategory("cat-tradfi");
+      first.chooseCategory("cat-sma");
+      expect(first.assetClass.value).toBe("traditional");
+      const draft = first.submit();
+      first.view.unmount();
+
+      const second = await settled({ initial: draft });
+      expect(second.assetClass.value).toBe("traditional");
+      expect(second.submit().assetClass).toBe("traditional");
+    });
+
+    it("a pick that equals its category's class survives Review and a later category change", async () => {
+      const first = await settled();
+      first.chooseCategory("cat-tradfi");
+      fireEvent.change(first.assetClass, { target: { value: "crypto" } });
+      fireEvent.change(first.assetClass, { target: { value: "traditional" } });
+      const draft = first.submit();
+      first.view.unmount();
+
+      const second = await settled({ initial: draft });
+      second.chooseCategory("cat-sma");
+      expect(second.assetClass.value).toBe("traditional");
+      expect(second.submit().assetClass).toBe("traditional");
+    });
+
+    it("a class that only followed the category still follows it after a round trip", async () => {
+      const first = await settled();
+      const draft = first.submit();
+      first.view.unmount();
+
+      const second = await settled({ initial: draft });
+      expect(second.assetClass.value).toBe("crypto");
+      second.chooseCategory("cat-tradfi");
+      expect(second.assetClass.value).toBe("traditional");
+    });
+
+    it.each(["crypto", "traditional"] as const)(
+      "with a connected key the server's class (%s) is shown and submitted, locked, whatever the category",
+      async (serverAssetClass) => {
+        const { assetClass, chooseCategory, submit } = await settled({ serverAssetClass });
+        for (const id of ["cat-tradfi", "cat-sma"]) {
+          chooseCategory(id);
+          expect(assetClass.value).toBe(serverAssetClass);
+        }
+        expect(assetClass).toBeDisabled();
+        expect(submit().assetClass).toBe(serverAssetClass);
+      },
+    );
   });
 
   // ── Phase 150 / OWN-03 — the capital question + the render-only cull ──────
@@ -1187,6 +1300,8 @@ describe("[H-0191] MetadataStep", () => {
       aum: "",
       maxCapacity: "",
       assetClass: "traditional",
+      // 311 D-11: the Review recap names the category. Wizard state only, never sent.
+      categoryName: "Market Neutral",
     };
 
     /** Render, let the category auto-select settle, type a description, submit. */
@@ -1405,10 +1520,10 @@ describe("[H-0191] MetadataStep", () => {
     });
 
     it("[Pitfall 4] keeps the asset-class select INSIDE the disclosure when it is locked", async () => {
-      // On a detected crypto exchange the select is disabled and the server
+      // With a connected key the select is disabled and the server
       // force-derives the same value, so it is purely informational — it
       // belongs in the disclosure and carries no money-math risk there.
-      render(<MetadataStep {...baseProps} detectedExchange="binance" />);
+      render(<MetadataStep {...baseProps} detectedExchange="binance" serverAssetClass="crypto" />);
       const assetClass = await screen.findByLabelText(/Asset class/i);
       const details = document.querySelector("form details") as HTMLDetailsElement;
 

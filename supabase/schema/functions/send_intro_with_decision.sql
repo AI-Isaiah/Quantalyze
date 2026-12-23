@@ -2,19 +2,11 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20260419140916_match_decisions_original_strategy.sql
-------------------------------------------------------------------
--- 3. CREATE OR REPLACE send_intro_with_decision RPC
---    with the new p_original_strategy_id parameter (position 3).
---
---    Signature change is BREAKING: old callers will hit
---    "too few arguments" — this is the DESIRED fail-loud behavior
---    so the admin route + this RPC agree atomically.
-------------------------------------------------------------------
-CREATE OR REPLACE FUNCTION send_intro_with_decision(
+-- source migration: 20261223050000_founder_intro_names_its_kind.sql
+CREATE OR REPLACE FUNCTION public.send_intro_with_decision(
   p_allocator_id UUID,
   p_strategy_id UUID,
-  p_original_strategy_id UUID,   -- NEW: position 3 for call-site clarity
+  p_original_strategy_id UUID,
   p_candidate_id UUID,
   p_admin_note TEXT,
   p_decided_by UUID
@@ -33,8 +25,6 @@ DECLARE
   v_decision_id UUID;
   v_was_already_sent BOOLEAN := false;
 BEGIN
-  -- Check if contact_requests already has a row for this pair.
-  -- (Idempotent match: allocator_id + strategy_id + "sent_as_intro".)
   SELECT id INTO v_existing_cr_id
   FROM contact_requests
   WHERE allocator_id = p_allocator_id AND strategy_id = p_strategy_id;
@@ -48,20 +38,17 @@ BEGIN
     RETURNING id INTO v_new_cr_id;
   END IF;
 
-  -- Insert decision (idempotent via uniq_match_dec_sent_per_pair).
-  -- NEW: persist p_original_strategy_id into the new column (NULL-allowed
-  -- at this migration level; migration 065 tightens to NOT NULL).
   INSERT INTO match_decisions (
     allocator_id, strategy_id, original_strategy_id, candidate_id, decision,
-    founder_note, contact_request_id, decided_by
+    founder_note, contact_request_id, decided_by, kind
   ) VALUES (
     p_allocator_id, p_strategy_id, p_original_strategy_id, p_candidate_id, 'sent_as_intro',
-    p_admin_note, v_new_cr_id, p_decided_by
+    p_admin_note, v_new_cr_id, p_decided_by,
+    (CASE WHEN p_original_strategy_id IS NULL THEN 'voluntary_add' ELSE 'bridge_recommended' END)::match_decision_kind
   )
   ON CONFLICT (allocator_id, strategy_id) WHERE decision = 'sent_as_intro' DO NOTHING
   RETURNING id INTO v_decision_id;
 
-  -- If we hit ON CONFLICT, fetch the existing decision id.
   IF v_decision_id IS NULL THEN
     SELECT id INTO v_decision_id
     FROM match_decisions

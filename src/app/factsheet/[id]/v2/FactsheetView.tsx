@@ -217,8 +217,9 @@ interface OwnerLaneProps {
    *  A string union rather than a boolean so later phases can add notice kinds
    *  without a second prop. Phase 164 (SHARE-01) is that later phase:
    *  "shared_privately" is passed by the tokenized RECIPIENT lane
-   *  (`/factsheet-share/[token]`). */
-  viewerNotice?: "owner_unpublished" | "shared_privately";
+   *  (`/factsheet-share/[token]`). Phase 311 (D-08): "admin_review" is passed by the
+   *  id route's admin lane, a strategy opened from the review queue. */
+  viewerNotice?: "owner_unpublished" | "shared_privately" | "admin_review";
   /**
    * Phase 164 (SHARE-01) — the viewer arrived via a private share TOKEN, so
    * every affordance that hands out or rebuilds a URL must be suppressed.
@@ -574,6 +575,7 @@ export function FactsheetBody({
           <OwnerUnpublishedNotice hasActiveShare={shareLive} />
         )}
         {viewerNotice === "shared_privately" && <SharedPrivatelyNotice />}
+        {viewerNotice === "admin_review" && <AdminReviewNotice />}
         {!hideHeader && (
           <FactsheetHeader
             payload={payload}
@@ -1581,6 +1583,28 @@ export function SharedPrivatelyNotice() {
         The owner of this strategy shared this factsheet with you through a private link.
         It is not published on Quantalyze and has not been reviewed by Quantalyze. The owner
         can turn the link off at any time.
+      </p>
+    </section>
+  );
+}
+
+/**
+ * 311 D-08 — the admin lane's visibility notice, same shape as the two above for the same
+ * reason. Without it an admin reads a strategy nobody approved as a published one.
+ */
+export function AdminReviewNotice() {
+  return (
+    <section
+      role="note"
+      aria-label="Visibility notice"
+      className="mb-6 border border-border bg-surface-subtle px-4 py-3"
+    >
+      <h2 className="text-caption font-semibold uppercase tracking-[0.18em] text-text-primary">
+        Waiting for review
+      </h2>
+      <p className="mt-1 text-caption text-text-muted">
+        This factsheet is not published. You can open it because you are an admin. Allocators and
+        visitors who open this link see a 404 until the strategy is approved.
       </p>
     </section>
   );
