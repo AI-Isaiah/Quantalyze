@@ -1,5 +1,35 @@
 # Changelog
 
+## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
+
+#1606 is Phase 311 ROLEWALK PR-3, from the production role walk of 2026-12-22, problem 9. #1638 is Phase 305 ACCESSLOCK step 1. Both were reviewed and green on their own. The resubmission fix is from Phase 315 APPPAGES and was reviewed on its own. All three share one CI run here. No migration, no figure moves. No mail provider is chosen and no sender is added.
+
+### Fixed (#1606)
+- **Four promises are replaced by what really happens.** Both wizard submit steps say the listing's status on the Strategies page changes from Pending review to Published. The account-deletion receipt says the request is reviewed and may be turned down, keeps the 30 days for an approved one, says no email is sent, and says what to do when the account still works after 30 days. The tear sheet says the manager sees the request on their Strategies page and that the answer appears on the factsheet.
+- **An admin is told when no mail went out**, with the person's name and address, after approving an account, approving or sending back a strategy, answering an intro request, and sending an intro from the match queue. The account-approval routes already returned that warning and no screen read it. `strategy-review` and `intro-request` return it now too. The notes sit above the tabs, so they survive the row's removal and a tab switch. The match queue reads `email_configured`: the panel says no email went out, beside a missing audit record if there is one, and after "Done" a note naming the strategy and the allocator stays above the queue.
+- **A repeated intro no longer reads "already sent"** when no mail ever went out for it. It says the intro is recorded and that both sides must be told.
+- **Rejecting a deletion request** says the person gets no notice.
+- **A new deletion request within 24 hours of a rejection is recorded.** It was answered as "already pending" and nobody ever saw it.
+
+### Fixed (Phase 315)
+- **"Submit for Review" on a CSV strategy that came back with feedback** sends it to review with the data it already has. It opened "Connect Your Data" and asked for an API key, so the strategy could never go back. The list counted only a key on the strategy's own row as data (`strategies/page.tsx`).
+- **A strategy built from several keys** had the same fault and can be submitted again too. When the read of its keys fails, that is not taken as proof that it has no data.
+- Not changed: a strategy with no key and no CSV is still asked for its data, the review feedback stays visible until the strategy is submitted, and an archived strategy goes back to review as before.
+
+### Changed (#1638)
+- `POST /api/strategies/csv-finalize` saves the category, the asset class and the other submitted details with the service client. It used the owner's own client on a strategy that is already in review. The owner condition is unchanged, the strategy still comes from the caller's own submission, and the write now also requires the status the strategy had when it was read. A strategy that was published in between is not touched and the user is asked to submit again.
+
+### Tests
+- `no-email-promise-in-copy.test.ts` fails when a user-facing string promises a mail in the common phrasings. On the old code it names all four sentences.
+- `csv-finalize-cross-submission-merge.test.ts`: a strategy published after the read is not touched. The route's test doubles expect the write on the service client; one on the owner's client fails.
+- `page.merged.test.tsx`: a CSV and a multi-key draft may be submitted, a draft with no data may not, and a failed key read does not block. The first and the last case fail on the old code.
+
+### Notes
+- Supabase's own mails (sign-up confirmation, password reset, email change) are not touched.
+- If a sender is ever configured, a single failed send after an approval, an intro answer or a match-queue intro still produces no warning. It cannot happen today, because no sender exists.
+- This ships before the database rule that fixes the reviewed columns, so a CSV submission keeps its details whichever of the two is live first.
+- A CSV strategy without stored daily figures can be submitted, as the wizard allows, but not approved: the approval still refuses it.
+
 ## [0.133.162.90] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 6e8fb817
 
 ### Changed
