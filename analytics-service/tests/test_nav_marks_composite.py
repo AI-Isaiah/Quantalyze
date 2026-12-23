@@ -199,7 +199,9 @@ async def run_ccxt_composite(
     real_compute = _bs.compute_all_metrics
 
     def _spy(returns: pd.Series, *a: Any, **k: Any) -> Any:
-        scalar_inputs.append(returns.copy())
+        seen = returns.copy()
+        seen.attrs["tiny_base_days"] = k.get("tiny_base_days")
+        scalar_inputs.append(seen)
         return real_compute(returns, *a, **k)
 
     def _dated_flows(*_args: Any, instants: list[FlowInstant] | None = None, **_kw: Any) -> Any:
@@ -383,6 +385,8 @@ async def test_a_marked_era_tiny_day_is_neither_a_flat_day_nor_unnamed_in_a_comp
     for tiny in ("2026-03-03", "2026-03-04"):
         assert tiny not in days, f"{tiny} is a tiny-base day, not a 0.0 observation"
         assert tiny not in run.csv_rows()
+    # Phase 308: the benchmark pairing is told which days were left out.
+    assert run.scalar_inputs[0].attrs["tiny_base_days"] == ("2026-03-03", "2026-03-04")
     assert run.flags()["tiny_base_days"] == ["2026-03-03", "2026-03-04"]
 
 

@@ -3804,9 +3804,13 @@ def test_q166_greeks_nan_days_are_not_fabricated_zeros(
     strategy leg raw, one NaN day makes `np.cov` NaN, and the fillna turned
     that into a confident alpha 0.0 / beta 0.0, rendered as 0.000 in the
     Benchmark greeks table, with treynor silently dropped.
+
+    Phase 308: the last interior NaN (row 100) breaks the chain, so the regression is over
+    the headline span, rows 101 on. The trailing NaN is the NaN day inside that span.
     """
     r = _q166_golden_with_nan_days(golden_returns)
-    exp_alpha, exp_beta = _q166_raw_pair_regression(r, benchmark_returns, 252)
+    r.iloc[-1] = np.nan
+    exp_alpha, exp_beta = _q166_raw_pair_regression(r.iloc[101:], benchmark_returns, 252)
     out = compute_all_metrics(r, benchmark_returns)
     mj = out["metrics_json"]
     assert mj["alpha"] != 0.0 and mj["beta"] != 0.0, (
@@ -4282,7 +4286,7 @@ def test_q166r_r_squared_error_is_logged_only_when_both_legs_vary(caplog, monkey
     assert compute_qstats_scalars(strategy, moving)["r_squared_status"] == "ok"
     assert _q166r_suspect_lines(caplog) == []
 
-    monkeypatch.setattr(metrics_module, "_r_squared", lambda r, b: float("nan"))
+    monkeypatch.setattr(metrics_module, "_r_squared", lambda *_args: float("nan"))
     out = compute_qstats_scalars(strategy, moving)
     assert out["r_squared"] is None and out["r_squared_status"] == "error"
     lines = _q166r_suspect_lines(caplog)

@@ -18051,6 +18051,9 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             densify_policy="zero_fill",
             # NAVMTM plan 09: None (byte-invisible) unless a member's marks applied.
             covered_days=_covered if member_marked else None,
+            # Phase 308: the left-out days are absent from the scalar input above, so the
+            # return after them is not paired with the benchmark's move over them.
+            tiny_base_days=_mark_summary.tiny_base_days,
         )
     except ValueError as exc:
         # F-5 (convergence red team), re-homed onto derive_basis_series's ValueError:
