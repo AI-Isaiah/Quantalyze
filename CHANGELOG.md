@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.133.162.82] - 2026-12-23 — Phase 315 APPPAGES (after #1623): Compare
+
+No migration, no figure moves. Contains #1623 (the shared parts): merge that one first.
+
+### Fixed
+- **A comparison no longer drops strategies in silence.** A link to four could show three. The page says how many are no longer available. An id that is not a uuid counts as one of those and is not sent to the database.
+- The correlation grid uses the colour scale of the scenario heatmap, so the same number means the same in both. Hover is CSS.
+
+### Changed
+- **Compare has three titled panels** with a unit and, where the data gives one, a date. Each strategy has one colour swatch in the legend, the table header and the correlation labels.
+- The table has row and column headers, the best value is also said to a screen reader, and on a phone the metric column stays in place.
+- The breadcrumb leads back to My allocation, the page's own workspace.
+
+### Removed
+- **The unfinished `/decks` page.** Its cards linked to a page that does not exist and a failed read looked empty. Nothing linked to it. An old link lands on Discovery. The table stays.
+
 ## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
 
 **Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
