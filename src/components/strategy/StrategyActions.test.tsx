@@ -35,7 +35,7 @@ if (typeof HTMLDialogElement !== "undefined") {
   }
 }
 
-const { mockUpdate, mockSelect, mockFrom, mockRouterRefresh, mockRouterPush } =
+const { mockUpdate, mockSelect, mockFrom, mockGetSession, mockRouterRefresh, mockRouterPush } =
   vi.hoisted(() => {
     const select = vi.fn();
     // The answer is read either on .eq() (thenable) or on .eq().select().
@@ -44,6 +44,7 @@ const { mockUpdate, mockSelect, mockFrom, mockRouterRefresh, mockRouterPush } =
     }));
     return {
       mockSelect: select,
+      mockGetSession: vi.fn(),
       mockUpdate: update,
       mockFrom: vi.fn(() => ({ update })),
       mockRouterRefresh: vi.fn(),
@@ -52,7 +53,7 @@ const { mockUpdate, mockSelect, mockFrom, mockRouterRefresh, mockRouterPush } =
   });
 
 vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => ({ from: mockFrom }),
+  createClient: () => ({ from: mockFrom, auth: { getSession: mockGetSession } }),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -69,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Default: the supabase update resolves with no error.
   mockSelect.mockResolvedValue({ data: [{ id: STRATEGY_ID }], error: null });
+  mockGetSession.mockResolvedValue({ data: { session: {} } });
 });
 
 afterEach(() => {
@@ -216,6 +218,28 @@ describe("<StrategyActions> — M-1152", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Not saved. Please try again.");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(mockRouterRefresh).not.toHaveBeenCalled();
+  });
+
+  it("says that the person is signed out when the write failed without a session", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSelect.mockResolvedValue({ data: [], error: null });
+    mockGetSession.mockResolvedValue({ data: { session: null } });
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("you are signed out. Sign in again");
+  });
+
+  it("does not call someone signed out when the session could not be checked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSelect.mockResolvedValue({ data: null, error: { message: "Failed to fetch" } });
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: { message: "Failed to fetch" } });
+    render(<StrategyActions strategyId={STRATEGY_ID} status="archived" />);
+
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved. Please try again.");
   });
 
   it("keeps the archive dialog open and says so when archiving fails", async () => {
