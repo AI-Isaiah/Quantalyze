@@ -238,18 +238,13 @@ function SuggestionRow({
       : null;
   const shortTitle = liftState === "short" && liftSpan !== null ? shortTrackMarkerTitle(liftSpan) : null;
   return (
-    <div className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-4 sm:flex-row sm:items-center sm:justify-between">
+    <div className="flex flex-col gap-3 border-b border-border py-4 first:pt-0 last:border-b-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0 flex-1">
         <p className="text-small font-semibold text-text-primary break-words min-w-0">
-          {suggestion.strategy_name}
-        </p>
-        {/* Raw strategy_id is a legitimate single-line clip (not meaningful
-            prose to recover) — audit :81 classified legitimate, left as-is. */}
-        <p className="mt-0.5 font-mono text-micro text-text-muted truncate">
-          {suggestion.strategy_id}
+          {suggestion.strategy_name || "Unnamed strategy"}
         </p>
       </div>
-      <div className="flex items-center gap-4 sm:gap-6">
+      <div className="flex flex-wrap items-center gap-4 sm:gap-6">
         <MetricCell
           label="Sharpe lift"
           term="sharpe_lift"
@@ -289,7 +284,7 @@ function OptimizerShimmer() {
       {[0, 1, 2].map((i) => (
         <div
           key={i}
-          className="rounded-lg border border-border bg-surface p-4"
+          className="border-b border-border py-4 first:pt-0 last:border-b-0 last:pb-0"
         >
           <Skeleton className="h-4 w-1/3 mb-3" />
           <SkeletonText lines={2} />
@@ -363,22 +358,10 @@ export default function PortfolioOptimizer({
     }
   }
 
-  const heading = (
-    <div className="mb-4">
-      <h2 className="text-body font-semibold text-text-primary">
-        Diversification Optimizer
-      </h2>
-      <p className="mt-0.5 text-caption text-text-muted">
-        Identify uncorrelated strategies that improve your risk-adjusted return.
-      </p>
-    </div>
-  );
-
   // 2. Computing
   if (loading || computationStatus === "computing") {
     return (
       <Card>
-        {heading}
         <OptimizerShimmer />
       </Card>
     );
@@ -400,7 +383,6 @@ export default function PortfolioOptimizer({
   if (error || (computationStatus === "failed" && !suggestions)) {
     return (
       <Card>
-        {heading}
         {/* The announcement is the ONLY channel here: this branch returns a
             DIFFERENT tree, so the "Re-run" button the user just activated has
             unmounted and focus has fallen to <body>. Carries the card's own
@@ -430,7 +412,6 @@ export default function PortfolioOptimizer({
   if (suggestions === null) {
     return (
       <Card>
-        {heading}
         <p className="text-small text-text-secondary">
           Run the optimizer to see strategies that could improve your
           allocation&apos;s risk-adjusted return.
@@ -442,7 +423,7 @@ export default function PortfolioOptimizer({
             message plus a Retry control, so no affordance is lost. */}
         <div className="mt-4">
           <Button onClick={runOptimizer} disabled={loading}>
-            {loading ? "Running..." : "Run Optimizer"}
+            {loading ? "Running..." : "Run optimizer"}
           </Button>
         </div>
       </Card>
@@ -453,7 +434,6 @@ export default function PortfolioOptimizer({
   if (suggestions.length === 0) {
     return (
       <Card>
-        {heading}
         <p className="text-small text-text-secondary">
           No candidates match your current mandate. Try relaxing filters.
         </p>
@@ -462,7 +442,7 @@ export default function PortfolioOptimizer({
             error surface that never renders. */}
         <div className="mt-4">
           <Button onClick={runOptimizer} disabled={loading}>
-            {loading ? "Running..." : "Re-run Optimizer"}
+            {loading ? "Running..." : "Re-run optimizer"}
           </Button>
         </div>
       </Card>
@@ -476,8 +456,6 @@ export default function PortfolioOptimizer({
 
   return (
     <Card>
-      {heading}
-
       {isStale && (
         <div className="mb-4 flex flex-col gap-2 rounded-lg border border-border bg-page px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
           <p className="text-caption text-text-secondary">
@@ -498,7 +476,7 @@ export default function PortfolioOptimizer({
           now unreachable with `error` set — which is the whole point of
           SEAMUX-09, so the red line that used to sit under the live
           suggestion action links is gone with it. */}
-      <div className="space-y-3">
+      <div>
         {top.map((s) => (
           <SuggestionRow key={s.strategy_id} suggestion={s} />
         ))}

@@ -121,7 +121,7 @@ function formatQuantity(n: number): string {
   if (n === 0) return "0";
   const abs = Math.abs(n);
   const digits = abs < 1 ? 4 : 2;
-  return n.toLocaleString(undefined, {
+  return n.toLocaleString("en-US", {
     minimumFractionDigits: digits,
     maximumFractionDigits: digits,
   });
@@ -131,12 +131,6 @@ function sideLabel(side: OpenPositionRow["side"]): string {
   if (side === "long") return "Long";
   if (side === "short") return "Short";
   return "—";
-}
-
-function sideColor(side: OpenPositionRow["side"]): string {
-  if (side === "long") return "var(--color-positive)";
-  if (side === "short") return "var(--color-negative)";
-  return "var(--color-text-muted)";
 }
 
 /** Phase 169 D-50: reads the same rounded-sign decision as the P&L text, so
@@ -210,8 +204,8 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
   const dustHiddenCount = rows.length - shownRows.length;
 
   return (
-    <section className="mt-6 rounded-sm border border-border bg-surface">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+    <section className="mt-6 border border-border bg-surface">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
           Open Positions
         </h3>
@@ -271,8 +265,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                 <Fragment key={r.id}>
                 <tr
                   data-position-row={r.id}
-                  className="border-b border-border transition-colors last:border-b-0 hover:bg-page/50"
-                  style={{ minHeight: 44 }}
+                  className="h-11 border-b border-border transition-colors last:border-b-0 hover:bg-page/50"
                 >
                   <td className="px-4 py-2">
                     <div className="flex flex-wrap items-center gap-2">
@@ -300,7 +293,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                       ) : null}
                       {flagged?.flaggedRowIds.has(r.id) ? (
                         <>
-                          <span className="rounded bg-surface-muted px-1.5 py-0.5 text-fixed-10 tracking-wider text-text-muted">
+                          <span className="rounded bg-surface-subtle px-1.5 py-0.5 text-fixed-10 tracking-wider text-text-muted">
                             Flagged
                           </span>
                           <button
@@ -325,8 +318,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                     ) : null}
                   </td>
                   <td
-                    className="px-4 py-2 text-xs font-semibold uppercase tracking-wider"
-                    style={{ color: sideColor(r.side) }}
+                    className="px-4 py-2 text-text-secondary"
                   >
                     {sideLabel(r.side)}
                   </td>

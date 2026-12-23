@@ -3,10 +3,7 @@
 /**
  * Phase 10 Plan 05 Task 2 — StrategyBrowseDrawer.
  *
- * Right slide-over (620px, max-width 96vw) for the browse-add discovery
- * surface (SCENARIO-04). Pattern-matched to BridgeDrawer (Phase 09.1 D-16)
- * for visual + a11y consistency: backdrop, panel, Esc handler, keyframe
- * animations are copied verbatim.
+ * The shared `Drawer` for the browse-add discovery surface (SCENARIO-04).
  *
  * Body: search input + market filter pills + strategy_types filter pills +
  * scrollable card list. Each row shows a CLIENT-SIDE-computed mandate-fit
@@ -41,6 +38,8 @@ import {
   type MandateFitTier,
 } from "../lib/mandate-fit";
 import { YoursChip } from "./YoursChip";
+import { Drawer } from "@/components/ui/Drawer";
+import { eyebrowClassName } from "@/components/ui/Eyebrow";
 import { Term } from "@/components/ui/Term";
 import { formatDay } from "@/lib/utils";
 // Review WR-05 — the ONE declaration of the added-strategy shape. Type-only, so
@@ -235,7 +234,6 @@ export function StrategyBrowseDrawer({
   const [permanentlyDimmed, setPermanentlyDimmed] = useState<Set<string>>(
     new Set(),
   );
-  const drawerRef = useRef<HTMLDivElement>(null);
   // Review-pass P2 fix — track active "Added ✓ → permanently dimmed"
   // setTimeout ids so the close-reset effect AND unmount can clear them
   // before they fire. Without this, an allocator who dismisses the drawer
@@ -297,7 +295,7 @@ export function StrategyBrowseDrawer({
     };
   }, [isOpen, fetchStrategies]);
 
-  // Esc handler + state reset on close. Mirrors BridgeDrawer:59-74 pattern.
+  // State reset on close.
   // Review-pass P2 fix — clear any in-flight "Added ✓" → dim setTimeouts
   // when the drawer closes, so they can't mutate state after the transient
   // bookkeeping was already wiped.
@@ -323,14 +321,8 @@ export function StrategyBrowseDrawer({
       // Drain pending dim timers so they don't fire post-close.
       for (const id of dimTimerIdsRef.current) clearTimeout(id);
       dimTimerIdsRef.current.clear();
-      return;
     }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
+  }, [isOpen]);
 
   // Review-pass P2 fix — unmount cleanup. The close-reset path above
   // covers the open→close transition, but a parent unmounting while
@@ -488,377 +480,316 @@ export function StrategyBrowseDrawer({
   }
 
   return (
-    <>
-      {/* Backdrop — click dismisses (always onClose; no race lock during loading) */}
-      <div
-        onClick={onClose}
-        aria-hidden="true"
-        data-testid="browse-drawer-backdrop"
-        style={{
-          position: "fixed",
-          inset: 0,
-          background: "rgba(15,23,42,0.32)",
-          zIndex: 100,
-          animation: "bd-fade 160ms ease",
-        }}
+    // Never `busy`: closing while the list loads aborts the read.
+    <Drawer
+      open
+      onClose={onClose}
+      closeLabel="Close drawer"
+      title="Browse strategies"
+    >
+      <input
+        type="search"
+        aria-label="Search strategies"
+        placeholder="Search by name or codename"
+        value={search}
+        onChange={(e) => setSearch(e.target.value)}
+        className="w-full rounded-md border border-border px-3 py-2 text-sm focus:border-accent focus:outline-none"
       />
-      {/* Drawer panel — 620px wide (matches DESIGN.md container widths). */}
+
       <div
-        ref={drawerRef}
-        role="dialog"
-        aria-label="Browse strategies"
-        aria-modal="true"
-        style={{
-          position: "fixed",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: 620,
-          maxWidth: "96vw",
-          background: "var(--color-surface)",
-          boxShadow: "-8px 0 20px rgba(0,0,0,0.08)",
-          zIndex: 101,
-          animation: "bd-slide 220ms ease",
-          overflowY: "auto",
-          padding: 24,
-        }}
+        className="mt-3 flex flex-wrap gap-2"
+        aria-label="Markets filter"
       >
-        <div className="flex items-center justify-between">
-          <div className="text-lg font-semibold text-text-primary">
-            Browse strategies
+        {allMarkets.map((m) => (
+          <FilterPill
+            key={m}
+            label={m}
+            pressed={activeMarkets.has(m)}
+            onToggle={toggleMarket}
+          />
+        ))}
+      </div>
+      <div
+        className="mt-2 flex flex-wrap gap-2"
+        aria-label="Strategy types filter"
+      >
+        {allTypes.map((t) => (
+          <FilterPill
+            key={t}
+            label={t}
+            pressed={activeTypes.has(t)}
+            onToggle={toggleType}
+          />
+        ))}
+      </div>
+
+      {/*
+        CONNECT-01 — the prominent "add your own" entry point, hoisted ABOVE
+        the results so it is discoverable regardless of list state (including
+        the "No strategies are live yet" empty state, whose "check back as
+        strategy authors complete verification" copy otherwise dead-ends an
+        allocator who has their OWN key to add).
+        The bottom "Can't find it? Add your own" link (below the list) stays as
+        the in-context escape hatch; both call the same onAddOwn →
+        ContributionWizardOverlay (which defaults to the API-key branch).
+
+        DESIGN.md: a Secondary button (border-accent, transparent) — NOT a
+        second accent-FILL, which would compete with the per-row Add buttons.
+        Prominence comes from POSITION (top) + the framing panel, not colour.
+
+        data-testid is `browse-connect-own` (NOT the `browse-add-*` family) so
+        the "add the first strategy" first-match automation
+        (`[data-testid^="browse-add-"]`) never binds to this CTA during the
+        fetch-in-flight window — the same collision guard the bottom CTA notes.
+      */}
+      {onAddOwn && (
+        <div className="mt-5 rounded-lg border border-border p-4">
+          <div className="text-sm font-medium text-text-primary">
+            Add your own track record
           </div>
+          <p className="mt-1 text-xs text-text-secondary">
+            Got a read-only exchange API key from a new team? Connect it — or
+            upload a CSV — to add the strategy here and project how it fits your
+            allocation.
+          </p>
           <button
             type="button"
-            onClick={onClose}
-            aria-label="Close drawer"
-            className="text-text-muted hover:text-text-primary"
+            onClick={onAddOwn}
+            data-testid="browse-connect-own"
+            className="mt-3 inline-flex items-center rounded-md border border-accent px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
           >
-            ×
+            Connect a key
           </button>
         </div>
+      )}
 
-        <input
-          type="search"
-          placeholder="Search by name or codename"
-          value={search}
-          onChange={(e) => setSearch(e.target.value)}
-          className="mt-4 w-full rounded-md border border-border px-3 py-2 text-sm focus:border-accent focus:outline-none"
-        />
-
-        <div
-          className="mt-3 flex flex-wrap gap-2"
-          aria-label="Markets filter"
-        >
-          {allMarkets.map((m) => (
-            <FilterPill
-              key={m}
-              label={m}
-              pressed={activeMarkets.has(m)}
-              onToggle={toggleMarket}
-            />
-          ))}
-        </div>
-        <div
-          className="mt-2 flex flex-wrap gap-2"
-          aria-label="Strategy types filter"
-        >
-          {allTypes.map((t) => (
-            <FilterPill
-              key={t}
-              label={t}
-              pressed={activeTypes.has(t)}
-              onToggle={toggleType}
-            />
-          ))}
-        </div>
-
-        {/*
-          CONNECT-01 — the prominent "add your own" entry point, hoisted ABOVE
-          the results so it is discoverable regardless of list state (including
-          the "No strategies are live yet" empty state, whose "check back as
-          strategy authors complete verification" copy otherwise dead-ends an
-          allocator who has their OWN key to add).
-          The bottom "Can't find it? Add your own" link (below the list) stays as
-          the in-context escape hatch; both call the same onAddOwn →
-          ContributionWizardOverlay (which defaults to the API-key branch).
-
-          DESIGN.md: a Secondary button (border-accent, transparent) — NOT a
-          second accent-FILL, which would compete with the per-row Add buttons.
-          Prominence comes from POSITION (top) + the framing panel, not colour.
-
-          data-testid is `browse-connect-own` (NOT the `browse-add-*` family) so
-          the "add the first strategy" first-match automation
-          (`[data-testid^="browse-add-"]`) never binds to this CTA during the
-          fetch-in-flight window — the same collision guard the bottom CTA notes.
-        */}
-        {onAddOwn && (
-          <div className="mt-5 rounded-lg border border-border p-4">
-            <div className="text-sm font-medium text-text-primary">
-              Add your own track record
-            </div>
-            <p className="mt-1 text-xs text-text-secondary">
-              Got a read-only exchange API key from a new team? Connect it — or
-              upload a CSV — to add the strategy here and project how it fits your
-              allocation.
-            </p>
-            <button
-              type="button"
-              onClick={onAddOwn}
-              data-testid="browse-connect-own"
-              className="mt-3 inline-flex items-center rounded-md border border-accent px-3 py-1.5 text-xs font-medium text-accent hover:bg-accent/5 focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
-            >
-              Connect a key
-            </button>
+      <div className="mt-6">
+        {loading && (
+          <div className="py-12 text-center text-sm text-text-muted">
+            Loading…
           </div>
         )}
-
-        <div className="mt-6">
-          {loading && (
+        {error && (
+          <div role="alert" className="py-4 text-sm text-negative">
+            Couldn&apos;t load strategies — close and reopen the drawer.
+          </div>
+        )}
+        {!loading && !error && strategies.length === 0 && (
+          <div className="py-12 text-center text-sm text-text-muted">
+            No strategies are live yet.
+            <div className="mt-1 text-xs">
+              Check back as strategy authors complete verification.
+            </div>
+          </div>
+        )}
+        {!loading &&
+          !error &&
+          strategies.length > 0 &&
+          filtered.length === 0 && (
             <div className="py-12 text-center text-sm text-text-muted">
-              Loading…
-            </div>
-          )}
-          {error && (
-            <div role="alert" className="py-4 text-sm text-negative">
-              Couldn&apos;t load strategies — close and reopen the drawer.
-            </div>
-          )}
-          {!loading && !error && strategies.length === 0 && (
-            <div className="py-12 text-center text-sm text-text-muted">
-              No strategies are live yet.
-              <div className="mt-1 text-xs">
-                Check back as strategy authors complete verification.
-              </div>
-            </div>
-          )}
-          {!loading &&
-            !error &&
-            strategies.length > 0 &&
-            filtered.length === 0 && (
-              <div className="py-12 text-center text-sm text-text-muted">
-                No strategies match your filters.
-                <button
-                  type="button"
-                  onClick={clearAllFilters}
-                  className="ml-2 text-accent underline"
-                >
-                  Clear filters
-                </button>
-              </div>
-            )}
-          <ul className="grid gap-2">
-            {filtered.map(({ s, tier }) => {
-              const dimmed = permanentlyDimmed.has(s.id);
-              const justAdded = recentlyAdded.has(s.id);
-              // Phase 152 (SCEN-05) / review WR-04 — the OWNER-ONLY creation
-              // timestamp, PARSED here so the render below can gate on a real
-              // Date. `null` covers both an absent key (pre-152 wire shape) and
-              // a present-but-unparseable string; neither may reach
-              // `toLocaleDateString`, which renders the literal "Invalid Date"
-              // rather than throwing.
-              const parsedCreatedAt =
-                typeof s.created_at === "string" ? new Date(s.created_at) : null;
-              const createdAt =
-                parsedCreatedAt != null &&
-                !Number.isNaN(parsedCreatedAt.getTime())
-                  ? parsedCreatedAt
-                  : null;
-              const codenameLine = [
-                typeof s.codename === "string" &&
-                s.codename.length > 0 &&
-                s.codename !== s.name
-                  ? s.codename
-                  : null,
-                ...s.markets,
-              ]
-                .filter((part): part is string => part !== null)
-                .join(" · ");
-              return (
-                <li
-                  key={s.id}
-                  className={`rounded-lg border border-border p-3 ${
-                    dimmed ? "opacity-60" : ""
-                  }`}
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="text-sm font-medium text-text-primary">
-                          {s.name}
-                        </span>
-                        {/* Phase 29 (UNIFY-03 UI) — example-universe provenance
-                            tag. Neutral-outline pill (same family as the
-                            PROJECTED honesty pill). NEVER accent and NEVER a
-                            filled <Badge>: accent = verified/action; an example
-                            strategy is provenance metadata, not a status. */}
-                        {s.is_example === true && (
-                          <span
-                            data-testid={`browse-example-tag-${s.id}`}
-                            className="inline-flex items-center rounded-sm border border-text-muted px-2 py-0.5 text-fixed-10 uppercase tracking-wide font-semibold text-text-muted"
-                          >
-                            Example
-                          </span>
-                        )}
-                        {/* Phase 152 (SCEN-02, D-4) — ownership chip on the
-                            viewer's OWN rows. Parity with the composer-row chip
-                            (152-05) via the SAME component: one recipe, two
-                            sites, so ownership can never look like two
-                            different things.
-
-                            It is NOT a substitute for the SCEN-05 dedup line
-                            below — both rows of the founder's duplicate are own
-                            rows, so a chip on each disambiguates nothing.
-
-                            Gate is `=== true`, never `!== false`: on the pre-152
-                            wire shape `isOwn` is absent, and absent means
-                            UNKNOWN, not "not yours". Testid sits outside the
-                            `browse-add-` family (PR #620). */}
-                        {s.isOwn === true && (
-                          <YoursChip
-                            data-testid={`browse-yours-${s.id}`}
-                            className="shrink-0"
-                          />
-                        )}
-                      </div>
-                      {/* Plan 201-15 (U-12, D-17): the codename line shows the
-                          codename only when it differs from the displayed name.
-                          `s.name` is the route's visibility-resolved label (a
-                          strategy with no real name arrives with the codename AS
-                          its name), so an equal codename would print the same
-                          string twice. This compares against `s.name` as the route
-                          returned it and adds no name source of its own. The line
-                          disappears when neither a codename nor a market is left. */}
-                      {codenameLine !== "" && (
-                        <div
-                          className="mt-1 text-xs text-text-muted"
-                          data-testid={`browse-codename-${s.id}`}
-                        >
-                          {codenameLine}
-                        </div>
-                      )}
-                      {/* Phase 152 (SCEN-05) — own-vs-own duplicate
-                          disambiguation. A second sibling of the codename line
-                          above, same recipe, muted: a duplicate name is a fact
-                          to resolve, not an error, so no warning tint.
-
-                          Three independent gates, all required. `isOwn === true`
-                          (never `!== false`) is defence in depth — the route
-                          already withholds created_at/status from third-party
-                          rows, and neither fence trusts the other.
-
-                          Review WR-04 — the third gate is a PARSE, not a
-                          `typeof`. The typeof check alone covered an ABSENT
-                          key (the pre-152 wire shape) but not a
-                          present-and-unparseable string, which flowed straight
-                          into a locale date formatter and rendered
-                          the literal text "Created Invalid Date". The
-                          first-party route only emits Postgres ISO timestamps,
-                          so that was not reachable today — it becomes reachable
-                          the moment a second producer (a fixture, a cached
-                          payload, a future aggregated endpoint) feeds
-                          `strategies` into this drawer, and the comment would
-                          have told the next reader it was already handled.
-                          `createdAt` is now the parsed Date or null, and null
-                          renders NO line — the same omit-when-absent branch the
-                          status segment uses.
-
-                          D-1: there is deliberately no "{N} keys" segment. It
-                          would cost a second query per drawer open, and
-                          created_at alone already resolves the founder's real
-                          case (two private rows 15 days apart) — UI-SPEC's own
-                          omit-when-absent branch over inventing a claim.
-
-                          Testid is OUTSIDE the `browse-add-` family — see the
-                          PR #620 rationale below. */}
-                      {s.isOwn === true &&
-                        createdAt != null &&
-                        ownNameCollisions.has(
-                          normalizeStrategyName(s.name),
-                        ) && (
-                          <div
-                            className="mt-1 text-xs text-text-muted"
-                            data-testid={`browse-dedup-${s.id}`}
-                          >
-                            {`Created ${formatDay(s.created_at)}`}
-                            {typeof s.status === "string" && s.status.length > 0
-                              ? ` · ${productCaseStatus(s.status)}`
-                              : ""}
-                          </div>
-                        )}
-                      <span
-                        className={`mt-2 inline-block rounded px-2 py-0.5 text-fixed-11 font-medium ${TIER_CLASS[tier]}`}
-                        style={{ background: TIER_BG[tier] }}
-                      >
-                        {TIER_COPY[tier]}
-                      </span>
-                    </div>
-                    <button
-                      type="button"
-                      disabled={justAdded}
-                      onClick={() => handleAdd(s)}
-                      className="rounded-md bg-accent px-3 py-1.5 text-xs text-white hover:bg-accent/90 disabled:opacity-50"
-                      data-testid={`browse-add-${s.id}`}
-                    >
-                      {justAdded ? "Added ✓" : "Add"}
-                    </button>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-
-          {/*
-            Phase 110 CONTRIB-05 — the browse-list escape hatch. Rendered beneath
-            the results/empty/no-results/error states (all live in this block) so
-            it reads as "if none of these are it, add your own". A restrained
-            text button separated by a hairline (DESIGN.md — never a second
-            accent-fill competing with the row Add buttons). Client action only —
-            no href; the composer opens the ContributionWizardOverlay.
-
-            data-testid is DELIBERATELY `browse-contribute-own`, NOT the
-            `browse-add-*` family the per-strategy Add buttons use (line ~537).
-            This CTA opens the contribution wizard — it does NOT add a strategy —
-            so it must stay OUT of the `browse-add-` namespace. A prefixed testid
-            (the former `browse-add-own`) collides with the automation contract
-            `[data-testid^="browse-add-"]` used to "add the first strategy": while
-            the fetch is in flight the strategy rows have not rendered yet, so
-            such a first-match locator would bind to THIS CTA and fire onAddOwn —
-            closing the drawer and opening the wizard instead of composing a
-            strategy (the composer close-drawer e2e regression, PR #620).
-          */}
-          {onAddOwn && (
-            <div className="mt-6 border-t border-border pt-4 text-center">
+              No strategies match your filters.
               <button
                 type="button"
-                onClick={onAddOwn}
-                data-testid="browse-contribute-own"
-                className="text-sm text-accent underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+                onClick={clearAllFilters}
+                className="ml-2 text-accent underline"
               >
-                Can&apos;t find it? Add your own
+                Clear filters
               </button>
             </div>
           )}
-        </div>
-      </div>
+        <ul className="grid gap-2">
+          {filtered.map(({ s, tier }) => {
+            const dimmed = permanentlyDimmed.has(s.id);
+            const justAdded = recentlyAdded.has(s.id);
+            // Phase 152 (SCEN-05) / review WR-04 — the OWNER-ONLY creation
+            // timestamp, PARSED here so the render below can gate on a real
+            // Date. `null` covers both an absent key (pre-152 wire shape) and
+            // a present-but-unparseable string; neither may reach
+            // `toLocaleDateString`, which renders the literal "Invalid Date"
+            // rather than throwing.
+            const parsedCreatedAt =
+              typeof s.created_at === "string" ? new Date(s.created_at) : null;
+            const createdAt =
+              parsedCreatedAt != null &&
+              !Number.isNaN(parsedCreatedAt.getTime())
+                ? parsedCreatedAt
+                : null;
+            const codenameLine = [
+              typeof s.codename === "string" &&
+              s.codename.length > 0 &&
+              s.codename !== s.name
+                ? s.codename
+                : null,
+              ...s.markets,
+            ]
+              .filter((part): part is string => part !== null)
+              .join(" · ");
+            return (
+              <li
+                key={s.id}
+                className={`rounded-lg border border-border p-3 ${
+                  dimmed ? "opacity-60" : ""
+                }`}
+              >
+                <div className="flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-sm font-medium text-text-primary">
+                        {s.name}
+                      </span>
+                      {/* Phase 29 (UNIFY-03 UI) — example-universe provenance
+                          tag. Neutral-outline pill (same family as the
+                          PROJECTED honesty pill). NEVER accent and NEVER a
+                          filled <Badge>: accent = verified/action; an example
+                          strategy is provenance metadata, not a status. */}
+                      {s.is_example === true && (
+                        <span
+                          data-testid={`browse-example-tag-${s.id}`}
+                          className={`${eyebrowClassName("tight")} inline-flex items-center rounded-sm border border-text-muted px-2 py-0.5`}
+                        >
+                          Example
+                        </span>
+                      )}
+                      {/* Phase 152 (SCEN-02, D-4) — ownership chip on the
+                          viewer's OWN rows. Parity with the composer-row chip
+                          (152-05) via the SAME component: one recipe, two
+                          sites, so ownership can never look like two
+                          different things.
 
-      <style jsx>{`
-        @keyframes bd-fade {
-          from {
-            opacity: 0;
-          }
-          to {
-            opacity: 1;
-          }
-        }
-        @keyframes bd-slide {
-          from {
-            transform: translateX(100%);
-          }
-          to {
-            transform: translateX(0);
-          }
-        }
-      `}</style>
-    </>
+                          It is NOT a substitute for the SCEN-05 dedup line
+                          below — both rows of the founder's duplicate are own
+                          rows, so a chip on each disambiguates nothing.
+
+                          Gate is `=== true`, never `!== false`: on the pre-152
+                          wire shape `isOwn` is absent, and absent means
+                          UNKNOWN, not "not yours". Testid sits outside the
+                          `browse-add-` family (PR #620). */}
+                      {s.isOwn === true && (
+                        <YoursChip
+                          data-testid={`browse-yours-${s.id}`}
+                          className="shrink-0"
+                        />
+                      )}
+                    </div>
+                    {/* Plan 201-15 (U-12, D-17): the codename line shows the
+                        codename only when it differs from the displayed name.
+                        `s.name` is the route's visibility-resolved label (a
+                        strategy with no real name arrives with the codename AS
+                        its name), so an equal codename would print the same
+                        string twice. This compares against `s.name` as the route
+                        returned it and adds no name source of its own. The line
+                        disappears when neither a codename nor a market is left. */}
+                    {codenameLine !== "" && (
+                      <div
+                        className="mt-1 text-xs text-text-muted"
+                        data-testid={`browse-codename-${s.id}`}
+                      >
+                        {codenameLine}
+                      </div>
+                    )}
+                    {/* Phase 152 (SCEN-05) — own-vs-own duplicate
+                        disambiguation. A second sibling of the codename line
+                        above, same recipe, muted: a duplicate name is a fact
+                        to resolve, not an error, so no warning tint.
+
+                        Three independent gates, all required. `isOwn === true`
+                        (never `!== false`) is defence in depth — the route
+                        already withholds created_at/status from third-party
+                        rows, and neither fence trusts the other.
+
+                        Review WR-04 — the third gate is a PARSE, not a
+                        `typeof`. The typeof check alone covered an ABSENT
+                        key (the pre-152 wire shape) but not a
+                        present-and-unparseable string, which flowed straight
+                        into a locale date formatter and rendered
+                        the literal text "Created Invalid Date". The
+                        first-party route only emits Postgres ISO timestamps,
+                        so that was not reachable today — it becomes reachable
+                        the moment a second producer (a fixture, a cached
+                        payload, a future aggregated endpoint) feeds
+                        `strategies` into this drawer, and the comment would
+                        have told the next reader it was already handled.
+                        `createdAt` is now the parsed Date or null, and null
+                        renders NO line — the same omit-when-absent branch the
+                        status segment uses.
+
+                        D-1: there is deliberately no "{N} keys" segment. It
+                        would cost a second query per drawer open, and
+                        created_at alone already resolves the founder's real
+                        case (two private rows 15 days apart) — UI-SPEC's own
+                        omit-when-absent branch over inventing a claim.
+
+                        Testid is OUTSIDE the `browse-add-` family — see the
+                        PR #620 rationale below. */}
+                    {s.isOwn === true &&
+                      createdAt != null &&
+                      ownNameCollisions.has(
+                        normalizeStrategyName(s.name),
+                      ) && (
+                        <div
+                          className="mt-1 text-xs text-text-muted"
+                          data-testid={`browse-dedup-${s.id}`}
+                        >
+                          {`Created ${formatDay(s.created_at)}`}
+                          {typeof s.status === "string" && s.status.length > 0
+                            ? ` · ${productCaseStatus(s.status)}`
+                            : ""}
+                        </div>
+                      )}
+                    <span
+                      className={`mt-2 inline-block rounded px-2 py-0.5 text-fixed-11 font-medium ${TIER_CLASS[tier]}`}
+                      style={{ background: TIER_BG[tier] }}
+                    >
+                      {TIER_COPY[tier]}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={justAdded}
+                    onClick={() => handleAdd(s)}
+                    className="rounded-md bg-accent px-3 py-1.5 text-xs text-white hover:bg-accent/90 disabled:opacity-50"
+                    data-testid={`browse-add-${s.id}`}
+                  >
+                    {justAdded ? "Added ✓" : "Add"}
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+
+        {/*
+          Phase 110 CONTRIB-05 — the browse-list escape hatch. Rendered beneath
+          the results/empty/no-results/error states (all live in this block) so
+          it reads as "if none of these are it, add your own". A restrained
+          text button separated by a hairline (DESIGN.md — never a second
+          accent-fill competing with the row Add buttons). Client action only —
+          no href; the composer opens the ContributionWizardOverlay.
+
+          data-testid is DELIBERATELY `browse-contribute-own`, NOT the
+          `browse-add-*` family the per-strategy Add buttons use (line ~537).
+          This CTA opens the contribution wizard — it does NOT add a strategy —
+          so it must stay OUT of the `browse-add-` namespace. A prefixed testid
+          (the former `browse-add-own`) collides with the automation contract
+          `[data-testid^="browse-add-"]` used to "add the first strategy": while
+          the fetch is in flight the strategy rows have not rendered yet, so
+          such a first-match locator would bind to THIS CTA and fire onAddOwn —
+          closing the drawer and opening the wizard instead of composing a
+          strategy (the composer close-drawer e2e regression, PR #620).
+        */}
+        {onAddOwn && (
+          <div className="mt-6 border-t border-border pt-4 text-center">
+            <button
+              type="button"
+              onClick={onAddOwn}
+              data-testid="browse-contribute-own"
+              className="text-sm text-accent underline-offset-2 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50"
+            >
+              Can&apos;t find it? Add your own
+            </button>
+          </div>
+        )}
+      </div>
+    </Drawer>
   );
 }

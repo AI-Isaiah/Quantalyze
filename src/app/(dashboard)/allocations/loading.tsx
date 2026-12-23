@@ -26,7 +26,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
  */
 export default function AllocationsLoading() {
   return (
-    <div className="px-6 py-6">
+    <div className="pb-20">
       {/* Header row — title + entity name placeholder (mirrors the inline
           AllocationsTabs header the real page renders). */}
       <div className="mb-6 flex items-end justify-between gap-4">
