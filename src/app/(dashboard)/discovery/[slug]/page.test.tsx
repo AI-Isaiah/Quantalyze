@@ -23,6 +23,9 @@ vi.mock("server-only", () => ({}));
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn(),
+  notFound: () => {
+    throw new Error("__NOT_FOUND__");
+  },
 }));
 
 vi.mock("@/components/layout/PageHeader", () => ({
@@ -80,7 +83,7 @@ vi.mock("@/components/strategy/StrategyTable", () => ({
   },
 }));
 
-import DiscoveryPage from "./page";
+import DiscoveryPage, { generateMetadata } from "./page";
 
 const FROZEN_NOW = Date.parse("2026-11-08T12:00:00.000Z");
 
@@ -103,6 +106,17 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe("/discovery/<unknown> (311 D-14)", () => {
+  // It rendered an empty list titled with whatever was typed in the address bar.
+  it("answers not found, and no table is mounted", async () => {
+    await expect(renderPage("nope")).rejects.toThrow("__NOT_FOUND__");
+    await expect(generateMetadata({ params: Promise.resolve({ slug: "nope" }) })).rejects.toThrow(
+      "__NOT_FOUND__",
+    );
+    expect(tableProps).toBeNull();
+  });
 });
 
 describe("/discovery/[slug] hands the table a server instant (CLAR-02)", () => {

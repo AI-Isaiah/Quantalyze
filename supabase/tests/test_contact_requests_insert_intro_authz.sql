@@ -15,6 +15,8 @@
 --       refused:  an unapproved allocator, a both account with one status verified, a
 --                 verified manager, an admin with the manager role, an unattested
 --                 allocator, a caller naming another allocator_id, and anon
+-- (c) That function records an introduction in both shapes, with and without a strategy being
+--     replaced (migration 20261223050000), and the decision outlives its match batch.
 -- Every refusal is told apart from a grant-layer refusal by its message text and by
 -- an up-front check that the client roles hold the table INSERT grant, so a missing
 -- GRANT cannot pass for a row-level-security refusal. The admit arms prove the caller
@@ -39,11 +41,12 @@
 -- MACHINE-EXECUTABLE TWINS. Each prose marker below an arm carries an adjacent
 -- machine-readable twin that scripts/mutation-runner applies on a throwaway pg-lane
 -- cluster to prove the arm reddens on its own as the FIRST failure, then restores
--- GREEN. Schema: scripts/mutation-runner/GRAMMAR.md. Every twin is a post-apply `sql`
+-- GREEN. Schema: scripts/mutation-runner/GRAMMAR.md. Except for the two INTRO arms,
+-- which edit the function's body, every twin is a post-apply `sql`
 -- step: an edit of the migration would trip the migration's own verification block
 -- during the apply and the gate would never run. Each policy twin restates the
 -- migration's whole check with exactly one change.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/43-fixture-intro-authz-stand-ins.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20261110150000_intro_path_authz_hardening.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/43-fixture-intro-authz-stand-ins.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20261110150000_intro_path_authz_hardening.sql","supabase/migrations/20261223050000_founder_intro_names_its_kind.sql"]}
 
 BEGIN;
 
@@ -126,6 +129,42 @@ BEGIN
 END
 $f$;
 
+-- One founder introduction through the real function, as the connecting role. The handler only
+-- assigns (lint rule R1). Returns {state, sqlstate, message, kind, rows}; rows is 'complete' when the
+-- returned request and decision exist, are linked, and carry the original strategy that was passed.
+CREATE FUNCTION pg_temp.ia_send_intro(p_alloc uuid, p_strategy uuid, p_original uuid, p_by uuid,
+                                      p_candidate uuid DEFAULT NULL)
+RETURNS text[]
+LANGUAGE plpgsql AS $f$
+DECLARE
+  v_state    text;
+  v_sqlstate text;
+  v_msg      text;
+  v_kind     text;
+  v_n        integer;
+  v_call     record;
+BEGIN
+  BEGIN
+    SELECT * INTO v_call
+      FROM public.send_intro_with_decision(p_alloc, p_strategy, p_original, p_candidate, 'introauth note', p_by);
+    v_state := 'sent';
+  EXCEPTION WHEN OTHERS THEN
+    v_state := 'refused';
+    v_sqlstate := SQLSTATE;
+    v_msg := SQLERRM;
+  END;
+  SELECT max(d.kind::text), count(*) INTO v_kind, v_n
+    FROM public.match_decisions d
+    JOIN public.contact_requests c ON c.id = d.contact_request_id
+   WHERE d.allocator_id = p_alloc AND d.strategy_id = p_strategy AND d.decision = 'sent_as_intro'
+     AND d.decided_by = p_by AND d.original_strategy_id IS NOT DISTINCT FROM p_original
+     AND d.candidate_id IS NOT DISTINCT FROM p_candidate
+     AND c.allocator_id = p_alloc AND c.strategy_id = p_strategy AND c.status = 'pending';
+  RETURN ARRAY[v_state, COALESCE(v_sqlstate, 'none'), COALESCE(v_msg, 'none'), COALESCE(v_kind, 'none'),
+               CASE WHEN v_n = 1 THEN 'complete' ELSE v_n::text END];
+END
+$f$;
+
 DO $$
 DECLARE
   u_owner        uuid;
@@ -147,6 +186,12 @@ DECLARE
   s_unattested   uuid;
   s_owner        uuid;
   s_anon         uuid;
+  s_intro_a      uuid;
+  s_intro_b      uuid;
+  s_intro_c      uuid;
+  v_batch        uuid;
+  v_candidate    uuid;
+  v_n            integer;
   v_oid          oid;
   v_r            text[];
   v_state        text;
@@ -173,13 +218,18 @@ BEGIN
   s_unattested := pg_temp.ia_strategy(u_owner);
   s_owner      := pg_temp.ia_strategy(u_owner);
   s_anon       := pg_temp.ia_strategy(u_owner);
+  s_intro_a    := pg_temp.ia_strategy(u_owner);
+  s_intro_b    := pg_temp.ia_strategy(u_owner);
+  s_intro_c    := pg_temp.ia_strategy(u_owner);
 
   -- ----- SETUP CHECKS (untwinned controls, never a skip) ---------------------
   v_oid := to_regprocedure('public.send_intro_with_decision(uuid,uuid,uuid,uuid,text,uuid)');
   IF v_oid IS NULL THEN
     RAISE EXCEPTION 'ARM 0 FAILED (control): public.send_intro_with_decision(uuid, uuid, uuid, uuid, text, uuid) does not exist - this gate has nothing to test and must not skip';
   END IF;
-  IF NOT has_table_privilege('authenticated', 'public.contact_requests', 'INSERT')
+  -- authenticated holds INSERT per column since 20261223010000; the inserts below name these two.
+  IF NOT (has_column_privilege('authenticated', 'public.contact_requests', 'allocator_id', 'INSERT')
+          AND has_column_privilege('authenticated', 'public.contact_requests', 'strategy_id', 'INSERT'))
      OR NOT has_table_privilege('anon', 'public.contact_requests', 'INSERT') THEN
     RAISE EXCEPTION 'ARM 0 FAILED (control): anon or authenticated lacks INSERT on public.contact_requests, so a refusal below would come from the grant layer and not from the policy';
   END IF;
@@ -357,7 +407,54 @@ BEGIN
       v_r[1], v_r[2], v_r[3], v_r[4];
   END IF;
 
-  RAISE NOTICE 'ALL 15 ARMS EXECUTED (ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC, ACL-CALL, POL-ADMIT, POL-BOTH, POL-ADMIN, POL-UNAPPROVED, POL-BOTH-HALF, POL-MANAGER, POL-ADMIN-MANAGER, POL-UNATTESTED, POL-OWNER, POL-ANON): the six-argument function is callable by service_role only (ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC) and an authenticated call is refused at the privilege check (ACL-CALL), the policy admits an approved attested allocator, both account and admin (POL-ADMIT, POL-BOTH, POL-ADMIN) and refuses an unapproved allocator, a half-approved both account, a manager, an admin with the manager role, an unattested allocator, another allocator_id and anon (POL-UNAPPROVED, POL-BOTH-HALF, POL-MANAGER, POL-ADMIN-MANAGER, POL-UNATTESTED, POL-OWNER, POL-ANON).';
+  -- ===== ARM INTRO-REPLACES - the founder's introduction with a strategy being replaced is recorded =====
+  -- WHY: the match queue always sends one. A decision without a valid kind rolls the whole call back.
+  -- RED-UNDER: record every introduction as voluntary_add, which refuses an original strategy.
+  -- RED-UNDER-M: {"arm":"INTRO-REPLACES","apply":[{"kind":"edit","file":"supabase/migrations/20261223050000_founder_intro_names_its_kind.sql","find":"(CASE WHEN p_original_strategy_id IS NULL THEN 'voluntary_add' ELSE 'bridge_recommended' END)","replace":"'voluntary_add'","occurrences":1}]}
+  v_r := pg_temp.ia_send_intro(u_alloc, s_intro_a, s_owner, u_admin);
+  IF v_r[1] IS DISTINCT FROM 'sent' OR v_r[4] IS DISTINCT FROM 'bridge_recommended' OR v_r[5] IS DISTINCT FROM 'complete' THEN
+    RAISE EXCEPTION 'TEST FAILED (INTRO-REPLACES): a founder introduction that replaces a strategy records one request and one bridge_recommended decision linked to it - the call was % (SQLSTATE %, message %), kind %, rows %',
+      v_r[1], v_r[2], v_r[3], v_r[4], v_r[5];
+  END IF;
+
+  -- ===== ARM INTRO-ADDS - the same call without a strategy being replaced is recorded =====
+  -- WHY: bridge_recommended requires exactly one original, so this shape needs its own kind.
+  -- RED-UNDER: record every introduction as bridge_recommended, which refuses a missing original.
+  -- RED-UNDER-M: {"arm":"INTRO-ADDS","apply":[{"kind":"edit","file":"supabase/migrations/20261223050000_founder_intro_names_its_kind.sql","find":"(CASE WHEN p_original_strategy_id IS NULL THEN 'voluntary_add' ELSE 'bridge_recommended' END)","replace":"'bridge_recommended'","occurrences":1}]}
+  v_r := pg_temp.ia_send_intro(u_alloc, s_intro_b, NULL, u_admin);
+  IF v_r[1] IS DISTINCT FROM 'sent' OR v_r[4] IS DISTINCT FROM 'voluntary_add' OR v_r[5] IS DISTINCT FROM 'complete' THEN
+    RAISE EXCEPTION 'TEST FAILED (INTRO-ADDS): a founder introduction that replaces nothing records one request and one voluntary_add decision linked to it - the call was % (SQLSTATE %, message %), kind %, rows %',
+      v_r[1], v_r[2], v_r[3], v_r[4], v_r[5];
+  END IF;
+
+  -- ===== ARM INTRO-CANDIDATE - a decision outlives the match batch it came from =====
+  -- WHY: erasing an allocator deletes their match batches. A decision that names a candidate must
+  -- not block that, and must stay as the record of what the founder did.
+  -- RED-UNDER: restore the foreign key without a delete action.
+  -- RED-UNDER-M: {"arm":"INTRO-CANDIDATE","apply":[{"kind":"sql","stmt":"ALTER TABLE public.match_decisions DROP CONSTRAINT match_decisions_candidate_id_fkey, ADD CONSTRAINT match_decisions_candidate_id_fkey FOREIGN KEY (candidate_id) REFERENCES public.match_candidates(id)"}]}
+  INSERT INTO public.match_batches (allocator_id, mode, engine_version, weights_version,
+                                    effective_preferences, effective_thresholds, source_strategy_count)
+  VALUES (u_alloc, 'personalized', 'introauth', 'introauth', '{}', '{}', 1)
+  RETURNING id INTO v_batch;
+  INSERT INTO public.match_candidates (batch_id, allocator_id, strategy_id, score, score_breakdown, rank)
+  VALUES (v_batch, u_alloc, s_intro_c, 1, '{}', 1)
+  RETURNING id INTO v_candidate;
+  v_r := pg_temp.ia_send_intro(u_alloc, s_intro_c, s_owner, u_admin, v_candidate);
+  v_state := NULL; v_sqlstate := NULL;
+  BEGIN
+    DELETE FROM public.match_batches WHERE id = v_batch;
+    v_state := 'deleted';
+  EXCEPTION WHEN OTHERS THEN
+    v_state := 'refused'; v_sqlstate := SQLSTATE;
+  END;
+  SELECT count(*) INTO v_n FROM public.match_decisions
+   WHERE allocator_id = u_alloc AND strategy_id = s_intro_c AND decision = 'sent_as_intro' AND candidate_id IS NULL;
+  IF v_r[5] IS DISTINCT FROM 'complete' OR v_state IS DISTINCT FROM 'deleted' OR v_n <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (INTRO-CANDIDATE): the introduction was % (SQLSTATE %, rows %), deleting its match batch was % (SQLSTATE %), and % decision(s) remain without a candidate, expected 1',
+      v_r[1], v_r[2], v_r[5], v_state, COALESCE(v_sqlstate, 'none'), v_n;
+  END IF;
+
+  RAISE NOTICE 'ALL 18 ARMS EXECUTED (INTRO-REPLACES, INTRO-ADDS, INTRO-CANDIDATE, ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC, ACL-CALL, POL-ADMIT, POL-BOTH, POL-ADMIN, POL-UNAPPROVED, POL-BOTH-HALF, POL-MANAGER, POL-ADMIN-MANAGER, POL-UNATTESTED, POL-OWNER, POL-ANON): the six-argument function is callable by service_role only (ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC) and an authenticated call is refused at the privilege check (ACL-CALL), the policy admits an approved attested allocator, both account and admin (POL-ADMIT, POL-BOTH, POL-ADMIN) and refuses an unapproved allocator, a half-approved both account, a manager, an admin with the manager role, an unattested allocator, another allocator_id and anon (POL-UNAPPROVED, POL-BOTH-HALF, POL-MANAGER, POL-ADMIN-MANAGER, POL-UNATTESTED, POL-OWNER, POL-ANON).';
 END $$;
 
 ROLLBACK;

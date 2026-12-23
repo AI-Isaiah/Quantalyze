@@ -950,3 +950,51 @@ The `KD-SANITIZE-HOLDINGS` twin now edits this migration, because it holds the f
 A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399/0`; the `--file` run of the gate printed `arms: 77/77/0`, `biting: 77`. `ARMS_FLOOR` 1386 -> 1399
 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 833 -> 846 (`SENTINEL_FLOOR` stays 47).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql).** One new gate file, fourteen twinned arms:
+`test_direct_database_access.sql` pins what the two client roles reach when they talk to the database directly. Four server-only functions
+are not callable by `anon` or `authenticated` and stay callable by `service_role` (`FN-*`); a new function in schema `public` is not
+granted to a client role by default (`DEFAULT-FN`); every SECURITY DEFINER function a client role can call is on the file's own list
+(`CENSUS-ANON`, `CENSUS-AUTH`); `position_snapshots` rows go to the strategy's owner only (`PS-*`); an intro request is not directly
+updatable, and a signed-in insert names only the route's columns (`CR-*`). New lane fixture `50-fixture-direct-access-columns.sql`.
+A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1413/0`; the `--file` run of the gate printed `arms: 14/14/0`, `biting: 14`. `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1413 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`SENTINEL_FLOOR` 47 -> 48 and `ARMS_FLOOR` 846 -> 860. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
+not a live constant.
+
+**2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000).** One new gate file and nineteen twinned arms:
+`test_profiles_and_strategy_references.sql` (14) pins who reads a profile (`PR-*`) and which strategies a signed-in caller can reference from
+`bridge_outcomes` and `portfolio_strategies` (`REF-*`); `test_key_lifecycle_tombstone.sql` 77 -> 82 (`KD-CREDS-*`: a strategy
+that stops using its key loses the credential copy on its verifications, and no client role selects it). New lane fixtures
+`51-fixture-verification-credentials.sql` and `52-fixture-portfolio-grants.sql`.
+A DATED reading: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 82/82/0` for test_key_lifecycle_tombstone.sql. `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`SENTINEL_FLOOR` 48 -> 49 and `ARMS_FLOOR` 860 -> 879. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
+not a live constant.
+
+**2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql).** Three twinned arms join
+`test_contact_requests_insert_intro_authz.sql` (15 -> 18): the founder's `send_intro_with_decision` is called with a strategy being
+replaced (`INTRO-REPLACES`) and without one (`INTRO-ADDS`), and each call must leave one request linked to one decision of
+the right kind. `INTRO-CANDIDATE` deletes the match
+batch a decision came from: the decision stays, without the link. `ARMS_FLOOR` 1432 -> 1435 (`FILES_FLOOR` stays 113, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR`
+879 -> 882 (`SENTINEL_FLOOR` stays 49). This entry is history, not a live constant.
+
+**2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql).** One file and nine twinned arms: `test_key_link_race.sql`
+(`KR1` to `KR8`, LANE-ONLY on dblink), two real backends over a key removal racing a strategy link. `KR7` is the defect the migration fixes: the nightly
+draft sweep hard-deleted a history-free key although a link to it had just committed; its twin puts the shipped step back. `KR8`: the sweep
+does not wait for a key in use. `KD-SWEEP-CRON-SHARE-BATCH` (`test_key_lifecycle_tombstone.sql` 82 -> 83): a key whose row an earlier delete of the same
+run changed is still swept. The nine
+`KD-SWEEP-CRON-*` twins and `KD-SWEEP-NO-ENQUEUE` of `test_key_lifecycle_tombstone.sql` now edit this migration, because it holds the function's newest body.
+A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1441/0`; the `--file` runs printed `biting: 8` and `biting: 83`.
+`FILES_FLOOR` 113 -> 114, `ARMS_FLOOR` 1432 -> 1441 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 49 -> 50 and `ARMS_FLOOR` 879 -> 888
+(the new file is LANE-ONLY and is counted by its declared sentinel).
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224055000_draft_sweep_spares_submitted_and_older_key.sql`).** Ten arms join `test_key_lifecycle_tombstone.sql` (83 -> 93) and `KR9` joins `test_key_link_race.sql` (8 -> 9):
+`KD-SWEEP-CRON-OLDER-KEY` and `-OLDER-MEMBER` (a key connected before the abandoned draft is kept) and `KD-SWEEP-CRON-SAME-TIME-KEY`
+and `-SAME-TIME-MEMBER` (a key created in the draft's own transaction is still swept). The cron-sweep twins and those of `KR6` to `KR8`
+now edit this migration, because it holds the function's newest body. `-SUBMITTED` (a strategy that was ever submitted is never swept), `-EDITED`,
+`-WINDOW`, `-EDITED-WINDOWS` (30 days since the last edit, key windows included), `-NEW-KEY` (a key added to a composite draft counts) and `-WORKER-WRITE` (a job's write is no edit).
+`KR9`: a save of the key windows that is in flight when the sweep reaches the draft keeps it; the twin drops the lock step of the sweep.
+A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1452/0`; the `--file` runs printed `biting: 9` and `biting: 93`.
+`ARMS_FLOOR` 1441 -> 1452 (`FILES_FLOOR` stays 114, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 888 -> 899.
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+⭐ Merged on top of 20261223050000 (+3 INTRO arms): `ARMS_FLOOR` 1452 -> 1455, `sql-tests` `ARMS_FLOOR` 899 -> 902. This entry is history, not a live constant.

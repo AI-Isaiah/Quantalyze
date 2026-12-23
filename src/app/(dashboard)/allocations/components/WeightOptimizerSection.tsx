@@ -108,7 +108,7 @@ const FALLBACK_EMPTY = {
  * (5xx, a rejected fetch, and any status we could not read — the conservative
  * default, since "refused" is the stronger claim of the two).
  */
-type OptimizerFailure = "unavailable" | "refused" | "unreadable";
+type OptimizerFailure = "unavailable" | "refused" | "unreadable" | "signed_out";
 
 const FAILURE_COPY: Record<OptimizerFailure, { heading: string; body: string }> = {
   unavailable: {
@@ -118,6 +118,10 @@ const FAILURE_COPY: Record<OptimizerFailure, { heading: string; body: string }> 
   refused: {
     heading: "The optimizer refused this request",
     body: "The optimizer answered but would not run this request. Change the objective or the selected strategies and run it again.",
+  },
+  signed_out: {
+    heading: "You are signed out",
+    body: "Sign in again in another tab, then run it here. Your draft was not changed.",
   },
   unreadable: {
     heading: "Couldn't read the optimizer's answer",
@@ -166,9 +170,16 @@ export function WeightOptimizerSection({ strategies, onApply }: WeightOptimizerS
         body: JSON.stringify({ series, objective, periods_per_year: blendPeriodsPerYear(strategies) }),
       });
       if (!res.ok) {
-        // A 4xx is the optimizer answering; anything else (5xx, or a status we
-        // could not read) is treated as availability — the weaker claim.
-        setFailure(res.status >= 400 && res.status < 500 ? "refused" : "unavailable");
+        // A 401 is the session, and the optimizer never ran. Any other 4xx is the
+        // optimizer answering; anything else (5xx, or a status we could not read)
+        // is treated as availability — the weaker claim.
+        setFailure(
+          res.status === 401
+            ? "signed_out"
+            : res.status >= 400 && res.status < 500
+              ? "refused"
+              : "unavailable",
+        );
         setStatus("error");
         return;
       }

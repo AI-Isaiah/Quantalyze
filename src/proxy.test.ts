@@ -203,7 +203,8 @@ describe("proxy /api/cron bypass", () => {
  *
  * With no session:
  *   - public route       → `next()` (200, no redirect)
- *   - non-public route   → 307 to /login
+ *   - non-public page    → 307 to /login
+ *   - non-public API     → 401 JSON, unless a browser opens it as a page
  */
 describe("proxy public-route gating (anonymous session)", () => {
   beforeEach(() => {
@@ -323,6 +324,8 @@ describe("proxy public-route gating (anonymous session)", () => {
     ])("%s → 307 redirect to /login", async (path) => {
       const req = new NextRequest(`https://example.com${path}`, {
         method: "GET",
+        // A browser opening the URL as a page. Without it an API path answers 401.
+        headers: { "sec-fetch-mode": "navigate" },
       });
       const res = await proxy(req);
       expect(res.status).toBe(307);
@@ -331,6 +334,47 @@ describe("proxy public-route gating (anonymous session)", () => {
       // The redirect URL preserves the host; assert by URL path equality
       // rather than full-string match so test stays resilient to host stub.
       expect(new URL(location!).pathname).toBe("/login");
+    });
+  });
+
+  // A fetch follows a 307 and reads the login page as a 200. PROD, 2026-12-23: the
+  // deletion request, the mandate, the watchlist star and the last wizard step all
+  // told a signed-out user that the change was saved.
+  describe("anonymous call to a private API route answers 401 JSON, never a redirect", () => {
+    it.each([
+      ["POST", "/api/account/deletion-request"],
+      ["PUT", "/api/preferences"],
+      ["PUT", "/api/watchlist/22222222-2222-4222-8222-222222222222"],
+      ["POST", "/api/strategies/finalize-wizard"],
+      ["POST", "/api/strategies/csv-finalize"],
+      ["GET", "/api/admin/compute-jobs"],
+      ["GET", "/api/demo"],
+      ["GET", "/api/factsheetx"],
+      ["GET", "/api/og"],
+      ["GET", "/api/og/factsheetx"],
+      ["GET", "/api/benchmark/btc-evil"],
+      ["GET", "/api/benchmarkX"],
+      ["GET", "/api/keys-management/rotate"],
+      ["GET", "/api/portfolios/list"],
+    ])("%s %s", async (method, path) => {
+      const res = await proxy(
+        new NextRequest(`https://example.com${path}`, {
+          method,
+          headers: { "sec-fetch-mode": "cors" },
+        }),
+      );
+      expect(res.status).toBe(401);
+      expect(res.headers.get("location")).toBeNull();
+      expect(res.headers.get("cache-control")).toBe("private, no-store");
+      expect(await res.json()).toEqual({
+        error: "You are signed out. Sign in again.",
+        code: "DASHBOARD_SIGNED_OUT",
+      });
+    });
+
+    it("a caller that sends no Sec-Fetch-Mode (a script, a server) also gets the 401", async () => {
+      const res = await proxy(new NextRequest("https://example.com/api/preferences"));
+      expect(res.status).toBe(401);
     });
   });
 

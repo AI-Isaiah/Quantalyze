@@ -86,10 +86,12 @@ const rpcState = vi.hoisted<{
 const auditCalls = vi.hoisted<Array<{ userId: string; event: unknown }>>(
   () => [],
 );
+const auditControl = vi.hoisted(() => ({ reject: false }));
 const dispatchCalls = vi.hoisted<{ count: number }>(() => ({ count: 0 }));
 const dispatchControl = vi.hoisted<{
   rejectAllocator: boolean;
-}>(() => ({ rejectAllocator: false }));
+  configured: boolean;
+}>(() => ({ rejectAllocator: false, configured: true }));
 const afterRan = vi.hoisted<{ ran: boolean; task: Promise<unknown> | null }>(
   () => ({ ran: false, task: null }),
 );
@@ -163,11 +165,13 @@ vi.mock("@/lib/audit", () => ({
     userId: string,
     event: unknown,
   ) => {
+    if (auditControl.reject) throw new Error("audit down");
     auditCalls.push({ userId, event });
   },
 }));
 
 vi.mock("@/lib/email", () => ({
+  isEmailConfigured: () => dispatchControl.configured,
   notifyAllocatorOfAdminIntro: async () => {
     dispatchCalls.count += 1;
     if (dispatchControl.rejectAllocator) {
@@ -401,6 +405,8 @@ function resetState() {
   rpcState.error = null;
   auditCalls.length = 0;
   dispatchCalls.count = 0;
+  auditControl.reject = false;
+  dispatchControl.configured = true;
   afterRan.ran = false;
   afterRan.task = null;
   dispatchControl.rejectAllocator = false;
@@ -974,11 +980,34 @@ describe("POST /api/admin/match/send-intro — success path", () => {
     expect(event.metadata).not.toHaveProperty("admin_note");
   });
 
-  it("returns 500 when RPC fails", async () => {
-    rpcState.error = { message: "rpc broke" };
+  it("a failed audit write still sends the emails and warns", async () => {
+    // WHY: the introduction is stored and cannot be sent again, so skipping the
+    // emails here would leave both sides without any word of it.
+    auditControl.reject = true;
+    const { POST } = await importRoute();
+    const res = await POST(makeReq());
+    expect(res.status).toBe(207);
+    expect((await res.json()).audit_warning).toMatch(/audit record could not be written/);
+    expect(afterRan.ran).toBe(true);
+  });
+
+  it("says when no email can go out", async () => {
+    dispatchControl.configured = false;
+    const { POST } = await importRoute();
+    expect((await (await POST(makeReq())).json()).email_configured).toBe(false);
+  });
+
+  it("returns 500 when RPC fails, and reports it without the row's values", async () => {
+    // WHY: a founder introduction that can never be recorded must reach somebody.
+    rpcState.error = { message: "rpc broke", code: "23502", details: "DETAILS-SENTINEL" } as never;
     const { POST } = await importRoute();
     const res = await POST(makeReq());
     expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Failed to send intro" });
+    expect(sentryCalls).toHaveLength(1);
+    expect(sentryCalls[0].options.tags.gate).toBe("rpc_error");
+    expect(String(sentryCalls[0].err)).toContain("23502");
+    expect(String(sentryCalls[0].err)).not.toContain("DETAILS-SENTINEL");
   });
 
   // audit-2026-05-07 fix-loop red-team MED conf 8 — emit intro.send_failed

@@ -392,15 +392,23 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
+  // ⭐ 2026-12-23: the three Phase 305 ACCESSLOCK PR-2 rows (`clear_verification_credentials`,
+  // `guard_strategy_reference` and `is_intro_requester_of_caller`, `snapshot-only`, captured the same
+  // day) are DELETED: the re-dump taken after 20261223030000 and 20261223040000 applied to PROD landed
+  // as v0.133.162.48, and the gate then reported each one `ratchet-stale`.
   {
-    name: "drop_erased_allocator_write",
+    name: "stamp_strategy_draft_edit",
     side: "snapshot-only",
-    capturedAt: "2026-12-22",
+    capturedAt: "2026-12-23",
     clearedBy:
       "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
     reason:
-      "Phase 303 ERASEBOOK defines the erased-user trigger function in migration 20261222230000_sanitize_user_erases_derived_book.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
+      "Phase 294 KEYREMOVAL defines the draft-edit trigger function in migration 20261224055000_draft_sweep_spares_submitted_and_older_key.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
   },
+  // ⭐ 2026-12-23: the Phase 303 ERASEBOOK row (`drop_erased_allocator_write`, `snapshot-only`,
+  // captured 2026-12-22) is DELETED: the re-dump taken after
+  // 20261222230000_sanitize_user_erases_derived_book.sql applied to PROD landed as v0.133.162.36,
+  // and the gate then reported the row `ratchet-stale`.
   // ⭐ 2026-12-22: the five Phase 294 KEYREMOVAL plan 07 rows (`_enqueue_lifecycle_recompute`,
   // `_tombstone_api_key`, `_api_key_feeds_strategy`, `_api_key_has_history` and
   // `get_allocator_recompute_state`, `snapshot-only`, captured 2026-12-21) are DELETED: the re-dump

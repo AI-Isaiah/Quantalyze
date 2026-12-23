@@ -1095,7 +1095,7 @@ describe("Critical regression guards", () => {
     // files MUST set `persist-credentials: false`. Without it, GITHUB_TOKEN
     // is written to .git/config and stays readable to every subsequent
     // step in the same job — including pinned third-party actions
-    // (gitleaks-action, lycheeverse/lychee-action, supabase/setup-cli)
+    // (lycheeverse/lychee-action, supabase/setup-cli)
     // whose SHAs could in principle be compromised. The PR-188 fix
     // applied the flag at all sites; this test prevents a future
     // PR from quietly dropping it from a new checkout site or an

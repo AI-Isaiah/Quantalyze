@@ -410,13 +410,16 @@ export function useMandateAutoSave(
           if (generationRef.current[fieldName] !== gen) {
             return { ok: false, reason: "superseded", message: "Superseded." };
           }
-          const msg = (body?.error as string | undefined) ?? "Couldn't save";
-          const reason = res.status === 401 ? "auth" : "validation";
+          const signedOut = res.status === 401;
+          const message = signedOut
+            ? "You are signed out. Sign in again to save."
+            : `${(body?.error as string | undefined) ?? "Couldn't save"}. Try again.`;
+          const reason = signedOut ? "auth" : "validation";
           // M-2 (red-team): 400 (validation) and 401 (session-expired) are
           // expected client-side outcomes — capture as "warning" not "error" so
           // they don't inflate the Sentry error budget or mask genuine failures.
-          failTerminal(fieldName, `${msg}. Try again.`, undefined, "warning");
-          return { ok: false, reason, message: `${msg}. Try again.` };
+          failTerminal(fieldName, message, undefined, "warning");
+          return { ok: false, reason, message };
         }
 
         // 5xx or other unexpected status — exponential backoff if attempts remain.

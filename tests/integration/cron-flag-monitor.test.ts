@@ -37,6 +37,9 @@ vi.mock("@/lib/founder-alert", () => ({
   resendQueuedFounderAlerts: async () => undefined,
 }));
 
+// Reads the real clock against the committed price files, so it would alert on its own one day.
+vi.mock("@/lib/factsheet/benchmarks", () => ({ staleBenchmarkFiles: () => null }));
+
 // OPS-07 (Phase 163): the terminal denominator arms capture to Sentry alongside
 // the non-200. Mocked so the capture is ASSERTABLE — the real helper swallows
 // every failure by design, so a route that quietly stopped capturing would be

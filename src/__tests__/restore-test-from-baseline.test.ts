@@ -1833,12 +1833,16 @@ describe("restore-test-from-baseline-fixtures — the arm corpus is a DIRECTORY 
   it("the dump fixture carries the ALTER DEFAULT PRIVILEGES line arm 18 round-trips", () => {
     // ⚠️ THE QUOTING TRAP, MEASURED. The real dump writes `IN SCHEMA "public"`,
     // quoted: on `supabase/schema/baseline.sql` a grep for `IN SCHEMA public `
-    // matches 0 lines and one for `IN SCHEMA "public"` matches 12. Reading the
+    // matches 0 lines and one for `IN SCHEMA "public"` matches. Reading the
     // first as "the dump omits these grants" is the exact mistake made and
     // corrected during planning, so the fixture keeps the quoted form.
     const dump = read(`${FIXTURES}/baseline-fixture.sql`);
     expect(dump).toContain('ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public"');
-    expect(read("supabase/schema/baseline.sql").split("\nALTER DEFAULT PRIVILEGES").length - 1).toBe(12);
+    // The form is pinned, not the number of lines: a migration that changes a default grant
+    // changes that number at the next re-dump (20261223010000 removes two).
+    expect(read("supabase/schema/baseline.sql")).toMatch(
+      /^ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT /m,
+    );
   });
 });
 
