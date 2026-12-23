@@ -25,3 +25,7 @@ SECURED, 3 of 3 closed. T-302-05: `readKeyOmissions` keeps a day only when `isCa
 ## Plan 03 (#1607)
 
 T-302-08 and T-302-09 closed. The stated days are written only by the key's own successful derive, in the same row as its levels, so they cannot run past a stop. An exit on a day without a return row books its last level as an outflow: no loss, checked against levels worked out by hand.
+
+## Plan 04 (#1614 and #1613)
+
+T-302-10, T-302-11 and T-302-12 closed. An account drained to zero is never stated, so it goes stale as before. The auditor ran the view as `anon` and `authenticated`: both are refused before, after and after the rollback. The lists read one more day as a text value; the list of days and the flags object do not reach an anonymous reader.

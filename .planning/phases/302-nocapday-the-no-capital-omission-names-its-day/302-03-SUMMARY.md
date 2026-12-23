@@ -7,7 +7,7 @@ requirements-completed: [PROOF-01]
 
 # Phase 302 Plan 03: a healthy small account stays in AUM when one poll fails (#1607, HELD)
 
-HELD until Phase 155.2 passes; merges after #1564. It moves AUM and the curve of a book that holds an MT5 key drained to under 5% of its 30-day peak.
+HELD until Phase 155.2 plan 14 is done; merges after #1564. It moves AUM and the curve of a book that holds an MT5 key drained to under 5% of its 30-day peak.
 
 ## What changed
 `run_derive_allocator_equity_job` (`analytics-service/services/job_worker.py`), the rule that takes a failing or marked key out of the book:

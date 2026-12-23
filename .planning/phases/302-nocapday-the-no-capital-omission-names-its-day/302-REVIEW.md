@@ -29,3 +29,10 @@ Round 1. Code reviewer: no HIGH, no MEDIUM. Silent-failure hunter: **MEDIUM-1, F
 Round 2: MEDIUM-1 closed. **MEDIUM-2, FIXED**: the same false statement through a key left out whole for a missing price; one shape of it was already on `main`.
 Round 3: clean.
 LOW, not fixed: ledger scalars nobody displays are booked a few days early in one hand-over shape; a BTC key with an interior unpriced day is named through a later day than it is counted; the disconnected-account rule; an operator's log no longer counts a failing key in a book refused for another key's failed balance read.
+
+## Plan 04 (#1614 and #1613)
+
+Migration reviewer and RLS auditor: no CRITICAL, HIGH or MEDIUM. Old and new view compared over 6,000 random strategies: 58 verdicts changed, all stale to fresh, each with published stated days.
+Code reviewer (#1614): no CRITICAL, HIGH or MEDIUM.
+Silent-failure hunter (both): **MEDIUM-1, FIXED** (#1613): the badge and the factsheet chip called the covered day the track record's end, beside a line that ends it at the last return. They now say "Data".
+LOW, not fixed: the rollback does not restore four column comments; the view accepts a success marker that is not text; a corrupt future day counts as covered; the realized (no-marks) half of the stated list has no arm at the two exits; a row without the success marker whose refresh failed can read fresh on the lists; the list alias reads only the last entry of a damaged list; a damaged day is logged under the marks-start name; the runbook's repair check 3 still passes on a stated day alone.
