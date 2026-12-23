@@ -29,11 +29,12 @@ No MT5 figure moves, so nothing here is held by the P-12 freeze. Deadline: PR A 
 - **D-05 Carried flows reach the stored row and `apply_marks`, never the combine.** In the combine an old flow would open the series on its own day.
 - **D-06 Strategy mode reads the same key row.** A mark after unmarked nights is measured from the mark before them, so its base needs a flow that may already be below the floor.
 - **D-07 A flow before the key's first stored day is not carried,** except the opening deposit on the day before it. The compose blocks a book on a flow outside the return window. Today such a flow drops out by itself when it ages; carried, it would block the book for ever.
+- **D-09 The first mark's row survives its base ageing out (review round 1, both reviewers).** Once nothing in the read precedes the first mark, that day has no return. It is deleted only on a true leading edge, where the store holds nothing older. The short exit for fewer than two returns follows the same rule and the same floor.
+- **D-10 A flow after the last mark is stored apart, as `held_out_flows`.** It is in no level until a later mark. If marks stop for longer than the window, the venue no longer serves it when they resume, and the first new mark would have booked the deposit as a return.
 - **D-08 Phase 271 is untouched.** The founder's small OKX funding-to-trading transfer is read from the venue every night until it is about three months old, so nights 1-7 and night 8 still compare the two endpoints' own amounts. After that the last amount the venue served is carried. If 271 finds the constant false, its fix must land before the transfer ages out, or the carried amount keeps the old unit.
 
 ### Known limits, recorded and not fixed
 - A tiny-base day is judged against the previous 30 days. At the window's edge those days are not read, so a day left out before can be measured, and its stated P&L leaves the row. No PROD key has such a day. Booked as `[309-TINY-BASE-AT-THE-READ-EDGE]`.
-- A flow dated after the last mark is left out of the row until a later mark. If marks stop for longer than the window, that flow is lost.
 </decisions>
 
 <canonical_refs>

@@ -21,6 +21,9 @@ Neuters (each RED, restored from a byte backup; lines in 309-01-SUMMARY.md):
   N5 the marks carve-out back in the OKX floor          -> test_okx_marked_day_older_than_the_floor_is_frozen
   N6 the empty combine back on an integer index         -> test_a_funded_key_with_no_trades_derives
   N7 the first-row rule off in ``_flows_to_carry``      -> test_a_flow_before_the_stored_series_is_not_kept
+  N9 ``_base_aged_out`` only from the floor            -> test_a_quiet_stretch_before_the_first_mark_keeps_its_row
+  N10 the short exit without the floor                  -> test_a_key_whose_marks_stopped_keeps_its_last_rows
+  N11 ``held_out_flows`` not read back                  -> test_a_deposit_made_while_marks_were_refused_is_never_a_return
 """
 from __future__ import annotations
 
@@ -80,8 +83,11 @@ class World:
     flows: tuple[tuple[datetime, float], ...]
     first_mark: str | None = None
     unmarked: frozenset[str] = frozenset()
+    quiet: frozenset[str] = frozenset()
 
     def closes(self, day: str) -> list[tuple[datetime, float]]:
+        if day in self.quiet:
+            return []
         n = date.fromisoformat(day).toordinal()
         return [(_at(day, 0, 30), 300.0 + n % 7), (_at(day, 14), 90.0 - 20 * (n % 5))]
 
@@ -290,7 +296,11 @@ async def night(
         patch("services.job_worker.aclose_exchange", new=AsyncMock()),
         patch(
             "services.exchange.fetch_account_equity_and_upnl_usd",
-            new=AsyncMock(return_value=(wallet, False, 0.0, False)),
+            # On an OKX night with no mark the open profit is unreadable, so the derive refuses its own.
+            new=AsyncMock(return_value=(
+                wallet, False, 0.0,
+                book.venue == "okx" and world.first_mark is not None and not world.marked(last),
+            )),
         ),
         patch("services.funding_fetch.fetch_funding_okx", new=AsyncMock(return_value=[])),
         patch("services.funding_fetch.fetch_funding_bybit", new=AsyncMock(return_value=[])),
@@ -504,6 +514,69 @@ async def test_a_funded_key_with_no_trades_derives(venue: str) -> None:
     book = Book(world, venue)
     await night(book, "2026-10-11", trades=False)
     _close(book.rows(), world.rows("2026-10-10"))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("key_mode", [True, False], ids=["key", "strategy"])
+@pytest.mark.parametrize(
+    ("venue", "first", "last"), [("bybit", "2027-01-09", "2027-02-20"), ("okx", "2026-04-09", "2026-05-20")]
+)
+async def test_a_quiet_stretch_before_the_first_mark_keeps_its_row(
+    venue: str, first: str, last: str, key_mode: bool
+) -> None:
+    """Nothing closed for a week before the first mark. Once the last older close leaves the window
+    the first mark has no base in the read, days before the floor reaches it. Its row holds."""
+    world = World(
+        opened="2026-01-10", flows=((_at("2026-01-10", 0, 20), 50_000.0),), first_mark="2026-02-05",
+        quiet=frozenset(_span("2026-01-29", "2026-02-04")),
+    )
+    book = await _seeded(venue, world, first, strategy=True)
+    axis = KEY if key_mode else STRATEGY
+    assert abs(book.rows(axis)["2026-02-05"]) > 0.001
+    for today in _span(_next(first), last):
+        await night(book, today, key_mode=key_mode)
+        _close(book.rows(axis), world.rows(_next(today, -1)))
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("marks", [1, 2])
+@pytest.mark.parametrize(
+    ("venue", "first", "last"), [("bybit", "2027-01-09", "2027-02-20"), ("okx", "2026-04-09", "2026-05-20")]
+)
+async def test_a_key_whose_marks_stopped_keeps_its_last_rows(
+    venue: str, first: str, last: str, marks: int
+) -> None:
+    """One or two marks, then every later one refused. When the days before them age out the derive
+    is left with fewer than two returns and leaves by its short exit, which keeps the same floor."""
+    world = World(
+        opened="2026-01-10", flows=((_at("2026-01-10", 0, 20), 50_000.0),), first_mark="2026-02-05",
+        unmarked=frozenset(_span(_next("2026-02-05", marks), "2027-12-31")),
+    )
+    book = Book(world, venue)
+    await night(book, first)
+    want = world.rows(_next(first, -1))
+    _close(book.rows(), want)
+    for today in _span(_next(first), last):
+        await night(book, today)
+        _close(book.rows(), want)
+
+
+@pytest.mark.asyncio
+async def test_a_deposit_made_while_marks_were_refused_is_never_a_return() -> None:
+    """Marks stop for longer than OKX's three months and a deposit arrives meanwhile. The venue no
+    longer serves it when the marks resume; the first new mark must still net it out."""
+    world = World(
+        opened="2026-01-10",
+        flows=((_at("2026-01-10", 0, 20), 50_000.0), (_at("2026-02-20", 9), 100_000.0)),
+        first_mark="2026-02-05", unmarked=frozenset(_span("2026-02-15", "2026-06-14")),
+    )
+    book = await _seeded("okx", world, "2026-02-14")
+    for today in _span("2026-02-15", "2026-06-16"):
+        await night(book, today)
+    row = book.rows()["2026-06-15"]
+    assert row == pytest.approx(world.rows("2026-06-15")["2026-06-15"])
+    assert row < 1.0
+    assert book.net_flows()["2026-02-20"] == 100_000.0
 
 
 # --------------------------------------------------------------------------------------
