@@ -31,11 +31,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
     if (!error) router.refresh();
   }
 
-  async function handleSubmitForReview() {
-    if (!hasData && !hasApiKey) {
-      setShowDataGate(true);
-      return;
-    }
+  async function submitForReview() {
     await updateStatus("pending_review");
     // Notify founder (fire-and-forget)
     fetch("/api/admin/notify-submission", {
@@ -48,6 +44,14 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         err?.message ?? err,
       ),
     );
+  }
+
+  async function handleSubmitForReview() {
+    if (!hasData && !hasApiKey) {
+      setShowDataGate(true);
+      return;
+    }
+    await submitForReview();
   }
 
   if (status === "draft") {
@@ -131,7 +135,8 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           title="Archive Strategy"
         >
           <p className="text-sm text-text-secondary mb-4">
-            This will remove the strategy from discovery. You can restore it later.
+            This removes the strategy from discovery. It stays in your list, and you can submit it
+            for review again.
           </p>
           <div className="flex justify-end gap-3">
             <Button variant="secondary" onClick={() => setConfirmArchive(false)}>
@@ -146,15 +151,17 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
     );
   }
 
+  // Back to review, never to 'draft': the nightly cleanup deletes old wizard drafts, and the
+  // list hides them. It was published before, so the data gate is not asked again.
   if (status === "archived") {
     return (
       <Button
         size="sm"
         variant="ghost"
-        onClick={() => updateStatus("draft")}
+        onClick={submitForReview}
         disabled={loading}
       >
-        Restore to Draft
+        {loading ? "Submitting..." : "Submit for Review"}
       </Button>
     );
   }

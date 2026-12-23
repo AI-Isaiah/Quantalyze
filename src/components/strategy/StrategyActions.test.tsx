@@ -176,10 +176,33 @@ describe("<StrategyActions> — M-1152", () => {
     expect(screen.getByRole("button", { name: "Archive" })).toBeInTheDocument();
   });
 
-  it("renders a Restore to Draft button for archived status", () => {
+  // The nightly cleanup deletes an old wizard draft (source 'wizard', status 'draft', no review note), so a client
+  // write of status 'draft' put a once-published strategy in line for deletion. An archived one goes to review instead.
+  it("sends an archived strategy to review, never back to a draft and never straight to published", async () => {
+    const fetchSpy = vi.spyOn(global, "fetch").mockResolvedValue(new Response());
+    // No key and no data flag, as for a composite: it was published before, so nothing is asked for again.
     render(<StrategyActions strategyId={STRATEGY_ID} status="archived" />);
+
+    fireEvent.click(screen.getByRole("button"));
+
+    await waitFor(() => expect(mockUpdate).toHaveBeenCalled());
+    expect(mockUpdate.mock.calls).toEqual([[{ status: "pending_review", review_note: null }]]);
+    await waitFor(() =>
+      expect(fetchSpy).toHaveBeenCalledWith(
+        "/api/admin/notify-submission",
+        expect.objectContaining({ method: "POST" }),
+      ),
+    );
+    expect(screen.queryByText("Connect Your Data")).not.toBeInTheDocument();
+  });
+
+  it("says in the archive dialog how an archived strategy comes back", () => {
+    render(<StrategyActions strategyId={STRATEGY_ID} status="published" />);
+    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
     expect(
-      screen.getByRole("button", { name: "Restore to Draft" }),
+      screen.getByText(
+        "This removes the strategy from discovery. It stays in your list, and you can submit it for review again.",
+      ),
     ).toBeInTheDocument();
   });
 });
