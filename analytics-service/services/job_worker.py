@@ -6257,7 +6257,7 @@ async def _enqueue_linked_strategy_recompute(
 
     VENUE SCOPE, by design: ``ledger_refresh_staleness`` is ledger-venue-scoped (its final
     ``WHERE sv.exchanges && lv.venues``, venues ``deribit``, ``sfox``, ``mt5`` in migration
-    20261114151700), so this re-entry only ever sees strategies on those venues. That is the
+    20261223120000), so this re-entry only ever sees strategies on those venues. That is the
     set ``cron_sync``'s daily strategy derive does NOT serve (it defers a key whose exchange is not
     in ``EXCHANGE_CLASSES`` and ``DAILY_PNL_VENUES``). A binance, okx or bybit strategy gets no row
     from the view, so it is skipped here with no log: ``cron_sync`` re-derives it daily, and the
@@ -6294,9 +6294,9 @@ async def _enqueue_linked_strategy_recompute(
             continue
         try:
 
-            # The strategy's last return date is read from ``ledger_refresh_staleness``, the single
-            # SQL home of that predicate (its ``lr`` lateral: the latest object element whose date
-            # is YYYY-MM-DD), so this re-entry and the single-key ledger fan-out read ONE
+            # The strategy's last covered day is read from ``ledger_refresh_staleness``, the single
+            # SQL home of that predicate (its ``lr`` lateral: the later of the last return row and
+            # the last stated small-balance day), so this re-entry and the single-key ledger fan-out read ONE
             # definition. It is NULL for a strategy with no analytics row and for one whose series
             # holds no dated point, which is exactly the "never computed" skip. Reading the stored
             # curve here instead would add a second reader of the cumulative-curve column that
@@ -14205,7 +14205,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # is stale beside the stated `dropped_day_pnl`. It is deleted here, else the
             # compose reads both as a double count (`key_inputs_mismatch`).
             _stale_days = _tiny_base_days_stored(meta, returns, _applied_marks, key_mode=True)
-            _short_exit_last_day: str | None = None
+            # 302 plan 04: a day this derive STATES as left out was measured, so the last one
+            # covers the series as a return row does. Taken before the hull below widens the list.
+            _short_exit_last_day: str | None = max(_stale_days, default=None)
             _short_exit_stamp: dict[str, float] | None = None
             if _applied_marks is not None and _applied_marks.covered_from is not None:
                 assert _applied_marks.terminal is not None  # marks exist, so a last mark does
@@ -14230,7 +14232,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         .upsert(_measured, on_conflict="api_key_id,date")
                         .execute()
                     )
-                    _short_exit_last_day = max(str(r["date"]) for r in _measured)
+                    _short_exit_last_day = max(
+                        [*(str(r["date"]) for r in _measured), *_stale_days]
+                    )
                     _short_exit_stamp = {
                         str(r["date"]): float(r["daily_return"]) for r in _measured
                     }
@@ -14251,7 +14255,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 await db_execute(_stale_day_delete)
             # G4-1 (b): the same linked-strategy re-entry as the >=2-day exit, through the same
             # helper, BEFORE the epilogue and inside its own outer try. The per-key day is the last
-            # one THIS exit wrote (the measured mark-day row), or None when it wrote none.
+            # one THIS exit wrote (the measured mark-day row) or stated, or None when neither exists.
             try:
                 _linked_enqueued = await asyncio.wait_for(
                     _enqueue_linked_strategy_recompute(
@@ -14676,7 +14680,14 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _enqueue_linked_strategy_recompute(
                     ctx.supabase,
                     api_key_id=api_key_id,
-                    per_key_last_day=max((str(r["date"]) for r in rows_payload), default=None),
+                    # 302 plan 04: the last day measured, with a return row or stated without one.
+                    per_key_last_day=max(
+                        [
+                            *(str(r["date"]) for r in rows_payload),
+                            *_tiny_base_days_stored(meta, returns, _applied_marks, key_mode=True),
+                        ],
+                        default=None,
+                    ),
                 ),
                 timeout=_LINKED_RECOMPUTE_TIMEOUT_S,
             )

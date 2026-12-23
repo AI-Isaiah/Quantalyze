@@ -50,6 +50,17 @@ composite fan-out is untouched and **stays unscheduled**; it selects on `is_stal
 seeing a closed composite as a candidate. The manual rollback is
 `supabase/migrations/down/20261114151700-rollback.sql`.
 
+⭐ **2026-12-23 (Phase 302 NOCAPDAY) — `last_return_date` is now the last COVERED day, and
+`last_return_row_date` is the last day with a return row.**
+`supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql` is the live definition of
+`public.ledger_refresh_staleness`; the two files named above stay as the record of what applied. A day
+whose starting balance is under 5% of the account's 30-day peak is measured but gets no return row, and the
+derive states it in `data_quality_flags.tiny_base_days`. Such a day now covers the series once a finished
+compute has published it, so a healthy small account no longer reads `series_behind`. ⛔ **To prove that new
+bars landed, read `last_return_row_date`**: `last_return_date` can advance on a stated day alone. For an
+account under the small-balance rule neither column proves a compute ran; read `analytics_computed_at` and
+the job. The manual rollback is `supabase/migrations/down/20261223120000-rollback.sql`.
+
 ---
 
 ## Blast radius — read this BEFORE the pre-flight, not after it
@@ -981,7 +992,7 @@ For each repaired strategy:
 ```sql
 SELECT computation_status,
        metrics_json_by_basis IS NOT NULL AS by_basis_present,
-       last_return_date, days_since_last_return, is_stale, stale_reason
+       last_return_date, last_return_row_date, days_since_last_return, is_stale, stale_reason
   FROM ledger_refresh_staleness
  WHERE strategy_id = '<that id>';
 ```
@@ -990,7 +1001,8 @@ Assert **all three**:
 
 1. `computation_status` is back in the success pair — `complete` or `complete_with_warnings`.
 2. `metrics_json_by_basis` is **non-null** again.
-3. `last_return_date` **advanced**.
+3. `last_return_date` **advanced** (since 2026-12-23 this is the last covered day; `last_return_row_date`
+   is the one that proves new bars).
 
 ⛔ **All three, not just the first.** A status alone flipping green is the exact shape of defect
 this phase exists to eliminate — the whole phase started because a green badge sat over a strategy

@@ -87,8 +87,12 @@ from typing import Final
 # from experience. Renaming or superseding either migration means editing the
 # constant here in the same commit as the rename.
 _STALENESS_VIEW_MIGRATION_NAME: Final[str] = (
-    "20261114151700_ledger_staleness_closed_composites.sql"
+    "20261223120000_ledger_staleness_covers_stated_days.sql"
 )
+# ⛔ MOVED 2026-12-23 (Phase 302 NOCAPDAY, plan 04), in the SAME COMMIT as the migration
+# that superseded the view. 20261223120000 re-defines it with CREATE OR REPLACE VIEW
+# (last_return_date becomes the last COVERED day, one column appended), so it is the LIVE
+# definition. The paragraph below is the previous move, kept as lineage.
 # ⛔ MOVED 2026-11-14 (Phase 214 FRESHTRUTH), in the SAME COMMIT as the migration
 # that superseded the view. 20261114151700 re-defines public.ledger_refresh_staleness
 # with CREATE OR REPLACE VIEW (a closed composite reads is_closed and is not stale
@@ -104,6 +108,8 @@ _STALENESS_VIEW_MIGRATION_NAME: Final[str] = (
 # quietly. Enumerated, never dropped.
 _STALENESS_VIEW_SUPERSEDED_MIGRATION_NAMES: Final[frozenset[str]] = frozenset({
     "20260825120000_ledger_refresh_staleness_view.sql",
+    # Live until 2026-12-23, superseded by 20261223120000 (Phase 302). Same rule.
+    "20261114151700_ledger_staleness_closed_composites.sql",
 })
 # ⚠️ MOVED 2026-09-07 (phase 164.7 / D-01), and this is the pointer-hygiene rule
 # above being obeyed rather than an exception to it. 20260907130000 re-defines
@@ -418,6 +424,14 @@ _PHASE_MIGRATION_WINDOW_8_END: Final[str] = "20261114152301"
 _PHASE_MIGRATION_WINDOW_9_START: Final[str] = "20261206103400"
 _PHASE_MIGRATION_WINDOW_9_END: Final[str] = "20261206103401"
 
+# ⛔ A TENTH DISJOINT RANGE, added in the SAME COMMIT as 20261223120000 (Phase 302
+# NOCAPDAY plan 04) — never by widening range 9, for the reason ranges 2 to 9 give.
+# Half-open and one second wide. MEASURED 2026-12-23 on that file's final bytes with
+# range 9's three commands: 0 schedule verbs, 0 unschedule verbs, 0 PERFORMs of either
+# fan-out.
+_PHASE_MIGRATION_WINDOW_10_START: Final[str] = "20261223120000"
+_PHASE_MIGRATION_WINDOW_10_END: Final[str] = "20261223120001"
+
 # ⛔ THE FLOOR IS A SET, NOT A COUNT. `len(paths) >= 4` is satisfiable by any
 # four files that happen to land in the window; this names the exact migrations
 # that MUST be inside the scan, so the check fails loudly when a pointer goes
@@ -654,6 +668,7 @@ _PHASE_MIGRATION_WINDOWS: Final[tuple[tuple[str, str], ...]] = (
     (_PHASE_MIGRATION_WINDOW_7_START, _PHASE_MIGRATION_WINDOW_7_END),
     (_PHASE_MIGRATION_WINDOW_8_START, _PHASE_MIGRATION_WINDOW_8_END),
     (_PHASE_MIGRATION_WINDOW_9_START, _PHASE_MIGRATION_WINDOW_9_END),
+    (_PHASE_MIGRATION_WINDOW_10_START, _PHASE_MIGRATION_WINDOW_10_END),
 )
 
 
