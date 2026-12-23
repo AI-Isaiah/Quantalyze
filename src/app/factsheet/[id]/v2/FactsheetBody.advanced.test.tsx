@@ -378,8 +378,8 @@ describe("Reset view and print leave Advanced alone (UI-SPEC Advanced Disclosure
   });
 });
 
-describe("the Print view link (D-09, T-196-24)", () => {
-  const printLink = (c: HTMLElement) => within(c).queryByRole("link", { name: "Print view" });
+describe("the Tear sheet link (D-09, T-196-24)", () => {
+  const printLink = (c: HTMLElement) => within(c).queryByRole("link", { name: "Tear sheet" });
 
   it("links a published strategy's factsheet to its tearsheet", () => {
     const { container } = mountView();
