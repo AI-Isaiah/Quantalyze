@@ -122,7 +122,7 @@
 -- `on_auth_user_created` signup trigger, without which every part would die
 -- 23503 on the strategies FK and Part 6's guards would "pass" on a foreign-key
 -- failure instead of on the guard.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260728120000_csv_finalize_double_submit_idempotency.sql","supabase/migrations/20260819120000_csv_finalize_atomic_fold.sql","supabase/migrations/20260819130000_csv_finalize_fold_input_guards.sql","supabase/migrations/20260819151000_csv_finalize_fold_guard1_null_safe.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260728120000_csv_finalize_double_submit_idempotency.sql","supabase/migrations/20260819120000_csv_finalize_atomic_fold.sql","supabase/migrations/20260819130000_csv_finalize_fold_input_guards.sql","supabase/migrations/20260819151000_csv_finalize_fold_guard1_null_safe.sql"]}
 
 -- ==========================================================================
 -- Part 1 — STRUCTURAL: the fold exists, SECDEF, one 6-arg overload, grants
@@ -319,6 +319,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-atom-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   -- 10 elements; the 6th carries a date the ::DATE cast must refuse. The
   -- route validator would 400 this payload — calling the RPC directly is the
@@ -422,6 +424,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-priv-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', probe_user::text, 'role', 'authenticated')::text, true);
@@ -496,6 +500,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-pub-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', probe_user::text, 'role', 'authenticated')::text, true);
@@ -583,6 +589,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-nullstatus-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', probe_user::text, 'role', 'authenticated')::text, true);
@@ -641,6 +649,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-trades-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', probe_user::text, 'role', 'authenticated')::text, true);
@@ -701,6 +711,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-cap-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   SELECT jsonb_agg(jsonb_build_object('date', (DATE '2000-01-01' + i)::text, 'daily_return', 0.0001))
     INTO v_rows
@@ -788,6 +800,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-guards-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', probe_user::text, 'role', 'authenticated')::text, true);
@@ -1200,6 +1214,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-conform-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', probe_user::text, 'role', 'authenticated')::text, true);
@@ -1259,6 +1275,8 @@ BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
   VALUES (probe_user, '00000000-0000-0000-0000-000000000000',
           'test-fold-namefmt-' || probe_user || '@quantalyze.test', now(), now());
+  -- Approved, because an account that waits for approval creates no strategy and no share (20261224056020).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = probe_user;
 
   PERFORM set_config('request.jwt.claims',
     json_build_object('sub', probe_user::text, 'role', 'authenticated')::text, true);
