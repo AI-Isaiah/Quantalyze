@@ -320,7 +320,11 @@ describe("VAC-07 — two concurrent csv-finalize POSTs on one never-classified w
 
     const profile = await admin
       .from("profiles")
-      .upsert({ id: userId, display_name: userEmail }, { onConflict: "id" });
+      .upsert(
+        // Approved: an account that waits for approval can create no strategy.
+        { id: userId, display_name: userEmail, manager_status: "verified", allocator_status: "verified" },
+        { onConflict: "id" },
+      );
     if (profile.error) {
       throw new Error(`failed to seed profiles: ${profile.error.message}`);
     }

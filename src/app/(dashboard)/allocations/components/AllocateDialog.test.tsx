@@ -615,10 +615,10 @@ describe("<AllocateDialog> — 151 review E7 + I4: the focus indicators this fil
   /**
    * The sweep covers the controls THIS FILE styles. Two shared primitives it
    * composes are carved out, because their rings are repo-wide surface (every
-   * dialog in the app mounts `ui/Modal`, and `ui/Button` is the app's button):
-   * both still carry `focus-visible:ring-accent/50`, and fixing them from
-   * inside one dialog's spec would either fork the primitive or redden a file
-   * this change does not own. They are reported as their own finding.
+   * dialog in the app mounts `ui/Modal`, and `ui/Button` is the app's button).
+   * Since Phase 312 both are full opacity too. `ui/Button` stays carved out of
+   * the INSET rule only: its ring sits outside a 2px gap, so it shows around an
+   * accent fill.
    *
    * 151 red-team K2 — the carve-out identifies the primitives STRUCTURALLY,
    * via the markers the module mocks at the top of this file stamp on the exact
@@ -692,19 +692,16 @@ describe("<AllocateDialog> — 151 review E7 + I4: the focus indicators this fil
     //   (i)  the exemption really is finding the shared primitives (a mock that
     //        stopped applying would exempt nothing and, worse, a deleted
     //        consumer scope would empty the swept set — caught above);
-    //   (ii) every element it excuses carries the alpha ring that is the SOLE
-    //        reason for the exemption. An exempted control that is already
-    //        compliant does not need excusing, and one that is non-compliant
-    //        for some OTHER reason is a violation hiding behind this list.
+    //   (ii) every element it excuses has the offset ring that is the SOLE
+    //        reason for the exemption, at full opacity.
     //   (iii) the Modal chrome sits outside the consumer scope, so it is
     //        excluded structurally rather than by an `aria-label` guess a
     //        hand-rolled dismiss button could have inherited.
-    // ⚠️ When `ui/Button`'s ring is fixed repo-wide, (ii) goes red — and that
-    // is the signal to DELETE this carve-out, not to loosen the assertion.
     const exempted = exemptedPrimitives();
     expect(exempted.length).toBeGreaterThanOrEqual(2);
     for (const el of exempted) {
-      expect(el.className).toContain("focus-visible:ring-accent/50");
+      expect(el.className).toContain("focus-visible:ring-offset-2");
+      expect(el.className).not.toMatch(/ring-accent\/\d+/);
     }
     // No authored control may also be exempted — the two sets are disjoint.
     for (const el of formArm) expect(exempted).not.toContain(el);

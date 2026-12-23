@@ -73,14 +73,16 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // who clicks the button twice should not generate two founder alerts.
   //
   // Schema reminder (migration 012): there is no `status` column — pending
-  // means `completed_at IS NULL` — and there is no `created_at` — the
-  // canonical timestamp is `requested_at`.
+  // means `completed_at` and `rejected_at` are both NULL — and there is no
+  // `created_at` — the canonical timestamp is `requested_at`. A rejected row is
+  // answered: a new request after it must be recorded, or nobody ever sees it.
   const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
   const { data: existing } = await supabase
     .from("data_deletion_requests")
     .select("id, requested_at")
     .eq("user_id", user.id)
     .is("completed_at", null)
+    .is("rejected_at", null)
     .gte("requested_at", oneDayAgo)
     .order("requested_at", { ascending: false })
     .limit(1)

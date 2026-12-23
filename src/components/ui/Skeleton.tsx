@@ -1,4 +1,5 @@
 import { Card } from "./Card";
+import { DataPanel } from "./DataPanel";
 
 interface SkeletonProps {
   className?: string;
@@ -32,5 +33,15 @@ export function SkeletonCard() {
       <Skeleton className="h-5 w-1/3 mb-4" />
       <SkeletonText lines={3} />
     </Card>
+  );
+}
+
+/** The loading shape of a `DataPanel`: same frame, so nothing moves when data lands. */
+export function SkeletonPanel({ className = "h-40" }: SkeletonProps) {
+  return (
+    <DataPanel>
+      <Skeleton className="mb-4 h-3 w-32" />
+      <Skeleton className={className} />
+    </DataPanel>
   );
 }

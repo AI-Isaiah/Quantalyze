@@ -280,7 +280,7 @@ describe("HistogramChart zoom ticks (D-02, D-06)", () => {
     );
     const svg = r.container.querySelector("svg")!;
     await act(async () => {
-      fireEvent.wheel(svg, { deltaY: -577, ctrlKey: true, clientX: 850, clientY: 100 });
+      fireEvent.wheel(svg, { deltaY: -577, ctrlKey: true, clientX: 856, clientY: 100 });
     });
     const hint = r.container.querySelector("header p")!.textContent ?? "";
     expect(hint, hint).toMatch(/zoom 0\.00% … /);
@@ -304,7 +304,7 @@ describe("HistogramChart zoom ticks (D-02, D-06)", () => {
 
     let plainNotCancelled = false;
     await act(async () => {
-      plainNotCancelled = fireEvent.wheel(svg, { deltaY: -577, clientX: 850, clientY: 100 });
+      plainNotCancelled = fireEvent.wheel(svg, { deltaY: -577, clientX: 856, clientY: 100 });
     });
     expect(plainNotCancelled, "a plain wheel is not default-prevented").toBe(true);
     expect(headerText(), "a plain wheel does not zoom").not.toContain(" · zoom ");
@@ -312,7 +312,7 @@ describe("HistogramChart zoom ticks (D-02, D-06)", () => {
 
     let ctrlNotCancelled = true;
     await act(async () => {
-      ctrlNotCancelled = fireEvent.wheel(svg, { deltaY: -577, ctrlKey: true, clientX: 850, clientY: 100 });
+      ctrlNotCancelled = fireEvent.wheel(svg, { deltaY: -577, ctrlKey: true, clientX: 856, clientY: 100 });
     });
     expect(ctrlNotCancelled, "a Ctrl wheel is default-prevented").toBe(false);
     expect(headerText(), headerText()).toMatch(/zoom 0\.00% … /);

@@ -121,3 +121,32 @@ describe("AllocationDashboardV2 - the allocator book states the span its CAGR co
     expect(line).toBe("CAGR over Jan 2, 2026 to Oct 27, 2026 (298 days)");
   });
 });
+
+// Phase 313 (U22): the client's own book is not offered to anyone, so it says how its figures are
+// made and nothing about fees or an offering. The date is the drawn curve's: the older portfolio
+// analytics row has its own date, and the time of the page view was once printed when both were absent.
+describe("AllocationDashboardV2 - the allocator book says how its figures are calculated", () => {
+  const railText = (props: object) => {
+    const { container } = render(<AllocationDashboardV2 {...baseProps} {...props} />);
+    return (container.textContent ?? "").replace(/\s+/g, " ");
+  };
+
+  it("names the compute date of the drawn curve, the risk-free rate and the compounding", () => {
+    const text = railText({
+      derivedCurveComputedAt: "2026-10-28T05:40:00Z",
+      analytics: { ...(baseProps.analytics as object), computed_at: "2025-12-03T00:00:00Z" },
+    });
+    expect(text).toContain("How these figures are calculated");
+    expect(text).toContain("ComputedOct 28, 2026");
+    expect(text).not.toContain("Dec 3, 2025");
+    expect(text).toContain("Risk-free rate0%");
+    expect(text).toContain("Returns are compounded and shown in percent");
+    expect(text).not.toMatch(/allocator_portfolio|on request|offering memorandum|Subscription|Strategy Thesis/);
+  });
+
+  it("with no compute date there is no date line, never the time of the page view", () => {
+    const text = railText({ derivedCurveComputedAt: null });
+    expect(text).toContain("Risk-free rate0%");
+    expect(text).not.toContain("Computed");
+  });
+});

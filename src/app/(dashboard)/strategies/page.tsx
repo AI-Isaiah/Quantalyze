@@ -1,4 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Button } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
@@ -33,7 +34,7 @@ import {
   type StrategyShape,
 } from "@/lib/strategy-shape";
 import { captureToSentry } from "@/lib/sentry-capture";
-import { STRATEGY_OWNER_COLUMNS } from "@/lib/constants";
+import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
 import { mergeListAum, readViewerAum } from "@/lib/dollar-figures";
 import { holdCapture } from "@/lib/hold-capture";
 // Phase 170.7 (D-01, D-03): the owner list is read through the SAME explicit
@@ -564,19 +565,38 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // `computation_status` is in the allowlist, so the KCS-12 reads below keep their input.
   // Phase 297 (2026-12-20): no wildcard on `strategies` here. A wildcard expands to every
   // column, `aum` included, and once the PR-3 revoke narrows that column's grant the whole
-  // read answers 42501 for the owner. The columns are the owner projection plus the
+  // read answers 42501 for the owner. The columns are the public projection plus the
   // owner's `api_key_id`; the owner's `aum` arrives through the gated read below.
+  // Phase 305 (2026-12-23): `review_note` is not in this select. It comes from the
+  // service-role read below, which serves the list and the draft banner.
   const ownerList = supabase
     .from("strategies")
-    .select(`${STRATEGY_OWNER_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
+    .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
     .eq("user_id", user.id);
-  const { data: listData, error: strategiesError } = await (
+  const { data: listData, error: listError } = await (
     isManager ? ownerList.or("source.neq.wizard,status.neq.draft") : ownerList
   ).order("created_at", { ascending: false });
+  // Phase 305: the review notes, on the service-role client. RLS does not apply to it, so
+  // `.eq("user_id", user.id)` is the ONLY tenant gate and must stay. A failed notes read
+  // makes the list unreadable, as it did when the note was in the list's own select:
+  // a row must not silently lose its review feedback.
+  const { data: noteRows, error: notesError } = await createAdminClient()
+    .from("strategies")
+    .select("id, review_note")
+    .eq("user_id", user.id)
+    .not("review_note", "is", null);
+  const strategiesError = listError ?? notesError;
+  const reviewNoteById = new Map(
+    ((noteRows ?? []) as { id: string; review_note: string }[]).map((r) => [r.id, r.review_note]),
+  );
   // The cast is type-only: the `->-1->>` alias in the allowlist defeats
   // postgrest-js's select parser (RESEARCH Pitfall 4). `null` stays `null`, so
   // the unreadable arm below still sees a missing rows array.
-  const strategies = listData as unknown as OwnerListRow[] | null;
+  const strategies =
+    (listData as unknown as OwnerListRow[] | null)?.map((s) => ({
+      ...s,
+      review_note: reviewNoteById.get(s.id) ?? null,
+    })) ?? null;
   // 167.2-REVIEW-SFH H-1: a failed list read is NOT "no strategies". The
   // KCS-12 analytics embed added new ways for this one query to fail whole (a
   // column grant revoked on `computation_status`, an ambiguous embed), and the
@@ -607,10 +627,10 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // invariant while closing the dogfood UX gap (2026-05-21).
   // Manager and `both` only (CD-10): an allocator-only viewer has no banner, so
   // the read is not made at all rather than made and thrown away.
-  const { data: wizardDraft } = isManager
+  const { data: draftRow } = isManager
     ? await supabase
         .from("strategies")
-        .select("id, name, created_at, review_note")
+        .select("id, name, created_at")
         .eq("user_id", user.id)
         .eq("source", "wizard")
         .eq("status", "draft")
@@ -618,6 +638,11 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
         .limit(1)
         .maybeSingle()
     : { data: null };
+  // No banner when the notes read failed: a rejected draft must not show as a plain resume.
+  const wizardDraft =
+    draftRow && !notesError
+      ? { ...draftRow, review_note: reviewNoteById.get(draftRow.id) ?? null }
+      : null;
 
   // M-0255: a rejected wizard draft is the SAME hidden row (source='wizard',
   // status='draft') but with review_note set by the admin reject path. The
@@ -1492,8 +1517,11 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
             <StrategyActions
               strategyId={s.id}
               status={s.status}
-              hasApiKey={!!s.api_key_id}
-              hasData={!!s.api_key_id}
+              // A multi-key strategy has members and no key of its own, and a CSV
+              // strategy has neither: both hold data. A member read that failed
+              // is not proof of "no data", so it does not close the gate.
+              hasApiKey={(feedingKeyIdsByStrategy.get(s.id) ?? []).length > 0}
+              hasData={s.source === "csv" || membersReadFailed}
             />
           </>
         ) : undefined,

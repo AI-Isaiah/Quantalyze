@@ -335,13 +335,13 @@ describe("TimeSeriesChart marks-trailing note (SFH-2 N1): says so when the marks
   const TRAILING_DAY = "2026-02-20";
   const TRAILING_FORMATTED = "Feb\u00a020,\u00a02026";
 
-  it("draws one note in the uppercase tracked mono voice, with the formatted day", () => {
+  it("draws one note in the caption voice, with the formatted day", () => {
     const { container } = renderChart(payloadWith({ marksSince: START_INSIDE, marksTrailingSince: TRAILING_DAY }));
     const note = container.querySelector(TRAILING)!;
     expect(note).not.toBeNull();
     expect(note.textContent).toBe("Marks paused from Feb\u00a020,\u00a02026");
     expect(note.textContent).toBe(marksTrailingNote(TRAILING_FORMATTED));
-    for (const cls of ["font-mono", "uppercase", "tracking-wider", "text-text-secondary"]) {
+    for (const cls of ["text-caption", "text-text-secondary"]) {
       expect(note.className).toContain(cls);
     }
     // It sits after the start caption, as the figure's last child.

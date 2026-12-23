@@ -37,7 +37,7 @@ describe("strategies error.tsx — STATE-05 / T-53-01 boundary contract", () => 
     render(<StrategiesError error={err} retry={vi.fn()} />);
 
     expect(
-      screen.getByRole("heading", { name: /something went wrong/i }),
+      screen.getByRole("heading", { name: "Your strategies could not be loaded" }),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: /try again/i }),
@@ -53,11 +53,11 @@ describe("strategies error.tsx — STATE-05 / T-53-01 boundary contract", () => 
     expect(retry).toHaveBeenCalledTimes(1);
   });
 
-  it("renders the digest as Error ID when present", () => {
+  it("renders the digest as the reference when present", () => {
     const err = Object.assign(new Error("boom"), { digest: "abc-123" });
     render(<StrategiesError error={err} retry={vi.fn()} />);
 
-    expect(screen.getByText(/error id: abc-123/i)).toBeTruthy();
+    expect(screen.getByText("abc-123")).toBeTruthy();
   });
 
   it("never renders error.message in the DOM (Information Disclosure)", () => {

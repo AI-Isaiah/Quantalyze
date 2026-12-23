@@ -117,7 +117,7 @@ import { buildTearsheetHref } from "@/lib/factsheet/origin";
 // formatters from format.ts so FactsheetView uses the same implementation that
 // the audit tests cover. The private pct/pctSigned/num copies below were
 // equivalent today but divergences would silently escape test coverage.
-import { pct, ratio as num } from "./format";
+import { documentStamp, pct, ratio as num } from "./format";
 // Phase 164.6.6.3.3 (plan 09, B1-B6, UI-SPEC 3.4): the strip's five toned cells take their
 // printed sign and tone from the value rounded to the cell's precision, the same helper
 // the OG share card uses, so the two surfaces print and colour a rounded zero alike.
@@ -126,7 +126,6 @@ import {
   formatSignedPercent,
   formatUnsignedPercent,
   percentTone,
-  ratioTone,
 } from "@/lib/factsheet/display-sign";
 
 /**
@@ -158,7 +157,6 @@ function PanelSkeleton({ h }: { h: number }) {
   );
 }
 import { venueLabel as venueDisplayName } from "@/lib/display-labels";
-import { formatDay } from "@/lib/utils";
 import { isNeverComputedStamp } from "@/lib/factsheet/never-computed-stamp";
 import { resolvePalette, paletteToCssVars } from "./palette";
 import { trackFactsheetEvent } from "./factsheet-analytics";
@@ -564,7 +562,10 @@ export function FactsheetBody({
         tabIndex={-1}
         data-theme="light"
         data-colorblind={colorblind ? "1" : "0"}
-        className="factsheet-v2-shell mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10 py-6 sm:py-10 lg:py-12"
+        // The two columns split on THIS box's width (`/page`), not the screen's alone: beside the app's
+        // sidebar a 1024 px screen leaves 570 px here, and the charts were 135 px wide.
+        // 48rem (`@3xl`) and not more: a 1280 px screen leaves 828 px, about 811 beside a Windows scrollbar.
+        className="factsheet-v2-shell @container/page print:[container-type:normal] mx-auto max-w-[1440px] px-4 sm:px-6 lg:px-10 py-6 sm:py-10 lg:py-12"
         style={{ background: "var(--color-page)", ...shellStyle }}
       >
         {/* Phase 148 (OWN-02): viewer context ("who can see this") precedes
@@ -606,7 +607,7 @@ export function FactsheetBody({
             {/* The opening view: one equity figure (curve, drawdown beneath) beside
                 one Main metrics table. data-census-section is the DOM contract the
                 SC-5 census counts (scripts/factsheet-census/count.ts). */}
-            <div className="mt-6 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
+            <div className="mt-6 grid grid-cols-1 lg:@3xl/page:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
               <div data-census-section="equity" className="flex flex-col gap-10 min-w-0">
                 {/* The full layout's Performance <h2> sits on its CollapsibleSection, which this
                     layout does not render; without one the figure's <h3> skips a level
@@ -640,7 +641,7 @@ export function FactsheetBody({
               onShareLiveChange={setShareLive}
             />
 
-            <div className="mt-6 grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
+            <div className="mt-6 grid grid-cols-1 lg:@3xl/page:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
               <section className="flex flex-col gap-10 min-w-0">
                 <MasterBrush />
                 <FactsheetSections
@@ -656,7 +657,7 @@ export function FactsheetBody({
         )}
 
         {!printView && beforeFooterSlot}
-        {!printView && !hideFooter && <FactsheetFooter payload={payload} scenarioMode={scenarioMode} />}
+        {!printView && !hideFooter && <FactsheetFooter payload={payload} />}
       </article>
     </BasisProvider>
     </UnitSwitchLeverageHold>
@@ -821,7 +822,7 @@ function DocumentAdvanced({
   if (sections.length === 0 && !hasRailContent) return null;
   return (
     <AdvancedDisclosure sections={sections} hasRailContent={hasRailContent}>
-      <div className="grid grid-cols-1 lg:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
+      <div className="grid grid-cols-1 lg:@3xl/page:grid-cols-[1fr_380px] gap-x-12 gap-y-10">
         <section className="flex flex-col gap-10 min-w-0">
           <FactsheetSections
             payload={payload}
@@ -935,7 +936,7 @@ function FactsheetSections({
           id="factsheet-signatures"
           title="Returns Signatures"
           term="returns_signature"
-          subtitle="event studies — heavy compute, defaults open"
+          subtitle="how the strategy and BTC moved around its winning and losing days and 7-day periods"
           storageKey={`factsheet-collapse:${payload.strategyId}:signatures`}
           defaultOpen
           onToggle={trackSectionToggle("factsheet-signatures")}
@@ -1045,7 +1046,7 @@ function MetricsColumnWithBasis({ scenarioMode, part = "all" }: { scenarioMode: 
       <div className="flex flex-col gap-4 min-w-0">
         <p
           aria-hidden={!onMtm}
-          className="text-micro uppercase tracking-wider text-text-muted"
+          className="text-micro uppercase tracking-[0.14em] text-text-muted"
         >
           {onMtm ? basisEyebrowLabel : " "}
         </p>
@@ -1070,7 +1071,7 @@ function MetricsColumnWithBasis({ scenarioMode, part = "all" }: { scenarioMode: 
     <div className="flex flex-col gap-4 min-w-0">
       <p
         aria-hidden={!onMtm}
-        className="text-micro uppercase tracking-wider text-text-muted"
+        className="text-micro uppercase tracking-[0.14em] text-text-muted"
       >
         {onMtm ? "BASIS · MARK-TO-MARKET" : " "}
       </p>
@@ -1221,6 +1222,9 @@ function PerformanceCharts({ variant = "all" }: { variant?: PerformanceVariant }
     return CHART_CONFIGS
       .filter(cfg => variant === "all" || EQUITY_CHART_KEYS.has(cfg.key) === (variant === "equity"))
       .filter(cfg => !(cmpKey === "none" && cfg.stratField === null && cfg.comparatorAsPrimary))
+      // Phase 315: a scenario's BTC has a curve but no beta, so there is nothing to draw.
+      .filter(cfg => !(cfg.key === "rollingBeta" && view.comparators[cmpKey]?.cumulative != null &&
+        view.comparators[cmpKey]?.rollingBeta == null))
       // 2026-05-20: drop volMatched too when no comparator. Without one the
       // "Cumulative Returns — Volatility Matched" panel renders just the raw
       // strategy line (the comparator is what gets vol-scaled), which is
@@ -1261,7 +1265,7 @@ function PerformanceCharts({ variant = "all" }: { variant?: PerformanceVariant }
         // `null` returns `cfg` itself, so a USD chart is the config it always was.
         return applyChartUnit(cfg, returnsUnit);
       });
-  }, [cmpKey, volMatchedAbsent, roll.enough, roll.label, roll.window, beta.enough, beta.label, beta.window, returnsUnit, railAvgWithheld, worstDDsNote, worstDDsOmitted, rollWithheld, rollShortDays, effectiveRollChoice, roll1y, variant]);
+  }, [cmpKey, view.comparators, volMatchedAbsent, roll.enough, roll.label, roll.window, beta.enough, beta.label, beta.window, returnsUnit, railAvgWithheld, worstDDsNote, worstDDsOmitted, rollWithheld, rollShortDays, effectiveRollChoice, roll1y, variant]);
 
   const firstRollingKey = configs.find(cfg => ROLLING_CHART_KEYS.has(cfg.key))?.key;
   const rollingRecord = payload.figureRecord ?? null;
@@ -1627,7 +1631,7 @@ function UsdDisclosure({ usdView }: { usdView: FactsheetUsdView }) {
         `${k === 1 ? "is" : "are"} left out, so every USD figure here is computed over priced days only.`
       : null;
   return (
-    <div className="mt-4 flex max-w-3xl flex-col gap-1" data-testid="factsheet-usd-disclosure">
+    <div className="mt-4 flex max-w-3xl flex-col gap-1" data-image-note data-testid="factsheet-usd-disclosure">
       <p className="text-caption text-text-muted">
         Shown in USD, converted from {usdView.convertedFrom} at the stored daily {usdView.convertedFrom} close. {priced}
       </p>
@@ -1653,7 +1657,7 @@ function UnitSwitchDisclosure({ unitSwitch, unitSegments }: { unitSwitch: UnitSw
   const withheldNote = unitSegments ? unitSwitchWithheldNote(unitSwitch, unitSegments.withheldDays) : "";
   const estimatedNote = unitSegments ? unitSwitchEstimatedNote(unitSwitch, unitSegments.estimatedDays) : "";
   return (
-    <div className="mt-4 flex max-w-3xl flex-col gap-1" data-testid="factsheet-unit-switch-disclosure">
+    <div className="mt-4 flex max-w-3xl flex-col gap-1" data-image-note data-testid="factsheet-unit-switch-disclosure">
       <p className="text-caption text-text-muted">{unitSwitchMastheadLine(unitSwitch)}</p>
       {unpricedNote !== "" && (
         <p className="text-caption text-text-muted" data-testid="factsheet-unit-switch-unpriced-note">
@@ -1707,7 +1711,7 @@ function FactsheetHeader({
   // Lead chip line — types / markets / subtypes / exchanges / leverage. Drop
   // empty members so the line stays tight when the registry row is sparse.
   const chips: string[] = [];
-  if (payload.strategyTypes.length > 0) chips.push(payload.strategyTypes.join(", "));
+  if (payload.strategyTypes.length > 0) chips.push(payload.strategyTypes.join(", ").replace(/_/g, " "));
   if (payload.subtypes.length > 0) chips.push(payload.subtypes.map(s => s.replace(/_/g, " ")).join(", "));
   if (payload.markets.length > 0) chips.push(payload.markets.join(" · "));
   // M-5: when the venue label renders, the venue is stated there and leaves the
@@ -1736,7 +1740,8 @@ function FactsheetHeader({
         <span className="font-semibold text-accent">Quantalyze</span>
       </p>
       <div className="mt-2 flex flex-col sm:flex-row sm:flex-wrap sm:items-end sm:justify-between gap-4">
-        <div className="max-w-3xl">
+        {/* Grows and shrinks, so a long description never pushes the dates onto a line of their own. */}
+        <div className="min-w-0 max-w-3xl sm:flex-1 sm:basis-80">
           {returnsUnit ? (
             // Phase 164.6.6.2 (D-09, UI-SPEC A1): the unit sits WITH the name, in a
             // flex wrapper. Only when a unit is set: a USD render keeps the bare <h1>
@@ -1765,7 +1770,8 @@ function FactsheetHeader({
             {(chips.length > 0 || !venueLabel) && (
               <span className="text-caption text-text-secondary">{chips.length > 0 ? chips.join(" · ") : "—"}</span>
             )}
-            {isSelfReported && chips.length > 0 && (
+            {/* The "Self-reported" source label already says it; a CSV record's label does not. */}
+            {payload.trustTier === "csv_uploaded" && chips.length > 0 && (
               <span
                 className="text-micro font-mono uppercase tracking-[0.14em] px-1.5 py-0.5 rounded-sm"
                 style={{
@@ -1783,7 +1789,7 @@ function FactsheetHeader({
             )}
           </div>
           {payload.description && (
-            <p className="mt-3 sm:mt-4 text-small leading-relaxed text-text-2 italic font-serif">
+            <p className="mt-3 sm:mt-4 text-body leading-relaxed text-text-2">
               {payload.description}
             </p>
           )}
@@ -1810,49 +1816,6 @@ function FactsheetHeader({
           <div>
             <FreshnessChip computedAt={payload.computedAt} seriesDates={payload.dates} />
             <SeriesRecencyLine seriesDates={payload.dates} />
-            {/* Phase 190 D-03 / D-06 (FQ190-UPDATING): a re-run is in progress
-                over a stored result, so the figures below are from the last
-                completed computation. It sits after the recency line so the
-                chip + recency pair stays adjacent (F-1/F-4 above), and before
-                the trade-fetch line. No live region: it is server-rendered and
-                present at load, like OwnerUnpublishedNotice, so there is
-                nothing to announce. Renders from the payload alone, so every
-                lane (public, owner, share link, discovery) shows it. */}
-            {payload.analyticsUpdating === true && (
-              <p
-                data-testid="factsheet-analytics-updating"
-                data-degrade-id="factsheet.analytics-updating"
-                className="mt-1 text-caption text-text-muted"
-              >
-                {ANALYTICS_UPDATING_LINE}
-              </p>
-            )}
-            {/* Phase 167.1.2.2.2 (TRADESYNC, D-06/D-10): the last successful
-                trade fetch, a sentence of its own directly after the series
-                line, shown to EVERY viewer (anon on a published strategy,
-                allocator, owner) and not hidden in print. NOT inside
-                FreshnessChip: its "Computed" eyebrow names `computed_at`
-                correctly and was never a "Synced" claim. */}
-            <TradeFetchLine
-              tradesFetchedAt={payload.tradesFetchedAt}
-              tradeFetchVenue={payload.tradeFetchVenue}
-            />
-            {/* D-02 / F1: each named unrecovered gap, newest first, directly
-                after the trade-fetch line. A statement about the whole record,
-                so it sits in the header (what survives printing), not in the
-                chart seam. Server truth only (`payload.unrecoveredGaps`). */}
-            <UnrecoveredGapLines
-              gaps={payload.unrecoveredGaps}
-              unavailable={payload.unrecoveredGapsUnavailable}
-            />
-            {/* D-06: each range rebuilt from OKX's quarterly statement, directly
-                after the gap lines so a partly rebuilt gap shows both (SC-4).
-                Shown to every viewer; server truth only
-                (`payload.reconstructedRanges`). */}
-            <ReconstructedRangeLines
-              ranges={payload.reconstructedRanges}
-              unavailable={payload.reconstructedRangesUnavailable}
-            />
           </div>
           {showAum && payload.aum != null && (
             <CapacityChip
@@ -1862,6 +1825,57 @@ function FactsheetHeader({
               unit={returnsUnit}
             />
           )}
+        </div>
+      </div>
+      {/* Phase 313 (DP S8): what is true of the whole record, read left to right across the page. These
+          sentences used to stack in the narrow, right-aligned date column. The block takes no room when
+          no line in it renders. */}
+      <div data-testid="data-notes" className="mt-5 hidden gap-x-6 gap-y-1 has-[p]:grid sm:grid-cols-[7rem_1fr]">
+        <h2 className="pt-1 font-mono text-micro uppercase tracking-[0.18em] text-text-muted">Data notes</h2>
+        <div className="max-w-3xl">
+        {/* Phase 190 D-03 / D-06 (FQ190-UPDATING): a re-run is in progress
+            over a stored result, so the figures below are from the last
+            completed computation. It sits after the recency line so the
+            chip + recency pair stays adjacent (F-1/F-4 above), and before
+            the trade-fetch line. No live region: it is server-rendered and
+            present at load, like OwnerUnpublishedNotice, so there is
+            nothing to announce. Renders from the payload alone, so every
+            lane (public, owner, share link, discovery) shows it. */}
+        {payload.analyticsUpdating === true && (
+          <p
+            data-testid="factsheet-analytics-updating"
+            data-degrade-id="factsheet.analytics-updating"
+            className="mt-1 text-caption text-text-muted"
+          >
+            {ANALYTICS_UPDATING_LINE}
+          </p>
+        )}
+        {/* Phase 167.1.2.2.2 (TRADESYNC, D-06/D-10): the last successful
+            trade fetch, a sentence of its own directly after the series
+            line, shown to EVERY viewer (anon on a published strategy,
+            allocator, owner) and not hidden in print. NOT inside
+            FreshnessChip: its "Computed" eyebrow names `computed_at`
+            correctly and was never a "Synced" claim. */}
+        <TradeFetchLine
+          tradesFetchedAt={payload.tradesFetchedAt}
+          tradeFetchVenue={payload.tradeFetchVenue}
+        />
+        {/* D-02 / F1: each named unrecovered gap, newest first, directly
+            after the trade-fetch line. A statement about the whole record,
+            so it sits in the header (what survives printing), not in the
+            chart seam. Server truth only (`payload.unrecoveredGaps`). */}
+        <UnrecoveredGapLines
+          gaps={payload.unrecoveredGaps}
+          unavailable={payload.unrecoveredGapsUnavailable}
+        />
+        {/* D-06: each range rebuilt from OKX's quarterly statement, directly
+            after the gap lines so a partly rebuilt gap shows both (SC-4).
+            Shown to every viewer; server truth only
+            (`payload.reconstructedRanges`). */}
+        <ReconstructedRangeLines
+          ranges={payload.reconstructedRanges}
+          unavailable={payload.reconstructedRangesUnavailable}
+        />
         </div>
       </div>
       {unitView?.view === "usd" && unitView.nativePayload.usdView && (
@@ -2010,18 +2024,19 @@ function FreshnessChip({ computedAt, seriesDates }: { computedAt: string; series
   if (isNeverComputedStamp(computedAt)) {
     return (
       <div>
-        <div className="flex items-center justify-end gap-1.5 text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
+        <div className="flex items-center sm:justify-end gap-1.5 text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
           <span aria-hidden className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: "var(--color-text-muted)" }} />
           Computed · not yet
         </div>
         <p className="mt-1 text-small font-mono tabular-nums text-text-secondary">
-          N/A
+          —
         </p>
       </div>
     );
   }
   const d = new Date(computedAt);
-  const days = (nowMs - d.getTime()) / 86_400_000;
+  // Whole elapsed days, like "Last trades fetched", and the same number for the colour and the text.
+  const days = Math.floor((nowMs - d.getTime()) / 86_400_000);
   const jobTone = bucketByAge(days, "sync");
   // The series arm. `resolveSeriesEnd` is the SAME derivation SeriesRecencyLine
   // renders, so the chip and the sentence below it can never disagree about
@@ -2080,10 +2095,10 @@ function FreshnessChip({ computedAt, seriesDates }: { computedAt: string; series
   // tone was bucketed on: Math.round would call a bar dated 120 days ago "121d"
   // every afternoon UTC.
   const dateText = seriesIsBinding ? (seriesEnd?.formatted ?? "—") : formatIsoDate(computedAt);
-  const ageDays = seriesIsBinding ? seriesAgeDays : Math.round(days);
+  const ageDays = seriesIsBinding ? seriesAgeDays : days;
   return (
     <div>
-      <div className="flex items-center justify-end gap-1.5 text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
+      <div className="flex items-center sm:justify-end gap-1.5 text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
         <span aria-hidden className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: toneColor }} />
         {subject} · {label}
       </div>
@@ -2313,20 +2328,17 @@ function KpiStrip({
   // 9 cells when a comparator is active (mockup contract). When NONE, the
   // α + IR slots collapse — render 7 cells instead of leaving empty space.
   //
-  // Phase 164.6.6.3.3 (plan 09, B1-B6, UI-SPEC 3.4): at the five toned cells the printed
+  // Phase 164.6.6.3.3 (plan 09, B1-B6, UI-SPEC 3.4): at the four toned cells the printed
   // sign AND the tone come from the value ROUNDED to the cell's precision (1dp of a
-  // percent for Cum. Return, CAGR, α and Max DD; 2dp for IR), through the helper the OG
+  // percent for Cum. Return, CAGR and α, 2dp for Max DD), through the helper the OG
   // card shares. A value that rounds to zero is neutral and unsigned ("0.0%", never a
   // green "+0.0%" or a red "-0.0%"), and a NaN/Inf/missing value is a dash with no tone,
   // which conveys no false signal (NEW-C20-09: a zero drawdown is not bad). Max DD is
   // only ever red or neutral, so it discards the helper's `positive`.
   //
   // Phase 164.6.6.2 (D-09, UI-SPEC A2, A3): a native-unit strategy's two return
-  // cells name the unit. `unitLabel` marks them so ONLY those labels swap the
-  // bounded-label clip for a wrap (the longer text would ellipsise in the
-  // two-column strip, Phase 170 (j)); `withUnit(label, null)` is the label itself.
+  // cells name the unit; a label too long for its cell wraps.
   const returnsUnit = payload.returnsUnit ?? null;
-  const unitLabel = returnsUnit != null;
   // OQ-2: the comparator's value for each of the seven headline cells, from the SAME source the
   // rail's headline benchmark cells read (`headlineBenchSource`, with the rail's arguments: the
   // windowed view's comparator block, the basis, the selected flag), through the cell's own
@@ -2344,7 +2356,7 @@ function KpiStrip({
         sharpe: num(gv(hb?.sharpe)),
         sortino: num(gv(hb?.sortino)),
         calmar: num(gv(hb?.calmar)),
-        max_dd: formatUnsignedPercent(hb?.max_dd, 1),
+        max_dd: formatUnsignedPercent(hb?.max_dd, 2),
         ann_vol: pct(gv(hb?.ann_vol), 1),
       }
     : null;
@@ -2353,13 +2365,13 @@ function KpiStrip({
   // full history, because every slice of a cash-wallet series carries the artefact. A
   // chain-broken Withheld row of another cause keeps its slice figures (D-78).
   const rangeWithheld = selected && isRangeWithheld(payload.dataQuality, basis);
-  const rawItems: Array<{ label: string; value: string; tone?: "positive" | "negative"; unitLabel?: boolean; bench?: string; term?: TermKey }> = [
-    { label: withUnit("Cum. Return", returnsUnit), value: formatSignedPercent(m.cum_ret, 1), tone: percentTone(m.cum_ret, 1), unitLabel, bench: benchLines?.cum_ret },
-    { label: withUnit("CAGR", returnsUnit), value: formatSignedPercent(gv(m.cagr), 1), tone: percentTone(gv(m.cagr), 1), unitLabel, bench: benchLines?.cagr, term: "cagr" },
+  const rawItems: Array<{ label: string; value: string; tone?: "positive" | "negative"; bench?: string; term?: TermKey }> = [
+    { label: withUnit("Cum. Return", returnsUnit), value: formatSignedPercent(m.cum_ret, 1), tone: percentTone(m.cum_ret, 1), bench: benchLines?.cum_ret },
+    { label: withUnit("CAGR", returnsUnit), value: formatSignedPercent(gv(m.cagr), 1), tone: percentTone(gv(m.cagr), 1), bench: benchLines?.cagr, term: "cagr" },
     { label: "Sharpe", value: num(gv(m.sharpe)), bench: benchLines?.sharpe, term: "sharpe" },
     { label: "Sortino", value: num(gv(m.sortino)), bench: benchLines?.sortino, term: "sortino" },
     { label: "Calmar", value: num(gv(m.calmar)), bench: benchLines?.calmar, term: "calmar" },
-    { label: "Max DD", value: formatUnsignedPercent(m.max_dd, 1), tone: percentTone(m.max_dd, 1) === "negative" ? "negative" : undefined, bench: benchLines?.max_dd, term: "max_drawdown" },
+    { label: "Max DD", value: formatUnsignedPercent(m.max_dd, 2), tone: percentTone(m.max_dd, 2) === "negative" ? "negative" : undefined, bench: benchLines?.max_dd, term: "max_drawdown" },
     { label: "Ann. Vol", value: pct(gv(m.ann_vol), 1), bench: benchLines?.ann_vol, term: "volatility" },
   ];
   const items = rangeWithheld ? rawItems.map((it) => ({ ...it, value: "—", tone: undefined })) : rawItems;
@@ -2408,7 +2420,6 @@ function KpiStrip({
     items.push({
       label: `IR vs ${cn}`,
       value: shown ? formatRatio(shown.info_ratio, 2) : "—",
-      tone: shown ? ratioTone(shown.info_ratio, 2) : undefined,
       term: "information_ratio",
     });
   }
@@ -2480,22 +2491,36 @@ function KpiStrip({
   // (`@`-prefixed variants), NOT the viewport. The KPI strip sits in the
   // factsheet body whose effective width varies (full ~1440 measure on the route
   // vs the narrower composer mount), so a container query keeps it from thinking
-  // it is at desktop width when it isn't. The 9-cell strip steps up to its full
-  // column count only when the CONTAINER is wide (`@5xl`, ≈64rem — the old `lg:`
-  // ~1024px breakpoint as a container width); 7 cells likewise. Below that the
-  // ladder is `grid-cols-2`, then `@md:grid-cols-3` from a 28rem container.
+  // it is at desktop width when it isn't.
+  // Phase 313: a figure never breaks and a label is never cut, so the column count follows the
+  // longest figure printed. A mono character at 24 px is 14.4 px and a cell spends 25 px on padding
+  // and hairline: nine columns hold 7 characters from 72rem and 8 from 79rem. On the 65rem tear
+  // sheet nine columns split "-19.1%" in two.
   // Phase 170 (j), 2026-09-30: three columns at 390 px and in the ~326 px
   // composer mount broke values mid-number and ellipsised labels ("SOR…",
   // "CAL…", "MAX…"), so the narrowest rung is two columns. Every cell keeps its
-  // own right + top hairline, so an odd last cell in the 2-column layout needs
-  // no filler. Inline-size containment ONLY —
+  // own right + bottom hairline, and the last cell fills its row. Inline-size containment ONLY —
   // the size-containment variant collapses the strip's block size to 0
   // (Pitfall 1), so the bare `@container` host is deliberate. The host is the
   // enclosing `<section>` (an ANCESTOR of the grid), not the grid itself — an
   // element never queries its OWN container size (CSS containment spec), so a
   // same-element `@container`+`@5xl:` pairing would never reflow.
+  const longest = Math.max(...items.map((it) => it.value.length));
   const containerCols =
-    items.length === 9 ? "@5xl:grid-cols-9" : "@5xl:grid-cols-7";
+    longest > 8
+      ? "grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3"
+      : items.length !== 9
+        ? "grid-cols-2 @md:grid-cols-3 @5xl:grid-cols-7"
+        : longest > 7
+          ? "grid-cols-2 @md:grid-cols-3 @[79rem]:grid-cols-9"
+          : "grid-cols-2 @md:grid-cols-3 @[72rem]:grid-cols-9";
+  // The last cell fills its row, so seven figures leave no empty box.
+  const lastCell =
+    longest > 8
+      ? "@md:@max-2xl:last:odd:col-span-2 @2xl:last:nth-[3n+1]:col-span-3"
+      : items.length !== 9
+        ? "@max-md:last:odd:col-span-2 @md:@max-5xl:last:nth-[3n+1]:col-span-3"
+        : "@max-md:last:odd:col-span-2";
   return (
     <>
       {/* Phase 90 (FS-03): persistent composite-only basis eyebrow. Reserved
@@ -2504,7 +2529,7 @@ function KpiStrip({
           is the single authoritative live region for the basis switch, so the
           eyebrow no longer double-announces. */}
       {composite && (
-        <p className="mt-6 text-micro uppercase tracking-wider text-text-muted">
+        <p className="mt-6 text-micro uppercase tracking-[0.14em] text-text-muted">
           BASIS ·{" "}
           {/* Phase 133 (SMTM-01): three-way — smoothed earns its own label, never the
               binary-ternary "CASH SETTLEMENT" fallthrough under a smoothed basis. */}
@@ -2552,12 +2577,13 @@ function KpiStrip({
           border: "1px solid var(--color-border)",
         }}
       >
-      <div className={`factsheet-v2-print-grid grid grid-cols-2 @md:grid-cols-3 ${containerCols} @5xl:divide-y-0`} style={{ }}>
+      <div className={`factsheet-v2-print-grid -mr-px -mb-px grid ${containerCols}`}>
         {items.map(it => (
           <div
             key={it.label}
-            className="px-3 py-3 sm:px-4 sm:py-4 min-w-0"
-            style={{ borderRight: "1px solid var(--color-border)", borderTop: "1px solid var(--color-border)" }}
+            // One hairline between cells: each draws its right and bottom, the outermost fall under the
+            // frame's edge.
+            className={`min-w-0 border-r border-b border-border px-3 py-3 sm:py-4 ${lastCell}`}
           >
             {/* 164.6.6.3.1 D-09 (item 6d): the uppercase would turn the alpha glyph
                 into a capital alpha, so the label that starts with it exempts its
@@ -2568,11 +2594,7 @@ function KpiStrip({
                 (FactsheetBody.joint-floor / .basis). Text content stays "α vs BTC". */}
             <p
               data-testid="factsheet-kpi-label"
-              className={`${
-                it.unitLabel
-                  ? "text-micro font-mono uppercase tracking-[0.14em] sm:tracking-[0.18em] whitespace-normal break-words"
-                  : "text-micro font-mono uppercase tracking-[0.14em] sm:tracking-[0.18em] whitespace-nowrap overflow-hidden text-ellipsis"
-              }${it.label.startsWith("α") ? " first-letter:normal-case" : ""}`}
+              className={`text-micro font-mono uppercase tracking-[0.14em] sm:tracking-[0.18em]${it.label.startsWith("α") ? " first-letter:normal-case" : ""}`}
               style={{ color: "var(--color-text-muted)" }}
             >
               {/* Phase 201 plan 09 (D-03): the Term sits INSIDE the original <p>, which keeps
@@ -2581,21 +2603,11 @@ function KpiStrip({
                   to every locator that reads them. */}
               {it.term ? <Term k={it.term}>{it.label}</Term> : it.label}
             </p>
-            {/* UIFIX-03 (117-03): the VALUE cell renders extreme/high-leverage
-                magnitudes IN FULL — a truncated number reads as a different
-                number (Numbers-Contract integrity). The truncation trio
-                (`whitespace-nowrap overflow-hidden text-ellipsis`) is replaced
-                with a `break-words` wrap allowance; combined with the cell's
-                `min-w-0`, a long value wraps within its grid track instead of
-                being clipped or ellipsized. The type is NEVER shrunk below the
-                DESIGN.md `text-h2` minimum. `leading-tight` (not `leading-none`)
-                gives a wrapped 2-line value readable inter-line spacing without
-                changing the `text-h2` size token or the single-line look of
-                normal values. The LABEL <p> above KEEPS its pinned bounded-label
-                clip (short labels only). */}
+            {/* UIFIX-03 (117-03): the figure is printed in full, never clipped, ellipsized or shrunk below
+                `text-h2`. Phase 313: nor broken over two lines; `containerCols` gives it the width. */}
             <p
               data-testid="factsheet-kpi-value"
-              className="mt-1.5 sm:mt-2 font-mono tabular-nums text-h2 leading-tight break-words"
+              className="mt-1.5 sm:mt-2 font-mono tabular-nums text-h2 leading-tight whitespace-nowrap"
               style={{
                 color:
                   it.tone === "positive"
@@ -2610,7 +2622,7 @@ function KpiStrip({
             {it.bench !== undefined && (
               <p
                 data-testid="factsheet-kpi-bench"
-                className="mt-1 text-caption font-metric text-text-muted break-words"
+                className="mt-1 text-caption font-metric text-text-muted whitespace-nowrap"
               >
                 {cn} {it.bench}
               </p>
@@ -2620,7 +2632,7 @@ function KpiStrip({
       </div>
       {jointFloorReason && (
         <p
-          className="px-3 sm:px-4 py-2 text-micro font-mono"
+          className="px-3 sm:px-4 py-2 text-caption"
           data-testid="joint-floor-reason"
           style={{ borderTop: "1px solid var(--color-border)", color: "var(--color-text-muted)" }}
         >
@@ -2629,7 +2641,7 @@ function KpiStrip({
       )}
       {flatLegLine && (
         <p
-          className="px-3 sm:px-4 py-2 text-micro font-mono"
+          className="px-3 sm:px-4 py-2 text-caption"
           data-testid="joint-flat-leg-reason"
           style={{ borderTop: "1px solid var(--color-border)", color: "var(--color-text-muted)" }}
         >
@@ -2644,7 +2656,7 @@ function KpiStrip({
           `borderTop` are the retired paragraphs'. */}
       {stripGateNote !== "" && (
         <p
-          className="px-3 sm:px-4 py-2 text-micro font-mono text-text-muted"
+          className="px-3 sm:px-4 py-2 text-caption text-text-muted"
           data-testid="strip-figure-gate-note"
           style={{ borderTop: "1px solid var(--color-border)" }}
         >
@@ -2668,7 +2680,8 @@ function KpiStrip({
         payload.dataQuality?.flowTimingDayLevelLarge === true ||
         payload.dataQuality?.optionsCashBasis === true) && (
         <p
-          className="px-3 sm:px-4 py-2 text-micro font-mono"
+          data-image-note
+          className="px-3 sm:px-4 py-2 text-caption"
           style={{
             borderTop: "1px solid var(--color-border)",
             color: "var(--color-warning, #B45309)",
@@ -2689,7 +2702,8 @@ function KpiStrip({
           caveat paragraph above, no new component. */}
       {payload.dataQuality?.flowTimingDayLevel === true && (
         <p
-          className="px-3 sm:px-4 py-2 text-micro font-mono"
+          data-image-note
+          className="px-3 sm:px-4 py-2 text-caption"
           style={{
             borderTop: "1px solid var(--color-border)",
             color: "var(--color-text-muted, #64748B)",
@@ -2711,8 +2725,9 @@ function KpiStrip({
           allocator book's note (plan 08). Days only, never an amount (T-188-13). */}
       {(payload.dataQuality?.tinyBaseDays?.length ?? 0) > 0 && (
         <p
+          data-image-note
           data-testid="factsheet-tiny-base-note"
-          className="px-3 sm:px-4 py-2 text-micro font-mono"
+          className="px-3 sm:px-4 py-2 text-caption"
           style={{
             borderTop: "1px solid var(--color-border)",
             color: "var(--color-text-muted, #64748B)",
@@ -2726,7 +2741,7 @@ function KpiStrip({
       )}
       {spanNote && (
         <p
-          className="px-3 sm:px-4 py-2 text-micro font-mono"
+          className="px-3 sm:px-4 py-2 text-caption"
           style={{
             borderTop: "1px solid var(--color-border)",
             color: headlineNoteColor(spanNote.variant),
@@ -2749,7 +2764,7 @@ function KpiStrip({
           <DegradeLine
             id="factsheet.degraded-members"
             element="p"
-            className="px-3 sm:px-4 py-2 text-micro font-mono border-t border-border text-warning"
+            className="px-3 sm:px-4 py-2 text-caption border-t border-border text-warning"
             segments={degradeSegments("factsheet.degraded-members", {
               labels: payload.dataQuality!.degradedMembers!.map(
                 (d) => `Key ${d.seq} (${venueDisplayName(d.venue)})`,
@@ -2761,7 +2776,7 @@ function KpiStrip({
           <DegradeLine
             id="factsheet.degraded-members-recipient"
             element="p"
-            className="px-3 sm:px-4 py-2 text-micro font-mono border-t border-border text-warning"
+            className="px-3 sm:px-4 py-2 text-caption border-t border-border text-warning"
             segments={degradeSegments("factsheet.degraded-members-recipient", undefined)}
           />
         )
@@ -2913,9 +2928,8 @@ function shareButtonLabel(
   hasActiveShare: boolean,
 ): string {
   if (phase === "copied") return "Link copied";
-  // ⛔ D-09. The published lane only ever holds "idle" or "copied", so this one
-  // literal IS the whole of its old rendering.
-  if (mode === "public-url") return "Copy share link";
+  // The published lane's link is the address bar's own, so a refused clipboard says where to take it from.
+  if (mode === "public-url") return phase === "failed" ? "Couldn't copy: use the address bar" : "Copy share link";
   if (phase === "working") return hasActiveShare ? "Copying…" : "Creating link…";
   // Deliberately generic: the mint may have failed, or the mint succeeded and
   // the clipboard refused. Both mean the same thing to the person standing in
@@ -2964,27 +2978,15 @@ function ShareLinkButton({
 
   const copyPublishedUrl = React.useCallback(() => {
     if (typeof window === "undefined") return;
-    // ⛔ D-09 — BYTE-IDENTICAL to the pre-phase-164 handler, deliberately. The
-    // URL shape, the fire-and-forget promise, the 1500ms flash and the
-    // log-only rejection arm are all the behaviour a published factsheet has
-    // today, and this phase is not allowed to change any of it.
-    //
+    // ⛔ D-09 — the URL shape is the one every published factsheet hands out.
     // Strip every query param except `share=1` so recipients don't inherit
     // the sender's transient camera/comparator state.
     const url = `${window.location.origin}${window.location.pathname}?share=1`;
-    void navigator.clipboard?.writeText(url).then(
-      () => {
-        setPhase("copied");
-        window.setTimeout(() => setPhase("idle"), 1500);
-      },
-      () => {
-        // FINDING-9 (b06-silentfailure): Log so we can track clipboard
-        // denial rates (common on non-HTTPS or when permission is denied).
-        // Don't set copied=true so the button label stays "Copy share link"
-        // and the user knows they need to copy manually.
-        console.warn("[factsheet] clipboard.writeText denied", { strategyId });
-      },
-    );
+    // Phase 313 (DP P7): bounded, with the fallback, and a refusal is shown; it used to be logged only.
+    void copyTextBounded(url, { strategyId }).then((ok) => {
+      setPhase(ok ? "copied" : "failed");
+      window.setTimeout(() => setPhase("idle"), ok ? 1500 : 4000);
+    });
     trackFactsheetEvent("factsheet_v2_share_copy", { strategy_id: strategyId });
   }, [strategyId]);
 
@@ -3026,7 +3028,7 @@ function ShareLinkButton({
       disabled={phase === "working"}
       title={
         mode === "public-url"
-          ? "Copy a public, link-only factsheet URL — recipients see the same page with no outbound navigation"
+          ? "Copy a public link to this factsheet"
           : "Copy a private, revocable link to this unpublished factsheet — anyone holding it can view this page until you revoke the link"
       }
       className="px-2.5 py-1 text-caption rounded-sm border bg-surface-subtle text-text-2 border-border hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent min-h-[28px] pointer-coarse:min-h-[44px] disabled:opacity-60"
@@ -3308,7 +3310,7 @@ function ControlBar({
           className={`${leverageGroupRenders || basisGroupRenders ? "" : "mr-auto "}flex flex-col items-start gap-1`}
           data-testid="factsheet-unit-toggle"
         >
-          <span className="text-micro font-mono uppercase tracking-wider text-text-muted">Units</span>
+          <span className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">Units</span>
           <SegmentedControl
             ariaLabel="Units"
             activeId={unitViewMode}
@@ -3354,7 +3356,7 @@ function ControlBar({
           <div className="flex items-center gap-2">
             <label
               htmlFor="leverage-factsheet"
-              className="text-micro font-mono uppercase tracking-wider text-text-muted"
+              className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted"
             >
               LEVERAGE
             </label>
@@ -3490,7 +3492,7 @@ function ControlBar({
       <button
         type="button"
         onClick={resetView}
-        title="Reset comparator + visible window to defaults (toggles, persisted layout stay)"
+        title="Show the full history against the default benchmark again"
         className="px-2.5 py-1 text-caption rounded-sm border bg-surface-subtle text-text-2 border-border hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent min-h-[28px] pointer-coarse:min-h-[44px]"
       >
         Reset view
@@ -3502,7 +3504,7 @@ function ControlBar({
         <a
           href={`/compare?ids=${payload.strategyId}`}
           onClick={() => trackFactsheetEvent("factsheet_v2_compare_click", { strategy_id: payload.strategyId })}
-          title="Compare this strategy against another (multi-strategy overlay)"
+          title="Compare this strategy with others"
           className="px-2.5 py-1 text-caption rounded-sm border bg-surface-subtle text-text-2 border-border hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent min-h-[28px] pointer-coarse:min-h-[44px] inline-flex items-center"
         >
           Compare strategies
@@ -3515,10 +3517,10 @@ function ControlBar({
       {showPrintView && !scenarioMode && !shareMode && !recipientShare && (
         <a
           href={buildTearsheetHref(payload.strategyId)}
-          title="Open the print view of this factsheet"
+          title="Open the tear sheet, laid out for printing"
           className="px-2.5 py-1 text-caption rounded-sm border bg-surface-subtle text-text-2 border-border hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent min-h-[28px] pointer-coarse:min-h-[44px] inline-flex items-center"
         >
-          Print view
+          Tear sheet
         </a>
       )}
       {/* Phase 164 (SHARE-04) — a RECIPIENT must never see this control. It
@@ -3582,7 +3584,7 @@ function DisplayMenu() {
             setColorblind(!colorblind);
             trackFactsheetEvent("factsheet_v2_toggle_colorblind", { on: !colorblind });
           }}
-          hint="FT Oxford Blue / Claret"
+          hint="Dark blue and dark red instead of green and red"
         />
         <DisplayItem
           label="Regimes overlay"
@@ -3591,7 +3593,7 @@ function DisplayMenu() {
             setRegimes(!regimes);
             trackFactsheetEvent("factsheet_v2_toggle_regimes", { on: !regimes });
           }}
-          hint="Bull/bear bands from comparator rolling Sharpe"
+          hint="Shades the charts where the benchmark's rolling Sharpe is above or below zero"
         />
       </div>
     </details>
@@ -3633,35 +3635,16 @@ function DisplayItem({
 }
 
 
-function FactsheetFooter({
-  payload,
-  scenarioMode = false,
-}: {
-  payload: FactsheetPayload;
-  // GUARD-01 (43-01) — additive, default false → byte-identical on the real
-  // /factsheet/[id]/v2 route (page.tsx / Discovery / Overview pass nothing).
-  // GUARD-02 (43-02) pins the default-false equality permanently.
-  scenarioMode?: boolean;
-}) {
-  // F-11: the one date helper. A never-computed row has no date, so the stamp ends in the null dash.
-  const stamp = `QSF · ${payload.strategyId.slice(0, 8).toUpperCase()} · ${formatDay(isNeverComputedStamp(payload.computedAt) ? null : payload.computedAt)}`;
+function FactsheetFooter({ payload }: { payload: FactsheetPayload }) {
   return (
     <footer className="mt-16 border-t border-text pt-6 flex flex-wrap items-start justify-between gap-6">
-      <p className="max-w-3xl text-micro italic leading-relaxed text-text-muted">
+      <p className="max-w-3xl text-caption leading-relaxed text-text-muted">
         Returns computed from the strategy&apos;s daily series. Benchmark returns are
         taken from daily closes over the strategy&apos;s own intervals, never past a
         benchmark&apos;s last close. Risk-free rate set to 0%. Past performance is not indicative of future results.
       </p>
       <div className="text-right">
-        <p className="font-mono text-micro tracking-[0.18em] text-text-primary">{stamp}</p>
-        {/* The "Page 1 / 1" stamp: not on the composer mount (scenarioMode), and not
-            on paper, where the page cannot know its count. The disclaimer above is
-            unconditional. */}
-        {!scenarioMode && (
-          <p className="mt-1 font-mono text-micro uppercase tracking-[0.18em] text-text-muted print:hidden">
-            Page 1 / 1
-          </p>
-        )}
+        <p className="font-mono text-micro tracking-[0.18em] text-text-primary">{documentStamp(payload.strategyId, payload.computedAt)}</p>
       </div>
     </footer>
   );

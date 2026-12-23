@@ -103,7 +103,7 @@ export function CollapsibleSection({
   });
 
   const [open, setOpen] = useState(defaultOpen);
-  const { setTriggerEl, show, hide, id: tipId, open: tipOpen, bubble } = useTooltip(term ? termDefinition(term) : "");
+  const { setTriggerEl, show, hide, hideSoon, id: tipId, open: tipOpen, bubble } = useTooltip(term ? termDefinition(term) : "");
 
   // After the primitive's deferred load completes, adopt the persisted (or
   // cross-tab-synced) open/closed state into the local `open` flag that drives
@@ -152,7 +152,7 @@ export function CollapsibleSection({
         aria-describedby={term && tipOpen ? tipId : undefined}
         onFocus={term ? show : undefined}
         onBlur={term ? hide : undefined}
-        onMouseLeave={term ? hide : undefined}
+        onMouseLeave={term ? hideSoon : undefined}
         className="flex items-baseline justify-between gap-3 cursor-pointer list-none border-b border-border py-3 mb-4 select-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent rounded-sm min-h-[44px]"
       >
         <div className="flex items-baseline gap-3">
@@ -171,7 +171,7 @@ export function CollapsibleSection({
                 ref={setTriggerEl}
                 className="inline"
                 onMouseEnter={show}
-                onMouseLeave={hide}
+                onMouseLeave={hideSoon}
               >
                 {title}
                 {bubble}

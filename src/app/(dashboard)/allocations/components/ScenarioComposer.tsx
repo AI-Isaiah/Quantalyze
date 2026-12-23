@@ -4320,8 +4320,11 @@ export function ScenarioComposer({
       sortino: legsPending
         ? null
         : gatedValue(scenarioMetrics.sortino, blendGateState),
+      // U29: the strip dates its return by these days. With no common window they cover every
+      // selected leg, one with no weight included, so the strip gets none and prints no date.
+      portfolio_daily_returns: coverageWindow ? scenarioMetrics.portfolio_daily_returns : undefined,
     }),
-    [scenarioMetrics, blendGateState, legsPending],
+    [scenarioMetrics, blendGateState, legsPending, coverageWindow],
   );
   // ONE muted caption: the withheld reason, or the short-track note. Absent for
   // a full record, an unknown record, and an empty blend (nothing to explain).

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/Button";
+import { Modal } from "@/components/ui/Modal";
 import { APP_ROLES, ROLE_META, type AppRole } from "@/lib/auth-types";
 import { formatDay } from "@/lib/utils";
 
@@ -33,6 +34,8 @@ import { formatDay } from "@/lib/utils";
 
 interface UserRolesPanelProps {
   targetUserId: string;
+  /** Whose roles these are, as the Admin confirmation names them. */
+  targetName: string;
   currentRoles: AppRole[];
   /** true when the admin is viewing their own page — prevents self-revoke of admin. */
   isSelf: boolean;
@@ -51,6 +54,7 @@ interface UserRolesPanelProps {
 
 export function UserRolesPanel({
   targetUserId,
+  targetName,
   currentRoles,
   isSelf,
   roleMetadata,
@@ -59,6 +63,8 @@ export function UserRolesPanel({
   const [pendingRole, setPendingRole] = useState<AppRole | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Granting or revoking Admin asks first; every other role is one click.
+  const [adminStep, setAdminStep] = useState<"grant" | "revoke" | null>(null);
 
   async function toggle(role: AppRole, currentlyHas: boolean) {
     setError(null);
@@ -158,7 +164,9 @@ export function UserRolesPanel({
                   size="sm"
                   variant={has ? "ghost" : "primary"}
                   disabled={disabled}
-                  onClick={() => toggle(role, has)}
+                  onClick={() =>
+                    role === "admin" ? setAdminStep(has ? "revoke" : "grant") : toggle(role, has)
+                  }
                 >
                   {pendingRole === role
                     ? "…"
@@ -171,6 +179,39 @@ export function UserRolesPanel({
           );
         })}
       </ul>
+
+      <Modal
+        open={adminStep !== null}
+        onClose={() => setAdminStep(null)}
+        title={adminStep === "revoke" ? "Revoke the Admin role?" : "Grant the Admin role?"}
+      >
+        {adminStep && (
+          <>
+            <p className="mb-2 text-small font-medium text-text-primary [overflow-wrap:anywhere]">
+              {targetName}
+            </p>
+            <p className="mb-4 text-small text-text-secondary">
+              {adminStep === "grant" ? "This person will be able to" : "This person will no longer be able to"}{" "}
+              see every user&apos;s data, approve accounts, strategies and account deletions, and
+              grant or revoke roles.
+            </p>
+            <div className="flex justify-end gap-3">
+              <Button variant="secondary" onClick={() => setAdminStep(null)}>
+                Cancel
+              </Button>
+              <Button
+                variant={adminStep === "revoke" ? "danger" : "primary"}
+                onClick={() => {
+                  setAdminStep(null);
+                  void toggle("admin", adminStep === "revoke");
+                }}
+              >
+                {adminStep === "revoke" ? "Revoke Admin" : "Grant Admin"}
+              </Button>
+            </div>
+          </>
+        )}
+      </Modal>
     </div>
   );
 }

@@ -2898,7 +2898,8 @@ describe("AllocatorExchangeManager — the key card's balance (169 IN-04)", () =
 // and each row's actions share one group that takes its own line below sm.
 describe("AllocatorExchangeManager — key rows wrap so Disconnect is reachable (SC2-PROFILE)", () => {
   function surfaceRow(el: HTMLElement): HTMLElement {
-    let node: HTMLElement | null = el;
+    // From the parent: a secondary button is `bg-surface` itself.
+    let node = el.parentElement;
     while (node && !/\bbg-surface\b/.test(node.className)) {
       node = node.parentElement;
     }
