@@ -8,6 +8,7 @@ const key = (id: string, user: string, extra: Partial<AccountKeyRow> = {}): Acco
   venue_account_id: "1",
   venue_server: null,
   account_shared_with_api_key_id: null,
+  deleted_at: null,
   profiles: { display_name: `Name ${user}`, email: `${user}@example.test` },
   ...extra,
 });
@@ -35,6 +36,14 @@ describe("accountNote", () => {
         key("a", "x", { venue_account_id: null, account_shared_with_api_key_id: "b" }),
         key("b", "x"),
       ]),
+    ).toEqual(["x"]);
+  });
+
+  it("a deleted key names nobody, but a key marked against it still does", () => {
+    const deleted = key("b", "x", { deleted_at: "2026-01-01T00:00:00Z" });
+    expect(names([key("own", "me"), deleted])).toEqual([]);
+    expect(
+      names([key("own", "me"), deleted, key("a", "x", { venue_account_id: null, account_shared_with_api_key_id: "b" })]),
     ).toEqual(["x"]);
   });
 

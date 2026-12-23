@@ -12,6 +12,7 @@ export interface AccountKeyRow {
   venue_account_id: string | null;
   venue_server: string | null;
   account_shared_with_api_key_id: string | null;
+  deleted_at: string | null;
   profiles: { display_name: string | null; email: string | null } | null;
 }
 
@@ -22,7 +23,7 @@ export interface AccountNote {
   unknown: boolean;
 }
 
-/** `keys` is every key that is not deleted; `keyIds` are the strategy's own. */
+/** `keys` is every key; `keyIds` are the strategy's own. A deleted key names nobody, but a mark may still point at it. */
 export function accountNote(ownerId: string, keyIds: readonly string[], keys: readonly AccountKeyRow[]): AccountNote {
   const byId = new Map(keys.map((k) => [k.id, k]));
   // A key marked as sharing another key's account carries no id of its own: its holder does.
@@ -37,7 +38,7 @@ export function accountNote(ownerId: string, keyIds: readonly string[], keys: re
       continue;
     }
     for (const key of keys) {
-      if (key.user_id === ownerId || key.exchange !== account.exchange) continue;
+      if (key.deleted_at || key.user_id === ownerId || key.exchange !== account.exchange) continue;
       const theirs = identity(key);
       if (theirs?.venue_account_id !== account.venue_account_id) continue;
       // The same MT5 login at two brokers is two accounts. A server that is not on record counts as a match:

@@ -114,16 +114,15 @@ export default async function AdminPage() {
           .returns<PendingManagerRow[]>(),
     }).then(asQueueResult),
     // D-54: who else has connected the account behind a strategy in review.
-    // ponytail: reads every key that is not deleted; filter by the queue's accounts when that list gets long.
+    // ponytail: reads every key; filter by the queue's accounts when that list gets long.
     readAllRanges<AccountKeyRow>({
       label: "admin accountKeys",
       fetchRange: (from, to) =>
         admin
           .from("api_keys")
           .select(
-            "id, user_id, exchange, venue_account_id, venue_server, account_shared_with_api_key_id, profiles!api_keys_user_id_fkey(display_name, email)",
+            "id, user_id, exchange, venue_account_id, venue_server, account_shared_with_api_key_id, deleted_at, profiles!api_keys_user_id_fkey(display_name, email)",
           )
-          .is("deleted_at", null)
           .order("id")
           .range(from, to)
           .returns<AccountKeyRow[]>(),
