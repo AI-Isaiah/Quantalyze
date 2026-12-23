@@ -14,7 +14,7 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 // ---------------------------------------------------------------------------
 // Phase 198 plan 01 (D-06, SC-2): one payload, two surfaces. The glance's
-// YTD TWR, Sharpe and Max DD 12m cells must print the same strings, in the
+// Cumulative Return, Sharpe and Max DD 12m cells must print the same strings, in the
 // same tone, as Scenario's live-book KpiStrip. The strip is rendered as
 // ScenarioComposer renders it when no scenario is active, with the module's
 // gated Sharpe in `metrics` (the composer's `liveMetricsForStrip`; the
@@ -117,7 +117,7 @@ describe("GlancePanel and Scenario's live strip print one set of strings (198 SC
     );
     const strip = stripHost as HTMLElement;
     const stripCells = {
-      ytd: stripValue(strip, "YTD TWR"),
+      ytd: stripValue(strip, "Cumulative Return"),
       sharpe: stripValue(strip, "Sharpe"),
       maxdd: stripValue(strip, "Max DD 12m"),
     };

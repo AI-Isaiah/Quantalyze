@@ -1,3 +1,4 @@
+import { Suspense, use } from "react";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
 import Link from "next/link";
@@ -203,6 +204,43 @@ function formatAum(value: number | null): string {
   return value > 0 ? `$${value}` : "—";
 }
 
+const NO_FIGURES: SocialProofStats = { strategies: null, intros: null, aum: null };
+
+function Figures({ stats }: { stats: SocialProofStats }) {
+  return (
+    <>
+      <div>
+        <p className="text-page-title font-semibold text-text-primary font-metric">
+          {stats.strategies ? `${stats.strategies}+` : "—"}
+        </p>
+        <p className="mt-1 text-caption text-text-muted">
+          Published strategies
+        </p>
+      </div>
+      <div>
+        <p className="text-page-title font-semibold text-text-primary font-metric">
+          {formatAum(stats.aum)}
+        </p>
+        <p className="mt-1 text-caption text-text-muted">
+          AUM tracked
+        </p>
+      </div>
+      <div>
+        <p className="text-page-title font-semibold text-text-primary font-metric">
+          {stats.intros ? `${stats.intros}+` : "—"}
+        </p>
+        <p className="mt-1 text-caption text-text-muted">
+          Introductions made
+        </p>
+      </div>
+    </>
+  );
+}
+
+function LoadedFigures({ stats }: { stats: Promise<SocialProofStats> }) {
+  return <Figures stats={use(stats)} />;
+}
+
 export default async function Home() {
   const supabase = await createClient();
   const {
@@ -213,7 +251,10 @@ export default async function Home() {
     redirect(ROLE_HOME_ROUTE);
   }
 
-  const stats = await getSocialProofStats();
+  // Not awaited (Phase 310): when Supabase does not answer, these reads are retried for
+  // about 7 s, and awaiting them held back the whole page. The figures stream in behind
+  // the page and read as dashes until then. The promise never rejects.
+  const stats = getSocialProofStats();
 
   return (
     <>
@@ -379,30 +420,9 @@ export default async function Home() {
       <section className="border-t border-border bg-white">
         <div className="mx-auto max-w-6xl px-6 py-20 md:py-24">
           <div className="grid gap-8 text-center md:grid-cols-4">
-            <div>
-              <p className="text-page-title font-semibold text-text-primary font-metric">
-                {stats.strategies ? `${stats.strategies}+` : "—"}
-              </p>
-              <p className="mt-1 text-caption text-text-muted">
-                Published strategies
-              </p>
-            </div>
-            <div>
-              <p className="text-page-title font-semibold text-text-primary font-metric">
-                {formatAum(stats.aum)}
-              </p>
-              <p className="mt-1 text-caption text-text-muted">
-                AUM tracked
-              </p>
-            </div>
-            <div>
-              <p className="text-page-title font-semibold text-text-primary font-metric">
-                {stats.intros ? `${stats.intros}+` : "—"}
-              </p>
-              <p className="mt-1 text-caption text-text-muted">
-                Introductions made
-              </p>
-            </div>
+            <Suspense fallback={<Figures stats={NO_FIGURES} />}>
+              <LoadedFigures stats={stats} />
+            </Suspense>
             <div>
               <p className="text-page-title font-semibold text-text-primary font-metric">
                 {EXCHANGES.length}

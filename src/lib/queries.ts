@@ -3538,6 +3538,8 @@ export interface MyAllocationDashboardPayload {
   liveBaselineMetrics: {
     aum: number;
     ytdTwr: number | null;
+    /** U29: the first day `ytdTwr` is compounded from (it covers the whole record); null = unknown. */
+    returnSince?: string | null;
     sharpe: number | null;
     maxDd: number | null;
     avgRho: number | null;
@@ -3833,6 +3835,7 @@ export function emptyLiveBaselineMetrics(
   return {
     aum: totalAum,
     ytdTwr: null,
+    returnSince: null,
     sharpe: null,
     maxDd: null,
     avgRho: null,
@@ -3901,6 +3904,7 @@ export function liveBaselineMetricsFromPerKeyDailies(
   const emptyDefault: MyAllocationDashboardPayload["liveBaselineMetrics"] = {
     aum: totalAum,
     ytdTwr: null,
+    returnSince: null,
     sharpe: null,
     maxDd: null,
     avgRho: null,
@@ -4008,9 +4012,17 @@ export function liveBaselineMetricsFromPerKeyDailies(
       )
     : [];
 
+  // U29: a key with weight 0 adds nothing to the return, so its older days are not the start.
+  const returnSince =
+    strategies
+      .filter((s) => weights[s.id] > 0)
+      .flatMap((s) => s.daily_returns.find((p) => !s.undefined_return_days?.includes(p.date))?.date ?? [])
+      .sort()[0] ?? null;
+
   return {
     aum: totalAum,
     ytdTwr: liveCM.twr,
+    returnSince,
     sharpe: liveCM.sharpe,
     maxDd: liveCM.max_drawdown,
     avgRho: liveCM.avg_pairwise_correlation,

@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { safeRedirectPath } from "@/lib/routing/role-home";
+import { ROUTE_CONTRACT_MANIFEST } from "@/lib/routing/route-contract-manifest";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 // audit-2026-05-07 C-0144 + C-0150: `isAdmin(email)` is no longer used by
 // the proxy gate (see admin-route block below). Page-level `isAdminUser` is
@@ -32,6 +33,21 @@ const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password", "/reset-password
 // data reaches an anonymous caller; an unpublished or unknown id renders the
 // generic card.
 const ADMIN_ROUTES = ["/admin", "/api/admin"];
+
+// The first path segment of every page, moved page and handler. It only decides
+// which message a signed-out visitor gets, never whether an address opens.
+const KNOWN_ROOTS = new Set(
+  ROUTE_CONTRACT_MANIFEST.flatMap((e) => [e.route, e.redirectFrom ?? e.route]).map(
+    (route) => route.split("/")[1],
+  ),
+);
+
+/**
+ * Where a signed-out request for a wrong address is sent: nothing answers it, so
+ * Next shows the not-found page. A folder that starts with an underscore is never
+ * a route (Next's private folders).
+ */
+export const NO_SUCH_PAGE = "/_no-such-page";
 
 export async function proxy(request: NextRequest) {
   // Vercel Cron orchestrator + manual ops POSTs to /api/cron/* arrive without
@@ -90,6 +106,12 @@ export async function proxy(request: NextRequest) {
 
   const isApiRoute = path.startsWith("/api/");
   if (!session && !isPublicRoute && !isAuthCallbackRoute) {
+    // A wrong address: a sign-in form would promise a page that does not exist.
+    // The requested address is never passed on, so a real route that is missing
+    // from the manifest says "not found" here and does not open.
+    if (!KNOWN_ROOTS.has(path.split("/")[1])) {
+      return NextResponse.rewrite(new URL(NO_SUCH_PAGE, request.url));
+    }
     // A fetch follows a redirect and reads the login page as a 200, so a screen
     // says "saved" when nothing was. An API call gets a 401 it can recognise. A
     // browser that opens an API URL as a page (the alert email's link) sends
@@ -101,8 +123,12 @@ export async function proxy(request: NextRequest) {
         { status: 401, headers: NO_STORE_HEADERS },
       );
     }
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
+    const url = new URL("/login", request.url);
+    // The sign-in page sends the reader on to this address and says why it is
+    // asking. An API address is a machine's: nobody is sent back to it.
+    if (!isApiRoute) {
+      url.searchParams.set("redirect", path + request.nextUrl.search);
+    }
     return NextResponse.redirect(url);
   }
 
