@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.98] - 2026-12-23 — Test plan OPS-60: one test follows a track record from the browser to the factsheet through the real service, worker and database
+## [0.133.162.119] - 2026-12-23 — Test plan OPS-60: one test follows a track record from the browser to the factsheet through the real service, worker and database
 
 Until now no CI job ran the web app, the analytics service, its worker and the database together. Each part was tested against a stand-in of the next, so a renamed database argument or a dead worker could pass every check. No product code changes and no figure moves.
 
