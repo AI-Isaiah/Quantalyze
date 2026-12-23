@@ -22661,7 +22661,9 @@ async def run_derive_allocator_equity_job(
     failing_key_exit_by_key: dict[str, tuple[str, str | None]] = {}
     failing_key_exits_applied = 0
     _last_good_day = {
-        k: max([last_return_day[k], *tiny_base_days_by_key.get(k, ())])
+        # A key already leaving (no capital, a missing close) ends there, whatever its row states.
+        k: departed_end_by_key.get(k)
+        or max([last_return_day[k], *tiny_base_days_by_key.get(k, ())])
         for k in counted_ids
         if k in last_return_day
     }

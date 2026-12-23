@@ -5609,6 +5609,32 @@ async def test_a_key_that_stopped_leaves_after_its_last_measured_day(
 
 
 @pytest.mark.asyncio
+async def test_a_drained_key_that_left_does_not_push_the_books_last_day() -> None:
+    """302 plan 03. A was drained and leaves on day 2 as a no-capital exit; its row still states days
+    3 to 5. B, failing, ends on day 3, the curve's last day, and its 60000.0 IS the AUM shown, so B
+    is not named as a key whose capital "is no longer counted"."""
+    fake = _sc2_book(a_status="connected", a_days=_SC2_DAYS[:2], b_days=_SC2_DAYS[:3])
+    for row in fake.rows["api_keys"]:
+        if row["id"] == "key-B":
+            row["sync_status"] = "error"
+    for row in fake.rows[DERIVED_TABLE]:
+        if row["kind"] == "key_inputs:key-A":
+            row["payload"].update({
+                "anchor_usd": None, "anchor_null_reason": "dust",
+                "realized_terminal_usd": 0.5, "realized_terminal_day": _SC2_DAYS[4],
+                "dropped_day_pnl": [{"utc_day_iso": d, "pnl_usd": 0.0} for d in _SC2_DAYS[2:]],
+                "tiny_base_days": _SC2_DAYS[2:],
+            })
+    assert (await _run_gate(fake, _SC2_ALLOC)).outcome.name == "DONE"
+    payload = _composed_payload(fake)
+
+    assert [e["api_key_id"] for e in payload["no_capital_exited_keys"]] == ["key-A"]
+    assert payload["curve"][-1]["date"] == _SC2_DAYS[2]
+    assert [t["api_key_id"] for t in payload["key_terminals"]] == ["key-B"]
+    assert "failing_key_exits" not in payload
+
+
+@pytest.mark.asyncio
 async def test_a_return_after_a_stated_small_balance_day_is_the_last_good_day() -> None:
     """302 plan 03. Day 2 is a stated small-balance day and A returned normally on day 3, its last
     day before it stopped: it leaves after day 3, the later of the two."""
