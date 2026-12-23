@@ -59,4 +59,16 @@ describe("<Modal> title tier + close focus-visible lock", () => {
     const close = screen.getByRole("button", { name: "Close" });
     expect(close.className).toMatch(/focus-visible:ring/);
   });
+
+  // The strategy table mounts its dialogs inside a nowrap, right-aligned cell, and a <dialog> inherits both. Without its
+  // own reset the archive sentence ran out of the card. jsdom has no layout, so the reset itself is what is pinned.
+  it("does not inherit nowrap or right alignment from the cell it is mounted in", () => {
+    render(
+      <Modal open title="Confirm" onClose={() => {}}>
+        <p>Body</p>
+      </Modal>,
+    );
+    const card = screen.getByRole("dialog").firstElementChild!;
+    expect(card).toHaveClass("whitespace-normal", "text-left");
+  });
 });

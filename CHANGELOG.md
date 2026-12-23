@@ -10,9 +10,10 @@ No migration, and no figure moves.
   - Production had no archived wizard strategy and no draft when this was found, so nothing was lost or is waiting to be deleted.
 - **The archive dialog promises what happens:** "This removes the strategy from discovery. It stays in your list, and you can submit it for review again." It said "You can restore it later."
 - **A failed save says so.** Submitting or archiving a strategy hid a refused save: the button went back to normal, and the founder was still told to review it. It now shows "Not saved. Please try again.", sends no notice, and the archive dialog stays open.
+- **Dialogs opened from a table row keep their text inside the card.** They inherited `nowrap` and right alignment from the row (`ui/Modal.tsx`), so the longer archive sentence would have run out of the dialog.
 
 ### Tests
-- `StrategyActions.test.tsx`: five new cases, all red on the old code.
+- `StrategyActions.test.tsx`: five new cases, all red on the old code. `Modal.test.tsx`: the text reset, red without it.
 
 ### Notes
 - Three `NAME_SET_RATCHET` rows (`scripts/dump-sql-functions.ts`) are deleted: the re-dump v0.133.162.48 carries those functions, and `snapshot-drift` asks for it.
