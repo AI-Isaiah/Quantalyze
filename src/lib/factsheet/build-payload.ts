@@ -532,18 +532,24 @@ export function deriveSeriesBundle(
   // Phase 308: a Dated row's headline span, aligned on its own dates, so its first day pairs
   // with that day's own benchmark move (the engine's reading), never the move over the guard
   // days before it, which have no row.
+  // Once marks cover absent days, the span's first return may be a mark over several of them. The
+  // span is then aligned from the day before the marks cover, as the engine does, so its first
+  // interval has its real length. When a later guard day hides which days those are (more than one
+  // is absent and the marks began before the gap), that one pair is left out.
   const from = args.headlineCoversFrom;
-  const spanAl =
-    from != null ? alignComparators(dates.filter((d) => d >= from), args.benchmarkPrices, args.tinyBaseDays) : null;
-  // Once marks cover the absent days, the span's first return may be a mark over several of them.
-  // The engine compounds the benchmark over those days; this series cannot tell them from the guard
-  // days, which have no row either, so that one pair is left out. One absent day is the guard day.
+  const covered = args.marksCoveredFrom;
   const spanStart = from != null ? dates.findIndex((d) => d >= from) : -1;
-  if (
-    spanAl && spanStart > 0 && args.marksCoveredFrom != null && args.marksCoveredFrom < dates[spanStart] &&
-    Date.parse(dates[spanStart]) - Date.parse(dates[spanStart - 1]) > 2 * 86_400_000
-  ) {
-    for (const a of Object.values(spanAl)) if (a) a.paired[0] = false;
+  const first = dates[spanStart];
+  const before = dates[spanStart - 1];
+  const anchor = covered != null && before < covered && covered < first ? [isoMinusOneDay(covered)] : [];
+  const spanAl =
+    from != null
+      ? alignComparators([...anchor, ...dates.filter((d) => d >= from)], args.benchmarkPrices, args.tinyBaseDays)
+      : null;
+  for (const a of spanAl ? Object.values(spanAl) : []) {
+    if (!a) continue;
+    for (const days of [a.returns, a.paired, a.oneDay]) days.splice(0, anchor.length);
+    if (covered != null && covered <= before && Date.parse(first) - Date.parse(before) > 2 * 86_400_000) a.paired[0] = false;
   }
 
   // Phase 103 (MTM-04, correction) — correlations + the pairwise matrix are

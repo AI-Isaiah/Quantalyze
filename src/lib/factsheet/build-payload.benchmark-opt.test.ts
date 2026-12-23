@@ -375,14 +375,14 @@ describe("169.5-01 D-59: a comparator's summary annualizes on the smaller of the
 /**
  * Phase 308. The strategy earns exactly 0.75 of BTC's move over every interval of the headline
  * span, so beta is 0.75 by construction. Once marks cover absent days, the span's first return may
- * cover several of them, and the payload cannot tell: pairing it with BTC's one-day move (here +1%
- * for a five-day move) would report a beta nobody earned. Before marks, absent days are guard days.
+ * cover several of them: beside BTC's one-day move it would report a beta nobody earned, and a BTC
+ * return short of the same days. Before marks, absent days are guard days.
  */
 describe("Phase 308: the first pair of a headline span after a break", () => {
   const before = days("2026-01-01", "2026-03-31");
   const after = days("2026-04-05", "2026-04-25");
 
-  function joint(gap: string[], first: number, marks_covered_from?: string) {
+  function btcBlock(gap: string[], first: number, marks_covered_from?: string) {
     const btcMove = (d: string) => (after.includes(d) && d !== after[0] ? (dow(d) % 2 ? 0.01 : -0.01) : 0.01);
     let c = 100;
     const btc = days("2025-12-31", "2026-04-25").map((date) => ({ date, close: (c *= 1 + btcMove(date)) }));
@@ -395,15 +395,24 @@ describe("Phase 308: the first pair of a headline span after a break", () => {
       benchmarkPrices: opt(btc),
       dataQuality: { ...singleKeyDataQuality({ twr_chain_broken: true, marks_covered_from }), headlineCoversFrom: after[0] },
     })!;
-    return p.comparators.btc.joint!;
+    return p.comparators.btc;
   }
+  const joint = (...a: Parameters<typeof btcBlock>) => btcBlock(...a).joint!;
 
   const LONG = ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"];
   /** 21 span days, 20 day-to-day moves: the odd one out shows whether the first pair counts. */
   const odd = 0.05;
 
-  it("is left out when a mark may cover the gap", () => {
-    expect(joint(LONG, odd, "2026-04-02").beta).toBeCloseTo(0.75, 10);
+  it("spans the days the marks cover, for beta and for the benchmark's own return", () => {
+    // Guard day 1 April; the mark of 5 April covers 2 to 5 April, on each of which BTC rose 1%.
+    const block = btcBlock(LONG, 0.75 * (1.01 ** 4 - 1), "2026-04-02");
+    expect(block.joint!.beta).toBeCloseTo(0.75, 10);
+    const later = after.slice(1).reduce((acc, d) => acc * (dow(d) % 2 ? 1.01 : 0.99), 1);
+    expect(block.summarySince!.cum_ret).toBeCloseTo(1.01 ** 4 * later - 1, 10);
+  });
+
+  it("is left out when a guard day after the marks began hides which days are covered", () => {
+    expect(joint(LONG, odd, "2026-01-10").beta).toBeCloseTo(0.75, 10);
   });
 
   it("is kept after guard days alone, however many", () => {
