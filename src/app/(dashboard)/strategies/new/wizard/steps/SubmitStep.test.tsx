@@ -105,6 +105,23 @@ describe("[H-0193] SubmitStep — finalize-wizard error mapping", () => {
     expect(payload.step).toBe("submit");
   });
 
+  it("the proxy's signed-out 401 says nothing was saved, and never reports a submission", async () => {
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(
+      jsonResponse({ error: "You are signed out. Sign in again.", code: "DASHBOARD_SIGNED_OUT" }, 401),
+    );
+    const onSubmitted = renderStep();
+    fireEvent.click(screen.getByTestId("wizard-submit-for-review"));
+
+    // The answers live only on this page: never send the user to a reload.
+    expect((await screen.findByRole("alert")).textContent).toBe(
+      "You are signed out, so nothing was submitted. Sign in again in another tab, then submit here.",
+    );
+    expect(document.body.textContent).not.toMatch(/reloaded page/i);
+    expect(screen.getByTestId("wizard-submit-for-review")).toBeEnabled();
+    expect(findWizardError()!.code).toBe("DASHBOARD_SIGNED_OUT");
+    expect(onSubmitted).not.toHaveBeenCalled();
+  });
+
   // ============================================================
   // Phase 140.3-05 / SEAMUX-01 + SEAMUX-08 — the breaker trip at finalize.
   //

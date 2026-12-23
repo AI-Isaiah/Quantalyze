@@ -87,7 +87,9 @@ export function PendingIntros({ requests }: { requests: IntroRequest[] }) {
       // The 409 branch is mapped to the same permission-style copy
       // ("refresh and try again") because the server uses 409 to signal
       // "request resolved elsewhere — refresh".
-      if (res.status === 401 || res.status === 403 || res.status === 409) {
+      if (res.status === 401) {
+        setError("You are signed out. Sign in again to respond to this request.");
+      } else if (res.status === 403 || res.status === 409) {
         setError(
           "Your account may not have permission to respond to this request. Refresh and try again, or contact the team if the problem persists.",
         );
