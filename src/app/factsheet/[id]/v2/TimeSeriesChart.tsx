@@ -947,6 +947,10 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     });
   };
 
+  // The strategy's daily bars are drawn by sign, so its key shows both colours.
+  const keyOf = (s: ResolvedSeries, seriesIdx: number): { word?: string; color: string }[] =>
+    config.kind === "bars" && seriesIdx === 0 ? DAY_KEY : [{ color: s.color }];
+
   // What a saved image says around the plot. It leaves the page, so it carries what the page says
   // beside the chart: what-if, basis and unit, and the chart's own captions.
   const appliedLeverage = useAppliedLeverage();
@@ -960,28 +964,12 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     if (basis === "smoothed_mtm" && payload.seriesByBasis?.smoothed_mtm != null) notes.push("Basis: smoothed mark-to-market.");
     // A converted view states its conversion in the masthead sentences below.
     if (payload.returnsUnit && !payload.convertedFrom) notes.push(`Returns measured in ${payload.returnsUnit}.`);
-    for (const el of svgRef.current?.closest("figure")?.querySelectorAll("figcaption") ?? []) {
-      notes.push(el.textContent ?? "");
-    }
-    // The page marks the sentences that must travel with a figure: conversion, missing and rebuilt days.
-    // One of them can be printed in both halves of the rail, so each is taken once.
-    const page = svgRef.current?.closest(".factsheet-v2-shell");
-    for (const el of page?.querySelectorAll('[data-image-note] p, p[data-image-note]') ?? []) {
-      notes.push(el.textContent ?? "");
-    }
-    if (page?.querySelector('[aria-label="Visibility notice"]')) notes.push("Not published on Quantalyze and not reviewed by Quantalyze.");
+    if (svgRef.current) notes.push(...pageNotes(svgRef.current));
     return {
       name: payload.strategyName,
       title: [config.title, subtitle, config.scalable ? `${scale} scale` : ""].filter(Boolean).join(" · "),
       legend: series.flatMap((s, i) =>
-        muted.has(i)
-          ? []
-          : config.kind === "bars" && i === 0
-            ? [
-                { name: `${s.name}, up day`, color: "var(--color-positive)" },
-                { name: `${s.name}, down day`, color: "var(--color-negative)" },
-              ]
-            : [{ name: s.name, color: s.color }],
+        muted.has(i) ? [] : keyOf(s, i).map(({ word, color }) => ({ name: word ? `${s.name}, ${word}` : s.name, color })),
       ),
       notes: [...new Set(notes)],
       source: `${formatDay(view.dates[xStart])} – ${formatDay(view.dates[xEnd])} · ${imageSource(payload)}`,
@@ -1087,8 +1075,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
             }
             title="Click to toggle series visibility"
           >
-            {/* The strategy's bars are drawn by sign, so its key shows both colours. */}
-            {(config.kind === "bars" && i === 0 ? ["var(--color-positive)", "var(--color-negative)"] : [s.color]).map((color) => (
+            {keyOf(s, i).map(({ color }) => (
               <span key={color} aria-hidden className="inline-block w-2.5 h-0.5" style={{ background: color }} />
             ))}
             <span className="text-text-2">{s.name}</span>
@@ -1821,6 +1808,24 @@ function nativeGrowthText(s: ResolvedSeries, idx: number): string {
 
 function truncate(s: string, n: number): string {
   return s.length <= n ? s : s.slice(0, n - 1) + "…";
+}
+
+const DAY_KEY = [
+  { word: "up day", color: "var(--color-positive)" },
+  { word: "down day", color: "var(--color-negative)" },
+];
+
+/** The sentences the page prints about this chart, for a saved image: the figure's own captions, the
+ *  ones marked to travel with a figure (conversion, missing and rebuilt days), and an unpublished state. */
+function pageNotes(svg: SVGSVGElement): string[] {
+  const page = svg.closest(".factsheet-v2-shell");
+  const said = [
+    ...(svg.closest("figure")?.querySelectorAll("figcaption") ?? []),
+    ...(page?.querySelectorAll("[data-image-note] p, p[data-image-note]") ?? []),
+  ].map((el) => el.textContent ?? "");
+  return page?.querySelector('[aria-label="Visibility notice"]')
+    ? [...said, "Not published on Quantalyze and not reviewed by Quantalyze."]
+    : said;
 }
 
 /** Where the drawn record comes from, in the words of the masthead's source label. */

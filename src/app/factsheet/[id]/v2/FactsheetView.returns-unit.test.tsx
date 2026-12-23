@@ -137,7 +137,7 @@ describe("A1 — the masthead chip", () => {
     expect(container.querySelector("[data-returns-unit]")).toBeNull();
     const h1 = container.querySelector("h1") as HTMLElement;
     expect(h1.parentElement!.className).not.toContain("flex-wrap items-baseline");
-    expect(h1.parentElement!.className).toBe("max-w-3xl");
+    expect(h1.parentElement!.className).toBe("min-w-0 max-w-3xl sm:flex-1 sm:basis-80");
   });
 
   it("at 320px the chip wraps below the H1: the row wraps, the chip never breaks and has no fixed width", () => {

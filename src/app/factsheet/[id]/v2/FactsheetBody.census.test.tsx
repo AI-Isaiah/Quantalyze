@@ -384,7 +384,7 @@ describe("the KPI strip's comparator line (OQ-2)", () => {
       `BTC ${ratioOf(s.sharpe)}`,
       `BTC ${ratioOf(s.sortino)}`,
       `BTC ${ratioOf(s.calmar)}`,
-      `BTC ${percentOf(s.max_dd, 1, false)}`,
+      `BTC ${percentOf(s.max_dd, 2, false)}`,
       `BTC ${percentOf(s.ann_vol, 1, false)}`,
     ]);
     // Each line sits inside the cell of the figure it compares: one per headline label, in order.
