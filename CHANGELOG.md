@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.133.162.54] - 2026-12-23 — Phase 305 ACCESSLOCK follow-up: an erasure also covers the sign-in identity and personal text, and browser roles read fewer internal columns
+
+**Merging applies two migrations to TEST and then to PROD.** It merges only after PR-2's app release is deployed. The apply itself changes no existing row.
+
+### Fixed
+- **Erasing an allocator with a decision made from the match queue no longer fails.** The kept decision pointed at a match candidate, the foreign key refused the delete, and the whole erasure rolled back. `sanitize_user` now clears that link first.
+
+### Security
+- **An erasure removes the sign-in identity, open one-time tokens, unfinished sign-ins and second factors** (`20261223060000_sanitize_user_erases_identity_and_text.sql`), so the address can register again as a new account. The banned `auth.users` row stays for its foreign keys.
+- **An erasure blanks the user's own text on rows that stay**, among them intro requests, where the manager is the counterparty, and match decisions. It deletes rows that are only about the user: recorded outcomes, portfolio positions, alerts, derived portfolio figures, uploaded documents, invites and contact forms sent with the address. It also clears a stored credential copy that no key leads to.
+- **These statements run on every call**, so approving again removes what was written after the first erasure. The migration header lists every table as removed, blanked or kept, with the reason.
+- **Visitors no longer read six internal columns of a strategy, and no browser role reads the internal note on an intro request** (`20261223050000_narrow_client_column_reads.sql`).
+
+### Changed
+- **Approving a deletion request also deletes the user's data-export files from storage.** If that fails, the request stays open, the admin sees why and can approve again.
+- ADR-0024 records the changed erasure rules.
+
+### Tests
+- New gate `test_sanitize_user_personal_text.sql`, twenty-five arms, one per new statement, and two new arms in `test_direct_database_access.sql`. The eight existing `sanitize_user` twins edit the new body.
+- A live test registers the same address again after an erasure and signs in.
+- Censuses moved: `FILES_FLOOR` 113 -> 114, `ARMS_FLOOR` 1432 -> 1459, the `sql-tests` floors 49 -> 50 and 879 -> 906.
+
+### Notes
+- An access token issued before an erasure stays valid for up to an hour. Strategy, portfolio and note text rewritten in that hour is not cleared by a second approval.
+
 ## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
 
 **Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.

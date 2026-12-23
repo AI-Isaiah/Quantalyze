@@ -2,7 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261222230000_sanitize_user_erases_derived_book.sql
+-- source migration: 20261223060000_sanitize_user_erases_identity_and_text.sql
 CREATE OR REPLACE FUNCTION public.sanitize_user(p_user_id UUID)
 RETURNS BOOLEAN
 LANGUAGE plpgsql
@@ -12,6 +12,7 @@ AS $$
 DECLARE
   v_already_sanitized BOOLEAN;
   v_target_email      TEXT;
+  v_target_name       TEXT;
   v_orphan_count      INTEGER := 0;
   v_orphan_org_id     UUID;
 BEGIN
@@ -34,6 +35,60 @@ BEGIN
     RETURN FALSE;
   END IF;
 
+  -- Phase 305: personal text, raw payloads and the sign-in identity. On every call, because an access token outlives the
+  -- erasure by up to an hour and could write some of it again; a second call then removes it. A row another person or a
+  -- published track record depends on stays and loses its text; a row that is only about the subject goes. The migration
+  -- header lists what is kept.
+  -- Before the batches go: a kept decision made from the match queue points at a candidate, and that link would
+  -- refuse the delete and with it the whole erasure.
+  UPDATE match_decisions SET candidate_id = NULL
+   WHERE allocator_id = p_user_id AND candidate_id IS NOT NULL;
+  -- The manager is the counterparty, so the row stays with its strategy, status and dates.
+  UPDATE contact_requests SET
+    message            = NULL,
+    admin_note         = NULL,
+    founder_notes      = NULL,
+    allocation_amount  = NULL,
+    partner_tag        = NULL,
+    mandate_context    = NULL,
+    portfolio_snapshot = NULL
+  WHERE allocator_id = p_user_id;
+  -- Deleted, not blanked: a CHECK bounds allocated_at to the last 365 days, and any UPDATE of an older row fails on it.
+  DELETE FROM bridge_outcomes WHERE allocator_id = p_user_id;
+  UPDATE match_decisions SET founder_note = NULL
+   WHERE allocator_id = p_user_id AND founder_note IS NOT NULL;
+  DELETE FROM scenario_commit_idempotency WHERE allocator_id = p_user_id;
+  -- Deleted, so the daily sync has no portfolio left to compute figures for.
+  DELETE FROM portfolio_strategies WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);
+  UPDATE allocation_events SET notes = NULL
+   WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id) AND notes IS NOT NULL;
+  DELETE FROM portfolio_alerts WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);
+  DELETE FROM portfolio_analytics WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);
+  DELETE FROM relationship_documents
+   WHERE uploaded_by = p_user_id OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);
+  UPDATE funding_fees SET raw_data = NULL
+   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND raw_data IS NOT NULL;
+  UPDATE reconciliation_reports SET discrepancies = '[]'::jsonb
+   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND discrepancies <> '[]'::jsonb;
+  UPDATE compute_jobs SET last_error = NULL
+   WHERE last_error IS NOT NULL
+     AND (allocator_id = p_user_id
+          OR strategy_id  IN (SELECT id FROM strategies WHERE user_id = p_user_id)
+          OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id));
+  UPDATE strategy_verifications SET errors = NULL
+   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND errors IS NOT NULL;
+  -- Also cleared when a strategy stops using a key; this reaches a copy whose strategy no key feeds any more.
+  UPDATE strategy_verifications SET encrypted_credentials = NULL
+   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND encrypted_credentials IS NOT NULL;
+  -- Supabase Auth does not need these for a banned account, and while the identity stays the address cannot be
+  -- registered again. The auth.users row stays for the foreign keys.
+  DELETE FROM auth.identities WHERE user_id = p_user_id;
+  DELETE FROM auth.one_time_tokens WHERE user_id = p_user_id;
+  DELETE FROM auth.flow_state WHERE user_id = p_user_id;
+  DELETE FROM auth.mfa_factors WHERE user_id = p_user_id;
+  UPDATE auth.users SET email_change = '', phone_change = ''
+   WHERE id = p_user_id AND (email_change <> '' OR phone_change <> '');
+
   IF v_already_sanitized THEN
     -- Phase 303 ERASEBOOK: a repeat call also removes a scenario or a derived row that got in after the first erasure.
     DELETE FROM scenarios WHERE allocator_id = p_user_id;
@@ -41,7 +96,7 @@ BEGIN
     RETURN FALSE;
   END IF;
 
-  SELECT email INTO v_target_email FROM profiles WHERE id = p_user_id;
+  SELECT email, display_name INTO v_target_email, v_target_name FROM profiles WHERE id = p_user_id;
 
   -- audit-2026-05-07 H-0908 + H-0909 (preserved): sole-admin organization
   -- detection with audit emission.
@@ -198,6 +253,18 @@ BEGIN
     -- invariant this DELETE upholds.
     DELETE FROM notification_dispatches
      WHERE LOWER(recipient_email) = LOWER(v_target_email);
+
+    -- Phase 305: rows kept under the address, or that name the subject in someone else's email log.
+    DELETE FROM organization_invites WHERE LOWER(email) = LOWER(v_target_email);
+    DELETE FROM for_quants_leads WHERE LOWER(email) = LOWER(v_target_email);
+    -- The address matches as a whole cc value, alone or in a list. A name matches only in the two emails whose subject carries one. A
+    -- founder alert names nobody, and its subject and metadata drive its re-send.
+    UPDATE notification_dispatches SET subject = NULL, metadata = NULL, error = NULL
+     WHERE notification_type <> 'founder_alert'
+       AND (position('"' || LOWER(v_target_email) || '"' IN LOWER((metadata->'cc')::text)) > 0
+            OR (notification_type IN ('allocator_admin_intro', 'manager_admin_intro')
+                AND (starts_with(subject, 'Introduction: ' || v_target_name || ' — ')
+                     OR starts_with(subject, 'Allocator introduction: ' || v_target_name || ' → '))));
   END IF;
 
   UPDATE portfolios SET

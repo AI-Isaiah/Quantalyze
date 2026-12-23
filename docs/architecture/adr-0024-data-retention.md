@@ -141,6 +141,13 @@ of the matrix — migration 055 does NOT touch audit rows. The rationale:
   `sanitize_user` tried — so the PRESERVE decision is enforced
   structurally, not by convention.
 
+**Changed 2026-12-23 (Phase 305, migration 20261223060000).** The original matrix preserved
+`contact_requests` and `match_decisions` whole. Both rows still stay, because the manager is the
+counterparty, but the erased user's text on them goes. Their recorded outcomes and portfolio positions
+are deleted. The sign-in identity goes too, so the address can
+register again, and the approve route deletes the user's data-export files from storage; if that
+fails, the request stays open and can be approved again. The header of that migration lists every table as removed, blanked or kept, with the reason.
+
 Retention policy applies to anonymized rows identically to non-anonymized
 rows. A deleted-at-day-30 user has their audit rows moved to cold at
 year 2 and purged at year 7, exactly like any other user.

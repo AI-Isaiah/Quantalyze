@@ -969,3 +969,14 @@ that stops using its key loses the credential copy on its verifications, and no 
 A DATED reading: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 82/82/0` for test_key_lifecycle_tombstone.sql. `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip
 `SENTINEL_FLOOR` 48 -> 49 and `ARMS_FLOOR` 860 -> 879. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
 not a live constant.
+
+**2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261223050000).** Two twinned arms join `test_direct_database_access.sql` (14 -> 16):
+`ST-COLS` and `CR-NOTE` pin which strategy and intro request columns a client role selects. New lane fixture
+`53-fixture-client-column-reads.sql`. A DATED reading: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1434/0`; the `--file` run of the gate printed `arms: 16/16/0`. `ARMS_FLOOR` 1432 -> 1434
+(`WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 879 -> 881. This entry is history, not a live constant.
+
+**2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261223060000).** One new gate file, `test_sanitize_user_personal_text.sql` (25 twinned arms): one arm per statement
+that `sanitize_user` gained, plus `E-RUN`, `E-KEEP` and `E-REPEAT`. New lane fixture `54-fixture-sanitize-personal-text.sql`.
+A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1459/0`; the `--file` run of the new gate printed `arms: 25/25/0`. `FILES_FLOOR` 113 -> 114,
+`ARMS_FLOOR` 1434 -> 1459 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip `SENTINEL_FLOOR` 49 -> 50 and `ARMS_FLOOR`
+881 -> 906. This entry is history, not a live constant.

@@ -1,12 +1,13 @@
 -- Test: the client roles reach only the rows and functions they need when they talk to the database
--- directly (Phase 305 ACCESSLOCK, PR-1).
--- Guards migration 20261223010000_tighten_direct_database_access.sql.
+-- directly (Phase 305 ACCESSLOCK).
+-- Guards migrations 20261223010000_tighten_direct_database_access.sql and
+-- 20261223050000_narrow_client_column_reads.sql.
 --
 -- WHY THIS FILE EXISTS. The pages and routes check who is asking, but the database API answers anon
 -- and authenticated on its own terms: row-level security and grants are the only control there. This
 -- gate re-reads that state on every run, so a later migration that widens it goes RED here.
 --
--- THE FOURTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
+-- THE SIXTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
 --   FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC   four server-only functions are not callable by
 --                 anon or authenticated.
 --   FN-SVC        service_role still calls all four.
@@ -22,6 +23,9 @@
 --   CR-UPDATE     the strategy's owner cannot UPDATE an intro request directly.
 --   CR-INSERT     a signed-in INSERT of an intro request names only the columns /api/intro writes.
 --   CR-KEEP       the owner still reads that request, and service_role still updates it.
+--   ST-COLS       a visitor selects none of six strategy columns no public page shows, and still selects
+--                 user_id, which row policies read as the caller.
+--   CR-NOTE       no client role selects the admin's note on an intro request; the other columns stay.
 --
 -- pgTAP is NOT installed (CLAUDE.md): plain PL/pgSQL with RAISE. One transaction, ending in ROLLBACK,
 -- so nothing is left behind.
@@ -30,7 +34,7 @@
 --
 -- Every twin is a post-apply `sql` step: an edit of the migration would trip its own verification
 -- block during the apply and the gate would never run. Schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","scripts/pg-lane/fixtures/53-fixture-client-column-reads.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql","supabase/migrations/20261223050000_narrow_client_column_reads.sql"]}
 
 BEGIN;
 
@@ -280,7 +284,29 @@ BEGIN
       v_n, has_table_privilege('service_role', 'public.contact_requests', 'UPDATE');
   END IF;
 
-  RAISE NOTICE 'ALL 14 ARMS EXECUTED (FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC, FN-SVC, DEFAULT-FN, CENSUS-ANON, CENSUS-AUTH, PS-ANON, PS-OTHER, PS-OWNER, CR-UPDATE, CR-INSERT, CR-KEEP)';
+  -- ===== ARM ST-COLS - a visitor selects only the strategy columns a public page shows =====
+  -- RED-UNDER: GRANT SELECT on review_note TO anon.
+  -- RED-UNDER-M: {"arm":"ST-COLS","apply":[{"kind":"sql","stmt":"GRANT SELECT (review_note) ON TABLE public.strategies TO anon"}]}
+  SELECT string_agg(a.attname::text, ', ' ORDER BY a.attname::text COLLATE "C") INTO v_bad
+    FROM pg_attribute a
+   WHERE a.attrelid = 'public.strategies'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+     AND a.attname IN ('review_note', 'wizard_session_id', 'public_contact_email', 'tenant_id', 'partner_tag', 'fingerprint')
+     AND has_column_privilege('anon', a.attrelid, a.attnum, 'SELECT');
+  IF v_bad IS NOT NULL OR NOT has_column_privilege('anon', 'public.strategies', 'user_id', 'SELECT') THEN
+    RAISE EXCEPTION 'TEST FAILED (ST-COLS): anon can SELECT these strategies columns: % (expected none), or lost user_id', COALESCE(v_bad, 'none');
+  END IF;
+
+  -- ===== ARM CR-NOTE - no client role selects the admin's note on an intro request =====
+  -- RED-UNDER: GRANT SELECT on the whole table TO authenticated, which brings the note back.
+  -- RED-UNDER-M: {"arm":"CR-NOTE","apply":[{"kind":"sql","stmt":"GRANT SELECT ON TABLE public.contact_requests TO authenticated"}]}
+  IF has_column_privilege('anon', 'public.contact_requests', 'admin_note', 'SELECT')
+     OR has_column_privilege('authenticated', 'public.contact_requests', 'admin_note', 'SELECT')
+     OR NOT has_column_privilege('authenticated', 'public.contact_requests', 'founder_notes', 'SELECT')
+     OR NOT has_column_privilege('service_role', 'public.contact_requests', 'admin_note', 'SELECT') THEN
+    RAISE EXCEPTION 'TEST FAILED (CR-NOTE): contact_requests.admin_note must be selectable by service_role only, and founder_notes must stay readable by authenticated';
+  END IF;
+
+  RAISE NOTICE 'ALL 16 ARMS EXECUTED (FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC, FN-SVC, DEFAULT-FN, CENSUS-ANON, CENSUS-AUTH, PS-ANON, PS-OTHER, PS-OWNER, CR-UPDATE, CR-INSERT, CR-KEEP, ST-COLS, CR-NOTE)';
 END $$;
 
 ROLLBACK;
