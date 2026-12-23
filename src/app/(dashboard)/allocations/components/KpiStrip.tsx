@@ -9,6 +9,7 @@ import type { ComputedMetrics } from "@/lib/scenario";
 import { KpiPanel, type KpiPanelCell } from "@/components/kpi/KpiPanel";
 import { Term } from "@/components/ui/Term";
 import type { TermContext, TermKey } from "@/lib/glossary";
+import type { CalendarFigures } from "../lib/calendar-figures";
 
 /**
  * Phase 09.1 / Plan 06 (D-09): designer-aligned KPI strip.
@@ -39,6 +40,9 @@ import type { TermContext, TermKey } from "@/lib/glossary";
  * precedence per the precedence rules below.
  */
 
+/** 311 D-02: the engine's metrics plus the two figures whose cells name a period. */
+export type KpiStripMetrics = ComputedMetrics & CalendarFigures;
+
 /**
  * 09.1-REVIEW IN-06 — narrow the analytics prop to the exact denormalized
  * shape this component reads. The shape is NOT `PortfolioAnalytics` from
@@ -60,7 +64,7 @@ export interface KpiStripAnalytics {
 
 interface KpiStripProps {
   analytics: KpiStripAnalytics | null;
-  metrics: ComputedMetrics;
+  metrics: KpiStripMetrics;
   /**
    * Selected timeframe label. Retained for forward-compat with callers that
    * still pass it; not currently rendered in the 4-cell shape (the designer
@@ -104,14 +108,14 @@ interface KpiStripProps {
    * `ComputedMetrics` from `computeScenario()`. Null suppresses the
    * scenario primary + delta pills (cells fall back to the live path).
    */
-  scenarioMetrics?: ComputedMetrics | null;
+  scenarioMetrics?: KpiStripMetrics | null;
   /**
    * Phase 10 / 10-04. Required when mode="scenario": the live baseline
    * `ComputedMetrics` for delta computation (`scenarioMetrics[k] - liveMetrics[k]`).
    * Null suppresses the delta pill (graceful degradation) but the scenario
    * primary still renders.
    */
-  liveMetrics?: ComputedMetrics | null;
+  liveMetrics?: KpiStripMetrics | null;
   /**
    * Phase 170 / SC1-LAYERS. Passed through to KpiPanel. Omitted keeps the
    * panel's own default ("cards"), so every existing caller stays
@@ -162,6 +166,7 @@ const STALE_SUB = "Last sync stale — awaiting next update";
 // (MonteCarloSection), cut to tile length. A module constant, not an inline JSX
 // attribute, so the copy census sees no new literal (RESEARCH Pitfall 3).
 const BLANK_SLATE_SUB = "Add strategies to the scenario first.";
+const YTD_UNCOVERED_SUB = "Not available: the window starts after January 1.";
 const AVG_RHO_HONEST_NULL_SUB =
   "Requires per-holding correlation data (pending)";
 const AVG_RHO_LOADED_SUB = "average pairwise correlation across holdings";
@@ -246,6 +251,8 @@ const KPI_DIRECTION: Record<string, KpiDirection> = {
   sortino: "up-good",
   score: "up-good",
   max_drawdown: "up-good", // see deviation note above
+  ytd_twr: "up-good",
+  max_drawdown_12m: "up-good",
   volatility: "down-good",
   avg_correlation: "down-good",
   avg_pairwise_correlation: "down-good",
@@ -266,6 +273,8 @@ const KPI_NOISE_FLOOR: Record<string, number> = {
   twr: 0.01,
   cagr: 0.01,
   max_drawdown: 0.01,
+  ytd_twr: 0.01,
+  max_drawdown_12m: 0.01,
   volatility: 0.01,
 };
 
@@ -364,12 +373,11 @@ export function KpiStrip({
 
   // 4-cell return-form sources (D-09 · Phase 64 / PRESENT-01 removed the AUM
   // cell — a position-space dollar figure — so the strip is return-form only):
-  //  - YTD TWR: prefer analytics.ytd_twr; fall back to ComputedMetrics.twr
-  //    so the existing legacy caller's `metrics` payload still wires in.
+  //  - YTD TWR: analytics.ytd_twr, else metrics.ytd_twr. NEVER metrics.twr: that
+  //    is the whole-period return, and printing it here was 311's problem 4.
   //  - Sharpe: prefer analytics.sharpe; fall back to metrics.sharpe.
-  //  - Max DD 12m: prefer analytics.max_drawdown_12m; fall back to
-  //    metrics.max_drawdown so the legacy "all-time max DD" still renders
-  //    if the 12m field isn't present yet.
+  //  - Max DD 12m: analytics.max_drawdown_12m, else metrics.max_drawdown_12m.
+  //    Never the all-time metrics.max_drawdown, for the same reason.
   //  - Avg |ρ|: prefer analytics.avg_correlation, then fall back to
   //    metrics.avg_pairwise_correlation (review-pass P2 fix — parallel to
   //    Plan 10's `metricKey: "avg_pairwise_correlation"` scenario-mode
@@ -379,11 +387,11 @@ export function KpiStrip({
   //    surfaces the engine-computed value when present, otherwise both
   //    paths resolve to null → honest pending-copy below.
   const ytdValue: number | null =
-    analytics?.ytd_twr ?? metrics?.twr ?? null;
+    analytics?.ytd_twr ?? metrics?.ytd_twr ?? null;
   const sharpeValue: number | null =
     analytics?.sharpe ?? metrics?.sharpe ?? null;
   const maxDdValue: number | null =
-    analytics?.max_drawdown_12m ?? metrics?.max_drawdown ?? null;
+    analytics?.max_drawdown_12m ?? metrics?.max_drawdown_12m ?? null;
   const avgRhoValue: number | null =
     analytics?.avg_correlation ?? metrics?.avg_pairwise_correlation ?? null;
 
@@ -402,6 +410,12 @@ export function KpiStrip({
     !warmingUp &&
     !allKeysStale &&
     scenarioMetrics != null;
+
+  // The scenario has returns, but none reaching back to 1 January: say why there is a dash.
+  const scenarioYtdUncovered =
+    scenarioActive &&
+    scenarioMetrics?.ytd_twr == null &&
+    (scenarioMetrics?.portfolio_daily_returns?.length ?? 0) > 0;
 
   // SFH-R2-M3: the pair coverage of the Avg |ρ| the cell DISPLAYS — the
   // scenario engine's matrix when the scenario primary shows, else the live
@@ -465,8 +479,11 @@ export function KpiStrip({
       label: "YTD TWR",
       raw: allKeysStale ? null : ytdValue,
       formatted: formatPercent(allKeysStale ? null : ytdValue),
-      sub: resolveSub(ytdValue, "year-to-date time-weighted return"),
-      metricKey: "twr",
+      sub: resolveSub(
+        ytdValue,
+        scenarioYtdUncovered ? YTD_UNCOVERED_SUB : "year-to-date time-weighted return",
+      ),
+      metricKey: "ytd_twr",
       term: "twr",
     },
     {
@@ -486,7 +503,7 @@ export function KpiStrip({
       raw: allKeysStale ? null : maxDdValue,
       formatted: formatPercent(allKeysStale ? null : maxDdValue),
       sub: resolveSub(maxDdValue, "worst peak-to-trough in last 12 months"),
-      metricKey: "max_drawdown",
+      metricKey: "max_drawdown_12m",
       term: "max_drawdown",
       termContext: "last12m",
     },
@@ -542,7 +559,7 @@ export function KpiStrip({
       // R3-SFH-1: the impossible-drawdown test covers BOTH operands, not only the one the cell
       // prints. A scenario value or a live baseline that PRINTS above zero is impossible data, so
       // no delta is derived from it and the tooltip does not print it.
-      const isDd = metricKey === "max_drawdown";
+      const isDd = metricKey === "max_drawdown_12m";
       const scenImpossible = isDd && showScenarioPrimary && isImpossibleDrawdown(scenVal);
       const liveImpossible = isDd && showScenarioPrimary && isImpossibleDrawdown(liveVal);
       const liveCellImpossible =
@@ -590,7 +607,7 @@ export function KpiStrip({
         valueClassName: valueColorClass(
           primaryRaw,
           metricKey === "sharpe" || metricKey === "avg_pairwise_correlation" ? 1 : 100,
-          metricKey === "max_drawdown",
+          isDd,
         ),
         children: (
           <>

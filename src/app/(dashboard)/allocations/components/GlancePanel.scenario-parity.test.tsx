@@ -6,16 +6,18 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 vi.mock("server-only", () => ({}));
 
 import { GlancePanel } from "./GlancePanel";
-import { KpiStrip } from "./KpiStrip";
+import { KpiStrip, type KpiStripMetrics } from "./KpiStrip";
 import { liveBookFigures } from "../lib/book-figures";
 import { emptyLiveBaselineMetrics } from "@/lib/queries";
-import type { ComputedMetrics } from "@/lib/scenario";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 // ---------------------------------------------------------------------------
 // Phase 198 plan 01 (D-06, SC-2): one payload, two surfaces. The glance's
-// YTD TWR, Sharpe and Max DD 12m cells must print the same strings, in the
-// same tone, as Scenario's live-book KpiStrip. The strip is rendered as
+// Sharpe cell must print the same string, in the same tone, as Scenario's
+// live-book KpiStrip. 311 D-02: YTD TWR and Max DD 12m left this comparison,
+// because the strip now reads real calendar windows of the composed daily series
+// while this panel still prints the baseline's whole-period figures; phase 293
+// moves the panel onto the same series. The strip is rendered as
 // ScenarioComposer renders it when no scenario is active, with the module's
 // gated Sharpe in `metrics` (the composer's `liveMetricsForStrip`; the
 // composer's own prop is pinned in ScenarioComposer.test.tsx).
@@ -82,7 +84,7 @@ function stripValue(strip: HTMLElement, label: string): Element {
   return value;
 }
 
-describe("GlancePanel and Scenario's live strip print one set of strings (198 SC-2)", () => {
+describe("GlancePanel and Scenario's live strip print one Sharpe (198 SC-2)", () => {
   afterEach(() => cleanup());
 
   it.each(CASES)("$name", (c) => {
@@ -101,7 +103,9 @@ describe("GlancePanel and Scenario's live strip print one set of strings (198 SC
       equity_curve: [],
       effective_start: null,
       effective_end: null,
-    } as ComputedMetrics;
+      ytd_twr: null,
+      max_drawdown_12m: null,
+    } as KpiStripMetrics;
 
     const { container: stripHost } = render(
       <KpiStrip
@@ -116,21 +120,8 @@ describe("GlancePanel and Scenario's live strip print one set of strings (198 SC
       />,
     );
     const strip = stripHost as HTMLElement;
-    const stripCells = {
-      ytd: stripValue(strip, "YTD TWR"),
-      sharpe: stripValue(strip, "Sharpe"),
-      maxdd: stripValue(strip, "Max DD 12m"),
-    };
-    const stripPrinted = {
-      ytd: printed(stripCells.ytd),
-      sharpe: printed(stripCells.sharpe),
-      maxdd: printed(stripCells.maxdd),
-    };
-    const stripTone = {
-      ytd: tone(stripCells.ytd),
-      sharpe: tone(stripCells.sharpe),
-      maxdd: tone(stripCells.maxdd),
-    };
+    const stripSharpe = stripValue(strip, "Sharpe");
+    const expected = { text: printed(stripSharpe), tone: tone(stripSharpe) };
     cleanup();
 
     render(
@@ -141,15 +132,9 @@ describe("GlancePanel and Scenario's live strip print one set of strings (198 SC
         noteBelow={false}
       />,
     );
-    for (const [key, id] of [
-      ["ytd", "glance-ytd"],
-      ["sharpe", "glance-sharpe"],
-      ["maxdd", "glance-maxdd"],
-    ] as const) {
-      const cell = screen.getByTestId(id);
-      expect(printed(cell), `${key} string`).toBe(stripPrinted[key]);
-      expect(tone(cell), `${key} tone`).toBe(stripTone[key]);
-    }
+    const cell = screen.getByTestId("glance-sharpe");
+    expect(printed(cell), "sharpe string").toBe(expected.text);
+    expect(tone(cell), "sharpe tone").toBe(expected.tone);
   });
 
   it("the cases are not vacuous: the 60-day Sharpe really is withheld and the full one is not", () => {

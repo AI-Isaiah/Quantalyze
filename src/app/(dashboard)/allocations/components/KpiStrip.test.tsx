@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { KpiStrip } from "./KpiStrip";
 import { termDefinition } from "@/lib/glossary";
-import type { ComputedMetrics } from "@/lib/scenario";
+import type { KpiStripMetrics } from "./KpiStrip";
 import { captureToSentry } from "@/lib/sentry-capture";
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
@@ -25,16 +25,18 @@ vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
  * Fixture builder mirrors the warmup test for consistency.
  */
 
-// Empty ComputedMetrics skeleton — all numerics null so cells default to
+// Empty KpiStripMetrics skeleton — all numerics null so cells default to
 // the analytics-derived path or fall through to em-dash.
-const EMPTY_METRICS: ComputedMetrics = {
+const EMPTY_METRICS: KpiStripMetrics = {
   n: 0,
   twr: null,
+  ytd_twr: null,
   cagr: null,
   volatility: null,
   sharpe: null,
   sortino: null,
   max_drawdown: null,
+  max_drawdown_12m: null,
   max_dd_days: null,
   correlation_matrix: null,
   avg_pairwise_correlation: null,
@@ -472,7 +474,7 @@ describe("KpiStrip — an impossible drawdown on either scenario operand (170.6 
     vi.mocked(captureToSentry).mockClear();
   });
 
-  const GOOD: ComputedMetrics = { ...EMPTY_METRICS, n: 252, twr: 0.15, max_drawdown: -0.08 };
+  const GOOD: KpiStripMetrics = { ...EMPTY_METRICS, n: 252, ytd_twr: 0.15, max_drawdown_12m: -0.08 };
 
   function scenarioStrip(scenarioMaxDd: number, liveMaxDd: number) {
     return (
@@ -482,8 +484,8 @@ describe("KpiStrip — an impossible drawdown on either scenario operand (170.6 
         timeframe="ALL"
         snapshotCount={30}
         mode="scenario"
-        scenarioMetrics={{ ...GOOD, max_drawdown: scenarioMaxDd }}
-        liveMetrics={{ ...GOOD, max_drawdown: liveMaxDd }}
+        scenarioMetrics={{ ...GOOD, max_drawdown_12m: scenarioMaxDd }}
+        liveMetrics={{ ...GOOD, max_drawdown_12m: liveMaxDd }}
       />
     );
   }

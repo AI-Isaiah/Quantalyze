@@ -191,7 +191,7 @@ import {
   solveLeverageForMaxDD,
   type SolveLeverageResult,
 } from "../lib/solve-leverage";
-import { KpiStrip } from "./KpiStrip";
+import { KpiStrip, type KpiStripMetrics } from "./KpiStrip";
 import { isKnownRebuildReason } from "./EquityHistoryRebuilding";
 // `toWealth` stays (the scenario wealth series builder, imported from
 // ../widgets/performance/EquityChart); EquityChart +
@@ -215,6 +215,7 @@ import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
 import type { ProvenanceTier } from "@/lib/design-tokens/trust-tier";
 import { deriveProvenance } from "../lib/provenance";
 import { liveBookFigures } from "../lib/book-figures";
+import { calendarFigures } from "../lib/calendar-figures";
 import { constituentCell, constituentFigure, parseConstituentRecord, UNKNOWN_CONSTITUENT_FIGURE, type ConstituentFigure, type SettledMetrics } from "../lib/constituent-figure";
 import { CoverageTimeline } from "./CoverageTimeline";
 import { DefaultChangeNote } from "./DefaultChangeNote";
@@ -1217,7 +1218,7 @@ export function ScenarioComposer({
   >({});
 
   // ---------------------------------------------------------------------------
-  // Phase 57 (WINDOW-01/04/05, POLISH-01) — the coverage window [winStart,winEnd].
+  // Phase 57 (WINDOW-01/04/05, POLISH-01) — the coverage window.
   //
   // This is the ANALYTICAL blend window (which strategies are members), a
   // SEPARATE axis from: the rolling-metrics `rollingWindow` above (63/126/252
@@ -1225,26 +1226,10 @@ export function ScenarioComposer({
   // view pan, persist=false), and per-strategy `startDates` (legacy include-from).
   // POLISH-01 (LOCKED) forbids conflating any of them.
   //
-  // VIEW-SEED state (Phase 59 / review CR-01 split): winStart/winEnd carry the
-  // NON-persisted intersection auto-default (WINDOW-01) and the reopen seed.
-  // The EXPLICITLY-applied window is persisted in `scenario.draft.window` (the
-  // v3 draft field) via the applyWindow write-through; `coverageWindow` below
-  // prefers the draft's window over this local seed. The values are ISO
-  // "YYYY-MM-DD" strings (the engine + scenario-window helpers all compare
-  // lexicographically); Date conversion happens ONLY at the CustomRangePicker
-  // boundary via dateday helpers.
-  //
-  // Null default: an empty intersection (`defaultWindowFor` === null) seeds no
-  // window, leaving the engine on the union-when-absent path (the WINDOW-06
-  // guided-fix banner is Plan 03).
-  const [winStart, setWinStart] = useState<string | null>(null);
-  const [winEnd, setWinEnd] = useState<string | null>(null);
-  // Pitfall 3 — the intersection default is a one-time SEED (and the "Common
-  // period" preset target), never a controlled value. Once the user sets a
-  // window (preset or picker) this flag is true and the render-time seed never
-  // re-snaps their choice. State, not a ref: the seed below reads it during
-  // render, which the react-hooks/refs lint forbids for a ref.
-  const [windowTouched, setWindowTouched] = useState(false);
+  // It has NO state of its own here (311 D-01): a window the user applied lives in
+  // `scenario.draft.window`, and without one `coverageWindow` below derives the
+  // common period of the selected strategies.
+  // ---------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
   // Phase 151 AUM-01 — the Scenario AUM input's text state.
@@ -1252,8 +1237,8 @@ export function ScenarioComposer({
   // The DRAFT is the authority (`draft.manualAumUsd`); this holds only the raw
   // keystrokes between commits, because the user must be able to type through
   // intermediate states ("5", "50", "500000") that are not yet a value. It is
-  // SEEDED from the draft/live sum while untouched and never re-snapped after —
-  // the exact `windowTouched` idiom (Pitfall 3): a controlled mirror would
+  // SEEDED from the draft/live sum while untouched and never re-snapped after:
+  // a controlled mirror would
   // re-snap the allocator's override every time a holdings refresh moved the
   // live sum.
   // -------------------------------------------------------------------------
@@ -1290,7 +1275,7 @@ export function ScenarioComposer({
     // 151 UAT / specialist SP-C1 — the AUM seed gate is a FOURTH per-open twin
     // and belongs on this one seam, not at each call site. It was released only
     // in `handleReset`, so `openSavedScenario` (which re-seeds every other twin:
-    // leverage here, the window via resetWindowToDefaultOnReopen) left it set.
+    // leverage here, the window via the replaced draft) left it set.
     // `hydrateFromSaved` REPLACES the draft, so a touched input kept DISPLAYING
     // the previous draft's override while every dollar figure on screen came
     // from the reopened draft — and a bare focus→blur (the WR-04 gesture, which
@@ -1770,34 +1755,6 @@ export function ScenarioComposer({
   // Phase 23 / PERSIST-02 — Save / Update / Save-as-new + codec-trichotomy Open.
   // -------------------------------------------------------------------------
 
-  // Seed the composer-local window VIEW state only (NO draft write). Used by
-  // the reopen path (openSavedScenario), where the saved window is ALREADY in
-  // the hydrated draft — routing the reopen through the write-through mutator
-  // would rebase a DRIFTED (fingerprint-mismatched) draft onto the default via
-  // `baseOf` and clobber the just-opened scenario. Gesture call sites use
-  // applyWindow (below) instead.
-  const seedWindowLocal = useCallback(
-    (range: { start: string; end: string }) => {
-      setWindowTouched(true);
-      setWinStart(range.start);
-      setWinEnd(range.end);
-    },
-    [],
-  );
-
-  // v1.5 PERSIST-01 — reopen an UPGRADED-v2 (windowless) draft. Clearing the
-  // window state AND un-touching the flag lets the WINDOW-01 auto-default seed
-  // (below) fire once the newly-hydrated draft's `selectedSpans` recompute,
-  // seeding the intersection ("common period") — exactly the default rule the
-  // provenance note explains. This is the mirror of applyWindow: applyWindow
-  // pins an explicit (v3) window and BLOCKS the auto-default; this releases the
-  // gate so the intersection default takes over for a pre-window draft.
-  const resetWindowToDefaultOnReopen = useCallback(() => {
-    setWindowTouched(false);
-    setWinStart(null);
-    setWinEnd(null);
-  }, []);
-
   // WEIGHTS-02 (Phase 112, Pitfall 1) — the per-key `api_key_id`s whose stored
   // leverage must survive Save. Folded into `pruneLeverageToDraftRefs` at both
   // Save call sites so a leverage-only edit on an INCLUDED per-key source (no
@@ -1837,17 +1794,8 @@ export function ScenarioComposer({
     // v1.6 MEMBER-04 — a reset drops the reopened membership too, so the
     // ineligible-member disclosure must not linger onto the fresh live book.
     setShowMembershipNote(false);
-    // Review WR-01 — clear the window state too: a reopened scenario's saved
-    // window (applied via seedWindowLocal, windowTouched=true) is
-    // prior-open context and must not narrow the fresh live-book draft.
-    // Releasing the gate lets the WINDOW-01 auto-default seed re-seed the
-    // intersection for the fresh draft — the same rule as any other fresh
-    // open. (The DRAFT's persisted window is already gone: scenario.reset()
-    // replaced the draft with the windowless default.) The Phase-57 "sticky by
-    // design" rationale covers deselect, not reset.
-    resetWindowToDefaultOnReopen();
-    // Phase 151 AUM-01 — the AUM seed is released on the SAME seam, for the same
-    // reason as the window: `scenario.reset()` drops `draft.manualAumUsd`, so a
+    // Phase 151 AUM-01 — the AUM seed is released here too:
+    // `scenario.reset()` drops `draft.manualAumUsd`, so a
     // touched input would keep DISPLAYING an override the fresh draft no longer
     // holds. Un-touching lets the seed effect re-seed from the fresh live sum
     // (or back to empty in blank mode). The write itself now lives in
@@ -1989,11 +1937,8 @@ export function ScenarioComposer({
       // save ("Update portfolio" is deliberately ungated on drift) would
       // persist something OTHER than what is shown. The owner's window is
       // seeded ONLY on the same condition that applies the saved draft's
-      // strategies/weights: no drift. On drift the window view state is left
-      // UNTOUCHED — the working draft did not change, so its window context
-      // (the intersection auto-default, or the user's own applied window via
-      // the seed-invalidation effect below coverageWindow) must not change
-      // either.
+      // strategies/weights: no drift. On drift the working draft did not change,
+      // so its window (its own, or the common period) does not change either.
       // CR-01 (Phase 63 review) — drift via the SHARED `isDraftDrifted`
       // predicate, the SAME helper (and the same two fingerprints) the hook's
       // storedMismatch consumes, so the reopen decision and the hook's
@@ -2118,21 +2063,9 @@ export function ScenarioComposer({
         setLeverageByRef(
           drifted ? {} : sanitizeLeverageMap(decoded.value.leverageOverrides),
         );
-        // v1.5 PERSIST-01 — seed the coverage window from the saved draft. A
-        // newer-version blob may carry a window; seed it verbatim so the
-        // read-only view recomputes at the owner's saved window. If absent (a
-        // future version that dropped it, or a windowless save), fall back to
-        // the intersection default. A readonly blob is NOT the upgraded-v2 path,
-        // so the provenance note never shows here (Pitfall 3). LOCAL seed only
-        // (review CR-01): the window is already in the hydrated draft; the
-        // write-through mutator would rebase a drifted draft onto the default.
-        // Re-review WR-01: on drift the hydrated draft is NOT the working draft
-        // (the hook falls back to the windowless default), so neither seed nor
-        // reset — the window view state tracks the unchanged working draft.
-        if (!drifted) {
-          if (decoded.value.window) seedWindowLocal(decoded.value.window);
-          else resetWindowToDefaultOnReopen();
-        }
+        // The saved window (when there is one) is already in the hydrated draft,
+        // which `coverageWindow` reads. A readonly blob is NOT the upgraded-v2 path,
+        // so the provenance note never shows here (Pitfall 3).
         setShowProvenanceNote(false);
         // A readonly (newer-version) open is not an ineligible-member disclosure
         // path; clear any lingering flag from a prior open.
@@ -2173,33 +2106,15 @@ export function ScenarioComposer({
       setLeverageByRef(
         drifted ? {} : sanitizeLeverageMap(decoded.value.leverageOverrides),
       );
-      // v1.5 PERSIST-01 — seed the coverage window from the reopened draft, then
-      // let the existing engineState memo recompute TODAY's numbers at it (no
-      // stored series is replayed — no-invented-data lock).
-      //   • DRIFTED open (re-review WR-01) → the saved draft is NOT applied
-      //     (the working draft is the windowless default), so its window must
-      //     not be seeded either: displaying/computing at the owner's window
-      //     while "Update portfolio" persists the windowless default would
-      //     save something other than what is shown. The window view state is
-      //     left untouched (it tracks the unchanged working draft); the
-      //     provenance note is suppressed — a note explaining a draft that was
-      //     not applied would be dishonest, and the drift banner is already
-      //     the honest signal.
-      //   • v3 draft WITH a window → seedWindowLocal(...) VERBATIM (this sets
-      //     windowTouched so the auto-default seed stays inert and does NOT
-      //     override the reopened window; the window itself is already in the
-      //     hydrated draft — review CR-01 — so no draft write happens here).
-      //     Provenance note stays hidden.
-      //   • upgraded-v2 draft (decode reason "upgraded_v2_chain", window
-      //     absent) → release the window gate so the auto-default effect seeds
-      //     the intersection ("common period"), AND raise the provenance note.
-      //     (v1.6 MEMBER-01 renamed the v2-upgrade reason from
-      //     "upgraded_v2_windowless" to "upgraded_v2_chain" when the double
-      //     schema bump added a second non-destructive branch.)
-      //   • any other windowless "ok" — a current-version draft saved before a
-      //     window was chosen, OR an "upgraded_v3_membership" upgrade (v3 has
-      //     windows, so it does NOT predate them) → intersection default, no
-      //     note. Only a genuinely pre-window v2 draft shows the note.
+      // v1.5 PERSIST-01 — the window needs no step here: `coverageWindow` reads the
+      // hydrated draft's window, or derives the common period when it has none, and
+      // the engineState memo recomputes TODAY's numbers at it (no stored series is
+      // replayed). On a DRIFTED open the saved draft is not applied, so neither is
+      // its window (re-review WR-01).
+      // The provenance note is raised only for an upgraded-v2 draft (decode reason
+      // "upgraded_v2_chain", window absent): any other windowless "ok" does not
+      // predate windows, and a note about a drifted draft would explain something
+      // that was not applied.
       if (drifted) {
         setShowProvenanceNote(false);
         // On drift the saved draft is NOT applied (the working draft is the
@@ -2208,10 +2123,8 @@ export function ScenarioComposer({
         setShowMembershipNote(false);
       } else {
         if (decoded.value.window) {
-          seedWindowLocal(decoded.value.window);
           setShowProvenanceNote(false);
         } else {
-          resetWindowToDefaultOnReopen();
           setShowProvenanceNote(decoded.reason === "upgraded_v2_chain");
         }
         // v1.6 MEMBER-04 ineligible disclosure — a PERSISTED member id no longer
@@ -2231,7 +2144,7 @@ export function ScenarioComposer({
       setOpenNotice(null);
       setNameInputOpen(false);
     },
-    // hydrateFromSaved/reset/seedWindowLocal/resetWindowToDefaultOnReopen are
+    // hydrateFromSaved/reset are
     // stable useCallbacks; the setters are stable; rawHoldingsSummary is the
     // LIVE-book drift reference. CR-01 — `holdingsSummary` (the presentation-
     // gated memo, `[]` in blank mode) is the GATED half of the shared drift
@@ -3658,80 +3571,31 @@ export function ScenarioComposer({
     return spans;
   }, [selectedSpanById]);
 
-  // Re-review WR-01 — the composer-local seed (winStart/winEnd) is a cached
-  // mirror of the applied window; INVALIDATE it when `draft.window` disappears
-  // out from under it. Reachable without any local gesture: another tab resets
-  // and then edits (the cross-tab sync adopts its WINDOWLESS draft here), a
-  // drifted saved-scenario open replaces a windowed working draft with the
-  // windowless default, or a live-holdings change flips the working draft to
-  // the default. Without invalidation, `coverageWindow` falls back to the
-  // stale seed and this tab displays/computes at a window no save would
-  // persist (the displayed-vs-persisted divergence the CR-01 fix exists to
-  // prevent). Clearing the seed + un-touching the gate hands the window back
-  // to the WINDOW-01 auto-default below — MUST run BEFORE that effect (React
-  // runs effects in definition order) so the re-seed lands in the SAME commit,
-  // exactly like handleReset. Local view state only (never writes the draft),
-  // so it cannot feed back into the applyWindow write-through (CR-01 scrutiny
-  // point b: nothing reactively writes `draft.window`).
-  const prevDraftWindowRef = useRef(scenario.draft.window);
-  useEffect(() => {
-    const prev = prevDraftWindowRef.current;
-    prevDraftWindowRef.current = scenario.draft.window;
-    if (prev && !scenario.draft.window) {
-      setWindowTouched(false);
-      setWinStart(null);
-      setWinEnd(null);
-    }
-  }, [scenario.draft.window]);
+  // WINDOW-01/04 — the common period: the intersection of the selected spans, both
+  // the default window and the "Common period (all in)" preset target. Null on an
+  // empty intersection, which disables the preset (WINDOW-06 seam).
+  const commonPeriodWindow = useMemo(
+    () => defaultWindowFor(selectedSpans),
+    [selectedSpans],
+  );
 
-  // WINDOW-01 — seed the default window ONCE from the intersection of the
-  // selected spans (Pitfall 3: a one-time seed + preset target, NEVER a
-  // controlled value that re-snaps a user narrow). `windowTouched` gates
-  // re-seeding: after the first non-empty seed (or any user set), the seed is
-  // inert. An empty intersection (`defaultWindowFor` === null) seeds nothing and
-  // leaves the engine on the union-when-absent path (WINDOW-06 banner is Plan 03).
+  // The applied coverage window, or null on an empty intersection. Null means "no
+  // window key": the engine stays on its own-book union-when-absent path.
   //
-  // STICKY BY DESIGN (adversarial review F1): because the window is NOT re-snapped
-  // on selection change, deselecting a strategy leaves the user's window intact.
-  // The surviving members simply re-blend over it (correct numbers), and any that
-  // no longer cover it move to the auto-excluded group with a reason; deselecting
-  // every covering member yields the honest zero-member empty state, not a wrong
-  // curve. Silently re-clamping to the new selection would override the window the
-  // user explicitly chose — a worse surprise — so recovery stays a one-click
-  // preset ("Common period" / "Full range") rather than an implicit move.
+  // 311 D-01 — ONE rule, the one a saved scenario's compare row (scenario-compare.ts)
+  // and the shared page (share-resolve.ts) apply to the same draft: the draft's own
+  // window, else the common period of the selected strategies. The default used to be
+  // copied into local state from the first render that had any span. Added strategies'
+  // returns arrive one by one, so the copy held whichever arrived first, the later
+  // ones fell out as "outside window", and the author read other figures than the
+  // people the scenario was shared with.
   //
-  // Seeded DURING RENDER ("adjust state while rendering", react.dev "You might
-  // not need an effect"), not in an effect, which the react-hooks/set-state-in-
-  // effect lint forbids. Setting `windowTouched` in the same block makes it
-  // one-shot: React re-renders at once and the guard is false.
-  if (!windowTouched) {
-    const def = defaultWindowFor(selectedSpans);
-    if (def) {
-      setWindowTouched(true);
-      setWinStart(def.start);
-      setWinEnd(def.end);
-    }
-  }
-
-  // The applied coverage window, or null when unset / empty-intersection. Null
-  // means "no window key" — the engine stays on its own-book union-when-absent
-  // path, byte-unchanged for every non-scenario caller.
-  //
-  // Review CR-01 (v1.5 PERSIST-01) — the draft's PERSISTED window is the first
-  // source of truth: an explicitly-applied window is written through into
-  // `scenario.draft` (applyWindow below), so after a tab reload or a cross-tab
-  // draft adoption the recomputed view and the payload the save handlers
-  // POST/PUT can never diverge. The composer-local seed (winStart/winEnd) is
-  // the fallback: it carries ONLY the NON-persisted intersection auto-default
-  // (WINDOW-01). Re-review WR-01 closed the two leaks where the fallback could
-  // claim a window the draft does not carry: a drifted reopen no longer seeds
-  // the owner's window (openSavedScenario), and the invalidation effect above
-  // clears a stale seed whenever `draft.window` disappears out from under it.
+  // STICKY (adversarial review F1): a window the user applied is in `draft.window`
+  // (applyWindow below) and nothing here moves it: not a selection change, not a
+  // late series. Strategies that no longer cover it go to the auto-excluded group.
   const coverageWindow = useMemo(
-    () =>
-      scenario.draft.window ??
-      (winStart && winEnd ? { start: winStart, end: winEnd } : null),
-    [scenario.draft.window, winStart, winEnd],
+    () => scenario.draft.window ?? commonPeriodWindow,
+    [scenario.draft.window, commonPeriodWindow],
   );
 
   // WINDOW mount bounds — the union span of the selected set gives the picker's
@@ -3752,23 +3616,11 @@ export function ScenarioComposer({
 
   // Review CR-01 (v1.5 PERSIST-01) — the USER-GESTURE window setter: the
   // presets, the custom picker, and the notes' "Show full range" all route
-  // here. Writes the view state AND writes the window through into
-  // `scenario.draft` (scenario.setWindow), so the localStorage autosave, the
-  // save handlers' POST/PUT payload, a minted share, and compare all carry the
-  // applied window. The WINDOW-01 intersection auto-default (effect above)
-  // deliberately does NOT write the draft — a never-touched window saves a
-  // WINDOWLESS draft, and reopen re-derives the default.
-  const applyWindow = useCallback(
-    (range: { start: string; end: string }) => {
-      seedWindowLocal(range);
-      scenario.setWindow(range);
-    },
-    // scenario.setWindow is a stable useCallback from the hook; depending on the
-    // whole `scenario` object (rebuilt every render) would destabilize this
-    // callback and, transitively, openSavedScenario (same idiom as handleReset).
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [seedWindowLocal, scenario.setWindow],
-  );
+  // here. It writes `scenario.draft`, so the localStorage autosave, the save
+  // handlers' POST/PUT payload, a minted share, and compare all carry the applied
+  // window. The common-period default is never written: a never-touched window
+  // saves a WINDOWLESS draft, and every reader derives the same default.
+  const applyWindow = scenario.setWindow;
 
   // Ship-review RT-5 — focus management for the auto-excluded Include click.
   // Clicking Include narrows the window, which re-admits the strategy: its row
@@ -3786,17 +3638,8 @@ export function ScenarioComposer({
     coverageWindowControlRef.current?.focus();
   });
 
-  // WINDOW-04/05 — the two preset targets over the selected spans. "Common
-  // period (all in)" = the intersection (defaultWindowFor); every selected
-  // strategy covers it by construction → all in. "Full range (some drop out)" =
-  // the union (unionOf); strategies whose span does not ⊇ the union drop out (via
-  // the engine's `covers` gate). Both delegate to scenario-window.ts — no
-  // re-derived interval math. `commonPeriodWindow` is null on an empty
-  // intersection, which disables the "Common period" preset (WINDOW-06 seam).
-  const commonPeriodWindow = useMemo(
-    () => defaultWindowFor(selectedSpans),
-    [selectedSpans],
-  );
+  // WINDOW-05 — "Full range (some drop out)" = the union (unionOf); strategies whose
+  // span does not ⊇ the union drop out via the engine's `covers` gate.
   const fullRangeWindow = useMemo(() => unionOf(selectedSpans), [selectedSpans]);
 
   // Coverage window injection. With the alias-collapse removed (Phase 63
@@ -4013,6 +3856,9 @@ export function ScenarioComposer({
       // window" vs "First metrics arrive in ~10–15 min"). Non-added rows have
       // no series_state entry → "available" → pre-147 behavior unchanged.
       if ((addedSeriesStateByRef[s.id] ?? "available") !== "available") continue;
+      // 311 D-04: a strategy whose returns are still loading is not outside the
+      // window either; the "Loading returns" note above the list names it.
+      if (loadingReturnsIds.has(s.id)) continue;
       const span = selectedSpanById.get(s.id) ?? null;
       out.push({
         id: s.id,
@@ -4028,7 +3874,17 @@ export function ScenarioComposer({
     coverageEligible,
     selectedSpanById,
     addedSeriesStateByRef,
+    loadingReturnsIds,
   ]);
+
+  // 311 D-04 — how many selected strategies are NOT in the figures, whatever the
+  // reason. A strategy with no data counts on the union path too, where
+  // `coverageEligible` is true for every selected one.
+  const leftOutCount = engineSet.strategies.filter(
+    (s) =>
+      engineSet.state.selected[s.id] &&
+      (!coverageEligible[s.id] || !selectedSpanById.get(s.id)),
+  ).length;
 
   // Phase 58 (COVERAGE-01) — the mini-gantt rows: one per SELECTED strategy,
   // carrying its coverage span + the in-blend/auto-excluded flag read from the
@@ -4307,9 +4163,15 @@ export function ScenarioComposer({
   // reads the silent em-dash and no later consumer of this object can paint an
   // interim-basis value. When the last leg settles Sharpe renders once, on the
   // final basis. Max drawdown and the rest are basis-invariant and stay raw.
-  const gatedBlendMetrics = useMemo<ComputedMetrics>(
+  // The two calendar cells (311 D-02) read the unrounded daily series.
+  const blendCalendarFigures = useMemo(
+    () => calendarFigures(scenarioMetrics.portfolio_daily_returns ?? []),
+    [scenarioMetrics.portfolio_daily_returns],
+  );
+  const gatedBlendMetrics = useMemo<KpiStripMetrics>(
     () => ({
       ...scenarioMetrics,
+      ...blendCalendarFigures,
       cagr: legsPending ? null : gatedValue(scenarioMetrics.cagr, blendGateState),
       volatility: legsPending
         ? null
@@ -4321,7 +4183,7 @@ export function ScenarioComposer({
         ? null
         : gatedValue(scenarioMetrics.sortino, blendGateState),
     }),
-    [scenarioMetrics, blendGateState, legsPending],
+    [scenarioMetrics, blendCalendarFigures, blendGateState, legsPending],
   );
   // ONE muted caption: the withheld reason, or the short-track note. Absent for
   // a full record, an unknown record, and an empty blend (nothing to explain).
@@ -4656,9 +4518,17 @@ export function ScenarioComposer({
     () => liveBookFigures(payload.liveBaselineMetrics),
     [payload.liveBaselineMetrics],
   );
-  const liveMetricsForStrip: ComputedMetrics = useMemo(
-    () => ({ ...liveMetricsForKpi, sharpe: liveFigures.sharpe }),
-    [liveMetricsForKpi, liveFigures],
+  // 311 D-03: the live side of the two calendar cells comes from the allocator's
+  // composed daily returns, because the baseline's `ytdTwr` is a whole-period return
+  // and its stored curve is downsampled. No own-book series (blank mode, rebuilding)
+  // or an unreadable one means no figure and no delta.
+  const liveCalendarFigures = useMemo(
+    () => calendarFigures(baselineEquityDailyReturns),
+    [baselineEquityDailyReturns],
+  );
+  const liveMetricsForStrip: KpiStripMetrics = useMemo(
+    () => ({ ...liveMetricsForKpi, ...liveCalendarFigures, sharpe: liveFigures.sharpe }),
+    [liveMetricsForKpi, liveCalendarFigures, liveFigures],
   );
 
   // 194 D-15 / D-11 (review CR-01, R3 WR-01): Sharpe is annualised, so its delta is judged
@@ -4682,15 +4552,16 @@ export function ScenarioComposer({
     : deltaRecords !== undefined
       ? gateAnnualized(deltaRecords.book)
       : "null";
-  const gatedLiveMetrics = useMemo<ComputedMetrics>(
+  const gatedLiveMetrics = useMemo<KpiStripMetrics>(
     () => ({
       ...liveMetricsForKpi,
+      ...liveCalendarFigures,
       // Phase 213 decision (d), UI-SPEC 4.3: the "Current allocation" tooltip's book
       // Sharpe reads the dash while a leg's probe is open (the delta it sits beside
       // is held).
       sharpe: legsPending ? null : gatedValue(liveFigures.sharpe, liveSharpeState),
     }),
-    [liveMetricsForKpi, liveFigures, liveSharpeState, legsPending],
+    [liveMetricsForKpi, liveCalendarFigures, liveFigures, liveSharpeState, legsPending],
   );
 
   // -------------------------------------------------------------------------
@@ -4912,7 +4783,7 @@ export function ScenarioComposer({
         ? displayDollars(liveHoldingsSum)
         : "";
 
-  // Seed the AUM input ONCE, then never again (windowTouched idiom). Book
+  // Seed the AUM input ONCE, then never again. Book
   // mode seeds from the live-holdings total — it is the allocator's real size,
   // and pre-filling it is what makes the field an OVERRIDE rather than a chore.
   // Blank mode seeds "" and NEVER "0": a zero is a claim (UI-SPEC), and a
@@ -5991,8 +5862,8 @@ export function ScenarioComposer({
           note's locked copy claims "showing the common period", so it renders
           ONLY while the ACTIVE window IS the common period — the same equality
           the DefaultChangeNote honest-gate uses. This covers BOTH honesty
-          holes: a reopened set with NO common period (WR-03 — the auto-default
-          seeds nothing, the engine runs the UNION path, the Phase-57
+          holes: a reopened set with NO common period (WR-03 — there is no
+          default window, the engine runs the UNION path, the Phase-57
           empty-intersection banner guides the user) AND any window move AFTER
           the note showed (RT-2 — Show full range / Full-range preset / custom
           picker / Include all leave the common period; the stale banner would
@@ -6066,7 +5937,11 @@ export function ScenarioComposer({
           control (a selected set to describe). */}
       {windowBounds && (
         <div className="px-4 py-3">
-          <BlendHeader metrics={scenarioMetrics} unionSpan={fullRangeWindow} />
+          <BlendHeader
+            metrics={scenarioMetrics}
+            unionSpan={fullRangeWindow}
+            leftOutCount={leftOutCount}
+          />
         </div>
       )}
 

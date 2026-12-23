@@ -480,6 +480,9 @@ import { ScenarioFactsheetChart } from "../widgets/performance/ScenarioFactsheet
 import { KpiStrip } from "./KpiStrip";
 import { gateAnnualized as gateAnnualizedSpy } from "@/lib/figure-gate";
 import { StrategyBrowseDrawer } from "./StrategyBrowseDrawer";
+// 311: the two other readers of a scenario draft, real, compared with the composer.
+import { resolveSharedScenario } from "@/app/scenario-share/[token]/share-resolve";
+import { computeMetricsForDraft } from "../lib/scenario-compare";
 import { ContributionWizardOverlay } from "./ContributionWizardOverlay";
 import { ScenarioCommitDrawer } from "./ScenarioCommitDrawer";
 // Phase 37 / DSRC-03 — the REAL per-key builder + REAL engine for the independent
@@ -3708,6 +3711,35 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
       expect(metrics.sharpe).toBeNull();
       // The "Current book" tooltip never shows a Sharpe the primary cell withholds.
       expect(liveMetrics.sharpe).toBeNull();
+    });
+
+    // 311 D-03: `liveBaselineMetrics.ytdTwr` is a whole-period return, so the live side of
+    // the two calendar cells comes from the allocator's own daily returns, or is absent.
+    it("311: the live year-to-date comes from the own-book returns, never from the baseline's ytdTwr", () => {
+      const start = Date.parse("2025-07-01T00:00:00Z");
+      const equityDailyReturns = Array.from({ length: 400 }, (_, i) => {
+        const date = new Date(start + i * 86_400_000).toISOString().slice(0, 10);
+        return { date, value: date === "2025-08-01" ? 0.5 : date === "2026-02-01" ? 0.1 : 0 };
+      });
+      const props = (overrides: Partial<MyAllocationDashboardPayload>) => {
+        cleanup();
+        vi.mocked(KpiStrip).mockClear();
+        render(
+          <ScenarioComposer
+            payload={makePayload(overrides)}
+            allocatorId={`${ALLOCATOR_A}-311-live`}
+            allocatorMandate={null}
+          />,
+        );
+        return vi.mocked(KpiStrip).mock.calls[0][0];
+      };
+      const withBook = props({ equityDailyReturns, equityHistoryState: "ready" });
+      expect(withBook.liveMetrics?.ytd_twr).toBeCloseTo(0.1, 10);
+      expect(withBook.metrics.ytd_twr).toBeCloseTo(0.1, 10);
+      const without = props({ equityDailyReturns: [] });
+      expect(without.liveMetrics?.twr).toBe(0.05); // the baseline still carries a figure
+      expect(without.liveMetrics?.ytd_twr).toBeNull();
+      expect(without.liveMetrics?.max_drawdown_12m).toBeNull();
     });
 
     it("a 400-day live record: the strip's Sharpe is the stored 1.2, and the other fields are untouched", () => {
@@ -10844,7 +10876,7 @@ describe("ScenarioComposer — P61-BUG-1: added strategies join the per-key book
     });
   });
 
-  it("a NON-covering added strategy surfaces in the auto-excluded accounting (not silently dropped)", async () => {
+  it("a NON-covering added strategy narrows the default window to include it; on the user's own window it surfaces in the auto-excluded accounting (never silently dropped)", async () => {
     stubLazyReturns(P61_SHORT_SERIES);
     render(
       <ScenarioComposer
@@ -10862,9 +10894,15 @@ describe("ScenarioComposer — P61-BUG-1: added strategies join the per-key book
       strategy_types: ["momentum"],
     });
 
-    // The keys-only window is sticky (WINDOW-01: seeded once from the keys'
-    // intersection = the full 14 days); the short added series ends early, so
-    // it must land in the auto-excluded group WITH accounting — never vanish.
+    // 311 D-01: no window was chosen, so the default is the common period of all
+    // three, as on the shared page and in the compare row. This pinned the opposite
+    // before (the keys-only window froze and the added strategy fell out).
+    await waitFor(() => {
+      expect(lastScenarioMetrics()?.member_count).toBe(3);
+    });
+    // On a window the user sets that it does not cover, it must land in the
+    // auto-excluded group WITH accounting: never vanish.
+    fireEvent.click(screen.getByRole("button", { name: "Full range (some drop out)" }));
     await waitFor(() => {
       expect(lastScenarioMetrics()?.member_count).toBe(2);
       const group = screen.getByTestId("scenario-auto-excluded-group");
@@ -20647,5 +20685,200 @@ describe("ScenarioComposer — blank slate (COPY-01)", () => {
     expect(screen.getByRole("checkbox", { name: /BTC Benchmark/ })).toBeInTheDocument();
     // AUM is still 0 here, so the note returns: the gate reads the blank-slate predicate, not AUM alone.
     expect(screen.getByText(/Illustrative shape only/)).toBeInTheDocument();
+  });
+});
+
+// ===========================================================================
+// 311 ROLEWALK — a scenario's author and the people it is shared with see one
+// set of figures. The walk's case: two strategies at 50 % each with unequal
+// histories, whose returns arrive one after the other. The composer froze its
+// default window on the first arrival, the second fell out as "outside window",
+// and the author read +22.17 % where the shared page read +6.64 %.
+// ===========================================================================
+describe("ScenarioComposer — 311 one window for the author, the saved scenario and the shared page", () => {
+  const RECENT_ID = "31100000-0000-4000-8000-00000000000a";
+  const LONG_ID = "31100000-0000-4000-8000-00000000000b";
+  const series = (from: string, days: number, cycle: number[]) => {
+    const t0 = Date.parse(`${from}T00:00:00Z`);
+    return Array.from({ length: days }, (_, i) => ({
+      date: new Date(t0 + i * 86_400_000).toISOString().slice(0, 10),
+      value: cycle[i % cycle.length],
+    }));
+  };
+  // RECENT: 2025-11-18 .. 2026-12-22. LONG: 2024-01-01 .. 2026-11-30, so neither covers the other.
+  const SERIES: Record<string, { date: string; value: number }[]> = {
+    [RECENT_ID]: series("2025-11-18", 400, [0.01, -0.008, 0.006, -0.005]),
+    [LONG_ID]: series("2024-01-01", 1065, [-0.004, 0.003, 0.002]),
+  };
+  const COMMON = { start: "2025-11-18", end: "2026-11-30" };
+
+  let arrive: Record<string, () => void>;
+
+  beforeEach(() => {
+    lsStore.clear();
+    vi.clearAllMocks();
+    browseOnAdd = null;
+    pickerOnApply = null;
+    arrive = {};
+    vi.mocked(StrategyBrowseDrawer).mockImplementation(((props: {
+      isOpen: boolean;
+      onAdd: (s: unknown) => void;
+    }) => {
+      browseOnAdd = props.onAdd;
+      return null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    }) as any);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        const id = [RECENT_ID, LONG_ID].find((x) =>
+          String(url).includes(`/api/strategies/${x}/returns`),
+        );
+        if (id) {
+          return new Promise((resolve) => {
+            arrive[id] = () =>
+              resolve({
+                ok: true,
+                status: 200,
+                json: async () => ({ daily_returns: SERIES[id], series_state: "available" }),
+              });
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () =>
+            String(url).startsWith("/api/benchmark/btc/prices") ? EMPTY_BTC_CLOSES : {},
+        });
+      }),
+    );
+    cleanup();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function deliver(id: string) {
+    await waitFor(() => expect(arrive[id]).toBeDefined());
+    await act(async () => {
+      arrive[id]();
+      await Promise.resolve();
+    });
+  }
+
+  function renderWithBothAdded(key: string) {
+    render(
+      <ScenarioComposer
+        payload={makePayload()}
+        allocatorId={`${ALLOCATOR_A}-311-${key}`}
+        allocatorMandate={null}
+      />,
+    );
+    for (const id of [RECENT_ID, LONG_ID]) {
+      addStrategy({ id, name: `name-${id.slice(-1)}`, markets: [], strategy_types: [] });
+    }
+  }
+
+  /** The draft the composer itself persisted, i.e. what Save and Share carry. */
+  async function persistedDraft(key: string): Promise<ScenarioDraft> {
+    let raw: string | undefined;
+    await waitFor(() => {
+      raw = [...lsStore.entries()].find(([k]) => k.endsWith(`-311-${key}`))?.[1];
+      expect(raw).toContain(LONG_ID);
+    });
+    return JSON.parse(raw!) as ScenarioDraft;
+  }
+
+  type Metrics = {
+    twr: number | null;
+    max_drawdown: number | null;
+    n: number;
+    effective_start: string | null;
+    effective_end: string | null;
+    member_ids?: string[];
+  };
+  const pick = (m: Metrics) => ({
+    twr: m.twr,
+    max_drawdown: m.max_drawdown,
+    n: m.n,
+    start: m.effective_start,
+    end: m.effective_end,
+    members: [...(m.member_ids ?? [])].sort(),
+  });
+
+  /** The same draft through the public page's resolver and the saved-scenario column. */
+  function otherReaders(draft: ScenarioDraft) {
+    const shared = resolveSharedScenario({
+      name: "s",
+      draft,
+      schema_version: draft.schema_version,
+      series: [RECENT_ID, LONG_ID].map((id) => ({
+        strategy_id: id,
+        daily_returns: SERIES[id],
+      })),
+    });
+    if (shared.kind !== "ok") throw new Error(`shared page: ${shared.kind}`);
+    const saved = computeMetricsForDraft(draft, {
+      addedStrategyReturnsLookup: SERIES,
+      addedStrategyMetadataLookup: {},
+    });
+    return { shared: pick(shared.metrics), saved: pick(saved), leftOut: shared.leftOut };
+  }
+
+  it.each([
+    ["recent-first", [RECENT_ID, LONG_ID]],
+    ["long-first", [LONG_ID, RECENT_ID]],
+  ])("same window, members and figures on all three, whatever arrives first (%s)", async (key, order) => {
+    renderWithBothAdded(key);
+    await deliver(order[0]);
+    await deliver(order[1]);
+    await waitFor(() => expect(lastScenarioMetrics()?.member_count).toBe(2));
+
+    const author = pick(lastScenarioMetrics() as unknown as Metrics);
+    expect(author).toMatchObject(COMMON);
+    const { shared, saved, leftOut } = otherReaders(await persistedDraft(key));
+    expect(shared).toEqual(author);
+    expect(saved).toEqual(author);
+    expect(leftOut).toEqual({ names: [], unnamed: 0 });
+    expect(screen.queryByTestId("scenario-auto-excluded-group")).not.toBeInTheDocument();
+  });
+
+  it("a strategy still loading is counted as not included, not listed as outside the window", async () => {
+    renderWithBothAdded("loading");
+    await deliver(RECENT_ID);
+    await waitFor(() => expect(lastScenarioMetrics()?.member_count).toBe(1));
+    expect(screen.getByTestId("scenario-blend-header")).toHaveTextContent(
+      "1 strategy — not a blend · 1 selected strategy not included",
+    );
+    expect(screen.queryByTestId("scenario-auto-excluded-group")).not.toBeInTheDocument();
+    await deliver(LONG_ID);
+    await waitFor(() =>
+      expect(screen.getByTestId("scenario-blend-header")).not.toHaveTextContent("not included"),
+    );
+  });
+
+  it("a window the user set does not move when a late series arrives, and all three readers name the one it leaves out", async () => {
+    renderWithBothAdded("own-window");
+    await deliver(RECENT_ID);
+    await waitFor(() => expect(lastScenarioMetrics()?.member_count).toBe(1));
+    const own = { start: "2026-01-01", end: "2026-12-22" };
+    fireEvent.click(screen.getByRole("button", { name: /set coverage window/i }));
+    act(() => pickerOnApply!(own));
+    await deliver(LONG_ID);
+    await waitFor(() =>
+      expect(screen.getByTestId("scenario-auto-excluded-group")).toHaveTextContent("name-b"),
+    );
+
+    const author = pick(lastScenarioMetrics() as unknown as Metrics);
+    expect(author).toMatchObject({ ...own, members: [RECENT_ID] });
+    let draft = await persistedDraft("own-window");
+    await waitFor(async () => {
+      draft = await persistedDraft("own-window");
+      expect(draft.window).toEqual(own);
+    });
+    const { shared, saved, leftOut } = otherReaders(draft);
+    expect(shared).toEqual(author);
+    expect(saved).toEqual(author);
+    expect(leftOut).toEqual({ names: ["name-b"], unnamed: 0 });
   });
 });

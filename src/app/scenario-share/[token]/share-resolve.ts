@@ -110,6 +110,13 @@ export interface ResolvedOk {
    * the owner's private book and never resolve to a public series).
    */
   leveraged: boolean;
+  /**
+   * 311 D-04 — SELECTED strategies that are not in these figures: outside the saved
+   * window, or without a series here. `names` holds only the ones whose published
+   * series the RPC returned; a strategy it withheld (unpublished since the save) is
+   * counted in `unnamed` and never named on a public link.
+   */
+  leftOut: { names: string[]; unnamed: number };
 }
 
 /** Undecodable / version-ahead / unparseable draft — render the honest-absence
@@ -276,7 +283,9 @@ export function resolveSharedScenario(
   for (const added of draft.addedStrategies) {
     const id = added.id as string;
     const daily = seriesById.get(id) ?? [];
-    strategyNames[id] = added.name;
+    // 311 D-04: these labels reach the anonymous browser. A strategy the RPC withheld
+    // (no longer published) keeps a neutral label, never its name.
+    strategyNames[id] = seriesById.has(id) ? added.name : "Unpublished strategy";
     strategies.push({
       id,
       name: added.name,
@@ -430,6 +439,14 @@ export function resolveSharedScenario(
 
   const portfolioDaily = metrics.portfolio_daily_returns ?? [];
 
+  // 311 D-04 — `member_ids` is the engine's own member set. On the union path it
+  // lists a strategy with no data too, so an empty series counts as left out.
+  const memberIds = new Set(metrics.member_ids ?? []);
+  const leftOutStrategies = strategies.filter(
+    (s) => selected[s.id] && (!memberIds.has(s.id) || s.daily_returns.length === 0),
+  );
+  const named = leftOutStrategies.filter((s) => seriesById.has(s.id));
+
   return {
     kind: "ok",
     name: row.name,
@@ -451,5 +468,9 @@ export function resolveSharedScenario(
     // LEV-02 (round-2 H-1) — surface the modeled-leverage caption when a
     // selected, weighted leg carries a multiplier ≠ 1.
     leveraged,
+    leftOut: {
+      names: named.map((s) => s.name),
+      unnamed: leftOutStrategies.length - named.length,
+    },
   };
 }

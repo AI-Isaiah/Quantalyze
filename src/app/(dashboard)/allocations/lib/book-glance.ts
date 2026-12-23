@@ -53,7 +53,7 @@ function finiteOrNull(v: unknown): number | null {
 }
 
 /** The first index whose day is strictly after `lastDay` minus 365 UTC days, or null when `lastDay` is not a date. */
-function trailingYearStart(dates: readonly string[], lastDay: string): number | null {
+export function trailingYearStart(dates: readonly string[], lastDay: string): number | null {
   const lastMs = Date.parse(`${lastDay}T00:00:00Z`);
   if (!Number.isFinite(lastMs)) return null;
   const cutoff = new Date(lastMs - 365 * DAY_MS).toISOString().slice(0, 10);
