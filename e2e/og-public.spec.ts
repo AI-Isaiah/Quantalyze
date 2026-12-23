@@ -16,7 +16,7 @@ import { test, expect } from "@playwright/test";
  * Whether an unpublished id leaks anything is proven by the route test
  * (`route.public-access.test.tsx`), not here.
  *
- * Test (b) is the control: a private API path must still 307 to `/login` in the
+ * Test (b) is the control: a private API path must still be refused with 401 in the
  * same run, so test (a) cannot pass merely because the request happened to
  * carry a session or because the proxy was off.
  */
@@ -48,16 +48,12 @@ test.describe("signed-out share card (OGPUBLIC)", () => {
     expect((await res.body()).length).toBeGreaterThan(0);
   });
 
-  test("control: a private API path still 307s to /login", async ({ request }) => {
+  test("control: a private API path is still refused (401)", async ({ request }) => {
     const res = await request.get("/api/portfolios/list", { maxRedirects: 0 });
     expect(
       res.status(),
-      `/api/portfolios/list returned HTTP ${res.status()} — expected 307 to /login; if it is 200 the proxy is not gating and test (a) proves nothing`,
-    ).toBe(307);
-    const location = res.headers()["location"] ?? "";
-    expect(
-      new URL(location, "http://localhost").pathname,
-      `/api/portfolios/list Location was "${location}" — expected /login`,
-    ).toBe("/login");
+      `/api/portfolios/list returned HTTP ${res.status()} — expected the proxy's 401; if it is 200 the proxy is not gating and test (a) proves nothing`,
+    ).toBe(401);
+    expect((await res.json()).code).toBe("DASHBOARD_SIGNED_OUT");
   });
 });

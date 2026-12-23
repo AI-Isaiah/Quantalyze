@@ -389,6 +389,7 @@ export function WizardClient({
    */
   const [dedupedHeldOnly, setDedupedHeldOnly] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [deleteFailed, setDeleteFailed] = useState(false);
   const [requestCallOpen, setRequestCallOpen] = useState(false);
   const wizardStartFiredRef = useRef(false);
 
@@ -1185,6 +1186,7 @@ export function WizardClient({
   );
 
   const handleDeleteDraft = useCallback(async () => {
+    setDeleteFailed(false);
     if (!strategyId) {
       // No server draft yet; just clear local state.
       clearWizardState();
@@ -1247,11 +1249,11 @@ export function WizardClient({
         setShowResumeBanner(false);
       } else {
         console.error("[wizard] delete draft failed:", res.status, await res.text().catch(() => ""));
-        setConfirmDelete(false);
+        setDeleteFailed(true);
       }
     } catch (err) {
       console.error("[wizard] delete draft threw:", err);
-      setConfirmDelete(false);
+      setDeleteFailed(true);
     }
   }, [strategyId, wizardSessionId, source, router, isContribution, onClose]);
 
@@ -1326,6 +1328,7 @@ export function WizardClient({
    * confirmation. `handleDeleteDraft` has exactly one caller as a result.
    */
   const handleStartFresh = useCallback(() => {
+    setDeleteFailed(false);
     setConfirmDelete(true);
   }, []);
 
@@ -1355,7 +1358,7 @@ export function WizardClient({
         currentStep={step}
         savedAt={savedAt}
         canDelete={Boolean(strategyId)}
-        onDeleteDraft={() => setConfirmDelete(true)}
+        onDeleteDraft={handleStartFresh}
         onRequestCall={handleOpenRequestCall}
         toastKey={toastKey}
         steps={source === "csv" ? WIZARD_STEPS_CSV : undefined}
@@ -1943,6 +1946,12 @@ export function WizardClient({
           stored positions for it, or the draft uses key windows. You will start
           over from step 1.
         </p>
+        {deleteFailed && (
+          <p role="alert" className="mt-3 text-body text-negative">
+            The draft was not deleted. If you are signed out, sign in again in
+            another tab, then retry.
+          </p>
+        )}
         <div className="mt-4 flex justify-end gap-3">
           <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
             Cancel
