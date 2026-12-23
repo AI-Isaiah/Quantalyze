@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.83] - 2026-12-23 — Phase 315 APPPAGES (after #1621 and #1623): My allocation
+
+No migration, no figure moves. Contains #1621 and #1623 (the shared parts): merge those first.
+
+### Changed
+- **The risk section reads as one set of panels.** Each of the six tiles has a title, says what it counts and, where the book's own series feeds it, its last day. Loading keeps the same frame. The value-at-risk zones read Low, Medium and High, and the trend tile Uptrend, Downtrend or No crossover.
+- **The bridge, browse, commit and add-a-strategy panels are the shared `Drawer`**: one backdrop, one title size, a 44 px close button, and focus that stays inside and returns. Esc in the commit confirmation closes only the confirmation; it used to close the whole drawer and lose what was typed.
+- **My allocation has one side margin on a phone, not two.** Watchlist, Saved scenarios and Open positions stack or scroll inside their panel at 390 px. Long and short positions are no longer green and red: a direction is not a gain.
+- Saved scenarios has a real "Try again" button, and "Link copied" without an exclamation mark.
+
+### Fixed
+- **"Send intro" in the bridge drawer never sent anything.** It stores the allocator's interest. The button now says "Record interest", and the next screen says that it is recorded and that no message was sent.
+- The mandate quick-set accepted 0 to 100% while the server accepts 5 to 50, so a save outside that range could never succeed. The field has the same limits now and says so.
+- A scenario row the server refused showed its raw text. It says what to do, and the raw text goes to Sentry.
+
 ## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES: signed-in pages, what failed outright
 
 No migration, no figure moves. Contains #1619 (an archived strategy goes back to review), which changes the same button: merge that one first.
