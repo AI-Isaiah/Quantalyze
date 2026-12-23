@@ -26,9 +26,11 @@
  * @param {string} input.armInput  the dispatch `arm` input; "" on a schedule and a full dispatch
  * @param {string} input.mode      the dispatch `mode` input; "" on a schedule
  * @param {{number:number}|null|undefined} input.openIssue the open incident issue, if any
+ * @param {boolean} [input.changed] whether the defect set differs from the last run's; a
+ *   standing set adds no comment, because hundreds of equal ones hid a new defect (Phase 310)
  * @returns {"open"|"comment"|"close"|"none"}
  */
-export function decideIncidentAction({ status, armInput, mode, openIssue }) {
+export function decideIncidentAction({ status, armInput, mode, openIssue, changed = true }) {
   // A narrowed `--arm` dispatch exits 2 BY DESIGN even when it finds nothing, and
   // it measured one arm only: it must never close a real incident, and must never
   // open one that reads "0 defect(s)".
@@ -42,7 +44,27 @@ export function decideIncidentAction({ status, armInput, mode, openIssue }) {
   const clean = status === "0";
   const open = Boolean(openIssue);
   if (clean) return open ? "close" : "none"; // a clean run never opens an issue
-  return open ? "comment" : "open"; // a dirty run never closes one
+  if (!open) return "open";
+  return changed ? "comment" : "none"; // a dirty run never closes one
+}
+
+/**
+ * The defects of a run as `kind arm subject` lines, read from the table `run.mjs`
+ * prints (26 and 10 character columns). A run that died before its table is one
+ * finding of its own, so it alerts too. No kind is named here: a new kind is a new
+ * line like any other.
+ *
+ * @param {string} log
+ * @returns {string[]}
+ */
+export function defectLines(log) {
+  const lines = String(log ?? "").split("\n");
+  const headerAt = lines.findIndex((l) => l.startsWith("  KIND "));
+  const rows = (headerAt < 0 ? [] : lines.slice(headerAt + 2))
+    .map((l) => /^ {2}(?=\S)([a-z0-9 -]{26}) {2}(?=\S)([a-z0-9 -]{10}) {2}(\S.*)$/.exec(l))
+    .filter((m) => m !== null);
+  if (rows.length === 0) return ["no-defect-table the prober died before it could report"];
+  return rows.map(([, kind, arm, subject]) => `${kind.trim()} ${arm.trim()} ${subject.trim()}`);
 }
 
 /**
@@ -72,9 +94,11 @@ export function incidentTitle({ defectCount, today }) {
 }
 
 /** Body of the issue a dirty run opens when no incident issue is open. */
-export function openBody({ detail, runUrl, headSha, dedupLabel }) {
+export function openBody({ note, detail, runUrl, headSha, dedupLabel }) {
   return [
     "The hourly production prober reported at least one defect. Each row below carries its own remedy, copied from the run log verbatim.",
+    "",
+    note,
     "",
     detail,
     "",
@@ -83,13 +107,13 @@ export function openBody({ detail, runUrl, headSha, dedupLabel }) {
     "",
     "Auto-filed by .github/workflows/prod-prober.yml (phase 164.1, incident-scoped since phase 164.6.8). One issue per incident, found by the `" +
       dedupLabel +
-      "` label: later failing runs comment here, and the first clean full run comments and closes this issue. The next defect then opens a new issue.",
+      "` label: a later run comments here when the set of defects changes, and the first clean full run comments and closes this issue. The next defect then opens a new issue.",
   ].join("\n");
 }
 
-/** Comment a dirty run adds while the incident issue is still open. */
-export function stillFailingComment({ today, headSha, detail, runUrl }) {
-  return [`Still failing on ${today} (repo ${headSha}).`, "", detail, "", `Workflow run: ${runUrl}`].join("\n");
+/** Comment a dirty run adds when the defects of an open incident changed. */
+export function stillFailingComment({ today, headSha, note, detail, runUrl }) {
+  return [`Still failing on ${today} (repo ${headSha}), with a changed set of defects.`, "", note, "", detail, "", `Workflow run: ${runUrl}`].join("\n");
 }
 
 /** Comment the first clean full run adds before it closes the incident issue. */
