@@ -2213,6 +2213,12 @@ Re-registering the cron job gives it a fresh PROD jobid and moves `supabase/test
 as booked, latent work. Recorded in CONTEXT ("Research clarifications") and in the ROADMAP phase section.
 **Owner / Trigger:** the first caller that enqueues with parents, or any PROD `compute_jobs` row with parents.
 
+### 309-OUTCOME-EDIT-DATE-LIMIT — posting an outcome again is refused once its date is a year old (booked 2026-12-23, Phase 309 verification, LOW IMPACT)
+
+**Reading.** Migration `20261224010000` counts the 365-day limit on `bridge_outcomes.allocated_at` from the day of recording. `POST /api/bridge/outcome` counts from today in its schema, and so does `ALLOCATED_FIELDS` in `src/lib/bridge-outcome-schema.ts`. Relaxing them is not enough: the route upserts, and PostgreSQL checks the proposed row, whose `created_at` is now, before it looks for the conflict. No page offers an edit of a recorded outcome, and PROD held no outcome on 2026-12-23.
+
+**Owner / Trigger:** the first page that lets an allocator edit a recorded outcome. **Closed when:** the route updates an existing outcome instead of upserting it, and checks the date only when it is new or changed, with a test for an outcome older than a year.
+
 ### 164.9.3.1-FL8-SEAM-RESTORE — the FL8 arm renames the lock helper and restores it in a DO block, so an error before the restore leaves the wrapper installed (booked 2026-10-16, FANINGRAPH round-4 review, accepted by the founder brief)
 
 **Failure scenario.** `supabase/tests/test_fan_in_lock_order_race.sql` arm FL8 renames `_fan_in_lock_rows` and installs a

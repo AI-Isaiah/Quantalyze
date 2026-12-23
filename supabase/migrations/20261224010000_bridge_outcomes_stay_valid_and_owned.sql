@@ -17,7 +17,9 @@
 -- B. The 365-day limit on allocated_at was measured from TODAY, and PostgreSQL checks a row again
 --    on every UPDATE. So an outcome became impossible to touch once its date was a year old: any
 --    update of it, and the delete of its decision, raised 23514. The limit is now measured from
---    the day the outcome was recorded. A new outcome is limited exactly as before.
+--    the day the outcome was recorded. A new outcome is limited exactly as before. POST
+--    /api/bridge/outcome still measures from today, so a repeated POST with an old date is refused
+--    there first (TODOS.md, 309-OUTCOME-EDIT-DATE-LIMIT).
 --    compute_bridge_outcome_deltas keeps its own window and is not changed.
 -- C. anon and authenticated lose the table-level INSERT and UPDATE. authenticated gets back the
 --    nine columns POST /api/bridge/outcome sends. Until now an allocator could write its own
@@ -40,6 +42,11 @@
 -- ⛔ DELIBERATELY NO DATA-READING GUARD. Every row the old CHECKs admitted passes the new ones: A
 -- only adds a way to pass, and a row is never recorded later than the last write that checked it
 -- (unless a client moved its own created_at forward, which C ends; such a row aborts the apply).
+--
+-- VAC-04 ACKNOWLEDGEMENT. This migration changes ONE existing function body. The pragma is the `live` column of
+--   node scripts/sql-body-normalize.mjs --diff-bodies supabase/schema/functions/bridge_outcomes_set_updated_at.sql <origin/main's copy>
+-- derived LOCALLY from the committed snapshot. PROD's own body was read on 2026-12-23 and is that copy, line for line.
+-- prod-body-ack: d8d819b9f9ed8fc461b10168e4f725df5a15305d00fa9abdae7090c911a893a9
 --
 -- Rollback: supabase/migrations/down/20261224010000-rollback.sql (manual, off the apply path).
 
