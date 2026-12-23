@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.105] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 26192e26
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51359932863`, after the PROD apply of merge `26192e26`: sha256 `c128b492…` → `205004ed…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 165 → 167, distinct function names 163 → 165, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056010_reviewed_strategy_columns_locked.sql`, `20261224056020_approval_before_strategy_and_share.sql`, `20261224056030_no_client_upload_to_storage.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.104 → 0.133.162.105.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=379 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 167 — MATCH 164, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51359932863` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51359932863` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.104] - 2026-12-23 — Phase 305 ACCESSLOCK step 2: a published strategy keeps the details it was reviewed with, and an account needs approval before a strategy or a share link
 
 **Merging applies three migrations to TEST and then to PROD.** They add two trigger functions and three triggers, make one table read-only for signed-in users and drop one unused storage policy. No existing function is replaced, no content of a row changes, and no figure moves (P-12).
