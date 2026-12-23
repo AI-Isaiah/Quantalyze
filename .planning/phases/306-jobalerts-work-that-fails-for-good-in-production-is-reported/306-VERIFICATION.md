@@ -337,3 +337,9 @@ _Re-verified: 2026-12-23. Verifier: Claude (gsd-verifier)_
 ## Records (phase agent, 2026-12-23)
 
 The records this report asks for are written: the PROOF-01 rows in `306-04-SUMMARY.md`, the CONTEXT amendment, the review findings and the ROADMAP wording of criterion 2. P-0 was read in part on 2026-12-23: the three OKX strategies' newest fills were 33 days old and the Bybit one's 82, against a reach of about 88 days and two years, so none leaves its reach before 2027-01-01.
+
+## Moved to a new base (phase agent, 2026-12-23)
+
+The verified change was put on #1605's new head and on `main` at 0.133.162.54. Two files needed a hand merge: `src/lib/founder-alert.ts` keeps the once-per-key rule for the process-key kinds and for `factsheet_prices_stale` (#1584), and `docs/runbooks/sentry-triage.md` keeps the "Probe alerts" section of #1589 beside this phase's. No Python file of this phase changed by hand.
+
+Run again there: 422 TypeScript tests in 5 files, 422 Python tests in the touched files, tsc and mypy strict clean. With the `factsheet_prices_stale` condition removed its once-a-month test fails. The full CI has not run on this base yet.
