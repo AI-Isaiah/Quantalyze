@@ -1,5 +1,6 @@
 import { cn } from "@/lib/utils";
 import { labelOf } from "@/lib/display-labels";
+import { TONE_CHIP, type Tone } from "@/lib/design-tokens/tone";
 
 // Phase 199 CONTRAST: tone TEXT is picked so it reaches >= 4.5:1 on its own
 // token tint over white. The hue is carried by the tint, not the ink: the raw
@@ -17,23 +18,19 @@ const colorMap: Record<string, string> = {
 };
 
 const statusMap: Record<string, string> = {
-  published: "bg-positive/5 text-positive",
-  draft: "bg-badge-other/10 text-text-secondary",
-  pending_review: "bg-badge-market-neutral/10 text-warning",
-  archived: "bg-badge-other/10 text-text-secondary",
-  // Phase 149 Delta 3: `private` is a real strategy status that was missing
-  // from both maps, so it fell through to `?? statusMap.draft` / `?? label` and
-  // shipped as a DRAFT-inked badge reading raw lowercase "private" on
-  // (dashboard)/strategies/page.tsx:177. StrategyHeader.tsx:24 spells it too but
-  // is NOT a mounted surface (see that file's header), so it is not live use. Neutral
-  // owner-chosen state → the same neutral ink `archived` uses (DESIGN.md
-  // semantic-color gate: never red/amber for a non-error status).
-  private: "bg-badge-other/10 text-text-secondary",
+  published: TONE_CHIP.positive,
+  draft: TONE_CHIP.neutral,
+  pending_review: TONE_CHIP.warning,
+  archived: TONE_CHIP.neutral,
+  // Phase 149 Delta 3: `private` is a real strategy status. It is a neutral,
+  // owner-chosen state, so it takes the ink `archived` uses (DESIGN.md
+  // semantic-color gate: never red or amber for a non-error status).
+  private: TONE_CHIP.neutral,
   // contact_request statuses
-  pending: "bg-badge-market-neutral/10 text-warning",
-  intro_made: "bg-accent/10 text-accent",
-  completed: "bg-positive/5 text-positive",
-  declined: "bg-negative/4 text-negative",
+  pending: TONE_CHIP.warning,
+  intro_made: TONE_CHIP.accent,
+  completed: TONE_CHIP.positive,
+  declined: TONE_CHIP.negative,
 };
 
 // Exported so display-labels.test.ts can check its key set against the
@@ -55,22 +52,33 @@ export const statusLabelMap: Record<string, string> = {
 interface BadgeProps {
   label: string;
   type?: "strategy" | "status";
+  /** For a word outside the two maps: `label` prints as given, in this tone. */
+  tone?: Tone;
   className?: string;
 }
 
-export function Badge({ label, type = "strategy", className = "" }: BadgeProps) {
-  const styles =
-    type === "status"
+/**
+ * DESIGN.md badge: 4px radius, uppercase micro type. The caps are CSS only, so the
+ * text stays sentence case for a screen reader and for copy and paste. Shared with
+ * `OwnershipTag` and `YoursChip`, which sit in the same row.
+ */
+export const BADGE_ANATOMY =
+  "inline-flex items-center rounded-sm px-2 py-0.5 text-fixed-11 font-medium uppercase tracking-wide";
+
+export function Badge({ label, type = "strategy", tone, className = "" }: BadgeProps) {
+  const styles = tone
+    ? TONE_CHIP[tone]
+    : type === "status"
       ? statusMap[label] ?? statusMap.draft
       : colorMap[label] ?? colorMap.Other;
 
   // A status outside the map reads "Unknown status", never the raw key.
   const displayLabel =
-    type === "status" ? labelOf(statusLabelMap, label, "Unknown status") : label;
+    type === "status" && !tone ? labelOf(statusLabelMap, label, "Unknown status") : label;
 
   return (
     <span
-      className={cn("inline-flex items-center rounded-md px-2 py-0.5 text-caption font-medium", styles, className)}
+      className={cn(BADGE_ANATOMY, styles, className)}
     >
       {displayLabel}
     </span>

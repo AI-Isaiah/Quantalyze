@@ -26,7 +26,7 @@ describe("ScopedBanner", () => {
 
   it("applies tone-specific classes (full-border envelope, no left stripe)", () => {
     const { container } = render(<ScopedBanner tone="warning" title="x" />);
-    expect(container.firstChild).toHaveClass("border-negative/30");
+    expect(container.firstChild).toHaveClass("border-warning-border");
     expect(container.firstChild).toHaveClass("rounded-md");
     expect(container.firstChild).not.toHaveClass("border-l-4");
   });

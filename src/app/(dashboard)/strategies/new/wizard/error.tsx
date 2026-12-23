@@ -1,22 +1,10 @@
 "use client";
 
-import { useEffect } from "react";
-import Link from "next/link";
-import { Button } from "@/components/ui/Button";
+import { RouteError } from "@/components/error/RouteError";
 
 /**
- * Route-level error boundary for the manager API-key wizard subtree (STATE-05 /
- * ASVS V7 / T-53-01). This covers the server-prep gap BEFORE `WizardClient`
- * mounts — a draft-load or auth throw in `page.tsx` lands here.
- *
- * Same boundary CONTRACT as the canonical `(dashboard)/error.tsx` (client
- * component, `retry` — NOT `reset` — digest-ONLY), but
- * using the Phase 53 type-tiers (`text-h2`/`text-small`/`text-caption`) where
- * the canonical still uses raw `text-2xl`/`text-sm`/`text-xs`. Never renders the
- * thrown message text: for a Server-Component throw that text is the original
- * server-side error string, and surfacing it to the client is Information
- * Disclosure (T-53-01). The thrown error is logged client-side for diagnostics
- * but only its generated `digest` hash is shown to the user.
+ * Error boundary for the wizard, including the draft read that runs before
+ * `WizardClient` mounts.
  */
 export default function WizardError({
   error,
@@ -25,33 +13,19 @@ export default function WizardError({
   error: Error & { digest?: string };
   retry: () => void;
 }) {
-  useEffect(() => {
-    console.error("[wizard-error]", error);
-  }, [error]);
-
   return (
-    <div className="flex min-h-[60vh] items-center justify-center px-4">
-      <div className="max-w-md text-center">
-        <p className="font-metric text-5xl text-accent">Error</p>
-        <h1 className="mt-4 font-display text-h2 text-text-primary">
-          Something went wrong
-        </h1>
-        <p className="mt-2 text-small text-text-muted">
-          This section encountered an error. You can retry or navigate to
-          another page.
-        </p>
-        {error.digest && (
-          <p className="mt-1 font-mono text-caption text-text-muted/60">
-            Error ID: {error.digest}
-          </p>
-        )}
-        <div className="mt-6 flex items-center justify-center gap-3">
-          <Button onClick={() => retry()}>Try again</Button>
-          <Link href="/strategies">
-            <Button variant="ghost">Back to strategies</Button>
-          </Link>
-        </div>
-      </div>
-    </div>
+    <RouteError
+      error={error}
+      retry={retry}
+      area="wizard"
+      eyebrow="New strategy · Error"
+      title="The strategy form could not be loaded"
+      escape={{ href: "/strategies", label: "Back to strategies" }}
+    >
+      <p>
+        Something failed while loading it. A draft you saved is unchanged. Try
+        again, or go back to your strategies.
+      </p>
+    </RouteError>
   );
 }

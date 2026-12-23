@@ -36,10 +36,10 @@ describe("(dashboard)/admin/error.tsx — digest-only boundary", () => {
     const err = Object.assign(new Error("boom"), { digest: "d-1" });
     render(<AdminError error={err} retry={vi.fn()} />);
     expect(
-      screen.getByRole("heading", { name: /something went wrong/i }),
+      screen.getByRole("heading", { name: "This admin page could not be loaded" }),
     ).toBeTruthy();
     expect(
-      screen.getByText(/this section encountered an error/i),
+      screen.getByText(/your data is unchanged/i),
     ).toBeTruthy();
   });
 
@@ -53,12 +53,12 @@ describe("(dashboard)/admin/error.tsx — digest-only boundary", () => {
   it("renders the digest when present", () => {
     const err = Object.assign(new Error("boom"), { digest: "abc-123" });
     render(<AdminError error={err} retry={vi.fn()} />);
-    expect(screen.getByText(/error id: abc-123/i)).toBeTruthy();
+    expect(screen.getByText("abc-123")).toBeTruthy();
   });
 
-  it("omits the Error ID line when no digest exists", () => {
+  it("omits the reference line when no digest exists", () => {
     render(<AdminError error={new Error("boom")} retry={vi.fn()} />);
-    expect(screen.queryByText(/error id:/i)).toBeNull();
+    expect(screen.queryByText(/Reference:/)).toBeNull();
   });
 
   it("NEVER renders the thrown error.message (info-leak guard, T-53-09)", () => {

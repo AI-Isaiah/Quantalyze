@@ -31,15 +31,15 @@ import CompareError from "./error";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 
 describe("compare/error.tsx — STATE-01 boundary contract", () => {
-  it("Test 1: renders the 'Something went wrong' heading + recovery body copy", () => {
+  it("Test 1: renders the heading + recovery body copy", () => {
     const err = Object.assign(new Error("boom"), { digest: "d-1" });
     render(<CompareError error={err} retry={vi.fn()} />);
 
     expect(
-      screen.getByRole("heading", { name: /Something went wrong/i }),
+      screen.getByRole("heading", { name: "This comparison could not be loaded" }),
     ).toBeTruthy();
     expect(
-      screen.getByText(/This section encountered an error/i),
+      screen.getByText(/your data is unchanged/i),
     ).toBeTruthy();
   });
 
@@ -59,17 +59,17 @@ describe("compare/error.tsx — STATE-01 boundary contract", () => {
     render(<CompareError error={err} retry={vi.fn()} />);
 
     // The digest is surfaced as the only diagnostic …
-    expect(screen.getByText(/Error ID: d-3/)).toBeTruthy();
+    expect(screen.getByText("d-3")).toBeTruthy();
     // … and the raw server-side message is NOT leaked to the client.
     expect(
       screen.queryByText(/SENSITIVE-server-stack-detail/),
     ).toBeNull();
   });
 
-  it("Test 4: no digest → no Error ID line (digest-only, gracefully absent)", () => {
+  it("Test 4: no digest → no reference line (digest-only, gracefully absent)", () => {
     const err = new Error("boom"); // no digest
     render(<CompareError error={err} retry={vi.fn()} />);
-    expect(screen.queryByText(/Error ID:/)).toBeNull();
+    expect(screen.queryByText(/Reference:/)).toBeNull();
   });
 
   it("Test 5: console.error fires with the [compare-error] tag + the thrown error on mount", () => {

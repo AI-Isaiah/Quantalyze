@@ -9,7 +9,7 @@
  *
  * The class strings below are typed in as LITERALS, matching the 150-UI-SPEC
  * family table byte-for-byte — the anatomy is deliberately shared with the
- * Badge family (`rounded-md`, persistent owner-declared attribute) and identity
+ * Badge family (DESIGN.md: 4px, caps by CSS) and identity
  * is carried by INK alone, so a drift in either half must redden here.
  */
 
@@ -20,7 +20,7 @@ import { join } from "node:path";
 import { OwnershipTag } from "./OwnershipTag";
 
 const ANATOMY =
-  "inline-flex items-center rounded-md px-2 py-0.5 text-caption font-medium";
+  "inline-flex items-center rounded-sm px-2 py-0.5 text-fixed-11 font-medium uppercase tracking-wide";
 
 describe("OwnershipTag", () => {
   it("renders the ACCENT tag for own_capital — the mark that unlocks allocation", () => {
