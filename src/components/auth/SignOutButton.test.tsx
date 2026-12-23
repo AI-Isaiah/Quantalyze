@@ -4,7 +4,11 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { SignOutButton } from "./SignOutButton";
 import { APP_NAMESPACED_PREFIXES } from "@/lib/storage-namespaces";
 
-const { push, signOut } = vi.hoisted(() => ({ push: vi.fn(), signOut: vi.fn() }));
+const { push, signOut, getSession } = vi.hoisted(() => ({
+  push: vi.fn(),
+  signOut: vi.fn(),
+  getSession: vi.fn(),
+}));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ push, refresh: vi.fn() }),
@@ -12,7 +16,7 @@ vi.mock("next/navigation", () => ({
 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
-    auth: { signOut },
+    auth: { signOut, getSession },
   }),
 }));
 
@@ -65,6 +69,7 @@ describe("SignOutButton — T-13-02-01 cross-account localStorage purge", () => 
     installLocalStorageShim();
     push.mockReset();
     signOut.mockReset().mockResolvedValue({ error: null });
+    getSession.mockReset().mockResolvedValue({ data: { session: { user: {} } }, error: null });
   });
 
   it("a sign-out that failed keeps the drafts, says so and stays on the page", async () => {
@@ -77,6 +82,17 @@ describe("SignOutButton — T-13-02-01 cross-account localStorage purge", () => 
     expect(await screen.findByRole("alert")).toHaveTextContent("You are still signed in");
     expect(window.localStorage.getItem("quantalyze_wizard_state_v1")).toBe('{"step":3}');
     expect(push).not.toHaveBeenCalled();
+  });
+
+  it("a session that was already gone counts as signed out, and the drafts go", async () => {
+    signOut.mockResolvedValue({ error: { message: "Invalid Refresh Token" } });
+    getSession.mockResolvedValue({ data: { session: null }, error: null });
+    window.localStorage.setItem("quantalyze_wizard_state_v1", '{"step":3}');
+    render(<SignOutButton />);
+    fireEvent.click(screen.getByRole("button", { name: /sign out/i }));
+    await waitFor(() => expect(push).toHaveBeenCalledWith("/login"));
+    expect(window.localStorage.getItem("quantalyze_wizard_state_v1")).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
   });
 
   it("the drafts are gone before the login page opens", async () => {

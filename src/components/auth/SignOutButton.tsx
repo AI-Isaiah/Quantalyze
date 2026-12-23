@@ -13,8 +13,12 @@ export function SignOutButton() {
 
   async function handleSignOut() {
     setFailed(false);
-    const { error } = await createClient().auth.signOut();
-    if (error) {
+    const { auth } = createClient();
+    const { error } = await auth.signOut();
+    // A sign-out can fail because the session was already gone. Only a session that is still
+    // there, or cannot be read, keeps this person signed in.
+    const left = error ? await auth.getSession() : null;
+    if (error && left && (left.data.session || left.error)) {
       // Still signed in, so the drafts in this browser are still this person's: keep them.
       console.error("Sign out failed:", error.message);
       setFailed(true);
