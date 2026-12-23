@@ -20,6 +20,11 @@ No migration, no figure moves. Contains #1621, #1623 (the shared parts), #1627 a
 - **A sign-out that failed says so.** The button did nothing visible, and the session stayed open.
 
 ### Changed
+- **Users, Intro requests, CSV submissions and Usage share one table look and fit a phone.** The two columns that matter come first: who and what, then state and date. A user's name opens the user; the "Manage" link was off the screen at 768 and 390.
+- **Usage says once that PostHog does not answer**, not in three empty boxes. When it has an older answer, the rows stay on screen beside the reason; the notice used to replace them.
+- **One user's roles are below the profile until there is room for both.** At 768 the Grant buttons were cut off.
+- **Strategies: the legend is folded, and the row actions stay in view from 1280 px.** The legend was longer than the table, and Edit and Submit were off to the right at 1440.
+- Edit strategy uses the full column. In the admin pages a zero count is grey, a deletion request is "closed" and not "terminal", and the match page says "Ticket to AUM" for the figure it called concentration.
 - **The wizard on a phone starts with its form.** Five stacked steps filled the first screen; there is one line, "Step 2 of 5: Verify data", and a bar.
 - **CSV has its card** under the exchange choice, as DESIGN.md describes. It was a small link under the last button.
 - **One review step by name:** Continue to review, Review, Continue to submit, Submit for review. "Review and submit" appeared three times.
