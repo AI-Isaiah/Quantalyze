@@ -751,6 +751,13 @@ describe("[Phase 15] WizardClient — CSV strategy-name autosave (BUG P1)", () =
     }
   });
 
+  it("opening the wizard announces no save", async () => {
+    render(<WizardClient initialDraft={null} />);
+    await waitFor(() => expect(authCallback).not.toBeNull());
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.queryByTestId("wizard-progress-saved-toast")).toBeNull();
+  });
+
   it("does NOT autosave an empty/whitespace-only name", async () => {
     // Guard: the debounce early-returns on a blank name so we never write an
     // empty strategyName envelope (which would resume to a blank field anyway).
