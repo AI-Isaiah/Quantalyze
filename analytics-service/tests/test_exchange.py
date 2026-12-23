@@ -6589,8 +6589,8 @@ class TestBybitExecutionWindowWalk:
 
     @pytest.mark.asyncio
     async def test_rows_that_are_not_trades_or_hold_no_quantity_are_still_skipped(self) -> None:
-        """Round-3 flip back (R3-1): only a row whose ``execType`` is a fill type refuses. The
-        ``Funding`` case skips again, with a ``Settle`` row with a blank price. A finite zero
+        """Round-3 flip back (R3-1): only a row whose ``execType`` is a fill type refuses. An
+        unreadable ``Funding`` row is left out like a readable one (Phase 308), with a ``Settle`` row with a blank price. A finite zero
         quantity and a row with no execType keep their skip too."""
         from services.exchange import _fetch_raw_trades_bybit
         from tests._trade_pages import DAY_MS
@@ -6612,6 +6612,27 @@ class TestBybitExecutionWindowWalk:
         finally:
             await ex.close()
         assert [f["exchange_fill_id"] for f in fills] == ["good"]
+
+    @pytest.mark.asyncio
+    async def test_a_funding_settlement_is_left_out_and_a_delivery_is_stored(self) -> None:
+        """Phase 308: a Funding row carries the whole position size as execQty, so stored as a
+        trade it grew the position at every settlement and nothing ever closed. A Delivery closes
+        a position, so it stays; only Funding was measured."""
+        from services.exchange import _fetch_raw_trades_bybit
+        from tests._trade_pages import DAY_MS
+
+        start = self.NOW - DAY_MS
+        ex = self._client()
+        try:
+            ex.private_get_v5_execution_list = AsyncMock(
+                return_value=self._execution_page(
+                    {"execType": "Funding"}, {"execType": "Delivery"}, start=start
+                )
+            )
+            fills = await _fetch_raw_trades_bybit(ex, start, now_ms=self.NOW)
+        finally:
+            await ex.close()
+        assert [f["raw_data"]["execType"] for f in fills] == ["Trade", "Delivery"]
 
     @pytest.mark.asyncio
     @pytest.mark.parametrize("exec_type", ["BustTrade", "AdlTrade", "BlockTrade"])

@@ -318,13 +318,17 @@ def _lock_for(strategy_id: str) -> asyncio.Lock:
 
 
 async def reconstruct_positions(
-    strategy_id: str | UUID, supabase: Client
+    strategy_id: str | UUID, supabase: Client, *, exchange: str | None = None
 ) -> PositionTradeMetrics:
     """Public entry point — serializes per-strategy via in-memory
     asyncio.Lock so concurrent same-worker callers do not both fire the
     atomic-rebuild RPC. Cluster-wide serialization remains the SQL-side
     pg_advisory_xact_lock + migration 119 UNIQUE constraint's
-    responsibility (audit-2026-05-07 P1101 caller follow-up)."""
+    responsibility (audit-2026-05-07 P1101 caller follow-up).
+
+    ``exchange`` (Phase 308) is the venue of the strategy's current key: only its fills are
+    matched, so a strategy that moved to another venue does not keep the old venue's trades.
+    None (no key) matches every fill."""
     # Canonicalize so UUID / str / padded-str representations of the
     # same strategy all hash to the same in-memory Lock bucket. (This
     # only needs to be internally consistent across Python callers; the
@@ -344,11 +348,11 @@ async def reconstruct_positions(
                 wait_s,
                 extra={"strategy_id": strategy_id, "wait_seconds": wait_s},
             )
-        return await _reconstruct_positions_inner(strategy_id, supabase)
+        return await _reconstruct_positions_inner(strategy_id, supabase, exchange=exchange)
 
 
 async def _reconstruct_positions_inner(
-    strategy_id: str, supabase: Client
+    strategy_id: str, supabase: Client, *, exchange: str | None = None
 ) -> PositionTradeMetrics:
     """Reconstruct position lifecycles from raw fills using FIFO matching.
 
@@ -379,11 +383,16 @@ async def _reconstruct_positions_inner(
     # Client.table() as Any. This read needs none: `paginated_select` already
     # returns the typed row list.
     def _fetch_fills() -> list[dict[str, Any]]:
-        return paginated_select(
+        query = (
             supabase.table("trades")
             .select("*")
             .eq("strategy_id", strategy_id)
-            .eq("is_fill", True),
+            .eq("is_fill", True)
+        )
+        if exchange is not None:
+            query = query.eq("exchange", exchange)
+        return paginated_select(
+            query,
             order_by=(("timestamp", False), ("id", False)),
             truncation_hint=f"position_reconstruction fills strategy_id={strategy_id}",
         )

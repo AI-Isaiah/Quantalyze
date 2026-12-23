@@ -127,6 +127,26 @@ describe("the Trades & positions section mounts inside Advanced (283-02 tracer)"
     expect(container.querySelector('[data-testid="trades-say-why"]')).toBeNull();
   });
 
+  // Phase 308: the fills can end months before the record does. The line used to say "over the whole
+  // record", which a reader takes as today.
+  it("names the day of the last fill the figures were computed from", async () => {
+    const { container } = mountView(
+      withTrades(censusPayloadA(), { total_positions: 12, last_fill_at: "2026-10-01T22:04:41.758+00:00" }),
+    );
+    await openAdvanced(container);
+    const text = container.querySelector("#factsheet-trades")!.textContent!.replace(/\u00a0/g, " ");
+    expect(text).toContain("Computed from the strategy's trades through Oct 1, 2026.");
+  });
+
+  it("a row stored before the field makes no claim about how far the trades reach", async () => {
+    const { container } = mountView(withTrades(censusPayloadA(), { total_positions: 12 }));
+    await openAdvanced(container);
+    const text = container.querySelector("#factsheet-trades")!.textContent!;
+    expect(text).toContain("Computed from the strategy's stored trades.");
+    expect(text).not.toContain("whole record");
+    expect(text).not.toContain("through");
+  });
+
   it("an API record with zero positions says no trades are recorded", async () => {
     const { container } = mountView(withTrades(censusPayloadA(), { total_positions: 0 }));
     await openAdvanced(container);

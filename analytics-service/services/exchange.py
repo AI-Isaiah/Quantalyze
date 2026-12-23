@@ -294,9 +294,11 @@ BYBIT_EXECUTION_WINDOW_PAGE_CAP: int = 200
 BYBIT_EXECUTION_PAGE_SIZE: int = 100
 #: A first sync (no start, RESEARCH F3) walks this many days back (ruling OQ2): 53 windows.
 BYBIT_EXECUTION_DEFAULT_LOOKBACK_DAYS: int = 365
-#: The ``execType`` values that are fills the reader stores as trades: an unreadable row of one of
-#: these refuses the read. Any other typed row (Funding, Settle, Delivery, ...) is not a fill, and
-#: a row with no ``execType`` has no type to judge by, so both keep the logged skip.
+#: The ``execType`` values whose UNREADABLE row refuses the read. This set does not decide what is
+#: stored: every readable row is stored as a trade except ``Funding``, which the reader leaves out
+#: (Phase 308: a Funding row carries the whole position size as its quantity, so stored as a trade it
+#: grew the position every settlement and nothing closed). ``Delivery`` closes a position and is
+#: stored. An unreadable row of any other type, or of no type, keeps the logged skip.
 BYBIT_FILL_EXEC_TYPES: Final[frozenset[str]] = frozenset(
     {"Trade", "BustTrade", "AdlTrade", "BlockTrade"}
 )
@@ -3921,11 +3923,14 @@ async def _fetch_raw_trades_bybit(
         page_fills: list[dict[str, Any]] = []
         for fill in items:
             # A fill the read cannot parse is a fill missing from a read returned as complete, so
-            # it refuses. A fill is a row whose ``execType`` is in ``BYBIT_FILL_EXEC_TYPES``
-            # (a liquidation, ADL or block trade is as much a fill as a Trade). Funding, Settle
-            # and Delivery rows are not fills, and a row with no ``execType`` has no type to judge
-            # by, so those keep the logged skip, as does a finite zero or negative quantity.
+            # it refuses for the types in ``BYBIT_FILL_EXEC_TYPES`` (a liquidation, ADL or block
+            # trade is as much a fill as a Trade). An unreadable row of another type (Settle,
+            # Delivery) or of no type keeps the logged skip, as does a finite zero or negative
+            # quantity; a readable one is stored.
             exec_type = fill.get("execType")
+            if exec_type == "Funding":
+                # Phase 308: a funding settlement, not a trade (see BYBIT_FILL_EXEC_TYPES).
+                continue
             is_fill_row = exec_type in BYBIT_FILL_EXEC_TYPES
             ts_raw = fill.get("execTime", "")
             if ts_raw and ts_raw.isdigit():

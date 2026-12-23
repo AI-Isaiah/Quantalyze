@@ -92,6 +92,17 @@ export function parseTradeStats(raw: unknown, flags: unknown, returnsUnit: strin
 
   const tradeMix = parseTradeMix(raw.trade_mix, dropped);
 
+  /** Phase 308: a fill instant, kept only as a string that parses as a date. */
+  const readInstant = (key: string): string | null => {
+    const v = raw[key];
+    if (v === undefined || v === null) return null;
+    if (typeof v === "string" && !Number.isNaN(Date.parse(v))) return v;
+    dropped.push(key);
+    return null;
+  };
+  const firstFillAt = readInstant("first_fill_at");
+  const lastFillAt = readInstant("last_fill_at");
+
   if (dropped.length > 0) {
     console.warn("[factsheet] parseTradeStats - dropped malformed trade_metrics keys", { dropped });
   }
@@ -102,6 +113,8 @@ export function parseTradeStats(raw: unknown, flags: unknown, returnsUnit: strin
     dollars,
     trade_mix: tradeMix,
     trade_mix_approximation: isPlainObject(flags) && flags.trade_mix_approximation === true,
+    first_fill_at: firstFillAt,
+    last_fill_at: lastFillAt,
   };
 }
 

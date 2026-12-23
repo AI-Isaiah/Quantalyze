@@ -140,6 +140,9 @@ export const FROZEN_TRADE_METRICS_KEYS: ReadonlyArray<string> = [
   "mean_trade_size_usd",
   "mean_daily_turnover_usd",
   "mean_monthly_turnover_usd",
+  // Phase 308: the first and last stored fill the figures were computed from
+  "first_fill_at",
+  "last_fill_at",
 ];
 
 /**
