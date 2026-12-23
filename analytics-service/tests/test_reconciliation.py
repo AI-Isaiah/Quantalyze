@@ -21,6 +21,7 @@ from services.reconciliation import (
     ReconciliationReport,
     diff_strategy_fills,
     fills_in_window,
+    report_state,
     stale_sync_report,
 )
 
@@ -299,3 +300,21 @@ def test_fills_in_window_keeps_both_ends_and_a_fill_with_no_readable_time() -> N
     ]
 
     assert fills_in_window([*outside, *kept], start, end) == kept
+
+
+# ---------------------------------------------------------------------------
+# (j) the state an episode is made of (Phase 306 D-12)
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize(
+    ("status", "first_kind", "state"),
+    [
+        ("clean", None, "clean"),
+        ("discrepancies", "stale_sync", "stale"),
+        ("discrepancies", "missing_in_db", "mismatch"),
+        ("needs_manual_review", "id_drift", "mismatch"),
+        ("discrepancies", None, "mismatch"),
+    ],
+)
+def test_report_state(status, first_kind, state) -> None:
+    assert report_state(status, first_kind) == state

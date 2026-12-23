@@ -141,7 +141,10 @@ async def _run_reconcile(
         "services.job_worker.fetch_raw_trades", new=fetch
     ), patch("services.reconciliation.diff_strategy_fills", new=diff), patch(
         "services.job_worker.log_audit_event", new=MagicMock()
-    ):
+    ), patch(
+        # A non-clean report is stored only once its founder alert is confirmed.
+        "services.job_worker.ops_alert.page", new=AsyncMock()
+    ), patch("services.job_worker.ops_alert.await_delivery", new=AsyncMock(return_value=True)):
         result = await run_reconcile_strategy_job(
             {"id": "job-r-277", "kind": "reconcile_strategy", "strategy_id": STRATEGY_ID}
         )

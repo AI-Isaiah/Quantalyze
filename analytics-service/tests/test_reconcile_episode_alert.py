@@ -7,6 +7,7 @@ real ``run_reconcile_strategy_job`` over the in-memory database.
 
 from __future__ import annotations
 
+import re
 import types
 from datetime import datetime, timedelta, timezone
 from typing import Any
@@ -14,9 +15,10 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from services import job_worker
+from services import job_worker, ops_alert
 from services.job_worker import DispatchOutcome, run_reconcile_strategy_job
 from tests.fake_postgrest import FakeQuery
+from tests.test_ops_alert import _event_text, real_sentry  # noqa: F401 - a fixture
 from tests.test_paginate_277_06 import _ctx, _Db, _WriteQuery
 
 STRATEGY_ID = "0a1b2c3d-1111-4222-8333-444455556666"
@@ -27,10 +29,33 @@ SYNC = NIGHT - timedelta(minutes=80)
 DAY = timedelta(days=1)
 
 
+def _projected(row: dict[str, Any], select: str) -> dict[str, Any]:
+    """``row`` as PostgREST answers ``select``: ``alias:column->0->>key`` walks the JSON and
+    answers NULL where the path ends early."""
+    out: dict[str, Any] = {}
+    for term in (s.strip() for s in select.split(",")):
+        name, _, path = term.rpartition(":")
+        value: Any = row
+        for step in re.split("->>?", path):
+            if isinstance(value, list):
+                value = value[int(step)] if int(step) < len(value) else None
+            else:
+                value = value.get(step) if value is not None else None
+        out[name or path] = value
+    return out
+
+
 class _Query(_WriteQuery):
-    """The shared fake, plus a stored report: an upsert replaces its (strategy, date) row."""
+    """The shared fake, plus a stored report: an upsert replaces its (strategy, date) row,
+    and a read of the reports answers only what it selected."""
 
     _payload: dict[str, Any] | None = None
+    _select: str | None = None
+
+    def select(self, *cols: Any, **k: Any) -> Any:
+        self._select = ",".join(cols)
+        self._db.selects.append((self._name, self._select))
+        return super().select(*cols, **k)
 
     def upsert(self, payload: Any, **_k: Any) -> "_Query":
         self._payload = payload
@@ -39,13 +64,24 @@ class _Query(_WriteQuery):
 
     def execute(self) -> Any:
         if self._payload is not None:
+            if self._db.failing_stores:
+                self._db.failing_stores -= 1
+                raise RuntimeError("PostgREST 503")
             new = self._payload
             kept = [r for r in self._db.tables[self._name] if r["report_date"] != new["report_date"]]
             self._db.tables[self._name] = [*kept, new]
-        return super().execute()
+        res = super().execute()
+        if self._name == "reconciliation_reports" and self._select:
+            res.data = [_projected(r, self._select) for r in res.data]
+        return res
 
 
 class _EpisodeDb(_Db):
+    def __init__(self, tables: dict[str, list[dict[str, Any]]]) -> None:
+        super().__init__(tables)
+        self.selects: list[tuple[str, str]] = []
+        self.failing_stores = 0
+
     def table(self, name: str) -> FakeQuery:
         return _Query(self, name)
 
@@ -109,7 +145,14 @@ async def _night(
             )
         except Exception as exc:  # noqa: BLE001 - the test asserts on it
             result = exc
+    await ops_alert._drain_ops_alert_tasks_for_tests()
     return types.SimpleNamespace(result=result, fetch=fetch, close=ctx.exchange.close)
+
+
+@pytest.fixture(autouse=True)
+def sentry(real_sentry: Any) -> Any:  # noqa: F811
+    """The real SDK over a fake wire that answers 200: every night can send its alert."""
+    return real_sentry
 
 
 @pytest.fixture(autouse=True)
@@ -333,3 +376,142 @@ async def test_a_fill_with_an_unreadable_time_stays_in_the_comparison():
     await _night(db, venue=[_fill("no-time", "unreadable")])
 
     assert _found(db) == [("missing_in_db", "no-time")]
+
+
+# ---------------------------------------------------------------------------
+# One alert per episode, confirmed before the report is stored (D-12, D-13)
+# ---------------------------------------------------------------------------
+
+
+def _alerts(sentry: Any) -> list[dict[str, Any]]:
+    return [e for e in sentry.events if _event_text(e).startswith("ops alert [")]
+
+
+async def _nights(db: _EpisodeDb, sentry: Any, *states: str) -> list[int]:
+    """One run per night, 24 hours apart. Answers how many alerts each night raised."""
+    raised = []
+    for i, state in enumerate(states):
+        sync = SYNC + i * DAY
+        db.tables["compute_jobs"] = [_job_row(sync - 3 * DAY if state == "stale" else sync)]
+        at = sync - timedelta(hours=1)
+        # Two venue fills against one stored fill of the same shape is a manual review.
+        venue = {"mismatch": [_fill("a", at)], "review": [_fill("a", at), _fill("b", at)]}
+        db.tables["trades"] = [_fill("c", at)] if state == "review" else []
+        before = len(_alerts(sentry))
+
+        run = await _night(db, now=NIGHT + i * DAY, venue=venue.get(state))
+
+        assert run.result.outcome == DispatchOutcome.DONE, run.result
+        raised.append(len(_alerts(sentry)) - before)
+        sentry.clock.advance(DAY.total_seconds())
+    return raised
+
+
+@pytest.mark.parametrize("state", ["mismatch", "stale"])
+async def test_five_nights_of_clean_bad_bad_clean_bad_raise_two_alerts(sentry: Any, state: str):
+    assert await _nights(_db(), sentry, "clean", state, state, "clean", state) == [0, 1, 0, 0, 1]
+
+
+async def test_a_change_between_stale_and_mismatch_raises_one_each_way(sentry: Any):
+    assert await _nights(_db(), sentry, "mismatch", "stale", "mismatch") == [1, 1, 1]
+
+
+@pytest.mark.parametrize("state", ["mismatch", "review", "stale"])
+async def test_a_first_report_that_is_not_clean_raises_one(sentry: Any, state: str):
+    assert await _nights(_db(), sentry, state) == [1]
+
+
+async def test_a_manual_review_and_discrepancies_are_the_same_episode(sentry: Any):
+    db = _db()
+    assert await _nights(db, sentry, "mismatch", "review", "mismatch") == [1, 0, 0]
+    assert [r["status"] for r in db.reports] == [
+        "discrepancies", "needs_manual_review", "discrepancies"
+    ]
+
+
+async def test_a_strategy_in_no_portfolio_still_raises_the_alert(sentry: Any):
+    db = _db(held=False)
+    assert await _nights(db, sentry, "mismatch") == [1]
+    assert _portfolio_messages(db) == []
+
+
+async def test_an_unconfirmed_alert_fails_the_job_stores_no_report_and_is_sent_again(
+    sentry: Any, monkeypatch: pytest.MonkeyPatch
+):
+    """The stored report is what ends the alerting. Stored first, a lost alert would be the
+    only one of its episode."""
+    monkeypatch.setattr(ops_alert, "_CONFIRM_TIMEOUT_S", 0.3)
+    sentry.wire["status"] = 500
+    db = _db(_job_row(SYNC - 3 * DAY))
+
+    run = await _night(db)
+
+    assert isinstance(run.result, RuntimeError)
+    kind, message = job_worker.classify_exception(run.result)
+    assert kind == "unknown", "the queue must run the job again"
+    assert message == "run_reconcile_strategy_job: the reconciliation alert was not delivered"
+    assert db.reports == [] and _portfolio_messages(db) == []
+
+    sentry.wire["status"] = 200
+    sentry.clock.advance(120)
+    run = await _night(db)
+
+    assert run.result.outcome == DispatchOutcome.DONE
+    assert len(_alerts(sentry)) == 2
+    assert len(db.reports) == 1
+
+
+async def test_a_confirmed_alert_whose_store_fails_is_not_sent_twice_by_the_retry(sentry: Any):
+    db = _db(_job_row(SYNC - 3 * DAY))
+    db.failing_stores = 1
+
+    assert isinstance((await _night(db)).result, RuntimeError)
+    assert db.reports == []
+    sentry.clock.advance(120)
+    assert (await _night(db)).result.outcome == DispatchOutcome.DONE
+
+    assert len(_alerts(sentry)) == 1
+    assert len(db.reports) == 1
+
+
+async def test_a_second_run_on_the_same_day_in_the_same_state_raises_none(sentry: Any):
+    """Hours later, past the ops-alert window: today's stored report is what keeps it quiet."""
+    db = _db(_job_row(SYNC - 3 * DAY))
+    await _night(db)
+    sentry.clock.advance(6 * 3600)
+    await _night(db, now=NIGHT + timedelta(hours=6))
+
+    assert len(_alerts(sentry)) == 1
+    assert len(db.reports) == 1
+
+
+async def test_the_previous_state_is_read_with_the_first_discrepancys_kind_only(sentry: Any):
+    """One stored list held 9,002 entries."""
+    db = _db()
+    await _nights(db, sentry, "mismatch", "mismatch")
+
+    assert [s for name, s in db.selects if name == "reconciliation_reports"] == [
+        "status, first_kind:discrepancies->0->>kind"
+    ] * 2
+
+
+async def test_the_event_holds_state_and_count_and_nothing_from_a_fill(sentry: Any):
+    db = _db(_job_row(SYNC))
+    fill = _fill("PLANTEDFILL", SYNC - timedelta(hours=1), symbol="PLANTEDSYM", price=98765.4321)
+    await _night(db, venue=[fill])
+    sentry.clock.advance(DAY.total_seconds())
+    db.tables["compute_jobs"] = [_job_row(SYNC - 3 * DAY)]
+    await _night(db, now=NIGHT + DAY)
+
+    mismatch, stale = _alerts(sentry)
+    assert "detail=state=mismatch count=1 report_date=2026-12-22" in _event_text(mismatch)
+    assert _event_text(stale).endswith(
+        "state=stale count=1 report_date=2026-12-23 last_fill_sync=2026-12-19T00:10:00+00:00"
+    )
+    for event, cause in ((mismatch, "fill_mismatch"), (stale, "stale_fills")):
+        tag = event["tags"]["ops_alert_cause"]
+        assert tag == f"{cause}:{STRATEGY_ID}"
+        assert re.fullmatch(ops_alert.OPS_ALERT_CAUSE_RE, tag)
+        assert event["tags"]["ops_alert_source"] == "reconciliation"
+    for planted in ("PLANTED", "98765.4321"):
+        assert planted not in str(sentry.events)
