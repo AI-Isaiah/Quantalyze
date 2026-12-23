@@ -7,6 +7,7 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 import type { DailyReturn, FactsheetPayload } from "@/lib/factsheet/types";
 import { formatSignedPercent, formatUnsignedPercent } from "@/lib/factsheet/display-sign";
+import { withheldCellTitle } from "@/lib/figure-gate";
 import { FactsheetProvider, useXRange } from "@/app/factsheet/[id]/v2/factsheet-context";
 import { FactsheetBody } from "@/app/factsheet/[id]/v2/FactsheetView";
 
@@ -260,5 +261,100 @@ describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)"
     expect(calls).toBeGreaterThan(0);
     rerender(<AllocationDashboardV2 {...props} />);
     expect(vi.mocked(bookGlanceFigures).mock.calls.length).toBe(calls);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// UI-SPEC section S4, the glance's states. A figure the factsheet cannot print is a
+// colourless dash here too, and a figure it can print is never blanked beside it.
+// ---------------------------------------------------------------------------
+
+const CELLS = ["glance-ytd", "glance-sharpe", "glance-maxdd"] as const;
+const POINTER = "No live figures yet. See the note below.";
+
+function expectNoTone(id: string) {
+  expect(cell(id).className, id).not.toMatch(/text-(positive|negative)/);
+}
+
+describe("the glance's states read as the factsheet's do (293 UI-SPEC S4)", () => {
+  it("rebuilding: three colourless dashes, each pointing at the missing-data note below", () => {
+    render(
+      <AllocationDashboardV2 {...dashboard(RETURNS, { equityHistoryState: "rebuilding" })} />,
+    );
+    expect(screen.getByTestId("overview-missing-data")).toBeInTheDocument();
+    for (const id of CELLS) {
+      expect(cell(id).textContent, id).toBe(`—${POINTER}`);
+      expectNoTone(id);
+    }
+  });
+
+  it("warm-up (one return): dashes, and the pointer only when a note renders below", () => {
+    const one = RETURNS.slice(-1);
+    const { unmount } = render(<AllocationDashboardV2 {...dashboard(one)} />);
+    expect(screen.queryByTestId("overview-missing-data")).toBeNull();
+    for (const id of CELLS) expect(cell(id).textContent, id).toBe("—");
+    unmount();
+
+    const gap = {
+      apiKeyIds: ["key-okx"],
+      cause: "not_syncing",
+      firstMissingDay: "2026-10-03",
+      ranges: [{ from: "2026-10-03", to: "2026-10-11" }],
+    };
+    render(<AllocationDashboardV2 {...dashboard(one, { keyDataGaps: [gap] as never })} />);
+    expect(screen.getByTestId("overview-missing-data")).toBeInTheDocument();
+    for (const id of CELLS) expect(cell(id).textContent, id).toBe(`—${POINTER}`);
+  });
+
+  it("a record under the KPI gate: Sharpe is withheld with its reason, YTD TWR and Max DD 12m print", () => {
+    const short = series("2026-01-01", "2026-03-01", { "2026-02-01": -0.05 });
+    const expected = build(short);
+    render(<AllocationDashboardV2 {...dashboard(short)} />);
+    const reason = withheldCellTitle(expected.figureRecord!);
+    expect(cell("glance-sharpe").querySelector("[title]")?.getAttribute("title")).toBe(reason);
+    expect(cell("glance-sharpe").textContent).toBe(`—${reason}`);
+    expectNoTone("glance-sharpe");
+    expect(stripValue("sharpe")).toBe("—");
+    expect(cell("glance-ytd").textContent).toBe(
+      formatSignedPercent(expected.strategyMetrics.ytd, 1),
+    );
+    // The whole record is inside the trailing year, so the strip's own cell is the figure.
+    expect(cell("glance-maxdd").textContent).toBe(stripValue("max_drawdown"));
+    expect(cell("glance-maxdd").textContent).toMatch(/^-\d/);
+  });
+
+  it("a trailing year with one return: Max DD 12m is a colourless dash", () => {
+    const gapped = [
+      ...series("2024-01-01", "2024-04-30"),
+      { date: "2026-03-01", value: 0.01 },
+    ];
+    render(<AllocationDashboardV2 {...dashboard(gapped)} />);
+    expect(cell("glance-maxdd").textContent).toBe("—");
+    expectNoTone("glance-maxdd");
+    // The year holds the one +1% return, so its figure still prints.
+    expect(cell("glance-ytd").textContent).toBe("+1.0%");
+  });
+
+  it("a series that starts after its year's first session: YTD TWR is a dash in the glance and the rail, the others print", () => {
+    const midYear = series("2026-03-10", "2026-12-20");
+    render(<AllocationDashboardV2 {...dashboard(midYear)} />);
+    expect(cell("glance-ytd").textContent).toBe("—");
+    expectNoTone("glance-ytd");
+    expect(railValue("Year-to-date")).toBe("—");
+    expect(cell("glance-sharpe").textContent).toMatch(/^-?\d+\.\d\d/);
+    expect(cell("glance-maxdd").textContent).toBe(stripValue("max_drawdown"));
+  });
+
+  it("a figure that prints 0.0% is neutral: no green gain and no red loss the reader cannot see", () => {
+    // +0.04% then -0.03%: both figures are non-zero at 2 decimals and zero at the printed 1.
+    const flat = series("2025-06-01", "2026-12-20").map(({ date }) => ({
+      date,
+      value: date === "2026-05-04" ? 0.0004 : date === "2026-05-05" ? -0.0003 : 0,
+    }));
+    render(<AllocationDashboardV2 {...dashboard(flat)} />);
+    for (const id of ["glance-ytd", "glance-maxdd"]) {
+      expect(cell(id).textContent, id).toBe("0.0%");
+      expectNoTone(id);
+    }
   });
 });

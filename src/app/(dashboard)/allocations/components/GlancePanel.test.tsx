@@ -6,17 +6,19 @@ import { act, cleanup, fireEvent, render, screen, within } from "@testing-librar
 vi.mock("server-only", () => ({}));
 
 import { AllocationDashboardV2 } from "../AllocationDashboardV2";
-import { BOOK_FIGURES_SERIES_CAPTION, liveBookFigures } from "../lib/book-figures";
+import { BOOK_FIGURES_SERIES_CAPTION } from "../lib/book-figures";
 import { withheldCellTitle, shortTrackMarkerTitle } from "@/lib/figure-gate";
 import { emptyLiveBaselineMetrics } from "@/lib/queries";
 import { termDefinition } from "@/lib/glossary";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
+import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 
 // ---------------------------------------------------------------------------
 // Phase 198 plan 01 (D-06, ROUTE-07, SC-2, research C5-C7). The Overview opens
-// with one at-a-glance panel: return, risk and holdings, read from the shared
-// figures module that Scenario's live strip also reads. The heavy Overview
+// with one at-a-glance panel: return, risk and holdings. The heavy Overview
 // children are mocked the way AllocationDashboardV2.failing-key.test.tsx does.
+// Phase 293 plan 05 (PERF-01, G3): return and risk come from the factsheet payload,
+// so the builder is REAL here; the live baseline below is a trap no cell may print.
 // ---------------------------------------------------------------------------
 
 vi.mock("@/components/portfolio/InsightStrip", () => ({
@@ -35,9 +37,6 @@ vi.mock("@/app/factsheet/[id]/v2/factsheet-context", () => ({
 }));
 vi.mock("@/app/factsheet/[id]/v2/FactsheetView", () => ({
   FactsheetBody: () => <div data-testid="mock-factsheet-body" />,
-}));
-vi.mock("@/lib/factsheet/allocator-portfolio-payload", () => ({
-  buildAllocatorPortfolioFactsheetPayload: () => null,
 }));
 
 type Holding = MyAllocationDashboardPayload["holdingsSummary"][number];
@@ -83,6 +82,19 @@ function equityEnding(end: string, days: number) {
   }));
 }
 
+/**
+ * `days` daily returns ending on `end`, all flat but two: +10%, then -5% from that peak.
+ * By hand: YTD 1.10 * 0.95 - 1 = +4.5%, max drawdown -5.0%. Sharpe (sample sd, 365):
+ * over 400 days mean 0.05/400, variance (0.0125 - 0.05^2/400)/399, so 0.0223383 * 19.10497
+ * = 0.43; over 200 days 0.0315595 * 19.10497 = 0.60.
+ */
+function returnsEnding(end: string, days: number) {
+  return equityEnding(end, days).map(({ date }, i) => ({
+    date,
+    value: i === days - 30 ? 0.1 : i === days - 10 ? -0.05 : 0,
+  }));
+}
+
 function baseline(days: number, over: Record<string, unknown> = {}) {
   return {
     aum: 999_999_999, // a trap: Allocation equity must never read this (C5)
@@ -123,10 +135,16 @@ function payload(
     hasSyncing: false,
     hasConnectedKeys: true,
     equityHistoryState: "ready",
+    equityDailyReturns: returnsEnding("2026-11-06", 400),
     liveBaselineMetrics: baseline(400),
     ...over,
   } as unknown as MyAllocationDashboardPayload;
 }
+
+/** The record the Sharpe gate judges, off the builder's own payload for these returns. */
+const recordOf = (dailyReturns: ReturnType<typeof returnsEnding>) =>
+  buildAllocatorPortfolioFactsheetPayload([], { allocatorId: "alloc-1", dailyReturns })!
+    .figureRecord!;
 
 function glance() {
   return screen.getByRole("region", { name: "Allocation at a glance" });
@@ -324,11 +342,11 @@ describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
 describe("GlancePanel on the Overview (198 plan 01)", () => {
   afterEach(() => cleanup());
 
-  it("a ready payload with a 400-day record prints the live-book figures and the holdings figures", () => {
+  it("a ready payload with a 400-day record prints the series' figures and the holdings figures", () => {
     render(<AllocationDashboardV2 {...payload()} />);
-    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
-    expect(screen.getByTestId("glance-sharpe").textContent).toBe("1.37");
-    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-6.80%");
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
+    expect(screen.getByTestId("glance-sharpe").textContent).toBe("0.43");
+    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.0%");
     // 289 G1: the holdings sum (50,000 + 2,000) no longer prints as capital, and the
     // baseline's `aum` trap never did. The cell that stood here counts strategies.
     expect(screen.queryByTestId("glance-book-equity")).toBeNull();
@@ -363,53 +381,56 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
   });
 
   it("a 60-day record withholds Sharpe: a toneless dash, the 194 reason in title and sr-only text", () => {
-    render(
-      <AllocationDashboardV2 {...payload({ liveBaselineMetrics: baseline(60) })} />,
-    );
+    // 60 days ending 2026-03-01 start on 1 January, so the year is covered and YTD prints.
+    const equityDailyReturns = returnsEnding("2026-03-01", 60);
+    render(<AllocationDashboardV2 {...payload({ equityDailyReturns })} />);
     const cell = screen.getByTestId("glance-sharpe");
-    const reason = withheldCellTitle(
-      liveBookFigures(baseline(60) as never).sharpeRecord,
-    );
+    const reason = withheldCellTitle(recordOf(equityDailyReturns));
     expect(cell.querySelector("[title]")?.getAttribute("title")).toBe(reason);
     expect(cell.querySelector(".sr-only")?.textContent).toBe(reason);
-    expect(cell.textContent).not.toContain("1.37");
+    expect(cell.textContent).not.toMatch(/\d\.\d\d/);
     expect(cell.className).not.toContain("text-positive");
     expect(cell.className).not.toContain("text-negative");
     // The other two risk and return cells are judged by nothing: they stay.
-    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
+    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.0%");
   });
 
   it("a 200-day record shows Sharpe with the under-one-year marker", () => {
     render(
       <AllocationDashboardV2
-        {...payload({ liveBaselineMetrics: baseline(200) })}
+        {...payload({ equityDailyReturns: returnsEnding("2026-11-06", 200) })}
       />,
     );
     const cell = screen.getByTestId("glance-sharpe");
-    expect(cell.textContent).toContain("1.37");
+    expect(cell.textContent).toContain("0.60");
     expect(cell.textContent).toContain("<1y");
     expect(cell.querySelector("[title]")?.getAttribute("title")).toBe(
       shortTrackMarkerTitle(200),
     );
   });
 
-  it("C7: a rebuilding history still prints Return and Risk when the live figures exist", () => {
+  it("293 PERF-01 (supersedes 198 C7): a rebuilding history prints dashes for Return and Risk and keeps Holdings", () => {
     render(
       <AllocationDashboardV2
         {...payload({ equityHistoryState: "rebuilding" })}
       />,
     );
-    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
-    expect(screen.getByTestId("glance-sharpe").textContent).toBe("1.37");
-    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-6.80%");
+    // The factsheet prints nothing while the history rebuilds, so neither does the glance,
+    // even with a live baseline in the payload.
+    for (const id of ["glance-ytd", "glance-sharpe", "glance-maxdd"]) {
+      expect(screen.getByTestId(id).textContent, id).toMatch(/^—/);
+      expect(screen.getByTestId(id).textContent, id).not.toMatch(/\d/);
+      expect(screen.getByTestId(id).className, id).not.toMatch(/text-(positive|negative)/);
+    }
     expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 
-  it("allKeysStale collapses the three return and risk cells to a dash and keeps Holdings", () => {
+  it("allKeysStale keeps the three return and risk values, as the factsheet does (293 OI-11), and Holdings", () => {
     render(<AllocationDashboardV2 {...payload({ allKeysStale: true })} />);
-    expect(screen.getByTestId("glance-ytd").textContent).toBe("—");
-    expect(screen.getByTestId("glance-sharpe").textContent).toBe("—");
-    expect(screen.getByTestId("glance-maxdd").textContent).toBe("—");
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
+    expect(screen.getByTestId("glance-sharpe").textContent).toBe("0.43");
+    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.0%");
     expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 
@@ -463,12 +484,8 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     );
   });
 
-  it("a missing live baseline prints dashes for return and risk and never throws", () => {
-    render(
-      <AllocationDashboardV2
-        {...payload({ liveBaselineMetrics: undefined as never })}
-      />,
-    );
+  it("a book with no returns yet prints dashes for return and risk and never throws", () => {
+    render(<AllocationDashboardV2 {...payload({ equityDailyReturns: [] })} />);
     expect(screen.getByTestId("glance-ytd").textContent).toBe("—");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("—");
     expect(screen.getByTestId("glance-positions").textContent).toBe("2");
@@ -543,12 +560,11 @@ describe("289-05 G1: the Strategies cell takes the place of Allocation equity", 
 // ---------------------------------------------------------------------------
 // Gap 198-UAT-01 (D-10, research C7, D-06). Rule 9: in the 2026-11-09 browser
 // UAT the founder read a glance printing YTD TWR, Sharpe and Max DD, and
-// directly under it a note saying those figures were not shown. The glance's
-// figures come from the live per-key baseline, which the history state does not
-// withhold, so a book-level line may only name what the withheld history hides:
-// the equity chart and the ratios built from it. This agreement test renders
-// the full Overview for every rebuild reason with live figures, because a
-// per-component pin cannot see the two surfaces disagree.
+// directly under it a note saying those figures were not shown. Phase 293
+// (PERF-01): the glance's figures are the withheld history's own, so they are
+// dashes that point at the note. This agreement test renders the full Overview for
+// every rebuild reason, because a per-component pin cannot see the two surfaces
+// disagree.
 // ---------------------------------------------------------------------------
 
 describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding Overview", () => {
@@ -583,7 +599,7 @@ describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding
   ]);
 
   it.each(REASONS)(
-    "reason %s: the glance prints its live values and the note names neither return nor risk",
+    "reason %s: each return and risk cell is a dash that points at the note, and the note names neither return nor risk",
     (reason) => {
       render(
         <AllocationDashboardV2
@@ -593,20 +609,22 @@ describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding
           })}
         />,
       );
-      expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
-      expect(screen.getByTestId("glance-sharpe").textContent).toBe("1.37");
-      expect(screen.getByTestId("glance-maxdd").textContent).toBe("-6.80%");
+      const pointer = "No live figures yet. See the note below.";
+      for (const id of ["glance-ytd", "glance-sharpe", "glance-maxdd"]) {
+        expect(screen.getByTestId(id).textContent, id).toBe(`—${pointer}`);
+      }
 
       const note = screen.getByTestId("overview-missing-data");
       expect(namesReturnOrRisk(note.textContent!)).toBe(false);
       // 289-05: the AUM row's refused-state caption ends "See the note below." by
       // the approved 288 copy, and it points at this very note about a dash it
       // prints. 198-UAT-01 (D-10) is about cells that PRINT a value, so the AUM row
-      // is taken out of the text and everything else is held to the original rule.
+      // is taken out of the text, with the three dash pointers above, and everything
+      // else is held to the original rule.
       const aumRowText = screen.getByTestId("glance-aum-row").textContent!;
-      expect(document.body.textContent!.replace(aumRowText, "")).not.toMatch(/note below/i);
-      // The glance's Risk group prints Sharpe and Max DD without the history
-      // (C7), so the Risk section may not claim those figures depend on it.
+      expect(
+        document.body.textContent!.replace(aumRowText, "").replaceAll(pointer, ""),
+      ).not.toMatch(/note below/i);
       const riskLine = document.querySelector("#risk p");
       expect(riskLine, "the Risk section's not-ready line").not.toBeNull();
       expect(namesReturnOrRisk(riskLine!.textContent!)).toBe(false);
@@ -621,8 +639,7 @@ describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding
 });
 
 // ---------------------------------------------------------------------------
-// 198-14 SFH-01. The no-live-series state (key_not_syncing, account_identity_pending,
-// awaiting_derivation, history_read_failed) prints every Return and Risk cell as a
+// 198-14 SFH-01. A rebuilding history prints every Return and Risk cell as a
 // dash, and the note below is the only explanation. So that state, and only that
 // state, carries the sr-only pointer. A cell that prints a value never does (the
 // 198-UAT-01 contradiction), and a withheld Sharpe carries its own reason.
@@ -633,6 +650,18 @@ describe("198-14 SFH-01: the sr-only pointer is narrow", () => {
 
   const POINTER = "No live figures yet. See the note below.";
   const CELLS = ["glance-ytd", "glance-sharpe", "glance-maxdd"] as const;
+  // A ready history with a gap to name: values above, a note below.
+  const READY_WITH_NOTE = {
+    apiKeys: [OKX_KEY] as never,
+    keyDataGaps: [
+      {
+        apiKeyIds: ["key-okx"],
+        cause: "not_syncing",
+        firstMissingDay: "2026-10-03",
+        ranges: [{ from: "2026-10-03", to: "2026-10-11" }],
+      },
+    ] as never,
+  };
 
   it("with the empty live baseline and a rebuilding reason, each Return and Risk dash points at the note", () => {
     render(
@@ -656,7 +685,7 @@ describe("198-14 SFH-01: the sr-only pointer is narrow", () => {
     );
   });
 
-  it("the all-keys-stale dashes carry no pointer: the staleness banner explains them", () => {
+  it("with every key stale and the history rebuilding the dashes still point at the note: stale blanks nothing (293 OI-11)", () => {
     render(
       <AllocationDashboardV2
         {...payload({
@@ -668,47 +697,37 @@ describe("198-14 SFH-01: the sr-only pointer is narrow", () => {
       />,
     );
     for (const id of CELLS) {
-      expect(screen.getByTestId(id).textContent, id).toBe("—");
+      expect(screen.getByTestId(id).textContent, id).toBe(`—${POINTER}`);
     }
   });
 
   it("a cell that prints a value never carries the pointer, even with a note below", () => {
-    render(
-      <AllocationDashboardV2
-        {...payload({
-          equityHistoryState: "rebuilding",
-          equityHistoryRebuildReason: "key_not_syncing",
-        })}
-      />,
-    );
+    render(<AllocationDashboardV2 {...payload(READY_WITH_NOTE)} />);
     expect(screen.getByTestId("overview-missing-data")).toBeInTheDocument();
     expect(glance().textContent).not.toContain(POINTER);
-    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.21%");
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
   });
 
   it("a withheld Sharpe carries its own reason, never the pointer", () => {
     render(
       <AllocationDashboardV2
         {...payload({
-          equityHistoryState: "rebuilding",
-          equityHistoryRebuildReason: "key_not_syncing",
-          liveBaselineMetrics: baseline(60),
+          ...READY_WITH_NOTE,
+          equityDailyReturns: returnsEnding("2026-03-01", 60),
         })}
       />,
     );
+    expect(screen.getByTestId("overview-missing-data")).toBeInTheDocument();
     const cell = screen.getByTestId("glance-sharpe");
     expect(cell.textContent).not.toContain(POINTER);
     expect(cell.querySelector(".sr-only")?.textContent).toBe(
-      withheldCellTitle(liveBookFigures(baseline(60) as never).sharpeRecord),
+      withheldCellTitle(recordOf(returnsEnding("2026-03-01", 60))),
     );
   });
 
-  it("a ready book with no live baseline renders no note and no pointer", () => {
-    render(
-      <AllocationDashboardV2
-        {...payload({ liveBaselineMetrics: emptyLiveBaselineMetrics([]) })}
-      />,
-    );
+  it("a ready book with no returns yet renders dashes with no note and no pointer", () => {
+    render(<AllocationDashboardV2 {...payload({ equityDailyReturns: [] })} />);
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("—");
     expect(screen.queryByTestId("overview-missing-data")).toBeNull();
     expect(glance().textContent).not.toContain(POINTER);
   });
