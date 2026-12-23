@@ -12,6 +12,7 @@ import {
   EXCHANGE_LIST,
   KEY_STORAGE_LINK,
   KEY_STORAGE_SENTENCE,
+  SOURCE_SENTENCE,
 } from "@/lib/status-surface-copy";
 
 type SocialProofStats = {
@@ -234,18 +235,17 @@ export default async function Home() {
                 clipRule="evenodd"
               />
             </svg>
-            Exchange-verified performance data
+            Every record names its source
           </div>
 
           <h1 className="text-hero tracking-tight text-text-primary font-display">
-            Exchange-Verified
+            Quant strategies that state
             <br />
-            <span className="text-accent italic">Quant Strategies</span>
+            <span className="text-accent italic">where their track record comes from</span>
           </h1>
 
           <p className="mt-6 text-body text-text-secondary leading-relaxed">
-            The only platform where performance data comes directly from exchange
-            APIs. No self-reporting. No guessing.
+            {SOURCE_SENTENCE}
           </p>
 
           <div className="mt-10 flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
@@ -269,7 +269,7 @@ export default async function Home() {
               <svg className="h-4 w-4 text-accent" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5">
                 <path d="M8 1.5l1.85 3.75 4.15.6-3 2.93.71 4.12L8 10.77 4.29 12.9l.71-4.12-3-2.93 4.15-.6z" strokeLinejoin="round" />
               </svg>
-              Exchange-verified data
+              Source named on every record
             </span>
             <span className="flex items-center gap-1.5">
               <svg className="h-4 w-4 text-accent" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round">
@@ -296,16 +296,16 @@ export default async function Home() {
             How It Works
           </h2>
           <p className="mt-3 text-text-secondary">
-            For allocators seeking verified quant performance
+            For allocators
           </p>
 
           <div className="mt-12 grid gap-px border-t border-border bg-border md:grid-cols-3">
             {[
               {
                 step: "01",
-                title: "Browse verified strategies",
+                title: "Browse strategies",
                 description:
-                  "Explore strategies with performance data pulled directly from exchange APIs. Every metric is independently verifiable.",
+                  "Read a factsheet without an account. It names the source of the track record and says which figures could not be computed.",
               },
               {
                 step: "02",
@@ -315,9 +315,9 @@ export default async function Home() {
               },
               {
                 step: "03",
-                title: "Allocate with confidence",
+                title: "Decide on the record",
                 description:
-                  "Make allocation decisions backed by exchange-verified data. No more relying on self-reported performance.",
+                  "Compare return, risk and drawdown beside the source of each record. Quantalyze provides analytics only and never holds your assets.",
               },
             ].map((item) => (
               <div
@@ -384,7 +384,7 @@ export default async function Home() {
                 {stats.strategies ? `${stats.strategies}+` : "—"}
               </p>
               <p className="mt-1 text-caption text-text-muted">
-                Verified strategies
+                Published strategies
               </p>
             </div>
             <div>
@@ -421,10 +421,10 @@ export default async function Home() {
           <div className="flex flex-col gap-6 md:flex-row md:items-center md:justify-between">
             <div>
               <h2 className="font-display text-h2 tracking-tight text-text-primary">
-                Ready to see verified performance?
+                Read the strategies
               </h2>
               <p className="mt-3 text-text-secondary">
-                Join the marketplace where every number is backed by exchange data.
+                Every record names its source: exchange API, CSV upload or self-reported.
               </p>
             </div>
             <Link
