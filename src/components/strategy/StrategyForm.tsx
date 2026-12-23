@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { Select } from "@/components/ui/Select";
@@ -406,7 +407,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
         </Card>
       )}
 
-      {error && <p className="text-sm text-negative">{error}</p>}
+      <FormError>{error}</FormError>
 
       <div className="flex gap-3">
         <Button variant="secondary" type="button" onClick={() => router.back()}>
@@ -419,7 +420,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
 
       {/* API Key Modal: create only (D-03 / D-07, 200-12) */}
       {mode === "create" && (
-        <Modal open={showApiModal} onClose={closeApiModal} title="Connect Exchange API Key">
+        <Modal open={showApiModal} onClose={closeApiModal} busy={apiLoading} title="Connect Exchange API Key">
           <div className="space-y-4">
             <Select
               label="Exchange"
@@ -460,9 +461,9 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
                 <ErrorEnvelope envelope={apiEnvelope} />
               </div>
             )}
-            {apiError && <p className="text-sm text-negative">{apiError}</p>}
+            <FormError>{apiError}</FormError>
             <div className="flex gap-3">
-              <Button variant="secondary" type="button" onClick={closeApiModal}>Cancel</Button>
+              <Button variant="secondary" type="button" onClick={closeApiModal} disabled={apiLoading}>Cancel</Button>
               <Button type="button" onClick={handleApiKeySubmit} disabled={apiLoading || !apiKey || !apiSecret}>
                 {apiLoading ? "Validating..." : "Connect Key"}
               </Button>

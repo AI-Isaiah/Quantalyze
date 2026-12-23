@@ -75,7 +75,7 @@ export function OnboardingBanner() {
         <div className="flex shrink-0 items-center gap-4">
           <Link
             href="/profile?tab=exchanges"
-            className="inline-flex items-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover transition-colors focus:outline-none focus:ring-2 focus:ring-accent/50"
+            className="inline-flex items-center rounded-lg bg-accent px-4 py-2 text-sm font-semibold text-white hover:bg-accent-hover transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
           >
             Connect Exchange →
           </Link>
@@ -87,7 +87,7 @@ export function OnboardingBanner() {
             // keeps the 32×32 box from ever compressing below WCAG 2.5.8 — the
             // prior bare button collapsed to ~15px wide on narrow phones. Full
             // 32×32 visible, 44×44 with the `before:inset-[-6px]` hit-area.
-            className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center text-text-muted hover:text-text-primary transition-colors focus:outline-none focus:ring-2 focus:ring-accent/50 before:absolute before:inset-[-6px] before:content-['']"
+            className="relative inline-flex h-8 w-8 shrink-0 items-center justify-center text-text-muted hover:text-text-primary transition-colors focus:outline-none focus:ring-2 focus:ring-accent before:absolute before:inset-[-6px] before:content-['']"
           >
             <span aria-hidden="true">×</span>
           </button>

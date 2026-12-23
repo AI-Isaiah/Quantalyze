@@ -5,6 +5,10 @@
  * is how a tooltip shipped see-through (`bg-card`) and an input lost its focus style
  * (`border-focus`).
  *
+ * It also refuses the two colours that DO draw and should not: a stock Tailwind colour
+ * (`text-amber-500`), which is outside the DESIGN.md palette and often below AA, and a
+ * transparent focus ring, which is below the 3:1 a focus indicator needs.
+ *
  * Tailwind itself is the oracle: the candidate is compiled against
  * `src/app/globals.css`, so this rule keeps no list of colours, sizes or sides that
  * could drift from the stylesheet. Only the colour-carrying prefixes are checked; an
@@ -33,6 +37,8 @@ const system = await loadDesignSystem(CSS, {
 
 const COLOR_CLASS =
   /^(?:[^\s:]+:)*!?((?:bg|text|border|ring|outline|divide|fill|stroke|accent|caret|decoration|shadow)-[a-z][a-z0-9-]*(?:\/[\d.]+)?)!?$/;
+const STOCK_COLOR = /-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}(?:\/|$)/;
+const WEAK_RING = /focus(?:-visible)?:ring-[a-z-]+\/\d/;
 const compiled = new Map();
 function draws(candidate) {
   if (!compiled.has(candidate)) {
@@ -67,6 +73,9 @@ export default {
     messages: {
       utility:
         "`{{name}}` names no token in src/app/globals.css, so nothing is drawn. Use an existing token (DESIGN.md, Color).",
+      stock:
+        "`{{name}}` is a stock Tailwind colour, not in the DESIGN.md palette. Use positive, warning, negative, accent or a neutral.",
+      ring: "`{{name}}` is too faint for a focus indicator (WCAG 1.4.11). Use FOCUS_RING or FOCUS_RING_INSET.",
       variable:
         "`var({{name}})` is not declared in src/app/globals.css. Colours are `--color-*`, fonts `--font-sans|serif|mono`.",
     },
@@ -77,9 +86,15 @@ export default {
     function check(node, text) {
       for (const word of text.split(/\s+/)) {
         const name = COLOR_CLASS.exec(word)?.[1];
-        if (name && !draws(name)) {
-          context.report({ node, messageId: "utility", data: { name } });
-        }
+        if (!name) continue;
+        const messageId = STOCK_COLOR.test(name)
+          ? "stock"
+          : WEAK_RING.test(word)
+            ? "ring"
+            : draws(name)
+              ? null
+              : "utility";
+        if (messageId) context.report({ node, messageId, data: { name } });
       }
       for (const [, name] of text.matchAll(VAR)) {
         if (!isDeclared(name, fileText)) {

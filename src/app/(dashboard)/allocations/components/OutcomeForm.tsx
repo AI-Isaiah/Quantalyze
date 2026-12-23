@@ -169,7 +169,7 @@ export function OutcomeForm({ strategyId, row, onRecorded }: OutcomeFormProps) {
               required
               value={percent}
               onChange={(e) => setPercent(e.target.value)}
-              className="font-metric rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
+              className="font-metric rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
               aria-label="Percent allocated"
             />
           </label>
@@ -180,7 +180,7 @@ export function OutcomeForm({ strategyId, row, onRecorded }: OutcomeFormProps) {
               required
               value={allocatedAt}
               onChange={(e) => setAllocatedAt(e.target.value)}
-              className="font-metric rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
+              className="font-metric rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
               aria-label="Allocated on"
             />
           </label>
@@ -192,7 +192,7 @@ export function OutcomeForm({ strategyId, row, onRecorded }: OutcomeFormProps) {
             required
             value={reason}
             onChange={(e) => setReason(e.target.value as RejectionReason)}
-            className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
+            className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
             aria-label="Why not?"
           >
             <option value="" disabled>
@@ -217,7 +217,7 @@ export function OutcomeForm({ strategyId, row, onRecorded }: OutcomeFormProps) {
           required={noteRequired}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          className="resize-none rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
+          className="resize-none rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
           aria-label={noteRequired ? "Note (required)" : "Note (optional)"}
         />
       </label>

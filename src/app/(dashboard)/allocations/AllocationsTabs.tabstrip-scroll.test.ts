@@ -32,8 +32,8 @@ describe("computeTabStripScroll — horizontal-only NAV-02 strip math", () => {
     ).toBeNull();
   });
 
-  it("scrolls left to the tab's left edge when it is clipped off the left", () => {
-    // window starts at 200; tab [50,150] is entirely left of it → scroll to 50.
+  it("scrolls left to 32px before the tab, clear of the edge fade, when it is clipped off the left", () => {
+    // window starts at 200; tab [50,150] is entirely left of it → scroll to 50 - 32.
     expect(
       computeTabStripScroll({
         elLeft: 50,
@@ -42,11 +42,11 @@ describe("computeTabStripScroll — horizontal-only NAV-02 strip math", () => {
         viewWidth: 300,
         prefersReducedMotion: false,
       }),
-    ).toEqual({ left: 50, behavior: "smooth" });
+    ).toEqual({ left: 18, behavior: "smooth" });
   });
 
-  it("scrolls so the tab's right edge aligns to the window when clipped off the right", () => {
-    // window [0,300]; tab right edge = 360 > 300 → scroll left = 360 - 300 = 60.
+  it("scrolls so the tab ends 32px before the right edge, clear of the fade, when clipped off the right", () => {
+    // window [0,300]; tab right edge = 360 > 300 → scroll left = 360 + 32 - 300 = 92.
     expect(
       computeTabStripScroll({
         elLeft: 300,
@@ -55,7 +55,7 @@ describe("computeTabStripScroll — horizontal-only NAV-02 strip math", () => {
         viewWidth: 300,
         prefersReducedMotion: false,
       }),
-    ).toEqual({ left: 60, behavior: "smooth" });
+    ).toEqual({ left: 92, behavior: "smooth" });
   });
 
   it("uses an INSTANT scroll (behavior:auto) for prefers-reduced-motion (WCAG)", () => {
@@ -66,7 +66,7 @@ describe("computeTabStripScroll — horizontal-only NAV-02 strip math", () => {
       viewWidth: 300,
       prefersReducedMotion: true,
     });
-    expect(reduced).toEqual({ left: 50, behavior: "auto" });
+    expect(reduced).toEqual({ left: 18, behavior: "auto" });
     // ...and SMOOTH for the same geometry when motion is allowed — proving the
     // branch is driven by the preference, not the geometry.
     const motion = computeTabStripScroll({

@@ -32,8 +32,10 @@ import { MobileNav } from "./MobileNav";
  */
 
 const pathnameMock = vi.fn(() => "/allocations");
+const searchMock = vi.fn(() => "");
 vi.mock("next/navigation", () => ({
   usePathname: () => pathnameMock(),
+  useSearchParams: () => new URLSearchParams(searchMock()),
 }));
 
 describe("buildPrimaryMobileNav — role branches (NAV-01)", () => {
@@ -220,6 +222,15 @@ describe("MobileNav — role-aware rendering (NAV-01 / SC#4)", () => {
     // The old role-blind stub surfaced Discovery to everyone — it must be gone
     // for a manager (Discovery is the allocator's browse surface).
     expect(within(nav).queryByText("My allocation")).toBeNull();
+  });
+
+  it("on the Scenario tab marks Scenario and no longer My allocation", () => {
+    pathnameMock.mockReturnValue("/allocations");
+    searchMock.mockReturnValue("tab=scenario");
+    render(<MobileNav isAllocator />);
+    searchMock.mockReturnValue("");
+    const current = screen.getAllByRole("link").filter((a) => a.hasAttribute("aria-current"));
+    expect(current.map((a) => a.textContent)).toEqual(["Scenario"]);
   });
 
   it("marks the active item with aria-current=page (pathname-prefix match)", () => {

@@ -856,7 +856,7 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
 
     expect(mutationCalls(fetchMock, "/api/admin/match/decisions")).toHaveLength(0);
     expect(mutationCalls(fetchMock, "/api/admin/match/send-intro")).toHaveLength(0);
-    expect(document.querySelector(".fixed.inset-0")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
 
     // s/u/d/r. Below md is also below lg, and the handlers must still not fetch.
     (document.body as HTMLElement).focus();
@@ -865,7 +865,7 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
     }
     expect(mutationCalls(fetchMock, "/api/admin/match/recompute")).toHaveLength(0);
     expect(mutationCalls(fetchMock, "/api/admin/match/decisions")).toHaveLength(0);
-    expect(document.querySelector(".fixed.inset-0")).toBeNull();
+    expect(screen.queryByRole("dialog")).toBeNull();
   });
 
   // SFH-170-05 replaced the case that stood here. It submitted the form below
@@ -897,13 +897,13 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
     });
 
     expect(save).toBeDisabled();
-    const panel = editor.closest(".fixed") as HTMLElement;
+    const panel = editor.closest("dialog") as HTMLElement;
     expect(within(panel).getByRole("status").textContent).toMatch(
       /Read-only on mobile\..*768px or wider.*save the mandate/,
     );
 
     // A disabled button does not stop a scripted or implicit submit.
-    fireEvent.submit(save.closest("form")!);
+    fireEvent.submit((save as HTMLButtonElement).form!);
     await act(async () => {
       await new Promise((resolve) => setTimeout(resolve, 150));
     });
@@ -922,7 +922,7 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
     fireEvent.click(screen.getByRole("button", { name: /Edit mandate/i }));
 
     // Save at md: the PUT goes out and its success arms the 100 ms confirm.
-    fireEvent.submit(screen.getByRole("button", { name: "Save mandate" }).closest("form")!);
+    fireEvent.submit(screen.getByRole<HTMLButtonElement>("button", { name: "Save mandate" }).form!);
     await waitFor(() => {
       expect(mutationCalls(fetchMock, "/preferences/")).toHaveLength(1);
     });
@@ -1153,8 +1153,14 @@ describe("<AllocatorMatchQueue> - an intro that sent no mail says so", () => {
     render(<AllocatorMatchQueue allocatorId={ALLOCATOR_ID} />);
   }
 
+  const queueReads = () =>
+    vi.mocked(fetch).mock.calls.filter(([, init]) => (init?.method ?? "GET") === "GET")
+      .filter(([url]) => !String(url).includes("/holdings")).length;
+
   /** Sends the intro of the nth shortlist card and waits for the reload. */
   async function sendIntro(nth: number, noEmail: boolean) {
+    await screen.findAllByRole("button", { name: "Send intro \u2192" });
+    const before = queueReads();
     fireEvent.click((await screen.findAllByRole("button", { name: "Send intro \u2192" }))[nth]);
     await screen.findByRole("combobox", { name: /Underperformer/ });
     fireEvent.click(screen.getByRole("button", { name: "Send intro" }));
@@ -1163,7 +1169,57 @@ describe("<AllocatorMatchQueue> - an intro that sent no mail says so", () => {
       expect(screen.queryByRole("combobox", { name: /Underperformer/ })).toBeNull(),
     );
     await screen.findAllByRole("button", { name: "Send intro \u2192" });
+    expect(queueReads()).toBe(before + 1);
   }
+
+  it("a reload behind an open intro panel keeps the panel and its note", async () => {
+    mount(true);
+    fireEvent.click((await screen.findAllByRole("button", { name: "Send intro \u2192" }))[0]);
+    await screen.findByRole("combobox", { name: /Underperformer/ });
+    fireEvent.change(screen.getByLabelText(/Your note/), { target: { value: "Typed by hand" } });
+    // Held open, so the reload's loading state is really drawn.
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method !== "POST") await held;
+      return answer(input, init);
+    });
+    const before = queueReads();
+    fireEvent.click(screen.getAllByRole("button", { name: "Recompute now" })[0]);
+    await waitFor(() => expect(queueReads()).toBe(before + 1));
+    expect(screen.getByLabelText(/Your note/)).toHaveValue("Typed by hand");
+    await act(async () => release());
+    expect(screen.getByLabelText(/Your note/)).toHaveValue("Typed by hand");
+  });
+
+  it("a recompute that failed behind the panel is shown once the panel closes", async () => {
+    mount(true);
+    const answer = vi.mocked(fetch).getMockImplementation()!;
+    // Both answers are held: the failure arrives while the intro is on its way.
+    let failRecompute = () => {};
+    let storeIntro = () => {};
+    const recompute = new Promise<void>((resolve) => (failRecompute = resolve));
+    const intro = new Promise<void>((resolve) => (storeIntro = resolve));
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (String(input).endsWith("/recompute")) {
+        await recompute;
+        return new Response("{}", { status: 503 });
+      }
+      if (String(input).includes("/send-intro")) await intro;
+      return answer(input, init);
+    });
+    fireEvent.click((await screen.findAllByRole("button", { name: "Recompute now" }))[0]);
+    fireEvent.click(screen.getAllByRole("button", { name: "Send intro \u2192" })[0]);
+    await screen.findByRole("combobox", { name: /Underperformer/ });
+    fireEvent.click(screen.getByRole("button", { name: "Send intro" }));
+    await act(async () => failRecompute());
+    const before = queueReads();
+    await act(async () => storeIntro());
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await screen.findAllByRole("button", { name: "Send intro \u2192" });
+    expect(queueReads()).toBe(before + 1);
+  });
 
   it("two intros in a row leave two notes, each naming its strategy", async () => {
     mount(false);

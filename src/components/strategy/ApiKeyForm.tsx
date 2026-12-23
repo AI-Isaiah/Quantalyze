@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useState } from "react";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Card } from "@/components/ui/Card";
@@ -176,7 +177,7 @@ export function ApiKeyForm({
                 onClick={() => setShowSecret((s) => !s)}
                 aria-pressed={showSecret}
                 aria-label={showSecret ? "Hide API secret" : "Show API secret"}
-                className="absolute bottom-0 right-0 flex h-[44px] items-center px-3 text-micro font-mono uppercase tracking-[0.14em] text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/20"
+                className="absolute bottom-0 right-0 flex h-[44px] items-center px-3 text-micro font-mono uppercase tracking-[0.14em] text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
               >
                 {showSecret ? "Hide" : "Show"}
               </button>
@@ -224,7 +225,11 @@ export function ApiKeyForm({
             <ErrorEnvelope envelope={errorEnvelope} />
           </div>
         )}
-        {error && <p className="text-sm text-negative mt-3">{error}</p>}
+        {error && (
+          <div className="mt-3">
+            <FormError>{error}</FormError>
+          </div>
+        )}
 
         {/* KCS-01 (167.2-UI-SPEC S1): why Connect Key is blocked. Rendered as
             escaped React text (the reason can carry a user-authored label),

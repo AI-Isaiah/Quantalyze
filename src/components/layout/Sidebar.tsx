@@ -145,8 +145,8 @@ function buildNavSections(
     // opens the allocator's own add-allocation flow at step 1 with no deep link
     // and nothing written, and AllocationsTabs strips the param. It lives INSIDE
     // showsAllocatorWorkspace so it never leaks to a manager (T-110-16
-    // info-disclosure). It never reads as the active page: the href carries a
-    // query, which the stripped pathname never equals.
+    // info-disclosure). It never reads as the active page: `activeNavHref` matches
+    // a query only for a tab.
     workspaceItems.push({
       label: "Add allocation",
       href: "/allocations?add=",
@@ -210,6 +210,22 @@ function buildNavSections(
               badge: unprocessedLeadsCount,
               badgeLabel: unprocessedLeadsLabel,
               badgeUnmeasuredLabel: UNPROCESSED_LEADS_UNMEASURED_LABEL,
+            },
+          ],
+          // Phase 312 (S14): these pages existed with no entry anywhere, so they were
+          // reachable only by typing the address.
+          subGroups: [
+            {
+              label: "Operations",
+              items: [
+                { label: "Compute jobs", href: "/admin/compute-jobs", icon: BarChartIcon },
+                { label: "CSV submissions", href: "/admin/csv-status", icon: BarChartIcon },
+                { label: "Intro requests", href: "/admin/intros", icon: MailIcon },
+                { label: "Usage analytics", href: "/admin/usage", icon: BarChartIcon },
+                { label: "Match engine eval", href: "/admin/match/eval", icon: MatchIcon },
+                { label: "Partner ROI simulator", href: "/admin/partner-roi", icon: BarChartIcon },
+                { label: "Partner pilot import", href: "/admin/partner-import", icon: PlusIcon },
+              ],
             },
           ],
         }]
@@ -374,6 +390,15 @@ export function Sidebar({
     [populatedSlugs, isAdmin, isAllocator, flaggedCount, isManager, unprocessedLeadsCount],
   );
 
+  const activeHref = activeNavHref(
+    sections.flatMap((section) =>
+      [section, ...(section.subGroups ?? [])].flatMap((group) =>
+        group.items.map((item) => item.href),
+      ),
+    ),
+    pathname,
+  );
+
   return (
     <aside
       className={
@@ -416,7 +441,7 @@ export function Sidebar({
                   <NavItemLink
                     key={item.href}
                     item={item}
-                    pathname={pathname}
+                    active={item.href === activeHref}
                     onNavigate={onNavigate}
                   />
                 ))}
@@ -439,7 +464,7 @@ export function Sidebar({
                     <NavItemLink
                       key={item.href}
                       item={item}
-                      pathname={pathname}
+                      active={item.href === activeHref}
                       onNavigate={onNavigate}
                       hideIcon
                     />
@@ -455,14 +480,35 @@ export function Sidebar({
   );
 }
 
+/**
+ * The one entry that names the page the reader is on, or undefined when none does.
+ * An entry with a tab wins on that tab. Otherwise the longest matching path wins, so
+ * `/admin/match/eval` marks "Match engine eval" and not "Match queue" as well, and
+ * "Dashboard" (`/admin`) marks only its own page, not every page below it.
+ */
+export function activeNavHref(
+  hrefs: readonly string[],
+  pathname: string,
+  tab: string | null = null,
+): string | undefined {
+  const onTab = hrefs.find((href) => href === `${pathname}?tab=${tab}`);
+  if (onTab) return onTab;
+  return hrefs
+    .filter(
+      (href) =>
+        pathname === href || (href !== "/admin" && pathname.startsWith(`${href}/`)),
+    )
+    .sort((a, b) => b.length - a.length)[0];
+}
+
 function NavItemLink({
   item,
-  pathname,
+  active,
   onNavigate,
   hideIcon,
 }: {
   item: NavItem;
-  pathname: string;
+  active: boolean;
   /** Called when the link is activated; never prevents the navigation. */
   onNavigate?: () => void;
   /** Light-rail Discovery dedupe: sub-group category rows render label-only
@@ -474,7 +520,6 @@ function NavItemLink({
   // D-17 round 2: `null` = an unmeasured count, drawn as a muted "?" pill.
   const showUnmeasuredBadge = badge === null;
 
-  const active = pathname === item.href || pathname.startsWith(item.href + "/");
   return (
     <li>
       <Link

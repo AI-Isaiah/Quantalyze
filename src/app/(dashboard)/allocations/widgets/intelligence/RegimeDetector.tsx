@@ -10,7 +10,7 @@ import { riskWidgetDataSchema, type RiskWidgetData } from "../lib/widget-data";
 const REGIME_CONFIG = {
   bullish: { label: "Bull Market", color: "#15803D", bg: "rgba(21,128,61,0.08)" },
   bearish: { label: "Bear Market", color: "#DC2626", bg: "rgba(220,38,38,0.08)" },
-  neutral: { label: "Range-bound", color: "#D97706", bg: "rgba(217,119,6,0.08)" },
+  neutral: { label: "Range-bound", color: "#4A5568", bg: "rgba(74,85,104,0.08)" },
 } as const;
 
 function daysBetween(a: string, b: string): number {

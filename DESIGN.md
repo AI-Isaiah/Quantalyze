@@ -286,7 +286,7 @@ absence.
       A dense-table page may not use this carve-out.
     - Guarded, not merely asserted: `DashboardChrome.test.tsx` reads the page
       and skeleton sources and reds if any of them reinstates a px cap.
-- **Sidebar width:** 260px (fixed, desktop only)
+- **Sidebar width:** 260px (fixed, desktop only: from 1024px, Tailwind `lg`). Below that the top bar and the bottom bar carry the navigation
 - **Border radius:** sm: 4px (badges), md: 6px (buttons, inputs, banners, small cards), lg: 8px (interactive cards), xl: 12px (hero sections). **Data panels are square (no radius)** — see the Cards-vs-Data-panels split below; they are not on this ladder.
 
 ## Motion
@@ -383,7 +383,8 @@ no inline-string error envelopes. Code-review block enforced by grep at PR-time.
 ### Full-page states
 `StatusPage` (not found, a link that ended) and `RouteError` (every `error.tsx`): mono
 masthead eyebrow, serif title that names what failed, one or two sentences on what
-happened and what is safe, the reference, then the way on. Left aligned. No accent on
+happened, the reference, then the way on. Never a claim about saved data: the page may
+have failed right after a successful save. Left aligned. No accent on
 the words: accent means verified or action. `RouteError` reports to Sentry, because a
 boundary stops the error and nothing above it hears of it.
 
@@ -479,7 +480,7 @@ instance:** review for the shape, not a single occurrence.
 | Banned pattern | Why it's slop here | What we do instead |
 |----------------|--------------------|--------------------|
 | 3-column icon-in-circle feature grids | The universal "AI landing page" tell; says nothing, sourced from nothing | Data panels with real figures; one panel, columns of facts |
-| Purple / indigo / any decorative gradient | Decoration with no meaning; not institutional | Flat surfaces + hairlines. **ALLOWLIST:** the one *functional* overflow-fade at `StrategyTable.tsx` (`bg-gradient-to-l from-surface to-transparent`) that signals horizontally-scrollable content |
+| Purple / indigo / any decorative gradient | Decoration with no meaning; not institutional | Flat surfaces + hairlines. **ALLOWLIST:** the one *functional* overflow-fade at `StrategyTable.tsx` (`bg-gradient-to-l from-surface to-transparent`) that signals horizontally-scrollable content, and the same cue on a tab strip (`TAB_STRIP_FADE_CLASS`) |
 | Centered-everything layouts | Reads as a brochure, not a report | Left-aligned, grid-disciplined; a report is left-anchored |
 | Uniform bubbly radius on all elements | Toy-like; erases the card-vs-panel distinction | Two primitives: rounded cards, square data panels |
 | Decorative blobs / patterns / glassmorphism | Pure ornament; fails the print test | Nothing. The numbers do the work |
@@ -496,7 +497,8 @@ should be ratcheted the same way — `warn` repo-wide, then `error` per-surface 
 each surface is cleaned:
 1. **Gradients outside the allowlist** — any `bg-gradient-*` / `linear-gradient`
    in `src/**` except these *functional* (not decorative) gradients: the
-   `StrategyTable.tsx` overflow-fade, the mandate-slider fill (`globals.css`
+   `StrategyTable.tsx` overflow-fade, the tab-strip fade
+   (`src/lib/tab-strip-scroll.ts`), the mandate-slider fill (`globals.css`
    `--slider-fill`), and the `CorrelationMatrix` scale-legend ramp.
 2. **Emoji codepoints in `src/**` JSX** — reject decorative emoji; the semantic
    glyphs `⚠ — · × ✓` are the only permitted codepoints.
@@ -544,3 +546,5 @@ each surface is cleaned:
 | 2026-12-20 | Euro amounts join the Numbers Contract; the chart-island lint paragraph is corrected (Phase 288 BOOKDESIGN, founder approval "Design approved") | The v1.25 portfolio screens show every money figure in USD or EUR (P-15). The founder ruled the euro format in FQ-9 ("€1,234,567 / 1 EUR = 1.1000 USD (Recommended)"), so the Numbers Contract gains a EUR row with the same rules as dollars. The lint-scope paragraph called `EquityChart` and `TimeSeriesChart` frozen, but both left `FROZEN_ISLANDS` (Phases 115.1 and 90); the paragraph now says so, and the `no-raw-font-px` off-glob is unchanged. No token value changed and no colour or font was added. The portfolio screens' full contract is `.planning/phases/288-bookdesign-the-portfolio-screens-have-an-approved-design-bef/288-UI-SPEC.md`. |
 | 2026-12-23 | One set of shared parts (Phase 312 UIKIT) | The frontend audits found buttons, panels, table headers, badges, overlays and focus rings in three to nine versions each. Component Patterns now names the one part for each. Settled here: the table header is StrategyTable's mono label; `Badge` moves from 6px sentence case to this file's own 4px caps form; inputs are 6px (this file said 4px in Layout and 6px in Component Patterns); a warning banner is amber, never red. No token value changed. A colour class or variable that names no token now fails lint (`no-undefined-design-token`). |
 | 2026-12-23 | Charts are drawn at their real width; a downloaded chart carries its name, dates and source (Phase 313 FACTSHEETLOOK) | The factsheet's charts were 880-unit drawings scaled to the screen, so axis text was 4 px on a phone, 6 px on a 1024 px laptop and 5 px in the paired signature charts on a full desktop. Founder: "Not just working, but beautiful frontend". The new `## Charts` section is the rule; `e2e/factsheet-charts-width.spec.ts` measures it at 390, 768, 1024 and 1440 px. |
+| 2026-12-23 | A chart palette that means nothing by colour (Phase 312 UIKIT) | The eight strategy lines (`STRATEGY_PALETTE`, `src/lib/utils.ts`) contained the loss red and the warning amber, so a healthy strategy could be drawn as a loss, and two pairs were the same colour to a colour-blind reader. The new eight start with the accent, keep away from red, amber and green, and are told apart as neighbours with normal, protan and deutan vision (`tests/a11y/strategy-palette.test.ts`). Three are muted mauves: identity in a chart, not decoration, so the rule against purple decoration stands. |
+| 2026-12-23 | The sidebar starts at 1024px, not 768px (Phase 312 UIKIT) | This file always said "desktop only" and gave no width; the shell drew the sidebar from 768px. On a tablet it took a third of the screen and squeezed every signed-in page, which is where most layout breaks of the 2026-12-23 review were. |

@@ -65,6 +65,7 @@ const SOURCES = [
   { file: "src/components/ui/Badge.tsx", minPairs: 7 },
   { file: "src/lib/design-tokens/tone.ts", minPairs: 5 },
   { file: "src/components/strategy/OwnershipTag.tsx", minPairs: 2 },
+  { file: "src/components/strategy/StrategyGrid.tsx", minPairs: 1 },
   { file: "src/components/exchanges/allocator-sync-pill-styles.ts", minPairs: 4 },
 ] as const;
 
@@ -100,4 +101,19 @@ describe("tinted chip tone contrast (199 CONTRAST)", () => {
       }
     });
   }
+
+  it("the percentile badge also holds on the factsheet's page ground", () => {
+    const page = rgb(tokenHex(css, "page"));
+    const pairs = tintedPairs(readRepo("src/components/strategy/PercentileRankBadge.tsx")).filter(
+      ({ fg }) => fg === "positive" || fg === "warning",
+    );
+    expect(pairs).toHaveLength(2);
+    for (const { bg, alpha, fg } of pairs) {
+      const tint = rgb(tokenHex(css, bg)).map((c, i) => c * (alpha / 100) + page[i]! * (1 - alpha / 100));
+      expect(
+        getContrastRatio(rgb(tokenHex(css, fg)), tint as [number, number, number]),
+        `text-${fg} on bg-${bg}/${alpha} on bg-page`,
+      ).toBeGreaterThanOrEqual(4.5);
+    }
+  });
 });

@@ -888,7 +888,7 @@ export function ScenarioCommitDrawer({
                 data-failure-reason={
                   state.kind === "failure" ? state.failureReason : undefined
                 }
-                className="mt-6 rounded-md border border-negative bg-[rgba(220,38,38,0.05)] p-3 text-sm text-negative focus:outline-none focus:ring-2 focus:ring-negative/50"
+                className="mt-6 rounded-md border border-negative bg-negative/4 p-3 text-sm text-negative focus:outline-none focus:ring-2 focus:ring-negative"
               >
                 {/* New tab: an open drawer holds unsaved state. Messages without
                     the pointer phrase pass through unchanged. */}
@@ -942,7 +942,7 @@ export function ScenarioCommitDrawer({
                                 const next = e.target.value as RejectionReason;
                                 setRow(key, { rejection_reason: next });
                               }}
-                              className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
+                              className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
                               aria-label={`Why not? (${d.holding_ref})`}
                               data-testid={`commit-rejection-${idx}`}
                             >
@@ -967,7 +967,7 @@ export function ScenarioCommitDrawer({
                               onChange={(e) =>
                                 setRow(key, { note: e.target.value })
                               }
-                              className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50 resize-none"
+                              className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent resize-none"
                             />
                           </label>
                         </div>
@@ -1028,7 +1028,7 @@ export function ScenarioCommitDrawer({
                                     v === "" ? undefined : Number(v),
                                 });
                               }}
-                              className="font-metric w-24 rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
+                              className="font-metric w-24 rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
                               aria-label={`Percent allocated (${d.strategy_id})`}
                               data-testid={`commit-percent-${idx}`}
                             />
@@ -1044,7 +1044,7 @@ export function ScenarioCommitDrawer({
                               onChange={(e) =>
                                 setRow(key, { note: e.target.value })
                               }
-                              className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50 resize-none"
+                              className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent resize-none"
                             />
                           </label>
                         </div>
@@ -1099,7 +1099,7 @@ export function ScenarioCommitDrawer({
                               onChange={(e) =>
                                 setRow(key, { note: e.target.value })
                               }
-                              className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50 resize-none"
+                              className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent resize-none"
                             />
                           </label>
                         </div>

@@ -47,6 +47,7 @@ import type { Strategy, StrategyAnalytics } from "@/lib/types";
 
 vi.mock("next/navigation", () => ({
   usePathname: () => "/allocations",
+  useSearchParams: () => new URLSearchParams(),
 }));
 
 vi.mock("@/components/discovery/SimulateImpactButton", () => ({

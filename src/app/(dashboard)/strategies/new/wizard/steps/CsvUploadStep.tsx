@@ -646,7 +646,7 @@ export function CsvUploadStep({
               placeholder="Aurora Capital — BTC vol carry"
               aria-required="true"
               data-testid="csv-strategy-name"
-              className="block w-full rounded-md border border-border bg-white px-3 py-2 text-body text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent/20 aria-[invalid=true]:border-negative"
+              className="block w-full rounded-md border border-border bg-white px-3 py-2 text-body text-text-primary placeholder:text-text-muted focus:border-accent focus:outline-none focus:ring-1 focus:ring-accent aria-[invalid=true]:border-negative"
             />
           </Field>
           <span

@@ -1,5 +1,48 @@
 # Changelog
 
+## [0.133.162.116] - 2026-12-23 — Phase 312 UIKIT PR-2: colours that mean one thing, one side panel, and a sidebar that leaves room on a tablet
+
+Phase 312 UIKIT PR-2, on top of PR-1: colour and focus, navigation, and side panels. A colour in this product carries a meaning, and several pages used colours that are not in DESIGN.md or that said the wrong thing. No migration, no figure moves.
+
+### Added
+- The lint rule also refuses a stock Tailwind colour and a transparent accent ring. The files that held PRs or Phases 314 and 315 edit are exempt until those land.
+
+### Changed
+- **The sidebar starts at 1024px.** From 768px it took a third of a tablet's screen and squeezed every signed-in page. Between 768 and 1023px the menu button and the bottom bar carry the navigation, as on a phone.
+- **A chart line no longer looks like a loss.** The eight strategy lines contained the loss red and the warning amber, and two pairs were one colour to a red-green colour-blind reader. The new eight start with the accent and stay away from red, amber and green. The compare chart uses the same eight, so a strategy has the same kind of colour everywhere.
+- **Stock Tailwind colours are replaced by the palette** on the CSV status and call-request pages, the wizard's preview, the sync progress line, insights, the regime label, notes, replacement cards, mandate chips and the compute-jobs table.
+- **The focus ring is one solid accent ring.** About 50 controls drew it at 20 to 50 percent, which is 1.4 to 2.3:1 where 3:1 is the floor. Filled buttons keep a gap, so the ring is seen. The mandate sliders show a ring too.
+- A medium insight is a hollow amber dot. Amber and red dots are hard to tell apart without full colour vision.
+- A link that looks like a button is one control. On three pages it was a button inside a link, which gave the keyboard two stops for one action.
+- **Six side panels are one `Drawer`**: all filters, customize, replacement candidates, portfolio impact, the mandate editor and send intro. Each was hand-made. A keyboard user could leave an open panel and land on the page behind it, and each had its own width, header and close button. The actions of a long form stay in view at the bottom.
+- "All Filters" is spelled "All filters", like the other buttons.
+
+### Fixed
+- **Send intro keeps what the admin wrote.** A reload of the match queue closed the open panel and lost the note, the error or the "no email went out" message. After any send the queue is now read again, also when the answer was lost or the introduction already existed. The message is announced to a screen reader.
+- **Figures no longer touch on a tablet.** In "Allocation at a glance" an amount like $1,004,200 ran into the number beside it, and on Scenario "vs current allocation" touched the cell edges. Both strips now add columns only when the panel is wide enough. The same happened at 1024px beside the sidebar.
+- **A tab row shows that it goes on.** On a phone the Profile row ended inside the word "Security", with nothing to say that Organizations and Account follow. A row now fades out on the side where tabs are hidden, and the open tab stops clear of the fade. The same on Admin and My allocation.
+- **The window no longer scrolls on past the footer.** On Strategies and in the wizard it went on for 419 and 626px and left half the screen empty. Hidden screen-reader text was placed against the document instead of the scrolling page area, and lengthened it.
+- **The navigation marks one page.** On the Scenario tab the phone bar marked "My allocation", and an admin subpage marked two entries at once. The entry that matches the tab wins, then the longest matching path.
+- **Every admin page has an entry.** Seven pages (compute jobs, usage, CSV status and others) could only be opened by typing their address. They sit in an "Operations" group under Admin.
+- **A form's error line is read out by a screen reader** when it appears: sign-up details, profile, request an introduction, add a strategy, connect a key and the admin panels.
+- **The match queue's one-letter shortcuts are off while a panel is open.** `d` typed before the note field had focus recorded a rejection on the candidate behind the panel.
+- **"Request an introduction" and "Connect Exchange API Key" cannot be closed while they send.** "Close without sending" was pressed after the request had left, and a failure then showed nowhere.
+- The percentile badge, the "Example" chip and the commit error are dark enough to read (at least 4.5:1).
+
+### Removed
+- `SEVERITY_STYLES`, which nothing imported.
+- The `TODOS.md` entry "~20 files still use `focus-visible:ring-accent/20` or `/50`". The two files left, `ScenarioComposer` and `StrategyTable`, are in this phase's held PR.
+
+### Tests
+- `Tabs.test.tsx` and `AllocationsTabs.test.tsx` check the fade on arrival, in the middle and at the end of a tab row.
+- `DashboardChrome.test.tsx` checks that all four shell parts switch at one width and that the scroller holds its hidden text. The seeded browser sweep checks that the window itself does not scroll on Strategies and in the wizard.
+- `strategy-palette.test.ts` measures the palette: distance between neighbours with normal, protan and deutan vision, distance from loss, warning and gain, and 3:1 on white. The old palette fails it.
+- `nav-active.test.tsx` reads the admin pages from disk: a new one without an entry fails, and each page marks exactly one entry.
+- `useKeyboardShortcuts.test.tsx`. The tests of the hand-made focus traps are gone with the traps; the trap is the browser's own (`showModal`). `src/test-setup.ts` gives jsdom the two dialog methods it lacks.
+
+### Notes
+- Alert mails: a medium alert is now the darker amber `#B45309` and a low one slate, both readable under white text.
+
 ## [0.133.162.115] - 2026-12-23 — Phase 313: the daily calendar can be read on paper
 
 ### Fixed

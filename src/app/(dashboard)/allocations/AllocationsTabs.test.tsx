@@ -347,6 +347,19 @@ describe("AllocationsTabs — Phase 170 item (a) narrow header strip", () => {
     }
   });
 
+  // WHY: the strip's scrollbar is hidden, so the fade is what says that tabs follow.
+  it("fades the side of the tablist where more tabs are hidden", () => {
+    setSearchParams("");
+    render(<AllocationsTabs {...STUB_PROPS} />);
+    const tablist = screen.getByRole("tablist", { name: "Allocation surfaces" });
+    expect(tablist.className).toContain("var(--fade-right,0px)");
+    Object.defineProperty(tablist, "scrollWidth", { configurable: true, value: 560 });
+    Object.defineProperty(tablist, "clientWidth", { configurable: true, value: 200 });
+    fireEvent.scroll(tablist);
+    expect(tablist.style.getPropertyValue("--fade-left")).toBe("0px");
+    expect(tablist.style.getPropertyValue("--fade-right")).toBe("32px");
+  });
+
   // WHY: the action row must be allowed to shrink and wrap so Export and
   // + Allocation drop to their own right-aligned row instead of widening
   // the page. justify-end keeps that wrapped row right-aligned.

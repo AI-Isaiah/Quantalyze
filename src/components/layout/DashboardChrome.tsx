@@ -142,7 +142,7 @@ export function DashboardChrome({
           id="main-content"
           tabIndex={-1}
           inert={menuOpen}
-          className="flex-1 overflow-y-auto pb-16 md:pb-0"
+          className="relative flex-1 overflow-y-auto pb-16 lg:pb-0"
         >
           <MobileTopBar
             ref={hamburgerRef}
@@ -186,7 +186,7 @@ export function DashboardChrome({
         Skip to main content
       </a>
       {/* Desktop sidebar */}
-      <div className="hidden md:block">
+      <div className="hidden lg:block">
         {/* Plan 11 / R5 — pass `flaggedCount` so Sidebar can render the
             badge on "My Allocation" when > 0. */}
         <Sidebar
@@ -200,13 +200,15 @@ export function DashboardChrome({
       </div>
       {/* NAV-03: inert the background <main> while the drawer is open (scoped to
           <main> ONLY, not the `flex h-full` wrapper that also holds the drawer).
-          id + tabIndex make it the skip-link target. */}
+          id + tabIndex make it the skip-link target.
+          `relative`: an `sr-only` child is absolute, so without a positioned scroller it is
+          placed against the document and the whole window scrolls on past the footer. */}
       <main
         id="main-content"
         tabIndex={-1}
         inert={menuOpen}
         aria-label="Dashboard content"
-        className="flex-1 md:ml-[260px] overflow-y-auto pb-16 md:pb-0"
+        className="relative flex-1 lg:ml-[260px] overflow-y-auto pb-16 lg:pb-0"
       >
         <MobileTopBar
           ref={hamburgerRef}
@@ -238,7 +240,7 @@ export function DashboardChrome({
         inert={menuOpen}
       />
       {/* Mobile sidebar drawer — opens from the top bar hamburger.
-          The desktop Sidebar above is <div className="hidden md:block">
+          The desktop Sidebar above is <div className="hidden lg:block">
           so the drawer and desktop rail never render simultaneously. */}
       <MobileSidebarDrawer
         open={menuOpen}

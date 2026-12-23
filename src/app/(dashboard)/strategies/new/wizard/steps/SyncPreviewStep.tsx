@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
 import { useStrategySyncPoller } from "@/hooks/useStrategySyncPoller";
-import { Button } from "@/components/ui/Button";
+import { Button, ButtonLink } from "@/components/ui/Button";
 import {
   FactsheetPreview,
   type FactsheetPreviewMetric,
@@ -2693,11 +2693,13 @@ export function SyncPreviewStep({
               that matters both when the draft may still exist and simply not be
               ours to read, and when the only other control on the row deletes
               it. */}
-          <Link href="/strategies" data-testid="wizard-back-to-strategies">
-            <Button type="button" variant="ghost">
-              Back to strategies
-            </Button>
-          </Link>
+          <ButtonLink
+            href="/strategies"
+            variant="ghost"
+            data-testid="wizard-back-to-strategies"
+          >
+            Back to strategies
+          </ButtonLink>
         </div>
       </section>
     );
@@ -3300,7 +3302,7 @@ export function SyncPreviewStep({
         )}
 
         {showWarn && !showRetry && (
-          <p className="mt-2 text-caption text-amber-600">
+          <p className="mt-2 text-caption text-warning">
             This is a data-heavy operation and can take up to 15 minutes for
             large accounts with a long history. Your draft is saved.
           </p>

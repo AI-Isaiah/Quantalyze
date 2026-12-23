@@ -753,8 +753,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/ScenarioCommitDrawer.tsx": {
     R5: {
-      count: 8,
-      reason: "The commit-failure banner (text, `border-negative` and the `focus:ring-negative/50` focus ring), the 'Holdings removed' notice box (`border-negative/30 bg-negative/5` around a count and a sentence, lines 890-897) and three per-step 'Couldn't record' role=alert lines; alert chrome, no figure's sign.",
+      count: 9,
+      reason: "The commit-failure banner (text, `border-negative`, `bg-negative/4` and the `focus:ring-negative` focus ring), the 'Holdings removed' notice box (`border-negative/30 bg-negative/5` around a count and a sentence, lines 890-897) and three per-step 'Couldn't record' role=alert lines; alert chrome, no figure's sign.",
     },
     R6: {
       count: 1,
@@ -1007,14 +1007,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/components/portfolio/ReplacementPanel.tsx": {
     R5: {
-      count: 3,
-      reason: "The replacement panel's error box (`border-negative/20 bg-negative/5`) and its error line, a sentence.",
-    },
-  },
-  "src/components/strategy/ApiKeyForm.tsx": {
-    R5: {
-      count: 1,
-      reason: "Form error line, a sentence.",
+      count: 2,
+      reason: "The replacement panel's error box (`border-negative/30 bg-negative/5`) around a sentence.",
     },
   },
   "src/components/strategy/ApiKeyManager.tsx": {
@@ -1041,12 +1035,6 @@ export const ALLOWLIST: Allowlist = {
       reason: "The name input's `aria-[invalid=true]:border-negative`, a form-validity border that fires on aria-invalid and never on a value's sign.",
     },
   },
-  "src/components/strategy/RequestIntroButton.tsx": {
-    R5: {
-      count: 1,
-      reason: "The intro-request error line, a sentence.",
-    },
-  },
   "src/components/strategy/ShareableLink.tsx": {
     R5: {
       count: 2,
@@ -1057,12 +1045,6 @@ export const ALLOWLIST: Allowlist = {
     R5: {
       count: 1,
       reason: "The error line 'Not saved. Please try again.', a sentence.",
-    },
-  },
-  "src/components/strategy/StrategyForm.tsx": {
-    R5: {
-      count: 2,
-      reason: "The form error and API error lines, sentences.",
     },
   },
   "src/components/strategy/SyncBadge.tsx": {
@@ -1091,8 +1073,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/lib/utils.ts": {
     R5: {
-      count: 7,
-      reason: "STRATEGY_PALETTE's red series swatch (series identity) and the alert-severity maps SEVERITY_STYLES (text and `bg-negative/10`, for critical and high) / SEVERITY_HEX: severity categories keyed by AlertSeverity, not a sign.",
+      count: 2,
+      reason: "SEVERITY_HEX's `critical` and `high`: alert-severity categories keyed by AlertSeverity, not a sign.",
     },
     R6: {
       count: 8,

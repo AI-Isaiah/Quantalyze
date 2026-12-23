@@ -61,10 +61,11 @@ export function PercentileRankBadge({
       data-testid="percentile-rank-badge"
       className={cn(
         "inline-flex items-center gap-1.5 rounded-sm border px-2.5 py-0.5 text-fixed-11 font-medium",
-        tier === "top" && "border-emerald-200 bg-emerald-50 text-emerald-700",
+        // Lighter than TONE_CHIP: on the factsheet this sits on `bg-page`, not on white.
+        tier === "top" && "border-positive/20 bg-positive/3 text-positive",
         tier === "high" && "border-accent/30 bg-accent/5 text-accent",
         tier === "mid" && "border-border bg-page text-text-secondary",
-        tier === "low" && "border-amber-200 bg-amber-50 text-amber-700",
+        tier === "low" && "border-warning/20 bg-warning/3 text-warning",
         className,
       )}
       title={`${metricLabel} is in the ${suffix} percentile${peerText}`}

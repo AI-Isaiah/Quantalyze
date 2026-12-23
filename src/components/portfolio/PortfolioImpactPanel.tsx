@@ -1,6 +1,7 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { Drawer } from "@/components/ui/Drawer";
 import type {
   SimulatorCandidate,
   SimulatorDeltas,
@@ -54,9 +55,6 @@ export function PortfolioImpactPanel({
   onClose,
 }: PortfolioImpactPanelProps) {
   const [state, setState] = useState<FetchState>({ kind: "loading" });
-  const panelRef = useRef<HTMLDivElement>(null);
-  const titleId = "portfolio-impact-panel-title";
-  const descriptionId = "portfolio-impact-panel-description";
   const [attempt, setAttempt] = useState(0);
 
   // A different portfolio or candidate starts a fresh simulation: show loading
@@ -256,25 +254,6 @@ export function PortfolioImpactPanel({
     return () => controller.abort();
   }, [portfolioId, candidateStrategyId, attempt]);
 
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape") onClose();
-    }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [onClose]);
-
-  useEffect(() => {
-    panelRef.current?.focus();
-  }, []);
-
-  const handleBackdropClick = useCallback(
-    (e: React.MouseEvent) => {
-      if (e.target === e.currentTarget) onClose();
-    },
-    [onClose],
-  );
-
   // 194 D-15: the same gate (`gateSimulatorDeltas`) feeds the chip, the note and this announcement.
   const announcement =
     state.kind === "success" && state.data.status === "ok"
@@ -282,95 +261,33 @@ export function PortfolioImpactPanel({
       : "";
 
   return (
-    <div
-      className="fixed inset-0 z-50 flex justify-end"
-      onClick={handleBackdropClick}
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby={titleId}
-      aria-describedby={descriptionId}
+    <Drawer
+      open
+      onClose={onClose}
+      title={`Simulate impact: ${candidateName}`}
+      description="Preview how adding this strategy would shift your allocation’s Sharpe, drawdown, correlation and concentration."
+      width="md"
     >
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/20" aria-hidden="true" />
-
-      {/* Panel */}
-      <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="relative z-10 flex h-full w-full max-w-md flex-col bg-surface shadow-elevated focus:outline-none"
-        style={{ animation: "slideInRight 250ms ease-out" }}
-      >
-        {/* Header */}
-        <header className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
-          <div className="min-w-0">
-            <h2
-              id={titleId}
-              className="truncate text-body font-semibold text-text-primary"
-            >
-              Simulate impact: {candidateName}
-            </h2>
-            <p
-              id={descriptionId}
-              className="mt-1 text-caption leading-relaxed text-text-muted"
-            >
-              Preview how adding this strategy would shift your allocation&rsquo;s
-              Sharpe, drawdown, correlation and concentration.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close panel"
-            className="shrink-0 rounded-md p-1 text-text-muted transition-colors hover:text-text-primary focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-          >
-            <svg
-              width="16"
-              height="16"
-              viewBox="0 0 16 16"
-              fill="none"
-              aria-hidden="true"
-            >
-              <path
-                d="M4 4l8 8M12 4l-8 8"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
-        </header>
-
-        {/* Live region for delta announcements — screen-reader only. */}
-        <div role="status" aria-live="polite" className="sr-only">
-          {announcement}
-        </div>
-
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-5 py-4">
-          {state.kind === "loading" && <LoadingSkeleton />}
-          {state.kind === "error" && (
-            <ErrorState
-              message={state.message}
-              onRetry={retryImpact}
-              retryAfter={state.retryAfter}
-            />
-          )}
-          {state.kind === "success" && state.data.status !== "ok" && (
-            <NonOkState data={state.data} />
-          )}
-          {state.kind === "success" && state.data.status === "ok" && (
-            <SuccessBody data={state.data} />
-          )}
-        </div>
+      {/* Live region for delta announcements — screen-reader only. */}
+      <div role="status" aria-live="polite" className="sr-only">
+        {announcement}
       </div>
 
-      <style>{`
-        @keyframes slideInRight {
-          from { transform: translateX(100%); }
-          to { transform: translateX(0); }
-        }
-      `}</style>
-    </div>
+      {state.kind === "loading" && <LoadingSkeleton />}
+      {state.kind === "error" && (
+        <ErrorState
+          message={state.message}
+          onRetry={retryImpact}
+          retryAfter={state.retryAfter}
+        />
+      )}
+      {state.kind === "success" && state.data.status !== "ok" && (
+        <NonOkState data={state.data} />
+      )}
+      {state.kind === "success" && state.data.status === "ok" && (
+        <SuccessBody data={state.data} />
+      )}
+    </Drawer>
   );
 }
 

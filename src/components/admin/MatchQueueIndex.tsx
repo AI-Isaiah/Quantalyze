@@ -200,7 +200,7 @@ export function MatchQueueIndex() {
         <select
           value={mandateFilter}
           onChange={(e) => setMandateFilter(e.target.value)}
-          className="ml-auto rounded-md border border-border bg-surface px-3 py-2 text-small text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
+          className="ml-auto rounded-md border border-border bg-surface px-3 py-2 text-small text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent"
         >
           <option value="all">All mandates</option>
           {mandateArchetypes.map((m) => (
@@ -214,7 +214,7 @@ export function MatchQueueIndex() {
           placeholder="Search name or company..."
           value={search}
           onChange={(e) => setSearch(e.target.value)}
-          className="w-[260px] rounded-md border border-border bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
+          className="w-[260px] rounded-md border border-border bg-surface px-3 py-2 text-small text-text-primary placeholder:text-text-muted focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent"
         />
         <EngineStatusPill
           enabled={killSwitch}

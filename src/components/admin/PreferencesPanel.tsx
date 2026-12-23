@@ -1,7 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useId } from "react";
 import { Button } from "@/components/ui/Button";
+import { Drawer } from "@/components/ui/Drawer";
+import { FormError } from "@/components/ui/FormError";
 import { Input } from "@/components/ui/Input";
 import { Textarea } from "@/components/ui/Textarea";
 import { formatDay } from "@/lib/utils";
@@ -79,6 +81,7 @@ export function PreferencesPanel({
     preferences?.style_exclusions ?? [],
   );
 
+  const formId = useId();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [savedMessage, setSavedMessage] = useState<string | null>(null);
@@ -182,315 +185,297 @@ export function PreferencesPanel({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end">
-      <div
-        className="absolute inset-0 bg-black/40"
-        onClick={onClose}
-        aria-label="Close"
-      />
-      <div className="relative z-10 w-full max-w-lg bg-surface border-l border-border shadow-elevated overflow-y-auto">
-        <div className="sticky top-0 bg-surface border-b border-border px-6 py-4 flex items-center justify-between z-10">
-          <div>
-            <p className="text-micro uppercase tracking-wider text-text-muted font-medium">
-              Mandate
-            </p>
-            <h2 className="mt-0.5 text-h3 font-display text-text-primary">
-              CRM-style editor
-            </h2>
-          </div>
-          <button
-            onClick={onClose}
-            className="text-text-muted hover:text-text-primary transition-colors"
-            aria-label="Close"
+    <Drawer
+      open
+      onClose={onClose}
+      title="CRM-style editor"
+      eyebrow="Mandate"
+      busy={submitting}
+      footer={
+        <>
+          <Button
+            type="submit"
+            form={formId}
+            variant="primary"
+            disabled={submitting || readOnly}
           >
-            <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-              <path
-                d="M15 5L5 15M5 5l10 10"
-                stroke="currentColor"
-                strokeWidth="1.5"
-                strokeLinecap="round"
-              />
-            </svg>
-          </button>
+            {submitting ? "Saving..." : "Save mandate"}
+          </Button>
+          <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>
+            Cancel
+          </Button>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={handleSubmit} className="space-y-6">
+        {/* Mandate */}
+        <Textarea
+          label="Mandate (one sentence)"
+          placeholder="e.g. diversified crypto SMA, low-drawdown"
+          value={archetype}
+          onChange={(e) => setArchetype(e.target.value)}
+          rows={2}
+          maxLength={500}
+        />
+
+        {/* Capital */}
+        <div className="grid grid-cols-2 gap-3">
+          <Input
+            label="Ticket size (USD)"
+            type="number"
+            value={ticketSize}
+            onChange={(e) => setTicketSize(e.target.value)}
+            min={0}
+          />
+          <Input
+            label="Max concentration (0-1)"
+            type="number"
+            step="0.01"
+            value={maxConcentration}
+            onChange={(e) => setMaxConcentration(e.target.value)}
+            min={0}
+            max={1}
+          />
         </div>
 
-        <form onSubmit={handleSubmit} className="p-6 space-y-6">
-          {/* Mandate */}
-          <Textarea
-            label="Mandate (one sentence)"
-            placeholder="e.g. diversified crypto SMA, low-drawdown"
-            value={archetype}
-            onChange={(e) => setArchetype(e.target.value)}
-            rows={2}
-            maxLength={500}
+        {/* Risk */}
+        <div className="grid grid-cols-3 gap-3">
+          <Input
+            label="Max DD (0-1)"
+            type="number"
+            step="0.01"
+            value={maxDD}
+            onChange={(e) => setMaxDD(e.target.value)}
+            min={0}
+            max={1}
           />
-
-          {/* Capital */}
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Ticket size (USD)"
-              type="number"
-              value={ticketSize}
-              onChange={(e) => setTicketSize(e.target.value)}
-              min={0}
-            />
-            <Input
-              label="Max concentration (0-1)"
-              type="number"
-              step="0.01"
-              value={maxConcentration}
-              onChange={(e) => setMaxConcentration(e.target.value)}
-              min={0}
-              max={1}
-            />
-          </div>
-
-          {/* Risk */}
-          <div className="grid grid-cols-3 gap-3">
-            <Input
-              label="Max DD (0-1)"
-              type="number"
-              step="0.01"
-              value={maxDD}
-              onChange={(e) => setMaxDD(e.target.value)}
-              min={0}
-              max={1}
-            />
-            <Input
-              label="Min Sharpe"
-              type="number"
-              step="0.1"
-              value={minSharpe}
-              onChange={(e) => setMinSharpe(e.target.value)}
-            />
-            <Input
-              label="Min track (days)"
-              type="number"
-              step="30"
-              value={minTrack}
-              onChange={(e) => setMinTrack(e.target.value)}
-              min={0}
-            />
-          </div>
-
-          {/* Phase 2 mandate fields */}
-          <div className="grid grid-cols-2 gap-3">
-            <Input
-              label="Max weight (0.05-0.50)"
-              type="number"
-              step="0.01"
-              value={maxWeight}
-              onChange={(e) => setMaxWeight(e.target.value)}
-              min={0.05}
-              max={0.50}
-            />
-            <Input
-              label="Correlation ceiling (0-1)"
-              type="number"
-              step="0.05"
-              value={correlationCeiling}
-              onChange={(e) => setCorrelationCeiling(e.target.value)}
-              min={0}
-              max={1}
-            />
-          </div>
-
-          {/* Minimum AUM — 3-button segmented radio. Phase 09.1 PR1 UI
-              rename: was "Liquidity preference". Underlying column name
-              `liquidity_preference` is unchanged; only the displayed
-              label, aria-label, and option labels are updated. */}
-          <div>
-            <p className="text-small font-medium text-text-primary mb-2">
-              Minimum AUM
-            </p>
-            <div
-              role="radiogroup"
-              aria-label="Minimum AUM"
-              className="flex gap-2"
-            >
-              {(["high", "medium", "low"] as const).map((value) => {
-                const active = liquidityPreference === value;
-                const label =
-                  value === "high"
-                    ? "$10M+"
-                    : value === "medium"
-                      ? "$1M – $10M"
-                      : "<$1M";
-                return (
-                  <button
-                    key={value}
-                    type="button"
-                    role="radio"
-                    aria-checked={active}
-                    onClick={() =>
-                      setLiquidityPreference(active ? "" : value)
-                    }
-                    className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
-                      active
-                        ? "border-accent bg-accent/10 text-accent"
-                        : "border-border bg-surface text-text-secondary hover:border-border-focus"
-                    }`}
-                  >
-                    {label}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Excluded styles — chip multi-select */}
-          <div>
-            <p className="text-small font-medium text-text-primary mb-2">
-              Excluded styles
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {SUBTYPES.map((subtype) => {
-                const active = styleExclusions.includes(subtype);
-                return (
-                  <button
-                    key={subtype}
-                    type="button"
-                    onClick={() =>
-                      toggle(styleExclusions, subtype, setStyleExclusions)
-                    }
-                    // H-0358: exclusion chips use negative (red) styling to
-                    // match "Excluded exchanges" below — an active excluded
-                    // style is a removal, not a preference (accent/green is
-                    // reserved for the "Preferred …" inclusion groups).
-                    className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
-                      active
-                        ? "border-negative bg-negative/10 text-negative"
-                        : "border-border bg-surface text-text-secondary hover:border-border-focus"
-                    }`}
-                  >
-                    {subtype}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Universe */}
-          <div>
-            <p className="text-small font-medium text-text-primary mb-2">
-              Preferred strategy types
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {STRATEGY_TYPES.map((type) => {
-                const active = preferredTypes.includes(type);
-                return (
-                  <button
-                    key={type}
-                    type="button"
-                    onClick={() => toggle(preferredTypes, type, setPreferredTypes)}
-                    className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
-                      active
-                        ? "border-accent bg-accent/10 text-accent"
-                        : "border-border bg-surface text-text-secondary hover:border-border-focus"
-                    }`}
-                  >
-                    {type}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-small font-medium text-text-primary mb-2">
-              Preferred markets
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {MARKETS.map((market) => {
-                const active = preferredMarkets.includes(market);
-                return (
-                  <button
-                    key={market}
-                    type="button"
-                    onClick={() => toggle(preferredMarkets, market, setPreferredMarkets)}
-                    className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
-                      active
-                        ? "border-accent bg-accent/10 text-accent"
-                        : "border-border bg-surface text-text-secondary hover:border-border-focus"
-                    }`}
-                  >
-                    {market}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          <div>
-            <p className="text-small font-medium text-text-primary mb-2">
-              Excluded exchanges
-            </p>
-            <div className="flex flex-wrap gap-2">
-              {EXCHANGES.map((exchange) => {
-                const active = excludedExchanges.includes(exchange);
-                return (
-                  <button
-                    key={exchange}
-                    type="button"
-                    onClick={() => toggle(excludedExchanges, exchange, setExcludedExchanges)}
-                    className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
-                      active
-                        ? "border-negative bg-negative/10 text-negative"
-                        : "border-border bg-surface text-text-secondary hover:border-border-focus"
-                    }`}
-                  >
-                    {exchange}
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {/* Founder notes */}
-          <Textarea
-            label="Founder notes (CRM — only you see this)"
-            placeholder="Context from conversations, preferred structure, anything useful..."
-            value={founderNotes}
-            onChange={(e) => setFounderNotes(e.target.value)}
-            rows={4}
+          <Input
+            label="Min Sharpe"
+            type="number"
+            step="0.1"
+            value={minSharpe}
+            onChange={(e) => setMinSharpe(e.target.value)}
           />
+          <Input
+            label="Min track (days)"
+            type="number"
+            step="30"
+            value={minTrack}
+            onChange={(e) => setMinTrack(e.target.value)}
+            min={0}
+          />
+        </div>
 
-          {error && <p className="text-small text-negative">{error}</p>}
-          {savedMessage && !error && (
-            <p className="text-small text-positive">{savedMessage}</p>
-          )}
+        {/* Phase 2 mandate fields */}
+        <div className="grid grid-cols-2 gap-3">
+          <Input
+            label="Max weight (0.05-0.50)"
+            type="number"
+            step="0.01"
+            value={maxWeight}
+            onChange={(e) => setMaxWeight(e.target.value)}
+            min={0.05}
+            max={0.50}
+          />
+          <Input
+            label="Correlation ceiling (0-1)"
+            type="number"
+            step="0.05"
+            value={correlationCeiling}
+            onChange={(e) => setCorrelationCeiling(e.target.value)}
+            min={0}
+            max={1}
+          />
+        </div>
 
-          {preferences?.mandate_edited_at && (
-            <p className="text-caption text-text-muted font-metric">
-              Mandate last edited by:{" "}
-              {preferences.edited_by_user_id == null ? "allocator" : "admin"}{" "}
-              {String.fromCharCode(183)}{" "}
-              {formatDay(preferences.mandate_edited_at)}
-            </p>
-          )}
-
-          {readOnly && (
-            <div
-              role="status"
-              className="rounded-md border border-accent/30 bg-accent/5 px-4 py-3"
-            >
-              <p className="text-small text-text-primary">
-                <strong className="font-semibold">Read-only on mobile.</strong>{" "}
-                Open on a tablet or desktop (768px or wider) to save the mandate.
-              </p>
-            </div>
-          )}
-
-          <div className="sticky bottom-0 bg-surface border-t border-border -mx-6 px-6 pt-4 pb-0 flex items-center gap-2">
-            <Button type="submit" variant="primary" disabled={submitting || readOnly}>
-              {submitting ? "Saving..." : "Save mandate"}
-            </Button>
-            <Button type="button" variant="ghost" onClick={onClose} disabled={submitting}>
-              Cancel
-            </Button>
+        {/* Minimum AUM — 3-button segmented radio. Phase 09.1 PR1 UI
+            rename: was "Liquidity preference". Underlying column name
+            `liquidity_preference` is unchanged; only the displayed
+            label, aria-label, and option labels are updated. */}
+        <div>
+          <p className="text-small font-medium text-text-primary mb-2">
+            Minimum AUM
+          </p>
+          <div
+            role="radiogroup"
+            aria-label="Minimum AUM"
+            className="flex gap-2"
+          >
+            {(["high", "medium", "low"] as const).map((value) => {
+              const active = liquidityPreference === value;
+              const label =
+                value === "high"
+                  ? "$10M+"
+                  : value === "medium"
+                    ? "$1M – $10M"
+                    : "<$1M";
+              return (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={active}
+                  onClick={() =>
+                    setLiquidityPreference(active ? "" : value)
+                  }
+                  className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
+                    active
+                      ? "border-accent bg-accent/10 text-accent"
+                      : "border-border bg-surface text-text-secondary hover:border-border-focus"
+                  }`}
+                >
+                  {label}
+                </button>
+              );
+            })}
           </div>
-        </form>
-      </div>
-    </div>
+        </div>
+
+        {/* Excluded styles — chip multi-select */}
+        <div>
+          <p className="text-small font-medium text-text-primary mb-2">
+            Excluded styles
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {SUBTYPES.map((subtype) => {
+              const active = styleExclusions.includes(subtype);
+              return (
+                <button
+                  key={subtype}
+                  type="button"
+                  onClick={() =>
+                    toggle(styleExclusions, subtype, setStyleExclusions)
+                  }
+                  // H-0358: exclusion chips use negative (red) styling to
+                  // match "Excluded exchanges" below — an active excluded
+                  // style is a removal, not a preference (accent/green is
+                  // reserved for the "Preferred …" inclusion groups).
+                  className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
+                    active
+                      ? "border-negative bg-surface text-negative"
+                      : "border-border bg-surface text-text-secondary hover:border-border-focus"
+                  }`}
+                >
+                  {subtype}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Universe */}
+        <div>
+          <p className="text-small font-medium text-text-primary mb-2">
+            Preferred strategy types
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {STRATEGY_TYPES.map((type) => {
+              const active = preferredTypes.includes(type);
+              return (
+                <button
+                  key={type}
+                  type="button"
+                  onClick={() => toggle(preferredTypes, type, setPreferredTypes)}
+                  className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
+                    active
+                      ? "border-accent bg-accent/10 text-accent"
+                      : "border-border bg-surface text-text-secondary hover:border-border-focus"
+                  }`}
+                >
+                  {type}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <p className="text-small font-medium text-text-primary mb-2">
+            Preferred markets
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {MARKETS.map((market) => {
+              const active = preferredMarkets.includes(market);
+              return (
+                <button
+                  key={market}
+                  type="button"
+                  onClick={() => toggle(preferredMarkets, market, setPreferredMarkets)}
+                  className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
+                    active
+                      ? "border-accent bg-accent/10 text-accent"
+                      : "border-border bg-surface text-text-secondary hover:border-border-focus"
+                  }`}
+                >
+                  {market}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        <div>
+          <p className="text-small font-medium text-text-primary mb-2">
+            Excluded exchanges
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {EXCHANGES.map((exchange) => {
+              const active = excludedExchanges.includes(exchange);
+              return (
+                <button
+                  key={exchange}
+                  type="button"
+                  onClick={() => toggle(excludedExchanges, exchange, setExcludedExchanges)}
+                  className={`rounded-md border px-2.5 py-1 text-caption transition-colors ${
+                    active
+                      ? "border-negative bg-surface text-negative"
+                      : "border-border bg-surface text-text-secondary hover:border-border-focus"
+                  }`}
+                >
+                  {exchange}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {/* Founder notes */}
+        <Textarea
+          label="Founder notes (CRM — only you see this)"
+          placeholder="Context from conversations, preferred structure, anything useful..."
+          value={founderNotes}
+          onChange={(e) => setFounderNotes(e.target.value)}
+          rows={4}
+        />
+
+        <FormError>{error}</FormError>
+        {savedMessage && !error && (
+          <p role="status" className="text-small text-positive">
+            {savedMessage}
+          </p>
+        )}
+
+        {preferences?.mandate_edited_at && (
+          <p className="text-caption text-text-muted font-metric">
+            Mandate last edited by:{" "}
+            {preferences.edited_by_user_id == null ? "allocator" : "admin"}{" "}
+            {String.fromCharCode(183)}{" "}
+            {formatDay(preferences.mandate_edited_at)}
+          </p>
+        )}
+
+        {readOnly && (
+          <div
+            role="status"
+            className="rounded-md border border-accent/30 bg-accent/5 px-4 py-3"
+          >
+            <p className="text-small text-text-primary">
+              <strong className="font-semibold">Read-only on mobile.</strong>{" "}
+              Open on a tablet or desktop (768px or wider) to save the mandate.
+            </p>
+          </div>
+        )}
+      </form>
+    </Drawer>
   );
 }

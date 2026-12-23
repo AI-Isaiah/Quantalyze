@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useCallback, useEffect, useRef, type ReactNode } from "react";
+import { useState, useCallback, type ReactNode } from "react";
+import { Drawer } from "@/components/ui/Drawer";
 import { STRATEGY_TYPES, SUBTYPES, MARKETS, EXCHANGES } from "@/lib/constants";
 import { Button } from "@/components/ui/Button";
 import { Term } from "@/components/ui/Term";
@@ -326,37 +327,14 @@ export function StrategyFilters({
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [draft, setDraft] = useState<AdvancedFilters>(advancedFilters);
 
-  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
 
   const openFilters = useCallback(() => {
-    // The shared Button takes no ref, so remember the opener the way
-    // CustomizeDrawer does and hand focus back to it on close (D-12).
-    previouslyFocusedRef.current =
-      (document.activeElement as HTMLElement | null) ?? null;
     setDraft(advancedFilters);
     setFiltersOpen(true);
   }, [advancedFilters]);
 
-  const closeFilters = useCallback(() => {
-    setFiltersOpen(false);
-    const prev = previouslyFocusedRef.current;
-    if (prev?.isConnected) prev.focus?.();
-  }, []);
-
-  // Escape closes the panel and discards the unapplied draft (D-12, Phase 201).
-  // Same idiom as CustomizeDrawer (F9 M-0061): skip an Escape a nested control
-  // already handled, claim the ones we act on so one keypress closes one layer.
-  useEffect(() => {
-    if (!filtersOpen) return;
-    const handler = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (e.defaultPrevented) return;
-      e.preventDefault();
-      closeFilters();
-    };
-    document.addEventListener("keydown", handler);
-    return () => document.removeEventListener("keydown", handler);
-  }, [filtersOpen, closeFilters]);
+  // Closing without Apply drops the draft: `openFilters` seeds it from the applied values.
+  const closeFilters = useCallback(() => setFiltersOpen(false), []);
 
   const applyFilters = useCallback(() => {
     onAdvancedFiltersChange(draft);
@@ -374,7 +352,7 @@ export function StrategyFilters({
 
   return (
     <>
-      <div className="sticky top-12 md:top-0 z-10 flex flex-wrap items-center gap-3 bg-page pb-4">
+      <div className="sticky top-12 lg:top-0 z-10 flex flex-wrap items-center gap-3 bg-page pb-4">
         {/* Search */}
         <input
           type="text"
@@ -384,14 +362,14 @@ export function StrategyFilters({
           className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted w-64"
         />
 
-        {/* All Filters button */}
+        {/* All filters button */}
         <Button
           variant="secondary"
           size="sm"
           onClick={openFilters}
           className="relative"
         >
-          All Filters
+          All filters
           {activeCount > 0 && (
             <span className="ml-1.5 inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-accent text-white text-fixed-11 font-semibold">
               {activeCount}
@@ -488,180 +466,153 @@ export function StrategyFilters({
         )}
       </div>
 
-      {/* All Filters slide-out panel */}
+      {/* All filters */}
       {filtersOpen && (
-        <div className="fixed inset-0 z-50 flex justify-end">
-          {/* Backdrop */}
-          <div
-            data-testid="filters-backdrop"
-            className="absolute inset-0 bg-black/40"
-            onClick={closeFilters}
-          />
-          {/* Panel */}
-          <div className="relative z-10 w-full max-w-md bg-surface border-l border-border shadow-elevated overflow-y-auto">
-            <div className="sticky top-0 bg-surface border-b border-border px-6 py-4 flex items-center justify-between">
-              <h2 className="text-lg font-semibold text-text-primary">All Filters</h2>
-              <button
-                onClick={closeFilters}
-                className="text-text-muted hover:text-text-primary transition-colors"
-                aria-label="Close"
-              >
-                <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
-                  <path
-                    d="M15 5L5 15M5 5l10 10"
-                    stroke="currentColor"
-                    strokeWidth="1.5"
-                    strokeLinecap="round"
-                  />
-                </svg>
-              </button>
-            </div>
-
-            <div className="p-6 space-y-6">
-              {/* Types */}
-              <CheckboxGroup
-                label="Types"
-                options={STRATEGY_TYPES}
-                selected={draft.types}
-                onChange={(types) => setDraft({ ...draft, types })}
-              />
-
-              {/* Subtypes */}
-              <CheckboxGroup
-                label="Subtypes"
-                options={SUBTYPES}
-                selected={draft.subtypes}
-                onChange={(subtypes) => setDraft({ ...draft, subtypes })}
-              />
-
-              {/* Markets */}
-              <CheckboxGroup
-                label="Markets"
-                options={MARKETS}
-                selected={draft.markets}
-                onChange={(markets) => setDraft({ ...draft, markets })}
-              />
-
-              {/* Exchanges */}
-              <CheckboxGroup
-                label="Exchanges"
-                options={EXCHANGES}
-                selected={draft.exchanges}
-                onChange={(exchanges) => setDraft({ ...draft, exchanges })}
-              />
-
-              {/* Track Record */}
-              <div>
-                <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
-                  Min Track Record
-                </p>
-                <select
-                  aria-label="Minimum track record"
-                  value={draft.minTrackRecord}
-                  onChange={(e) => setDraft({ ...draft, minTrackRecord: e.target.value })}
-                  className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary w-full"
-                >
-                  <option value="">Any</option>
-                  <option value="30">1 month+</option>
-                  <option value="90">3 months+</option>
-                  <option value="180">6 months+</option>
-                  <option value="365">1 year+</option>
-                  <option value="730">2 years+</option>
-                </select>
-              </div>
-
-              {/* Capital Metrics */}
-              <div>
-                <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">
-                  Capital Metrics
-                </p>
-                <div className="space-y-2.5">
-                  {showAum && (
-                    <RangeInput
-                      label="AUM ($)"
-                      range={draft.aum}
-                      onChange={(aum) => setDraft({ ...draft, aum })}
-                    />
-                  )}
-                  <RangeInput
-                    label="Max Capacity ($)"
-                    range={draft.maxCapacity}
-                    onChange={(maxCapacity) => setDraft({ ...draft, maxCapacity })}
-                  />
-                </div>
-              </div>
-
-              {/* Performance Metrics */}
-              <div>
-                <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">
-                  Performance Metrics
-                </p>
-                <div className="space-y-2.5">
-                  <RangeInput
-                    label="Return %"
-                    range={draft.cumulativeReturn}
-                    onChange={(cumulativeReturn) => setDraft({ ...draft, cumulativeReturn })}
-                  />
-                  <RangeInput
-                    label="CAGR %"
-                    term="cagr"
-                    range={draft.cagr}
-                    onChange={(cagr) => setDraft({ ...draft, cagr })}
-                  />
-                  <RangeInput
-                    label="Max DD %"
-                    term="max_drawdown"
-                    range={draft.maxDrawdown}
-                    onChange={(maxDrawdown) => setDraft({ ...draft, maxDrawdown })}
-                  />
-                  <RangeInput
-                    label="Volatility %"
-                    term="volatility"
-                    range={draft.volatility}
-                    onChange={(volatility) => setDraft({ ...draft, volatility })}
-                  />
-                  <RangeInput
-                    label="Sharpe"
-                    term="sharpe"
-                    range={draft.sharpe}
-                    onChange={(sharpe) => setDraft({ ...draft, sharpe })}
-                  />
-                  <RangeInput
-                    label="6M %"
-                    range={draft.sixMonth}
-                    onChange={(sixMonth) => setDraft({ ...draft, sixMonth })}
-                  />
-                  <RangeInput
-                    label="3M %"
-                    range={draft.threeMonth}
-                    onChange={(threeMonth) => setDraft({ ...draft, threeMonth })}
-                  />
-                  <RangeInput
-                    label="Calmar"
-                    term="calmar"
-                    range={draft.calmar}
-                    onChange={(calmar) => setDraft({ ...draft, calmar })}
-                  />
-                </div>
-              </div>
-            </div>
-
-            {/* Apply button */}
-            <div className="sticky bottom-0 bg-surface border-t border-border px-6 py-4 flex items-center gap-3">
+        <Drawer
+          open
+          onClose={closeFilters}
+          title="All filters"
+          width="md"
+          footer={
+            <>
               <Button variant="primary" onClick={applyFilters} className="flex-1">
                 Apply filters
               </Button>
-              <Button
-                variant="ghost"
-                onClick={() => {
-                  setDraft(EMPTY_ADVANCED_FILTERS);
-                }}
-              >
+              <Button variant="ghost" onClick={() => setDraft(EMPTY_ADVANCED_FILTERS)}>
                 Reset
               </Button>
+            </>
+          }
+        >
+          <div className="space-y-6">
+            {/* Types */}
+            <CheckboxGroup
+              label="Types"
+              options={STRATEGY_TYPES}
+              selected={draft.types}
+              onChange={(types) => setDraft({ ...draft, types })}
+            />
+
+            {/* Subtypes */}
+            <CheckboxGroup
+              label="Subtypes"
+              options={SUBTYPES}
+              selected={draft.subtypes}
+              onChange={(subtypes) => setDraft({ ...draft, subtypes })}
+            />
+
+            {/* Markets */}
+            <CheckboxGroup
+              label="Markets"
+              options={MARKETS}
+              selected={draft.markets}
+              onChange={(markets) => setDraft({ ...draft, markets })}
+            />
+
+            {/* Exchanges */}
+            <CheckboxGroup
+              label="Exchanges"
+              options={EXCHANGES}
+              selected={draft.exchanges}
+              onChange={(exchanges) => setDraft({ ...draft, exchanges })}
+            />
+
+            {/* Track Record */}
+            <div>
+              <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-2">
+                Min Track Record
+              </p>
+              <select
+                aria-label="Minimum track record"
+                value={draft.minTrackRecord}
+                onChange={(e) => setDraft({ ...draft, minTrackRecord: e.target.value })}
+                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary w-full"
+              >
+                <option value="">Any</option>
+                <option value="30">1 month+</option>
+                <option value="90">3 months+</option>
+                <option value="180">6 months+</option>
+                <option value="365">1 year+</option>
+                <option value="730">2 years+</option>
+              </select>
+            </div>
+
+            {/* Capital Metrics */}
+            <div>
+              <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">
+                Capital Metrics
+              </p>
+              <div className="space-y-2.5">
+                {showAum && (
+                  <RangeInput
+                    label="AUM ($)"
+                    range={draft.aum}
+                    onChange={(aum) => setDraft({ ...draft, aum })}
+                  />
+                )}
+                <RangeInput
+                  label="Max Capacity ($)"
+                  range={draft.maxCapacity}
+                  onChange={(maxCapacity) => setDraft({ ...draft, maxCapacity })}
+                />
+              </div>
+            </div>
+
+            {/* Performance Metrics */}
+            <div>
+              <p className="text-xs font-semibold text-text-muted uppercase tracking-wider mb-3">
+                Performance Metrics
+              </p>
+              <div className="space-y-2.5">
+                <RangeInput
+                  label="Return %"
+                  range={draft.cumulativeReturn}
+                  onChange={(cumulativeReturn) => setDraft({ ...draft, cumulativeReturn })}
+                />
+                <RangeInput
+                  label="CAGR %"
+                  term="cagr"
+                  range={draft.cagr}
+                  onChange={(cagr) => setDraft({ ...draft, cagr })}
+                />
+                <RangeInput
+                  label="Max DD %"
+                  term="max_drawdown"
+                  range={draft.maxDrawdown}
+                  onChange={(maxDrawdown) => setDraft({ ...draft, maxDrawdown })}
+                />
+                <RangeInput
+                  label="Volatility %"
+                  term="volatility"
+                  range={draft.volatility}
+                  onChange={(volatility) => setDraft({ ...draft, volatility })}
+                />
+                <RangeInput
+                  label="Sharpe"
+                  term="sharpe"
+                  range={draft.sharpe}
+                  onChange={(sharpe) => setDraft({ ...draft, sharpe })}
+                />
+                <RangeInput
+                  label="6M %"
+                  range={draft.sixMonth}
+                  onChange={(sixMonth) => setDraft({ ...draft, sixMonth })}
+                />
+                <RangeInput
+                  label="3M %"
+                  range={draft.threeMonth}
+                  onChange={(threeMonth) => setDraft({ ...draft, threeMonth })}
+                />
+                <RangeInput
+                  label="Calmar"
+                  term="calmar"
+                  range={draft.calmar}
+                  onChange={(calmar) => setDraft({ ...draft, calmar })}
+                />
+              </div>
             </div>
           </div>
-        </div>
+        </Drawer>
       )}
 
     </>

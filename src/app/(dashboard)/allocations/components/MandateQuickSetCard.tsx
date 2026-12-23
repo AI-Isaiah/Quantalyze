@@ -202,8 +202,8 @@ export function MandateQuickSetCard({ onSaved, onSkipped }: Props) {
                 onClick={() => toggleType(t)}
                 className={
                   active
-                    ? "rounded-md border border-accent bg-accent px-3 py-1 text-xs text-white transition-colors focus:outline-none focus:ring-2 focus:ring-accent/50"
-                    : "rounded-md border border-border bg-surface px-3 py-1 text-xs text-text-secondary transition-colors hover:border-accent/30 focus:outline-none focus:ring-2 focus:ring-accent/50"
+                    ? "rounded-md border border-accent bg-accent px-3 py-1 text-xs text-white transition-colors focus:outline-none focus:ring-2 focus:ring-accent focus:ring-offset-2"
+                    : "rounded-md border border-border bg-surface px-3 py-1 text-xs text-text-secondary transition-colors hover:border-accent/30 focus:outline-none focus:ring-2 focus:ring-accent"
                 }
               >
                 {t}
@@ -241,7 +241,7 @@ export function MandateQuickSetCard({ onSaved, onSkipped }: Props) {
           // inline-flex + min-h-[44px]: match the sibling `<Button>` primitive's
           // 44px touch target (DESIGN.md touch standard). The bare text button
           // rendered ~20px tall, below WCAG 2.5.8 (Target Size Minimum).
-          className="inline-flex items-center min-h-[44px] text-sm text-text-muted hover:text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
+          className="inline-flex items-center min-h-[44px] text-sm text-text-muted hover:text-text-primary focus:outline-none focus:ring-2 focus:ring-accent"
         >
           Skip for now
         </button>

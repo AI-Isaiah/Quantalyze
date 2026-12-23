@@ -82,6 +82,20 @@ async function loginViaForm(
   });
 }
 
+/**
+ * Phase 312: in the dashboard shell `#main-content` is the only scroller. An absolute
+ * (`sr-only`) child that escaped it made the window scroll on past the footer.
+ */
+async function assertWindowDoesNotScroll(page: import("@playwright/test").Page) {
+  const { document: doc, main, window: win } = await page.evaluate(() => ({
+    document: document.documentElement.scrollHeight,
+    main: document.querySelector("#main-content")?.scrollHeight ?? 0,
+    window: window.innerHeight,
+  }));
+  expect(main, "precondition: the page is longer than the window").toBeGreaterThan(win);
+  expect(doc, `the document is ${doc}px in a ${win}px window`).toBeLessThanOrEqual(win + 1);
+}
+
 // Curated authed route floor (SC#1). Each anchor is a route-specific VISIBLE
 // content node a freshly-seeded allocator reliably renders — never generic
 // chrome (Pitfall 5). `degenerate: true` marks the honest-empty route whose
@@ -191,6 +205,7 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — authed", () => {
           }
         }
         await assertNoReflow(page, r.anchor);
+        if (r.path.startsWith("/strategies/new/wizard")) await assertWindowDoesNotScroll(page);
         // SC2-HEADER (N-H). RED until plan 170-07 lands the signed-in
         // masthead in the same PR: a signed-in visit shows "Go to app" and
         // no "Sign in".
@@ -287,6 +302,7 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — /strategies merge
         throw new Error(`/strategies returned HTTP ${res.status()} — cannot run the list reflow row`);
       }
       await assertNoReflow(page, "#strategies-legend-heading");
+      await assertWindowDoesNotScroll(page);
     });
   }
 });
