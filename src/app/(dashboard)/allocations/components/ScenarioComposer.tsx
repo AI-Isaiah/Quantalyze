@@ -7052,6 +7052,9 @@ export function ScenarioComposer({
         committableCount={scenario.draft.addedStrategies.length}
         deltaSummary={deltaSummary}
         pending={legsPending}
+        legMissing={engineSet.strategies.some(
+          (s) => engineState.selected[s.id] && s.daily_returns.length === 0,
+        )}
         onResetRequested={() => setResetModalOpen(true)}
         onCommitRequested={handleCommit}
         // NEW-C18-10: block commit while a fingerprint mismatch is unresolved.

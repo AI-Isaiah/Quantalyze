@@ -77,6 +77,8 @@ export interface ScenarioFooterProps {
   deltaSummary: ScenarioFooterDeltaItem[];
   /** A strategy is still loading, so "about the same" would speak for a result without it. */
   pending?: boolean;
+  /** A selected strategy has no returns (a failed load, or none yet), so the result leaves it out. */
+  legMissing?: boolean;
   onResetRequested: () => void;
   onCommitRequested: () => void;
   /**
@@ -92,6 +94,7 @@ export function ScenarioFooter({
   committableCount,
   deltaSummary,
   pending = false,
+  legMissing = false,
   onResetRequested,
   onCommitRequested,
   commitBlocked = false,
@@ -119,6 +122,7 @@ export function ScenarioFooter({
   // Mirroring that phrase into this slot was the (h) defect: the empty state
   // printed twice. With diffs:
   //   - still loading     → "Working out the result…"
+  //   - a leg without data→ "A strategy has no figures here, so there is no comparison."
   //   - all-muted deltas  → "Max DD, TWR: about the same."
   //   - no delta          → "No comparison yet."
   //   - some non-muted    → top 3 in "{value} {label}" form, each its own
@@ -154,9 +158,11 @@ export function ScenarioFooter({
             {mutedOnly
               ? pending
                 ? "Working out the result…"
-                : deltaSummary.length > 0
-                  ? `${deltaSummary.map((d) => d.label).join(", ")}: about the same.`
-                  : "No comparison yet."
+                : legMissing
+                  ? "A strategy has no figures here, so there is no comparison."
+                  : deltaSummary.length > 0
+                    ? `${deltaSummary.map((d) => d.label).join(", ")}: about the same.`
+                    : "No comparison yet."
               : summaryItems.map((item, i) => (
                   <span key={item}>
                     {i > 0 ? " · " : null}

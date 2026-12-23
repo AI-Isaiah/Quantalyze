@@ -20315,6 +20315,10 @@ describe("ScenarioComposer — Phase 237 FACT-02 S8 the Updating line on a drawe
       ).toBeInTheDocument();
     });
     expect(within(p).queryByTestId(lineId)).toBeNull();
+    // Phase 315: the result leaves this strategy out, so the bar must not call it "about the same".
+    expect(
+      screen.getByText("A strategy has no figures here, so there is no comparison."),
+    ).toBeInTheDocument();
   });
 
   it("S8-6 remove then re-add purges the fetched flag: the re-added row shows no line while its retry is in flight, and none after a body that says false", async () => {

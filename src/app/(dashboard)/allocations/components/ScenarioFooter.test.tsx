@@ -153,6 +153,20 @@ describe("ScenarioFooter", () => {
     expect(screen.queryByText(/about the same/)).toBeNull();
   });
 
+  it("a strategy without figures → never 'about the same', the result leaves it out", () => {
+    render(
+      <ScenarioFooter
+        diffCount={1}
+        deltaSummary={ALL_MUTED_DELTAS}
+        legMissing
+        onResetRequested={() => {}}
+        onCommitRequested={() => {}}
+      />,
+    );
+    expect(screen.getByText("A strategy has no figures here, so there is no comparison.")).toBeTruthy();
+    expect(screen.queryByText(/about the same/)).toBeNull();
+  });
+
   it("no delta at all (no live allocation) → says there is no comparison", () => {
     render(
       <ScenarioFooter diffCount={4} deltaSummary={[]} onResetRequested={() => {}} onCommitRequested={() => {}} />,
