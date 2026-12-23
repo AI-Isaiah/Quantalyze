@@ -613,7 +613,8 @@ export function CorrelationsMatrixPanel() {
               fontFamily="var(--font-mono)"
               fill="var(--color-text-2)"
             >
-              {lbl}
+              {/* Cut to its column; the row label beside the grid names it in full. */}
+              {estLabelWidth(lbl, 11) <= CELL_W - 4 ? lbl : `${lbl.slice(0, Math.floor((CELL_W - 4) / estLabelWidth("0", 11)) - 1)}…`}
             </text>
           ))}
           {/* Header underline */}
@@ -681,13 +682,13 @@ function matrixTint(rho: number, isDiag: boolean): { bg: string; fg: string } {
   // Tint magnitude scales |ρ|. Strong correlations (|ρ| > 0.5) darken the bg
   // so high-correlation cells stand out at a glance.
   const a = Math.min(1, Math.abs(rho) * 1.2);
+  // White text only where the tint is dark enough for it; on a lighter one the ink reads better.
+  const fg = a > 0.85 ? "#FFFFFF" : "var(--color-text-primary)";
   if (rho >= 0) {
     const bg = tintOf("var(--color-accent)", a);
-    const fg = a > 0.55 ? "#FFFFFF" : "var(--color-text-primary)";
     return { bg, fg };
   }
   const bg = tintOf("var(--color-negative)", a);
-  const fg = a > 0.55 ? "#FFFFFF" : "var(--color-text-primary)";
   return { bg, fg };
 }
 

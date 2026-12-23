@@ -231,6 +231,20 @@ describe("MasterBrush drag holds the windowed view and derives once on release (
     expect(live()[0]).toBeGreaterThan(100);
   });
 
+  it("a held arrow key on a handle moves the range at once and derives only when it is released", async () => {
+    const { getByRole } = mount(build400());
+    await act(async () => {});
+    const handle = getByRole("slider", { name: "First day shown" });
+    bootCalls.n = 0;
+    for (let i = 0; i < 6; i++) {
+      await act(async () => void fireEvent.keyDown(handle, { key: "PageUp", repeat: i > 0 }));
+    }
+    expect(live()).toEqual([180, 399]);
+    expect(bootCalls.n).toBe(0);
+    await act(async () => void fireEvent.keyUp(handle, { key: "PageUp" }));
+    expect(bootCalls.n).toBeGreaterThan(0);
+  });
+
   it("a range set outside a gesture (a button, a chart, the URL) still derives at once", async () => {
     const payload = build400();
     const { getByTestId } = mount(payload);

@@ -246,6 +246,8 @@ export function MasterBrush() {
     if (!(e.key in to)) return;
     e.preventDefault();
     if (max < min) return;
+    // Held like a drag: the figures follow once the key is released, not at every repeat.
+    if (!e.repeat) beginGesture(xRange);
     const next = Math.max(min, Math.min(max, to[e.key]));
     setXRange(which === "start" ? [next, xe] : [xs, next]);
   };
@@ -339,7 +341,11 @@ export function MasterBrush() {
             aria-valuetext={formatDay(h.date)}
             onKeyDown={onHandleKey(h.which)}
             onFocus={(e) => setFocused(e.currentTarget.matches(":focus-visible") ? h.which : null)}
-            onBlur={() => setFocused(null)}
+            onKeyUp={endGesture}
+            onBlur={() => {
+              setFocused(null);
+              endGesture();
+            }}
             style={{ outline: "none", cursor: "ew-resize" }}
           >
             {focused === h.which && (

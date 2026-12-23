@@ -21,6 +21,7 @@ import { CorrelationStripPanel, CorrelationsMatrixPanel, EndOfYearBarsPanel, Qua
 import { SignaturesSection } from "./SignaturePanels";
 import { CrossSignaturesSection } from "./CrossSignaturePanels";
 import { HistogramChart } from "./HistogramChart";
+import { LazyMount } from "./LazyMount";
 import { MasterBrush } from "./MasterBrush";
 import { BootstrapCIPanel, StreakDistributionPanel } from "./AnalyticalPanels";
 import { StaticSeriesChart } from "./StaticSeriesChart";
@@ -175,6 +176,10 @@ describe("every factsheet chart is drawn at its own width", () => {
     expect(cells).toHaveLength(n * n);
     for (const c of cells) expect(Number(c.getAttribute("width"))).toBeGreaterThanOrEqual(50);
     expect(Number(svg.getAttribute("viewBox")!.split(" ")[2])).toBe(parseFloat(svg.style.minWidth));
+    // A column name never runs into the next one: 52 px hold about seven mono characters.
+    const heads = Array.from(svg.children).filter((c) => c.tagName === "text").map((t) => t.textContent ?? "");
+    expect(heads).toHaveLength(n);
+    for (const h of heads) expect(h.length, h).toBeLessThanOrEqual(7);
   });
 });
 
@@ -189,5 +194,34 @@ describe("a chart on paper", () => {
     expect(drawn()).toBe(String(PRINT_CHART_W));
     act(() => void window.dispatchEvent(new Event("afterprint")));
     expect(drawn()).toBe("932");
+  });
+
+  it("is drawn for paper too when printing is what mounts it", () => {
+    vi.stubGlobal("IntersectionObserver", class { observe() {} disconnect() {} });
+    boxW = 358;
+    const { container } = mount(<LazyMount><TimeSeriesChart config={CHART_CONFIGS[0]} /></LazyMount>, TWO_YEARS);
+    expect(container.querySelector("svg")).toBeNull();
+    window.dispatchEvent(new Event("beforeprint"));
+    const drawn = () => container.querySelector("svg")!.getAttribute("viewBox")!.split(" ")[2];
+    expect(drawn()).toBe(String(PRINT_CHART_W));
+    act(() => void window.dispatchEvent(new Event("afterprint")));
+    expect(drawn()).toBe("358");
+  });
+});
+
+describe("data gap labels", () => {
+  const day = (i: number) => TWO_YEARS.dates[i];
+  const labels = (at: number[]) => {
+    boxW = 932;
+    const gaps = at.map((i) => ({ start: day(i - 1), end: day(i - 1), kind: "gap" as const, days: 120 }));
+    const { container } = mount(<TimeSeriesChart config={CHART_CONFIGS[0]} />, { ...TWO_YEARS, missingSegments: gaps });
+    return Array.from(container.querySelectorAll("text")).filter((t) => t.textContent === "120d — no data").length;
+  };
+
+  it("leaves out only a label that would touch one that is drawn", () => {
+    // About 51 px apart: the second touches the first, the third touches only the one left out.
+    expect(labels([300, 345, 390])).toBe(2);
+    cleanup();
+    expect(labels([200, 345, 500])).toBe(3);
   });
 });

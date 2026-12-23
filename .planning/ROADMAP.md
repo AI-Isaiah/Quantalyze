@@ -819,11 +819,12 @@ Plans:
 6. No figure on the page, in the PDF, in the allocator view or in the composer changes value.
 7. The founder choices (document frame and others) are written down with a recommendation each.
 8. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first, is restored from a byte backup and goes GREEN; the neuter edit, the command and both lines are recorded in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 2 plans
 **UI hint**: yes
 
 Plans:
-- [ ] TBD (run /gsd-plan-phase 313 to break down)
+- [ ] 313-01-PLAN.md — charts at their real width, complete downloads, keyboard timeline
+- [ ] 313-02-PLAN.md — page type, notes and wording, tear sheet on paper
 
 ---
 

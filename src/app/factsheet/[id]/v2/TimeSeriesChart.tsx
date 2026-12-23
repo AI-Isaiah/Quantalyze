@@ -443,7 +443,8 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     // to a zero-width seam at the FIRST present index after the gap's end
     // (firstIndexAfter insertion point) — never a proportional band, never a
     // flat-zero line. Hatched sliver + neutral "{days}d — no data" label.
-    // A label that would touch the one before it is left out; its <title> still names the gap.
+    // A label that would touch the last one drawn is left out; its hatched sliver stays.
+    const labelEnds: number[] = [];
     const placeGapLabel = (g: { end: string; days: number }) => {
       const x = Math.max(padLeft, Math.min(plotRight, X(firstIndexAfter(dates, g.end))));
       const text = `${g.days}d — no data`;
@@ -462,7 +463,8 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
       const x0 = Math.max(padLeft, x - sliver / 2);
       const w = Math.min(plotRight, x + sliver / 2) - x0;
       const place = placeGapLabel(g);
-      const labelled = i === 0 || place.x0 >= placeGapLabel(gaps[i - 1]).x1 + 6;
+      const labelled = labelEnds.length === 0 || place.x0 >= labelEnds[labelEnds.length - 1] + 6;
+      if (labelled) labelEnds.push(place.x1);
       return [
         <g key={`seg-gap-${i}`}>
           <title>{`No data ${g.start} → ${g.end} (${g.days} days)`}</title>
@@ -955,14 +957,30 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     }
     if (basis === "mark_to_market" && payload.seriesByBasis?.mark_to_market != null) notes.push("Basis: mark-to-market.");
     if (basis === "smoothed_mtm" && payload.seriesByBasis?.smoothed_mtm != null) notes.push("Basis: smoothed mark-to-market.");
-    if (payload.returnsUnit) notes.push(`Returns measured in ${payload.returnsUnit}.`);
+    // A converted view states its conversion in the masthead sentences below.
+    if (payload.returnsUnit && !payload.convertedFrom) notes.push(`Returns measured in ${payload.returnsUnit}.`);
     for (const el of svgRef.current?.closest("figure")?.querySelectorAll("figcaption") ?? []) {
       notes.push(el.textContent ?? "");
     }
+    // The masthead's own sentences on conversion, days left out and publication, read where the page prints them.
+    const page = svgRef.current?.closest(".factsheet-v2-shell");
+    for (const el of page?.querySelectorAll('[data-testid="factsheet-usd-disclosure"] p, [data-testid="factsheet-unit-switch-disclosure"] p') ?? []) {
+      notes.push(el.textContent ?? "");
+    }
+    if (page?.querySelector('[aria-label="Visibility notice"]')) notes.push("Not published on Quantalyze and not reviewed by Quantalyze.");
     return {
       name: payload.strategyName,
       title: [config.title, subtitle, config.scalable ? `${scale} scale` : ""].filter(Boolean).join(" · "),
-      legend: series.filter((_, i) => !muted.has(i)).map((s) => ({ name: s.name, color: s.color })),
+      legend: series.flatMap((s, i) =>
+        muted.has(i)
+          ? []
+          : config.kind === "bars" && i === 0
+            ? [
+                { name: `${s.name}, up day`, color: "var(--color-positive)" },
+                { name: `${s.name}, down day`, color: "var(--color-negative)" },
+              ]
+            : [{ name: s.name, color: s.color }],
+      ),
       notes,
       source: `${formatDay(view.dates[xStart])} – ${formatDay(view.dates[xEnd])} · ${imageSource(payload)}`,
     };
@@ -1067,7 +1085,10 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
             }
             title="Click to toggle series visibility"
           >
-            <span aria-hidden className="inline-block w-2.5 h-0.5" style={{ background: s.color }} />
+            {/* The strategy's bars are drawn by sign, so its key shows both colours. */}
+            {(config.kind === "bars" && i === 0 ? ["var(--color-positive)", "var(--color-negative)"] : [s.color]).map((color) => (
+              <span key={color} aria-hidden className="inline-block w-2.5 h-0.5" style={{ background: color }} />
+            ))}
             <span className="text-text-2">{s.name}</span>
             {deferredCrossIdx != null && (
               <span className="font-mono tabular-nums text-text-primary">

@@ -9,6 +9,14 @@ import { flushSync } from "react-dom";
  */
 export const PRINT_CHART_W = 624;
 
+// A chart that `LazyMount` mounts during `beforeprint` attaches too late to hear that event, so it
+// asks here. Capture listeners run first.
+let printing = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeprint", () => void (printing = true), { capture: true });
+  window.addEventListener("afterprint", () => void (printing = false), { capture: true });
+}
+
 /**
  * The width a chart draws at: its own rendered width, so one drawing unit is one CSS pixel and a
  * 10 px label is 10 px on a phone, a tablet and a desktop (Phase 313). Pass `ref` and `width` to a
@@ -20,7 +28,8 @@ export function useChartWidth(initial: number) {
   const onScreen = useRef(initial);
   const ref = useCallback((el: SVGSVGElement | null) => {
     if (!el) return;
-    let onPaper = false;
+    let onPaper = printing;
+    if (onPaper) setWidth(PRINT_CHART_W);
     const measure = () => {
       const w = Math.round(el.getBoundingClientRect().width);
       if (onPaper || w <= 0) return;

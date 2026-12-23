@@ -103,6 +103,43 @@ describe("a downloaded chart", () => {
     expect(scenario).not.toContain("Source:");
   });
 
+  it("carries the page's conversion sentences and says when the strategy is not published", async () => {
+    const plain = texts(await saveSvg(payload())).join(" ");
+    expect(plain).not.toContain("Not published");
+    cleanup();
+    saved = [];
+    const { getByRole } = render(
+      <div className="factsheet-v2-shell">
+        <section role="note" aria-label="Visibility notice" />
+        <div data-testid="factsheet-usd-disclosure"><p>Shown in USD, converted from BTC.</p><p>2 daily USD returns are left out.</p></div>
+        <FactsheetProvider payload={payload()} persist={false}>
+          <TimeSeriesChart config={CHART_CONFIGS[0]} />
+        </FactsheetProvider>
+      </div>,
+    );
+    fireEvent.click(getByRole("button", { name: "SVG", hidden: true }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const all = texts(new DOMParser().parseFromString(await saved[0].text(), "image/svg+xml")).join(" ");
+    expect(all).toContain("Shown in USD, converted from BTC.");
+    expect(all).toContain("2 daily USD returns are left out.");
+    expect(all).toContain("Not published on Quantalyze and not reviewed by Quantalyze.");
+  });
+
+  it("keys the daily bars by the colours they are drawn in", async () => {
+    const { getByRole } = render(
+      <FactsheetProvider payload={payload()} persist={false}>
+        <TimeSeriesChart config={CHART_CONFIGS.find((c) => c.kind === "bars")!} />
+      </FactsheetProvider>,
+    );
+    fireEvent.click(getByRole("button", { name: "SVG", hidden: true }));
+    await waitFor(() => expect(saved).toHaveLength(1));
+    const doc = new DOMParser().parseFromString(await saved[0].text(), "image/svg+xml");
+    const swatch = (label: string) =>
+      Array.from(doc.querySelectorAll("text")).find((t) => t.textContent === label)?.previousElementSibling?.getAttribute("fill");
+    expect(swatch("North & South, up day")).toBe(VARS["--color-positive"]);
+    expect(swatch("North & South, down day")).toBe(VARS["--color-negative"]);
+  });
+
   it("is drawn at one width whatever the screen", async () => {
     const doc = await saveSvg(payload());
     expect(doc.documentElement.getAttribute("width")).toBe("1008");

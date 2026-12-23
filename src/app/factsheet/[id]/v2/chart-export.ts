@@ -127,7 +127,7 @@ export function composeChartImage(svg: SVGSVGElement, text: ChartImageText): SVG
   const H = Math.ceil(y + MARGIN - 6);
 
   paper.setAttribute("height", String(H));
-  for (const [k, v] of Object.entries({ xmlns: SVG_NS, viewBox: `0 0 ${W} ${H}`, width: W, height: H })) out.setAttribute(k, String(v));
+  for (const [k, v] of Object.entries({ viewBox: `0 0 ${W} ${H}`, width: W, height: H })) out.setAttribute(k, String(v));
   return out;
 }
 
