@@ -998,3 +998,10 @@ A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1452
 `ARMS_FLOOR` 1441 -> 1452 (`FILES_FLOOR` stays 114, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 888 -> 899.
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
 ⭐ Merged on top of 20261223050000 (+3 INTRO arms): `ARMS_FLOOR` 1452 -> 1455, `sql-tests` `ARMS_FLOOR` 899 -> 902. This entry is history, not a live constant.
+
+**2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql).** Four twinned arms in
+`test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12): an outcome keeps its deleted voluntary decision instead of raising 23514
+(`OD9`), a signed-in caller writes only the nine columns the outcome route sends (`OD10`), an outcome never becomes invalid by its age
+(`OD11`), and a measured delta does not follow an outcome to another strategy (`OD12`). A DATED reading: the `--file` run of the gate
+printed `arms: 12/12/0`, `biting: 12`. `ARMS_FLOOR` 1455 -> 1459 (`FILES_FLOOR` 114, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`ARMS_FLOOR` 902 -> 906. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

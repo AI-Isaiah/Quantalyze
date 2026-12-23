@@ -4818,7 +4818,8 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=50 and ARMS_FLOOR=902 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=50 and ARMS_FLOOR=906 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql): 50/902 -> 50/906. No file joined; test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (`ALL 12 ARMS EXECUTED`).
     // ⭐ CURRENCY 2026-12-23: Merged on top of 20261223050000 (+3 INTRO arms): 50/899 -> 50/902.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224055000_draft_sweep_spares_submitted_and_older_key.sql): 50/888 -> 50/899. No file joined. Two sentinels grew: test_key_link_race.sql 8 -> 9, test_key_lifecycle_tombstone.sql `ALL 83 ARMS EXECUTED` -> `ALL 93 ARMS EXECUTED`.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql): 49/879 -> 50/888. test_key_link_race.sql joined with 8 arms (LANE-ONLY). One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 82 ARMS EXECUTED` -> `ALL 83 ARMS EXECUTED`.
@@ -5185,7 +5186,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=902", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=906", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

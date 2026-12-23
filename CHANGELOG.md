@@ -12,15 +12,50 @@ No migration. No figure is calculated differently and no MT5 figure moves; one c
 - **A failed sign-out keeps the drafts and says so.** The browser's saved drafts were removed before the sign-out was known to have worked, and a failure showed nothing. They are now removed after a successful sign-out and before the login page opens, so the next person on the device still finds nothing (T-13-02-01). A session that was already gone counts as signed out.
 - **The "BTC Benchmark" checkbox of a scenario draws the BTC line.** The chart chose its comparator once, when it mounted. BTC's prices arrive later, so the choice stayed "none" and the checkbox did nothing. The chart now follows the data until the user picks a comparator (`factsheet-context.tsx`).
 - **"Cumulative Returns vs Benchmark" is no longer empty in a scenario.** It shows the scenario's curve divided by BTC's, both from 1.0, with a gap on a day without a BTC close.
+- **A scenario chart says "vs BTC" only where a BTC line is drawn.** The daily returns, rolling, drawdown and underwater charts would otherwise have named BTC, for screen readers and partly under the title, without a BTC line. The names on published factsheets do not change (`namesComparator` in `TimeSeriesChart.tsx`).
 - **A chart without anything to draw is left out.** A scenario's BTC is a curve without a beta or summary figures, so there is no empty rolling beta chart and no column of dashes under "BTC" in Main metrics. Other factsheets keep every chart they had.
 
 ### Tests
 - Each fix has cases that fail on the old code: the click calls the route, a 409 with "declined" does not show "Pending review", a failed sign-out leaves a draft in place and a successful one removes it before the redirect.
+- The two stored 1280 px readings of the scenario hold the new scale of "Cumulative Returns" and the added chart.
 - The chart mounts without BTC, receives it, and must name BTC; with the box cleared it must not. The ratio is checked against hand-computed values.
 
 ### Notes
 - Whether someone may ask again after a decline is a product decision and is not changed.
 - BTC's own CAGR, volatility and Sharpe, and alpha and beta, are still not shown in the scenario's Main metrics. Alpha and beta stay in the section below the chart.
+
+## [0.133.162.90] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 6e8fb817
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51340802124`, after the PROD apply of merge `6e8fb817`: sha256 `ee4d5008…` → `c128b492…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 165 → 165, distinct function names 163 → 163, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056000_bridge_outcomes_stay_valid_and_owned.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.89 → 0.133.162.90.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=376 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 165 — MATCH 162, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51340802124` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51340802124` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.89] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held one outcome on 2026-12-23, and it meets the new constraints.
+
+### Fixed
+- **Deleting a decision to remove or change a holding no longer fails with 23514.** Such a decision names no strategy, so the delete left an outcome with neither. The former decision's id now counts, and the outcome stays.
+- **A stored outcome no longer becomes invalid by its age.** The 365-day limit counted from today, so once an outcome's date was a year old, deleting its decision or changing any column failed with 23514. The limit now counts from the day of recording. The outcome route still counts from today, so posting an old outcome again is refused there; the page offers no such edit.
+- **A measured delta does not follow an outcome to another strategy or decision.** The row is measured again instead of showing one strategy with another's result.
+
+### Security
+- **A signed-in allocator writes only the nine columns the outcome route sends**, by grant. Before, a direct database call could write its own measured deltas or the duplicate-guard key. `anon` writes nothing.
+
+### Tests
+- Four new twinned arms, `OD9` to `OD12`, in `test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12); each goes red on its own mutation. `ARMS_FLOOR` 1455 -> 1459, and the `sql-tests` anti-skip floor 902 -> 906.
+
+### Notes
+- Closed in `TODOS.md`: `164.9.3.1-VOLUNTARY-REMOVE-23514` and `164.9.3.1-HOLDING-REF-DIRECT-UPDATE`. Booked: `309-OUTCOME-EDIT-DATE-LIMIT`, the route's own date limit.
+- The dated `stamp_strategy_draft_edit` row in `NAME_SET_RATCHET` is deleted: its re-dump is on main.
+- The rollback is `supabase/migrations/down/20261224056000-rollback.sql`.
 
 ## [0.133.162.88] - 2026-12-23 — Phase 313: a finished year is named, so 1 January does not show 2026's return as "Year-to-date"
 
