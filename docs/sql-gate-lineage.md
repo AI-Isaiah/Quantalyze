@@ -951,13 +951,23 @@ A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399
 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 833 -> 846 (`SENTINEL_FLOOR` stays 47).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
 
+**2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql).** One new gate file, fourteen twinned arms:
+`test_direct_database_access.sql` pins what the two client roles reach when they talk to the database directly. Four server-only functions
+are not callable by `anon` or `authenticated` and stay callable by `service_role` (`FN-*`); a new function in schema `public` is not
+granted to a client role by default (`DEFAULT-FN`); every SECURITY DEFINER function a client role can call is on the file's own list
+(`CENSUS-ANON`, `CENSUS-AUTH`); `position_snapshots` rows go to the strategy's owner only (`PS-*`); an intro request is not directly
+updatable, and a signed-in insert names only the route's columns (`CR-*`). New lane fixture `50-fixture-direct-access-columns.sql`.
+A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1413/0`; the `--file` run of the gate printed `arms: 14/14/0`, `biting: 14`. `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1413 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`SENTINEL_FLOOR` 47 -> 48 and `ARMS_FLOOR` 846 -> 860. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
+not a live constant.
+
 **2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000_cron_sweep_locks_key_first.sql).** One file and nine twinned arms: `test_key_link_race.sql`
 (`KR1` to `KR8`, LANE-ONLY on dblink), two real backends over a key removal racing a strategy link. `KR7` is the defect the migration fixes: the nightly
 draft sweep hard-deleted a history-free key although a link to it had just committed; its twin puts the shipped step back. `KR8`: the sweep
 does not wait for a key in use. `KD-SWEEP-CRON-SHARE-BATCH` (`test_key_lifecycle_tombstone.sql` 77 -> 78): a key whose row an earlier delete of the same
 run changed is still swept. The nine
 `KD-SWEEP-CRON-*` twins and `KD-SWEEP-NO-ENQUEUE` of `test_key_lifecycle_tombstone.sql` now edit this migration, because it holds the function's newest body.
-A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1408/0`; the `--file` runs printed `biting: 8` and `biting: 78`.
-`FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1408 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 47 -> 48 and `ARMS_FLOOR` 846 -> 855
+A DATED reading: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1422/0`; the `--file` runs printed `biting: 8` and `biting: 78`.
+`FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1422 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 48 -> 49 and `ARMS_FLOOR` 860 -> 869
 (the new file is LANE-ONLY and is counted by its declared sentinel).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
