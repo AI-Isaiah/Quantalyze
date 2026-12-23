@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.162.61] - 2026-12-23 — Phase 311 ROLEWALK: a new user can finish the sign-up form
+
+No migration, no figure moves.
+
+### Root cause
+- The "Get started" form saved a new user's details and asked for every column of their profile back. A signed-in user may not read all of them (email, telegram and four more have been closed since April), and the database then refuses the whole save. So an approved new user could not get past the form: it showed "permission denied for table profiles" and stayed where it was.
+
+### Fixed
+- **The form saves and moves on.** It asks for the `id` back, nothing else. It holds under today's row policy on `profiles` and under the narrower one in Phase 305 PR-2, because the row is always the user's own.
+- **A refused save reaches the error log.** Until now only the user saw it.
+
+### Tests
+- `OnboardingWizard.save.test.tsx` applies the real column permissions; the old form fails it. The earlier test accepted any read-back.
+- `onboarding-profile-save-live-probe.test.ts` runs the same save against a real database in the live-DB lane, as a freshly signed-in user, and shows that the old request is refused. `CORPUS_FLOOR` goes from 49 to 50, as its own ratchet asks.
+
+### Notes
+- No other save in the app reads all of `profiles` back with the user's own permissions.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
