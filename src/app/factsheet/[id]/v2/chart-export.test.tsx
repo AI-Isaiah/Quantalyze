@@ -115,6 +115,7 @@ describe("a downloaded chart", () => {
       ...payload(),
       unrecoveredGaps: [{ from: "2025-05-24", to: "2025-06-30" }],
       markGapDays: ["2025-03-03"],
+      dataQuality: { smallBaseMeasured: true, flowTimingDayLevel: true, degradedMembers: [{ seq: 7, venue: "okx" }] },
       unitSwitch: parseUnitSwitch({ coin: "BTC", last_usd_day: "2025-11-14", first_coin_return_day: "2025-11-15" })!,
     } as FactsheetPayload;
     const { container } = render(<FactsheetView payload={page} viewerNotice="shared_privately" />);
@@ -126,6 +127,10 @@ describe("a downloaded chart", () => {
     expect(stated.length).toBeGreaterThan(1);
     for (const day of ["May 24, 2025", "Mar 3, 2025"]) expect(stated.join(" ")).toContain(day);
     for (const sentence of stated) expect(all).toContain(sentence);
+    expect(all).toContain("Some days were measured on a very small balance, so their returns can be extreme.");
+    expect(all).toContain("Flow timing at day level:");
+    expect(all).toContain("Part of this track record could not be included: some of its data is excluded.");
+    expect(all, "a saved image names no key").not.toContain("Key 7");
     expect(all).toContain("Not published on Quantalyze and not reviewed by Quantalyze.");
   });
 

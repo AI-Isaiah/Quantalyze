@@ -57,3 +57,8 @@ These last fixes were tested (152 and 147 tests green) and were not read a third
 - LOW: a preview deployment without NEXT_PUBLIC_APP_URL prints a localhost address on the tear sheet. A production build without it is refused.
 - LOW: one failed font fetch leaves every embedded font out of a saved image; the named system fonts are used.
 - INFO: /factsheet-share has no legal links (Phase 314 owns that page).
+
+## Third reading (4afdfd764 to 6356ffc36)
+
+- gsd-code-reviewer: nothing at MEDIUM or above. silent-failure-hunter: 1 MEDIUM, fixed: a saved chart left out the caveats about extreme days, day-level flow timing and accounts that could not be included. The saved sentence about accounts names no key and no venue.
+- LOW, not fixed: a manual zoom on the value axis can still move a curve over the label rows; the label room is reserved when the label itself is not drawn; a window with no value in either unit changes the chart's height; a date in a saved note can break over two lines; a warm-up band too narrow for its words has no other label.

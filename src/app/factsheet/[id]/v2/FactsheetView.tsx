@@ -2650,6 +2650,7 @@ function KpiStrip({
         payload.dataQuality?.flowTimingDayLevelLarge === true ||
         payload.dataQuality?.optionsCashBasis === true) && (
         <p
+          data-image-note
           className="px-3 sm:px-4 py-2 text-caption"
           style={{
             borderTop: "1px solid var(--color-border)",
@@ -2671,6 +2672,7 @@ function KpiStrip({
           caveat paragraph above, no new component. */}
       {payload.dataQuality?.flowTimingDayLevel === true && (
         <p
+          data-image-note
           className="px-3 sm:px-4 py-2 text-caption"
           style={{
             borderTop: "1px solid var(--color-border)",

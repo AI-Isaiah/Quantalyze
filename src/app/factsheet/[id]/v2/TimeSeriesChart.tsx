@@ -976,6 +976,9 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     if (basis === "smoothed_mtm" && payload.seriesByBasis?.smoothed_mtm != null) notes.push("Basis: smoothed mark-to-market.");
     // A converted view states its conversion in the masthead sentences below.
     if (payload.returnsUnit && !payload.convertedFrom) notes.push(`Returns measured in ${payload.returnsUnit}.`);
+    // Not read from the page: the owner's sentence there names the key and the venue, and a saved image is passed on.
+    if ((payload.dataQuality?.degradedMembers?.length ?? 0) > 0)
+      notes.push("Part of this track record could not be included: some of its data is excluded.");
     if (svgRef.current) notes.push(...pageNotes(svgRef.current));
     return {
       name: payload.strategyName,
