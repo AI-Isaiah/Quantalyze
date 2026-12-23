@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
-import { bookPeriodReturn } from "./lib/book-glance";
+import { bookPeriodReturn } from "./lib/book-period-return";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 import type { DailyReturn, FactsheetPayload } from "@/lib/factsheet/types";
@@ -43,7 +43,7 @@ const DAY_MS = 86_400_000;
 const LAST = "2026-12-20";
 /** One deposit and one withdrawal. The withdrawal is inside every window, the deposit in all but 1M. */
 const FLOWS: Record<string, number> = { "2026-11-10": 5_000, "2026-12-05": -4_000 };
-const NO_PERIOD_RETURN = "No return to show for this period yet.";
+const NO_PERIOD_RETURN = "No return to show for this period.";
 
 function series(from: string): DailyReturn[] {
   const out: DailyReturn[] = [];
@@ -56,13 +56,21 @@ function series(from: string): DailyReturn[] {
   return out;
 }
 
-/** The account level after each day: the day's return on yesterday's level, then the day's flow. */
+/**
+ * The account level after each day: the day's return on yesterday's level, then the day's
+ * flow. As in the stored book, the curve starts one day before the first return: that day
+ * has a level and nothing to compare it with.
+ */
 function levels(returns: DailyReturn[]) {
   let level = 10_000;
-  return returns.map((r) => {
-    level = level * (1 + r.value) + (FLOWS[r.date] ?? 0);
-    return { date: r.date, value: level };
-  });
+  const dayBefore = new Date(Date.parse(`${returns[0].date}T00:00:00Z`) - DAY_MS).toISOString().slice(0, 10);
+  return [
+    { date: dayBefore, value: level },
+    ...returns.map((r) => {
+      level = level * (1 + r.value) + (FLOWS[r.date] ?? 0);
+      return { date: r.date, value: level };
+    }),
+  ];
 }
 
 /** The hand oracle: the compounded returns of the days in `[from, to]`. */
@@ -159,6 +167,14 @@ describe("the return beside the equity curve ignores deposits and withdrawals", 
     expect(chipFor("YTD")).toBe(print(ytd, 2));
   });
 
+  it("the custom picker's default range is the whole curve, so it prints what ALL prints", () => {
+    render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
+    fireEvent.click(screen.getByRole("tab", { name: "CUSTOM" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    const chip = (screen.getByLabelText("Return over CUSTOM").textContent ?? "").replace("CUSTOM", "");
+    expect(chip).toBe(print(byHand(RETURNS, "2025-06-01"), 2));
+  });
+
   it("a record that starts after the period does: a dash with its reason, never a part-period figure", () => {
     const short = series("2026-09-15");
     render(<AllocationDashboardV2 {...dashboard(short)} />);
@@ -176,6 +192,11 @@ describe("bookPeriodReturn", () => {
   it("a custom range compounds both of its end days", () => {
     const range = { start: "2026-11-01", end: "2026-11-30" };
     expect(bookPeriodReturn(payload, "CUSTOM", range)).toBeCloseTo(byHand(RETURNS, range.start, range.end), 12);
+  });
+
+  it("a range of one day is that day's return, never a dash", () => {
+    const day = { start: LAST, end: LAST };
+    expect(bookPeriodReturn(payload, "CUSTOM", day)).toBeCloseTo(RETURNS[RETURNS.length - 1].value, 12);
   });
 
   it("null without a payload, without a range, for a range outside the record, and under 1M of record", () => {

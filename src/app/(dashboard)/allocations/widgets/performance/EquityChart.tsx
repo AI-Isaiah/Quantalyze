@@ -38,7 +38,7 @@ import {
   utcEpochFromIsoString,
 } from "@/lib/dateday";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
-import { bookPeriodReturn } from "../../lib/book-glance";
+import { bookPeriodReturn } from "../../lib/book-period-return";
 import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary";
 import {
   equityChartWidgetDataSchema,
@@ -2225,7 +2225,7 @@ function TooltipRow({
 // breadcrumb (strictly better than the previous console.warn-only path). So the
 // inner adapter receives `data` already narrowed to `EquityChartWidgetData`.
 /** The reason read with a dash in the period return. */
-const NO_PERIOD_RETURN_SR = "No return to show for this period yet.";
+const NO_PERIOD_RETURN_SR = "No return to show for this period.";
 
 function EquityChartWidgetInner({
   data: d,
