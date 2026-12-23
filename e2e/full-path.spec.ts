@@ -132,7 +132,7 @@ test("a CSV upload ends in the figures worked out from the file", async ({ page 
     .setInputFiles(path.join(__dirname, "fixtures", "full-path-returns.csv"));
   await page.getByTestId("wizard-csv-validate-submit").click();
 
-  await expect(page.getByText("100 rows")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByText("100 rows", { exact: true })).toBeVisible({ timeout: 15_000 });
   await page.getByTestId("wizard-csv-preview-continue").click();
 
   await page.getByLabel("Description").fill("Made-up returns for the full-path test.");

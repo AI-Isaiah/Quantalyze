@@ -5849,8 +5849,8 @@ jobs:
           # that would self-skip the very cases it is wired here to run.
           # Known gap, deliberately not papered over: csv-upload-flow's two
           # server-side validation cases stay SKIPPED here — /api/strategies/
-          # csv-validate forwards to the Python analytics service and NO job in
-          # this workflow provides ANALYTICS_SERVICE_URL. Provision that (plus
+          # csv-validate forwards to the Python analytics service and this step
+          # starts none (the full-path step below does). Provision that (plus
           # INTERNAL_API_TOKEN) to un-skip them; un-gating them without it would
           # red this batch deterministically.
           if [ "${BAKE_SVG_GOLDENS}" = "true" ]; then
