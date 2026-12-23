@@ -25,7 +25,7 @@ import { pearson } from "@/lib/return-stats";
  * basis `benchPeriodsPerYear` (the caller passes the smaller of the strategy's
  * and the comparator's basis; it is not recomputed here). `jointMetrics` stays
  * on the strategy's `periodsPerYear` over the PAIRED indices (166.4 D-A), and with a
- * `spanStart` over those dated on or after it (Phase 308). A
+ * `spanBench` over that span's own paired days (Phase 308). A
  * window (MTD, YTD, 3M, 6M, 1Y) is null, never +0.00%, when the comparator is past
  * its coverage: a date on its own calendar lies after `through` (review WR-01).
  *
@@ -83,10 +83,12 @@ export function buildComparatorBlock(
   periodsPerYear = 252,
   // Phase 169.5 D-59 (as amended 2026-09-27): the comparator's own summary basis.
   benchPeriodsPerYear = periodsPerYear,
-  // Phase 164.6.6.3.3 plan 10 (B19): the first date of the span the strategy's headline
-  // figures cover (a Dated row's `headlineCoversFrom`). Null (default) adds nothing, so
-  // every existing call is unchanged. Phase 308: the joint figures cover the same span.
-  spanStart: string | null = null,
+  // Phase 164.6.6.3.3 plan 10 (B19), Phase 308: the comparator aligned on the LAST
+  // `spanBench.returns.length` dates, the span the strategy's headline figures cover (from a
+  // Dated row's `headlineCoversFrom`). `summarySince` and the joint figures read it. It is its
+  // own alignment, not a slice of `bench`: the days before the span have no row, so in `bench`
+  // the span's first day carries the comparator's move over the whole gap. Null adds nothing.
+  spanBench: CoveredAlignment | null = null,
   // 194 D-11 / D-15 (2026-11-07, plan 21): the strategy's TOTAL (full-history) record. Never a
   // record built from a selected range. Absent or null is the `null` state: the joint is kept.
   figureRecord?: FigureRecord | null,
@@ -172,22 +174,18 @@ export function buildComparatorBlock(
     win_rate: day == null ? NaN : day.win_rate,
     profit_factor: day == null ? NaN : day.profit_factor,
   });
-  // B19: the same summary over the covered returns dated on or after `spanStart` (dates
-  // are ISO, so a string compare is a date compare), on the same comparator basis. The
-  // slice is of the COMPARATOR's covered returns; the strategy leg is not involved.
-  let summarySince: ComparatorSummary | null = null;
-  if (spanStart != null) {
-    const from = coveredDates.findIndex(d => d >= spanStart);
-    if (from >= 0) {
-      const sinceDates = coveredDates.slice(from);
-      const dayFrom = oneDayDates.findIndex(d => d >= spanStart);
-      const daySince =
-        dayFrom >= 0
-          ? compute(oneDayReturns.slice(dayFrom), oneDayDates.slice(dayFrom), 0, benchPeriodsPerYear)
-          : null;
-      summarySince = summaryOf(compute(coveredReturns.slice(from), sinceDates, 0, benchPeriodsPerYear), daySince);
-    }
-  }
+  // B19, Phase 308: the headline span's own block, built on the span's own dates and alignment
+  // exactly as a selected range from its first day is. Its summary is `summarySince` and its
+  // joint, floor, flat-leg and overlap verdicts are this block's; the charts below stay on the
+  // whole record.
+  const spanFrom = spanBench != null ? dates.length - spanBench.returns.length : 0;
+  const span =
+    spanBench != null
+      ? buildComparatorBlock(
+          label, short, spanBench, stratReturns.slice(spanFrom), stratEquity.slice(spanFrom), dates.slice(spanFrom),
+          stratAnnVol, rollWindowDays, rollBetaWindowDays, periodsPerYear, benchPeriodsPerYear, null, figureRecord,
+        )
+      : null;
 
   const pairedIdx: number[] = [];
   for (let i = 0; i < aligned.paired.length; i++) if (aligned.paired[i]) pairedIdx.push(i);
@@ -195,15 +193,12 @@ export function buildComparatorBlock(
   // floor (the alpha/beta widget gates on the same constant, D-69). Round 2
   // (SFH-R2 MEDIUM-2): the block says so in `jointWithheld`, so the KPI strip
   // and §IV render "—" with the widget's reason instead of dropping silently.
-  // Phase 308: the joint, its floor, its flat-leg gate and its overlap verdict all read the
-  // paired days of the headline span; the rolling series below keep the whole record.
-  const jointIdx = spanStart != null ? pairedIdx.filter(i => dates[i] >= spanStart) : pairedIdx;
-  const belowFloor = jointIdx.length < MIN_PAIRED_OBSERVATIONS;
-  const jointWithheld = belowFloor ? { paired: jointIdx.length, floor: MIN_PAIRED_OBSERVATIONS } : null;
-  const pairedStrat = jointIdx.map(i => stratReturns[i]);
+  const belowFloor = pairedIdx.length < MIN_PAIRED_OBSERVATIONS;
+  const jointWithheld = belowFloor ? { paired: pairedIdx.length, floor: MIN_PAIRED_OBSERVATIONS } : null;
+  const pairedStrat = pairedIdx.map(i => stratReturns[i]);
   const rawJoint =
     !belowFloor
-      ? jointMetrics(pairedStrat, jointIdx.map(i => benchReturns[i] as number), 0, periodsPerYear)
+      ? jointMetrics(pairedStrat, pairedIdx.map(i => benchReturns[i] as number), 0, periodsPerYear)
       : null;
   // Phase 164.6.6.3.3 (D-04, B13): a flat strategy leg reads NaN ("—") for beta, alpha,
   // information ratio and captures, and the block carries `flatLeg`. The gate is the
@@ -221,8 +216,8 @@ export function buildComparatorBlock(
   // 194 D-17 (review R4 WR-02): an overlap whose span is not a number (a paired date that is
   // not a date) is withheld with its own `unreadable` marker, unless the record itself is
   // under the minimum (then its own reason stands).
-  if (flatGated != null && jointIdx.length >= 2) {
-    const overlapSpan = coveredDays(dates[jointIdx[0]], dates[jointIdx[jointIdx.length - 1]]);
+  if (flatGated != null && pairedIdx.length >= 2) {
+    const overlapSpan = coveredDays(dates[pairedIdx[0]], dates[pairedIdx[pairedIdx.length - 1]]);
     const unreadableOverlap = !Number.isFinite(overlapSpan);
     const state = figureRecord != null ? gateAnnualized(figureRecord, overlapSpan) : "null";
     if (state === "withheld" || unreadableOverlap) {
@@ -284,21 +279,23 @@ export function buildComparatorBlock(
       rollingSortino1y: scatterCovered(oneDaySeries, cal.sortino),
     };
   }
+  const jointSource: Pick<ComparatorBlock, "joint" | "jointWithheld" | "jointAnnualization" | "flatLeg"> =
+    span ?? { joint, jointWithheld, jointAnnualization, ...(flatLeg ? { flatLeg: true as const } : {}) };
   return {
     name: label,
     shortName: short,
     summary: levelSummary ? summaryOf(levelSummary, daySummary) : null,
-    ...(spanStart != null ? { summarySince } : {}),
-    joint,
-    jointWithheld,
-    ...(jointAnnualization ? { jointAnnualization } : {}),
+    ...(span ? { summarySince: span.summary } : {}),
+    joint: jointSource.joint,
+    jointWithheld: jointSource.jointWithheld,
+    ...(jointSource.jointAnnualization ? { jointAnnualization: jointSource.jointAnnualization } : {}),
     ...(coveredShortSpanDays != null ? { coveredShortSpanDays } : {}),
     // 194.2 D-05: the covered span's two ends, for the rail's selected-range note.
     ...(coveredDates.length > 0
       ? { coveredFrom: coveredDates[0], coveredThrough: coveredDates[coveredDates.length - 1] }
       : {}),
     ...(coveredSpanUnreadable ? { coveredSpanUnreadable: true as const } : {}),
-    ...(flatLeg ? { flatLeg: true as const } : {}),
+    ...(jointSource.flatLeg ? { flatLeg: true as const } : {}),
     cumulative,
     cumVsBench,
     dailyReturns: oneDaySeries,

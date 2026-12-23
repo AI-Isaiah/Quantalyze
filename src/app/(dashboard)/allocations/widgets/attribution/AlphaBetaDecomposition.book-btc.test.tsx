@@ -1,7 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
-import AlphaBetaDecomposition, { computeBookAlphaBeta, type AlphaBetaWidgetData } from "./AlphaBetaDecomposition";
+import AlphaBetaDecomposition, { alphaBetaWidgetDataSchema, computeBookAlphaBeta, type AlphaBetaWidgetData } from "./AlphaBetaDecomposition";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 import { jointMetrics, MIN_PAIRED_OBSERVATIONS } from "@/lib/factsheet/joint";
 import { FactsheetProvider } from "@/app/factsheet/[id]/v2/factsheet-context";
@@ -75,6 +75,22 @@ function readyData(btcBenchmarkPrices: unknown): AlphaBetaWidgetData {
 const base = { timeframe: "1YTD" as const, width: 6, height: 3 };
 
 describe("AlphaBetaDecomposition — the book against BTC (169.4-02, D-69)", () => {
+  it("parity holds on a book with left-out tiny-base days, and they change the figure (Phase 308)", () => {
+    const tinyBaseDays = ["2026-08-20", "2026-08-21", "2026-08-22"];
+    const dailyReturns = [...PRE, ...BOOK].filter((r) => !tinyBaseDays.includes(r.date));
+    const joint = buildAllocatorPortfolioFactsheetPayload([], {
+      allocatorId: "a-1",
+      dailyReturns,
+      btcBenchmarkPrices: BTC,
+      tinyBaseDays,
+    })!.comparators.btc.joint!;
+    const data = { ...readyData(BTC), equityDailyReturns: dailyReturns };
+    // Through the boundary's own schema, so a key it drops cannot pass here.
+    const widget = computeBookAlphaBeta(alphaBetaWidgetDataSchema.parse({ ...data, tinyBaseDays }));
+    expect(widget).toMatchObject({ kind: "ok", alpha: joint.alpha, beta: joint.beta, pairedCount: 56 });
+    expect(computeBookAlphaBeta(data)).toMatchObject({ kind: "ok", pairedCount: 57 });
+  });
+
   it("parity: alpha and beta equal the Overview's BTC comparator block for the same book and closes", () => {
     const overview = buildAllocatorPortfolioFactsheetPayload([], {
       allocatorId: "a-1",

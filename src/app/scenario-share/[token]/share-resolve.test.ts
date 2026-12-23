@@ -1376,6 +1376,13 @@ describe("resolveSharedScenario - a leg names the tiny-base days its series lack
     expect(dayOf(r, "2023-01-10")).toBeCloseTo(A_ON_0110, 12);
   });
 
+  it("hands the page the selected legs' left-out days for the BTC pairing (Phase 308)", () => {
+    const r = resolveSharedScenario(rowWithGap(), {}, {}, {}, null, {}, { [STRAT_B]: NAMED });
+    expect(r.kind === "ok" && r.tinyBaseDays).toEqual(NAMED);
+    const none = resolveSharedScenario(rowWithGap());
+    expect(none.kind === "ok" && none.tinyBaseDays).toEqual([]);
+  });
+
   it("without the lookup the day 0-fills at the leg's weight (the old arithmetic)", () => {
     const r = resolveSharedScenario(rowWithGap());
     expect(dayOf(r, "2023-01-10")).toBeCloseTo(A_ON_0110 / 2, 12);

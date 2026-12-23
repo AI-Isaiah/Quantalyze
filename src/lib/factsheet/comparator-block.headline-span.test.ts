@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { buildComparatorBlock } from "./comparator-block";
+import type { CoveredAlignment } from "./align";
 import { compute, cumEq } from "./compute";
 
 /**
@@ -37,9 +38,18 @@ const FIELDS = [
 ] as const;
 const WINDOWS = ["mtd", "ytd", "p3m", "p6m", "p1y"] as const;
 
+/** The comparator over the dates on or after `from`, every value a one-day paired move. */
+function tail(b: ReadonlyArray<number | null>, d: string[], from: string): CoveredAlignment {
+  const returns = b.filter((_, i) => d[i] >= from);
+  const has = returns.map((r) => r != null);
+  const covered = d.filter((x, i) => x >= from && b[i] != null);
+  return { returns, paired: has, oneDay: has, through: covered.at(-1) ?? null, coveredToEnd: has.at(-1) === true };
+}
+
 function block(b: ReadonlyArray<number | null>, spanStart?: string | null) {
   return buildComparatorBlock(
-    "BTC-USD", "BTC", b, strat, cumEq(strat), dates, 0.2, 30, 60, PPY, PPY, spanStart,
+    "BTC-USD", "BTC", b, strat, cumEq(strat), dates, 0.2, 30, 60, PPY, PPY,
+    spanStart == null ? null : tail(b, dates, spanStart),
   );
 }
 
@@ -138,7 +148,8 @@ describe("the joint figures cover the span from {D} (Phase 308)", () => {
 
   function joint(b: number[], r: number[], since: string | null) {
     return buildComparatorBlock(
-      "BTC-USD", "BTC", b, r, cumEq(r), dates.slice(0, b.length), 0.2, 30, 30, PPY, PPY, since, record, undefined, 30,
+      "BTC-USD", "BTC", b, r, cumEq(r), dates.slice(0, b.length), 0.2, 30, 30, PPY, PPY,
+      since === null ? null : tail(b, dates.slice(0, b.length), since), record, undefined, 30,
     );
   }
   const beforeB = times(20, B);

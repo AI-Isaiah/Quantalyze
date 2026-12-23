@@ -301,6 +301,21 @@ describe("Benchmark greeks: the strip's basis suppression", () => {
 describe("Benchmark greeks: the other states", () => {
   const WITHHELD_DQ = { composite: false, twrChainBroken: true, headlineWithheld: true } as const;
 
+  it("a Dated row names the span its figures cover; a clean row does not (Phase 308)", async () => {
+    const base = censusPayloadA();
+    const from = base.dates[Math.floor(base.dates.length / 2)];
+    const dataQuality = { composite: false, twrChainBroken: true, headlineCoversFrom: from };
+    const { container, unmount } = mountView({ ...base, dataQuality } as FactsheetPayload);
+    await openAdvanced(container);
+    const line = headlineCoverageNote(dataQuality, "cash_settlement", "benchmark")!.text;
+    expect(line).toMatch(/^Measured since .+\. Every figure in this panel covers only that span\.$/);
+    expect(testId(container, "greeks-span-note").map((e) => e.textContent!.trim())).toEqual([line]);
+    unmount();
+    const clean = mountView(base);
+    await openAdvanced(clean.container);
+    expect(testId(clean.container, "greeks-span-note")).toHaveLength(0);
+  });
+
   it("a Withheld headline row: five dashes and the page's panel withheld note", async () => {
     const payload = { ...censusPayloadA(), dataQuality: WITHHELD_DQ } as FactsheetPayload;
     const note = headlineCoverageNote(payload.dataQuality, "cash_settlement", "panel");

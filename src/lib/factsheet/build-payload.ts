@@ -527,6 +527,12 @@ export function deriveSeriesBundle(
   // passed it).
   const al = alignComparators(dates, args.benchmarkPrices, args.tinyBaseDays);
   const btcAl = al.btc ?? unavailableAlignment(dates.length);
+  // Phase 308: a Dated row's headline span, aligned on its own dates, so its first day pairs
+  // with that day's own benchmark move (the engine's reading), never the move over the guard
+  // days before it, which have no row.
+  const from = args.headlineCoversFrom;
+  const spanAl =
+    from != null ? alignComparators(dates.filter((d) => d >= from), args.benchmarkPrices, args.tinyBaseDays) : null;
 
   // Phase 103 (MTM-04, correction) — correlations + the pairwise matrix are
   // derived HERE, per basis, NOT top-level cash. A correlation is
@@ -648,8 +654,8 @@ export function deriveSeriesBundle(
     // a weekday comparator ~252 times a year, a weekday strategy sees 7-day BTC ~252
     // times a year); the joint metrics keep the strategy's basis (166.4 D-A).
     comparators: {
-      btc: al.btc === null ? unavailableComparatorBlock("BTC-USD", "BTC") : buildComparatorBlock("BTC-USD", "BTC", al.btc, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("crypto")), args.headlineCoversFrom, args.figureRecord, rolling1y.window?.calendarDays, BENCHMARK_ROLLING_WINDOW_DAYS),
-      spx: buildComparatorBlock("S&P 500", "SPX", al.spx, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("traditional")), args.headlineCoversFrom, args.figureRecord, rolling1y.window?.calendarDays),
+      btc: al.btc === null ? unavailableComparatorBlock("BTC-USD", "BTC") : buildComparatorBlock("BTC-USD", "BTC", al.btc, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("crypto")), spanAl?.btc, args.figureRecord, rolling1y.window?.calendarDays, BENCHMARK_ROLLING_WINDOW_DAYS),
+      spx: buildComparatorBlock("S&P 500", "SPX", al.spx, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("traditional")), spanAl?.spx, args.figureRecord, rolling1y.window?.calendarDays),
       none: noneComparatorBlock,
     },
     // Phase 169.1 (D-31): the heatmap and Calmar by Year follow the method too,

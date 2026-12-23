@@ -394,7 +394,7 @@ export default async function ScenarioSharePage({
     );
   }
 
-  const { name, metrics, portfolioDaily, strategyNames, isMixed, periodsPerYear, leveraged } =
+  const { name, metrics, portfolioDaily, tinyBaseDays, strategyNames, isMixed, periodsPerYear, leveraged } =
     resolved;
 
   // EquityChart needs cumulative-WEALTH form (start ~1.0). The engine's
@@ -532,6 +532,7 @@ export default async function ScenarioSharePage({
         <ScenarioBenchmarkSection
           portfolioDaily={portfolioDaily}
           btc={btc}
+          tinyBaseDays={tinyBaseDays}
           // Phase 84 (BLEND-01): ride the SAME basis the projection used, so the
           // vs-BTC TE/IR/alpha risk math matches the KPI strip's clock.
           periodsPerYear={periodsPerYear}

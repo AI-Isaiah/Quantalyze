@@ -80,6 +80,8 @@ const S2 = `Measured since ${D}; earlier history is unreliable (it includes ${R3
 const S3 = `Measured since ${D}. The trailing returns cover only that span; Win Rate and Profit Factor cover the whole record.`;
 const S4 = `Measured since ${D}. Max Drawdown covers only that span; the other figures in this panel cover the whole record.`;
 const S5 = `Measured since ${D}. Every return in this panel covers only that span.`;
+/** S6, the rail's Benchmark section and the greeks table (Phase 308). */
+const S6 = `Measured since ${D}. Every figure in this panel covers only that span.`;
 /** Withheld, S1 and S2. */
 const WITHHELD = `Headline figures withheld: earlier history is unreliable (it includes ${R3}), and the span after it has not been measured yet.`;
 
@@ -434,6 +436,20 @@ describe("the {B} clause ships with the benchmark-span change (UI-SPEC 1.5)", ()
     expect(notes(container, without)).toHaveLength(1);
     expect(notes(container, withB)).toHaveLength(0);
     expect(container.textContent).not.toContain("in both columns");
+  });
+
+  it("S6: the Benchmark section names its span on a Dated row with a comparator, and nowhere else (Phase 308)", () => {
+    const dated = renderColumn(payloadWithComparator(DATED));
+    const found = notes(dated.container, S6);
+    expect(found).toHaveLength(1);
+    expect(panelOf(found[0])).toBe("Joint Metrics");
+    dated.unmount();
+    for (const p of [payloadWith(DATED), payloadWithComparator(CLEAN), payloadWithComparator(WITHHELD_DQ)]) {
+      const { container, unmount } = renderColumn(p);
+      expect(notes(container, S6)).toHaveLength(0);
+      unmount();
+    }
+    expect(headlineCoverageNote(DATED, "mark_to_market", "benchmark")).toBeNull();
   });
 
   it("S5 and the strip never take the clause, comparator or not", () => {

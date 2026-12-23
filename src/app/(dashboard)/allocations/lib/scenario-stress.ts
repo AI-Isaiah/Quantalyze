@@ -95,6 +95,7 @@ export const VAR_CONFIDENCE_LABEL = `${Math.round(VAR_CONFIDENCE * 100)}%`;
  * @param btcCloses       The BTC factor closes from `/api/benchmark/btc/prices`
  *                        (the shock factor), or null when unavailable.
  * @param opts.shock      Factor shock magnitude (default −0.30 — "BTC −30%").
+ * @param opts.tinyBaseDays  The selected legs' left-out days, for the pairing (Phase 308).
  *
  * VaR/CVaR confidence is NOT an opt: it is locked to `VAR_CONFIDENCE` (0.95) so
  * the computed quantile can never desync from the section's hard-coded "95%"
@@ -104,7 +105,7 @@ export const VAR_CONFIDENCE_LABEL = `${Math.round(VAR_CONFIDENCE * 100)}%`;
 export function computeScenarioStress(
   portfolioDaily: DailyPoint[],
   btcCloses: Pick<BtcCloses, "prices" | "dropped"> | null,
-  opts?: { shock?: number },
+  opts?: { shock?: number; tinyBaseDays?: readonly string[] },
 ): ScenarioStress {
   const shock = opts?.shock ?? -0.3;
 
@@ -123,7 +124,7 @@ export function computeScenarioStress(
   // off the single result: `.n` IS the paired overlap (the BTC-overlap N =
   // betaN) and `.beta` is the CAPM β. betaN === bench.n by construction:
   // computeScenarioBenchmark sets n = pairScenarioWithBtc(...).p.length.
-  const bench = computeScenarioBenchmark(portfolioDaily, btcCloses);
+  const bench = computeScenarioBenchmark(portfolioDaily, btcCloses, undefined, opts?.tinyBaseDays);
   const betaN = bench.n;
   // Finite-aware short-circuit on the β path — mirror computeVarPath's guard for
   // the SECOND (factor) axis. Before Phase 166.2's review round 1 (D7), a

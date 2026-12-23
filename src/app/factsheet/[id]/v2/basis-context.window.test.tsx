@@ -410,3 +410,53 @@ describe("tiny-base days are unpaired in the build and in a selected range (Phas
     for (const [k, beta] of Object.entries(betas(build([])))) expect(beta, k).toBeLessThan(1.5);
   });
 });
+
+/**
+ * Phase 308 review HIGH-1. Three guard days before the headline span have no row, and BTC fell
+ * 25% over them. The span's first return is one day's, so it pairs with that day's own BTC move.
+ * The span is the block b = +0.01, -0.01, +0.03, -0.03 against r = +0.03, -0.01, +0.05, -0.03
+ * three times: sum(dev_r * b) = 0.0028 and sum(b^2) = 0.0020 per block, so beta is 1.4 by hand.
+ */
+describe("a Dated row's first headline day pairs with its own benchmark move (Phase 308)", () => {
+  const B = [0.01, -0.01, 0.03, -0.03];
+  const R = [0.03, -0.01, 0.05, -0.03];
+  const btcMoves = [
+    ...Array.from({ length: 100 }, (_, i) => B[i % 4]),
+    ...[0, 1, 2].map(() => Math.cbrt(0.75) - 1),
+    ...Array.from({ length: 12 }, (_, i) => B[i % 4]),
+  ];
+  const btc: DailyPrice[] = [{ date: addDays(START, -1), close: 40000 }];
+  btcMoves.forEach((m, i) => btc.push({ date: addDays(START, i), close: btc[i].close * (1 + m) }));
+  const rows: DailyReturn[] = [
+    ...Array.from({ length: 100 }, (_, i) => ({ date: addDays(START, i), value: -B[i % 4] })),
+    ...Array.from({ length: 12 }, (_, i) => ({ date: addDays(START, 103 + i), value: R[i % 4] })),
+  ];
+  const payload = buildFactsheetPayload(STRATEGY, rows, {
+    benchmarkPrices: { prices: btc, through: btc[btc.length - 1].date, dropped: [] },
+    dataQuality: { composite: false, twrChainBroken: true, headlineCoversFrom: addDays(START, 103) },
+  })!;
+
+  it("beta is the span's 1.4 and the benchmark column leaves the fall out", () => {
+    expect(payload.comparators.btc.joint!.beta).toBeCloseTo(1.4, 8);
+    // Three blocks of (1.01 * 0.99 * 1.03 * 0.97), nothing of the 25% fall.
+    expect(payload.comparators.btc.summarySince!.cum_ret).toBeCloseTo((1.01 * 0.99 * 1.03 * 0.97) ** 3 - 1, 10);
+  });
+
+  it("the range from the first headline day to the end shows the same joint and benchmark column", () => {
+    const range = windowView(payload, 100, 111);
+    expect(range.dates[0]).toBe(addDays(START, 103));
+    for (const k of ["btc", "spx"] as const) {
+      expect(range.comparators[k].joint, k).toEqual(payload.comparators[k].joint);
+      expect(range.comparators[k].jointWithheld, k).toEqual(payload.comparators[k].jointWithheld);
+      expect(range.comparators[k].jointAnnualization, k).toEqual(payload.comparators[k].jointAnnualization);
+      expect(range.comparators[k].summary, k).toEqual(payload.comparators[k].summarySince);
+    }
+  });
+
+  it("the charts keep the whole record", () => {
+    const btcBlock = payload.comparators.btc;
+    expect(btcBlock.cumulative).toHaveLength(112);
+    // Day 100 of the chart still carries the whole fall: 0.75 * 1.01.
+    expect(btcBlock.cumulative![100]! / btcBlock.cumulative![99]!).toBeCloseTo(0.7575, 10);
+  });
+});

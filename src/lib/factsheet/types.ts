@@ -151,7 +151,7 @@ export type ComparatorBlock = {
    * (leverage, selected range), where the strategy's figures are whole-record too.
    */
   summarySince?: ComparatorSummary | null;
-  /** Over the paired days; on a block with `summarySince`, those of the same span (Phase 308). */
+  /** Over the paired days; on a block with `summarySince`, that span's own (Phase 308). */
   joint: JointMetrics | null;
   /**
    * 194 D-15 (2026-11-07): set by the comparator gate (plan 21) on a block whose joint

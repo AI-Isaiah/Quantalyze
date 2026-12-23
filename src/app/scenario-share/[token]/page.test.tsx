@@ -189,14 +189,16 @@ vi.mock(
   () => ({
     ScenarioBenchmarkSection: ({
       btc,
+      tinyBaseDays,
       periodsPerYear,
     }: {
       btc: { prices: unknown[] } | null;
+      tinyBaseDays?: readonly string[];
       periodsPerYear?: number;
     }) => (
       <div data-testid="benchmark-section">
         benchmark:{String(btc !== null)} closes:{btc === null ? 0 : btc.prices.length}{" "}
-        basis:{String(periodsPerYear)}
+        basis:{String(periodsPerYear)} left-out:{(tinyBaseDays ?? []).join("|")}
       </div>
     ),
   }),
@@ -1024,6 +1026,8 @@ describe("ScenarioSharePage — BTC leg shares blend in USD (164.6.6.2 D-22)", (
     const malformed = await render({ tiny_base_days: [named[0], "not-a-day"] }, "tiny-malformed");
 
     expect(named_).not.toBe(plain);
+    // Phase 308: the "vs BTC" section is handed the same days.
+    expect(named_).toContain(`left-out:${named.join("|")}`);
     expect(malformed).toBe(plain);
   });
 
