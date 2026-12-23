@@ -2,6 +2,10 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 import type React from "react";
 
+// Keep this line above the panel. Four of the panel's widgets import recharts at once, and in
+// vitest 5.1 `importActual` in the mock below can then return an empty module, so "BarChart" is
+// missing (vitest-dev/vitest#12006, fixed in 5.2.0-beta.2). Loaded alone first, it is complete.
+import "recharts";
 import { RiskTabPanel } from "./RiskTabPanel";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { computeVaR } from "@/lib/portfolio-stats";

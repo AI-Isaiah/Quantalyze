@@ -27,6 +27,7 @@ Defects found in review before release, which never ran:
 ### Tests
 - The capital-share test failed on the shipped holdings weights first (0.0% where 40.0% is expected). Risk contributions are checked against hand calculations on two series with equal variance and zero covariance.
 - Every gate was shown RED on a neutered copy, restored byte for byte and run GREEN. The records are in the plan summaries.
+- `RiskTabPanel.book-series.test.tsx` loads `recharts` before the panel. In vitest 5.1.2 a mock that spreads the real module can come back empty when several modules import the package at once (vitest-dev/vitest#12006, fixed in 5.2.0-beta.2). The new test files changed the run order and made it fail in CI. Test only; the pages were never affected.
 
 ### Notes
 - **Which figures move at merge, and for whom.** The risk contributions of every allocation with two or more strategies, MT5 keys included. An allocation whose stored row predates the capital levels shows the pending line until the next nightly compose.
