@@ -43,12 +43,12 @@ vi.mock("@/lib/queries", () => ({
       codename: "STRAT-001",
       status: "published",
       disclosure_tier: "institutional",
-      user_id: "u-1",
       discovery_categories: { slug: "momentum" },
     },
     analytics: { computation_status: "complete" },
     manager: null,
     disclosureTier: "institutional",
+    ownerUserId: "u-1",
   }),
   // The rank map the badges read. Five metrics are shown on the tearsheet.
   getPercentiles: vi.fn().mockResolvedValue({

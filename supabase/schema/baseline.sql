@@ -20046,13 +20046,13 @@ CREATE POLICY "position_snapshots_insert_deny" ON "public"."position_snapshots" 
 
 
 
-CREATE POLICY "position_snapshots_read" ON "public"."position_snapshots" FOR SELECT USING ((EXISTS ( SELECT 1
+CREATE POLICY "position_snapshots_read" ON "public"."position_snapshots" FOR SELECT TO "authenticated" USING ((EXISTS ( SELECT 1
    FROM "public"."strategies" "s"
-  WHERE (("s"."id" = "position_snapshots"."strategy_id") AND (("s"."status" = 'published'::"text") OR ("s"."user_id" = "auth"."uid"()))))));
+  WHERE (("s"."id" = "position_snapshots"."strategy_id") AND ("s"."user_id" = ( SELECT "auth"."uid"() AS "uid"))))));
 
 
 
-COMMENT ON POLICY "position_snapshots_read" ON "public"."position_snapshots" IS 'Allocators reading published strategies they hold AND managers reading their own. Mirrors 002_rls_policies.sql:35-42 strategy_analytics pattern. See migration 034.';
+COMMENT ON POLICY "position_snapshots_read" ON "public"."position_snapshots" IS 'The strategy''s owner reads its daily position snapshots, and nobody else does through the API. The analytics service writes and reads them with the service role. Phase 305.';
 
 
 
@@ -21063,8 +21063,6 @@ GRANT ALL ON FUNCTION "public"."handle_new_user"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."increment_user_session_count"("p_user_id" "uuid", "p_debounce_seconds" integer) FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."increment_user_session_count"("p_user_id" "uuid", "p_debounce_seconds" integer) TO "anon";
-GRANT ALL ON FUNCTION "public"."increment_user_session_count"("p_user_id" "uuid", "p_debounce_seconds" integer) TO "authenticated";
 GRANT ALL ON FUNCTION "public"."increment_user_session_count"("p_user_id" "uuid", "p_debounce_seconds" integer) TO "service_role";
 
 
@@ -21358,15 +21356,11 @@ GRANT ALL ON FUNCTION "public"."stamp_first_api_key_added"() TO "service_role";
 
 
 REVOKE ALL ON FUNCTION "public"."stamp_first_bridge_surfaced"("p_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."stamp_first_bridge_surfaced"("p_user_id" "uuid") TO "anon";
-GRANT ALL ON FUNCTION "public"."stamp_first_bridge_surfaced"("p_user_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."stamp_first_bridge_surfaced"("p_user_id" "uuid") TO "service_role";
 
 
 
 REVOKE ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") TO "anon";
-GRANT ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") TO "service_role";
 
 
@@ -21423,7 +21417,6 @@ GRANT ALL ON FUNCTION "public"."test_force_hot_to_cold_move"() TO "service_role"
 
 
 REVOKE ALL ON FUNCTION "public"."transition_strategy_verification"("p_verification_id" "uuid", "p_new_status" "text", "p_metadata" "jsonb") FROM PUBLIC;
-GRANT ALL ON FUNCTION "public"."transition_strategy_verification"("p_verification_id" "uuid", "p_new_status" "text", "p_metadata" "jsonb") TO "authenticated";
 GRANT ALL ON FUNCTION "public"."transition_strategy_verification"("p_verification_id" "uuid", "p_new_status" "text", "p_metadata" "jsonb") TO "service_role";
 
 
@@ -21929,9 +21922,41 @@ GRANT ALL ON TABLE "public"."compute_jobs_admin" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."contact_requests" TO "authenticated";
+GRANT SELECT,INSERT,REFERENCES,DELETE ON TABLE "public"."contact_requests" TO "anon";
+GRANT SELECT,REFERENCES,DELETE ON TABLE "public"."contact_requests" TO "authenticated";
 GRANT ALL ON TABLE "public"."contact_requests" TO "service_role";
+
+
+
+GRANT INSERT("allocator_id") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("strategy_id") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("message") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("mandate_context") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("portfolio_snapshot") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("source") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("replacement_for") ON TABLE "public"."contact_requests" TO "authenticated";
+
+
+
+GRANT INSERT("snapshot_status") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
@@ -22273,7 +22298,6 @@ GRANT ALL ON TABLE "public"."portfolio_strategies" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."position_snapshots" TO "anon";
 GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."position_snapshots" TO "authenticated";
 GRANT ALL ON TABLE "public"."position_snapshots" TO "service_role";
 
@@ -22460,8 +22484,6 @@ ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON SEQ
 
 
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "postgres";
-ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "anon";
-ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "authenticated";
 ALTER DEFAULT PRIVILEGES FOR ROLE "postgres" IN SCHEMA "public" GRANT ALL ON FUNCTIONS TO "service_role";
 
 
