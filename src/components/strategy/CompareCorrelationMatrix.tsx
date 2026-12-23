@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { correlationBg, textColor } from "@/components/portfolio/CorrelationHeatmap";
 import { DataPanel } from "@/components/ui/DataPanel";
-import { ResponsiveTable } from "@/components/ui/ResponsiveTable";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Table, TableBody, TableHead, TableHeaderCell } from "@/components/ui/Table";
 import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import { pearson } from "@/lib/return-stats";

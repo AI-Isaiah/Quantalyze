@@ -4,7 +4,7 @@ import Link from "next/link";
 import { formatPercent, formatNumber, formatDay, cn } from "@/lib/utils";
 import { getMetricLabel, LABEL_COLORS } from "@/lib/metric-labels";
 import { DataPanel } from "@/components/ui/DataPanel";
-import { ResponsiveTable } from "@/components/ui/ResponsiveTable";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Table, TableBody, TableHead, TableHeaderCell } from "@/components/ui/Table";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
