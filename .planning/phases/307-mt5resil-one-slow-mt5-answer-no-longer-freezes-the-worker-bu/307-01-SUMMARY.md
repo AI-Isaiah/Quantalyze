@@ -23,7 +23,7 @@ key-files:
 - `_defer_mt5_terminal_wait`: 10 minutes, no attempt spent, WARNING and `last_error`; refused from an age of 4 hours, then the job fails as before.
 - The poll queues for the lease for at most 90 s.
 
-`job_worker.py` functions touched: `_make_mt5_session`, `_fetch_mt5_account_balance`, `_defer_mt5_terminal_wait` (new), `run_sync_trades_job` (the balance call), `run_derive_broker_dailies_job` (the MT5 read block), `run_poll_allocator_positions_job` (one arm). `main_worker.py` is untouched.
+`job_worker.py` functions touched: `_make_mt5_session`, `_fetch_mt5_account_balance`, `_defer_mt5_terminal_wait` (new), `run_sync_trades_job` (the balance call), `run_derive_broker_dailies_job` (the MT5 read block), `run_poll_allocator_positions_job` (the typed arm and the generic arm). `main_worker.py` is untouched.
 
 ## A healthy run is unchanged (SC-6)
 
@@ -51,4 +51,13 @@ RED   unreached sync reads as synced | ['test_a_sync_that_never_reached_the_gate
 RED   sync busy not deferred | ['test_a_sync_that_cannot_use_the_terminal_is_deferred[terminal-in-use]', 'test_a_sync_that_cannot_use_the_terminal_is_deferred[silent-connect]'] ['2 failed, 17 deselected in 5.39s']
 RED   silence after a slow login | ['test_a_read_that_goes_silent_after_a_slow_login_is_waited_for_too'] ['1 failed, 18 deselected in 5.47s']
 RED   stale login sent | ['test_a_login_whose_lease_ended_during_initialize_is_never_sent'] ['1 failed, 18 deselected in 5.38s']
+```
+
+Review round 2 and verification, same method. The second line first stayed green with an extra `last_error()`, which the test double does not record; it is the re-run with a call it records.
+
+```
+RED   lease database silent reads as synced | ['test_a_sync_that_cannot_use_the_terminal_is_deferred[lease-unavailable]'] ['1 failed, 2 passed, 17 deselected in 6.05s']
+RED   extra call on a healthy login | ['test_a_healthy_poll_and_balance_read_make_the_calls_they_made_before'] ['1 failed, 21 deselected in 5.27s']
+RED   refused poll writes a sync error | ['test_a_refused_connect_fails_the_job_and_writes_nothing'] ['1 failed, 21 deselected in 5.34s']
+RESTORED ['320 passed, 1 warning in 8.15s']
 ```

@@ -282,10 +282,11 @@ async def test_a_login_whose_lease_ended_during_initialize_is_never_sent() -> No
 # --------------------------------------------------------------------------- #
 # sync_trades: the advisory balance read
 # --------------------------------------------------------------------------- #
-async def test_a_sync_that_never_reached_the_gateway_is_not_reported_as_synced() -> None:
-    def _refused(**_k: Any) -> Any:
-        raise ConnectionRefusedError("refused")
+def _refused(**_k: Any) -> Any:
+    raise ConnectionRefusedError("refused")
 
+
+async def test_a_sync_that_never_reached_the_gateway_is_not_reported_as_synced() -> None:
     session = _poll_session(_FakeMt5Transport(account=dict(_ACCOUNT), deals=[]))
     session.client._connect = _refused
     with pytest.raises(ConnectionRefusedError):
@@ -372,6 +373,36 @@ async def test_a_poll_that_cannot_use_the_terminal_waits_its_turn_without_an_att
     assert not [p for t, p in updates if t == "api_keys" and "sync_error" in p], (
         "a deferred poll must not tell the owner the sync failed"
     )
+
+
+async def test_a_refused_connect_fails_the_job_and_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """SC-6: the connect moved out of the preflight; what a refused one leaves behind
+    did not change."""
+    session = _poll_session(_FakeMt5Transport(account=dict(_ACCOUNT), deals=[]))
+    session.client._connect = _refused
+    poll, updates = _drive_poll_handler(monkeypatch, exchange=session, venue="mt5")
+    with pytest.raises(ConnectionRefusedError):
+        await poll
+    assert not [p for t, p in updates if t == "api_keys" and "sync_status" in p]
+
+    ctx, capture = _build_ctx(_FakeMt5Transport(account=dict(_ACCOUNT), deals=[]))
+    ctx.exchange.client = Mt5Client("h", 1, _connect=_refused, connect_now=False)
+    with _apply(_patches(ctx)), pytest.raises(ConnectionRefusedError):
+        await jw.run_derive_broker_dailies_job(_derive_job())
+    assert capture["upserts"] == []
+
+
+async def test_a_healthy_poll_and_balance_read_make_the_calls_they_made_before() -> None:
+    healthy = ["initialize", "login", "account_info"]
+    transport = _FakeMt5Transport(account=dict(_ACCOUNT), deals=[])
+    await ap._fetch_mt5_account_rows("mt5", _poll_session(transport), "key-1")
+    assert transport.calls == healthy
+
+    transport = _FakeMt5Transport(account=dict(_ACCOUNT), deals=[])
+    await jw._fetch_mt5_account_balance(_poll_session(transport), api_key_id="key-1")
+    assert transport.calls == healthy
 
 
 def ap_key() -> str:

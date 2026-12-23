@@ -46,3 +46,9 @@ RED   HIGH: a dropped bridge loses the reading | ['test_307_a_bridge_that_DROPS_
 RED   silent connect never an ERROR | ['test_307_an_unanswered_connect_is_named_a_connect_and_never_the_budget'] ['1 failed, 297 deselected in 5.18s']
 RED   recycles a recovered terminal | ['test_307_a_terminal_that_answers_after_the_silence_is_not_recycled'] ['1 failed, 297 deselected in 5.33s']
 ```
+
+Verification, same method:
+
+```
+RED   validation build not logged | ['test_307_the_validation_terminal_logs_its_build_on_each_check'] ['1 failed, 68 deselected in 5.21s']
+```

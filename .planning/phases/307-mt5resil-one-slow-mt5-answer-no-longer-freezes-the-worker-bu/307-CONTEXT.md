@@ -26,6 +26,7 @@ No formula and no stored value changes. The PR stays HELD until the coordinator 
 - **D-06** The outer read bound (40 s) can end while `login()` is still inside its own rpyc bounds. The job then waits for that login to end instead of abandoning the thread and freeing the lease. Review round 1 widened this to any round trip still inside rpyc's own limit, and `login()` checks its lease again just before it sends the credentials.
 - **D-07** When the bound runs out: `defer_compute_job`, 10 minutes, no attempt spent, WARNING line and `last_error` reason. A job older than 4 hours is not deferred; it fails transient as today, spends its attempts and ends `failed_final`. An unreadable `created_at` counts as too old. (Derives are claimed up to 86 minutes after creation, measured.)
 - **D-08** The holdings poll stops queueing for the lease after 90 s and defers. A derive can now hold the terminal for 10 minutes, and an unbounded queue inside a 180 s handler would burn the poll's attempts. `run_sync_trades_job` defers the same way when it never got to use the terminal, because it would otherwise record the key as synced without having reached it (review round 1).
+- **D-17** (verification, 2026-12-23) A connect that is refused, not timed out, still fails the job and leaves `api_keys` alone, as it did when the preflight connected. The poll's generic error arm lets it through. One harmless difference: the poll stamps the key's account identity before it connects, so a poll with a refused connect now stamps it too, with the same value the next good poll would write.
 
 ### Recycle (step 4)
 - **D-09** Why code 0 was excluded (`test_ESCALATION_never_fires_where_the_recycle_cannot_reach`, Phase 164.6.5): `0` was read as `_raise_last`'s sentinel for "the terminal's answer was unreadable", and a flaky bridge alternating -10005 and 0 recycled the shared terminal every other tick (WR-08). That test drives an ANSWERED 0. Its exclusion stays and the test stays green. What was never covered is a call that got no answer in 30 s, which arrives with the same code.
@@ -39,7 +40,7 @@ No formula and no stored value changes. The PR stays HELD until the coordinator 
 - **D-15** Missed answers of the lease database are counted per site. An answer resets the count.
 
 ### Coordination
-- **D-16** Phase 306 edits failure reporting in `job_worker.py` and `main_worker.py`. This phase touches `job_worker.py` only in `_make_mt5_session`, `_fetch_mt5_account_balance`, one new defer helper, the balance call of `run_sync_trades_job`, the MT5 read block of `run_derive_broker_dailies_job` and one arm of `run_poll_allocator_positions_job`. `main_worker.py` is not touched.
+- **D-16** Phase 306 edits failure reporting in `job_worker.py` and `main_worker.py`. This phase touches `job_worker.py` only in `_make_mt5_session`, `_fetch_mt5_account_balance`, one new defer helper, the balance call of `run_sync_trades_job`, the MT5 read block of `run_derive_broker_dailies_job` and two arms of `run_poll_allocator_positions_job`. `main_worker.py` is not touched.
 </decisions>
 
 <canonical_refs>

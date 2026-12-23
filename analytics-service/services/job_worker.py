@@ -19697,6 +19697,14 @@ async def run_poll_allocator_positions_job(job: dict[str, Any]) -> DispatchResul
                 error_kind=exc_error_kind,
             )
         except Exception as exc:  # noqa: BLE001
+            # Phase 307: a refused MT5 connect used to fail in the preflight, before this
+            # ``try``. It still fails the job there and writes nothing to api_keys.
+            if (
+                isinstance(ctx.exchange, Mt5Session)
+                and isinstance(exc, (OSError, EOFError))
+                and not ctx.exchange.client.connected
+            ):
+                raise
             error_kind, msg = classify_exception(exc)
             sanitized = msg[:500]
             status_target = _map_exception_to_sync_status(exc)
