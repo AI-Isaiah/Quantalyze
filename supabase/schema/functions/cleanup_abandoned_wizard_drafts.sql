@@ -11,27 +11,32 @@ AS $$
 DECLARE v_candidate_keys uuid[];
   v_key uuid;
 BEGIN
+  -- 0. Lock the abandoned drafts first. A save that holds one is waited for, and steps 1 and 2, new statements with a
+  --    fresh snapshot, then see what it wrote.
+  PERFORM 1 FROM strategies s WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days' ORDER BY s.id FOR UPDATE;
+
   -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys. In both steps a key is a candidate only
   --    when it is NOT OLDER than the draft: a key that was connected before the draft is the owner's account, not a
   --    leftover of the draft. A key created with its draft has the same created_at (one transaction), so it still is one.
-  --    A draft is abandoned when nothing in it changed for 30 days: neither the row (draft_edited_at) nor its key windows
-  --    (set_wizard_composite_members writes new strategy_keys rows on every save). draft_edited_at is NULL, which never
-  --    matches, for a strategy that was ever submitted.
+  --    This may name a key of a draft that step 2 keeps; step 3 then finds it in use.
   SELECT array_agg(DISTINCT sk.api_key_id)
     INTO v_candidate_keys
     FROM strategy_keys sk
     JOIN strategies s ON s.id = sk.strategy_id
     JOIN api_keys k ON k.id = sk.api_key_id AND k.created_at >= s.created_at
    WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
-     AND s.draft_edited_at < now() - interval '30 days'
-     AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days');
+     AND s.draft_edited_at < now() - interval '30 days';
 
-  -- 2. Atomic single DELETE of the drafts; RETURNING adds single-key api_key_ids.
+  -- 2. Atomic single DELETE of the drafts; RETURNING adds single-key api_key_ids. A draft is abandoned when nothing in it
+  --    changed for 30 days: not the row (draft_edited_at, NULL for a strategy that was ever submitted), not its key windows
+  --    (set_wizard_composite_members writes new strategy_keys rows on every save), and, for a composite draft, no new key
+  --    of its owner (add_wizard_composite_key leaves no other trace).
   WITH doomed AS (
     DELETE FROM strategies s
      WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
        AND s.draft_edited_at < now() - interval '30 days'
        AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days')
+       AND (s.api_key_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM api_keys n WHERE n.user_id = s.user_id AND n.created_at >= now() - interval '30 days'))
      RETURNING s.id, s.api_key_id, s.created_at
   )
   SELECT count(*)::int,

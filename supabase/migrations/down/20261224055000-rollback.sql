@@ -6,8 +6,8 @@
 -- file unless a person does, after the marker query below has named the database.
 --
 -- WHAT IT UNDOES. It puts back the body of public.cleanup_abandoned_wizard_drafts() that
--- 20261224030000 shipped, byte for byte. The comment and the ACL never changed. It also drops
--- the trigger, its function and strategies.draft_edited_at, whose stamps are lost.
+-- 20261224030000 shipped, byte for byte. It restores the old comment too; the ACL
+-- never changed. It also drops the trigger, its function and strategies.draft_edited_at, whose stamps are lost.
 --
 -- WHAT ROLLING BACK COSTS. The nightly sweep can again take a strategy that was submitted
 -- before and became a draft again, any draft 7 days after it was created, and a key that was
@@ -77,6 +77,9 @@ BEGIN
   END LOOP;
   RETURN NEXT;
 END $$;
+
+COMMENT ON FUNCTION public.cleanup_abandoned_wizard_drafts() IS
+  'CLEAN-01 + CLEAN-02, re-based by Phase 294 KEYREMOVAL (KEY-02, CONTEXT [C8, OQ-4]): atomically DELETE abandoned wizard drafts (source=wizard, status=draft, review_note IS NULL, created_at < now() - 7 days, LOCKED 7d policy) and sweep their now-orphaned api_keys in ONE transaction. Member keys are captured BEFORE the strategy_keys CASCADE; the sweep spares any key still referenced by strategies.api_key_id, strategy_keys, or allocator_holdings. A swept key with NO history is hard-deleted; a swept key WITH a history (key-mode csv_daily_returns, api_key_nav_marks, or an allocator_equity_derived key_inputs row) is TOMBSTONED, never erased. swept_keys counts both (credentials removed either way). Enqueues no compose. Never sets the sanitize signal; never reuses the single-axis orphan-revoke RPC. service_role only (cron).';
 
 DROP TRIGGER stamp_strategy_draft_edit_trigger ON public.strategies;
 DROP FUNCTION public.stamp_strategy_draft_edit();

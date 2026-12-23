@@ -802,9 +802,9 @@ describe("corpus re-derivation", () => {
     // ⭐ CURRENCY 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql): 1378 -> 1379, +1 twinned arm (test_key_lifecycle_tombstone.sql 63 -> 64). MEASURED: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1379/0`; the `--file` run of the gate printed `arms: 64/64/0`, `biting: 64`.
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql): 1379 -> 1386, +7 twinned arms (test_ops_staleness_check.sql 38 -> 45). MEASURED: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1386/0`; the `--file` run of the gate printed `arms: 45/45/0`, `biting: 45`.
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 1386 -> 1399, +13 twinned arms (test_key_lifecycle_tombstone.sql 64 -> 77). MEASURED: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399/0`; the `--file` run of the gate printed `arms: 77/77/0`, `biting: 77`.
-    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000_cron_sweep_locks_key_first.sql): 1399 -> 1408, +9 twinned arms (8 in the new test_key_link_race.sql, 1 in test_key_lifecycle_tombstone.sql). MEASURED: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1408/0`; the `--file` runs printed `biting: 8` (test_key_link_race.sql) and `biting: 78` (test_key_lifecycle_tombstone.sql).
-    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224055000_draft_sweep_spares_submitted_and_older_key.sql): 1408 -> 1417, KD-SWEEP-CRON-OLDER-KEY, -OLDER-MEMBER, -SAME-TIME-KEY, -SAME-TIME-MEMBER, -SUBMITTED, -EDITED, -WINDOW, -EDITED-WINDOWS and -WORKER-WRITE in test_key_lifecycle_tombstone.sql (78 -> 87).
-    expect(totalAnchored).toBe(1417);
+    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000_cron_sweep_locks_key_first.sql): 1413 -> 1422, +9 twinned arms (8 in the new test_key_link_race.sql, 1 in test_key_lifecycle_tombstone.sql). MEASURED: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1422/0`; the `--file` runs printed `biting: 8` (test_key_link_race.sql) and `biting: 78` (test_key_lifecycle_tombstone.sql).
+    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224055000_draft_sweep_spares_submitted_and_older_key.sql): 1422 -> 1433, KD-SWEEP-CRON-OLDER-KEY, -OLDER-MEMBER, -SAME-TIME-KEY, -SAME-TIME-MEMBER, -SUBMITTED, -EDITED, -WINDOW, -EDITED-WINDOWS, -WORKER-WRITE and -NEW-KEY in test_key_lifecycle_tombstone.sql (78 -> 88), KR9 in test_key_link_race.sql (8 -> 9).
+    expect(totalAnchored).toBe(1433);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): totalAnchored 1100 -> 1109, +9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) in the NEW gate test_strategy_analytics_unit_segments.sql (+1 file, 99 -> 100 annotated, 126 -> 127 files). MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
   });
 });
@@ -1888,8 +1888,8 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql): the same figures move by one, 1378 -> 1379 arms, biting and lane-invocations, and the tombstone row 63 -> 64. MEASURED: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1379/0`; the `--file` run of the gate printed `arms: 64/64/0`, `biting: 64`; the per-arm mean is still the 2026-12-21 full run's.
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql): the same figures move by seven, 1379 -> 1386 arms, biting and lane-invocations, and the ops-staleness row 38 -> 45. MEASURED: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1386/0`; the `--file` run of the gate printed `arms: 45/45/0`, `biting: 45`; the per-arm mean is unchanged.
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): the same figures move by thirteen, 1386 -> 1399 arms, biting and lane-invocations, and the tombstone row 64 -> 77. MEASURED: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399/0`; the `--file` run of the gate printed `arms: 77/77/0`, `biting: 77`; the per-arm mean is unchanged.
-    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000_cron_sweep_locks_key_first.sql): 111 -> 112 files and 1399 -> 1408 arms, biting and lane-invocations; the row test_key_link_race.sql joins and the tombstone row moves 77 -> 78. MEASURED: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1408/0`; the `--file` runs printed `biting: 8` (test_key_link_race.sql) and `biting: 78` (test_key_lifecycle_tombstone.sql).
-    "scope: FULL 112/112 annotated files",
+    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000_cron_sweep_locks_key_first.sql): 112 -> 113 files and 1413 -> 1422 arms, biting and lane-invocations; the row test_key_link_race.sql joins and the tombstone row moves 77 -> 78. MEASURED: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1422/0`; the `--file` runs printed `biting: 8` (test_key_link_race.sql) and `biting: 78` (test_key_lifecycle_tombstone.sql).
+    "scope: FULL 113/113 annotated files",
     // ⭐ ADDED 2026-10-03 (Phase 164.9.6 D-12): the runner prints exactly one
     // `scope-reason:` line directly after `scope:` on every corpus run, and the
     // count-recheck step MEASURE_FAILs without it.
@@ -1912,7 +1912,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-14 (Phase 211 SYNCJOBS, plan 06): 81 -> 82 target files; copied from `--parse-only` (`coverage: files 82/109`, `arms: 0/845/0`) and the exit-0 SUBSET run of the new gate test_enqueue_dedup_record_retract.sql (15 annotated arms, `biting: 15`); the FULL local run was not run on this host (6.9 GB free, about 15 GB needed).
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-    "lane-concurrency: 4   (gate files in flight at once: min(cap 4, availableParallelism 10) unless overridden; at most 4 for this run's 112 target file(s); lanes within a file run in order)",
+    "lane-concurrency: 4   (gate files in flight at once: min(cap 4, availableParallelism 10) unless overridden; at most 4 for this run's 113 target file(s); lanes within a file run in order)",
     "  baseline  supabase/tests/test_strategy_shares_rls.sql — exit 0 (1.8s)",
     "  arm SHAPE 1                  exit   3  RED (identity ok)  (1.7s)",
     "  restore   supabase/tests/test_strategy_shares_rls.sql — exit 0 (1.8s)",
@@ -1960,7 +1960,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-11-25 (Phase 225 ONEACCOUNTONCE, plan 16): coverage 93/120 -> 94/121, the NEW gate test_commit_scenario_batch_venue_server_identity.sql (12 sections, 12 annotated arms), from `--parse-only` (`coverage: files 94/121`).
     // ⭐ CURRENCY 2026-11-25 (Phase 230 MT5NIGHTLY, plan 06): coverage 94/121 -> 95/122, the NEW gate test_mt5_terminal_lease.sql (+1 file, +8 arms: 1033 -> 1041, 94 -> 95 annotated, 121 -> 122 files), from `node scripts/mutation-runner/run.mjs --parse-only`.
-    "coverage: files 112/139",
+    "coverage: files 113/140",
     // 164.4-01: the exclusion, named. Two synthetic basenames rather than the
     // real 27 — the arms below mutate the COUNT against the NAMES, and a
     // fixture carrying the live corpus would have to move on every batch.
@@ -2284,7 +2284,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-12-06 (Phase 266 KEYAHEADCAP, plan 01): every 1167 in the synthetic FULL log moves to 1170 (arms, biting, lane-invocations, the lane-time mean and every literal derived from them, 1168 -> 1171 and 1166 -> 1169 included).
     // ⭐ CURRENCY 2026-12-02 (Phase 246 ALERTREADERS, plan 10 and review fixes): every 1145 in the synthetic FULL log moves to 1167 (arms, biting, lane-invocations, the mean line, the derived offsets 1144/1146 -> 1166/1168); the ops_staleness_check per-file row 16 -> 38. MEASURED: copied from ONE full run (`coverage: files 103/130`, `arms: 1167/1167/0`, `biting: 1167`, `lane-invocations: 1167`, exit 0).
     // ⭐ CURRENCY 2026-12-06 (Phase 265 CARRIEDMEDIUMS, re-based onto Phase 266): every 1170 in the synthetic FULL log moves to 1172 (1169 -> 1171 and 1171 -> 1173 with it); per-file rows test_api_keys_venue_identity_uniq.sql 20 -> 21 (sections 18 -> 19) and test_swap_account_slot.sql 24 -> 25, each read off its own `--file` run.
-    "arms: 1417/1417/0   (executed/annotated/waived)",
+    "arms: 1433/1433/0   (executed/annotated/waived)",
     // ⭐ CURRENCY 2026-10-28 (Phase 177 DERIBITFLOWS, plan 07): 816 -> 829; copied from ONE full lane run (`coverage: files 82/109`, `arms: 829/829/0`, `biting: 829`), the new gate test_api_key_flow_prices.sql (8 sections, 13 annotated arms).
     // ⭐ CURRENCY 2026-10-31 (Phase 176 LEGACYRETIRE, plan 02): 829 -> 848; copied from ONE full lane run (`coverage: files 83/110`, `arms: 848/848/0`, `biting: 848`), the new gate test_bridge_outcome_deltas_derived.sql (11 sections, 19 annotated arms).
     // ⭐ CURRENCY 2026-11-05 (Phase 191 REFUSALRACE, plan 04): 791 -> 801; copied from ONE full lane run (`coverage: files 80/107`, `arms: 801/801/0`, `biting: 801`), the new gate test_compute_job_metadata_merge.sql (10 annotated arms; its untwinned control arm is not counted).
@@ -2296,7 +2296,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    "biting: 1417   (executed arms that reddened their OWN arm first — the quantity ARMS_FLOOR bounds)",
+    "biting: 1433   (executed arms that reddened their OWN arm first — the quantity ARMS_FLOOR bounds)",
     // ⭐ CURRENCY 2026-10-28 (Phase 177 DERIBITFLOWS, plan 07): 816 -> 829, 81 -> 82 legs; copied from ONE full lane run (`coverage: files 82/109`, `arms: 829/829/0`, `biting: 829`), the new gate test_api_key_flow_prices.sql (8 sections, 13 annotated arms).
     // ⭐ CURRENCY 2026-10-31 (Phase 176 LEGACYRETIRE, plan 02): 829 -> 848, 82 -> 83 legs; copied from ONE full lane run (`coverage: files 83/110`, `arms: 848/848/0`, `biting: 848`), the new gate test_bridge_outcome_deltas_derived.sql (11 sections, 19 annotated arms).
     // ⭐ CURRENCY 2026-11-05 (Phase 191 REFUSALRACE, plan 04): 791 -> 801 and 79 -> 80 legs; copied from ONE full lane run (`coverage: files 80/107`, `arms: 801/801/0`, `biting: 801`), the new gate test_compute_job_metadata_merge.sql (10 annotated arms; its untwinned control arm is not counted).
@@ -2308,7 +2308,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    "lane-invocations: 1417   (arm lanes actually spawned — tallied inside runLane, independent of the 1417 the verdict loop counted; plus 112 baseline / 112 restore leg(s))",
+    "lane-invocations: 1433   (arm lanes actually spawned — tallied inside runLane, independent of the 1433 the verdict loop counted; plus 113 baseline / 113 restore leg(s))",
     // 164.4-01: the per-file breakdown. ⚠️ CURRENCY 2026-09-05: these FORTY-FOUR
     // rows are the real, measured shape at plan 164.4.1-05, which annotated
     // test_reconcile_dropped_enqueue_sweep.sql (39 sections, all 39 biting) —
@@ -2415,8 +2415,8 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     "  file test_insert_api_key_rpc.sql: sections 9 / judged 9 / annotated 9 / waived 0 / biting 9",
     // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): the two NEW key-lifecycle gates add two real per-file rows (+2 files, +94 arms), copied verbatim from ONE full run's own lines (`coverage: files 111/138`, `arms: 1364/1364/0`, `biting: 1364`).
     "  file test_key_lifecycle_recompute.sql: sections 45 / judged 45 / annotated 45 / waived 0 / biting 45",
-    "  file test_key_lifecycle_tombstone.sql: sections 87 / judged 87 / annotated 87 / waived 0 / biting 87",
-    "  file test_key_link_race.sql: sections 8 / judged 8 / annotated 8 / waived 0 / biting 8",
+    "  file test_key_lifecycle_tombstone.sql: sections 88 / judged 88 / annotated 88 / waived 0 / biting 88",
+    "  file test_key_link_race.sql: sections 9 / judged 9 / annotated 9 / waived 0 / biting 9",
     "  file test_api_keys_user_id_immutable.sql: sections 4 / judged 6 / annotated 6 / waived 0 / biting 6",
     // ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): the DBACC-01 gate adds one real per-file row (+1 file, +7 arms: 1110 -> 1117, 99 -> 100 annotated, 126 -> 127 files), copied from its own DIAGNOSTIC run (`arms: 7/7/0`, `biting: 7`, `sections 7 / judged 7 / annotated 7 / waived 0 / biting 7`).
     "  file test_strategy_analytics_anon_grants.sql: sections 7 / judged 7 / annotated 7 / waived 0 / biting 7",
@@ -2447,6 +2447,8 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     "  file test_csv_finalize_auth_guard.sql: sections 3 / judged 3 / annotated 3 / waived 0 / biting 3",
     "  file test_csv_finalize_double_submit.sql: sections 5 / judged 5 / annotated 5 / waived 0 / biting 5",
     "  file test_derive_allocator_keys_fanout.sql: sections 7 / judged 7 / annotated 7 / waived 0 / biting 7",
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql): the NEW gate, copied from its `--file` run.
+    "  file test_direct_database_access.sql: sections 14 / judged 14 / annotated 14 / waived 0 / biting 14",
     "  file test_enqueue_compute_job_dedupe_non_terminal.sql: sections 2 / judged 2 / annotated 2 / waived 0 / biting 2",
     // ⭐ CURRENCY 2026-11-14 (Phase 211 SYNCJOBS, plan 06): the NEW gate's per-file row, copied verbatim from the subset run's own line, in sorted position so the rows still sum to the aggregate (846 since review fix WR-01 added DPC-SKIP: 15 -> 16 sections).
     // ⭐ CURRENCY 2026-11-14 (Phase 214 FRESHTRUTH, plan 07): the per-file row of test_enqueue_dedup_record_retract.sql 16 -> 18, verbatim from the SUBSET run's own line, in sorted position so the rows still sum to the aggregate (864); copied from `--parse-only` (`coverage: files 82/109`, `arms: 0/864/0`) and the exit-0 SUBSET run of the four touched gate files (`arms: 109/109/0`, `biting: 109`, `lane-invocations: 109`); the FULL local run was not run on this host (about 8.7 GB free, about 15 GB needed).
@@ -2597,7 +2599,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    "per-arm lane time: mean 2.9s over 1417 arm run(s)",
+    "per-arm lane time: mean 2.9s over 1433 arm run(s)",
     "",
     "✅ No defects. Every annotated arm bit its own arm first.",
     "",
@@ -2648,7 +2650,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    expect(r.out).toContain("1417 arm lane(s) spawned");
+    expect(r.out).toContain("1433 arm lane(s) spawned");
   });
 
   // ── 164.4-01, criterion 1 as amended: a SILENT EXCLUSION must fail here ──
@@ -2884,7 +2886,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-14 (Phase 211 SYNCJOBS, plan 06): every derived literal in this block and in the severed, extra, garbled, waived, zero and spliced cases below moves with the aggregate: 830 -> 845 arms, 81 -> 82 files, one more per-file row (83 printed vs 82 annotated, rows sum to 844 against 845), `biting arms 845 >= 845`. Each is the GREEN_LOG pin above, restated; none is an independent measurement.
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-    expect(r.out).toContain("printed 113 per-file row(s) but reported 112 annotated file(s)");
+    expect(r.out).toContain("printed 114 per-file row(s) but reported 113 annotated file(s)");
     expect(r.out).not.toContain("two tallies agree");
   });
 
@@ -2981,7 +2983,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1127 -> 1139, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
     // ⭐ CURRENCY 2026-12-06 (Phase 266 KEYAHEADCAP, plan 01): the per-file rows sum to one arm under the aggregate, 1166 -> 1169 with it.
     // ⭐ CURRENCY 2026-12-10 (Phase 269 RECOMPUTE, migration-review round G): 1213 -> 1214, the aggregate's 1215 minus the one arm this case removes (offset -1 kept).
-    expect(r.out).toContain("rows sum to 1416 biting arm(s) but the aggregate");
+    expect(r.out).toContain("rows sum to 1432 biting arm(s) but the aggregate");
     // ⭐ CURRENCY 2026-10-28 (Phase 177 DERIBITFLOWS, plan 07): 816 -> 829; copied from ONE full lane run (`coverage: files 82/109`, `arms: 829/829/0`, `biting: 829`), the new gate test_api_key_flow_prices.sql (8 sections, 13 annotated arms).
     // ⭐ CURRENCY 2026-10-31 (Phase 176 LEGACYRETIRE, plan 02): 829 -> 848; copied from ONE full lane run (`coverage: files 83/110`, `arms: 848/848/0`, `biting: 848`), the new gate test_bridge_outcome_deltas_derived.sql (11 sections, 19 annotated arms).
     // ⭐ CURRENCY 2026-11-05 (Phase 191 REFUSALRACE, plan 04): 791 -> 801; copied from ONE full lane run (`coverage: files 80/107`, `arms: 801/801/0`, `biting: 801`), the new gate test_compute_job_metadata_merge.sql (10 annotated arms; its untwinned control arm is not counted).
@@ -2992,7 +2994,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    expect(r.out).toContain("reports 1417");
+    expect(r.out).toContain("reports 1433");
     expect(r.out).not.toContain("two tallies agree");
   });
 
@@ -3048,7 +3050,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    const severed = GREEN_LOG.replace(/^lane-invocations: 1417 /m, "lane-invocations: 0 ");
+    const severed = GREEN_LOG.replace(/^lane-invocations: 1433 /m, "lane-invocations: 0 ");
     expect(severed).not.toBe(GREEN_LOG);
     const r = runCountRecheck(severed);
     expect(r.status, r.out).toBe(1);
@@ -3070,7 +3072,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): 1140 -> 1145, derived from ARMS_FLOOR (+5 arms in the NEW test_apply_test_ledger_class.sql).
-    expect(r.out).toContain("executed=1417 lane-invocations=0 biting=1417");
+    expect(r.out).toContain("executed=1433 lane-invocations=0 biting=1433");
     expect(r.out).not.toContain("two tallies agree");
   });
 
@@ -3125,7 +3127,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128,1129 -> 1140,1141, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    const extra = GREEN_LOG.replace(/^lane-invocations: 1417 /m, "lane-invocations: 1418 ");
+    const extra = GREEN_LOG.replace(/^lane-invocations: 1433 /m, "lane-invocations: 1434 ");
     const r = runCountRecheck(extra);
     expect(r.status, r.out).toBe(1);
     // ⭐ CURRENCY 2026-10-26 (Phase 167.2.1.1.1 NAVMTM, plan 02): 792 -> 803, 793 -> 804; copied from ONE full lane run (`coverage: files 80/107`, `arms: 803/803/0`, `biting: 803`), the new gate test_api_key_nav_marks.sql (11 arms).
@@ -3140,7 +3142,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128,1129 -> 1140,1141, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, fix round 1, SFH-2): 1140,1141 -> 1145,1146, derived from ARMS_FLOOR (+5 arms in the NEW test_apply_test_ledger_class.sql).
-    expect(r.out).toContain("executed=1417 lane-invocations=1418 biting=1417");
+    expect(r.out).toContain("executed=1433 lane-invocations=1434 biting=1433");
   });
 
   it("RED: a NON-NUMERIC lane-invocations count is a MEASURE_FAIL, never parsed as a number", () => {
@@ -3173,7 +3175,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    const garbled = GREEN_LOG.replace(/^lane-invocations: 1417 /m, "lane-invocations: abc ");
+    const garbled = GREEN_LOG.replace(/^lane-invocations: 1433 /m, "lane-invocations: abc ");
     expect(garbled).not.toBe(GREEN_LOG);
     const r = runCountRecheck(garbled);
     expect(r.status, r.out).toBe(1);
@@ -3235,7 +3237,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    const waived = GREEN_LOG.replace(/^arms: 1417\/1417\/0 /m, `arms: 1417/1417/${WAIVED_CEILING + 1} `);
+    const waived = GREEN_LOG.replace(/^arms: 1433\/1433\/0 /m, `arms: 1433/1433/${WAIVED_CEILING + 1} `);
     expect(waived).not.toBe(GREEN_LOG);
     const r = runCountRecheck(waived);
     expect(r.status, r.out).toBe(1);
@@ -3320,7 +3322,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    const zero = GREEN_LOG.replace(/^arms: 1417\/1417\/0 /m, "arms: 0/1417/0 ");
+    const zero = GREEN_LOG.replace(/^arms: 1433\/1433\/0 /m, "arms: 0/1433/0 ");
     const z = runCountRecheck(zero);
     expect(z.status, z.out).toBe(1);
     expect(z.out).toContain("ZERO arms executed");
@@ -3337,7 +3339,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128,1129 -> 1140,1141, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    const spliced = GREEN_LOG.replace(/^biting: 1417 /m, "biting: 1418 ");
+    const spliced = GREEN_LOG.replace(/^biting: 1433 /m, "biting: 1434 ");
     const s = runCountRecheck(spliced);
     expect(s.status, s.out).toBe(1);
     // ⭐ CURRENCY 2026-10-26 (Phase 167.2.1.1.1 NAVMTM, plan 02): 793 -> 804, 792 -> 803; copied from ONE full lane run (`coverage: files 80/107`, `arms: 803/803/0`, `biting: 803`), the new gate test_api_key_nav_marks.sql (11 arms).
@@ -3351,7 +3353,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
     // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128,1129 -> 1140,1141, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-    expect(s.out).toContain("biting (1418) exceeds executed (1417)");
+    expect(s.out).toContain("biting (1434) exceeds executed (1433)");
   });
 
   // ── 164.4.2-09, DECISION D: the step judges WHAT THE RUN COVERED ─────────
@@ -3396,7 +3398,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-10 (Phase 204 INTROAUTH, plan 02, D-07): SUBSET 2/80 -> 2/81; copied from `--parse-only` (`coverage: files 81/108`, `arms: 0/830/0`) and the exit-0 SUBSET run of the new gate test_contact_requests_insert_intro_authz.sql (`arms: 15/15/0`, `biting: 15`, `lane-invocations: 15`, 15 annotated arms); the FULL local run was not run on this host (disk), CI sql-mutation FULL is the full-corpus reading.
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-    "scope: SUBSET 2/112 annotated files: test_allocator_equity_derived_rls.sql test_commit_scenario_batch_fingerprint_unpriced.sql",
+    "scope: SUBSET 2/113 annotated files: test_allocator_equity_derived_rls.sql test_commit_scenario_batch_fingerprint_unpriced.sql",
     // ⭐ ADDED 2026-10-03 (Phase 164.9.6 D-12), directly after `scope:` as the runner prints it.
     "scope-reason: 2 of 5 changed file(s) are gate files",
     // ⭐ ADDED 2026-10-03 (Phase 164.9.6.1 D-01, SS-5), directly after `scope-reason:` as the
@@ -3428,7 +3430,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-10 (Phase 204 INTROAUTH, plan 02, D-07): coverage 80/107 -> 81/108; copied from `--parse-only` (`coverage: files 81/108`, `arms: 0/830/0`) and the exit-0 SUBSET run of the new gate test_contact_requests_insert_intro_authz.sql (`arms: 15/15/0`, `biting: 15`, `lane-invocations: 15`, 15 annotated arms); the FULL local run was not run on this host (disk), CI sql-mutation FULL is the full-corpus reading.
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-    "coverage: files 112/139",
+    "coverage: files 113/140",
     "unreachable: 2 file(s) raise outside the runner's identity idiom — a.sql b.sql (TODOS [REDUNDER-NONIDIOM])",
     "lane-blocked: 2 file(s) probe pg_extension for pg_cron and are NOT yet annotated — d.sql e.sql (the lane hosts pg_cron since Phase 164.4.1, so a non-empty class here is STALE — see the lane-probe line)",
     "lane-probe: pg_cron absent — lane-blocked class is current",
@@ -3495,7 +3497,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
       // ⭐ CURRENCY 2026-11-05 (Phase 191 REFUSALRACE, plan 04): 79/79 -> 80/80; copied from ONE full lane run (`coverage: files 80/107`, `arms: 801/801/0`, `biting: 801`), the new gate test_compute_job_metadata_merge.sql (10 annotated arms; its untwinned control arm is not counted).
       // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
       // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-      expect(r.out).toContain("scope: FULL 112/112 annotated files");
+      expect(r.out).toContain("scope: FULL 113/113 annotated files");
       expect(r.out).toContain("both floors and the waiver ceiling hold");
       // ⭐ CURRENCY 2026-09-24 (Phase 164.6 GATE-HYGIENE, plan 04): 426 -> 428.
       // The right-hand side is ARMS_FLOOR as the step re-reads it from run.mjs.
@@ -3542,7 +3544,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
       // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
       // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
       // ⭐ CURRENCY 2026-12-01 (Phase 248 SQLGATES2, plan 02): 1128 -> 1140, derived from ARMS_FLOOR (+12 arms in two gate files; MEASURED `--parse-only` `arms: 0/1140/0`).
-      expect(r.out).toContain("biting arms 1417 >= 1417");
+      expect(r.out).toContain("biting arms 1433 >= 1433");
     }
   });
 
@@ -3609,7 +3611,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-10 (Phase 204 INTROAUTH, plan 02, D-07): 2/80 -> 2/81, 3/80 -> 3/81; copied from `--parse-only` (`coverage: files 81/108`, `arms: 0/830/0`) and the exit-0 SUBSET run of the new gate test_contact_requests_insert_intro_authz.sql (`arms: 15/15/0`, `biting: 15`, `lane-invocations: 15`, 15 annotated arms); the FULL local run was not run on this host (disk), CI sql-mutation FULL is the full-corpus reading.
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-    const lying = SUBSET_LOG.replace("scope: SUBSET 2/112 ", "scope: SUBSET 3/112 ");
+    const lying = SUBSET_LOG.replace("scope: SUBSET 2/113 ", "scope: SUBSET 3/113 ");
     expect(lying).not.toBe(SUBSET_LOG);
     const r = runCountRecheck(lying, PR);
     expect(r.status, r.out).toBe(1);
@@ -3702,7 +3704,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
       // ⭐ CURRENCY 2026-11-10 (Phase 204 INTROAUTH, plan 02, D-07): 80/80 -> 81/81; copied from `--parse-only` (`coverage: files 81/108`, `arms: 0/830/0`) and the exit-0 SUBSET run of the new gate test_contact_requests_insert_intro_authz.sql (`arms: 15/15/0`, `biting: 15`, `lane-invocations: 15`, 15 annotated arms); the FULL local run was not run on this host (disk), CI sql-mutation FULL is the full-corpus reading.
       // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
       // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-      "scope: FULL 112/112 annotated files (subset fallback: no listed file is annotated: test_x.sql)",
+      "scope: FULL 113/113 annotated files (subset fallback: no listed file is annotated: test_x.sql)",
     );
     expect(mislabelled).not.toBe(SUBSET_LOG);
     const r = runCountRecheck(mislabelled, PR);
@@ -3736,7 +3738,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-11-10 (Phase 204 INTROAUTH, plan 02, D-07): 80 -> 81 annotated files; copied from `--parse-only` (`coverage: files 81/108`, `arms: 0/830/0`) and the exit-0 SUBSET run of the new gate test_contact_requests_insert_intro_authz.sql (`arms: 15/15/0`, `biting: 15`, `lane-invocations: 15`, 15 annotated arms); the FULL local run was not run on this host (disk), CI sql-mutation FULL is the full-corpus reading.
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-    expect(r.out).toContain("printed 2 per-file row(s) but reported 112 annotated file(s)");
+    expect(r.out).toContain("printed 2 per-file row(s) but reported 113 annotated file(s)");
   });
 
   // ── Phase 164.9.6 / D-12: every run says WHY it took its scope ─────────
@@ -3847,7 +3849,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-10-31 (Phase 176 LEGACYRETIRE, plan 02): scope 82/82 -> 83/83; copied from ONE full lane run (`coverage: files 83/110`, `arms: 848/848/0`, `biting: 848`), the new gate test_bridge_outcome_deltas_derived.sql (11 sections, 19 annotated arms).
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-    const twice = GREEN_LOG.replace("scope: FULL 112/112 annotated files", "scope: FULL 112/112 annotated files\nscope: FULL 112/112 annotated files");
+    const twice = GREEN_LOG.replace("scope: FULL 113/113 annotated files", "scope: FULL 113/113 annotated files\nscope: FULL 113/113 annotated files");
     const t = runCountRecheck(twice, PUSH_MAIN);
     expect(t.status, t.out).toBe(1);
     expect(t.out).toContain("printed 2 'scope:' lines");
@@ -3857,7 +3859,7 @@ describe("164.3.1-10 — CI re-asserts the cross-check out of process (the anti-
     // ⭐ CURRENCY 2026-10-31 (Phase 176 LEGACYRETIRE, plan 02): scope 82/82 -> 83/83; copied from ONE full lane run (`coverage: files 83/110`, `arms: 848/848/0`, `biting: 848`), the new gate test_bridge_outcome_deltas_derived.sql (11 sections, 19 annotated arms).
     // ⭐ CURRENCY 2026-11-20 (Phase 219 ACCOUNTEMAIL gap closure, plan 08): this literal moves with the NEW gate test_auth_user_has_password.sql (+1 file, +9 arms: 901 -> 910, 84 -> 85 annotated, 111 -> 112 files; derived offsets 900/902 -> 909/911). MEASURED: `--parse-only` printed `coverage: files 85/112`, `arms: 0/910/0`, and plan 04's `--file` diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // ⭐ CURRENCY 2026-11-23 (Phase 225 ONEACCOUNTONCE, plan 04): this literal moves with the NEW gate test_swap_account_slot.sql (+1 file, +13 arms: 914 -> 927, 85 -> 86 annotated, 112 -> 113 files; derived offsets 913/915 -> 926/928). MEASURED: `--parse-only` printed `coverage: files 86/113`, `arms: 0/927/0`, and the `--file` diagnostic run printed `arms: 13/13/0`, `biting: 13`.
-    const diag = GREEN_LOG.replace("scope: FULL 112/112 annotated files", "scope: DIAGNOSTIC supabase/tests/test_x.sql");
+    const diag = GREEN_LOG.replace("scope: FULL 113/113 annotated files", "scope: DIAGNOSTIC supabase/tests/test_x.sql");
     const d = runCountRecheck(diag, PUSH_MAIN);
     expect(d.status, d.out).toBe(1);
     expect(d.out).toContain("is neither the FULL nor the SUBSET form");

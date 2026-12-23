@@ -91,9 +91,10 @@
 -- compute-jobs fixture (api_key_id), 10 strategies RLS baseline (today's grants), 48 the
 -- aum column (before 20261022120000, see FIXTURES above), migration 20261022120000, then
 -- migration 20261211120000 (anon loses aum), then migration 20261220150000 (authenticated
--- loses its table-level SELECT, Phase 297) LAST, so scripts/sql-gate-subset.mjs selects
--- this gate on a push that changes any of the three migrations.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql"]}
+-- loses its table-level SELECT, Phase 297), then migration 20261224055000 (adds draft_edited_at,
+-- hidden from anon) LAST, so scripts/sql-gate-subset.mjs selects this gate on a push that
+-- changes any of the four migrations.
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql","supabase/migrations/20261224055000_draft_sweep_spares_submitted_and_older_key.sql"]}
 --
 -- Usage:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_strategies_anon_grants.sql
@@ -109,6 +110,9 @@ DECLARE
   -- reason: staff-only, never shown to a visitor). max_capacity and avg_daily_turnover
   -- are deliberately NOT listed: they stay anon-readable (285.1 D-02).
   v_hidden_column_exemptions TEXT[] := ARRAY[
+    -- reason (Phase 294, migration 20261224055000): the sweep's own bookkeeping, when a draft was last edited.
+    -- No screen reads it, so it carries no grant.
+    'draft_edited_at',
     -- reason (Phase 285.1 D-04): anon holds no SELECT on aum since migration
     -- 20261211120000; 194 D-22, only the owner or an allocator sees AUM.
     'aum'

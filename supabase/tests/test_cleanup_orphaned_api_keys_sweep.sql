@@ -332,6 +332,7 @@ BEGIN
   ALTER TABLE public.strategies DISABLE TRIGGER stamp_strategy_draft_edit_trigger;
   UPDATE public.strategies SET draft_edited_at = now() - interval '31 days' WHERE user_id = v_user AND created_at < now();
   ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = v_user;
   UPDATE public.strategy_keys SET created_at = now() - interval '31 days'
    WHERE strategy_id IN (SELECT id FROM public.strategies WHERE user_id = v_user AND created_at < now());
   PERFORM public.cleanup_abandoned_wizard_drafts();

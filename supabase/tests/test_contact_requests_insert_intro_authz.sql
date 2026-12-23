@@ -179,7 +179,9 @@ BEGIN
   IF v_oid IS NULL THEN
     RAISE EXCEPTION 'ARM 0 FAILED (control): public.send_intro_with_decision(uuid, uuid, uuid, uuid, text, uuid) does not exist - this gate has nothing to test and must not skip';
   END IF;
-  IF NOT has_table_privilege('authenticated', 'public.contact_requests', 'INSERT')
+  -- authenticated holds INSERT per column since 20261223010000; the inserts below name these two.
+  IF NOT (has_column_privilege('authenticated', 'public.contact_requests', 'allocator_id', 'INSERT')
+          AND has_column_privilege('authenticated', 'public.contact_requests', 'strategy_id', 'INSERT'))
      OR NOT has_table_privilege('anon', 'public.contact_requests', 'INSERT') THEN
     RAISE EXCEPTION 'ARM 0 FAILED (control): anon or authenticated lacks INSERT on public.contact_requests, so a refusal below would come from the grant layer and not from the policy';
   END IF;

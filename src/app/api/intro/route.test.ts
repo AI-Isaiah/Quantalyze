@@ -379,6 +379,27 @@ describe("POST /api/intro — audit-log emission (Task 7.1a)", () => {
 // A regression that drops either guard would silently let cross-origin
 // or unrate-limited traffic reach the contact_requests insert path.
 // These tests pin the contract — they fail without the guards in place.
+describe("POST /api/intro — the columns the signed-in insert names (Phase 305)", () => {
+  // The database grants a signed-in user INSERT on exactly these columns (migration
+  // 20261223010000, gate arm CR-INSERT). One more column here and every intro request
+  // answers 42501, so a new column needs its grant in the same change.
+  it("names exactly the granted columns", async () => {
+    const { POST } = await import("./route");
+    const res = await POST(makeRequest({ strategy_id: STRAT_ID }));
+    expect(res.status).toBe(200);
+    expect(Object.keys(STATE.contactInsertPayload ?? {}).sort()).toEqual([
+      "allocator_id",
+      "mandate_context",
+      "message",
+      "portfolio_snapshot",
+      "replacement_for",
+      "snapshot_status",
+      "source",
+      "strategy_id",
+    ]);
+  });
+});
+
 describe("POST /api/intro — C-0094 CSRF + rate-limit upstream guards", () => {
   it("returns 403 with NO contact_requests insert when the Origin is cross-origin", async () => {
     const { POST } = await import("./route");
