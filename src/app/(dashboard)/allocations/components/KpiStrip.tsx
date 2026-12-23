@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import type React from "react";
 import { formatPercent, formatNumber } from "@/lib/utils";
 import { captureToSentry } from "@/lib/sentry-capture";
+import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { drawdownTone, formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
 import type { ComputedMetrics } from "@/lib/scenario";
 import { KpiPanel, type KpiPanelCell } from "@/components/kpi/KpiPanel";
@@ -14,7 +15,7 @@ import type { TermContext, TermKey } from "@/lib/glossary";
  * Phase 09.1 / Plan 06 (D-09): designer-aligned KPI strip.
  * Phase 64 / PRESENT-01: return-form only — the AUM cell is gone (4 cells).
  *
- * Shape (left → right): YTD TWR / Sharpe / Max DD 12m / Avg |ρ|.
+ * Shape (left → right): Cumulative Return / Sharpe / Max DD 12m / Avg |ρ|.
  * Each cell renders { label, formatted value, sub helper line }.
  *
  * **Phase 07 / 07-03 invariants preserved verbatim:**
@@ -364,8 +365,8 @@ export function KpiStrip({
 
   // 4-cell return-form sources (D-09 · Phase 64 / PRESENT-01 removed the AUM
   // cell — a position-space dollar figure — so the strip is return-form only):
-  //  - YTD TWR: prefer analytics.ytd_twr; fall back to ComputedMetrics.twr
-  //    so the existing legacy caller's `metrics` payload still wires in.
+  //  - Cumulative Return: `ComputedMetrics.twr`, the return of the whole record. Every
+  //    production caller passes no analytics.ytd_twr.
   //  - Sharpe: prefer analytics.sharpe; fall back to metrics.sharpe.
   //  - Max DD 12m: prefer analytics.max_drawdown_12m; fall back to
   //    metrics.max_drawdown so the legacy "all-time max DD" still renders
@@ -402,6 +403,11 @@ export function KpiStrip({
     !warmingUp &&
     !allKeysStale &&
     scenarioMetrics != null;
+
+  // The days the scenario's return is compounded over. The live figure the strip falls back to
+  // names no day: this strip does not know which of its keys count.
+  const twrDays =
+    scenarioActive && scenarioMetrics?.twr != null ? (scenarioMetrics.portfolio_daily_returns ?? []) : [];
 
   // SFH-R2-M3: the pair coverage of the Avg |ρ| the cell DISPLAYS — the
   // scenario engine's matrix when the scenario primary shows, else the live
@@ -462,10 +468,16 @@ export function KpiStrip({
   // previous KpiStrip (formatters return "—" for null).
   const cells: Cell[] = [
     {
-      label: "YTD TWR",
+      // The figure covers the whole record, not the year. The comparison table's words for it.
+      label: "Cumulative Return",
       raw: allKeysStale ? null : ytdValue,
       formatted: formatPercent(allKeysStale ? null : ytdValue),
-      sub: resolveSub(ytdValue, "year-to-date time-weighted return"),
+      sub: resolveSub(
+        ytdValue,
+        twrDays.length === 0
+          ? "time-weighted return"
+          : `time-weighted return, ${formatCloseDay(twrDays[0].date)} to ${formatCloseDay(twrDays[twrDays.length - 1].date)}`,
+      ),
       metricKey: "twr",
       term: "twr",
     },
