@@ -1132,12 +1132,17 @@ function ScenarioTabContent(props: MyAllocationDashboardPayload) {
 
   // The list's Open delegates to the composer's codec-trichotomy Open handler.
   const composerTopRef = useRef<HTMLDivElement>(null);
+  const [openCount, setOpenCount] = useState(0);
   const handleOpen = useCallback((row: SavedScenarioOpenRow) => {
     composerOpenRef.current?.(row);
-    // The list sits under the composer. Without this a phone stays at the foot of the page
-    // while the opened scenario fills in far above it.
-    composerTopRef.current?.scrollIntoView?.({ block: "start" });
+    setOpenCount((n) => n + 1);
   }, []);
+  // The list sits under the composer. Without this a phone stays at the foot of the page while the
+  // opened scenario fills in far above it. In an effect, because the result must be on the page first:
+  // a scroll in the click itself is undone when the browser keeps the list in view.
+  useEffect(() => {
+    if (openCount > 0) composerTopRef.current?.scrollIntoView?.({ block: "start" });
+  }, [openCount]);
 
   // The list's Compare raises the >=2 selection; mounting ScenarioComparePanel.
   const handleCompare = useCallback((selection: CompareSelection) => {

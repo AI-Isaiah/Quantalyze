@@ -6,7 +6,7 @@ import { Skeleton } from "@/components/ui/Skeleton";
  */
 export default function ProfileLoading() {
   return (
-    <div>
+    <div className="min-h-screen">
       <Skeleton className="mb-8 h-8 w-40" />
       <div className="mb-6 flex gap-4 border-b border-border pb-3">
         {Array.from({ length: 4 }).map((_, i) => (
