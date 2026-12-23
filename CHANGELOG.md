@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.133.162.102] - 2026-12-23 — Phase 314 PUBLICFACE: stricter check of the page a sign-in leads to
+
+### Changed
+- `safeRedirectPath`, the one check of the page a sign-in leads to, now applies its rule (one slash, then a lowercase letter) to the resolved path as well as to the written one. The proxy, the sign-in page and its form share it. The proxy resolves that address the same way the check does, so a signed-in reader sent to a page with a query lands on that exact page.
+
+### Tests
+- `role-home.test.ts` holds six more refused values and one more accepted one. `proxy.test.ts` holds two of each.
+
 ## [0.133.162.91] - 2026-12-23 — Three reviewed changes in one: no screen promises an email the product cannot send (#1606), the server saves the details of a CSV submission (#1638), and a CSV strategy sent back with feedback can be submitted again
 
 #1606 is Phase 311 ROLEWALK PR-3, from the production role walk of 2026-12-22, problem 9. #1638 is Phase 305 ACCESSLOCK step 1. Both were reviewed and green on their own. The resubmission fix is from Phase 315 APPPAGES and was reviewed on its own. All three share one CI run here. No migration, no figure moves. No mail provider is chosen and no sender is added.

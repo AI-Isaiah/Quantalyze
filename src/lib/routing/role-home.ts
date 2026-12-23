@@ -43,5 +43,7 @@ export function roleHomeFor(
 }
 
 export function safeRedirectPath(raw: unknown): string | null {
-  return typeof raw === "string" && /^\/[a-z]/.test(raw) ? raw : null;
+  if (typeof raw !== "string" || !/^\/[a-z]/.test(raw)) return null;
+  // The resolved path must pass the same rule as the written one.
+  return /^\/[a-z]/.test(new URL(raw, "https://site.invalid").pathname) ? raw : null;
 }
