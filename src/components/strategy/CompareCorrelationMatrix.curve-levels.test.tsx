@@ -65,7 +65,7 @@ function item(id: string, levels: number[], cumulativeMethod?: string): Item {
 function pairCell(items: Item[]): string {
   const { container, unmount } = render(<CompareCorrelationMatrix items={items} />);
   const row = container.querySelectorAll("tbody tr")[0];
-  const text = (row.querySelectorAll("td")[2] as HTMLElement).textContent ?? "";
+  const text = (row.querySelectorAll("td")[1] as HTMLElement).textContent ?? "";
   unmount();
   return text;
 }

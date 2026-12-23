@@ -42,10 +42,13 @@ vi.mock("./CompareAddStrategy", () => ({
   },
 }));
 
+let headerBreadcrumb: unknown = null;
 // Mock Breadcrumb + PageHeader as minimal stubs (they rely on server context)
 vi.mock("@/components/layout/PageHeader", () => ({
-  PageHeader: ({ title }: { title: string }) =>
-    React.createElement("h1", { "data-testid": "page-header" }, title),
+  PageHeader: ({ title, breadcrumb }: { title: string; breadcrumb: unknown }) => {
+    headerBreadcrumb = breadcrumb;
+    return React.createElement("h1", { "data-testid": "page-header" }, title);
+  },
 }));
 vi.mock("@/components/layout/Breadcrumb", () => ({
   Breadcrumb: () => React.createElement("nav", { "data-testid": "breadcrumb" }),
@@ -62,6 +65,7 @@ type OverlayItem = {
 };
 let overlayItems: OverlayItem[] = [];
 vi.mock("@/components/strategy/CompareEquityOverlay", () => ({
+  CompareSwatch: () => null,
   CompareEquityOverlay: ({ items }: { items: OverlayItem[] }) => {
     overlayItems = items;
     return React.createElement("div", { "data-testid": "equity-overlay" });
@@ -106,6 +110,8 @@ let mockHoldingError: { message: string } | null = null;
  * `strategies` table, so the explicit analytics projection can be pinned.
  */
 const strategySelectCalls: string[] = [];
+/** Every id list sent to the `strategies` read. */
+const strategyInCalls: unknown[] = [];
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: vi.fn(async () => {
@@ -156,7 +162,10 @@ vi.mock("@/lib/supabase/server", () => ({
       // self-referential mockReturnThis needs the object already built
       // (`select` is excluded — it carries a recording implementation above,
       // and mockReturnValue would discard it).
-      (builder.in as ReturnType<typeof vi.fn>).mockReturnValue(builder);
+      (builder.in as ReturnType<typeof vi.fn>).mockImplementation((_col: string, ids: unknown) => {
+        if (recordSelect) strategyInCalls.push(ids);
+        return builder;
+      });
       (builder.eq as ReturnType<typeof vi.fn>).mockReturnValue(builder);
       (builder.gte as ReturnType<typeof vi.fn>).mockReturnValue(builder);
       (builder.range as ReturnType<typeof vi.fn>).mockReturnValue(builder);
@@ -310,9 +319,7 @@ describe("ComparePage — strategy-only regression (pre-Phase-09 path preserved)
       }),
     });
     render(Page as React.ReactElement);
-    // Heading should mention "items" or "Strategies"
-    const header = screen.getByTestId("page-header");
-    expect(header).toBeInTheDocument();
+    expect(screen.getByTestId("page-header").textContent).toBe("Comparing 2 strategies");
   });
 
   it("renders zero HoldingFactsheet elements for strategy-only ids (regression)", async () => {
@@ -1062,6 +1069,43 @@ describe("ComparePage: every state, the search and Remove (197 plan 04)", () => 
     expect(addStrategyIds).toEqual([ID_A]);
   });
 
+  it("says how many strategies in the link no longer resolve, with the correct plural", async () => {
+    mockStrategyData = strategies(ID_A, ID_B);
+    await renderIds(`${ID_A},${ID_B},${ID_C}`);
+    expect(screen.getByText("1 strategy in this link is no longer available.")).toBeInTheDocument();
+    cleanup();
+    await renderIds(`${ID_A},${ID_B},${ID_C},${ID_D}`);
+    expect(screen.getByText("2 strategies in this link are no longer available.")).toBeInTheDocument();
+    cleanup();
+    await renderIds(`${ID_A},${ID_B}`);
+    expect(screen.queryByText(/no longer available/)).toBeNull();
+  });
+
+  it("names a missing holding an item, since it is not a strategy", async () => {
+    mockStrategyData = strategies(ID_A);
+    await renderIds(`${ID_A},holding:binance:BTC:spot`);
+    expect(screen.getByText("1 item in this link is no longer available.")).toBeInTheDocument();
+  });
+
+  it("a malformed id is counted as unavailable and never sent to the database, which refuses the whole read for one", async () => {
+    mockStrategyData = strategies(ID_A);
+    strategyInCalls.length = 0;
+    await renderIds(`${ID_A},not-a-uuid`);
+    expect(strategyInCalls).toEqual([[ID_A]]);
+    expect(screen.getByText("1 strategy in this link is no longer available.")).toBeInTheDocument();
+  });
+
+  it("the breadcrumb leads to My allocation in every state: nothing tells the page it was opened from Discovery", async () => {
+    const expected = [{ label: "My allocation", href: "/allocations" }, { label: "Compare" }];
+    await renderIds();
+    expect(headerBreadcrumb).toEqual(expected);
+    await renderIds(ID_A);
+    expect(headerBreadcrumb).toEqual(expected);
+    mockStrategyData = strategies(ID_A);
+    await renderIds(ID_A);
+    expect(headerBreadcrumb).toEqual(expected);
+  });
+
   it("Remove on one of two strategies links to the other alone; on the only one, to /compare", async () => {
     mockStrategyData = strategies(ID_A, ID_B);
     await renderIds(`${ID_A},${ID_B}`);
@@ -1124,9 +1168,9 @@ describe("ComparePage — the total record behind CompareTable (194 plan 10)", (
     const Page = await ComparePage({ searchParams: Promise.resolve({ ids: ID }) });
     render(Page as React.ReactElement);
     const tr = Array.from(document.querySelectorAll("tbody tr")).find(
-      (r) => r.querySelector("td")?.textContent === "Sharpe",
+      (r) => r.querySelector("th[scope='row']")?.textContent === "Sharpe",
     );
-    return tr!.querySelectorAll("td")[1].querySelector("span.font-metric") as HTMLElement;
+    return tr!.querySelectorAll("td")[0].querySelector("span.font-metric") as HTMLElement;
   };
 
   beforeEach(() => {
@@ -1277,9 +1321,9 @@ describe("ComparePage — an options book's column shows no figure and says why 
 
   const cell = async (label: string): Promise<HTMLElement> => {
     const tr = Array.from(document.querySelectorAll("tbody tr")).find(
-      (r) => r.querySelector("td")?.textContent === label,
+      (r) => r.querySelector("th[scope='row']")?.textContent === label,
     );
-    return tr!.querySelectorAll("td")[1] as HTMLElement;
+    return tr!.querySelectorAll("td")[0] as HTMLElement;
   };
 
   const renderPage = async () => {

@@ -65,7 +65,7 @@
 # .limit(1). First commit carrying HOLDINGS_ROW_CAP: a953d5b5b (Phase 167.1.2). The other five
 # named candidates were defects, fixed by plans 277-08, 277-09 and 277-15: fixed, never ledgered.
 #
-# ENTRY_COUNT: 82
+# ENTRY_COUNT: 81
 ts	src/app/(dashboard)/admin/deletion-requests/page.tsx	profiles	AdminDeletionRequestsPage	1	IN	# id list = user_id of the rows of a .limit(200) read of data_deletion_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	profiles	AdminIntrosPage	1	IN	# id list = allocator ids of the rows of a .limit(200) read of contact_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	strategies	AdminIntrosPage	1	IN	# id list = strategy_id and replacement_for of the same .limit(200) read; strategies.id is the primary key
@@ -132,7 +132,6 @@ ts	src/lib/queries.ts	strategy_keys	getStrategylessActiveKeys	1	PS	# the links o
 ts	src/lib/queries.ts	api_keys	getStrategylessActiveKeys	1	PS	# one user's own keys, created by the user's own connect action
 ts	src/lib/queries.ts	strategies	getStrategylessActiveKeys	1	PS	# the strategies of one user, created by that user
 ts	src/lib/queries.ts	portfolios	getUserPortfolios	1	PS	# one user's own portfolios, created by that user
-ts	src/lib/queries.ts	decks	getDecks	1	REF	# READ IN 277-04: decks_read is USING (true) and the only policy on decks (no INSERT, UPDATE or DELETE policy), decks_slug_key is unique, and no file under src/ or supabase/migrations writes decks, so rows arrive only through the service role: a founder-curated list
 ts	src/lib/queries.ts	portfolio_strategies	getPortfolioStrategies	1	PS	# membership of one portfolio; the portfolio cap MAX_PORTFOLIO_STRATEGIES = 100 applies on write
 ts	src/lib/queries.ts	strategies	getOwnCapitalStrategies	1	PS	# one manager's own strategies, created by that manager
 ts	src/lib/queries.ts	portfolios	getAllocatorAggregates	1	PS	# one allocator's own portfolios, created by that allocator

@@ -1533,18 +1533,6 @@ export interface PortfolioWithCount extends Portfolio {
   strategy_count: number;
 }
 
-export interface Deck {
-  id: string;
-  name: string;
-  description: string | null;
-  slug: string;
-  created_at: string;
-}
-
-export interface DeckWithCount extends Deck {
-  strategy_count: number;
-}
-
 export interface AllocationEvent {
   id: string;
   portfolio_id: string;

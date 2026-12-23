@@ -1,6 +1,10 @@
 "use client";
 
 import { useMemo } from "react";
+import { correlationBg, textColor } from "@/components/portfolio/CorrelationHeatmap";
+import { DataPanel } from "@/components/ui/DataPanel";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { Table, TableBody, TableHead, TableHeaderCell } from "@/components/ui/Table";
 import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import { pearson } from "@/lib/return-stats";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
@@ -8,6 +12,7 @@ import {
   curveMethodFromFlags,
   resolveDailyReturnSeries,
 } from "@/lib/factsheet/resolve-series";
+import { CompareSwatch } from "./CompareEquityOverlay";
 
 interface CompareItem {
   strategy: PublicStrategy;
@@ -17,11 +22,14 @@ interface CompareItem {
 const MIN_OVERLAP = 30;
 const TRAILING_DAYS = 365;
 
-function cellBg(val: number | null): string {
-  if (val === null) return "transparent";
-  if (val > 0.7) return "rgba(220,38,38,0.1)";
-  if (val < 0.2) return "rgba(21,128,61,0.1)";
-  return "transparent";
+/** The strategy's line colour and its name, cut to one line; the full name is in the title. */
+function StrategyLabel({ index, name, end }: { index: number; name: string; end?: boolean }) {
+  return (
+    <span className={`flex items-center gap-2 ${end ? "justify-end" : ""}`}>
+      <CompareSwatch index={index} />
+      <span className="max-w-24 truncate @3xl:max-w-60">{name}</span>
+    </span>
+  );
 }
 
 export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
@@ -79,82 +87,79 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
 
   if (items.length < 2) {
     return (
-      <div
-        className="flex items-center justify-center py-8 text-sm"
-        style={{ color: "#64748B" }}
-      >
-        Select at least 2 strategies to see correlation.
-      </div>
+      <DataPanel title="Correlation" headingLevel={2}>
+        <p className="py-8 text-center text-sm text-text-muted">
+          Select at least 2 strategies to see correlation.
+        </p>
+      </DataPanel>
     );
   }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className="border-b" style={{ borderColor: "#E2E8F0" }}>
-            <th
-              className="px-3 py-2 text-left text-fixed-11 font-medium uppercase tracking-wider"
-              style={{ color: "#64748B" }}
-            />
-            {items.map((item) => (
-              <th
-                key={item.strategy.id}
-                className="px-3 py-2 text-right text-fixed-11 font-medium uppercase tracking-wider truncate max-w-[120px]"
-                style={{ color: "#1A1A2E" }}
-                title={item.strategy.name}
-              >
-                {item.strategy.name}
-              </th>
-            ))}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((rowItem, i) => (
-            <tr
-              key={rowItem.strategy.id}
-              className="border-b last:border-b-0 transition-colors"
-              style={{ borderColor: "#E2E8F0", height: 44 }}
-              onMouseEnter={(e) => {
-                (e.currentTarget as HTMLElement).style.backgroundColor = "#F8F9FA";
-              }}
-              onMouseLeave={(e) => {
-                (e.currentTarget as HTMLElement).style.backgroundColor = "";
-              }}
-            >
-              <td
-                className="px-3 py-2 text-xs font-medium truncate max-w-[120px]"
-                style={{ color: "#1A1A2E" }}
-                title={rowItem.strategy.name}
-              >
-                {rowItem.strategy.name}
-              </td>
-              {items.map((_, j) => {
-                const val = matrix[i][j];
-                const isDiag = i === j;
-
-                return (
-                  <td
-                    key={items[j].strategy.id}
-                    className="px-3 py-2 text-right font-metric tabular-nums text-xs"
-                    style={{
-                      color: isDiag ? "#64748B" : "#1A1A2E",
-                      backgroundColor: isDiag ? "transparent" : cellBg(val),
-                    }}
-                    title={
-                      val === null
-                        ? "Insufficient data"
-                        : undefined
-                    }
-                  >
-                    {val === null ? "—" : formatFixedSigned(val, { dp: 2 })}
-                  </td>
-                );
-              })}
+    <DataPanel
+      title="Correlation"
+      headingLevel={2}
+      stamp={`Last ${TRAILING_DAYS} daily returns of each`}
+      note={`Correlation of daily returns, from -1 to 1, over the days two strategies share. A dash means fewer than ${MIN_OVERLAP} shared days, or returns that do not vary.`}
+      flush
+    >
+      <ResponsiveTable label="Correlation" className="@container">
+        <Table aria-label="Correlation of daily returns">
+          <TableHead>
+            <tr>
+              <TableHeaderCell className="sticky left-0 z-10 border-r border-border bg-surface">
+                Strategy
+              </TableHeaderCell>
+              {items.map((item, i) => (
+                <th
+                  key={item.strategy.id}
+                  scope="col"
+                  className="px-4 py-3 text-xs font-semibold text-text-primary"
+                  title={item.strategy.name}
+                >
+                  <StrategyLabel index={i} name={item.strategy.name} end />
+                </th>
+              ))}
             </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+          </TableHead>
+          <TableBody>
+            {items.map((rowItem, i) => (
+              <tr
+                key={rowItem.strategy.id}
+                className="group h-11 border-b border-border last:border-b-0"
+              >
+                <th
+                  scope="row"
+                  className="sticky left-0 z-10 border-r border-border bg-surface px-4 py-2 text-xs font-medium text-text-primary transition-colors group-hover:bg-page"
+                  title={rowItem.strategy.name}
+                >
+                  <StrategyLabel index={i} name={rowItem.strategy.name} />
+                </th>
+                {items.map((_, j) => {
+                  const val = matrix[i][j];
+                  const shaded = i !== j && val !== null;
+
+                  return (
+                    <td
+                      key={items[j].strategy.id}
+                      className="px-4 py-2 text-right font-metric tabular-nums text-xs text-text-muted transition-colors group-hover:bg-page"
+                      // The figure's own colour is data, so it stays inline and wins over the hover.
+                      style={
+                        shaded
+                          ? { backgroundColor: correlationBg(val), color: textColor(val) }
+                          : undefined
+                      }
+                      title={val === null ? "Insufficient data" : undefined}
+                    >
+                      {val === null ? "—" : formatFixedSigned(val, { dp: 2 })}
+                    </td>
+                  );
+                })}
+              </tr>
+            ))}
+          </TableBody>
+        </Table>
+      </ResponsiveTable>
+    </DataPanel>
   );
 }
