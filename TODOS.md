@@ -2213,28 +2213,6 @@ Re-registering the cron job gives it a fresh PROD jobid and moves `supabase/test
 as booked, latent work. Recorded in CONTEXT ("Research clarifications") and in the ROADMAP phase section.
 **Owner / Trigger:** the first caller that enqueues with parents, or any PROD `compute_jobs` row with parents.
 
-### 164.9.3.1-VOLUNTARY-REMOVE-23514 — deleting a voluntary_remove decision fails 23514 through the same ON DELETE SET NULL cascade (booked 2026-10-15, FANINGRAPH research)
-
-**Failure scenario.** The outcome of a `voluntary_remove` decision has `strategy_id IS NULL`. Deleting the decision
-makes the `ON DELETE SET NULL` foreign key null `match_decision_id`, which leaves `strategy_id IS NULL AND
-match_decision_id IS NULL` and violates `bridge_outcomes_kind_rejected` / `bridge_outcomes_kind_allocated`. Lane result:
-`23514`. The admin decisions route cannot reach it (it requires a strategy id), and the option this phase takes for
-the 23505 (re-keying the index on a preserved former decision id) does not change it.
-**Fix.** Decide what a voluntary-remove outcome should become when its decision is deleted (keep it with a former
-decision id, or refuse the delete with a named error), then make the CHECKs and the cascade agree.
-**Owner / Trigger:** the next phase that adds a delete path for voluntary decisions.
-
-### 164.9.3.1-HOLDING-REF-DIRECT-UPDATE — an owner can bypass the md-NULL duplicate guard by updating original_holding_ref directly (booked 2026-10-15, FANINGRAPH research, reasoned and not measured)
-
-**Failure scenario.** `bridge_outcomes_update_own` plus the table-level UPDATE grant let an allocator change
-`original_holding_ref` on its own `match_decision_id IS NULL` row. `bridge_outcomes_sync_holding_ref_trigger` fires on
-`INSERT OR UPDATE OF match_decision_id` only, so it does not run for that column, and a second born-NULL row with the
-same `(allocator, strategy)` then passes the partial unique index under a different holding key. Pre-existing. This
-phase makes the NEW column `former_match_decision_id` trigger-owned but leaves `original_holding_ref` as it is.
-**Fix.** Measure first. If it reproduces, extend the sync trigger to `UPDATE OF original_holding_ref` (or revoke the
-column UPDATE from `authenticated`).
-**Owner / Trigger:** the next phase touching the sync trigger.
-
 ### 164.9.3.1-FL8-SEAM-RESTORE — the FL8 arm renames the lock helper and restores it in a DO block, so an error before the restore leaves the wrapper installed (booked 2026-10-16, FANINGRAPH round-4 review, accepted by the founder brief)
 
 **Failure scenario.** `supabase/tests/test_fan_in_lock_order_race.sql` arm FL8 renames `_fan_in_lock_rows` and installs a
