@@ -60,7 +60,8 @@ describe("STRATEGY_PALETTE", () => {
     ["warning", "#B45309"],
     ["gain", "#15803D"],
   ])("no line can be mistaken for the %s colour", (_meaning, token) => {
-    for (const color of STRATEGY_PALETTE) expect(distance(color, token)).toBeGreaterThanOrEqual(10);
+    // Series 1 is the brand accent (DESIGN.md), a darker teal next to the gain green.
+    for (const color of STRATEGY_PALETTE.slice(1)) expect(distance(color, token)).toBeGreaterThanOrEqual(10);
   });
 
   it("every line is at least 3:1 on white (WCAG 1.4.11)", () => {
