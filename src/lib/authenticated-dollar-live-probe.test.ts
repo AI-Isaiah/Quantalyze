@@ -40,7 +40,7 @@ import {
 } from "./test-helpers/live-db";
 import { readViewerAum, mergeListAum } from "./dollar-figures";
 import { readLatestWizardDraft } from "./wizard/draft-query";
-import { STRATEGY_PUBLIC_COLUMNS } from "./constants";
+import { STRATEGY_OWNER_COLUMNS, STRATEGY_PUBLIC_COLUMNS } from "./constants";
 import { CATEGORY_RANKING_ANALYTICS_COLUMNS, COMPARE_ANALYTICS_COLUMNS } from "./queries";
 
 // `@/lib/queries` imports `server-only`, which throws outside a React Server Component.
@@ -336,7 +336,7 @@ describe("authenticated dollar-figures live probe - the gated read as real signe
       // My Strategies (strategies/page.tsx).
       const mine = await ownerClient
         .from("strategies")
-        .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
+        .select(`${STRATEGY_OWNER_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
         .eq("user_id", seeded.ownerId!);
       expect(mine.error, "the My Strategies select must not be refused").toBeNull();
       expect((mine.data ?? []).length).toBeGreaterThanOrEqual(2);
@@ -344,7 +344,7 @@ describe("authenticated dollar-figures live probe - the gated read as real signe
       // The edit page (strategies/[id]/edit/page.tsx).
       const edit = await ownerClient
         .from("strategies")
-        .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id`)
+        .select(`${STRATEGY_OWNER_COLUMNS}, api_key_id`)
         .eq("id", seeded.draftId!)
         .eq("user_id", seeded.ownerId!)
         .single();
@@ -355,7 +355,7 @@ describe("authenticated dollar-figures live probe - the gated read as real signe
       const compare = await allocatorClient
         .from("strategies")
         .select(
-          `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
+          `${STRATEGY_PUBLIC_COLUMNS}, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
         )
         .in("id", [seeded.publishedId!]);
       expect(compare.error, "the compare select must not be refused").toBeNull();
@@ -399,7 +399,7 @@ describe("authenticated dollar-figures live probe - the gated read as real signe
       const strategy = await managerClient
         .from("strategies")
         .select(
-          `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
+          `${STRATEGY_PUBLIC_COLUMNS}, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
         )
         .eq("id", seeded.publishedId!);
       expect(strategy.error, "the compare page's select must not be refused").toBeNull();
