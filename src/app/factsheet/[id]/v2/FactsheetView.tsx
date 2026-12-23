@@ -1220,10 +1220,10 @@ function PerformanceCharts({ variant = "all" }: { variant?: PerformanceVariant }
   const configs = React.useMemo(() => {
     return CHART_CONFIGS
       .filter(cfg => variant === "all" || EQUITY_CHART_KEYS.has(cfg.key) === (variant === "equity"))
-      // Phase 315: the same for a comparator that carries no such series (a scenario's BTC has a
-      // curve but no beta): there is nothing to draw, so there is no chart.
-      .filter(cfg => !(cfg.comparatorAsPrimary && cfg.stratField === null && cfg.comparatorField !== null &&
-        (cmpKey === "none" || view.comparators[cmpKey]?.[cfg.comparatorField] == null)))
+      .filter(cfg => !(cmpKey === "none" && cfg.stratField === null && cfg.comparatorAsPrimary))
+      // Phase 315: a scenario's BTC has a curve but no beta, so there is nothing to draw.
+      .filter(cfg => !(cfg.key === "rollingBeta" && view.comparators[cmpKey]?.cumulative != null &&
+        view.comparators[cmpKey]?.rollingBeta == null))
       // 2026-05-20: drop volMatched too when no comparator. Without one the
       // "Cumulative Returns — Volatility Matched" panel renders just the raw
       // strategy line (the comparator is what gets vol-scaled), which is
