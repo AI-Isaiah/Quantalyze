@@ -2308,14 +2308,14 @@ BEGIN
   END IF;
 
   -- ===== ARM KD-SWEEP-CRON-CAP-TURN - drafts that the sweep keeps do not use up the owner's 50 places every night =====
-  -- Fifty composite drafts with the lowest ids are kept, because their owner connected a key today. The 51st draft is a
+  -- Fifty composite drafts with very low ids are kept, because their owner connected a key today. The 51st draft is a
   -- single-key one and abandoned. A choice by id would take the same fifty every night and never say that one is left.
   -- RED-UNDER: number the drafts of an owner by id in migration 20261224056200.
   -- RED-UNDER-M: {"arm": "KD-SWEEP-CRON-CAP-TURN", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql", "find": "(PARTITION BY s.user_id ORDER BY random())", "replace": "(PARTITION BY s.user_id ORDER BY s.id)", "occurrences": 1}]}
   u_a := pg_temp.kd_user();
   s_a := pg_temp.kd_old_draft(u_a, pg_temp.kd_key(u_a, 'cronturn'), false);
   INSERT INTO public.strategies (id, user_id, name, status, source, created_at)
-  SELECT ('00000000-0000-0000-0000-' || lpad(g::text, 12, '0'))::uuid, u_a, 'kd kept ' || g, 'draft', 'wizard', now() - interval '31 days' FROM generate_series(1, 50) g;
+  SELECT ('00000000-0000-0294-0000-' || lpad(g::text, 12, '0'))::uuid, u_a, 'kd kept ' || g, 'draft', 'wizard', now() - interval '31 days' FROM generate_series(1, 50) g;
   ALTER TABLE public.strategies DISABLE TRIGGER stamp_strategy_draft_edit_trigger;
   UPDATE public.strategies SET draft_edited_at = now() - interval '31 days' WHERE user_id = u_a;
   ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
