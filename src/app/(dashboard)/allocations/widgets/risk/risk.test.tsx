@@ -200,8 +200,8 @@ describe("Risk Widgets — render without crash", () => {
           el.className.includes("font-metric") &&
           re.test(el.textContent ?? ""),
       );
-    expect(readout(/^P5\s*-?\d/)).toBeInTheDocument();
-    expect(readout(/^P1\s*-?\d/)).toBeInTheDocument();
+    expect(readout(/^P5\s*−?\d/)).toBeInTheDocument();
+    expect(readout(/^P1\s*−?\d/)).toBeInTheDocument();
     // Plan 201-14 (D-01): P5 opens its definition from the registry.
     expect(document.querySelector('[data-term="percentile"]')).not.toBeNull();
   });
