@@ -1,6 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
 import { render } from "@testing-library/react";
 import { AllocatorExchangeManager } from "./AllocatorExchangeManager";
+import { EXCHANGES } from "@/lib/constants";
 
 /**
  * Phase 200 MANAGERKEYS plan 02 (D-14) — both places the allocator exchange manager
@@ -34,5 +35,14 @@ describe("AllocatorExchangeManager — key storage copy (200-02, D-14)", () => {
     // Form guidance stays beside the form and carries no encryption claim (D-15).
     expect(text).toContain("Keys are validated against the exchange. Trading and withdrawal keys are rejected.");
     expect(text).toContain("confirms it's read-only.");
+  });
+
+  it("names every venue the connect form offers, and no table of ours (Phase 315)", () => {
+    const { container } = render(<AllocatorExchangeManager hasHoldings={false} initialKeys={[]} />);
+    const sentence = Array.from(container.querySelectorAll("p")).find((p) =>
+      p.textContent?.startsWith("Upload a read-only API key from"),
+    );
+    for (const venue of EXCHANGES) expect(sentence?.textContent).toContain(venue);
+    expect(container.textContent).not.toMatch(/allocation_events|source=/);
   });
 });

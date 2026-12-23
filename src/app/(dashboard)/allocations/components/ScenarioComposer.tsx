@@ -812,6 +812,7 @@ type SaveIssue = { code?: string; path?: (string | number)[] };
  * whose issues do not touch `memberKeyIds` still gets the generic copy.
  */
 function saveErrorMessage(status: number, issues?: SaveIssue[]): string {
+  if (status === 401) return "You are signed out. Sign in again in another tab, then save.";
   if (status === 400 && Array.isArray(issues)) {
     const overCap = issues.some(
       (iss) =>

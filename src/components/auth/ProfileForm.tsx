@@ -49,7 +49,13 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       .eq("id", profile.id);
 
     if (error) {
-      setError(error.message);
+      // Without a session the request runs as nobody, and the database refuses the table (42501).
+      console.error("[ProfileForm] save failed:", error.code);
+      setError(
+        error.code === "42501"
+          ? "You are signed out. Sign in again in another tab, then save."
+          : "We could not save your profile. Try again.",
+      );
     } else {
       setSuccess(true);
       router.refresh();
