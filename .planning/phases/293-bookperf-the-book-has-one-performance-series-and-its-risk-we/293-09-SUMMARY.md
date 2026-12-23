@@ -110,6 +110,17 @@ Byte backup in the session scratchpad, neuter, run, `cp` back, `cmp` exit 0, run
 - First RED: `× a stored but empty list: every contribution is a dash with its reason, the Total included, never 0.0 pts` / `AssertionError: expected '0.0 pts' to be '—No contribution to show for this yea…' // Object.is equality` / `Tests  4 failed | 12 passed (16)`
 - Restored, cmp 0. GREEN: `Tests  16 passed (16)`.
 
+## PROOF-01 records for the review fixes (run 2026-12-23 at `232a5b486`)
+
+Each neuter: byte backup, edit, run, `cp` back, `cmp`, run again.
+
+### N26 - the S2 Total prints last year's figure under a new year (`9848988ed`)
+
+- Neuter in `src/app/(dashboard)/allocations/AllocationDashboardV2.tsx`: `glanceFigures.seriesEndDay?.slice(0, 4) === aum.asOfDay.slice(0, 4)` becomes `true`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/components/AumByStrategyTable.contribution.test.tsx'`
+- First RED: `× a curve that enters a new year before its first return prints no year in the Total: last year's figure would sit under this year's day` / `AssertionError: expected '+15.5%' to be '—No return to show for this year yet.' // Object.is equality` / `Tests 1 failed | 16 passed (17)`
+- Restored, cmp 0. GREEN: `Tests 17 passed (17)`.
+
 ## Tests whose expectation changed
 
 None in an existing file.

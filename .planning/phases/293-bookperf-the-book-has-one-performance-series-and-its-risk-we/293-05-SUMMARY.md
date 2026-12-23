@@ -128,6 +128,31 @@ Byte backup in the session scratchpad, neuter, run, `cp` back, `cmp` exit 0, run
 - RED: `× a figure that prints 0.0% is neutral: no green gain and no red loss the reader cannot see` / `AssertionError: glance-ytd: expected 'mt-1 font-mono text-lg font-medium ta…' not to match /text-(positive|negative)/`. Run together with Task 3's failing tests, `7 failed | 20 passed (27)`, of which this is one.
 - Restored, cmp 0. GREEN in the 17-file run.
 
+## PROOF-01 records for the review fixes (run 2026-12-23 at `232a5b486`)
+
+Each neuter: byte backup, edit, run, `cp` back, `cmp`, run again.
+
+### N27 - the glance's YTD dash loses its reason (`9848988ed`)
+
+- Neuter in `src/app/(dashboard)/allocations/components/GlancePanel.tsx`: `(ytd === null && <span className="sr-only">{NO_RETURN_SR}</span>)` becomes `null`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/components/GlancePanel.test.tsx' 'src/app/(dashboard)/allocations/components/GlancePanel.factsheet-parity.test.tsx'`
+- First RED: `× warm-up (one return): dashes, and the pointer only when a note renders below` / `AssertionError: expected '—' to be '—No return to show for this year yet.' // Object.is equality` / `Tests 4 failed | 57 passed (61)`
+- Restored, cmp 0. GREEN: `Tests 61 passed (61)`.
+
+### N28 - a compute time prints under withheld figures (`9848988ed`)
+
+- Neuter in `src/app/(dashboard)/allocations/components/GlancePanel.tsx`: `{figures.seriesEndDay !== null && derivedCurveComputedAt` becomes `{derivedCurveComputedAt`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/components/GlancePanel.test.tsx' 'src/app/(dashboard)/allocations/components/GlancePanel.factsheet-parity.test.tsx'`
+- First RED: `× rebuilding: three colourless dashes, each pointing at the missing-data note below` / `AssertionError: expected 'Allocation at a glanceAUM—AUM appears…' not to contain 'Computed'` / `Tests 1 failed | 60 passed (61)`
+- Restored, cmp 0. GREEN: `Tests 61 passed (61)`.
+
+### N29 - the factsheet cache key does not move (`9c8e68b7d`)
+
+- Neuter in `src/app/factsheet/[id]/v2/page.tsx`: `"factsheet-v2-payload-v40"` becomes `"factsheet-v2-payload-v39"`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/factsheet/[id]/v2/page.public-cache-key.test.tsx' 'src/app/factsheet-share/[token]/page.cache-isolation.test.tsx'`
+- First RED: `× 3. the token lane does not shift the PUBLIC lane's key shape — a published sibling still caches under its own id and analytics run alone` / `AssertionError: expected [ 'factsheet-v2-payload-v39', …(5) ] to deeply equal [ 'factsheet-v2-payload-v40', …(5) ]` / `Tests 5 failed | 24 passed (29)`
+- Restored, cmp 0. GREEN: `Tests 29 passed (29)`.
+
 ## Tests whose expectation changed (RED on the Task 1 tree)
 
 **`GlancePanel.scenario-parity.test.tsx`, deleted (G3 supersedes 198 SC-2).** 8 arms RED: the seven payload cases and the 289 G1 arm, `TypeError: Cannot destructure property 'ytd' of 'figures' as it is undefined.` The RED is the removed prop, not a string comparison. N14 is the record that the old 2-decimal string fails the new contract.

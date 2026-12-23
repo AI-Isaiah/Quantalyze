@@ -93,6 +93,31 @@ Byte backup in the session scratchpad, neuter, run, `cp` back, `cmp` exit 0, run
 - First RED: `× the caption under it gives the overlap that pearson enforces` / `AssertionError: expected 1 to be null` (at one day under the printed number `pearson` still answers). `Tests  2 failed | 3 passed (5)`
 - Restored, cmp 0. GREEN: `Tests  5 passed (5)`.
 
+## PROOF-01 records for the review fixes (run 2026-12-23 at `232a5b486`)
+
+Each neuter: byte backup, edit, run, `cp` back, `cmp`, run again.
+
+### N30 - a key with capital and returns needs the Scenario set again (`f57a2d89e`)
+
+- Neuter in `src/app/(dashboard)/allocations/widgets/lib/book-risk-input.ts`: `if (rows ? !capital.has(keyId) : !contributing.has(keyId)) continue;` becomes `if (!contributing.has(keyId)) continue; if (rows && !capital.has(keyId)) continue;`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/widgets/lib/book-risk-input.test.ts'`
+- First RED: `× a key with capital and returns stays in, whether or not it still contributes to the Scenario` / `AssertionError: expected { A: 60000, C: null } to deeply equal { A: 60000, C: null, E: 40000 }` / `Tests 1 failed | 16 passed (17)`
+- Restored, cmp 0. GREEN: `Tests 17 passed (17)`.
+
+### N31 - the one-strategy caption ignores the allocation (`97fbe1324`)
+
+- Neuter in `src/app/(dashboard)/allocations/widgets/risk/CorrelationMatrix.tsx`: `names.length === 1 && data.soleStrategy && (` becomes `names.length === 1 && (`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/widgets/risk/CorrelationMatrix.one-strategy.test.tsx'`
+- First RED: `× an allocation not known to hold one strategy: no caption, because it may already hold two` / `AssertionError: expected <p …(1)></p> to be null` / `Tests 1 failed | 5 passed (6)`
+- Restored, cmp 0. GREEN: `Tests 6 passed (6)`.
+
+### N32 - one returns series is read as one strategy held (`97fbe1324`)
+
+- Neuter in `src/app/(dashboard)/allocations/widgets/lib/book-risk-input.ts`: `(rows ?? payload.apiKeys ?? []).length === 1` becomes `(rows ?? strategies).length === 1`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/widgets/lib/book-risk-input.test.ts'`
+- First RED: `× soleStrategy is true only for one row, and with levels unknown only for an account with one key` / `AssertionError: expected true to be false // Object.is equality` / `Tests 1 failed | 16 passed (17)`
+- Restored, cmp 0. GREEN: `Tests 17 passed (17)`.
+
 ## Tests whose expectation or fixture changed
 
 | Test | RED | Now, and why |

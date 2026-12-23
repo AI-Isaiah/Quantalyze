@@ -89,6 +89,38 @@ Byte backup in the session scratchpad, neuter, run, `cp` back, `cmp` exit 0, run
 - First RED: `× two keys, capital levels null: the pending line, and no split at all` / `AssertionError: expected '0%15%30%45%60%Binance — MainDeribit —…' to be 'The risk decomposition appears after …' // Object.is equality`. The zero-sum, negative and overflow arms are RED too. `Tests  5 failed | 10 passed (15)`
 - Restored, cmp 0. GREEN: `Tests  15 passed (15)`.
 
+## PROOF-01 records for the review fixes (run 2026-12-23 at `232a5b486`)
+
+Each neuter: byte backup, edit, run, `cp` back, `cmp`, run again.
+
+### N33 - capital unknown with two keys held prints 100% on one (`97fbe1324`)
+
+- Neuter in `src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.tsx`: `!capitalKnown && strategies.length > 0 && !data.soleStrategy` becomes `!capitalKnown && strategies.length > 1`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.weights.test.tsx' 'src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.names.test.tsx'`
+- First RED: `× two keys held and returns on one, capital levels not known: the pending line, never 100% on the one` / `AssertionError: expected '0%25%50%75%100%Binance — MainStrategy…' to be 'The risk decomposition appears after …' // Object.is equality` / `Tests 1 failed | 27 passed (28)`
+- Restored, cmp 0. GREEN: `Tests 28 passed (28)`.
+
+### N34 - the 10-shared-day floor lowered to 2 (`97fbe1324`)
+
+- Neuter in `src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.tsx`: `if (len < MIN_PAIRED_OBSERVATIONS) return null;` becomes `if (len < 2) return null;`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.weights.test.tsx' 'src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.names.test.tsx'`
+- First RED: `× 2 shared days: the weights print, each risk contribution is a dash, and the line says why` / `AssertionError: expected [ [ 'Binance — Main', …(2) ], …(2) ] to deeply equal [ …(3) ]` / `Tests 2 failed | 26 passed (28)`
+- Restored, cmp 0. GREEN: `Tests 28 passed (28)`.
+
+### N35 - the only strategy is measured instead of carrying 100% (`97fbe1324`)
+
+- Neuter in `src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.tsx`: `held.length === 1 ? [100]` becomes `false ? [100]`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.weights.test.tsx' 'src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.names.test.tsx'`
+- First RED: `× one strategy with flat returns carries all of the risk there is: 100.0% [ [Object], [Object], [Object], …(25) ]` / `AssertionError: expected [ Array(1) ] to deeply equal [ Array(1) ]` / `Tests 2 failed | 26 passed (28)`
+- Restored, cmp 0. GREEN: `Tests 28 passed (28)`.
+
+### N36 - a zero-capital key narrows the shared window (`97fbe1324`)
+
+- Neuter in `src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.tsx`: `strategies.filter((s) => s.weight > 0)` becomes `strategies`.
+- Command: `npx vitest run --maxWorkers=2 'src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.weights.test.tsx' 'src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.names.test.tsx'`
+- First RED: `× a key with no capital does not narrow the window for the others` / `AssertionError: expected [ …(3) ] to deeply equal [ [ 'Binance — Main', …(2) ], …(2) ]` / `Tests 1 failed | 27 passed (28)`
+- Restored, cmp 0. GREEN: `Tests 28 passed (28)`.
+
 ## Tests whose expectation or fixture changed
 
 | Test | RED | Now, and why |
