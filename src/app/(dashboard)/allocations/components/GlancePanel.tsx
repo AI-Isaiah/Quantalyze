@@ -279,7 +279,7 @@ export function GlancePanel({
           strategyRows={strategyRows}
         />
         <div className="grid grid-cols-1 @lg:grid-cols-3">
-          <Group title="Return">
+          <Group title="Return · USD">
             <Cell
               label="YTD TWR"
               term="twr"
@@ -293,7 +293,7 @@ export function GlancePanel({
               tone={ytdTone && TONE_CLASS[ytdTone]}
             />
           </Group>
-          <Group title="Risk">
+          <Group title="Risk · USD">
             <Cell
               label="Sharpe"
               term="sharpe"

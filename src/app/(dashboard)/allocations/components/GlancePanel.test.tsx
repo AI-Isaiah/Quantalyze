@@ -660,7 +660,7 @@ describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding
       expect(
         document.body.textContent!.replace(aumRowText, "").replaceAll(pointer, ""),
       ).not.toMatch(/note below/i);
-      const riskLine = document.querySelector("#risk p");
+      const riskLine = document.querySelector("#risk > p");
       expect(riskLine, "the Risk section's not-ready line").not.toBeNull();
       expect(namesReturnOrRisk(riskLine!.textContent!)).toBe(false);
       expect(riskLine!.textContent).toContain("See the note above.");

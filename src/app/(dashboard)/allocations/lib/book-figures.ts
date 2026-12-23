@@ -10,9 +10,9 @@ import {
 import { holdingEquityIsReported } from "@/lib/holding-equity";
 
 /**
- * Phase 198 plan 01 (D-06, ROUTE-07, SC-2): the figures module the Overview's
- * at-a-glance panel and Scenario's live-book strip both read for return and risk, so
- * the two surfaces cannot print different values for one payload. The Holdings
+ * Phase 198 plan 01 (D-06): the return and risk figures of Scenario's live-book strip.
+ * The Overview's at-a-glance panel reads the factsheet payload for those instead
+ * (293 PERF-01, `book-glance.ts`) and only its holdings read day here. The Holdings
  * Positions header reads its read day and its unreported-derivative caption here too.
  * Pure: no React, no clock, no I/O.
  *
@@ -25,16 +25,12 @@ import { holdingEquityIsReported } from "@/lib/holding-equity";
  *     `liveBookFigures` judges the live baseline's own record through the 194 D-15
  *     gate, and Scenario now passes this module's gated Sharpe into its strip.
  *   - C7: the figures do not depend on `equityHistoryState`. Scenario's live strip
- *     keeps them populated while the history rebuilds, so the glance must too; a
- *     figure that does not exist is null and prints as a dash.
+ *     keeps them populated while the history rebuilds; a figure that does not
+ *     exist is null and prints as a dash.
  */
 
 type Baseline = MyAllocationDashboardPayload["liveBaselineMetrics"];
 type Holding = MyAllocationDashboardPayload["holdingsSummary"][number];
-
-/** D-06: names the series behind the glance's return and risk cells, so the blend is not read as the factsheet's. */
-export const BOOK_FIGURES_SERIES_CAPTION =
-  "Return and risk: live allocation, blended from each key's daily returns.";
 
 /**
  * The live baseline annualizes at the square root of 365

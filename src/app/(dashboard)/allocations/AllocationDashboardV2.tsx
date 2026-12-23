@@ -465,12 +465,17 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         aria-labelledby="overview-risk-heading"
         className="mt-8"
       >
-        <h2
-          id="overview-risk-heading"
-          className="text-sm font-semibold uppercase tracking-wider text-text-primary"
-        >
-          Risk
-        </h2>
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <h2
+            id="overview-risk-heading"
+            className="text-sm font-semibold uppercase tracking-wider text-text-primary"
+          >
+            Risk
+          </h2>
+          <p className="text-micro font-mono font-semibold uppercase tracking-[0.18em] text-text-muted">
+            Risk · USD
+          </p>
+        </div>
         {gate === "ready" ? (
           <div className="mt-3">
             <RiskTabPanel {...props} />

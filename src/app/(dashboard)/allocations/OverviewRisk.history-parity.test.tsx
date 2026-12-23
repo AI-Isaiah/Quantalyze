@@ -258,14 +258,14 @@ describe("Overview history matrix (D-04, D-07, D-09)", () => {
       }
 
       // The missing-data section renders exactly once, never inside the Risk
-      // section, whose only text is its one line.
+      // section, whose only text is its heading row and its one line.
       expect(screen.getAllByTestId("overview-missing-data")).toHaveLength(1);
       const risk = riskSection();
       expect(risk, "the Risk section exists").not.toBeNull();
       expect(
         risk!.querySelector('[data-testid="overview-missing-data"]'),
       ).toBeNull();
-      expect(risk!.textContent).toBe(`Risk${RISK_LINE}`);
+      expect(risk!.textContent).toBe(`RiskRisk · USD${RISK_LINE}`);
       expect(widgetIds(risk!)).toEqual([]);
       // The reason is stated by the section above, not repeated by the Risk line.
       expect(risk!.textContent).not.toContain("recomputed once a day");
@@ -345,7 +345,7 @@ describe("Overview history matrix (D-04, D-07, D-09)", () => {
         const panel = screen.getByTestId("overview-missing-data");
         expect(panel.textContent).toContain(sentence);
         // The Risk line names no key: the note above does.
-        expect(riskSection()!.textContent).toBe(`Risk${RISK_LINE}`);
+        expect(riskSection()!.textContent).toBe(`RiskRisk · USD${RISK_LINE}`);
         cleanup();
       }
     });
