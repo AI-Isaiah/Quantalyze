@@ -20731,6 +20731,7 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
   const EMPTY_ID = "31100000-0000-4000-8000-00000000000c";
   const TRADITIONAL = { [RECENT_ID]: "traditional", [LONG_ID]: "traditional" };
   let assetClassById: Record<string, string>;
+  let gone: Set<string>;
 
   let arrive: Record<string, () => void>;
 
@@ -20741,6 +20742,7 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
     pickerOnApply = null;
     arrive = {};
     assetClassById = {};
+    gone = new Set();
     vi.mocked(StrategyBrowseDrawer).mockImplementation(((props: {
       isOpen: boolean;
       onAdd: (s: unknown) => void;
@@ -20759,8 +20761,8 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
           return new Promise((resolve) => {
             arrive[id] = () =>
               resolve({
-                ok: true,
-                status: 200,
+                ok: !gone.has(id),
+                status: gone.has(id) ? 404 : 200,
                 json: async () => ({
                   daily_returns: SERIES[id] ?? [],
                   series_state: SERIES[id] ? "available" : "empty",
@@ -20880,10 +20882,11 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
 
   // The review of round 3: a strategy that is "not included" still set the day basis, and
   // without a common window it also sat in the divisor.
-  it("a selected strategy without returns changes no figure on any of the three", async () => {
+  it.each(["no-returns", "gone"])("a selected strategy without returns changes no figure on any of the three (%s)", async (key) => {
+    if (key === "gone") gone.add(EMPTY_ID);
     const sharpeNow = () => (lastScenarioMetrics() as unknown as Metrics | undefined)?.sharpe;
     assetClassById = TRADITIONAL;
-    renderWithBothAdded("no-returns");
+    renderWithBothAdded(key);
     await deliver(RECENT_ID);
     await deliver(LONG_ID);
     await waitFor(() => expect(sharpeNow()).toEqual(expect.any(Number)));
@@ -20897,9 +20900,9 @@ describe("ScenarioComposer — 311 one window for the author, the saved scenario
       ),
     );
     await waitFor(() => expect(sharpeNow()).toBe(before.sharpe));
-    let draft = await persistedDraft("no-returns");
+    let draft = await persistedDraft(key);
     await waitFor(async () => {
-      draft = await persistedDraft("no-returns");
+      draft = await persistedDraft(key);
       expect(draft.addedStrategies).toHaveLength(3);
     });
     const { shared, saved } = otherReaders(draft);

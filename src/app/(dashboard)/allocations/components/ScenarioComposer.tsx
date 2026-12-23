@@ -1393,6 +1393,9 @@ export function ScenarioComposer({
   const [addedMetricsById, setAddedMetricsById] = useState<
     Record<string, AddedMetricsEntry>
   >({});
+  // The returns route answered 404: the viewer cannot open this strategy (any more), and
+  // the factsheet, which applies the same rule, would be a 404 too.
+  const [closedById, setClosedById] = useState<Record<string, boolean>>({});
   // Phase 147 / SCEN-01 — the lazily-fetched `series_state` discriminator for a
   // drawer-added, NON-book strategy, keyed by id. Same lifecycle as
   // addedAssetClassById (settle writer + purge on remove, so a re-add starts
@@ -1588,6 +1591,7 @@ export function ScenarioComposer({
       // including when both are null: the WRITE is what turns "still asking"
       // into the settled claim the absence note is allowed to make (C-4).
       setAddedMetricsById((prev) => ({ ...prev, [id]: metrics }));
+      setClosedById((prev) => ({ ...prev, [id]: false }));
       clearInflight();
     };
     // HONEST-05 — record that the metrics question could not be ANSWERED,
@@ -1617,6 +1621,9 @@ export function ScenarioComposer({
     })
       .then((r) => {
         if (!r.ok) {
+          if (!controller.signal.aborted) {
+            setClosedById((prev) => ({ ...prev, [id]: r.status === 404 }));
+          }
           // WR-01: a non-ok response (404 / 500 / transient) is a FAILURE, not a
           // genuine "this strategy has no returns" empty. Do NOT settle([]) —
           // that poisons `addedReturnsById[id]` with a permanent [] that blocks
@@ -3685,16 +3692,20 @@ export function ScenarioComposer({
   const blendBasis = useMemo(
     () =>
       blendPeriodsPerYear(
-        // A leg that answered with no returns is not in the blend, so it has no say in its
-        // basis. One that never answered (a failed fetch) still reads 365 (213, decision d).
+        // A leg that answered with no returns, or is gone (404), is not in the blend, so it
+        // has no say in its basis. One that never answered (a failed fetch) still reads 365 (213, decision d).
         engineSet.strategies.filter(
           (s) =>
             engineState.selected[s.id] &&
             (s.daily_returns.length > 0 ||
-              !(strategyById.has(s.id) || addedReturnsById[s.id] !== undefined)),
+              !(
+                strategyById.has(s.id) ||
+                addedReturnsById[s.id] !== undefined ||
+                closedById[s.id]
+              )),
         ),
       ),
-    [engineSet, engineState, strategyById, addedReturnsById],
+    [engineSet, engineState, strategyById, addedReturnsById, closedById],
   );
 
   // Phase 213 decision (d) / SC-4 — the ONE pending boolean. A leg is pending
