@@ -5,10 +5,11 @@
 From the production role walk of 2026-12-22, problem 9. No mail provider is chosen and no sender is added. No migration, no figure moves.
 
 ### Fixed
-- **Four promises are replaced by what really happens.** Both wizard submit steps say the listing's status on the Strategies page changes from Pending review to Published. The account-deletion receipt says the request is reviewed first, keeps the 30 days, and says no email is sent. The tear sheet says the manager sees the request on their Strategies page and that the answer appears on the factsheet.
+- **Four promises are replaced by what really happens.** Both wizard submit steps say the listing's status on the Strategies page changes from Pending review to Published. The account-deletion receipt says the request is reviewed and may be turned down, keeps the 30 days for an approved one, says no email is sent, and says what to do when the account still works after 30 days. The tear sheet says the manager sees the request on their Strategies page and that the answer appears on the factsheet.
 - **An admin is told when no mail went out**, with the person's name and address, after approving an account, approving or sending back a strategy, answering an intro request, and sending an intro from the match queue. The account-approval routes already returned that warning and no screen read it. `strategy-review`, `intro-request` and `send-intro` return it now too. The notes sit above the tabs, so they survive the row's removal and a tab switch.
 - **A repeated intro no longer reads "already sent"** when no mail ever went out for it. It says the intro is recorded and that both sides must be told.
 - **Rejecting a deletion request** says the person gets no notice.
+- **A new deletion request within 24 hours of a rejection is recorded.** It was answered as "already pending" and nobody ever saw it.
 
 ### Tests
 - `no-email-promise-in-copy.test.ts` fails when a user-facing string promises a mail in the common phrasings. On the old code it names all four sentences.

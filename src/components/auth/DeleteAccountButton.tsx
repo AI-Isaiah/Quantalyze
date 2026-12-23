@@ -38,9 +38,10 @@ export function DeleteAccountButton() {
   if (state === "sent") {
     return (
       <div className="rounded-md border border-border bg-page px-4 py-3 text-sm text-text-secondary">
-        Deletion request received. We review it first and complete the deletion
-        within 30 days, per our privacy policy. We do not send an email: once it
-        is done, you are signed out and can no longer sign in.
+        Deletion request received. We review it and, if we approve it, complete
+        the deletion within 30 days, per our privacy policy. We do not send an
+        email: once it is done, you are signed out and can no longer sign in. If
+        you can still sign in after 30 days, contact us.
       </div>
     );
   }
