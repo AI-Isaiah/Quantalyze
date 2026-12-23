@@ -687,6 +687,13 @@ export function HoldingsTabPanel(
     },
   };
 
+  // A gap is a statement of its own (withheld or uncovered days), so it is not "nothing".
+  const { netSeries, allocationSeries } = props.exposure;
+  const noExposureAtAll =
+    exposureSnapshot === null &&
+    netSeries.points.length + netSeries.gaps.length === 0 &&
+    allocationSeries.points.length + allocationSeries.gaps.length === 0;
+
   // Phase 170.2 (SC-1, UI-SPEC H-1, H-2): a bare `grid` has an implicit `auto`
   // track, which sizes to the widest table's MIN-CONTENT, so every ResponsiveTable
   // scroller below grows with its table and #main-content scrolls sideways
@@ -863,13 +870,23 @@ export function HoldingsTabPanel(
         <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
           Exposure
         </h2>
-        <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <ExposureByClass snapshot={exposureSnapshot} />
-          <NetExposureChart {...props.exposure.netSeries} />
-          <div className="lg:col-span-2">
-            <AllocationOverTime {...props.exposure.allocationSeries} />
+        {noExposureAtAll ? (
+          // Three empty boxes said one thing three times (Phase 315).
+          <div className="border border-border bg-surface px-4 py-6">
+            <p className="text-small text-text-secondary">No current positions.</p>
+            <p className="mt-1 text-caption text-text-muted">
+              Exposure and its history build up from the daily read of your exchange keys.
+            </p>
           </div>
-        </div>
+        ) : (
+          <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+            <ExposureByClass snapshot={exposureSnapshot} />
+            <NetExposureChart {...props.exposure.netSeries} />
+            <div className="lg:col-span-2">
+              <AllocationOverTime {...props.exposure.allocationSeries} />
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Section 4 — Outcomes (D-02), moved from its retired tab. The content is

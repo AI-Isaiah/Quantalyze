@@ -517,7 +517,8 @@ describe("KpiStrip — scenario delta names its baseline (170.1-03)", () => {
     expect(suffixOf(pill).textContent).toBe("vs current allocation");
     expect(suffixOf(pill).className).toMatch(/text-text-muted/);
     expect(suffixOf(pill).className).not.toMatch(/text-positive|text-negative/);
-    expect(suffixOf(pill).className).toMatch(/whitespace-nowrap/);
+    // The suffix wraps: at 390 px one line ran into the next figure (Phase 315).
+    expect(suffixOf(pill).className).not.toMatch(/whitespace-nowrap/);
     // The container wraps (flex-wrap) so only the suffix may drop to its own line at 390 px,
     // and it carries no tone of its own.
     expect(pill.className).toMatch(/\bflex\b/);

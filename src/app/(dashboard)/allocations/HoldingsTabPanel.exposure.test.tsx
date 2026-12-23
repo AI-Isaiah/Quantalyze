@@ -132,14 +132,23 @@ describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
     expect(section).not.toBeNull();
   });
 
-  it("renders the honest-empty trio and NO chart svg when exposure is empty", () => {
+  it("says once that there is nothing yet, and draws NO chart svg, when exposure is empty", () => {
     const { container } = renderPanel(EMPTY_EXPOSURE);
     const section = container.querySelector('section[aria-label="Exposure"]')!;
     expect(section.textContent).toContain("No current positions.");
-    expect(section.textContent).toContain("No exposure history yet.");
-    expect(section.textContent).toContain("No allocation history yet.");
+    expect(section.textContent).not.toContain("No exposure history yet.");
+    expect(section.textContent).not.toContain("No allocation history yet.");
     // No chart rendered on the honest-empty path.
     expect(section.querySelectorAll("svg").length).toBe(0);
+  });
+
+  it("keeps the three widgets when only the current read is empty", () => {
+    const { container } = renderPanel(
+      { ...EMPTY_EXPOSURE, allocationSeries: { points: [], gaps: [{ start: "2024-02-01", end: "2024-02-02", kind: "gap", days: 2 }] } },
+      [],
+    );
+    const section = container.querySelector('section[aria-label="Exposure"]')!;
+    expect(section.textContent).toContain("No exposure history yet.");
   });
 
   /** The ExposureByClass card: the element holding the "Exposure by asset class" title. */

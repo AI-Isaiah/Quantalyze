@@ -605,15 +605,15 @@ export function KpiStrip({
                 aria-label={`${label} delta vs current allocation: ${formatSignedDelta(delta, metricKey!)} (${sign})`}
               >
                 {/* Phase 170.1 (D-11, UI-SPEC V-2): the baseline is named on the
-                    line itself. Both spans are whitespace-nowrap so a signed
-                    figure never wraps mid-number at 390 px; only the suffix may
-                    drop to its own line. The tone stays on the figure alone. */}
+                    line itself. The figure is whitespace-nowrap so it never
+                    wraps mid-number at 390 px; the suffix may wrap, because on one line
+                    it ran into the next figure there (Phase 315). The tone stays on the figure alone. */}
                 <span
                   className={`whitespace-nowrap ${deltaPillClass(delta, direction, noiseFloor)}`}
                 >
                   {formatSignedDelta(delta, metricKey!)}
                 </span>
-                <span className="whitespace-nowrap text-text-muted">vs current allocation</span>
+                <span className="text-text-muted">vs current allocation</span>
               </div>
             ) : null}
             {sub ? (

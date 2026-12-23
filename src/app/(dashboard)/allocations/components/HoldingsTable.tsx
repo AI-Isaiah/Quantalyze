@@ -808,7 +808,7 @@ function LegacyHoldingsTable({
 
   return (
     <section className="mt-6 rounded-sm border border-border bg-surface">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Holdings</h3>
         <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted">
           <input
@@ -1165,7 +1165,7 @@ function DesignHoldingsTable({
 
   return (
     <section className="rounded-sm border border-border bg-surface">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Holdings</h3>
         {onShowRevokedChange ? (
           <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted">

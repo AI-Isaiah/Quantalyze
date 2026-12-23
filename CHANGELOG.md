@@ -1,12 +1,14 @@
 # Changelog
 
-## [0.133.162.81] - 2026-12-23 — Phase 315 APPPAGES (after #1618): one colour scale for risk
+## [0.133.162.81] - 2026-12-23 — Phase 315 APPPAGES (after #1618): My allocation, what waited for the held PRs
 
-HELD until #1618 is on main: it edits both files, and this branch contains it. No migration, no figure moves.
+HELD until #1618 is on main: it edits the same files, and this branch contains it. No migration, no figure moves.
 
 ### Changed
 - **The same number no longer reads as good on Risk and as concentrated on Scenario.** The Risk correlation grid uses the scenario heatmap's colours: burnt orange for a high correlation, teal for a hedge. It drew +1 in the brand green.
 - **A strategy that lowers the book's risk is no longer drawn in loss red.** In "Risk by strategy" a share of the risk is neutral ink and a negative share takes the accent.
+- **An empty book says once that there are no positions.** Holdings showed three empty boxes for exposure.
+- **On a phone, headings no longer run into the text beside them:** the Holdings filter, the "vs current allocation" line under the scenario figures, and the buttons under the tabs.
 
 ### Notes
 - The average correlation in the Scenario figures is still green above zero. `KpiStrip.tsx` is edited by held PR #1604, so that change waits for it.

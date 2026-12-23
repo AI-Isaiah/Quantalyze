@@ -834,7 +834,7 @@ export function AllocationsTabs(
             the tablist and Export on ONE line, and the tablist (a shrinking
             sm:basis-auto item) scrolls inside itself when its tabs do not
             fit rather than wrapping (GC-01, 2026-09-30). */}
-        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-1 sm:flex-nowrap">
+        <div className="ml-auto flex min-w-0 max-w-full flex-wrap items-center justify-end gap-x-1 gap-y-3 sm:flex-nowrap">
           {/* NAV-02 (Phase 45) / GC-01 (2026-09-30) — CSS-first horizontally-
               scrollable tab strip at EVERY width, so all three surfaces stay
               reachable on a phone (no tab dropped) and the strip never wraps.
