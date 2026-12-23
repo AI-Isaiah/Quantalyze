@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.54] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of bd62eb52
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51311868847`, after the PROD apply of merge `bd62eb52`: sha256 `dcea6606…` → `819de9a4…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 164 → 164, distinct function names 162 → 162, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223050000_founder_intro_names_its_kind.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.53 → 0.133.162.54.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=373 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 164 — MATCH 161, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51311868847` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51311868847` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.53] - 2026-12-23 — The founder can send introductions and save match decisions again
 
 **Merging applies one migration to TEST and then to PROD.** It re-creates one server-only function and changes one foreign key. No row is changed. The analytics service deploys too.

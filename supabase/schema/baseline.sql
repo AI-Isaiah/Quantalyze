@@ -12291,10 +12291,11 @@ BEGIN
 
   INSERT INTO match_decisions (
     allocator_id, strategy_id, original_strategy_id, candidate_id, decision,
-    founder_note, contact_request_id, decided_by
+    founder_note, contact_request_id, decided_by, kind
   ) VALUES (
     p_allocator_id, p_strategy_id, p_original_strategy_id, p_candidate_id, 'sent_as_intro',
-    p_admin_note, v_new_cr_id, p_decided_by
+    p_admin_note, v_new_cr_id, p_decided_by,
+    (CASE WHEN p_original_strategy_id IS NULL THEN 'voluntary_add' ELSE 'bridge_recommended' END)::match_decision_kind
   )
   ON CONFLICT (allocator_id, strategy_id) WHERE decision = 'sent_as_intro' DO NOTHING
   RETURNING id INTO v_decision_id;
@@ -19209,7 +19210,7 @@ ALTER TABLE ONLY "public"."match_decisions"
 
 
 ALTER TABLE ONLY "public"."match_decisions"
-    ADD CONSTRAINT "match_decisions_candidate_id_fkey" FOREIGN KEY ("candidate_id") REFERENCES "public"."match_candidates"("id");
+    ADD CONSTRAINT "match_decisions_candidate_id_fkey" FOREIGN KEY ("candidate_id") REFERENCES "public"."match_candidates"("id") ON DELETE SET NULL;
 
 
 
