@@ -58,7 +58,7 @@ vi.mock("@/lib/factsheet/allocator-portfolio-payload", async (importOriginal) =>
     typeof import("@/lib/factsheet/allocator-portfolio-payload")
   >()),
   buildAllocatorPortfolioFactsheetPayload: () =>
-    builder.refuse ? null : { stub: true },
+    builder.refuse ? null : { dates: [], strategyMetrics: {} },
 }));
 
 afterEach(() => {
