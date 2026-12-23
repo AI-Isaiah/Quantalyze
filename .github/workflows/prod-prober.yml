@@ -445,6 +445,11 @@ jobs:
       # and a fresh issue is the one GitHub event that emails a human. The old
       # shape (one forever-open issue) turned every outage after the first into a
       # comment nobody was told about.
+      # ⭐ Phase 310: one incident stayed open for 62 days and hid later defects under
+      # 407 equal comments. A run now comments only when the SET of defects changed, and
+      # each new defect raises one Sentry alert (`scripts/probe-alert.mjs`). The alert
+      # goes through the analytics service. While that service is down the alert is owed:
+      # a separate issue says so, every run sends it again, and the incident stays open.
       # `steps.probe.outputs.status != ''` keeps the guard keyed on the MEASURED
       # status: a probe that never published one is not a clean reading, so it can
       # never close an incident.
@@ -463,6 +468,10 @@ jobs:
           PROBE_STATUS: ${{ steps.probe.outputs.status }}
           ARM_INPUT: ${{ inputs.arm }}
           MODE_INPUT: ${{ inputs.mode }}
+          # Phase 310: a NEW defect also reaches the founder through Sentry, by way of
+          # the analytics service. scripts/probe-alert.mjs owns the once-per-defect rule.
+          ANALYTICS_BASE_URL: ${{ vars.ANALYTICS_BASE_URL || 'https://quantalyze-analytics-production.up.railway.app' }}
+          ANALYTICS_SERVICE_KEY: ${{ secrets.ANALYTICS_SERVICE_KEY }}
         with:
           script: |
             const fs = require("node:fs");
@@ -471,6 +480,9 @@ jobs:
             const { RUN_ID, REPO_NAME, HEAD_SHA, LOG_PATH, PROBE_STATUS, ARM_INPUT, MODE_INPUT } = process.env;
             const incident = await import(
               pathToFileURL(path.join(process.env.GITHUB_WORKSPACE, "scripts/prod-prober/incident.mjs")).href
+            );
+            const probeAlert = await import(
+              pathToFileURL(path.join(process.env.GITHUB_WORKSPACE, "scripts/probe-alert.mjs")).href
             );
             const today = new Date().toISOString().slice(0, 10);
             const dedupLabel = "prod-prober";
@@ -492,27 +504,62 @@ jobs:
               per_page: 1,
             });
             const openIssue = existing.length > 0 ? existing[0] : null;
-            const action = incident.decideIncidentAction({
-              status: PROBE_STATUS,
-              armInput: ARM_INPUT,
-              mode: MODE_INPUT,
-              openIssue,
-            });
+            const run = { status: PROBE_STATUS, armInput: ARM_INPUT, mode: MODE_INPUT, openIssue };
+            let action = incident.decideIncidentAction(run);
+            let settled = null;
+            if (action !== "none") {
+              settled = await probeAlert.settleFindings({
+                probe: "prod_prober",
+                findings: action === "close" ? [] : incident.defectLines(log),
+                issueBody: openIssue?.body,
+                runUrl,
+                baseUrl: process.env.ANALYTICS_BASE_URL,
+                serviceKey: process.env.ANALYTICS_SERVICE_KEY,
+                warn: (m) => core.warning(m),
+              });
+              await probeAlert.reportChannel({
+                github,
+                repo: { owner: context.repo.owner, repo: context.repo.repo },
+                probe: "prod_prober",
+                ...settled,
+                runUrl,
+              });
+              // An incident whose alert never got out stays open, so the next run sends it.
+              if (action === "close" && settled.delivery === "owed") action = "none";
+              if (action === "comment") {
+                action = incident.decideIncidentAction({ ...run, changed: settled.changed });
+              }
+            }
             core.info(`incident action: ${action}`);
+            const note = settled?.note ?? "";
+            if (settled && openIssue && action !== "close") {
+              const body = probeAlert.writeState(openIssue.body, settled.state);
+              if (body !== openIssue.body) {
+                await github.rest.issues.update({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: openIssue.number,
+                  body,
+                });
+              }
+            }
 
             if (action === "comment") {
               await github.rest.issues.createComment({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 issue_number: openIssue.number,
-                body: incident.stillFailingComment({ today, headSha: HEAD_SHA, detail, runUrl }),
+                body: incident.stillFailingComment({ today, headSha: HEAD_SHA, note, detail, runUrl }),
               });
             } else if (action === "open") {
               await github.rest.issues.create({
                 owner: context.repo.owner,
                 repo: context.repo.repo,
                 title: incident.incidentTitle({ defectCount, today }),
-                body: incident.openBody({ detail, runUrl, headSha: HEAD_SHA, dedupLabel }),
+                body: probeAlert.writeState(
+                  incident.openBody({ note, detail, runUrl, headSha: HEAD_SHA, dedupLabel }),
+                  settled.state,
+                ),
                 labels: [dedupLabel, "p1"],
               });
             } else if (action === "close") {

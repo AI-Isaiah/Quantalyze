@@ -933,9 +933,9 @@ export function AllocatorMatchQueue({ allocatorId }: { allocatorId: string }) {
           candidate={sendIntroFor}
           alreadySent={sentStrategyIds.has(sendIntroFor.strategy_id)}
           onClose={() => setSendIntroFor(null)}
-          onSuccess={(emailWarning) => {
+          onSuccess={(noEmail) => {
             setSendIntroFor(null);
-            if (emailWarning) {
+            if (noEmail) {
               // D-17: the same name rule as the panel's own heading.
               const strategy = displayStrategyName(sendIntroFor.strategies, {
                 visible: isDiscoveryVisible(sendIntroFor.strategies ?? {}, null),

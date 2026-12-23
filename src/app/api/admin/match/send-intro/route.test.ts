@@ -86,10 +86,12 @@ const rpcState = vi.hoisted<{
 const auditCalls = vi.hoisted<Array<{ userId: string; event: unknown }>>(
   () => [],
 );
+const auditControl = vi.hoisted(() => ({ reject: false }));
 const dispatchCalls = vi.hoisted<{ count: number }>(() => ({ count: 0 }));
 const dispatchControl = vi.hoisted<{
   rejectAllocator: boolean;
-}>(() => ({ rejectAllocator: false }));
+  configured: boolean;
+}>(() => ({ rejectAllocator: false, configured: true }));
 const afterRan = vi.hoisted<{ ran: boolean; task: Promise<unknown> | null }>(
   () => ({ ran: false, task: null }),
 );
@@ -163,15 +165,13 @@ vi.mock("@/lib/audit", () => ({
     userId: string,
     event: unknown,
   ) => {
-    if (auditControl.fail) throw new Error("audit down");
+    if (auditControl.reject) throw new Error("audit down");
     auditCalls.push({ userId, event });
   },
 }));
 
-const emailState = vi.hoisted(() => ({ configured: true }));
-const auditControl = vi.hoisted(() => ({ fail: false }));
 vi.mock("@/lib/email", () => ({
-  isEmailConfigured: () => emailState.configured,
+  isEmailConfigured: () => dispatchControl.configured,
   notifyAllocatorOfAdminIntro: async () => {
     dispatchCalls.count += 1;
     if (dispatchControl.rejectAllocator) {
@@ -405,13 +405,13 @@ function resetState() {
   rpcState.error = null;
   auditCalls.length = 0;
   dispatchCalls.count = 0;
+  auditControl.reject = false;
+  dispatchControl.configured = true;
   afterRan.ran = false;
   afterRan.task = null;
   dispatchControl.rejectAllocator = false;
   sentryCalls.length = 0;
   adminClientCalls.count = 0;
-  emailState.configured = true;
-  auditControl.fail = false;
 }
 
 describe("POST /api/admin/match/send-intro — auth + CSRF + RFC 7235 (P444)", () => {
@@ -980,11 +980,47 @@ describe("POST /api/admin/match/send-intro — success path", () => {
     expect(event.metadata).not.toHaveProperty("admin_note");
   });
 
-  it("returns 500 when RPC fails", async () => {
-    rpcState.error = { message: "rpc broke" };
+  it("a failed audit write still sends the emails and warns", async () => {
+    // WHY: the introduction is stored and cannot be sent again, so skipping the
+    // emails here would leave both sides without any word of it.
+    auditControl.reject = true;
+    const { POST } = await importRoute();
+    const res = await POST(makeReq());
+    expect(res.status).toBe(207);
+    expect((await res.json()).audit_warning).toMatch(/audit record could not be written/);
+    expect(afterRan.ran).toBe(true);
+  });
+
+  it.each([
+    ["a first send", false, false, 200],
+    ["a repeat", true, false, 200],
+    ["a first send whose audit write fails", false, true, 207],
+    ["a repeat whose audit write fails", true, true, 207],
+  ])("%s says when no email can go out", async (_label, was_already_sent, auditFails, status) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    rpcState.data = [{ contact_request_id: "cr-1", match_decision_id: "md-1", was_already_sent }];
+    auditControl.reject = auditFails;
+    const { POST } = await importRoute();
+    for (const configured of [false, true]) {
+      dispatchControl.configured = configured;
+      const res = await POST(makeReq());
+      expect(res.status).toBe(status);
+      expect((await res.json()).email_configured).toBe(configured);
+    }
+    vi.restoreAllMocks();
+  });
+
+  it("returns 500 when RPC fails, and reports it without the row's values", async () => {
+    // WHY: a founder introduction that can never be recorded must reach somebody.
+    rpcState.error = { message: "rpc broke", code: "23502", details: "DETAILS-SENTINEL" } as never;
     const { POST } = await importRoute();
     const res = await POST(makeReq());
     expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Failed to send intro" });
+    expect(sentryCalls).toHaveLength(1);
+    expect(sentryCalls[0].options.tags.gate).toBe("rpc_error");
+    expect(String(sentryCalls[0].err)).toContain("23502");
+    expect(String(sentryCalls[0].err)).not.toContain("DETAILS-SENTINEL");
   });
 
   // audit-2026-05-07 fix-loop red-team MED conf 8 — emit intro.send_failed
@@ -1157,55 +1193,5 @@ describe("NEW-C34-03 — was_already_sent emits intro.resend_noop not intro.send
     expect(auditCalls.length).toBe(1);
     const event = auditCalls[0].event as { action: string };
     expect(event.action).toBe("intro.send");
-  });
-});
-
-// Phase 311 D-09: the mails go out after the response, so the answer itself must
-// say when none will.
-describe("POST /api/admin/match/send-intro - email_warning", () => {
-  beforeEach(() => {
-    resetState();
-    vi.resetModules();
-  });
-
-  const WARNING = "Intro recorded but no email was sent.";
-
-  async function send() {
-    const { POST } = await importRoute();
-    const res = await POST(makeReq());
-    return { status: res.status, warning: (await res.json()).email_warning };
-  }
-
-  it("is absent when a mail sender is configured", async () => {
-    expect(await send()).toEqual({ status: 200, warning: undefined });
-  });
-
-  it("is set when no mail sender is configured", async () => {
-    emailState.configured = false;
-    expect(await send()).toEqual({ status: 200, warning: WARNING });
-  });
-
-  it.each([
-    [false, WARNING],
-    [true, undefined],
-  ])("on a repeat with a sender configured=%s it is %j", async (configured, warning) => {
-    emailState.configured = configured;
-    rpcState.data = [
-      { contact_request_id: "cr-1", match_decision_id: "md-1", was_already_sent: true },
-    ];
-    expect(await send()).toEqual({ status: 200, warning });
-    // The same repeat when its audit write fails.
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    auditControl.fail = true;
-    expect(await send()).toEqual({ status: 207, warning });
-    vi.restoreAllMocks();
-  });
-
-  it("is set when the audit write fails, because that path returns before the mails", async () => {
-    vi.spyOn(console, "error").mockImplementation(() => {});
-    auditControl.fail = true;
-    expect(await send()).toEqual({ status: 207, warning: WARNING });
-    expect(dispatchCalls.count).toBe(0);
-    vi.restoreAllMocks();
   });
 });

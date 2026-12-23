@@ -35,7 +35,7 @@ const REPO = process.cwd();
 
 const PARTNER_IMPORT = join(
   REPO,
-  "src/app/(dashboard)/admin/partner-import/page.tsx",
+  "src/app/(dashboard)/admin/partner-import/PartnerImportForm.tsx",
 );
 const USERS = join(REPO, "src/app/(dashboard)/admin/users/page.tsx");
 const USER_DETAIL = join(
@@ -49,7 +49,7 @@ const FOR_QUANTS_LEADS = join(
 // OUT-OF-SCOPE contrast: a DATA page that must STAY wide (no inner cap).
 const PARTNER_ROI = join(
   REPO,
-  "src/app/(dashboard)/admin/partner-roi/page.tsx",
+  "src/app/(dashboard)/admin/partner-roi/PartnerRoiSimulator.tsx",
 );
 
 const CAP = "max-w-[1100px]";

@@ -21,7 +21,7 @@ import { PageHeader } from "@/components/layout/PageHeader";
 import { CompareTable } from "@/components/strategy/CompareTable";
 import { CompareEquityOverlay } from "@/components/strategy/CompareEquityOverlay";
 import { CompareCorrelationMatrix } from "@/components/strategy/CompareCorrelationMatrix";
-import type { Strategy, StrategyAnalytics } from "@/lib/types";
+import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import { COMPARE_MAX_ITEMS, compareHref } from "@/lib/compare-href";
 import { CompareAddStrategy } from "./CompareAddStrategy";
 import {
@@ -109,13 +109,13 @@ export default async function ComparePage({
             // Phase 252: the options-book reason, live and last-success, as two `->>` text
             // aliases appended here for the same reason. The closed-vocabulary scalar is
             // read, never the flags blob.
-            // Phase 297 (2026-12-20): the strategies half is the public projection plus
-            // `api_key_id`, never a wildcard. A wildcard names `aum` and the three blobs, and
+            // Phase 297 (2026-12-20): the strategies half is the public projection,
+            // never a wildcard. A wildcard names `aum` and the three blobs, and
             // the PR-3 revoke would refuse the whole read with 42501 for every allocator.
             // Compare renders no dollar figure (no compare component reads `aum`), so the page
             // needs no gated read either.
             .select(
-              `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
+              `${STRATEGY_PUBLIC_COLUMNS}, strategy_analytics (${COMPARE_ANALYTICS_COLUMNS}, record_observations:metrics_json->record_observations, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason)`,
             )
             .in("id", strategyIds),
         )
@@ -157,7 +157,7 @@ export default async function ComparePage({
   const figureRecords = new Map<string, FigureRecord>();
 
   const strategyItems = ((strategiesRes as { data: unknown[] | null }).data ?? []).map((s) => {
-    const strat = s as Strategy & { strategy_analytics: unknown };
+    const strat = s as PublicStrategy & { strategy_analytics: unknown };
     const row = extractAnalytics(strat.strategy_analytics) as
       | CompareProjectedRow
       | null;
@@ -215,7 +215,7 @@ export default async function ComparePage({
 
     return {
       kind: "strategy" as const,
-      strategy: strat as Strategy,
+      strategy: strat as PublicStrategy,
       // Phase 159 (159-03 / RANK-02): the read above is now a PARTIAL
       // projection, so compose it over EMPTY_ANALYTICS — defaults first,
       // fetched columns second. Downstream reads are typed `StrategyAnalytics`

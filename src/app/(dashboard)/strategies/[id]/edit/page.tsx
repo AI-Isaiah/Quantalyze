@@ -6,7 +6,7 @@ import { StrategyNameBlock } from "@/components/strategy/StrategyNameBlock";
 import { ApiKeyManager } from "@/components/strategy/ApiKeyManager";
 import { CsvStrategyEditNote } from "@/components/strategy/CsvStrategyEditNote";
 import { KeyPermissionBadge } from "@/components/connect/KeyPermissionBadge";
-import type { Strategy } from "@/lib/types";
+import type { OwnerStrategy } from "@/lib/types";
 import { publicNamePreview } from "@/lib/strategy-display";
 import {
   readCompositeMemberKeyIds,
@@ -15,7 +15,7 @@ import {
 } from "@/lib/strategy-shape";
 import { readOwnerCompositeHistory } from "@/lib/compute-jobs-read";
 import { captureToSentry } from "@/lib/sentry-capture";
-import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
+import { STRATEGY_OWNER_COLUMNS } from "@/lib/constants";
 import { readViewerAum } from "@/lib/dollar-figures";
 import { holdCapture } from "@/lib/hold-capture";
 import type { SupabaseClient } from "@supabase/supabase-js";
@@ -67,10 +67,10 @@ export default async function EditStrategyPage({
   // (api-key-id-owner-read-pin.test.ts) reads it from this select.
   const { data: strategy } = await supabase
     .from("strategies")
-    .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id`)
+    .select(`${STRATEGY_OWNER_COLUMNS}, api_key_id`)
     .eq("id", id)
     .eq("user_id", user.id)
-    .single<Strategy & { source: string | null }>();
+    .single<OwnerStrategy & { source: string | null }>();
 
   if (!strategy) {
     return (

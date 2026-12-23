@@ -800,6 +800,37 @@ probe_function_denial_survives() {
   fi
 }
 
+# --- the lane's ports on a hosted runner (Phase 310) ----------------------------
+# Nine boots failed with "address already in use" on fresh runners. Every lane port
+# lies in the range Linux takes OUTGOING ports from, and the image pulls just before
+# the bind open many outgoing connections. Reserving the ports takes them out of that
+# range. A socket opened before the reservation keeps its port; log_port_holders then
+# names it.
+lane_ports() {
+  sed -nE 's/^(shadow_)?port = ([0-9]+)$/\2/p' "$CONFIG_TOML" | sort -un | paste -sd, -
+}
+
+reserve_lane_ports() {
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  local key="net.ipv4.ip_local_reserved_ports" ports current
+  ports="$(lane_ports)"
+  if [ -z "$ports" ]; then
+    echo "FATAL: no port could be read from ${CONFIG_TOML}, so the lane's ports cannot be reserved." >&2
+    exit 1
+  fi
+  current="$(sysctl -n "$key")"
+  sudo sysctl -w "${key}=${current:+${current},}${ports}"
+}
+
+log_port_holders() {
+  [ "${GITHUB_ACTIONS:-}" = "true" ] || return 0
+  echo "[local-stack] who holds a lane port after the failed start:" >&2
+  sudo ss -Htanp | awk -v ports="$(lane_ports)" '
+    BEGIN { n = split(ports, p, ","); for (i = 1; i <= n; i++) want[p[i]] = 1 }
+    { port = $4; sub(/.*:/, "", port); if (port in want) { print "  " $0; found = 1 } }
+    END { if (!found) print "  nothing" }' >&2 || true
+}
+
 # --- commands -----------------------------------------------------------------
 cmd_up() {
   local with_schema=1
@@ -829,8 +860,14 @@ cmd_up() {
 
   generate_stack_config
   arm_teardown
+  reserve_lane_ports
   log "starting supabase local stack (project_id=${PROJECT_ID})"
-  sb start
+  local rc=0
+  sb start || rc=$?
+  if [ "$rc" -ne 0 ]; then
+    log_port_holders
+    exit "$rc"
+  fi
   write_env_handoff
   assert_lane_pg_image
   probe_function_denial_survives

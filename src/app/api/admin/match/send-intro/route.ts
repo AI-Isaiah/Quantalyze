@@ -34,8 +34,6 @@ import { NO_STORE_HEADERS } from "@/lib/api/headers";
 // JSON body is capped via Content-Length (M-0284).
 const ADMIN_NOTE_MAX = 4000;
 const MAX_JSON_BODY_BYTES = 32_000;
-/** Shown by the match queue, which tells the admin to write to both sides. */
-const NO_EMAIL_WARNING = "Intro recorded but no email was sent.";
 
 // audit-2026-05-07 fix-loop — Allowable shape post-validation. The runtime guards
 // narrow the optional fields to required strings; codify that in a typed shape
@@ -471,6 +469,14 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
 
   if (error) {
     console.error("[api/admin/match/send-intro] RPC error:", error);
+    // Every founder introduction once failed here and only the log knew.
+    // Code + message only: `details` can carry the failing row.
+    captureToSentry(
+      new Error(
+        `[api/admin/match/send-intro] send_intro_with_decision failed: ${error.code} ${error.message}`,
+      ),
+      { tags: { area: "send-intro", gate: "rpc_error" }, level: "error" },
+    );
     // audit-2026-05-07 fix-loop red-team (MED conf 8) — emit a
     // user-attributable audit row on RPC failure so a 500-storm is
     // forensically visible (an admin abusing the endpoint or a
@@ -572,6 +578,36 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
+  // Before the audit write: the introduction is stored either way, so a failed audit
+  // must not also keep the emails from going out.
+  //
+  // audit-2026-05-07 fix-loop C-0049 — Dispatch emails on first-time sends.
+  // Vercel Functions suspend the worker as soon as the response is returned,
+  // so `void dispatchAdminIntroEmails(...)` may NEVER execute the inner
+  // Resend HTTP calls. Use next/server `after()` — the Vercel-blessed
+  // mechanism for post-response work — so the dispatch runs to completion
+  // after the response flushes.
+  //
+  // audit-2026-05-07 fix-loop red-team (MED conf 8) — after-client lifetime.
+  // Do NOT capture the request-scoped `admin` instance in the after()
+  // closure: Fluid Compute / Node serverless freeze may tear down the
+  // request-scoped fetch agents before dispatchAdminIntroEmails finishes
+  // its profile/strategy queries (silent dispatch failure that the route
+  // reports 200 on). dispatchAdminIntroEmails now constructs its OWN
+  // service-role client whose lifetime is the after() task.
+  if (!wasAlreadySent) {
+    const allocatorId = body.allocator_id;
+    const strategyId = body.strategy_id;
+    const founderNote = body.admin_note;
+    after(() =>
+      dispatchAdminIntroEmails({
+        allocatorId,
+        strategyId,
+        founderNote,
+      }),
+    );
+  }
+
   if (row?.contact_request_id && user?.id) {
     const auditEvent = wasAlreadySent
       ? {
@@ -627,41 +663,12 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
           contact_request_id: row.contact_request_id,
           match_decision_id: row?.match_decision_id ?? null,
           note_applied: !wasAlreadySent,
+          email_configured: isEmailConfigured(),
           audit_warning: "Intro committed but the audit record could not be written. Add the audit entry by hand; do not re-send.",
-          // A first send returns here before the mails are dispatched below.
-          email_warning:
-            wasAlreadySent && isEmailConfigured() ? undefined : NO_EMAIL_WARNING,
         },
         { status: 207, headers: NO_STORE_HEADERS },
       );
     }
-  }
-
-  // audit-2026-05-07 fix-loop C-0049 — Dispatch emails on first-time sends.
-  // Vercel Functions suspend the worker as soon as the response is returned,
-  // so `void dispatchAdminIntroEmails(...)` may NEVER execute the inner
-  // Resend HTTP calls. Use next/server `after()` — the Vercel-blessed
-  // mechanism for post-response work — so the dispatch runs to completion
-  // after the response flushes.
-  //
-  // audit-2026-05-07 fix-loop red-team (MED conf 8) — after-client lifetime.
-  // Do NOT capture the request-scoped `admin` instance in the after()
-  // closure: Fluid Compute / Node serverless freeze may tear down the
-  // request-scoped fetch agents before dispatchAdminIntroEmails finishes
-  // its profile/strategy queries (silent dispatch failure that the route
-  // reports 200 on). dispatchAdminIntroEmails now constructs its OWN
-  // service-role client whose lifetime is the after() task.
-  if (!wasAlreadySent) {
-    const allocatorId = body.allocator_id;
-    const strategyId = body.strategy_id;
-    const founderNote = body.admin_note;
-    after(() =>
-      dispatchAdminIntroEmails({
-        allocatorId,
-        strategyId,
-        founderNote,
-      }),
-    );
   }
 
   return NextResponse.json(
@@ -678,8 +685,9 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       // did not apply the new note (was_already_sent=true → RPC returned the
       // old row unchanged, note was silently dropped).
       note_applied: !wasAlreadySent,
-      // Also on a repeat: with no sender, no mail ever went out for this intro.
-      email_warning: isEmailConfigured() ? undefined : NO_EMAIL_WARNING,
+      // Without a mail provider nobody is notified; the panel says so, also on a
+      // repeat: no mail ever went out for this intro.
+      email_configured: isEmailConfigured(),
     },
     { headers: NO_STORE_HEADERS },
   );

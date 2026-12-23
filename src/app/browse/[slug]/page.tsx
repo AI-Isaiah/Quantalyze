@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { notFound } from "next/navigation";
 import { Breadcrumb } from "@/components/layout/Breadcrumb";
 import { Disclaimer } from "@/components/ui/Disclaimer";
 import { InfoBanner } from "@/components/ui/InfoBanner";
@@ -16,10 +17,10 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const cat = DISCOVERY_CATEGORIES.find((c) => c.slug === slug);
-  const name = cat?.name ?? slug;
+  if (!cat) notFound();
   return {
-    title: `${name} — Browse Verified Strategies`,
-    description: cat?.description ?? "Exchange-verified quant strategies.",
+    title: `${cat.name} — Browse Verified Strategies`,
+    description: cat.description,
   };
 }
 
@@ -29,8 +30,9 @@ export default async function PublicCategoryPage({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  const cat = DISCOVERY_CATEGORIES.find((c) => c.slug === slug);
-  const meta = cat ?? { name: slug, slug, description: "" };
+  const meta = DISCOVERY_CATEGORIES.find((c) => c.slug === slug);
+  // 311 D-14: an unknown category is not an empty one.
+  if (!meta) notFound();
 
   // Category-scoped peer-percentile ranks fetched alongside the rows so the
   // StrategyTable's active-sort-column `Pnn` suffix renders. getPercentiles

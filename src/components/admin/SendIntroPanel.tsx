@@ -12,8 +12,8 @@ interface Props {
   candidate: CandidateRow;
   alreadySent: boolean;
   onClose: () => void;
-  /** `emailWarning` is set when the intro was recorded but no mail went out. */
-  onSuccess: (emailWarning?: string) => void;
+  /** `noEmail`: the intro is recorded but no mail went out. */
+  onSuccess: (noEmail: boolean) => void;
 }
 
 type Holding = { id: string; name: string };
@@ -31,6 +31,8 @@ export function SendIntroPanel({
   const [note, setNote] = useState(candidate.reasons[0] || "");
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The introduction is stored, but the founder still has something to do.
+  const [notice, setNotice] = useState<{ text: string; noEmail: boolean } | null>(null);
 
   // Phase 5 — holdings dropdown state
   const [holdings, setHoldings] = useState<Holding[] | null>(null);
@@ -92,6 +94,7 @@ export function SendIntroPanel({
   const holdingsLoading = holdings === null && holdingsError === null;
   const canSubmit =
     !alreadySent &&
+    !notice &&
     !submitting &&
     !holdingsEmpty &&
     !holdingsLoading &&
@@ -126,14 +129,21 @@ export function SendIntroPanel({
       if (!res.ok) {
         throw new Error(body.error || "Failed to send intro");
       }
+      const noEmail = body.email_configured === false;
       if (body.was_already_sent) {
         setError(
-          body.email_warning
+          noEmail
             ? "This intro is already recorded, but no email went out for it. Tell the allocator and the manager yourself."
             : "Intro already exists for this allocator × strategy pair. No new message sent.",
         );
       } else {
-        onSuccess(body.email_warning);
+        const todo = [
+          body.audit_warning,
+          noEmail &&
+            "Intro recorded. No email went out, so tell the allocator and the manager yourself.",
+        ].filter(Boolean);
+        if (todo.length > 0) setNotice({ text: todo.join(" "), noEmail });
+        else onSuccess(false);
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Unknown error");
@@ -142,12 +152,15 @@ export function SendIntroPanel({
     }
   }
 
+  // After a stored introduction, closing must also refresh the queue.
+  const close = notice ? () => onSuccess(notice.noEmail) : onClose;
+
   return (
     <div className="fixed inset-0 z-50 flex justify-end">
       {/* Backdrop */}
       <div
         className="absolute inset-0 bg-black/40"
-        onClick={onClose}
+        onClick={close}
         aria-label="Close"
       />
       {/* Slide-out panel */}
@@ -167,7 +180,7 @@ export function SendIntroPanel({
             </h2>
           </div>
           <button
-            onClick={onClose}
+            onClick={close}
             className="text-text-muted hover:text-text-primary transition-colors"
             aria-label="Close"
           >
@@ -272,6 +285,9 @@ export function SendIntroPanel({
           {error && (
             <p className="text-small text-negative">{error}</p>
           )}
+          {notice && (
+            <p role="status" className="text-small text-text-primary">{notice.text}</p>
+          )}
 
           <div className="flex items-center gap-2">
             <Button
@@ -284,10 +300,10 @@ export function SendIntroPanel({
             <Button
               type="button"
               variant="ghost"
-              onClick={onClose}
+              onClick={close}
               disabled={submitting}
             >
-              Cancel
+              {notice ? "Done" : "Cancel"}
             </Button>
           </div>
         </form>

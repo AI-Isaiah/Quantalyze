@@ -165,6 +165,30 @@ describe("SendIntroPanel — submit guards (M-0388)", () => {
   });
 });
 
+describe("SendIntroPanel — a stored introduction that needs follow-up", () => {
+  it.each([
+    ["no mail provider", { email_configured: false }, /^Intro recorded\. No email went out, so tell the allocator and the manager yourself\.$/, true],
+    ["a missing audit record", { email_configured: true, audit_warning: "Add the audit entry by hand." }, /^Add the audit entry by hand\.$/, false],
+    ["both", { email_configured: false, audit_warning: "Add the audit entry by hand." }, /^Add the audit entry by hand\. Intro recorded\. No email went out/, true],
+  ])("%s is shown, and closing then refreshes the queue", async (_label, body, text, noEmail) => {
+    // WHY: closing at once would read as "sent" while nobody has heard of it.
+    installRoutedFetch({ holdings: [{ id: "h1", name: "Old Strat" }], sendResponse: { ok: true, body } });
+    const { onSuccess, onClose } = renderPanel();
+    await screen.findByRole("combobox");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /send intro/i }));
+    });
+    expect(await screen.findByRole("status")).toHaveTextContent(text);
+    expect(onSuccess).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: /send intro/i })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: "Done" }));
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    expect(onSuccess).toHaveBeenCalledWith(noEmail);
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
 describe("SendIntroPanel — holdings fetch/state (M-0389)", () => {
   it("surfaces an error banner when the holdings fetch fails (500)", async () => {
     installRoutedFetch({ holdingsFail: true });
@@ -266,12 +290,12 @@ describe("SendIntroPanel - empty holdings copy (D-04)", () => {
 // Phase 311 D-09: a recorded intro is not a sent message. Without a sender no
 // mail ever went out, also when the first answer was lost.
 describe("SendIntroPanel - an intro that is already recorded", () => {
-  it("a repeat whose answer carries email_warning tells the admin to tell both sides", async () => {
+  it("a repeat without a mail sender tells the admin to tell both sides", async () => {
     installRoutedFetch({
       holdings: [{ id: "h1", name: "Old Strat" }],
       sendResponse: {
         ok: true,
-        body: { was_already_sent: true, email_warning: "Intro recorded but no email was sent." },
+        body: { was_already_sent: true, email_configured: false },
       },
     });
     const { onSuccess } = renderPanel();
