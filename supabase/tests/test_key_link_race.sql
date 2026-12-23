@@ -404,13 +404,13 @@ $f$;
 DO $$
 DECLARE
   v_other uuid[] := pg_temp.slow_drafts(1, 1, 0);
-  v_heavy uuid[] := pg_temp.slow_drafts(2, 1, 5);
+  v_heavy uuid[] := pg_temp.slow_drafts(2, 1, 30);
   v_answer text;
 BEGIN
   -- The order is random: the heavy draft comes first in every second run and ends it. Twenty times in a row is one in a million.
   FOR i IN 1..20 LOOP
     COMMIT;
-    v_answer := pg_temp.nightly_run('1s');
+    v_answer := pg_temp.nightly_run('3s');  -- all but the heavy draft must fit, also on a busy machine
     IF v_answer NOT LIKE '{%' OR (v_answer::jsonb -> 'blocked_drafts') IS DISTINCT FROM to_jsonb(v_heavy) THEN
       RAISE EXCEPTION 'TEST FAILED (KR10): a draft that runs into the statement timeout must be kept and named, and must not end the run with an error (answer %).', v_answer;
     END IF;
@@ -472,37 +472,42 @@ $$;
 
 -- ===== ARM KR13 - a run always tries one draft, however late it is =====
 -- Choosing and locking the drafts takes time too. Were the limit checked before the first draft, a run that is late there
--- would delete nothing, night after night. Two sessions hold one draft each, one after the other, for 4.6 s together.
+-- would delete nothing, night after night. Four sessions hold one draft each. Each lets go 1.1 s after the run was SEEN to wait
+-- for it, so the run is at least 4.4 s old at its first draft on any machine, and no single wait comes near its 3 s lock timeout.
 -- RED-UNDER: check the time before the first draft as well in 20261224056200.
 -- RED-UNDER-M: {"arm":"KR13","apply":[{"kind":"edit","file":"supabase/migrations/20261224056200_blocked_draft_does_not_stop_the_sweep.sql","find":"    IF deleted_drafts + cardinality(blocked_drafts) > 0 AND clock_timestamp()","replace":"    IF clock_timestamp()","occurrences":1}]}
 DO $$
 DECLARE
   cs text := format('host=127.0.0.1 port=%s dbname=%s user=%s', current_setting('port'), current_database(), current_user);
-  v_ids uuid[] := pg_temp.slow_drafts(6, 2, 0);
+  v_ids uuid[] := pg_temp.slow_drafts(6, 4, 0);
+  v_pid int;
   v_answer text;
   v_left int;
 BEGIN
   COMMIT;
-  PERFORM dblink_connect('kr_a', cs);
-  PERFORM dblink_connect('kr_b', cs);
   PERFORM dblink_connect('kr_n', cs);
-  PERFORM dblink_exec('kr_a', 'BEGIN');
-  PERFORM * FROM dblink('kr_a', format('SELECT id::text FROM strategies WHERE id = %L FOR UPDATE', v_ids[1])) AS x(v text);
-  PERFORM dblink_exec('kr_b', 'BEGIN');
-  PERFORM * FROM dblink('kr_b', format('SELECT id::text FROM strategies WHERE id = %L FOR UPDATE', v_ids[2])) AS x(v text);
+  SELECT x.p INTO v_pid FROM dblink('kr_n', 'SELECT pg_backend_pid()') AS x(p int);
+  FOR i IN 1..4 LOOP
+    PERFORM dblink_connect('kr_h' || i, cs);
+    PERFORM dblink_exec('kr_h' || i, 'BEGIN');
+    PERFORM * FROM dblink('kr_h' || i, format('SELECT id::text FROM strategies WHERE id = %L FOR UPDATE', v_ids[i])) AS x(v text);
+  END LOOP;
   PERFORM dblink_send_query('kr_n', 'SELECT to_jsonb(c)::text FROM cleanup_abandoned_wizard_drafts() c');
-  PERFORM pg_sleep(2.3);
-  PERFORM dblink_exec('kr_a', 'COMMIT');
-  PERFORM pg_sleep(2.3);
-  PERFORM dblink_exec('kr_b', 'COMMIT');
+  FOR i IN 1..4 LOOP
+    FOR n IN 1..1000 LOOP
+      EXIT WHEN EXISTS (SELECT 1 FROM pg_locks l WHERE l.pid = v_pid AND NOT l.granted);
+      PERFORM pg_sleep(0.01);
+    END LOOP;
+    PERFORM pg_sleep(1.1);
+    PERFORM dblink_exec('kr_h' || i, 'COMMIT');
+    PERFORM dblink_disconnect('kr_h' || i);
+  END LOOP;
   SELECT string_agg(x.v, ',') INTO v_answer FROM dblink_get_result('kr_n', false) AS x(v text);
   v_answer := COALESCE(v_answer, split_part(dblink_error_message('kr_n'), E'\n', 1));
-  PERFORM dblink_disconnect('kr_a');
-  PERFORM dblink_disconnect('kr_b');
   PERFORM dblink_disconnect('kr_n');
   SELECT count(*) INTO v_left FROM strategies WHERE id = ANY(v_ids);
-  IF v_left <> 1 OR v_answer NOT LIKE '{%' OR v_answer::jsonb -> 'stopped_early' IS DISTINCT FROM 'true'::jsonb THEN
-    RAISE EXCEPTION 'TEST FAILED (KR13): a run that is already late must still take one of the two drafts and say that it stopped early (answer %, left % expected 1).', v_answer, v_left;
+  IF v_left <> 3 OR v_answer NOT LIKE '{%' OR v_answer::jsonb -> 'stopped_early' IS DISTINCT FROM 'true'::jsonb THEN
+    RAISE EXCEPTION 'TEST FAILED (KR13): a run that is already late must still take one of the four drafts and say that it stopped early (answer %, left % expected 3).', v_answer, v_left;
   END IF;
 END
 $$;
