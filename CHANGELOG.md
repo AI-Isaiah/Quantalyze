@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.162.45] - 2026-12-23 — Phase 310 CISTABLE: the landing page no longer waits for its three database figures
+
+### Fixed
+- **A visitor sees the landing page at once, also when the database does not answer.** The page read three figures (verified strategies, AUM tracked, introductions) before it sent anything, and a failed read is retried for about 7 seconds, so the headline and the buttons waited too. The figures now stream in behind the page (`src/app/(marketing)/page.tsx`).
+
+### Notes
+- Until a figure is read, and when it cannot be read, it shows the same dash as before, never a 0. Failed reads are logged and reported to Sentry as before.
+- With JavaScript switched off the three figures stay dashes, because the browser swaps streamed content in with a script.
+- `/browse` still waits for its read: the category list is that read.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
