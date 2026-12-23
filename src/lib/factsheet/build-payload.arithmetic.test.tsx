@@ -108,9 +108,8 @@ const DENSE: DailyReturn[] = [
 const DENSE_RETS = DENSE.map(d => d.value);
 
 // A fixture where the inception-seeded SUBTRACTIVE underwater DIVERGES from the
-// geometric ratio drawdowns(): a negative-first series is underwater from day 1
-// under the subtractive rule (peak seeded at 0.0), while geometric drawdowns()
-// (peak = running eq max) reports 0 on a monotone-up-from-trough segment.
+// geometric ratio drawdowns(): both are underwater from day 1 (each peak is floored at
+// inception), but one subtracts running sums and the other divides compounded wealth.
 const DIVERGE_RETS = [-0.2, 0.1, -0.05];
 
 // ---------------------------------------------------------------------------
@@ -168,8 +167,7 @@ describe("D3 arithmeticUnderwater: inception-seeded subtractive underwater", () 
   it("DIFFERS from the geometric drawdowns(cumEq(rets)) where they diverge", () => {
     const uw = arithmeticUnderwater(DIVERGE_RETS);
     const geo = drawdowns(cumEq(DIVERGE_RETS));
-    // Subtractive underwater is negative from day 1; geometric dd stays 0 on the
-    // up-from-inception days — so at least one index must differ materially.
+    // Day 2: the sums give -0.2 + 0.1 = -0.10, the wealth 0.8 * 1.1 - 1 = -0.12.
     let diverged = false;
     for (let i = 0; i < DIVERGE_RETS.length; i++) {
       if (Math.abs(uw[i] - geo[i]) > 1e-9) diverged = true;
