@@ -17,3 +17,12 @@ completed: 2026-12-23
 
 ## Left open
 - The sign-in forms' error lines belong to Phase 314.
+
+## PROOF-01 log
+Each line: the file edited, the edit, the test run, the result. Every file was copied first, put back with `cp`, and `git status` was clean afterwards. The untouched tree passes the same files (303 and 498 tests).
+
+| Gate | Neuter | Test file | Red |
+|---|---|---|---|
+| shortcuts off | `useKeyboardShortcuts.ts`: selector broken | useKeyboardShortcuts.test | 1 of 1 |
+| request dialog stays | `RequestIntroButton.tsx`: `busy` false | RequestIntroButton.test | 1 of 25 |
+| error announced | `FormError.tsx`: role removed | kit.test, RequestIntroButton.test | 2 of 36 |

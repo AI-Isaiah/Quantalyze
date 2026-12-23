@@ -19,3 +19,18 @@ completed: 2026-12-23
 
 ## Left open
 - `app/factsheet/[id]/error.tsx` keeps its own page until #1608 lands (Phase 313).
+
+## PROOF-01 log
+Each line: the file edited, the edit, the test run, the result. Every file was copied first, put back with `cp`, and `git status` was clean afterwards. The untouched tree passes the same files (303 and 498 tests).
+
+| Gate | Neuter | Test file | Red |
+|---|---|---|---|
+| busy drawer reopens | `Drawer.tsx`: `busy && open` to `false` | Drawer.test | 1 of 8 |
+| busy modal reopens | `Modal.tsx`: same | Drawer.test, StrategiesSection.disconnect | 1 of 26 |
+| nested dialog | `Drawer.tsx`: target check removed | Drawer.test | 1 of 8 |
+| backdrop keeps focus | `Drawer.tsx`: `preventDefault` removed | Drawer.test | 1 of 8 |
+| every boundary reports | `RouteError.tsx`: no capture | error-boundaries-retry, RouteError | 11 of 17 |
+| chip contrast | `tone.ts`: negative tint 4 to 20 | badge-contrast | 1 of 4 |
+| undefined colour | lint rule: oracle never says "nothing" | no-undefined-design-token | 4 of 13 |
+| Browse leaves Browse | `browse/error.tsx`: escape to `/browse` | role-home-call-sites | 1 of 13 |
+| tooltip Esc | `Tooltip.tsx`: other key | Tooltip.test | 1 of 17 |
