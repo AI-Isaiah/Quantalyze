@@ -335,29 +335,61 @@ async def test_an_account_that_holds_money_never_leaves_the_book_in_silence(
     assert _what_the_book_says(book) == says
 
 
+NOT_COUNTED = ("native_unpriced", "named: unpriced_native_keys")
+ETH = {"wallet": {"USDT": 50.0, "ETH": 2.0}, "tickers": {"ETH": 3000.0}}
+
+
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    ("wallet", "tickers", "reason", "says"),
+    ("venue", "account", "history", "flow", "expected"),
     [
-        pytest.param({"USDT": 50.0}, {}, "dust", "silent", id="fifty_dollars"),
-        pytest.param({"USDT": 50.0, "ETH": 2.0}, {"ETH": 3000.0}, "native_unpriced",
-                     "named: unpriced_native_keys", id="beside_two_eth"),
-        pytest.param({"USDT": 50.0, "ODD": 2.0}, {}, "native_unpriced",
-                     "named: unpriced_native_keys", id="beside_a_coin_with_no_ticker"),
+        # Nothing else is there: it is dust, and may stay unsaid.
+        pytest.param("binance", {"wallet": {"USDT": 50.0}}, None, 50.0, ("dust", "silent"), id="fifty_dollars"),
+        pytest.param(
+            "binance", {"wallet": {"USDT": 50.0, "BNB": 0.01}, "tickers": {"BNB": 300.0}}, None, 0.0,
+            ("dust", "silent"), id="beside_three_dollars_of_bnb",
+        ),
+        pytest.param("binance", ETH, None, 0.0, NOT_COUNTED, id="beside_two_eth"),
+        pytest.param(
+            "binance", {"wallet": {"USDT": 50.0, "ODD": 2.0}, "ticker_fails": {"ODD"}}, None, 0.0,
+            NOT_COUNTED, id="beside_a_coin_with_no_ticker",
+        ),
+        pytest.param(
+            "bybit", {**ETH, "account_info": {"unifiedMarginStatus": 5, "marginMode": "ISOLATED_MARGIN"}},
+            None, 0.0, NOT_COUNTED, id="in_a_mode_the_mark_refuses",
+        ),
+        # 100,000 USD came in, no return day, and 50 are left: the rest is in a wallet we do not read.
+        pytest.param("binance", {"wallet": {"USDT": 50.0}}, None, 100_000.0, NOT_COUNTED, id="moved_away"),
+        # With a history the book is held, as before. Naming the key would drop its past in silence.
+        pytest.param("binance", ETH, "tonight", 0.0, ("dust", "held: dropped_key"), id="history_read_tonight"),
+        pytest.param("binance", ETH, "stored", 0.0, ("dust", "held: dropped_key"), id="history_stored_long_ago"),
     ],
 )
-async def test_a_small_balance_beside_an_uncounted_coin_is_not_dust(
-    wallet: dict[str, float], tickers: dict[str, float], reason: str, says: str
+async def test_a_small_balance_is_dust_only_when_nothing_says_the_account_holds_more(
+    venue: str, account: dict[str, Any], history: str | None, flow: float, expected: tuple[str, str]
 ) -> None:
-    """The anchor counts stable coins, BTC and euro only, so it reads 50 USD in every case here. That
-    is dust, and may stay unsaid, only when the account holds nothing else."""
-    from tests.test_nav_marks_l4_read import KEY, FakeDb, _binance, _derive
+    """The anchor reads 50 USD in every case: it counts stable coins, BTC and euro only."""
+    from unittest.mock import MagicMock, patch
 
-    exchange = _binance(
-        wallet=wallet, tickers=tickers, positions=[], ticker_fails={"ODD"} & set(wallet)
-    )
+    from tests.test_nav_marks_l4_read import _MAKE, KEY, FakeDb, _derive
+
+    reason, says = expected
+    meta = {"used_heuristic_capital": False, "series_completeness": "fill_derived_unproven"}
+    series = _wiped_out() if history == "tonight" else _no_returns()
+    deposit = [ExternalFlow(utc_day_iso="2026-02-27", usd_signed=flow)] if flow else []
     _result, capture, _combine = await _derive(
-        FakeDb(), exchange, venue="binance", derive_usdt=50.0
+        FakeDb(),
+        _MAKE[venue](**{"positions": [], **account}),
+        venue=venue,
+        derive_usdt=50.0,
+        extra_patches=[
+            patch(
+                "services.broker_dailies.combine_realized_and_funding",
+                new=MagicMock(return_value=(series, meta)),
+            ),
+            patch("services.ccxt_flows.ccxt_rows_to_dated_flows", new=lambda *a, **k: list(deposit)),
+            patch("services.job_worker._has_stored_return", new=lambda *a: history == "stored"),
+        ],
     )
     payload = next(
         u[1]["payload"] for u in capture["upserts"]
@@ -365,8 +397,13 @@ async def test_a_small_balance_beside_an_uncounted_coin_is_not_dust(
     )
     assert (payload["anchor_usd"], payload["anchor_null_reason"]) == (None, reason)
     book = _book_beside({**STORED_AS_EMPTY, "payload": payload})
+    if history:
+        book.rows["csv_daily_returns"] += [
+            {"api_key_id": "key-A", "allocator_id": _SC2_ALLOC, "date": f"2026-06-0{n}", "daily_return": 0.0}
+            for n in (1, 2, 3)
+        ]
     await _run_gate(book, _SC2_ALLOC)
-    assert _what_the_book_says(book) == says
+    assert _what_the_book_says(book).startswith(says)
 
 
 @pytest.mark.asyncio

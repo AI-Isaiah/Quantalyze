@@ -6464,6 +6464,18 @@ async def _name_key_whose_derive_overran(job: dict[str, Any]) -> None:
         )
 
 
+def _has_stored_return(supabase: Any, api_key_id: str) -> bool:
+    """Whether any daily return is stored for the key, also from before tonight's read window."""
+    return bool(
+        supabase.table("csv_daily_returns")
+        .select("date")
+        .eq("api_key_id", api_key_id)
+        .limit(1)
+        .execute()
+        .data
+    )
+
+
 async def _name_key_stored_as_empty(job: dict[str, Any]) -> None:
     """A key-mode derive that did not finish cannot confirm that the account is still empty.
 
@@ -14081,15 +14093,26 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         elif _anchor_basis <= 0.0:
             _anchor_null_reason = "nonpositive"
         elif abs(_anchor_basis) <= DUST_NAV_FLOOR:
-            # 309: the anchor counts stable coins, BTC and euro only. Where the mark's whole wallet
-            # disagrees with it, or holds a coin with no price, the rest is not immaterial: the
-            # account is left out BY NAME, never as dust, which no page shows.
-            _anchor_null_reason = (
-                "native_unpriced"
-                if _anchor_mark is None
-                and _nav_mark_refusal in ("wallet_basis_mismatch", "wallet_unpriced")
-                else "dust"
-            )
+            _anchor_null_reason = "dust"
+            # 309: this anchor counts stable coins, BTC and euro in the wallets we read. The account
+            # may hold more: the mark's whole wallet was refused or is above the floor, or more
+            # money came in than is left. Then it is left out BY NAME, never as dust, which no page
+            # shows. Only without a history: a key with return days or marks holds the book as dust
+            # (``dropped_key``), and naming it would drop its past from a book that looks complete.
+            if (
+                venue in _NAV_MARK_MARKED_EQUITY_VENUES
+                and _anchor_mark is None
+                and not _stored_marks
+                and not returns.notna().any()
+                and (
+                    isinstance(_marked_equity_read, str)
+                    or (_marked_equity_read is not None and _marked_equity_read[2] > DUST_NAV_FLOOR)
+                    or math.fsum(float(_e["usd_signed"]) for _e in [*_flows_payload, *_held_out_payload])
+                    > DUST_NAV_FLOOR
+                )
+                and not await db_execute(lambda: _has_stored_return(ctx.supabase, api_key_id))
+            ):
+                _anchor_null_reason = "native_unpriced"
         elif _skipped_nonfinite_flows > 0:
             _anchor_null_reason = "flow_drop"
         if (
