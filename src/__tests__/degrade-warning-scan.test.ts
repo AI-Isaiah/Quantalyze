@@ -218,7 +218,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     reason: "not a warning: the sr-only live-region announcement of the watchlist's state",
   },
   // 199-16: the strategies list surface (Task 3 walks it whole; see `NOT_D04_SUBTREES`).
-  // Phase 315: three loading placeholders and one risk zone; none is a degrade warning.
+  // Phase 315: two loading placeholders, one confirmation and one risk zone; none is a degrade warning.
   [`${A}/RiskTabPanel.tsx`]: {
     tripHits: 1,
     ids: [],
@@ -227,7 +227,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
   [`${A}/components/BridgeDrawer.tsx`]: {
     tripHits: 1,
     ids: [],
-    reason: "in_progress: the role=status of the panel while its candidates load",
+    reason: "a confirmation, not a warning: the role=status that says the interest is recorded",
   },
   [`${A}/widgets/risk/VarExpectedShortfall.tsx`]: {
     tripHits: 1,
