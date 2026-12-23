@@ -970,7 +970,7 @@ A DATED reading: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432
 `SENTINEL_FLOOR` 48 -> 49 and `ARMS_FLOOR` 860 -> 879. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
 not a live constant.
 
-**2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224030000_cron_sweep_locks_key_first.sql).** One file and nine twinned arms: `test_key_link_race.sql`
+**2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql).** One file and nine twinned arms: `test_key_link_race.sql`
 (`KR1` to `KR8`, LANE-ONLY on dblink), two real backends over a key removal racing a strategy link. `KR7` is the defect the migration fixes: the nightly
 draft sweep hard-deleted a history-free key although a link to it had just committed; its twin puts the shipped step back. `KR8`: the sweep
 does not wait for a key in use. `KD-SWEEP-CRON-SHARE-BATCH` (`test_key_lifecycle_tombstone.sql` 82 -> 83): a key whose row an earlier delete of the same

@@ -6,7 +6,7 @@
 -- file unless a person does, after the marker query below has named the database.
 --
 -- WHAT IT UNDOES. It puts back the body of public.cleanup_abandoned_wizard_drafts() that
--- 20261224030000 shipped, byte for byte. It restores the old comment too; the ACL
+-- 20261224052000 shipped, byte for byte. It restores the old comment too; the ACL
 -- never changed. It also drops the trigger, its function and strategies.draft_edited_at, whose stamps are lost.
 --
 -- WHAT ROLLING BACK COSTS. The nightly sweep can again take a strategy that was submitted

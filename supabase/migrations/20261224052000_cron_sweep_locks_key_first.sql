@@ -1,4 +1,4 @@
--- 20261224030000_cron_sweep_locks_key_first.sql
+-- 20261224052000_cron_sweep_locks_key_first.sql
 -- ============================================================================
 -- Phase 294 KEYREMOVAL (KEY-02), follow-up to 20261221120000.
 --

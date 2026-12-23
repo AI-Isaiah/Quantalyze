@@ -40,7 +40,7 @@
 --        → SPARED, asserted LIVE. B, C, D and E carry a book history (see below) and therefore never reach step 3's hard delete,
 --        so they hold step 4; only a key WITHOUT a history reaches step 3, and B0/D0/E0 are the keys that hold its three
 --        NOT EXISTS clauses.
---        (Since migration 20261224030000 steps 3 and 4 are one loop with one set of checks; read "step 3" and "step 4" here as its
+--        (Since migration 20261224052000 steps 3 and 4 are one loop with one set of checks; read "step 3" and "step 4" here as its
 --        hard-delete and tombstone branches.)
 --     G. history and children. Phase 294 (KEYREMOVAL, CONTEXT [C8, OQ-4]) made this a
 --        TOMBSTONE case: key_a carries a key-mode csv_daily_returns row (a book
@@ -97,7 +97,7 @@ BEGIN
   END IF;
 
   -- (b) all three reference checks present.
-  --     Since 20261224030000 the two link checks are the shared helper, and all of them run
+  --     Since 20261224052000 the two link checks are the shared helper, and all of them run
   --     again AFTER the key row is locked: a check made before the lock misses a link that commits
   --     while the sweep waits for it (test_key_link_race.sql, KR7).
   IF v_src !~ 'FOR UPDATE OF k;.*_api_key_feeds_strategy\(v_key\).*FROM allocator_holdings.*DELETE FROM api_keys' THEN

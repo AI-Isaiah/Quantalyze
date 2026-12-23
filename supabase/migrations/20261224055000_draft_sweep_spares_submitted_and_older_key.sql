@@ -1,6 +1,6 @@
 -- 20261224055000_draft_sweep_spares_submitted_and_older_key.sql
 -- ============================================================================
--- Phase 294 KEYREMOVAL (KEY-02), follow-up to 20261224030000.
+-- Phase 294 KEYREMOVAL (KEY-02), follow-up to 20261224052000.
 --
 -- THREE DEFECTS of the nightly cleanup_abandoned_wizard_drafts().
 --   1. It took a strategy that had been submitted or published. "Restore to Draft" on an archived strategy wrote status
@@ -31,7 +31,7 @@
 -- WHAT IS NOT AN EDIT. The worker's fingerprint write, a write that changes nothing, and text typed into the wizard, which
 -- stays in the browser until it is submitted.
 --
--- RE-BASED on the newest definition across all migrations, 20261224030000. Step 3 (the per-key loop, its locks and its lock
+-- RE-BASED on the newest definition across all migrations, 20261224052000. Step 3 (the per-key loop, its locks and its lock
 -- order) is byte-identical. Signature, SECURITY DEFINER, search_path, lock_timeout and ACL are as shipped (CREATE OR REPLACE
 -- keeps the ACL). The comment is restated because it named the 7 days.
 --
@@ -44,7 +44,7 @@
 --
 -- VAC-04 ACKNOWLEDGEMENT, the `live` column of
 --   node scripts/sql-body-normalize.mjs --diff-bodies <new snapshot> <live snapshot>
--- for cleanup_abandoned_wizard_drafts. `live` is PROD once 20261224030000 has applied there, which must come first.
+-- for cleanup_abandoned_wizard_drafts. `live` is PROD once 20261224052000 has applied there, which must come first.
 -- prod-body-ack: fd00b6e6f053a5e77711231cb7bb76c23f42aceb8caad3abf3d25b354173eeb0
 -- ============================================================================
 

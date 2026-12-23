@@ -236,7 +236,7 @@ const SQL_CENSUS: CensusMap = {
     calls: 0,
     names: 2,
     reason:
-      "two existence probes (exists (select 1 ... where h.api_key_id = ...)) in the sweep loop, before and after the key's row lock (Phase 294, migration 20261224030000), so a key that holds rows is never deleted or tombstoned by the sweep; no level is read",
+      "two existence probes (exists (select 1 ... where h.api_key_id = ...)) in the sweep loop, before and after the key's row lock (Phase 294, migration 20261224052000), so a key that holds rows is never deleted or tombstoned by the sweep; no level is read",
   },
   "supabase/schema/functions/delete_api_key_if_unreferenced.sql": {
     cls: "existence-or-count",
