@@ -134,7 +134,7 @@ export default async function ProfilePage() {
     <>
       <PageHeader
         title="Profile settings"
-        description="Manage your account, organizations, and allocation mandate."
+        description="Your details, exchange API keys and account settings."
         actions={<SignOutButton />}
       />
       <ProfileTabs

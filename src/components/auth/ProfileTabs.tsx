@@ -7,7 +7,6 @@ import { termDefinition, type TermKey } from "@/lib/glossary";
 import { ProfileForm } from "./ProfileForm";
 import { DeleteAccountButton } from "./DeleteAccountButton";
 import { AccountEmailSection } from "./AccountEmailSection";
-import { OrganizationTab } from "@/components/org/OrganizationTab";
 import { MandateForm } from "@/components/mandate/MandateForm";
 import {
   ExchangesTabContent,
@@ -30,7 +29,8 @@ const ALL_TABS = [
   // Phase 11 / S6 / D-05 — allocator-only Security tab housing the
   // self-serve audit-log CSV download (linked from /security#data-handling-summary).
   { key: "security", label: "Security", allocatorOnly: true },
-  { key: "organizations", label: "Organizations" },
+  // Phase 315: no Organizations tab. Create, invite and accept are all refused by
+  // row security and the tab hid that, so it comes back with server routes behind it.
   { key: "account", label: "Account" },
 ] as const;
 
@@ -180,9 +180,6 @@ export function ProfileTabs({
           <AuditLogSubsection />
         </TabsContent>
       )}
-      <TabsContent value="organizations">
-        <OrganizationTab />
-      </TabsContent>
       <TabsContent value="account">
         <div className="max-w-xl space-y-8">
           <AccountEmailSection

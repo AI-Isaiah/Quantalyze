@@ -742,7 +742,7 @@ test.describe("/profile — SC2-PROFILE", () => {
 
       // Every other profile tab still fits the page. Anchor on the tablist:
       // the h1 is shared with /strategies.
-      for (const tab of ["personal", "mandate", "security", "organizations", "account"]) {
+      for (const tab of ["personal", "mandate", "security", "account"]) {
         await page.goto(tab === "personal" ? "/profile" : `/profile?tab=${tab}`);
         await expect(page.locator('[role="tablist"]').first()).toBeVisible({
           timeout: 15_000,

@@ -134,15 +134,15 @@ describe("ProfileTabs — Security tab visibility (S6 / D-05)", () => {
     expect(screen.queryByRole("heading", { name: "Audit log" })).toBeNull();
   });
 
-  it("Test 5 — Security tab appears AFTER API keys and BEFORE Organizations in tab order", () => {
+  it("Test 5 — Security tab appears AFTER API keys and BEFORE Account in tab order", () => {
     render(<ProfileTabs profile={PROFILE_FIXTURE} isAllocator={true} />);
     const buttons = screen.getAllByRole("tab").map((b) => b.textContent);
     const exchangesIdx = buttons.indexOf("API keys");
     const securityIdx = buttons.indexOf("Security");
-    const organizationsIdx = buttons.indexOf("Organizations");
+    const accountIdx = buttons.indexOf("Account");
     expect(exchangesIdx).toBeGreaterThanOrEqual(0);
     expect(securityIdx).toBeGreaterThan(exchangesIdx);
-    expect(organizationsIdx).toBeGreaterThan(securityIdx);
+    expect(accountIdx).toBeGreaterThan(securityIdx);
   });
 
   // M-0393 (audit-2026-05-07) — the allocator-only Mandate gate. A
@@ -262,19 +262,18 @@ describe("ProfileTabs — API keys tab for every role (200-07, D-06)", () => {
   const exchanges = { initialKeys: [], activePortfolio: null, hasHoldings: null, role: "manager" as const };
   const tabNames = () => screen.getAllByRole("tab").map((t) => t.textContent);
 
-  it("ORDER-MANAGER — a manager sees Personal Info, API keys, Organizations, Account (no allocator-only tabs)", () => {
+  it("ORDER-MANAGER — a manager sees Personal Info, API keys, Account (no allocator-only tabs)", () => {
     render(<ProfileTabs profile={MANAGER_PROFILE} isAllocator={false} exchanges={exchanges} />);
-    expect(tabNames()).toEqual(["Personal Info", "API keys", "Organizations", "Account"]);
+    expect(tabNames()).toEqual(["Personal Info", "API keys", "Account"]);
   });
 
-  it("ORDER-ALLOCATOR — an allocator sees Personal Info, Mandate, API keys, Security, Organizations, Account", () => {
+  it("ORDER-ALLOCATOR — an allocator sees Personal Info, Mandate, API keys, Security, Account", () => {
     render(<ProfileTabs profile={PROFILE_FIXTURE} isAllocator={true} />);
     expect(tabNames()).toEqual([
       "Personal Info",
       "Mandate",
       "API keys",
       "Security",
-      "Organizations",
       "Account",
     ]);
   });
@@ -286,7 +285,6 @@ describe("ProfileTabs — API keys tab for every role (200-07, D-06)", () => {
       "Mandate",
       "API keys",
       "Security",
-      "Organizations",
       "Account",
     ]);
   });
@@ -350,7 +348,7 @@ describe("ProfileTabs: the Mandate tab explains mandate (Form B)", () => {
 
   it("no other tab carries a definition", () => {
     render(<ProfileTabs profile={PROFILE_FIXTURE} isAllocator={true} />);
-    for (const name of ["Personal Info", "API keys", "Security", "Organizations", "Account"]) {
+    for (const name of ["Personal Info", "API keys", "Security", "Account"]) {
       fireEvent.focus(screen.getByRole("tab", { name }));
       act(() => {
         vi.advanceTimersByTime(150);
@@ -545,4 +543,13 @@ describe("ProfileTabs — the API keys tab receives the recompute notes (294-15)
       "after OKX Main was reconnected.",
     );
   });
+});
+
+// Phase 315: the Organizations tab could not create, invite or accept (row security refuses each
+// one) and said nothing. An old link to it opens the first tab.
+it("offers no Organizations tab, and an old link to it opens Personal Info", () => {
+  searchParamsState.tab = "organizations";
+  render(<ProfileTabs profile={PROFILE_FIXTURE} isAllocator={true} />);
+  expect(screen.queryByRole("tab", { name: "Organizations" })).toBeNull();
+  expect(screen.getByRole("tab", { selected: true })).toHaveTextContent("Personal Info");
 });
