@@ -7187,7 +7187,7 @@ export const CSV_PREVIEW_NOTES: Readonly<Record<string, string>> = {
   date_format_normalized:
     "We changed the dates in your file to year-month-day. Check that the first and last day are right.",
   daily_return_total_loss:
-    "At least one day in this file is a loss of 100% or more. We accept that because a leveraged account can have such a day. If it is a typing error, go back and correct the file.",
+    "We read at least one day in this file as a loss of 100% or more: -1 means -100%. If your file lists returns in percent, go back and divide them by 100. We accept such a day because a leveraged account can have one.",
 };
 
 /**

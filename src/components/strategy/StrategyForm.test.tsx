@@ -201,6 +201,7 @@ describe("StrategyForm: an edit is checked before and by the server (Phase 315)"
     [401, /session has ended/],
     [404, /not found in your account/],
     [500, /could not confirm the save/],
+    [503, /not available right now/],
   ])("a %i keeps the form open and says what happened", async (status, message) => {
     mockSave(status, { error: "internal detail" });
     submitEditForm();
@@ -212,7 +213,7 @@ describe("StrategyForm: an edit is checked before and by the server (Phase 315)"
   it("offline says so, not that the user is signed out", async () => {
     vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
     submitEditForm();
-    expect(await screen.findByRole("alert")).toHaveTextContent(/did not reach us/);
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not confirm the save.*connection/);
     expect(screen.queryByText("Not authenticated")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: /save changes/i })).toBeEnabled();
   });

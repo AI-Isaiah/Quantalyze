@@ -11,6 +11,7 @@ const h = vi.hoisted(() => ({
   user: null as { id: string } | null,
   csrf: null as unknown,
   allowed: true,
+  limiterDown: false,
   limiterCalls: 0,
   payload: null as Record<string, unknown> | null,
   filters: {} as Record<string, unknown>,
@@ -18,10 +19,14 @@ const h = vi.hoisted(() => ({
 }));
 
 vi.mock("@/lib/csrf", () => ({ assertSameOrigin: () => h.csrf }));
+const captureMock = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: captureMock }));
 vi.mock("@/lib/ratelimit", () => ({
+  isRateLimitMisconfigured: (rl: { reason?: string }) => rl.reason === "ratelimit_misconfigured",
   mandateAutoSaveLimiter: {},
   checkLimit: async () => {
     h.limiterCalls += 1;
+    if (h.limiterDown) return { success: false, retryAfter: 60, reason: "ratelimit_misconfigured" };
     return h.allowed ? { success: true } : { success: false, retryAfter: 7 };
   },
 }));
@@ -72,6 +77,8 @@ beforeEach(() => {
   h.user = { id: "user-a" };
   h.csrf = null;
   h.allowed = true;
+  h.limiterDown = false;
+  captureMock.mockClear();
   h.limiterCalls = 0;
   h.payload = null;
   h.filters = {};
@@ -140,6 +147,12 @@ describe("PATCH /api/strategies/[id]", () => {
     expect(h.payload).toBeNull();
   });
 
+  it("a limiter that is down is our fault: 503, and nothing is written", async () => {
+    h.limiterDown = true;
+    expect((await send(GOOD)).status).toBe(503);
+    expect(h.payload).toBeNull();
+  });
+
   it("a write that matched no row is a 404, not a success", async () => {
     h.result = { data: [], error: null };
     expect((await send(GOOD)).status).toBe(404);
@@ -151,5 +164,6 @@ describe("PATCH /api/strategies/[id]", () => {
     const res = await send(GOOD);
     expect(res.status).toBe(500);
     expect(JSON.stringify(await res.json())).not.toContain("secret_name");
+    expect(captureMock).toHaveBeenCalledTimes(1);
   });
 });

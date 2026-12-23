@@ -1541,7 +1541,8 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
         info_flags.append(norm_flag)
     # Phase 315: the -100.0 bound above lets a daily loss past 100% through on purpose
     # (leveraged accounts), so the manager is told instead of refused. Read after the
-    # percent step, so a percent-form file never trips it.
+    # percent step, so a file that step divided never trips it. A quiet percent file (median
+    # at or under the step's 0.5) is not divided and can, which is why the note names the unit.
     if (
         schema_validation_ok
         and fmt == "daily_returns"
