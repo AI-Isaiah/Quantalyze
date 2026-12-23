@@ -15,9 +15,11 @@
 ### Tests
 - New gate `test_key_link_race.sql`, eight arms with two real backends: a delete, a draft discard and the nightly sweep, each against a strategy link, and a sweep that must not wait for a key in use. The six cases that already held stay green; the history-free one is red on the shipped function.
 - `KD-SWEEP-CRON-SHARE-BATCH` in `test_key_lifecycle_tombstone.sql`: found in review of the first version of this fix, which left a key behind when a run had more than ten candidates.
+- `test_cleanup_orphaned_api_keys_sweep.sql` pinned the sweep's `NOT EXISTS` wording. It now requires the link and holdings checks between the row lock and the delete, and is red on the shipped function. Its behaviour cases are unchanged and pass.
 - The ten cron-sweep twins of that gate edit the new migration, which holds the newest body. `FILES_FLOOR` 111 → 112, `ARMS_FLOOR` 1399 → 1408; `sql-tests`: `SENTINEL_FLOOR` 47 → 48, `ARMS_FLOOR` 846 → 855.
 
 ### Notes
+- The `drop_erased_allocator_write` row of `NAME_SET_RATCHET` (`scripts/dump-sql-functions.ts`) is deleted: the re-dump v0.133.162.36 carries that function, and `snapshot-drift` asked for it.
 - By construction `test-db-drift` and the `frontend` aggregator are red on the PR until the merge applies the migration to TEST.
 - The rollback is `supabase/migrations/down/20261223050000-rollback.sql`.
 

@@ -9,9 +9,9 @@
 --
 -- WHAT THIS FILE PINS
 --   Structural (the sweep predicate must count BOTH ref axes + exclude RESTRICT):
---     - body has all three reference checks — NOT EXISTS strategies (single-key
---       `strategies.api_key_id`), NOT EXISTS strategy_keys (composite membership),
---       NOT EXISTS allocator_holdings (the ON DELETE RESTRICT abort-guard);
+--     - body has all three reference checks, repeated between the row lock and the delete:
+--       `strategies.api_key_id` (single key) and `strategy_keys` (composite membership), both
+--       through `_api_key_feeds_strategy`, and allocator_holdings (the ON DELETE RESTRICT abort-guard);
 --     - body does NOT set `sanitize_in_progress` (GDPR account-deletion unaffected);
 --     - body does NOT reuse `delete_api_key_if_unreferenced` (that RPC checks only
 --       `strategies` and is INCOMPLETE for composites — 96-VALIDATION decision 4);
@@ -97,8 +97,11 @@ BEGIN
   END IF;
 
   -- (b) all three reference checks present.
-  IF v_src NOT LIKE '%NOT EXISTS%' THEN
-    RAISE EXCEPTION 'CLEAN-02: sweep predicate is not expressed as NOT EXISTS reference checks';
+  --     Since 20261223050000 the two link checks are the shared helper, and all of them run
+  --     again AFTER the key row is locked: a check made before the lock misses a link that commits
+  --     while the sweep waits for it (test_key_link_race.sql, KR7).
+  IF v_src !~ 'FOR UPDATE OF k;.*_api_key_feeds_strategy\(v_key\).*FROM allocator_holdings.*DELETE FROM api_keys' THEN
+    RAISE EXCEPTION 'CLEAN-02: sweep does not check strategy links and holdings between locking the key row and deleting it';
   END IF;
   IF v_src NOT LIKE '%strategies%' THEN
     RAISE EXCEPTION 'CLEAN-02: sweep does not check strategies.api_key_id (single-key link)';
