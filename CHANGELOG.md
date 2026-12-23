@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.162.74] - 2026-12-23 — Phase 315 APPPAGES: signed-in pages, what failed outright
+
+No migration, no figure moves. Contains #1619 (an archived strategy goes back to review), which changes the same button: merge that one first.
+
+### Fixed
+- **Risk charts are drawn.** Tail risk, Risk decomposition and Alpha/Beta draw their chart at 100% of a height that nothing set, so the tile showed text and an empty or squashed chart. The tile now has a height.
+- **Critical alerts show on phones.** The banner was hidden under 768 px and relied on an email the product does not send. It now shows at every width, grows with a long message, and has a full-size button. A check that failed for any reason says so instead of looking like "no alerts", and a refused acknowledge brings the alert back with a message.
+- **The date-range picker works at 390 px.** Under 640 px it is a sheet at the bottom of the screen with one month, stacked date fields and full-width buttons. From 640 px up it is unchanged.
+- **The graduation gate no longer says YES too early.** It checked the hit rate alone, so one intro with one hit passed. It now needs 20 intros and 40%, shows the progress, and names the third condition in the runbook (5 conversions), which this page cannot count.
+- **A failed read is an error, not "nothing here"**, on the admin pages for deletion requests, users, one user, intro requests and CSV submissions. "0 pending" deletion requests could have hidden a legal deadline. A request whose account is already gone no longer risks breaking the page. An intro without a snapshot shows a dash for its alerts, not 0.
+- **A CSV strategy sent back with feedback can be submitted again.** Only a key on the strategy itself counted as data, so the manager was told to "provide performance data" that was already stored, and the way out led to a page without an upload. A CSV counts as data now, and so do the member keys of a multi-key strategy that is in the list. A multi-key draft made in the wizard is still resumed from the wizard banner.
+- **A refused strategy update says so.** Submit, archive and resubmit dropped the error and closed the dialog, and the founder was told about a submission that was never stored. An update that row security filtered out counts as refused. Refusals, and a founder notice that got an error answer, now reach Sentry.
+
+### Removed
+- "Teams with verified API data get 3x more allocator interviews" and the two sentences like it, in the submit dialog and the strategy form. No source for the figure exists. The dialog now says what a read-only key and a CSV each do, and its CSV button opens the page that takes a CSV.
+
+### Tests
+- 22 new cases fail on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
+
+### Notes
+- `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
+- One part of the same review waits on held PR #1582: hiding the Organizations tab.
+- `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
+
 ## [0.133.162.70] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: an archived strategy goes back to review, not to a draft that is deleted at night
 
 No migration, and no figure moves.

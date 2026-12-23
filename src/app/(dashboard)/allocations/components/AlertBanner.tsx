@@ -130,7 +130,7 @@ export function AlertBanner({ portfolioId }: AlertBannerProps) {
           {head.message}
         </p>
         {extra > 0 && (
-          <span className="shrink-0 rounded bg-negative/20 px-2 py-0.5 text-micro tracking-wider uppercase text-text-primary">
+          <span className="shrink-0 rounded-sm border border-border bg-surface px-2 py-0.5 text-micro tracking-wider uppercase text-text-primary">
             +{extra} more
           </span>
         )}
