@@ -300,7 +300,9 @@ async def test_a_balance_read_that_reached_the_gateway_stays_advisory(
     assert await jw._fetch_mt5_account_balance(session, api_key_id="key-1") is None
 
 
-@pytest.mark.parametrize("cause", ["terminal-in-use", "silent-connect"])
+@pytest.mark.parametrize(
+    "cause", ["terminal-in-use", "silent-connect", "lease-unavailable"]
+)
 async def test_a_sync_that_cannot_use_the_terminal_is_deferred(
     monkeypatch: pytest.MonkeyPatch, cause: str
 ) -> None:
@@ -314,6 +316,13 @@ async def test_a_sync_that_cannot_use_the_terminal_is_deferred(
     with _apply(_patches(ctx)):
         if cause == "silent-connect":
             ctx.exchange.client._connect = _silent
+            result = await jw.run_sync_trades_job(job)
+        elif cause == "lease-unavailable":
+
+            def _no_lease(*_a: Any, **_k: Any) -> Any:
+                raise mt5_conc.Mt5TerminalLeaseUnavailableError("lease rpc down")
+
+            monkeypatch.setattr(jw, "mt5_terminal_lease", _no_lease)
             result = await jw.run_sync_trades_job(job)
         else:
             async with mt5_conc.mt5_terminal_lease(ctx.exchange.client.terminal_key):

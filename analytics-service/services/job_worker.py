@@ -984,8 +984,8 @@ async def _fetch_mt5_account_balance(
 
     ⭐ Phase 307 — two exceptions to "ANY failure returns ``None``", both raised: a
     gateway this read never reached (the sync did not happen), and a terminal another
-    job held for the whole wait (``Mt5TerminalBusyError``). The caller defers on the
-    busy terminal and on a silent connect.
+    job held for the whole wait, or whose lease database gave no answer
+    (``Mt5TerminalBusyError``). The caller defers on those and on a silent connect.
 
     ⭐ Phase 164.6.6 criterion 1 — ``api_key_id`` is the key this balance read
     is for; the lease is taken in its name so a login that switches the shared
@@ -1041,9 +1041,7 @@ async def _fetch_mt5_account_balance(
         # Phase 307: the gateway was never reached, so the sync did not happen. Before
         # the connect moved in here it failed the job in the preflight; swallowed, the
         # key would read "synced now" with nothing contacted.
-        if not session.client.connected and not isinstance(
-            exc, Mt5TerminalLeaseUnavailableError
-        ):
+        if not session.client.connected:
             raise
         logger.warning(
             "sync_trades: mt5 balance read failed — continuing without a "
