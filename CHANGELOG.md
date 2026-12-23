@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.162.57] - 2026-12-23 — Phase 302 plan 03: a healthy small account stays in AUM when one poll fails
+
+**HELD until Phase 155.2 passes, and merges after #1564.** It moves AUM and the curve of a book that holds an MT5 key drained to under 5% of its recent peak.
+
+### Fixed
+- **A small account that works is no longer dropped from AUM and called a failing key** (`job_worker.py`, `run_derive_allocator_equity_job`). When a key's sync status is an error, the daily compose takes it out of the book after its last good day, and that day was read from its return rows only. A day whose starting balance is under 5% of the 30-day peak has no return row on purpose, so one failed holdings poll was enough to remove an account that had been read every night, with an instruction to reconnect a key that works. The last good day is now the later of the last return day and the last day the key's own row states as a small-balance day.
+- **A small account that really stopped leaves after the right day.** It used to leave on its last return day, which could be several measured days too early.
+- The book's own last day counts those days too, so another failing key is not carried flat to the end of a book whose last days belong to a small account.
+- **A key that holds no place in the curve no longer sets the book's last day.** An account that has left, or that is left out whole for a missing price, could push that day past the end of the curve. A failing key that made up the whole AUM shown was then described as "no longer counted".
+
+### Notes
+- NAV marks are not read as evidence. A mark is always above the dust floor, so a run of marked days without return rows can only come from the small-balance rule, which lists them itself.
+- A key without such days leaves exactly as before.
+
+### Tests
+- `test_derive_allocator_equity_job.py`, on the shape measured on PROD: the healthy account composes the same book as with a working status; a stopped one leaves after a return day or a stated day, with levels worked out by hand and no loss booked on the way out; a return after a small-balance day wins; the book's last day, with a small account, with one that has left, with one left out whole, and with no anchored key at all. Six edits of the rule were tried and each turned its own test red.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
