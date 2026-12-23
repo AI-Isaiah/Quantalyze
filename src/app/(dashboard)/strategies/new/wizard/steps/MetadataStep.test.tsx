@@ -1195,7 +1195,7 @@ describe("[H-0191] MetadataStep", () => {
         fireEvent.change(screen.getByLabelText("Description"), {
           target: { value: "A perfectly valid description." },
         });
-        fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+        fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
         return onComplete.mock.calls[0][0] as MetadataDraft;
       };
       return { view, assetClass, chooseCategory, submit };

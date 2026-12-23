@@ -155,7 +155,7 @@ export function ProfileTabs({
           inside, so the trigger never points at a missing panel when
           `exchanges` is absent. */}
       {/* Kept mounted, only hidden, so text typed here survives a look at another tab. */}
-      <TabsContent value="personal" forceMount className="data-[state=inactive]:hidden">
+      <TabsContent value="personal" forceMount hidden={activeTab !== "personal"}>
         <ProfileForm profile={profile} />
       </TabsContent>
       {isAllocator && (
