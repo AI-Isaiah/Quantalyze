@@ -17,3 +17,7 @@ threats_open: 0
 The field reaches no new reader: it sits beside `reason` in the same row, under the same two policies (owner SELECT, service role).
 
 Accepted residual (302-CONTEXT D-04, limit 2): on an unmarked key whose position was still open when its balance reached zero, and that booked nothing afterwards, the day is the day the balance reached zero.
+
+## PR-B (plan 02, #1591)
+
+SECURED, 3 of 3 closed. T-302-05: `readKeyOmissions` keeps a day only when `isCalendarDay` passes. T-302-06: the reader's report holds the op, the field name and counts only. T-302-07: held by title and body, and the line prints no amount. Limit: the hold is text only, and the PR carries #1564's commits, so merging it early would ship #1564 too.
