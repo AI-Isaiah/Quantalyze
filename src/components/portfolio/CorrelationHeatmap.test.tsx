@@ -221,7 +221,9 @@ describe("<CorrelationHeatmap>", () => {
     );
     const grid = container.querySelector<HTMLElement>(".grid")!;
     expect(grid.style.gridTemplateColumns).toMatch(/^fit-content\(/);
-    expect(screen.getAllByTitle(name)).toHaveLength(2);
+    const [, rowHeader] = screen.getAllByTitle(name);
+    // fit-content only caps the column; this keeps it from vanishing beside many strategies.
+    expect(rowHeader.className).toContain("min-w-20");
   });
 
   it("renders each cell's correlation value", () => {

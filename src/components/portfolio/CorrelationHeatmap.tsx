@@ -281,7 +281,7 @@ export function CorrelationHeatmap({
         {ids.map((rowId) => (
           <Fragment key={rowId}>
             {/* Row header */}
-            <div title={label(rowId)} className="bg-surface px-2 py-2 text-micro uppercase tracking-wider text-text-muted truncate flex items-center">
+            <div title={label(rowId)} className="min-w-20 bg-surface px-2 py-2 text-micro uppercase tracking-wider text-text-muted truncate flex items-center">
               {label(rowId)}
             </div>
             {/* Cells */}
