@@ -303,7 +303,7 @@ describe("Phase 69 — Deribit wizard card (UX-01)", () => {
     expect(card).toBeInTheDocument();
     expect(card).toHaveTextContent("Deribit");
     expect(card).toHaveTextContent(
-      "Spot + Inverse Perpetuals + Options supported.",
+      "Perpetuals, futures, options and spot.",
     );
   });
 
