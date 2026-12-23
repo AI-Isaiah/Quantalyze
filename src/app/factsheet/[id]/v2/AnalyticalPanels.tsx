@@ -41,7 +41,7 @@ export function StreakDistributionPanel() {
       style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${STREAK_H + 80}px` }}
     >
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Consecutive-Day Streak Distribution
         </h3>
         <p className="text-micro text-text-muted">
@@ -109,7 +109,7 @@ function StreakHist({ title, data, color, maxLen }: { title: string; data: numbe
 
   return (
     <div>
-      <p className="text-micro font-mono uppercase tracking-wider text-text-muted mb-1">{title}</p>
+      <p className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted mb-1">{title}</p>
       <ResponsiveChartFrame
         ref={frameRef}
         width={width}
@@ -269,7 +269,7 @@ export const FULL_HISTORY_NOTE = "Full history";
 /** The note's data-eyebrow voice (DESIGN.md: Geist Mono, uppercase, 0.18em, muted). */
 export function ScopeNote({ text }: { text: string }) {
   return (
-    <span data-testid="scope-note" className="font-mono text-fixed-9 uppercase tracking-[0.18em] text-text-muted">
+    <span data-testid="scope-note" className="font-mono text-micro uppercase tracking-[0.18em] text-text-muted">
       {text}
     </span>
   );
@@ -292,11 +292,11 @@ export function CalmarByYearPanel({ withheldBody }: { withheldBody?: ReactNode }
     <header className="mb-2 border-b border-text pb-1">
       {selected ? (
         <div className="flex items-baseline gap-2">
-          <h3 className="text-small font-semibold uppercase tracking-wider text-text-primary"><Term k="calmar">Calmar</Term> by Year</h3>
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary"><Term k="calmar">Calmar</Term> by Year</h3>
           <ScopeNote text={FULL_HISTORY_NOTE} />
         </div>
       ) : (
-        <h3 className="text-small font-semibold uppercase tracking-wider text-text-primary"><Term k="calmar">Calmar</Term> by Year</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary"><Term k="calmar">Calmar</Term> by Year</h3>
       )}
     </header>
   );
@@ -318,11 +318,11 @@ export function CalmarByYearPanel({ withheldBody }: { withheldBody?: ReactNode }
       <table className="w-full text-micro">
         <thead>
           <tr className="border-b border-border/60">
-            <th className="py-1 pr-2 text-left font-mono text-micro uppercase tracking-wider text-text-muted">Year</th>
-            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted">Return</th>
-            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted"><Term k="max_drawdown">Max DD</Term></th>
-            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted"><Term k="calmar">Calmar</Term></th>
-            <th className="py-1 pl-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted">Days</th>
+            <th className="py-1 pr-2 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Year</th>
+            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Return</th>
+            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted"><Term k="max_drawdown">Max DD</Term></th>
+            <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted"><Term k="calmar">Calmar</Term></th>
+            <th className="py-1 pl-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Days</th>
           </tr>
         </thead>
         <tbody>
@@ -352,7 +352,7 @@ export function CalmarByYearPanel({ withheldBody }: { withheldBody?: ReactNode }
         </tbody>
       </table>
       {hasPartial && (
-        <p className="mt-2 text-micro italic text-text-muted">
+        <p className="mt-2 text-caption text-text-muted">
           ⚠ Years with &lt; 200 trading days are partial — Calmar values are not comparable to full-year rows.
         </p>
       )}
@@ -429,12 +429,12 @@ export function BootstrapCIPanel({
   return (
     <section>
       <header className="mb-2 border-b border-text pb-1">
-        <h3 className="text-small font-semibold uppercase tracking-wider text-text-primary"><Term k="bootstrap_ci">Bootstrap 95% Confidence</Term></h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary"><Term k="bootstrap_ci">Bootstrap 95% Confidence</Term></h3>
       </header>
       {lowN && variant === "full" && (
         // Phase 194 (D-13, A-194-D13-01): a short-record warning, so it is muted with no glyph;
         // the trigger and the words are unchanged.
-        <p className="mb-2 text-micro italic text-text-muted">
+        <p className="mb-2 text-caption text-text-muted">
           Bootstrap resamples are drawn from {b.n} observations.
           CI width is wide and may understate true uncertainty below 252 days (1 year).
         </p>
@@ -442,11 +442,11 @@ export function BootstrapCIPanel({
       <table className="w-full text-micro">
         <thead>
           <tr className="border-b border-border/60">
-            <th className="py-1 pr-2 text-left font-mono text-micro uppercase tracking-wider text-text-muted">Metric</th>
+            <th className="py-1 pr-2 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Metric</th>
             {variant === "full" && (
-              <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted">Point</th>
+              <th className="py-1 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">Point</th>
             )}
-            <th className="py-1 pl-2 text-right font-mono text-micro uppercase tracking-wider text-text-muted">95% CI</th>
+            <th className="py-1 pl-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">95% CI</th>
           </tr>
         </thead>
         <tbody>
@@ -470,7 +470,7 @@ export function BootstrapCIPanel({
       </div>
 
       {!withheld && (
-        <p className="mt-2 text-micro italic text-text-muted">
+        <p className="mt-2 text-caption text-text-muted">
           {intl(b.n_resamples)} stationary block-bootstrap resamples · {b.block_len}-day block length · 95% CI
           {droppedNote.map(note => ` · ${note}`).join("")}
         </p>
@@ -537,7 +537,7 @@ function BootHist({
           <span>{term ? <Term k={term}>{title}</Term> : title}</span>
           <span className="normal-case tracking-normal text-text-muted">no variance</span>
         </div>
-        <div className="h-[36px] flex items-center justify-center text-micro text-text-muted italic">
+        <div className="h-[36px] flex items-center justify-center text-caption text-text-muted">
           {degenerateNote(title, nValid, nTotal, fmt(point))}
         </div>
       </div>

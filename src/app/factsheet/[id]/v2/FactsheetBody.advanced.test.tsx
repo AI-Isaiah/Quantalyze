@@ -333,12 +333,12 @@ describe("Reset view and print leave Advanced alone (UI-SPEC Advanced Disclosure
     await waitFor(() => expect(container.querySelector("#factsheet-signatures")).not.toBeNull());
     const section = container.querySelector<HTMLDetailsElement>("#factsheet-signatures")!;
     // Premise: jsdom's IntersectionObserver never fires, as for a section below the fold.
-    expect(section.textContent).not.toContain("7 Days Horizon");
+    expect(section.textContent).not.toContain("7-day horizon");
     // ⛔ No `act` and no `await`: the browser lays the print out as soon as the listeners
     // return, so a panel that arrives in a later task prints as a blank page.
     window.dispatchEvent(new Event("beforeprint"));
-    expect(section.textContent).toContain("Returns Signatures for 7 Days Horizon");
-    expect(section.textContent).toContain("Returns Signatures for 1 Day Horizon");
+    expect(section.textContent).toContain("Returns Signatures, 7-day horizon");
+    expect(section.textContent).toContain("Returns Signatures, 1-day horizon");
     expect(section.querySelector(".animate-pulse"), "a loading skeleton would print").toBeNull();
     // The "?" explainers mount with the panels and are popovers too.
     const explainers = Array.from(section.querySelectorAll("details"));

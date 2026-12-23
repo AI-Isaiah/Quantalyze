@@ -71,7 +71,7 @@ export function MonthlyReturnsHeatmap({ fullHistoryWithheld }: { fullHistoryWith
       style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${rows.length * 28 + 100}px` }}
     >
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Monthly Returns
         </h3>
         <p className="text-micro text-text-muted">
@@ -101,7 +101,7 @@ export function MonthlyReturnsHeatmap({ fullHistoryWithheld }: { fullHistoryWith
               {MONTH_ABBR.map(m => (
                 <th
                   key={m}
-                  className="text-center py-1 text-micro uppercase tracking-[0.12em] font-medium text-text-muted"
+                  className="text-center py-1 text-micro uppercase tracking-[0.14em] font-medium text-text-muted"
                 >
                   {m}
                 </th>
@@ -239,7 +239,7 @@ export function DailyReturnsHeatmap() {
       style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${years.length * 200 + 100}px` }}
     >
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Daily Returns Calendar
         </h3>
         <p className="text-micro text-text-muted">
@@ -642,7 +642,7 @@ function YearCalendarCanvas({
 function DailyHeatmapLegend({ maxAbs, palette }: { maxAbs: number; palette: { base: string; accent: string; negative: string } }) {
   const stops = [-1, -0.5, -0.25, 0, 0.25, 0.5, 1];
   return (
-    <div className="mt-2 flex items-center gap-2 text-micro font-mono uppercase tracking-wider text-text-muted">
+    <div className="mt-2 flex items-center gap-2 text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
       <span>{formatPct(-maxAbs, 1)}</span>
       <div className="flex">
         {stops.map(s => {

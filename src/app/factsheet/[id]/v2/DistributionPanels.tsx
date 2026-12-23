@@ -100,7 +100,7 @@ export function EndOfYearBarsPanel({ fullHistoryWithheld }: { fullHistoryWithhel
     return (
       <figure className="flex flex-col gap-2">
         <header>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             {hasBench ? `End-of-Year Returns vs ${vcmp.shortName}` : "End-of-Year Returns"}
           </h3>
         </header>
@@ -134,7 +134,7 @@ export function EndOfYearBarsPanel({ fullHistoryWithheld }: { fullHistoryWithhel
   return (
     <figure className="flex flex-col gap-2" style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${VB_H + 60}px` }}>
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           {hasBench ? `End-of-Year Returns vs ${vcmp.shortName}` : "End-of-Year Returns"}
         </h3>
         <p className="text-micro text-text-muted">
@@ -261,7 +261,7 @@ export function QuantileBoxPlotPanel() {
     return (
       <figure className="flex flex-col gap-2">
         <header>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             Daily-Return Quantile Box
           </h3>
           <p className="text-micro text-text-muted">This view has no usable daily returns to summarise.</p>
@@ -314,7 +314,7 @@ export function QuantileBoxPlotPanel() {
   return (
     <figure className="flex flex-col gap-2" style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${VB_H + 60}px` }}>
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Daily-Return Quantile Box
         </h3>
         <p className="text-micro text-text-muted">
@@ -449,7 +449,7 @@ export function CorrelationStripPanel() {
   return (
     <figure className="flex flex-col gap-2" style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${VB_H + 60}px` }}>
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Cross-Asset Correlation
         </h3>
         <p className="text-micro text-text-muted">
@@ -524,7 +524,7 @@ export function CorrelationStripPanel() {
           );
         })}
       </ResponsiveChartFrame>
-      <p className="text-micro italic text-text-muted">
+      <p className="text-caption text-text-muted">
         ρ measured over the strategy&apos;s own intervals, using only those each benchmark has every close for.
       </p>
     </figure>
@@ -575,7 +575,7 @@ export function CorrelationsMatrixPanel() {
       style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${H + 60}px` }}
     >
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Returns Correlations
         </h3>
         <p className="text-micro text-text-muted">

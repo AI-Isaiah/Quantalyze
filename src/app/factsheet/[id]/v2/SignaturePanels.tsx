@@ -13,10 +13,10 @@ import { formatFixedSigned } from "@/lib/factsheet/display-sign";
  * Returns Signatures — event-study panels.
  *
  * For each horizon (1-day and 7-day) we render four sub-panels:
- *   - Win Event · of Benchmark        (positive event sign, benchmark trajectory)
- *   - Loss Event · of Benchmark       (negative event sign, benchmark trajectory)
- *   - Win Event · of Accumulated Cap. (positive event sign, strategy equity trajectory)
- *   - Loss Event · of Accumulated Cap.
+ *   - Benchmark around a win        (positive event sign, benchmark trajectory)
+ *   - Benchmark around a loss       (negative event sign, benchmark trajectory)
+ *   - Strategy around a win (positive event sign, strategy equity trajectory)
+ *   - Strategy around a loss
  *
  * Each panel overlays:
  *   - 5/95 percentile band (low-opacity fill)
@@ -61,8 +61,8 @@ export function btcPricesUnavailable(payload: FactsheetPayload): boolean {
 }
 
 const SIG_SUBTITLE_7D =
-  "mean + median + 25/75 + 5/95 percentile bands of benchmark or accumulated-capital trajectory around strategy events · ±14d window";
-const SIG_SUBTITLE_1D = "single-day win/loss events · same trajectory aggregations";
+  "14 days before and after the strategy's winning and losing 7-day periods · solid line: average · dashed line: median · dark band: middle half of the events · light band: middle 90%";
+const SIG_SUBTITLE_1D = "the same for single winning and losing days";
 
 export function SignaturesSection() {
   const payload = usePayload();
@@ -79,14 +79,14 @@ export function SignaturesSection() {
     return (
       <section className="flex flex-col gap-10">
         <SignatureHorizon
-          title="Returns Signatures for 7 Days Horizon"
+          title="Returns Signatures, 7-day horizon"
           subtitle={SIG_SUBTITLE_7D}
           set={payload.eventSignatures?.h7 ?? null}
           btcUnavailable={false}
           withheldReason={reason}
         />
         <SignatureHorizon
-          title="Returns Signatures for 1 Day Horizon"
+          title="Returns Signatures, 1-day horizon"
           subtitle={SIG_SUBTITLE_1D}
           set={payload.eventSignatures?.h1 ?? null}
           btcUnavailable={false}
@@ -107,13 +107,13 @@ export function SignaturesSection() {
           equity views hold different populations once a benchmark null drops a
           benchmark trace, so each panel names its own N (see SignatureHorizon). */}
       <SignatureHorizon
-        title="Returns Signatures for 7 Days Horizon"
+        title="Returns Signatures, 7-day horizon"
         subtitle={SIG_SUBTITLE_7D}
         set={sigs.h7}
         btcUnavailable={btcPricesUnavailable(payload)}
       />
       <SignatureHorizon
-        title="Returns Signatures for 1 Day Horizon"
+        title="Returns Signatures, 1-day horizon"
         subtitle={SIG_SUBTITLE_1D}
         set={sigs.h1}
         btcUnavailable={btcPricesUnavailable(payload)}
@@ -144,7 +144,7 @@ function SignatureHorizon({
     <div className="flex flex-col gap-4">
       <header>
         <div className="flex items-baseline gap-2">
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">{title}</h3>
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">{title}</h3>
           <Explainer label="What is an event-study signature?">
             For each day classified as a win or loss event, we capture the trajectory of either
             the benchmark or the strategy&apos;s equity from −14d to +14d around the event. Aggregating
@@ -158,28 +158,28 @@ function SignatureHorizon({
       </header>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
         <SignatureSlot
-          title={`Win Event · of ${SIG_BENCH}`}
+          title={`${SIG_BENCH} around a win`}
           sig={sets?.winOfBenchmark ?? null}
           n={sets?.benchWinCount ?? 0}
           emptyReason={withheldReason ?? (btcUnavailable ? BTC_OUTAGE_REASON : `no win event has a complete ±14-day window of ${SIG_BENCH} prices`)}
           tone="positive"
         />
         <SignatureSlot
-          title={`Loss Event · of ${SIG_BENCH}`}
+          title={`${SIG_BENCH} around a loss`}
           sig={sets?.lossOfBenchmark ?? null}
           n={sets?.benchLossCount ?? 0}
           emptyReason={withheldReason ?? (btcUnavailable ? BTC_OUTAGE_REASON : `no loss event has a complete ±14-day window of ${SIG_BENCH} prices`)}
           tone="negative"
         />
         <SignatureSlot
-          title="Win Event · of Accumulated Capital"
+          title="Strategy around a win"
           sig={sets?.winOfEquity ?? null}
           n={sets?.winCount ?? 0}
           emptyReason={withheldReason ?? "no win event has a complete ±14-day window of returns"}
           tone="positive"
         />
         <SignatureSlot
-          title="Loss Event · of Accumulated Capital"
+          title="Strategy around a loss"
           sig={sets?.lossOfEquity ?? null}
           n={sets?.lossCount ?? 0}
           emptyReason={withheldReason ?? "no loss event has a complete ±14-day window of returns"}

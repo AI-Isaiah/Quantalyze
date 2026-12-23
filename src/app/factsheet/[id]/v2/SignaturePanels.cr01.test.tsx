@@ -4,9 +4,9 @@
  * (a failed read under D-54, or BTC's last close more than 14 days before the
  * strategy's last date), every BTC trace is dropped and every equity trace is
  * kept. Before the fix the api-arm factsheet then showed, side by side:
- *   - "Returns Signatures for 7 Days Horizon (0 wins · 0 losses)",
- *   - "Win Event · of BTC" drawn as a flat 0% mean and zero-width bands,
- *   - "Win Event · of Accumulated Capital" fully populated,
+ *   - "Returns Signatures, 7-day horizon (0 wins · 0 losses)",
+ *   - "BTC around a win" drawn as a flat 0% mean and zero-width bands,
+ *   - "Strategy around a win" fully populated,
  * and the cross panels "BTC events (0W · 0L)" over flat-zero lines.
  *
  * This test renders both sections from a REAL payload built with the
@@ -83,9 +83,9 @@ describe("CR-01: BTC unavailable — SignaturesSection", () => {
     const { container } = renderWith(payload, <SignaturesSection />);
     const titles = figureTitles(container);
     const sigs = payload.eventSignatures!;
-    expect(titles).toContain(`Win Event · of Accumulated Capital · ${sigs.h7.winCount} events`);
-    expect(titles).toContain(`Loss Event · of Accumulated Capital · ${sigs.h7.lossCount} events`);
-    expect(titles).toContain(`Win Event · of Accumulated Capital · ${sigs.h1.winCount} events`);
+    expect(titles).toContain(`Strategy around a win · ${sigs.h7.winCount} events`);
+    expect(titles).toContain(`Strategy around a loss · ${sigs.h7.lossCount} events`);
+    expect(titles).toContain(`Strategy around a win · ${sigs.h1.winCount} events`);
     expect(sigs.h1.winCount).toBeGreaterThan(0);
   });
 });
@@ -112,7 +112,7 @@ describe("CR-01: BTC present — every panel charts and names its own N", () => 
     expect(container.querySelectorAll("svg")).toHaveLength(8);
     const sigs = payload.eventSignatures!;
     expect(sigs.h7.benchWinCount).toBeGreaterThan(0);
-    expect(figureTitles(container)).toContain(`Win Event · of BTC · ${sigs.h7.benchWinCount} events`);
+    expect(figureTitles(container)).toContain(`BTC around a win · ${sigs.h7.benchWinCount} events`);
   });
 
   it("CrossSignaturesSection: eight charts, each titled with both populations' counts", () => {
@@ -121,7 +121,7 @@ describe("CR-01: BTC present — every panel charts and names its own N", () => 
     const s = payload.eventSignatures!.h1;
     const b = payload.benchEventSignatures!.h1;
     expect(figureTitles(container)).toContain(
-      `Win Event · of Accumulated Capital · ${s.winCount} strategy / ${b.winCount} BTC events`,
+      `Strategy around a win · ${s.winCount} strategy / ${b.winCount} BTC events`,
     );
   });
 });
@@ -131,7 +131,7 @@ describe("CR-01: BTC present — every panel charts and names its own N", () => 
  * are BTC by construction (`build-payload.ts` `computeEventSignatures(stratRet,
  * btcAligned, …)` and `benchEventSignatures` from `btcAligned`). Before the fix
  * the panels took their label from the ACTIVE comparator, so with SPX picked
- * they read "Win Event · of SPX · 86 events" over BTC trajectories, and during a
+ * they read "SPX around a win · 86 events" over BTC trajectories, and during a
  * BTC outage the em-dash reason blamed "SPX prices". These tests pick SPX through
  * `activeComparator` (the provider seeds the picker from it) and assert that no
  * rendered string names SPX, and that an outage is named as an outage.
@@ -144,8 +144,8 @@ describe("R2 CR-01: the signatures are BTC whatever comparator is active", () =>
     const { container } = renderWith(spxActive(payload), <SignaturesSection />);
     expect(container.textContent ?? "").not.toContain("SPX");
     const sigs = payload.eventSignatures!;
-    expect(figureTitles(container)).toContain(`Win Event · of BTC · ${sigs.h7.benchWinCount} events`);
-    expect(figureTitles(container)).toContain(`Loss Event · of BTC · ${sigs.h7.benchLossCount} events`);
+    expect(figureTitles(container)).toContain(`BTC around a win · ${sigs.h7.benchWinCount} events`);
+    expect(figureTitles(container)).toContain(`BTC around a loss · ${sigs.h7.benchLossCount} events`);
   });
 
   it("CrossSignaturesSection with SPX active names BTC in its subtitle, legend and counts, never SPX", () => {
@@ -158,7 +158,7 @@ describe("R2 CR-01: the signatures are BTC whatever comparator is active", () =>
     const s = payload.eventSignatures!.h1;
     const b = payload.benchEventSignatures!.h1;
     expect(figureTitles(container)).toContain(
-      `Win Event · of BTC · ${s.benchWinCount} strategy / ${b.benchWinCount} BTC events`,
+      `BTC around a win · ${s.benchWinCount} strategy / ${b.benchWinCount} BTC events`,
     );
   });
 

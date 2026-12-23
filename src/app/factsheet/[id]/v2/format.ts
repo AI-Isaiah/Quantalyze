@@ -27,6 +27,14 @@
  */
 import type { Usd, DecimalReturn, Ratio } from "@/lib/units";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
+import { isNeverComputedStamp } from "@/lib/factsheet/never-computed-stamp";
+import { formatDay } from "@/lib/utils";
+
+/** The document's reference: the same on the factsheet and on its tear sheet, so a printed page can be
+ *  traced back. A never-computed row has no date and ends in the null dash. */
+export function documentStamp(strategyId: string, computedAt: string): string {
+  return `QSF · ${strategyId.slice(0, 8).toUpperCase()} · ${formatDay(isNeverComputedStamp(computedAt) ? null : computedAt)}`;
+}
 
 const PCT_DEFAULT_DP = 1;
 const RATIO_DP = 2;

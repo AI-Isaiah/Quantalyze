@@ -231,7 +231,7 @@ export function HistogramChart() {
     >
       <header className="flex items-baseline justify-between gap-3">
         <div>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             Distribution of Daily Returns
           </h3>
           <p className="text-[11px] text-text-muted">
@@ -244,7 +244,7 @@ export function HistogramChart() {
           <button
             type="button"
             onClick={onDoubleClick}
-            className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border border-border bg-surface-subtle text-text-2 hover:bg-surface"
+            className="px-2 py-0.5 text-[10px] font-mono uppercase tracking-[0.14em] rounded-sm border border-border bg-surface-subtle text-text-2 hover:bg-surface"
           >
             Reset zoom
           </button>
@@ -263,7 +263,7 @@ export function HistogramChart() {
           </span>
         )}
         {sharedHintId === null && (
-          <span className="ml-auto text-[10px] italic text-text-muted">
+          <span className="ml-auto text-[12px] text-text-muted">
             Ctrl/Cmd + wheel to zoom · double-click to reset
           </span>
         )}

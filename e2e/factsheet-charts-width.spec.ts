@@ -66,7 +66,7 @@ test.describe("factsheet charts are read at their real size", () => {
       await openAdvanced(page);
       // The signature sections mount when they come near the screen.
       await page.locator("#factsheet-signatures").scrollIntoViewIfNeeded();
-      await expect(page.getByText("Returns Cross Signatures for 1 Day Horizon")).toBeAttached({ timeout: 15_000 });
+      await expect(page.getByText("Returns Cross Signatures, 1-day horizon")).toBeAttached({ timeout: 15_000 });
       // Off-screen charts skip layout until they are reached; read each one after it has been shown.
       const charts = page.locator("#factsheet-main svg[viewBox]:has(text)");
       const n = await charts.count();
@@ -79,7 +79,7 @@ test.describe("factsheet charts are read at their real size", () => {
 
       const height = (start: string) => read.find((c) => c.label.startsWith(start))?.height ?? 0;
       expect(height("Cumulative"), "equity chart").toBeGreaterThanOrEqual(220);
-      expect(height("Underwater"), "drawdown chart").toBeGreaterThanOrEqual(120);
+      expect(height("Drawdown"), "drawdown chart").toBeGreaterThanOrEqual(120);
       const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(overflow, "sideways page scroll").toBeLessThanOrEqual(0);
     });

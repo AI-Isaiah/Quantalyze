@@ -20,10 +20,14 @@ export const ChartHintContext = createContext<string | null>(null);
 export const CHART_HINT_TEXT =
   "Ctrl/Cmd + wheel zooms · drag pans · drag an axis to scale it · double-click resets. On a focused chart, arrow keys pan, plus and minus zoom, Home resets.";
 
+/** The same for a finger: a phone has no wheel and no arrow keys. */
+export const CHART_HINT_TOUCH_TEXT = "Tap a chart to read a day · drag sideways to move along the timeline.";
+
 export function ChartHint() {
   return (
     <p id={CHART_HINT_ID} className="factsheet-v2-no-print mt-2 text-caption text-text-muted">
-      {CHART_HINT_TEXT}
+      <span className="pointer-coarse:hidden">{CHART_HINT_TEXT}</span>
+      <span className="hidden pointer-coarse:inline">{CHART_HINT_TOUCH_TEXT}</span>
     </p>
   );
 }

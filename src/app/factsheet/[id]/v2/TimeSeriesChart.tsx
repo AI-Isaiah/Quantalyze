@@ -346,7 +346,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     const bandW = xEndPx - padLeft;
     if (bandW <= 0) return null;
     // A band narrower than its label prints it to the right of the band, not over the y axis.
-    const label = `N<${config.warmup} — noisy`;
+    const label = `needs ${config.warmup} days`;
     const inside = bandW >= estLabelWidth(label, 10) + 8;
     return (
       <g pointerEvents="none">
@@ -367,7 +367,6 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
           y={PAD.top + 12}
           textAnchor={inside ? "end" : "start"}
           fontSize={10}
-          fontStyle="italic"
           fontFamily="var(--font-mono)"
           fill="var(--color-text-muted)"
         >
@@ -1003,7 +1002,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     return (
       <figure className="flex flex-col gap-2">
         <header>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             {config.title}
           </h3>
         </header>
@@ -1031,7 +1030,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
       )}
       <header className="flex items-baseline justify-between">
         <div>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             {config.title}
           </h3>
           <p className="text-[11px] text-text-muted">
@@ -1048,7 +1047,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
                   aria-pressed={scale === s}
                   onClick={() => setScale(s)}
                   className={
-                    "px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border " +
+                    "px-2 py-0.5 text-[10px] font-mono uppercase tracking-[0.14em] rounded-sm border " +
                     // On paper the active scale still says how to read the axis; the other is only a button.
                     (scale === s
                       ? "bg-accent text-white border-accent"
@@ -1531,7 +1530,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
       {marksTrailingDate && (
         <figcaption
           data-testid="marks-trailing-note"
-          className="text-micro font-mono uppercase tracking-wider text-text-secondary"
+          className="text-caption text-text-secondary"
         >
           {marksTrailingNote(marksTrailingDate)}
         </figcaption>
@@ -1622,7 +1621,7 @@ function ExportMenu({
   return (
     <details className="factsheet-v2-no-print relative">
       <summary
-        className="cursor-pointer list-none px-2 py-0.5 pointer-coarse:px-3 pointer-coarse:py-2 pointer-coarse:min-h-[44px] inline-flex items-center text-[10px] font-mono uppercase tracking-wider rounded-sm border bg-surface-subtle text-text-2 border-border hover:bg-surface"
+        className="cursor-pointer list-none px-2 py-0.5 pointer-coarse:px-3 pointer-coarse:py-2 pointer-coarse:min-h-[44px] inline-flex items-center text-[10px] font-mono uppercase tracking-[0.14em] rounded-sm border bg-surface-subtle text-text-2 border-border hover:bg-surface"
         title="Download chart data or image"
       >
         Export

@@ -33,8 +33,8 @@ const PLOT_H = VB_H - PAD.top - PAD.bottom;
 const WINDOW = 14;
 const TRACE_LEN = WINDOW * 2 + 1;
 
-const CROSS_SUBTITLE_7D = `mean trajectory comparison · ±14d window · each panel overlays strategy-indexed mean (accent) vs ${SIG_BENCH}-indexed mean (muted)`;
-const CROSS_SUBTITLE_1D = "same overlay applied to single-day win/loss events";
+const CROSS_SUBTITLE_7D = `average path 14 days before and after winning and losing 7-day periods: the strategy's own against ${SIG_BENCH}'s`;
+const CROSS_SUBTITLE_1D = "the same for single winning and losing days";
 
 export function CrossSignaturesSection() {
   const payload = usePayload();
@@ -53,7 +53,7 @@ export function CrossSignaturesSection() {
     return (
       <section className="flex flex-col gap-10">
         <CrossHorizon
-          title="Returns Cross Signatures for 7 Days Horizon"
+          title="Returns Cross Signatures, 7-day horizon"
           subtitle={CROSS_SUBTITLE_7D}
           stratSet={null}
           benchSet={null}
@@ -61,7 +61,7 @@ export function CrossSignaturesSection() {
           withheldReason={reason}
         />
         <CrossHorizon
-          title="Returns Cross Signatures for 1 Day Horizon"
+          title="Returns Cross Signatures, 1-day horizon"
           subtitle={CROSS_SUBTITLE_1D}
           stratSet={null}
           benchSet={null}
@@ -79,14 +79,14 @@ export function CrossSignaturesSection() {
           leverage what-if — they stay at base 1×. */}
       <BaseLeverageNote payload={payload} label="Cross-signature trajectories shown at base 1× leverage" />
       <CrossHorizon
-        title="Returns Cross Signatures for 7 Days Horizon"
+        title="Returns Cross Signatures, 7-day horizon"
         subtitle={CROSS_SUBTITLE_7D}
         stratSet={payload.eventSignatures.h7}
         benchSet={payload.benchEventSignatures.h7}
         btcUnavailable={btcUnavailable}
       />
       <CrossHorizon
-        title="Returns Cross Signatures for 1 Day Horizon"
+        title="Returns Cross Signatures, 1-day horizon"
         subtitle={CROSS_SUBTITLE_1D}
         stratSet={payload.eventSignatures.h1}
         benchSet={payload.benchEventSignatures.h1}
@@ -119,7 +119,7 @@ function CrossHorizon({
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">{title}</h3>
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">{title}</h3>
         <p className="text-micro text-text-muted">{subtitle}</p>
         {withheldReason === undefined && (
           <div className="mt-2 flex flex-wrap gap-3 text-micro">
@@ -140,7 +140,7 @@ function CrossHorizon({
       </header>
       <div className="grid grid-cols-1 md:grid-cols-2 gap-x-8 gap-y-6">
         <CrossSlot
-          title={`Win Event · of ${SIG_BENCH}`}
+          title={`${SIG_BENCH} around a win`}
           stratMean={strat?.winOfBenchmark ?? null}
           stratN={strat?.benchWinCount ?? 0}
           benchMean={bench?.winOfBenchmark ?? null}
@@ -150,7 +150,7 @@ function CrossHorizon({
           view={`${SIG_BENCH} prices`}
         />
         <CrossSlot
-          title={`Loss Event · of ${SIG_BENCH}`}
+          title={`${SIG_BENCH} around a loss`}
           stratMean={strat?.lossOfBenchmark ?? null}
           stratN={strat?.benchLossCount ?? 0}
           benchMean={bench?.lossOfBenchmark ?? null}
@@ -160,7 +160,7 @@ function CrossHorizon({
           view={`${SIG_BENCH} prices`}
         />
         <CrossSlot
-          title="Win Event · of Accumulated Capital"
+          title="Strategy around a win"
           stratMean={strat?.winOfEquity ?? null}
           stratN={strat?.winCount ?? 0}
           benchMean={bench?.winOfEquity ?? null}
@@ -170,7 +170,7 @@ function CrossHorizon({
           view="returns"
         />
         <CrossSlot
-          title="Loss Event · of Accumulated Capital"
+          title="Strategy around a loss"
           stratMean={strat?.lossOfEquity ?? null}
           stratN={strat?.lossCount ?? 0}
           benchMean={bench?.lossOfEquity ?? null}
