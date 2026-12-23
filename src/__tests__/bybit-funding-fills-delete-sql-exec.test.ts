@@ -13,7 +13,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const REPO = process.cwd();
-const MIGRATION = join(REPO, "supabase/migrations/20261222234000_drop_bybit_funding_rows_stored_as_fills.sql");
+const MIGRATION = join(REPO, "supabase/migrations/20261223030000_drop_bybit_funding_rows_stored_as_fills.sql");
 const BASELINE = readFileSync(join(REPO, "supabase/schema/baseline.sql"), "utf8");
 
 let pgbin = "";

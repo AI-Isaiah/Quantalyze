@@ -1,5 +1,5 @@
 -- ============================================================================
--- ROLLBACK for 20261222234000_drop_bybit_funding_rows_stored_as_fills.sql
+-- ROLLBACK for 20261223030000_drop_bybit_funding_rows_stored_as_fills.sql
 -- ============================================================================
 -- FORWARD-ONLY. Manual, off the auto-apply path; there is deliberately no DDL or DML here.
 --
