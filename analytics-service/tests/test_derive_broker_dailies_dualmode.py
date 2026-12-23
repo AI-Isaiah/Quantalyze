@@ -2957,6 +2957,7 @@ class TestReadIncompleteMarkerHelpers:
                 "okx_transfer_coin_amount_unestablished",
                 "btc_close_missing",
                 "eur_rate_missing",
+                "empty_unconfirmed",
             }
         )
 

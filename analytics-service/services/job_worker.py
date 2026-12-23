@@ -5754,6 +5754,8 @@ READ_INCOMPLETE_TOKENS: Final[frozenset[str]] = frozenset(
         # Phase 309: a Binance key holds BTC or euro and the day's stored price is not there yet.
         "btc_close_missing",
         "eur_rate_missing",
+        # Phase 309: a key stored as empty whose latest derive did not finish.
+        "empty_unconfirmed",
     }
 )
 
@@ -6457,6 +6459,50 @@ async def _name_key_whose_derive_overran(job: dict[str, Any]) -> None:
     except Exception as exc:  # noqa: BLE001 - additive; the timeout classification must stand
         logger.error(
             "derive_broker_dailies: overrun key not named (api_key_id=%s, error=%s)",
+            api_key_id,
+            type(exc).__name__,
+        )
+
+
+async def _name_key_stored_as_empty(job: dict[str, Any]) -> None:
+    """A key-mode derive that did not finish cannot confirm that the account is still empty.
+
+    A key whose last good derive stored ``dust`` is left out of the book, and no page says so (293).
+    That is right only while the account IS empty: once money arrived, a derive that fails or waits
+    (a coin nobody prices, a price not stored yet, a venue error) keeps the old row, and the account
+    would be missing from a normal-looking book. So it is named, unless this run already named it.
+    Every other stored row holds the book or keeps the key's last level, and a key with nothing
+    stored holds the book. NEVER raises: the derive's own result must stand."""
+    api_key_id = job.get("api_key_id")
+    if not api_key_id:
+        return
+    try:
+        supabase = get_supabase()
+        rows = await db_execute(
+            lambda: cast(
+                list[dict[str, Any]],
+                supabase.table("allocator_equity_derived")
+                .select("allocator_id,kind,payload")
+                .in_("kind", ["key_inputs:" + api_key_id, READ_INCOMPLETE_KIND_PREFIX + api_key_id])
+                .execute()
+                .data,
+            )
+        )
+        if len(rows) != 1 or rows[0]["payload"].get("anchor_null_reason") != "dust":
+            return
+        allocator_id = rows[0]["allocator_id"]
+        await _record_read_incomplete(
+            supabase,
+            allocator_id=allocator_id,
+            api_key_id=api_key_id,
+            token="empty_unconfirmed",
+            error_class=None,
+            day=datetime.now(timezone.utc).date().isoformat(),
+        )
+        await db_execute(lambda: _enqueue_allocator_compose(supabase, allocator_id))
+    except Exception as exc:  # noqa: BLE001 - additive; the derive's own result must stand
+        logger.error(
+            "derive_broker_dailies: key stored as empty not named (api_key_id=%s, error=%s)",
             api_key_id,
             type(exc).__name__,
         )
@@ -14035,7 +14081,15 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         elif _anchor_basis <= 0.0:
             _anchor_null_reason = "nonpositive"
         elif abs(_anchor_basis) <= DUST_NAV_FLOOR:
-            _anchor_null_reason = "dust"
+            # 309: the anchor counts stable coins, BTC and euro only. Where the mark's whole wallet
+            # disagrees with it, or holds a coin with no price, the rest is not immaterial: the
+            # account is left out BY NAME, never as dust, which no page shows.
+            _anchor_null_reason = (
+                "native_unpriced"
+                if _anchor_mark is None
+                and _nav_mark_refusal in ("wallet_basis_mismatch", "wallet_unpriced")
+                else "dust"
+            )
         elif _skipped_nonfinite_flows > 0:
             _anchor_null_reason = "flow_drop"
         if (
@@ -23928,6 +23982,9 @@ async def dispatch(job: dict[str, Any]) -> DispatchResult:
             error_message=sanitized,
             error_kind=error_kind,
         )
+
+    if kind == "derive_broker_dailies" and result.outcome != DispatchOutcome.DONE:
+        await _name_key_stored_as_empty(job)
 
     # On permanent failure of a compute_intro_snapshot job, mark the
     # contact_request snapshot_status='failed' so /admin/intros doesn't
