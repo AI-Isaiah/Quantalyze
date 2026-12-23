@@ -39,9 +39,10 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         tags: { component: "StrategyActions", stage: newStatus },
       });
       // Without a session the write runs as nobody and changes no row.
-      const { data: auth } = await supabase.auth.getSession();
+      // An error here means the session could not be checked (offline), not that it is gone.
+      const { data: auth, error: authError } = await supabase.auth.getSession();
       setFailed(
-        auth.session
+        auth.session || authError
           ? "Not saved. Please try again."
           : "Not saved: you are signed out. Sign in again in another tab, then try again.",
       );

@@ -1411,19 +1411,16 @@ export function WizardClient({
       >
         {sessionExpired && (
           <div className="mb-4 rounded-md border border-border bg-page px-3 py-2 text-caption text-text-secondary">
-            {source === "csv"
-              ? "Your session expired. To keep your file, sign in in the new tab, then continue here."
-              : "Your session expired. Your draft is saved."}{" "}
+            Your session expired. To keep what you entered, sign in in the new tab, then continue here.{" "}
             <a
               href={`/login?next=${encodeURIComponent(
                 `/strategies/new/wizard${source === "csv" ? "?source=csv" : strategyId ? `?draft=${strategyId}` : ""}`,
               )}`}
-              target={source === "csv" ? "_blank" : undefined}
+              target="_blank"
               className="font-medium text-accent underline-offset-4 hover:underline"
             >
               Sign in again
             </a>
-            {source === "csv" ? null : " to continue."}
           </div>
         )}
 

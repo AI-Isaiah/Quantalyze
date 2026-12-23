@@ -231,6 +231,17 @@ describe("<StrategyActions> — M-1152", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("you are signed out. Sign in again");
   });
 
+  it("does not call someone signed out when the session could not be checked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSelect.mockResolvedValue({ data: null, error: { message: "Failed to fetch" } });
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: { message: "Failed to fetch" } });
+    render(<StrategyActions strategyId={STRATEGY_ID} status="archived" />);
+
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved. Please try again.");
+  });
+
   it("keeps the archive dialog open and says so when archiving fails", async () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mockSelect.mockResolvedValue({ data: null, error: { message: "denied" } });
