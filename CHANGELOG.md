@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.162.43] - 2026-12-23 — Phase 302 NOCAPDAY PR-B: My allocation names a key left out for having no capital, and since when
+
+Second half of the founder ruling of 2026-12-21 ("q2-backend"). **HELD until Phase 155.2 passes and #1564 is on main:** it changes the Not in AUM list that #1564 ships.
+
+### Fixed
+- **A key left out because its equity is zero or below no longer disappears without a word.** The Not in AUM list on My allocation prints 288's no-capital line for it, verbatim, with the day PR-A stores (`NotInAumList.tsx`, `aum-breakdown.ts`, `readKeyOmissions` in `queries.ts`). No reason in that list waits for a ruling any more.
+
+### Notes
+- **When the day is not known the line shows a dash:** "no capital since —: the account's equity is zero or below." No new copy was written. By PR-A's first known limit this is what most such keys will show, so the wording is with the founder.
+- A row composed before PR-A, a `null` day and a damaged day all read as not known. The key stays named in each case.
+
+### Tests
+- `NotInAumList.test.tsx`: the line with its day, the line without one, and the enumeration that no reason is left without a line. `queries.test.ts`: the five shapes of the stored day. Each rule was removed in turn and its own test went red.
+
 ## [0.133.162.40] - 2026-12-23 — Phase 289 BOOKAUM UI: My allocation shows one AUM figure, its per-strategy breakdown adds up to it, and every key left out is named with its reason
 
 UI PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-03, BAUM-04, BAUM-05, EXPO-02, PROOF-01). It reads the per-key AUM terminals, basis pairs and out-of-AUM lists that v0.133.162.10 (#1555) writes. It changes `src/` and `e2e/` only, with no migration, workflow or analytics-service file. ⛔ **HELD under P-12:** this PR moves displayed MT5 figures (the AUM headline, the breakdown and the Profile key-list balance), so it is not merged until Phase 155.2 LIVEPARITY passes.
