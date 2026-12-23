@@ -393,6 +393,14 @@ describe("a reader with no session (ROUTE-02)", () => {
     expect(line.compareDocumentPosition(footer) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
+  it("ends with the legal links, on screen only", async () => {
+    givenPublished(null);
+    await renderPage();
+    const legal = screen.getByRole("navigation", { name: "Legal" });
+    expect(within(legal).getByRole("link", { name: "Risk Disclaimer" }).getAttribute("href")).toBe("/legal/disclaimer");
+    expect(legal.closest(".print\\:hidden")).not.toBeNull();
+  });
+
   it("reads no note and no profile", async () => {
     givenPublished(null);
     await renderPage();
@@ -559,6 +567,7 @@ describe("a signed-in viewer never sees Sign up on a factsheet route (ROUTE-02)"
     const { container } = await renderPage();
     expect(screen.queryByText(/sign up/i)).toBeNull();
     expect(container.querySelector('a[href="/signup"]')).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "Legal" })).toBeNull();
   });
 
   it("the owner's pending page shows no Sign up either", async () => {

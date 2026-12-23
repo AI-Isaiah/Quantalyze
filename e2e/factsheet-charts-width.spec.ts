@@ -85,6 +85,32 @@ test.describe("factsheet charts are read at their real size", () => {
     });
   }
 
+  test("no headline figure breaks and no headline label is cut, on the factsheet, the tear sheet and paper", async ({ page }) => {
+    const wrong = () =>
+      page.locator('[data-testid="factsheet-kpi-value"], [data-testid="factsheet-kpi-label"]').evaluateAll((els) =>
+        els.flatMap((el) => {
+          const range = document.createRange();
+          range.selectNodeContents(el);
+          const text = range.getBoundingClientRect();
+          const cell = el.parentElement!.getBoundingClientRect();
+          const lines = Math.round(text.height / parseFloat(getComputedStyle(el).lineHeight));
+          const whole = text.right <= cell.right && el.scrollWidth <= el.clientWidth + 1;
+          return whole && lines <= 1 ? [] : [`"${el.textContent}": ${lines} lines, whole ${whole}`];
+        }),
+      );
+    for (const path of ["v2", "tearsheet"]) {
+      for (const width of [320, 390, 768, 1024, 1280, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        await page.goto(`/factsheet/${id}/${path}`);
+        await expect(page.getByTestId("factsheet-kpi-value").first()).toBeVisible({ timeout: 15_000 });
+        expect(await wrong(), `${path} at ${width}`).toEqual([]);
+      }
+    }
+    await page.emulateMedia({ media: "print" });
+    await page.setViewportSize({ width: 624, height: 864 });
+    expect(await wrong(), "on paper").toEqual([]);
+  });
+
   test("a chart keeps its height when the browser takes over, so the page does not jump", async ({ page, browser }) => {
     const plain = await browser.newContext({ javaScriptEnabled: false, viewport: { width: 390, height: 900 } });
     const bare = await plain.newPage();

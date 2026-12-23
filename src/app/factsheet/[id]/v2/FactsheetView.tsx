@@ -1711,7 +1711,8 @@ function FactsheetHeader({
         <span className="font-semibold text-accent">Quantalyze</span>
       </p>
       <div className="mt-2 flex flex-col sm:flex-row sm:flex-wrap sm:items-end sm:justify-between gap-4">
-        <div className="max-w-3xl">
+        {/* Grows and shrinks, so a long description never pushes the dates onto a line of their own. */}
+        <div className="min-w-0 max-w-3xl sm:flex-1 sm:basis-80">
           {returnsUnit ? (
             // Phase 164.6.6.2 (D-09, UI-SPEC A1): the unit sits WITH the name, in a
             // flex wrapper. Only when a unit is set: a USD render keeps the bare <h1>
@@ -2306,11 +2307,7 @@ function KpiStrip({
   // only ever red or neutral, so it discards the helper's `positive`.
   //
   // Phase 164.6.6.2 (D-09, UI-SPEC A2, A3): a native-unit strategy's two return
-  // cells name the unit. `unitLabel` marks them so ONLY those labels swap the
-  // bounded-label clip for a wrap (the longer text would ellipsise in the
-  // two-column strip, Phase 170 (j)); `withUnit(label, null)` is the label itself.
-  const returnsUnit = payload.returnsUnit ?? null;
-  const unitLabel = returnsUnit != null;
+  // cells name the unit; a label too long for its cell wraps.
   // OQ-2: the comparator's value for each of the seven headline cells, from the SAME source the
   // rail's headline benchmark cells read (`headlineBenchSource`, with the rail's arguments: the
   // windowed view's comparator block, the basis, the selected flag), through the cell's own
@@ -2337,9 +2334,9 @@ function KpiStrip({
   // full history, because every slice of a cash-wallet series carries the artefact. A
   // chain-broken Withheld row of another cause keeps its slice figures (D-78).
   const rangeWithheld = selected && isRangeWithheld(payload.dataQuality, basis);
-  const rawItems: Array<{ label: string; value: string; tone?: "positive" | "negative"; unitLabel?: boolean; bench?: string; term?: TermKey }> = [
-    { label: withUnit("Cum. Return", returnsUnit), value: formatSignedPercent(m.cum_ret, 1), tone: percentTone(m.cum_ret, 1), unitLabel, bench: benchLines?.cum_ret },
-    { label: withUnit("CAGR", returnsUnit), value: formatSignedPercent(gv(m.cagr), 1), tone: percentTone(gv(m.cagr), 1), unitLabel, bench: benchLines?.cagr, term: "cagr" },
+  const rawItems: Array<{ label: string; value: string; tone?: "positive" | "negative"; bench?: string; term?: TermKey }> = [
+    { label: withUnit("Cum. Return", returnsUnit), value: formatSignedPercent(m.cum_ret, 1), tone: percentTone(m.cum_ret, 1), bench: benchLines?.cum_ret },
+    { label: withUnit("CAGR", returnsUnit), value: formatSignedPercent(gv(m.cagr), 1), tone: percentTone(gv(m.cagr), 1), bench: benchLines?.cagr, term: "cagr" },
     { label: "Sharpe", value: num(gv(m.sharpe)), bench: benchLines?.sharpe, term: "sharpe" },
     { label: "Sortino", value: num(gv(m.sortino)), bench: benchLines?.sortino, term: "sortino" },
     { label: "Calmar", value: num(gv(m.calmar)), bench: benchLines?.calmar, term: "calmar" },
@@ -2463,10 +2460,11 @@ function KpiStrip({
   // (`@`-prefixed variants), NOT the viewport. The KPI strip sits in the
   // factsheet body whose effective width varies (full ~1440 measure on the route
   // vs the narrower composer mount), so a container query keeps it from thinking
-  // it is at desktop width when it isn't. The 9-cell strip steps up to its full
-  // column count only when the CONTAINER is wide (`@5xl`, ≈64rem — the old `lg:`
-  // ~1024px breakpoint as a container width); 7 cells likewise. Below that the
-  // ladder is `grid-cols-2`, then `@md:grid-cols-3` from a 28rem container.
+  // it is at desktop width when it isn't.
+  // Phase 313: a figure never breaks and a label is never cut, so the column count follows the
+  // longest figure printed. A mono character at 24 px is 14.4 px and a cell spends 25 px on padding
+  // and hairline: nine columns hold 7 characters from 72rem and 8 from 79rem. On the 65rem tear
+  // sheet nine columns split "-19.1%" in two.
   // Phase 170 (j), 2026-09-30: three columns at 390 px and in the ~326 px
   // composer mount broke values mid-number and ellipsised labels ("SOR…",
   // "CAL…", "MAX…"), so the narrowest rung is two columns. Every cell keeps its
@@ -2476,8 +2474,22 @@ function KpiStrip({
   // enclosing `<section>` (an ANCESTOR of the grid), not the grid itself — an
   // element never queries its OWN container size (CSS containment spec), so a
   // same-element `@container`+`@5xl:` pairing would never reflow.
+  const longest = Math.max(...items.map((it) => it.value.length));
   const containerCols =
-    items.length === 9 ? "@5xl:grid-cols-9" : "@5xl:grid-cols-7";
+    longest > 8
+      ? "grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3"
+      : items.length !== 9
+        ? "grid-cols-2 @md:grid-cols-3 @5xl:grid-cols-7"
+        : longest > 7
+          ? "grid-cols-2 @md:grid-cols-3 @[79rem]:grid-cols-9"
+          : "grid-cols-2 @md:grid-cols-3 @[72rem]:grid-cols-9";
+  // The last cell fills its row, so seven figures leave no empty box.
+  const lastCell =
+    longest > 8
+      ? "@md:@max-2xl:last:odd:col-span-2 @2xl:last:nth-[3n+1]:col-span-3"
+      : items.length !== 9
+        ? "@max-md:last:odd:col-span-2 @md:@max-5xl:last:nth-[3n+1]:col-span-3"
+        : "@max-md:last:odd:col-span-2";
   return (
     <>
       {/* Phase 90 (FS-03): persistent composite-only basis eyebrow. Reserved
@@ -2534,13 +2546,13 @@ function KpiStrip({
           border: "1px solid var(--color-border)",
         }}
       >
-      <div className={`factsheet-v2-print-grid -mr-px -mb-px grid grid-cols-2 @md:grid-cols-3 ${containerCols}`}>
+      <div className={`factsheet-v2-print-grid -mr-px -mb-px grid ${containerCols}`}>
         {items.map(it => (
           <div
             key={it.label}
             // One hairline between cells: each draws its right and bottom, the outermost fall under the
-            // frame's edge. The last cell fills its row, so seven figures leave no empty box.
-            className="min-w-0 border-r border-b border-border px-3 py-3 sm:px-4 sm:py-4 @max-md:last:odd:col-span-2 @md:@max-5xl:last:nth-[3n+1]:col-span-3 @md:@max-5xl:last:nth-[3n+2]:col-span-2"
+            // frame's edge.
+            className={`min-w-0 border-r border-b border-border px-3 py-3 sm:py-4 ${lastCell}`}
           >
             {/* 164.6.6.3.1 D-09 (item 6d): the uppercase would turn the alpha glyph
                 into a capital alpha, so the label that starts with it exempts its
@@ -2551,11 +2563,7 @@ function KpiStrip({
                 (FactsheetBody.joint-floor / .basis). Text content stays "α vs BTC". */}
             <p
               data-testid="factsheet-kpi-label"
-              className={`${
-                it.unitLabel
-                  ? "text-micro font-mono uppercase tracking-[0.14em] sm:tracking-[0.18em] whitespace-normal break-words"
-                  : "text-micro font-mono uppercase tracking-[0.14em] sm:tracking-[0.18em] whitespace-nowrap overflow-hidden text-ellipsis"
-              }${it.label.startsWith("α") ? " first-letter:normal-case" : ""}`}
+              className={`text-micro font-mono uppercase tracking-[0.14em] sm:tracking-[0.18em]${it.label.startsWith("α") ? " first-letter:normal-case" : ""}`}
               style={{ color: "var(--color-text-muted)" }}
             >
               {/* Phase 201 plan 09 (D-03): the Term sits INSIDE the original <p>, which keeps
@@ -2564,21 +2572,11 @@ function KpiStrip({
                   to every locator that reads them. */}
               {it.term ? <Term k={it.term}>{it.label}</Term> : it.label}
             </p>
-            {/* UIFIX-03 (117-03): the VALUE cell renders extreme/high-leverage
-                magnitudes IN FULL — a truncated number reads as a different
-                number (Numbers-Contract integrity). The truncation trio
-                (`whitespace-nowrap overflow-hidden text-ellipsis`) is replaced
-                with a `break-words` wrap allowance; combined with the cell's
-                `min-w-0`, a long value wraps within its grid track instead of
-                being clipped or ellipsized. The type is NEVER shrunk below the
-                DESIGN.md `text-h2` minimum. `leading-tight` (not `leading-none`)
-                gives a wrapped 2-line value readable inter-line spacing without
-                changing the `text-h2` size token or the single-line look of
-                normal values. The LABEL <p> above KEEPS its pinned bounded-label
-                clip (short labels only). */}
+            {/* UIFIX-03 (117-03): the figure is printed in full, never clipped, ellipsized or shrunk below
+                `text-h2`. Phase 313: nor broken over two lines; `containerCols` gives it the width. */}
             <p
               data-testid="factsheet-kpi-value"
-              className="mt-1.5 sm:mt-2 font-mono tabular-nums text-h2 leading-tight break-words"
+              className="mt-1.5 sm:mt-2 font-mono tabular-nums text-h2 leading-tight whitespace-nowrap"
               style={{
                 color:
                   it.tone === "positive"
@@ -2593,7 +2591,7 @@ function KpiStrip({
             {it.bench !== undefined && (
               <p
                 data-testid="factsheet-kpi-bench"
-                className="mt-1 text-caption font-metric text-text-muted break-words"
+                className="mt-1 text-caption font-metric text-text-muted whitespace-nowrap"
               >
                 {cn} {it.bench}
               </p>
