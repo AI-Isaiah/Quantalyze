@@ -34,7 +34,9 @@ import { join } from "node:path";
  * WHAT THIS PROTECTS
  * ------------------
  * The wizard's sync poll runs every few seconds for up to fifteen minutes while
- * a strategy computes. Its authoritative data source is Supabase, read directly.
+ * a strategy computes. Its authoritative data source is Supabase, read directly or
+ * (Phase 305, the status read) through our own `sync-status` route, which imports no
+ * seam client.
  * The stall backstop that decides "this has taken too long" is wall-clock
  * arithmetic over `RETRY_THRESHOLD_MS`, not a seam response.
  *
@@ -61,16 +63,17 @@ import { join } from "node:path";
  * ═══════════════════════════════════════════════════════════════════════════
  * This is the honest part, and it matters more than the assertions.
  *
- *  1. **It is a SOURCE scan over a HAND-TYPED roster of three files.** It proves
- *     those three modules contain no seam call. It does NOT prove no other
- *     component in the repo polls anything — a fourth poller added tomorrow in a
+ *  1. **It is a SOURCE scan over a HAND-TYPED roster of four files.** It proves
+ *     those four modules contain no seam call. It does NOT prove no other
+ *     component in the repo polls anything — another poller added tomorrow in a
  *     new file is invisible here until someone adds it to the roster. The roster
  *     is hand-typed on purpose (see the rule above), and that choice buys
  *     falsifiability at the cost of coverage. Both halves are stated.
  *  2. **It checks DIRECT calls and DIRECT import edges only.** A poll module
- *     that called a local helper which in turn called the seam would pass. There
- *     is no such helper today; there is also no graph walk here that would find
- *     one.
+ *     that called a local helper which in turn called the seam would pass. The
+ *     poll's one such helper, `src/lib/sync-status.ts`, is on the roster itself
+ *     for that reason (Phase 305); there is no graph walk here that would find
+ *     another one.
  *  3. **It does not prove the poll is harmless in general** — only that it
  *     cannot feed the breaker. Poll cadence, Supabase load, and the fifteen-
  *     minute patience window are all outside this file.
@@ -101,6 +104,8 @@ import { join } from "node:path";
  *   the status read and the consecutive-error escalation all live here.
  * - `SyncPreviewStep.tsx` is the wizard's consumer of that engine, and the file
  *   that owns the fifteen-minute stall backstop.
+ * - `sync-status.ts` is the engine's status read (Phase 305): the hook imports it,
+ *   and it names the route the tick calls.
  * - `SyncProgress.tsx` is the engine's OTHER consumer, outside the wizard. It is
  *   on the roster precisely because it is the one a reader thinking only about
  *   the wizard would forget, and a poller is dangerous wherever it runs.
@@ -110,6 +115,7 @@ import { join } from "node:path";
  */
 const POLL_PATH_MODULES: readonly string[] = [
   "src/hooks/useStrategySyncPoller.ts",
+  "src/lib/sync-status.ts",
   "src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx",
   "src/components/strategy/SyncProgress.tsx",
 ];
@@ -150,6 +156,11 @@ const ALLOWED_POLL_PATH_URLS: ReadonlyArray<{
     seam: false,
     why: "the piggybacked tick read (:745)",
   },
+  {
+    url: "/api/strategies/*/sync-status",
+    seam: false,
+    why: "the tick's own status read (Phase 305), made by readSyncStatus",
+  },
 ];
 
 /** The three modules through which every seam call in this repo is made. */
@@ -164,8 +175,9 @@ const SEAM_IMPORT_EDGE = new RegExp(
   `from\\s*["'](?:@/lib/|\\./|\\.\\./)?(?:lib/)?(?:${SEAM_MODULES.join("|")})["']`,
 );
 
-/** The data source the poll is allowed to have. */
+/** The data sources the poll is allowed to have: the browser client, or the status helper on the roster. */
 const SUPABASE_CLIENT_EDGE = /from\s*["']@\/lib\/supabase\/client["']/;
+const SYNC_STATUS_EDGE = /from\s*["']@\/lib\/sync-status["']/;
 
 /**
  * Strip comments before matching.
@@ -322,11 +334,11 @@ function wizardProductionFiles(): string[] {
 const WIZARD_CORPUS = wizardProductionFiles();
 
 describe("[140.3-16] NEGATIVE PIN: the poll path makes no seam call", () => {
-  it("the roster is exactly three modules, and each one was actually read", () => {
+  it("the roster is exactly four modules, and each one was actually read", () => {
     // Fail-loud: a renamed or moved file must break this pin rather than
     // silently reduce it to a scan over nothing. `readFileSync` above already
     // throws on a missing path; this pins the SIZE so a deletion is visible too.
-    expect(POLL_PATH_MODULES).toHaveLength(3);
+    expect(POLL_PATH_MODULES).toHaveLength(4);
     for (const file of POLL_PATH_MODULES) {
       expect(
         (SOURCE.get(file) ?? "").length,
@@ -502,23 +514,25 @@ describe("[140.3-16] NEGATIVE PIN: the poll path makes no seam call", () => {
     ).toEqual([]);
   });
 
-  it("the poll's data source is the Supabase browser client, at every module that reads", () => {
+  it("the poll's data sources are the Supabase browser client and the sync-status route, at every module that reads", () => {
     // The positive counterpart. "No seam call" is an absence, and an absence is
     // also what a deleted poll produces — the M77c lesson from this phase's own
     // ledger. This asserts the mechanism that is SUPPOSED to be there, so a poll
     // that stopped reading anything at all cannot pass as a poll that reads
     // safely.
-    const readers = POLL_PATH_MODULES.filter((file) =>
-      SUPABASE_CLIENT_EDGE.test(SOURCE.get(file) ?? ""),
-    );
+    //
+    // Phase 305: the engine's status read moved from the browser client to the
+    // sync-status route, so the engine is pinned to THAT edge by name. The route's
+    // own distance from the seam is the allow-list case above.
+    const readersOf = (edge: RegExp) =>
+      POLL_PATH_MODULES.filter((file) => edge.test(SOURCE.get(file) ?? ""));
+    const why =
+      `A poll module changed its data source. Either the roster is stale or the ` +
+      `poll acquired a new data source — and the second of those is the case ` +
+      `this pin exists for.`;
 
-    expect(
-      readers,
-      `Every module on this roster reads its data from @/lib/supabase/client. ` +
-        `If one stopped, either the roster is stale or the poll acquired a new ` +
-        `data source — and the second of those is the case this pin exists for.`,
-    ).toEqual([
-      "src/hooks/useStrategySyncPoller.ts",
+    expect(readersOf(SYNC_STATUS_EDGE), why).toEqual(["src/hooks/useStrategySyncPoller.ts"]);
+    expect(readersOf(SUPABASE_CLIENT_EDGE), why).toEqual([
       "src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx",
       "src/components/strategy/SyncProgress.tsx",
     ]);

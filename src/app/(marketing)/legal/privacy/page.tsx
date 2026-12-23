@@ -6,6 +6,9 @@ const PLATFORM_NAME = process.env.NEXT_PUBLIC_PLATFORM_NAME ?? "Quantalyze";
 
 export const metadata = {
   title: "Privacy Policy",
+  description:
+    "What Quantalyze stores about you and your exchange keys, and how to have it removed.",
+  alternates: { canonical: "/legal/privacy" },
 };
 
 /**

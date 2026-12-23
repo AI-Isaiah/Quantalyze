@@ -10,6 +10,9 @@ const PLATFORM_NAME = process.env.NEXT_PUBLIC_PLATFORM_NAME ?? "Quantalyze";
 
 export const metadata = {
   title: "Terms of Service",
+  description:
+    "The terms for using Quantalyze as an allocator or as a strategy manager.",
+  alternates: { canonical: "/legal/terms" },
 };
 
 /**

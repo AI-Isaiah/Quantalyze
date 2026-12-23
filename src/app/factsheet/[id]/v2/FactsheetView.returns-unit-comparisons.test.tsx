@@ -142,7 +142,7 @@ describe("A15 §IV Benchmark", () => {
     expect(cells.length).toBe(9);
     for (const td of cells) {
       expect(td.textContent).toBe("—");
-      expect(td.className).not.toContain("text-accent");
+      expect(td.className).not.toContain("font-medium");
       expect(td.className).toContain("text-text-primary");
     }
     expect(sec!.querySelector('[data-testid="joint-floor-reason"]')!.textContent).toBe(

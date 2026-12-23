@@ -79,6 +79,11 @@ const fromMock = vi.fn((table: string) => {
   throw new Error(`unexpected table: ${table}`);
 });
 
+const readDraftSessionMock = vi.fn();
+vi.mock("@/lib/wizard/draft-session", () => ({
+  readDraftSession: (...args: unknown[]) => readDraftSessionMock(...args),
+}));
+
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     from: (t: string) => fromMock(t),
@@ -133,7 +138,6 @@ function leakyDraftRow(overrides: Record<string, unknown> = {}) {
     max_capacity: 5000,
     api_key_id: API_KEY_ID,
     asset_class: "crypto",
-    wizard_session_id: "session-of-the-draft",
     // The ORDER key — selected, but deliberately NOT part of InitialDraft.
     created_at: "2026-08-01T00:00:00Z",
     // Planted ciphertext (worst-case over-broad read).
@@ -151,6 +155,8 @@ function resetMocks() {
   eqCalls.length = 0;
   draftReadMock.mockReset();
   memberCountMock.mockReset();
+  readDraftSessionMock.mockReset();
+  readDraftSessionMock.mockResolvedValue("session-of-the-draft");
   gatedReadMock.mockReset();
   gatedReadMock.mockResolvedValue({
     data: [{ strategy_id: DRAFT_ID, aum: GATED_AUM }],
@@ -184,11 +190,19 @@ describe("GET /api/strategies/wizard-draft — happy path", () => {
         api_key_id: API_KEY_ID,
         asset_class: "crypto",
         // The overlay resumes a multi-key draft under its own token; without it the next
-        // key starts a second draft (Phase 315).
+        // key starts a second draft (Phase 315). It comes from the server-only read.
         wizard_session_id: "session-of-the-draft",
       },
       kind: "api",
     });
+  });
+
+  it("answers 500 when the draft's own token cannot be read, never a draft without it", async () => {
+    readDraftSessionMock.mockRejectedValue(new Error("permission denied for column"));
+    const GET = await importGet();
+    const res = await GET(makeReq());
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ code: "UNKNOWN" });
   });
 
   it("the draft's aum is the GATED answer for the draft's own id, never the figure on the row", async () => {

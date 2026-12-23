@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent, within, screen } from "@testing-library/react";
+import { cleanup, render, fireEvent, within, screen } from "@testing-library/react";
 import type { DailyPoint } from "@/lib/portfolio-math-utils";
 import type { DailyPrice, DailyReturn, FactsheetPayload } from "@/lib/factsheet/types";
 import { buildFactsheetPayload } from "@/lib/factsheet/build-payload";
@@ -25,9 +25,8 @@ import { pctSigned } from "./format";
  *      replaced the 52-06 `grid-cols-3` base with `grid-cols-2 @md:grid-cols-3`
  *      (see Test 1).
  *   2. Every KPI metric VALUE cell keeps `font-mono tabular-nums` (alignment
- *      preserved under the fluid tier); the KPI LABEL keeps its
- *      `text-ellipsis whitespace-nowrap` bounded-label affordance (the
- *      AUDIT-classified legitimate clip on the KPI label `<p>` — not removed).
+ *      preserved under the fluid tier). Phase 313: a value never breaks and a
+ *      label is never cut; the column count follows the longest value.
  *   3. The factsheet shell stays `max-w-[1440px]` (measure NOT raised to 1920),
  *      and no fabricated zero appears for a degenerate metric (the body mounts
  *      honestly — the existing FactsheetBody.degenerate matrix stays green).
@@ -129,7 +128,7 @@ describe("FactsheetView KPI strip — @container + fluid-type migration (52-06 /
     // fallback. The 2026-09-27 PROD measurement found three columns too narrow
     // at 390 px and in the ~326 px composer mount: values broke mid-number and
     // labels ellipsised ("SOR…", "CAL…", "MAX…"). The container ladder is now
-    // 2 columns, 3 from `@md` (28rem), and the full row from `@5xl`.
+    // 2 columns, 3 from `@md` (28rem), and the full row where every figure fits.
     expect(kpiGrid!.className).toMatch(/\bgrid-cols-2\b/);
     expect(kpiGrid!.className).toContain("@md:grid-cols-3");
     // No bare three-column base. `\b` would also match `@md:grid-cols-3`
@@ -140,7 +139,7 @@ describe("FactsheetView KPI strip — @container + fluid-type migration (52-06 /
     expect(host!.className).not.toContain("@container-size");
   });
 
-  it("Test 2 — every KPI VALUE cell keeps font-mono tabular-nums; the KPI LABEL keeps its text-ellipsis whitespace-nowrap bounded-label clip", () => {
+  it("Test 2 — every KPI VALUE cell keeps font-mono tabular-nums; no value breaks and no label is cut", () => {
     const { container } = renderBody();
     const kpiGrid = Array.from(
       container.querySelectorAll<HTMLElement>("div.grid"),
@@ -158,16 +157,11 @@ describe("FactsheetView KPI strip — @container + fluid-type migration (52-06 /
       // VALUE cell: fixed glyph advance so the column aligns under the fluid tier.
       expect(valueEl.className).toContain("font-mono");
       expect(valueEl.className).toContain("tabular-nums");
-      // UIFIX-03 (117-03) SUPERSEDES the old `no wrap mid-number` value pin: an
-      // extreme high-leverage magnitude must render IN FULL, so the value cell
-      // now carries a `break-words` wrap allowance and NONE of the truncation
-      // trio (a truncated number reads as a different number — Numbers Contract).
-      // Only the LABEL below keeps its bounded-label clip.
-      expect(valueEl.className).toContain("break-words");
-      expect(valueEl.className).not.toContain("whitespace-nowrap");
-      // LABEL cell: the legitimate bounded-label clip is preserved (AUDIT :647).
-      expect(labelEl.className).toContain("text-ellipsis");
-      expect(labelEl.className).toContain("whitespace-nowrap");
+      // Phase 313: "-19.1%" was printed over two lines on the tear sheet, and "Cum. Return" was cut.
+      // A value is whole (UIFIX-03) AND on one line; a label may wrap at a space but is never clipped.
+      expect(valueEl.className).toContain("whitespace-nowrap");
+      for (const el of [labelEl, valueEl]) expect(el.className).not.toMatch(/text-ellipsis|overflow-hidden|break-words/);
+      expect(labelEl.className).not.toContain("whitespace-nowrap");
     }
   });
 
@@ -533,7 +527,7 @@ describe("FactsheetView hero strip — D-25 small_base_measured server-truth cav
     const { getByText } = renderComposite(smallBasePayload(true));
     const el = getByText(new RegExp(SMALL_BASE_COPY));
     expect(el.tagName).toBe("P");
-    expect(el.className).toContain("text-micro");
+    expect(el.className).toContain("text-caption");
     expect(el.getAttribute("style") ?? "").toContain("var(--color-warning");
   });
 });
@@ -571,7 +565,7 @@ describe("FactsheetView hero strip — 164.6.6.2.3 D-15 flow_timing_day_level_la
     const { getByText } = renderComposite(largeFlowPayload({ large: true }));
     const el = getByText(new RegExp(LARGE_FLOW_COPY));
     expect(el.tagName).toBe("P");
-    expect(el.className).toContain("text-micro");
+    expect(el.className).toContain("text-caption");
     expect(el.getAttribute("style") ?? "").toContain("var(--color-warning");
   });
 
@@ -636,7 +630,7 @@ describe("FactsheetView hero strip — 164.6.6.2.3 D-07 flow_timing_day_level in
     const { getByText } = renderComposite(flowTimingPayload(true));
     const el = getByText(/^Flow timing at day level/);
     expect(el.tagName).toBe("P");
-    expect(el.className).toContain("text-micro");
+    expect(el.className).toContain("text-caption");
     const style = el.getAttribute("style") ?? "";
     expect(style).toContain("var(--color-text-muted, #64748B)");
     expect(style).not.toContain("color-warning");
@@ -704,12 +698,12 @@ describe("FactsheetView hero strip — HARD-05 degraded_members server-truth cav
  * number reads as a DIFFERENT number (Numbers-Contract integrity defect). The
  * culprit is the value `<p>`'s truncation trio (`whitespace-nowrap
  * overflow-hidden text-ellipsis`, FactsheetView.tsx:884). The fix is layout
- * (allow the value to wrap/fit) — the type is NEVER shrunk below the DESIGN.md
- * `text-h2` minimum. The LABEL `<p>` KEEPS its pinned bounded-label clip.
+ * (give the value room) — the type is NEVER shrunk below the DESIGN.md
+ * `text-h2` minimum.
  *
  * jsdom renders full textContent regardless of CSS, so the load-bearing,
  * checkable no-ellipsis contract is the ABSENCE of the truncation trio on the
- * value `<p>` (the trio IS the clip mechanism).
+ * value `<p>`.
  */
 describe("FactsheetView KPI strip — UIFIX-03 (117-03): CUM RETURN extreme value renders untruncated", () => {
   // Extreme magnitude (e.g. under high leverage). Derived through the REAL
@@ -756,7 +750,7 @@ describe("FactsheetView KPI strip — UIFIX-03 (117-03): CUM RETURN extreme valu
     throw new Error(`KPI cell "${label}" not found`);
   }
 
-  it("Test 1 (RED until 117-03 fix) — the CUM RETURN value renders in FULL with NONE of the truncation trio; type stays at text-h2 (never shrunk)", () => {
+  it("Test 1 (RED until 117-03 fix) — the CUM RETURN value renders in FULL with no clip; type stays at text-h2 (never shrunk)", () => {
     const { container } = renderExtreme();
     const expected = pctSigned(EXTREME_CUM_RET, 1); // real formatter path
     const { valueEl } = cell(container, "Cum. Return");
@@ -768,7 +762,6 @@ describe("FactsheetView KPI strip — UIFIX-03 (117-03): CUM RETURN extreme valu
     // (b) The checkable no-ellipsis contract: the truncation trio (the clip
     //     mechanism) is ABSENT on the VALUE <p>. This is the assertion that is
     //     RED on the current tree and GREEN after the layout fix.
-    expect(valueEl.className).not.toContain("whitespace-nowrap");
     expect(valueEl.className).not.toContain("overflow-hidden");
     expect(valueEl.className).not.toContain("text-ellipsis");
 
@@ -786,13 +779,37 @@ describe("FactsheetView KPI strip — UIFIX-03 (117-03): CUM RETURN extreme valu
     );
   });
 
-  it("Test 2 (guard, green before+after) — the CUM RETURN LABEL keeps its pinned bounded-label clip (whitespace-nowrap/overflow-hidden/text-ellipsis)", () => {
-    const { container } = renderExtreme();
-    const { labelEl } = cell(container, "Cum. Return");
-    // The AUDIT-classified legitimate clip on the KPI label <p> — NOT removed.
-    expect(labelEl.className).toContain("whitespace-nowrap");
-    expect(labelEl.className).toContain("overflow-hidden");
-    expect(labelEl.className).toContain("text-ellipsis");
+  it.each([
+    ["an ordinary record", 0.123],
+    ["a figure of eight characters", 12.345],
+    ["an extreme figure", EXTREME_CUM_RET],
+  ])("Test 2 (313) — %s fits one line in every column count the strip can take", (_name, cum) => {
+    const withBenchmark = buildFactsheetPayload(
+      { id: "s-313-strip", name: "Strip", types: ["quant"], markets: ["crypto"], computedAt: "2026-06-01T00:00:00Z", trustTier: null, assetClass: "crypto" },
+      Array.from({ length: 400 }, (_, i) => ({ date: new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10), value: Math.sin(i / 9) * 0.01 })),
+    )!;
+    const without = buildScenarioFactsheetPayload({ portfolioDaily: makeReturnsSeries(300), benchmark: null });
+    for (const [payload, cells] of [[without, 7], [withBenchmark, 9]] as const) {
+      payload.strategyMetrics.cum_ret = cum;
+      const { container } = render(
+        <FactsheetProvider payload={payload} persist={false}>
+          <FactsheetBody payload={payload} />
+        </FactsheetProvider>,
+      );
+      const tiles = kpiTiles(container);
+      expect(tiles).toHaveLength(cells);
+      const longest = Math.max(...tiles.map((t) => t.querySelector('[data-testid="factsheet-kpi-value"]')!.textContent!.length));
+      const NAMED: Record<string, number> = { "@md": 448, "@2xl": 672, "@5xl": 1024 };
+      const ladder = [...tiles[0].parentElement!.className.matchAll(/(?:(@[\w[\].]+):)?grid-cols-(\d)/g)];
+      expect(ladder.length).toBeGreaterThan(2);
+      for (const [, at, cols] of ladder) {
+        // The narrowest strip each step is used at; a phone of 320 px leaves 286 and draws 20 px text.
+        const strip = at === undefined ? 286 : NAMED[at] ?? Number(/\[(\d+)rem\]/.exec(at)![1]) * 16;
+        const room = strip / Number(cols) - 25;
+        expect(longest * (at === undefined ? 12 : 14.4), `${longest} characters in ${cols} columns of ${strip}`).toBeLessThanOrEqual(room);
+      }
+      cleanup();
+    }
   });
 
   it("Test 3 (guard, green before+after) — every value cell shares ONE className (sibling uniformity), and the signTone gate is unchanged (positive→--color-positive, — colorless)", () => {
@@ -875,7 +892,7 @@ describe("FactsheetView KPI strip — 164.6.6.3.1 D-09: the alpha eyebrow keeps 
 
   const tokens = (el: HTMLElement) => el.className.split(/\s+/).filter(Boolean);
 
-  it("D-09: the α label is exempt from the uppercase on its first letter, keeps uppercase + the bounded clip, and its text stays \"α vs BTC\"", () => {
+  it("D-09: the α label is exempt from the uppercase on its first letter, keeps uppercase, and its text stays \"α vs BTC\"", () => {
     mountWithAlpha();
     // Phase 201 plan 09 (D-03): the text now sits in the Term span INSIDE the label <p>, which
     // keeps its test id and its classes; the locator reaches the <p> through its own test id.
@@ -884,8 +901,6 @@ describe("FactsheetView KPI strip — 164.6.6.3.1 D-09: the alpha eyebrow keeps 
     const t = tokens(label);
     expect(t).toContain("first-letter:normal-case");
     expect(t).toContain("uppercase");
-    expect(t).toContain("whitespace-nowrap");
-    expect(t).toContain("text-ellipsis");
     expect(label.textContent).toBe("α vs BTC");
   });
 
@@ -901,10 +916,10 @@ describe("FactsheetView KPI strip — 164.6.6.3.1 D-09: the alpha eyebrow keeps 
 });
 
 /**
- * Phase 164.6.6.3.3 plan 09 (B1-B6, D-07, UI-SPEC 3.4). The strip's five toned
- * cells (Cum. Return, CAGR, Max DD, α, IR) take their printed sign and their tone
+ * Phase 164.6.6.3.3 plan 09 (B1-B6, D-07, UI-SPEC 3.4). The strip's four toned
+ * cells (Cum. Return, CAGR, Max DD, α) take their printed sign and their tone
  * from the value ROUNDED to the cell's precision: 1dp of a percent for the three
- * returns and Max DD, 2dp for IR. A value that rounds to zero is neutral and
+ * returns, 2dp for Max DD (tail risk, Phase 313). A ratio carries no tone. A value that rounds to zero is neutral and
  * unsigned, so -0.0004 prints "0.0%" in the primary colour instead of a red
  * "-0.0%", and an exact 0 is no longer a green "+0.0%". Every other value keeps
  * today's tone (the Test 3 gate above stays true).
@@ -1014,14 +1029,14 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
     down.unmount();
   });
 
-  it("Max DD: -0.0004 and exactly 0 print 0.0% uncoloured; a real drawdown is red; a dash stays uncoloured", () => {
-    for (const v of [-0.0004, 0, -0]) {
+  it("Max DD (2dp): -0.00004 and exactly 0 print 0.00% uncoloured; a real drawdown is red; a dash stays uncoloured", () => {
+    for (const v of [-0.00004, 0, -0]) {
       const { unmount } = mountWith({ max_dd: v });
-      expect(strip("Max DD"), `max_dd=${v}`).toEqual({ text: "0.0%", color: PRIMARY });
+      expect(strip("Max DD"), `max_dd=${v}`).toEqual({ text: "0.00%", color: PRIMARY });
       unmount();
     }
     const real = mountWith({ max_dd: -0.0368 });
-    expect(strip("Max DD")).toEqual({ text: "-3.7%", color: NEG });
+    expect(strip("Max DD")).toEqual({ text: "-3.68%", color: NEG });
     real.unmount();
     mountWith({ max_dd: NaN });
     expect(strip("Max DD")).toEqual({ text: "—", color: PRIMARY });
@@ -1040,17 +1055,17 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
     expect(strip("α vs BTC")).toEqual({ text: "-12.3%", color: NEG });
   });
 
-  it("IR vs BTC (2dp): -0.004 and 0.004 print 0.00 uncoloured; -0.006 prints -0.01 red; 0.5 prints 0.50 green", () => {
+  it("IR vs BTC (2dp) is a ratio, so it is uncoloured like Sharpe: -0.004 prints 0.00, -0.006 prints -0.01, 0.5 prints 0.50", () => {
     for (const v of [-0.004, 0.004, 0]) {
       const { unmount } = mountWith({ info_ratio: v });
       expect(strip("IR vs BTC"), `ir=${v}`).toEqual({ text: "0.00", color: PRIMARY });
       unmount();
     }
     const down = mountWith({ info_ratio: -0.006 });
-    expect(strip("IR vs BTC")).toEqual({ text: "-0.01", color: NEG });
+    expect(strip("IR vs BTC")).toEqual({ text: "-0.01", color: PRIMARY });
     down.unmount();
     mountWith({ info_ratio: 0.5 });
-    expect(strip("IR vs BTC")).toEqual({ text: "0.50", color: POS });
+    expect(strip("IR vs BTC")).toEqual({ text: "0.50", color: PRIMARY });
   });
 
   it("Sharpe, Sortino, Calmar and Ann. Vol are unchanged: no tone, ratios at toFixed(2)", () => {
@@ -1089,7 +1104,7 @@ describe("FactsheetView hero strip — allocator book — 185 D-04 options cavea
     expect(found).toHaveLength(1);
     expect((found[0].textContent ?? "").trim()).toBe(`⚠ ${OPTIONS_COPY}`);
     expect(found[0].tagName).toBe("P");
-    expect(found[0].className).toContain("text-micro");
+    expect(found[0].className).toContain("text-caption");
     expect(found[0].getAttribute("style") ?? "").toContain("var(--color-warning");
   });
 

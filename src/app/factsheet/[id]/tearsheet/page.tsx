@@ -19,7 +19,10 @@ import { buildFactsheetHref } from "@/lib/factsheet/origin";
 import type { TrustTierKind } from "@/lib/factsheet/types";
 import { withPublishedOnly } from "@/lib/visibility";
 import { FactsheetView } from "../v2/FactsheetView";
+import { documentStamp } from "../v2/format";
 
+// The factsheet page builds its canonical link from the same variable. Paper needs the full address.
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
 const PLATFORM_NAME = process.env.NEXT_PUBLIC_PLATFORM_NAME ?? "Quantalyze";
 
 // Pin to dynamic rendering. The disclosure-tier redaction depends on the
@@ -263,6 +266,11 @@ export default async function TearSheetPage({
         @page {
           size: Letter portrait;
           margin: 1in;
+          @bottom-right {
+            content: "Page " counter(page) " of " counter(pages);
+            font-family: sans-serif;
+            font-size: 8pt;
+          }
         }
         .tearsheet {
           width: 100%;
@@ -287,7 +295,9 @@ export default async function TearSheetPage({
           the factsheet makes, and the payload handed down is the stripped copy. */}
       <FactsheetView payload={withViewerAum(payload, showAum)} showAum={showAum} printView />
 
-      <p className="mb-6 mt-2 text-caption text-text-muted">Generated {generated}</p>
+      <p className="mb-6 mt-2 text-caption text-text-muted">
+        Generated {generated} · Document <span className="font-mono">{documentStamp(payload.strategyId, payload.computedAt)}</span>
+      </p>
 
       {/* Peer-relative ranks: the same getPercentiles source, the same 194 gate, the
           record read from the payload (one record, one verdict). */}
@@ -314,8 +324,9 @@ export default async function TearSheetPage({
           Interested in {displayName}?
         </p>
         <p className="mt-1 text-caption text-text-secondary">
-          Request an introduction through {PLATFORM_NAME}. The manager will be
-          notified and will respond directly.
+          Request an introduction through {PLATFORM_NAME}. The manager
+          sees the request on their Strategies page and accepts or declines it.
+          The answer appears on the factsheet.
         </p>
         <Link
           href={buildFactsheetHref(strategy.id)}
@@ -323,12 +334,16 @@ export default async function TearSheetPage({
         >
           Open the factsheet
         </Link>
+        {/* Paper has no links: it prints where the live factsheet is. */}
+        <p className="mt-1 hidden text-caption text-text-secondary print:block">
+          Factsheet: {APP_URL}{buildFactsheetHref(strategy.id)}
+        </p>
       </section>
 
       {/* Risk disclosure */}
       <section className="mb-2 border-t border-border pt-4">
         <h2 className="mb-2 text-sm font-semibold text-text-primary">Risk Disclosure</h2>
-        <p className="text-fixed-10 text-text-muted leading-relaxed">
+        <p className="text-caption text-text-muted leading-relaxed">
           Past performance does not guarantee future results. Cryptocurrency
           trading involves substantial risk of total loss. This tear sheet is
           for informational purposes only and does not constitute investment,
@@ -338,7 +353,7 @@ export default async function TearSheetPage({
             href="/legal/disclaimer"
             className="underline hover:text-text-primary"
           >
-            /legal/disclaimer
+            {APP_URL}/legal/disclaimer
           </Link>
           .
         </p>

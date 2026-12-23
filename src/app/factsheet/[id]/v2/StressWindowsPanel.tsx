@@ -34,7 +34,7 @@ export function StressWindowsPanel() {
     return (
       <figure className="flex flex-col gap-2">
         <header>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             Stress Windows
           </h3>
           <p className="text-fixed-11 text-text-muted">
@@ -51,7 +51,7 @@ export function StressWindowsPanel() {
     return (
       <figure className="flex flex-col gap-2">
         <header>
-          <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+          <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
             Stress Windows
           </h3>
           <p className="text-fixed-11 text-text-muted">
@@ -68,7 +68,7 @@ export function StressWindowsPanel() {
       style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${windows.length * 36 + 100}px` }}
     >
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Stress Windows
         </h3>
         <p className="text-fixed-11 text-text-muted">
@@ -79,7 +79,7 @@ export function StressWindowsPanel() {
             <>
               {" "}· evaluating {windows.length} of {totalCatalogued} catalogued events
               {droppedOutOfRange > 0 && `; ${droppedOutOfRange} outside observation period`}
-              {droppedPartial > 0 && `; ${droppedPartial} dropped (coverage too partial to label honestly)`}
+              {droppedPartial > 0 && `; ${droppedPartial} left out because the record covers too little of them`}
             </>
           )}
         </p>
@@ -88,25 +88,25 @@ export function StressWindowsPanel() {
       <table className="w-full text-fixed-11">
         <thead>
           <tr className="border-b border-text">
-            <th className="py-1.5 pr-2 text-left font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">
+            <th className="py-1.5 pr-2 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted">
               Event
             </th>
-            <th className="py-1.5 px-2 text-left font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">
+            <th className="py-1.5 px-2 text-left font-mono text-micro uppercase tracking-[0.14em] text-text-muted">
               Window
             </th>
-            <th className="py-1.5 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">
+            <th className="py-1.5 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">
               Days
             </th>
-            <th className="py-1.5 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">
+            <th className="py-1.5 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">
               Strategy
             </th>
-            <th className="py-1.5 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">
+            <th className="py-1.5 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">
               Strat DD
             </th>
-            <th className="py-1.5 px-2 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">
+            <th className="py-1.5 px-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">
               {benchName}
             </th>
-            <th className="py-1.5 pl-2 text-right font-mono text-fixed-9 uppercase tracking-[0.14em] text-text-muted">
+            <th className="py-1.5 pl-2 text-right font-mono text-micro uppercase tracking-[0.14em] text-text-muted">
               {benchName} DD
             </th>
           </tr>
@@ -121,7 +121,7 @@ export function StressWindowsPanel() {
                   {w.name}
                   {w.coverage === "partial" && (
                     <span
-                      className="ml-1.5 inline-block px-1 py-px text-fixed-9 uppercase font-mono tracking-wider rounded-sm"
+                      className="ml-1.5 inline-block px-1 py-px text-micro uppercase font-mono tracking-[0.14em] rounded-sm"
                       style={{ backgroundColor: "var(--color-surface-subtle)", color: "var(--color-warning)" }}
                       title={`Observed ${w.days} of ${w.expectedCalendarDays} expected days`}
                     >
@@ -140,14 +140,14 @@ export function StressWindowsPanel() {
               <td className="py-1.5 px-2 text-right font-mono tabular-nums" style={toneStyle(signTone(w.stratReturn, 1, 100))}>
                 {pctSigned(w.stratReturn)}
               </td>
-              <td className="py-1.5 px-2 text-right font-mono tabular-nums" style={toneStyle(drawdownTone(w.stratMaxDD, 1, 100))}>
-                {pct(w.stratMaxDD)}
+              <td className="py-1.5 px-2 text-right font-mono tabular-nums" style={toneStyle(drawdownTone(w.stratMaxDD, 2, 100))}>
+                {pct(w.stratMaxDD, 2)}
               </td>
               <td className="py-1.5 px-2 text-right font-mono tabular-nums" style={benchStyle(w.benchReturn, signTone(w.benchReturn, 1, 100))}>
                 {pctSigned(w.benchReturn)}
               </td>
-              <td className="py-1.5 pl-2 text-right font-mono tabular-nums" style={benchStyle(w.benchMaxDD, drawdownTone(w.benchMaxDD, 1, 100))}>
-                {pct(w.benchMaxDD)}
+              <td className="py-1.5 pl-2 text-right font-mono tabular-nums" style={benchStyle(w.benchMaxDD, drawdownTone(w.benchMaxDD, 2, 100))}>
+                {pct(w.benchMaxDD, 2)}
               </td>
             </tr>
             );

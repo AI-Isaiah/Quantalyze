@@ -1,6 +1,71 @@
 "use client";
 
-import { forwardRef, type CSSProperties, type ReactNode, type SVGProps } from "react";
+import { forwardRef, useCallback, useRef, useState, type CSSProperties, type ReactNode, type SVGProps } from "react";
+import { flushSync } from "react-dom";
+
+/**
+ * Letter portrait less the tear sheet's 1in margins, in CSS px. A chart is redrawn at this width
+ * for paper, where a layout no script can measure in time replaces the one on screen.
+ */
+export const PRINT_CHART_W = 624;
+
+// A chart that `LazyMount` mounts during `beforeprint` attaches too late to hear that event, so it
+// asks here. Capture listeners run first.
+let printing = false;
+if (typeof window !== "undefined") {
+  window.addEventListener("beforeprint", () => void (printing = true), { capture: true });
+  window.addEventListener("afterprint", () => void (printing = false), { capture: true });
+}
+
+/**
+ * The width a chart draws at: its own rendered width, so one drawing unit is one CSS pixel and a
+ * 10 px label is 10 px on a phone, a tablet and a desktop (Phase 313). Pass `ref` and `width` to a
+ * `ResponsiveChartFrame` with `atWidth`; its height is fixed, so nothing moves when the measured
+ * width replaces `initial`, which is what the server and the first client render draw.
+ */
+export function useChartWidth(initial: number) {
+  const [width, setWidth] = useState(initial);
+  const onScreen = useRef(initial);
+  const ref = useCallback((el: SVGSVGElement | null) => {
+    if (!el) return;
+    let onPaper = printing;
+    if (onPaper) setWidth(PRINT_CHART_W);
+    const measure = () => {
+      const w = Math.round(el.getBoundingClientRect().width);
+      if (onPaper || w <= 0) return;
+      onScreen.current = w;
+      setWidth(w);
+    };
+    const toPaper = () => {
+      onPaper = true;
+      flushSync(() => setWidth(PRINT_CHART_W));
+    };
+    const toScreen = () => {
+      onPaper = false;
+      measure();
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    window.addEventListener("beforeprint", toPaper);
+    window.addEventListener("afterprint", toScreen);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener("beforeprint", toPaper);
+      window.removeEventListener("afterprint", toScreen);
+    };
+  }, []);
+  /** Draw at `w`, read the result with `take`, and go back, all before the browser paints. */
+  const withWidth = useCallback(<T,>(w: number, take: () => T): T => {
+    flushSync(() => setWidth(w));
+    try {
+      return take();
+    } finally {
+      flushSync(() => setWidth(onScreen.current));
+    }
+  }, []);
+  return { ref, width, withWidth };
+}
 
 /**
  * Phase 44 / A11Y-02 — the reusable responsive SVG container recipe.
@@ -32,6 +97,11 @@ export interface ResponsiveChartFrameProps
   width: number;
   /** viewBox height (e.g. TimeSeriesChart's config.height ?? 280). */
   height: number;
+  /**
+   * The drawing is as wide as its box (`useChartWidth`): the height is fixed in CSS px instead of
+   * scaling with the width. Paper keeps the drawing's own ratio (globals.css, `@media print`).
+   */
+  atWidth?: boolean;
   /** Chart-specific classes appended after the responsive `block w-full` core. */
   className?: string;
   /** Extra inline style merged AFTER the responsive style keys. */
@@ -40,14 +110,18 @@ export interface ResponsiveChartFrameProps
 }
 
 export const ResponsiveChartFrame = forwardRef<SVGSVGElement, ResponsiveChartFrameProps>(
-  ({ width, height, className, style, children, ...rest }, ref) => {
+  ({ width, height, atWidth, className, style, children, ...rest }, ref) => {
     return (
       <svg
         ref={ref}
         viewBox={`0 0 ${width} ${height}`}
         preserveAspectRatio="xMidYMid meet"
         className={`block w-full ${className ?? ""}`.trim()}
-        style={{ aspectRatio: `${width} / ${height}`, maxHeight: height, width: "100%", height: "auto", ...style }}
+        style={
+          atWidth
+            ? { width: "100%", height, ...style }
+            : { aspectRatio: `${width} / ${height}`, maxHeight: height, width: "100%", height: "auto", ...style }
+        }
         {...rest}
       >
         {children}

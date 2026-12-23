@@ -49,7 +49,9 @@ export interface InitialDraft {
   asset_class: string | null;
   /**
    * The token this draft was created under. A key added to a multi-key draft is filed by
-   * token, so a resumed one must carry its own (Phase 315). Null on drafts from before F6.
+   * token, so a resumed one must carry its own (Phase 315). Filled on the server by
+   * `readDraftSession`, never by the read below: signed-in users cannot select the column.
+   * Null on drafts from before F6.
    */
   wizard_session_id?: string | null;
 }
@@ -105,7 +107,7 @@ export interface WizardDraftRead {
  * gated read (`readViewerAum`) inside `readLatestWizardDraft`, so both callers get it.
  */
 const WIZARD_DRAFT_COLUMNS =
-  "id, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, max_capacity, api_key_id, asset_class, wizard_session_id, created_at";
+  "id, name, description, category_id, strategy_types, subtypes, markets, supported_exchanges, leverage_range, max_capacity, api_key_id, asset_class, created_at";
 
 /**
  * Classify a draft into its wizard branch, or answer `null` when the branch

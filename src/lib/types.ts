@@ -239,7 +239,7 @@ export type PublicStrategy = Omit<
 >;
 
 /**
- * Row type for the owner's own reads (`STRATEGY_OWNER_COLUMNS` plus `api_key_id`).
+ * Row type for the owner's own reads (`STRATEGY_PUBLIC_COLUMNS` plus `api_key_id`).
  * The key is required. The other internal columns are not selected, so they are
  * not declared; `review_note` is declared by the page that shows it.
  */

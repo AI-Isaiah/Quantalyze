@@ -184,15 +184,14 @@ describe("SC-4 — masthead venue label (UI-SPEC M-1 to M-7)", () => {
     expect(chipLine(header)?.textContent).toBe("—");
   });
 
-  it("a wizard/API strategy (no source) with a venue: no label, chip line keeps the venue, pill title unchanged", () => {
+  it("a wizard/API strategy (no source) with a venue: no label, chip line keeps the venue, the source label alone says self-reported", () => {
     const header = renderHeader(
       payloadFor({ source: "wizard", exchanges: ["Binance"], trustTier: "self_reported" }),
     );
     expect(header.querySelector('[data-testid="masthead-venue-label"]')).toBeNull();
     expect(chipLine(header)?.textContent).toContain("Binance");
-    const p = pill(header);
-    expect(p).not.toBeNull();
-    expect(p!.getAttribute("title")).toBe(PILL_TITLE_UNCHANGED);
+    expect(pill(header)).toBeNull();
+    expect(header.textContent?.match(/self-reported/gi)).toHaveLength(1);
   });
 
   it("a composite (ingestSource 'csv', no source) renders no label; chip line and pill unchanged", () => {

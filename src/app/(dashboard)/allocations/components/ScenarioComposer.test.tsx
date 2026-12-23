@@ -6164,6 +6164,17 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     expect(fallback.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("gives the strip no days to date its return by when the accounts share none (U29)", () => {
+    renderPerKey(makePerKeyPayload());
+    expect(lastKpiScenarioMetrics()?.portfolio_daily_returns?.length).toBeGreaterThan(0);
+    cleanup();
+    const days = (year: number) =>
+      Array.from({ length: 14 }, (_, i) => ({ date: `${year}-03-${String(i + 1).padStart(2, "0")}`, value: 0.01 }));
+    renderPerKey(makePerKeyPayload({ perKeyReturnsByApiKeyId: { "key-A": days(2024), "key-B": days(2025) } }));
+    expect(lastKpiScenarioMetrics()?.twr).not.toBeNull();
+    expect(lastKpiScenarioMetrics()?.portfolio_daily_returns).toBeUndefined();
+  });
+
   // Phase 199 plan 15 (D-04, UI-SPEC "Scenario per-source fallback"): the fallback
   // names the keys that have no per-key series, then says the projection blends the
   // whole book, then names the wait. It renders from the registry entry

@@ -6,6 +6,7 @@ import {
   draftMatchesSource,
   readLatestWizardDraft,
 } from "@/lib/wizard/draft-query";
+import { readDraftSession } from "@/lib/wizard/draft-session";
 import { holdCapture } from "@/lib/hold-capture";
 import { isUuid } from "@/lib/utils";
 import { WizardClient } from "./WizardClient";
@@ -109,7 +110,11 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
     const read = await readLatestWizardDraft(supabase, user.id, holdCapture, draftId);
     ({ draft, kind } = read);
     draftReadFailed = read.error !== null;
+    if (read.draft) {
+      draft = { ...read.draft, wizard_session_id: await readDraftSession(read.draft, user.id) };
+    }
   } catch (err) {
+    draft = null;
     draftReadFailed = true;
     // Never surface the raw message — it can carry internal detail (H-0305),
     // and this is a Server Component, so an uncaught throw here is the whole

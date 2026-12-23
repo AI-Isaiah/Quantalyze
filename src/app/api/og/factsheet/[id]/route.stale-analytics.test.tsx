@@ -61,6 +61,7 @@ vi.mock("@/lib/visibility", () => ({
 
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
+    rpc: async () => ({ data: [], error: null }), // Phase 314 D-01: no trust signal
     from: () => {
       const chain: Record<string, unknown> = {};
       chain.select = () => chain;

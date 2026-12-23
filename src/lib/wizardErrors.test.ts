@@ -434,7 +434,7 @@ describe("wizardErrors", () => {
     it("CSV_SUBMIT_STEP_HEADINGS exposes the heading, subtitle, and submit-CTA labels for CsvSubmitStep", () => {
       expect(CSV_SUBMIT_STEP_HEADINGS.title).toBe("Submit for review");
       expect(CSV_SUBMIT_STEP_HEADINGS.subtitle).toBe(
-        "The founder reviews CSV-uploaded strategies within 48 hours. You will receive an email when your listing is approved.",
+        "The founder reviews CSV-uploaded strategies within 48 hours. When your listing is approved, its status on your Strategies page changes from Pending review to Published.",
       );
       expect(CSV_SUBMIT_STEP_HEADINGS.submitCtaLabel).toBe("Submit strategy");
       expect(CSV_SUBMIT_STEP_HEADINGS.submittingCtaLabel).toBe("Submitting…");

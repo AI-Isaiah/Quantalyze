@@ -72,6 +72,20 @@ const state = vi.hoisted(() => ({
   wizardDraft: null as { id: string; name: string; created_at: string; review_note: string | null } | null,
 }));
 
+// Phase 305: the review notes read, the only service-role read these cases reach.
+vi.mock("@/lib/supabase/admin", () => ({
+  createAdminClient: () => ({
+    from: () => {
+      const b = {
+        select: () => b,
+        eq: () => b,
+        not: async () => ({ data: [], error: null }),
+      };
+      return b;
+    },
+  }),
+}));
+
 // Table-dispatch double. Every table the page reads for these cases is named;
 // anything else throws, so a new read cannot slip in unseen.
 vi.mock("@/lib/supabase/server", () => ({

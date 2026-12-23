@@ -302,11 +302,6 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     ids: [],
     reason: "not a warning: the heatmap's hover-reveal tooltip (a role=status readout of one cell)",
   },
-  [`${FS}/loading.tsx`]: {
-    tripHits: 1,
-    ids: [],
-    reason: "not a warning: the sr-only loading announcement",
-  },
   [`${FS}/page.tsx`]: {
     tripHits: 1,
     ids: [

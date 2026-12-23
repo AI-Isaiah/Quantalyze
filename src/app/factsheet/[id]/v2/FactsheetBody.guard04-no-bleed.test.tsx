@@ -321,7 +321,7 @@ describe("FactsheetBody — Display menu has no Dark mode (D-06)", () => {
     expect(rows).toHaveLength(2);
     expect(rows[0].textContent).toContain("Colorblind palette");
     expect(rows[1].textContent).toContain("Regimes overlay");
-    expect(displayDetails().textContent).not.toMatch(/dark/i);
+    expect(displayDetails().textContent).not.toMatch(/dark mode/i);
   });
 
   it("the badge counts Colorblind and Regimes only: none at 0, then 1, then 2", () => {

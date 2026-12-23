@@ -29,7 +29,8 @@ import type { InitialDraft, WizardDraftKind } from "@/lib/wizard/draft-query";
 
 vi.mock("server-only", () => ({}));
 
-const { getUserMock, readDraftMock, clientPropsSpy } = vi.hoisted(() => ({
+const { getUserMock, readDraftMock, readDraftSessionMock, clientPropsSpy } = vi.hoisted(() => ({
+  readDraftSessionMock: vi.fn(),
   getUserMock: vi.fn(),
   readDraftMock: vi.fn(),
   clientPropsSpy: vi.fn(),
@@ -54,6 +55,10 @@ vi.mock("@/lib/wizard/draft-query", async (importOriginal) => {
     readLatestWizardDraft: (...args: unknown[]) => readDraftMock(...args),
   };
 });
+
+vi.mock("@/lib/wizard/draft-session", () => ({
+  readDraftSession: (...args: unknown[]) => readDraftSessionMock(...args),
+}));
 
 // The client island is where the props land; capture them rather than mounting
 // the whole wizard (its own behavior is pinned in WizardClient.test.tsx).
@@ -98,6 +103,7 @@ describe("[154 / WIZCONT-01] /strategies/new/wizard — the page applies the bra
     vi.clearAllMocks();
     getUserMock.mockResolvedValue({ data: { user: { id: USER_ID } } });
     readDraftMock.mockResolvedValue({ draft: null, kind: null, error: null });
+    readDraftSessionMock.mockResolvedValue("token-of-the-draft");
   });
 
   // Phase 315: the banner on /strategies lists every draft, so the link says which one.
@@ -113,6 +119,15 @@ describe("[154 / WIZCONT-01] /strategies/new/wizard — the page applies the bra
     expect(screen.getByRole("status").textContent).toContain("We could not open that draft");
   });
 
+  it("offers no draft when its own token cannot be read, because the next key would start a second one", async () => {
+    readDraftMock.mockResolvedValue({ draft: DRAFT, kind: "composite", error: null });
+    readDraftSessionMock.mockRejectedValue(new Error("denied"));
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const props = await renderPage();
+    expect(props?.initialDraft).toBeNull();
+    errorSpy.mockRestore();
+  });
+
   it("forwards the draft AND its kind on the branch it belongs to", async () => {
     readDraftMock.mockResolvedValue({
       draft: DRAFT,
@@ -122,7 +137,8 @@ describe("[154 / WIZCONT-01] /strategies/new/wizard — the page applies the bra
 
     const props = await renderPage();
 
-    expect(props?.initialDraft).toEqual(DRAFT);
+    expect(props?.initialDraft).toEqual({ ...DRAFT, wizard_session_id: "token-of-the-draft" });
+    expect(readDraftSessionMock).toHaveBeenCalledWith(DRAFT, USER_ID);
     // The kind is the load-bearing prop: without it WizardClient re-derives
     // "csv" from `api_key_id === null` and resumes a composite draft into the
     // CSV upload step.
@@ -153,7 +169,7 @@ describe("[154 / WIZCONT-01] /strategies/new/wizard — the page applies the bra
     // Non-vacuity: the SAME draft IS offered once the branches agree.
     clientPropsSpy.mockClear();
     const onCsv = await renderPage("csv");
-    expect(onCsv?.initialDraft).toEqual(DRAFT);
+    expect(onCsv?.initialDraft).toEqual({ ...DRAFT, wizard_session_id: "token-of-the-draft" });
     expect(onCsv?.initialDraftKind).toBe("csv");
   });
 

@@ -90,7 +90,9 @@ export default {
 
     return {
       Literal(node) {
-        if (typeof node.value === "string") check(node, node.value);
+        // An object key is an attribute name (`"stroke-width": 1`), not a class: `cn` takes no map.
+        const isKey = node.parent.type === "Property" && node.parent.key === node && !node.parent.computed;
+        if (typeof node.value === "string" && !isKey) check(node, node.value);
       },
       TemplateElement(node) {
         check(node, node.value.raw);

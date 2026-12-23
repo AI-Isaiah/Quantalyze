@@ -4,8 +4,8 @@
  * weighted like a measurement.
  *
  * Why this matters: the rail marks its headline rows (Sharpe, Max Drawdown, Since
- * Inception, the rolling Sharpe, the quantile Median) in the accent colour at
- * weight 500/600 so the eye lands on the number that matters. When that number is
+ * Inception, the rolling Sharpe) by weight 500, never by teal, which reads as "good",
+ * so the eye lands on the number that matters. When that number is
  * absent the cell reads "—", and a highlighted dash looks like a highlighted
  * finding: the page emphasises the one thing it cannot tell the reader. The rule
  * lives in the primitives (`Row`, `RollingRow`, `Kpi`), so every present and
@@ -108,10 +108,11 @@ describe("Row: a dash never carries accent (UI-SPEC §6, B11/B12)", () => {
       expect(cell.className).not.toContain("font-medium");
     });
 
-    it(`control: ${label} keeps accent and weight 500 on a finite value`, () => {
+    it(`control: ${label} is weight 500 and never green on a finite value`, () => {
       const cell = valueCell(renderRail(payloadFor(500, 0)), panel, label);
       expect(cell.textContent).not.toBe("—");
-      expect(cell.className).toContain("text-accent");
+      // Weight only: teal reads as "good", and it was printed on a -43.21% drawdown.
+      expect(cell.className).not.toContain("text-accent");
       expect(cell.className).toContain("font-medium");
     });
   }
@@ -126,15 +127,15 @@ describe("RollingRow: the current Sharpe dash never carries accent (B14)", () =>
     expect(cell.className).not.toContain("font-medium");
   });
 
-  it("control: an active current window keeps accent", () => {
+  it("control: an active current window is weight 500 and never green", () => {
     const cell = valueCell(renderRail(payloadFor(500, 0)), "Rolling Metrics", "Sharpe");
     expect(cell.textContent).not.toBe("—");
-    expect(cell.className).toContain("text-accent");
+    expect(cell.className).not.toContain("text-accent");
     expect(cell.className).toContain("font-medium");
   });
 });
 
-describe("Kpi: the quantile Median takes accent only on a finite value", () => {
+describe("Kpi: the quantile Median is never green", () => {
   function median(payload: FactsheetPayload): HTMLElement {
     const { container } = render(
       <FactsheetProvider payload={payload} persist={false}>
@@ -146,15 +147,13 @@ describe("Kpi: the quantile Median takes accent only on a finite value", () => {
     return label.nextElementSibling as HTMLElement;
   }
 
-  it('reads "—" in the primary text colour when the view has no quantiles', () => {
-    const v = median(emptyPayload());
-    expect(v.textContent).toBe("—");
-    expect(v.style.color).toBe("var(--color-text-primary)");
-  });
-
-  it("control: keeps the accent colour on a finite median", () => {
-    const v = median(payloadFor(500, 0));
-    expect(v.textContent).not.toBe("—");
-    expect(v.style.color).toBe("var(--color-accent)");
+  it.each([
+    ["no quantiles", emptyPayload, /^—$/],
+    ["a finite median", () => payloadFor(500, 0), /%$/],
+  ] as const)("%s", (_what, payload, text) => {
+    const v = median(payload());
+    expect(v.textContent).toMatch(text);
+    expect(v.className).toContain("text-text-primary");
+    expect(v.outerHTML).not.toContain("accent");
   });
 });

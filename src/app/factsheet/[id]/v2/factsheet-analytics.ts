@@ -12,7 +12,7 @@
  * non-blocking catch chain) so behavior is consistent across the platform.
  */
 
-import { isSharePath } from "@/lib/scrub-share-path";
+import { isScenarioSharePath, isSharePath, landedOnShareLane } from "@/lib/scrub-share-path";
 
 type PostHogModule = typeof import("posthog-js").default;
 
@@ -37,7 +37,10 @@ function init(): Promise<PostHogModule | null> {
   if (_initPromise) return _initPromise;
 
   const key = process.env.NEXT_PUBLIC_POSTHOG_KEY;
-  if (!key) {
+  // Never in a tab that opened a share link (Phase 314): PostHog records the
+  // initial URL and referrer when it starts, and the current URL with every
+  // event, and Back returns to the token URL inside the same document.
+  if (!key || landedOnShareLane()) {
     _initPromise = Promise.resolve(null);
     return _initPromise;
   }
@@ -96,7 +99,8 @@ export function trackFactsheetEvent(
   //
   // Gating here rather than inside `init()` also means the PostHog bundle is
   // never even imported on the share lane.
-  if (isSharePath(window.location.pathname)) return;
+  const { pathname } = window.location;
+  if (isSharePath(pathname) || isScenarioSharePath(pathname)) return;
   void init()
     .then(posthog => {
       if (!posthog) return;

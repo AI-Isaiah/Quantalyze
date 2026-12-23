@@ -509,6 +509,12 @@ svg text {
 /* Print: collapse interactive chrome, single-column body, ensure SVGs print at
    their intrinsic size, force light backgrounds, never split a chart panel. */
 @media print {
+  /* Signed-in pages (DashboardChrome) scroll inside <main>, so paper got the first
+     screen only. Paper takes the whole page, without the bars: a fixed bar repeats on
+     every sheet and covers a line of it. */
+  #main-content { margin-left: 0; overflow: visible; }
+  :has(> #main-content) > :not(#main-content),
+  #main-content > .sticky { display: none; }
   .factsheet-v2-no-print { display: none !important; }
   .factsheet-v2-shell {
     max-width: none !important;
@@ -542,6 +548,11 @@ svg text {
   .factsheet-v2-shell .factsheet-v2-calendar {
     height: auto !important;
     min-width: 0 !important;
+  }
+  /* The drawing is 770 units wide and its box as narrow as 494 px (My allocation, 1in margins), where
+     14.75 units print at 7.1 pt. */
+  .factsheet-v2-shell .factsheet-v2-calendar text {
+    font-size: 14.75px;
   }
   .factsheet-v2-shell .factsheet-v2-calendar canvas {
     position: static !important;

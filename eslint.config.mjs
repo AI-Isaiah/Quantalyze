@@ -267,7 +267,6 @@ const eslintConfig = defineConfig([
       "src/app/factsheet/[id]/v2/SignaturePanels.tsx",
       "src/app/factsheet/[id]/v2/LazyMount.tsx",
       "src/app/factsheet/[id]/v2/factsheet-context.tsx",
-      "src/app/factsheet/[id]/v2/loading.tsx",
       "src/app/factsheet/[id]/v2/error.tsx",
       "src/app/factsheet/[id]/v2/not-found.tsx",
       // Phase 53 (v1.4) — Plan 53-03 marketing/security body migration.

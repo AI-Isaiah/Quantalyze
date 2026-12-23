@@ -1,5 +1,6 @@
 "use client";
 
+import { VENUE_COVERAGE } from "@/lib/venue-coverage";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { Input } from "@/components/ui/Input";
@@ -117,25 +118,25 @@ const EXCHANGES: ExchangeOption[] = [
   {
     id: "binance",
     name: "Binance",
-    caption: "Spot + USDⓈ-M Futures + COIN-M Futures supported.",
+    caption: VENUE_COVERAGE.binance,
     requiresPassphrase: false,
   },
   {
     id: "okx",
     name: "OKX",
-    caption: "Spot + Perpetuals. Passphrase required.",
+    caption: VENUE_COVERAGE.okx,
     requiresPassphrase: true,
   },
   {
     id: "bybit",
     name: "Bybit",
-    caption: "Spot + Linear + Inverse supported.",
+    caption: VENUE_COVERAGE.bybit,
     requiresPassphrase: false,
   },
   {
     id: "deribit",
     name: "Deribit",
-    caption: "Spot + Inverse Perpetuals + Options supported.",
+    caption: VENUE_COVERAGE.deribit,
     requiresPassphrase: false,
     credentialLabels: { key: "Client ID", secret: "Client Secret" },
     credentialPlaceholders: {
@@ -148,7 +149,7 @@ const EXCHANGES: ExchangeOption[] = [
         {
           id: "sfox" as const,
           name: "sFOX",
-          caption: "Spot account. A single read-only API token, no secret.",
+          caption: VENUE_COVERAGE.sfox,
           requiresPassphrase: false,
           requiresSecret: false,
           credentialLabels: { key: "API Token", secret: "API Token" },
@@ -171,7 +172,7 @@ const EXCHANGES: ExchangeOption[] = [
         {
           id: "mt5" as const,
           name: "MT5",
-          caption: "Live investor (read-only) login. Forex & CFD.",
+          caption: VENUE_COVERAGE.mt5,
           requiresPassphrase: true,
           credentialLabels: { key: "MT5 login", secret: "Investor password" },
           credentialPlaceholders: {

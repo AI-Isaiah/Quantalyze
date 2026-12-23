@@ -1,5 +1,6 @@
 "use client";
 
+import { VENUE_COVERAGE } from "@/lib/venue-coverage";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { Input } from "@/components/ui/Input";
@@ -140,25 +141,25 @@ const EXCHANGES: ExchangeOption[] = [
   {
     id: "binance",
     name: "Binance",
-    caption: "Spot + USDⓈ-M Futures + COIN-M Futures supported.",
+    caption: VENUE_COVERAGE.binance,
     requiresPassphrase: false,
   },
   {
     id: "okx",
     name: "OKX",
-    caption: "Spot + Perpetuals. Passphrase required.",
+    caption: VENUE_COVERAGE.okx,
     requiresPassphrase: true,
   },
   {
     id: "bybit",
     name: "Bybit",
-    caption: "Spot + Linear + Inverse supported.",
+    caption: VENUE_COVERAGE.bybit,
     requiresPassphrase: false,
   },
   {
     id: "deribit",
     name: "Deribit",
-    caption: "Spot + Inverse Perpetuals + Options supported.",
+    caption: VENUE_COVERAGE.deribit,
     requiresPassphrase: false,
     credentialLabels: { key: "Client ID", secret: "Client Secret" },
     credentialPlaceholders: {
@@ -171,7 +172,7 @@ const EXCHANGES: ExchangeOption[] = [
         {
           id: "sfox" as const,
           name: "sFOX",
-          caption: "Spot account. A single read-only API token, no secret.",
+          caption: VENUE_COVERAGE.sfox,
           requiresPassphrase: false,
           requiresSecret: false,
           credentialLabels: { key: "API Token", secret: "API Token" },

@@ -5,6 +5,7 @@ import { fontVariables } from "./fonts";
 import "./globals.css";
 import { getCorrelationId, CORRELATION_HEADER } from "@/lib/correlation-id";
 import { PlausibleScript } from "./PlausibleScript";
+import { SOURCE_SENTENCE } from "@/lib/status-surface-copy";
 
 // Phase-16 IN-06: drift guard at module scope — fails the type-check if
 // CORRELATION_HEADER ever drifts from the literal string inlined into the
@@ -18,7 +19,12 @@ export const metadata: Metadata = {
   // The one place the brand suffix and the separator are written (Phase
   // 170.1.1 D-06). Child segments export a bare `title`; never `title.absolute`.
   title: { template: "%s — Quantalyze", default: "Quantalyze" },
-  description: "Verified quantitative strategy marketplace",
+  description: SOURCE_SENTENCE,
+  // `||`, not `??`: an empty value would throw on every page.
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || "http://localhost:3000"),
+  // No title or description here: Next fills them from each page's own. A page that exports its
+  // own `openGraph` replaces this object, the share image (opengraph-image.png) included.
+  openGraph: { siteName: "Quantalyze", type: "website", locale: "en_US" },
 };
 
 // A11Y-02 / SC#2 — WCAG 1.4.4 Resize Text. Explicit zoom-permissive viewport.
@@ -82,7 +88,7 @@ export default async function RootLayout({
             renders nothing on `/factsheet-share/*`; everywhere else it emits
             exactly the tag that used to be inlined here. See that file for the
             measured reason `data-exclude` was rejected in favour of omission. */}
-        {plausibleDomain && <PlausibleScript domain={plausibleDomain} />}
+        <PlausibleScript domain={plausibleDomain} />
       </body>
     </html>
   );

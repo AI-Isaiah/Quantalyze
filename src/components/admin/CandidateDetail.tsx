@@ -192,7 +192,7 @@ export function CandidateDetail({
       {!isReadOnly && (
         <div className="mt-6 border-t border-border pt-4 hidden md:flex items-center gap-2 flex-wrap">
           {alreadySent ? (
-            <div className="flex-1 text-small text-text-muted">Intro already sent to this strategy.</div>
+            <div className="flex-1 text-small text-text-muted">Intro already recorded for this strategy.</div>
           ) : (
             <>
               <Button variant="primary" size="sm" onClick={onSendIntro}>

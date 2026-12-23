@@ -112,6 +112,13 @@ describe("170.1-03 D-11: no comparator selected prints no 'vs None'", () => {
     );
   });
 
+  it("only the ratio chart is announced as divided by the comparator: a beta is not a quotient of two curves", () => {
+    const payload = payloadFor();
+    const label = (key: string) => renderChart(key, payload).frame.getAttribute("aria-label");
+    expect(label("cumVsBench")).toContain(` divided by ${payload.comparators.btc.name}`);
+    expect(label("rollingBeta")).toContain(` vs ${payload.comparators.btc.name}`);
+  });
+
   it("hasCmp edge: a NAMED comparator whose cumulative series is null prints an empty subtitle (the gate is the series, not the name)", () => {
     const base = payloadFor();
     const named: Payload = {

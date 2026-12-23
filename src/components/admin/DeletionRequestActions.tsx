@@ -75,7 +75,8 @@ export function DeletionRequestActions({
   async function handleReject() {
     setError(null);
     const reason = window.prompt(
-      "Reason for rejecting this deletion request (optional — up to 1000 chars):",
+      "Reason for rejecting this deletion request (optional — up to 1000 chars). " +
+        "No email is sent and the person sees no notice, so tell them yourself.",
       "",
     );
     if (reason === null) return; // cancelled

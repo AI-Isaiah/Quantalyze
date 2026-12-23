@@ -118,6 +118,11 @@ vi.mock("@/lib/supabase/admin", () => ({
         if (column === "id") id = value;
         return b;
       };
+      // Phase 305: the review notes (`.select().eq("user_id").not(...)`), from the same fixtures.
+      b.not = async () => ({
+        data: ([...((state.strategies as unknown[] | null) ?? []), state.wizardDraft] as Array<{ review_note?: string | null } | null>).filter((r) => r?.review_note),
+        error: null,
+      });
       b.maybeSingle = async () =>
         table === "strategies"
           ? {
