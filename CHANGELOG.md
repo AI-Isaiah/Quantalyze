@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.67] - 2026-12-23 — Phase 311 ROLEWALK PR-4: what the role walk left broken for a user
+
+Older problems the role walk and its reviews found. No migration. No return, Sharpe or drawdown moves; the health badge does. Merge after PR-1 (#1604), which makes the returns route tell a missing strategy from a failed read.
+
+### Fixed
+- **An admin can finish an accepted introduction.** "Mark Complete" and "Save Note" on an "Intro made" request always failed, because the route only ever changed pending ones. A saved note now changes nothing but the note: on a pending request it also set the response date. The audit row names the true status before the change. A manager's answer that lands in between is still never overwritten.
+- **The founder hears of an accepted introduction.** When a manager accepts, the screen says the team connects them within 48 hours, and nothing told the founder. A new `intro_accepted` founder alert goes out through Sentry.
+- **A failed profile read no longer reads as "your application is being reviewed".** `/onboarding`, `/pending-approval` and the dashboard layout report it and show the error page with its "Try again" button. API routes answer 503 instead of "Account pending approval".
+- **No link to a strategy the viewer cannot open.** Outcomes and Holdings keep the name without a link. A stored optimizer suggestion for a strategy that was taken down is dropped. In a scenario, such a strategy says "This strategy is no longer published."
+- **The health badge in the strategy grid counts the track record.** A quarter of the score came from a start date nothing fills, so it was 0 for every strategy. A one-year record adds 20 points, two years add 25.
+- **An alert whose mail did not go out is not marked as mailed.**
+
+### Changed
+- The manager page says the founder reviews within 48 hours, as the wizard does.
+
+### Notes
+- The daily alert digest has never run: Vercel calls it with GET and the route only answers POST. It has nothing to send and no way to send it today, so it is left as it is.
+- "The founder will reach out within 24 hours" after a call request is another promise and is unchanged.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.
