@@ -6,7 +6,7 @@
 
 ### Fixed
 - **Discarding a draft keeps a key that was connected before it.** A draft can sit on a stored key ("Finish setup"). When that draft was discarded, or abandoned for 7 days, the key lost its credentials, or was erased when it had no history. Only a key with stored positions was kept, so an account with returns and no position was hit, for example an MT5 account in USDT. A key is now removed with its draft only when it was created with it or after it.
-  - The discard route (`/api/strategies/draft/[id]`) lets the database compare the two creation times. When a check fails, the key is kept.
+  - The discard route (`/api/strategies/draft/[id]`) lets the database compare the two creation times. When a check or the removal fails, the key is kept and the failure is reported to Sentry. It was only logged before, although no later run looks at that key.
   - The nightly sweep `cleanup_abandoned_wizard_drafts()` has the same rule for single keys and composite members (`20261224070000_draft_sweeps_keep_older_key.sql`, re-based on `20261224030000`; its lock order is unchanged).
 
 ### Changed
@@ -17,7 +17,7 @@
 - `test_key_lifecycle_tombstone.sql`: `KD-SWEEP-CRON-OLDER-KEY`, `-OLDER-MEMBER`, `-SAME-TIME-KEY` and `-SAME-TIME-MEMBER`, 78 → 82 arms. `ARMS_FLOOR` 1408 → 1412; `sql-tests`: `ARMS_FLOOR` 855 → 859.
 
 ### Notes
-- A key that came with an earlier draft and outlived it is older than a later draft too, so it is kept. It can be removed on Profile → Exchanges.
+- A key that came with an earlier draft and outlived it is older than a later draft too, so it is kept. It can be removed on Profile → API keys.
 - The rollback is `supabase/migrations/down/20261224070000-rollback.sql`.
 
 ## [0.133.162.53] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: the nightly draft cleanup no longer deletes a key that is being linked to a strategy

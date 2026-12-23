@@ -240,6 +240,15 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
   // account, not a leftover of this draft, so it is never swept. A key created with its draft has
   // the same created_at (one transaction). A failed check also keeps the key. The nightly
   // cleanup_abandoned_wizard_drafts() holds the same two rules.
+  // The draft is already deleted, so no later sweep looks at a key a failure leaves behind.
+  const reportKeyLeft = (err: unknown) =>
+    holdCapture(
+      captureToSentry(err, {
+        tags: { area: "strategies-draft-delete", op: "key-left-live" },
+        extra: { user_id: userId, draft_id: id },
+        level: "error",
+      }),
+    );
   let keepKey = false;
   if (draft.api_key_id) {
     const [older, held] = await Promise.all([
@@ -258,8 +267,9 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
     const checkErr = older.error ?? held.error;
     if (checkErr) {
       console.warn("[strategies/draft DELETE] key checks failed (key kept):", checkErr);
+      reportKeyLeft(checkErr);
     }
-    keepKey = !!checkErr || !!older.data?.length || !!held.data?.length;
+    keepKey = !!checkErr || older.data?.length !== 0 || held.data?.length !== 0;
   }
   if (draft.api_key_id && !keepKey) {
     const keyToRevoke = draft.api_key_id;
@@ -278,13 +288,15 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
       { p_api_key_id: keyToRevoke },
     );
     // H-0314: never treat an RPC failure as "orphaned → safe to ignore". The
-    // strategy row is already deleted above; a dangling api_key is swept later
-    // by cron/cleanup-wizard-drafts. Skip + log, never risk breaking a sibling.
+    // strategy row is already deleted above, and the nightly sweep reads only the keys of
+    // drafts it deletes itself, so the key stays live until its owner removes it.
+    // Skip + report, never risk breaking a sibling.
     if (revokeErr) {
       console.warn(
         "[strategies/draft DELETE] api_keys atomic revoke failed (skip cleanup):",
         revokeErr,
       );
+      reportKeyLeft(revokeErr);
     } else if ((revoked ?? 0) > 0) {
       // Audit only when a key was ACTUALLY revoked (zero referencing strategies
       // inside the same atomic statement). A 0 return means the key is still
