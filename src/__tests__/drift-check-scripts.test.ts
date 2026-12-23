@@ -4819,7 +4819,7 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
   it("ci.yml still declares SENTINEL_FLOOR=49 and ARMS_FLOOR=883 at HEAD", () => {
-    // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224010000_bridge_outcomes_stay_valid_and_owned.sql): 49/879 -> 49/883. No file joined; test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (`ALL 12 ARMS EXECUTED`).
+    // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql): 49/879 -> 49/883. No file joined; test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (`ALL 12 ARMS EXECUTED`).
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 48/860 -> 49/879. ONE file joined, test_profiles_and_strategy_references.sql (14), and test_key_lifecycle_tombstone.sql grew 77 -> 82.
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql): 47/846 -> 48/860. ONE file joined, test_direct_database_access.sql (`ALL 14 ARMS EXECUTED`).
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 47/833 -> 47/846. No file joined. One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 64 ARMS EXECUTED` -> `ALL 77 ARMS EXECUTED`.

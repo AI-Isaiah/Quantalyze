@@ -2,7 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261224010000_bridge_outcomes_stay_valid_and_owned.sql
+-- source migration: 20261224056000_bridge_outcomes_stay_valid_and_owned.sql
 -- ── D. measured deltas belong to what the row names ─────────────────────────
 -- Re-based on the only earlier definition, 20260418060747_bridge_outcomes.sql.
 CREATE OR REPLACE FUNCTION public.bridge_outcomes_set_updated_at()

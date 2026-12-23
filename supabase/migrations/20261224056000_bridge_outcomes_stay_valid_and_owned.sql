@@ -48,7 +48,7 @@
 -- derived LOCALLY from the committed snapshot. PROD's own body was read on 2026-12-23 and is that copy, line for line.
 -- prod-body-ack: d8d819b9f9ed8fc461b10168e4f725df5a15305d00fa9abdae7090c911a893a9
 --
--- Rollback: supabase/migrations/down/20261224010000-rollback.sql (manual, off the apply path).
+-- Rollback: supabase/migrations/down/20261224056000-rollback.sql (manual, off the apply path).
 
 BEGIN;
 SET LOCAL lock_timeout = '5s';
@@ -133,17 +133,17 @@ BEGIN
      WHERE a.attrelid = 'public.bridge_outcomes'::regclass AND a.attnum > 0 AND NOT a.attisdropped
        AND has_column_privilege('authenticated', a.attrelid, a.attnum, v_verb);
     IF v_cols IS DISTINCT FROM v_expected THEN
-      RAISE EXCEPTION 'migration 20261224010000 failed: authenticated can % columns %, expected %', v_verb, v_cols, v_expected;
+      RAISE EXCEPTION 'migration 20261224056000 failed: authenticated can % columns %, expected %', v_verb, v_cols, v_expected;
     END IF;
     IF has_any_column_privilege('anon', 'public.bridge_outcomes', v_verb) THEN
-      RAISE EXCEPTION 'migration 20261224010000 failed: anon can still % public.bridge_outcomes', v_verb;
+      RAISE EXCEPTION 'migration 20261224056000 failed: anon can still % public.bridge_outcomes', v_verb;
     END IF;
     IF NOT has_table_privilege('service_role', 'public.bridge_outcomes', v_verb) THEN
-      RAISE EXCEPTION 'migration 20261224010000 failed: service_role lost % on public.bridge_outcomes', v_verb;
+      RAISE EXCEPTION 'migration 20261224056000 failed: service_role lost % on public.bridge_outcomes', v_verb;
     END IF;
   END LOOP;
   IF NOT has_table_privilege('authenticated', 'public.bridge_outcomes', 'SELECT') THEN
-    RAISE EXCEPTION 'migration 20261224010000 failed: authenticated lost SELECT on public.bridge_outcomes';
+    RAISE EXCEPTION 'migration 20261224056000 failed: authenticated lost SELECT on public.bridge_outcomes';
   END IF;
 END
 $verify$;

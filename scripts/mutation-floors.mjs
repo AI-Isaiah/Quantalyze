@@ -3674,7 +3674,7 @@ export const FILES_FLOOR = 113;
 // MEASURED: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1413/0`; the `--file` run of the gate printed `arms: 14/14/0`, `biting: 14`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
 // RAISED 1413 -> 1432 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): +14 twinned arms in the NEW test_profiles_and_strategy_references.sql and +5 (KD-CREDS-*) in test_key_lifecycle_tombstone.sql (77 -> 82).
 // MEASURED: `--parse-only` printed `coverage: files 113/140`, `arms: 0/1432/0`; the `--file` runs printed `arms: 14/14/0` for the new gate and `arms: 82/82/0` for test_key_lifecycle_tombstone.sql. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
-// RAISED 1432 -> 1436 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224010000_bridge_outcomes_stay_valid_and_owned.sql): +4 twinned arms (OD9 to OD12) in test_bridge_outcomes_decision_delete_cascade.sql (8 -> 12); FILES_FLOOR stays 113.
+// RAISED 1432 -> 1436 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql): +4 twinned arms (OD9 to OD12) in test_bridge_outcomes_decision_delete_cascade.sql (8 -> 12); FILES_FLOOR stays 113.
 // MEASURED: the `--file` run of the gate printed `arms: 12/12/0`, `biting: 12`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
 export const ARMS_FLOOR = 1436;
 // RAISED 1100 -> 1109 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): +9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) in the NEW test_strategy_analytics_unit_segments.sql (FILES_FLOOR 99 -> 100, see its block above).

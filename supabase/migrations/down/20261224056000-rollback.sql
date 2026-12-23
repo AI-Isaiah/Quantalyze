@@ -1,4 +1,4 @@
--- Rollback for 20261224010000_bridge_outcomes_stay_valid_and_owned.sql (Phase 309 FLOWCARRY, PR D).
+-- Rollback for 20261224056000_bridge_outcomes_stay_valid_and_owned.sql (Phase 309 FLOWCARRY, PR D).
 -- MANUAL ONLY: this directory is off the auto-apply path. It restores the CHECKs and the wider
 -- client grants that were in force before.
 -- ⚠️ The old CHECKs refuse rows the new ones admit (an outcome whose only decision was deleted, an

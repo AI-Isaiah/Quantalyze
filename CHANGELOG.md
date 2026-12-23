@@ -2,7 +2,7 @@
 
 ## [0.133.162.52] - 2026-12-23 — Phase 309 FLOWCARRY PR D: an outcome survives its decision and its own age, and its owner writes only what the route sends
 
-**Merging applies one migration to TEST and then to PROD** (`20261224010000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held none on 2026-12-23. Merge it after Phase 305 PR-1 and PR-2; its counts and its guard build on theirs, and their migrations carry earlier dates.
+**Merging applies one migration to TEST and then to PROD** (`20261224056000_bridge_outcomes_stay_valid_and_owned.sql`). It changes constraints, column grants and one trigger function on `bridge_outcomes`. No row changes: PROD held none on 2026-12-23. Merge it after Phase 305 PR-1 and PR-2; its counts and its guard build on theirs, and their migrations carry earlier dates.
 
 ### Fixed
 - **Deleting a decision to remove or change a holding no longer fails with 23514.** Such a decision names no strategy, so the delete left an outcome with neither. The former decision's id now counts, and the outcome stays.
@@ -17,7 +17,7 @@
 
 ### Notes
 - Closed in `TODOS.md`: `164.9.3.1-VOLUNTARY-REMOVE-23514` and `164.9.3.1-HOLDING-REF-DIRECT-UPDATE`. Booked: `309-OUTCOME-EDIT-DATE-LIMIT`, the route's own date limit.
-- The rollback is `supabase/migrations/down/20261224010000-rollback.sql`.
+- The rollback is `supabase/migrations/down/20261224056000-rollback.sql`.
 - By construction `test-db-drift` and the `frontend` aggregator are red on the PR until the merge applies the migration to TEST.
 
 ## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
