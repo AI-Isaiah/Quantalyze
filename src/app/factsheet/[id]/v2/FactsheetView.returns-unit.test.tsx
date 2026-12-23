@@ -155,45 +155,41 @@ describe("A1 — the masthead chip", () => {
   });
 });
 
-// The wrap-vs-clip contract (UI-SPEC "Label wrap rule"). The shared prefix is the
-// label's own token string, which no label ever changes.
+// One label class for every cell: a label wraps at a space when it must and is never cut (Phase 313).
 const LABEL_BASE = "text-micro font-mono uppercase tracking-[0.14em] sm:tracking-[0.18em]";
-const LABEL_CLIP = `${LABEL_BASE} whitespace-nowrap overflow-hidden text-ellipsis`;
-const LABEL_WRAP = `${LABEL_BASE} whitespace-normal break-words`;
 
 describe("A2/A3 — the KPI strip's return labels", () => {
-  it("a BTC strip labels exactly the two return cells in BTC, and they wrap instead of clipping", () => {
+  it("a BTC strip labels exactly the two return cells in BTC, and they are not clipped", () => {
     const { container } = renderFactsheet(unitPayload("BTC"));
     const cum = labelByText(container, "Cum. Return in BTC");
     const cagr = labelByText(container, "CAGR in BTC");
     expect(cum, "Cum. Return in BTC").toBeDefined();
     expect(cagr, "CAGR in BTC").toBeDefined();
     for (const el of [cum!, cagr!]) {
-      expect(el.className).toBe(LABEL_WRAP);
-      expect(el.className).not.toContain("text-ellipsis");
+      expect(el.className).toBe(LABEL_BASE);
     }
     // The bare labels are gone, not duplicated.
     expect(labelByText(container, "Cum. Return")).toBeUndefined();
     expect(labelByText(container, "CAGR")).toBeUndefined();
   });
 
-  it("every other label keeps the clip classes byte-for-byte", () => {
+  it("every other label carries the same class", () => {
     const { container } = renderFactsheet(unitPayload("BTC"));
     const others = kpiLabels(container).filter(
       (el) => el.textContent !== "Cum. Return in BTC" && el.textContent !== "CAGR in BTC",
     );
     expect(others.map((el) => el.textContent)).toContain("Sharpe");
     expect(others.length).toBe(kpiLabels(container).length - 2);
-    for (const el of others) expect(el.className).toBe(LABEL_CLIP);
+    for (const el of others) expect(el.className).toBe(LABEL_BASE);
   });
 
-  it("a USD strip is unchanged: bare labels, every one on the clip classes", () => {
+  it("a USD strip is unchanged: bare labels, every one on the one label class", () => {
     const { container } = renderFactsheet(usdPayload());
     const labels = kpiLabels(container);
     expect(labels.map((el) => el.textContent)).toEqual(
       expect.arrayContaining(["Cum. Return", "CAGR", "Sharpe"]),
     );
-    for (const el of labels) expect(el.className).toBe(LABEL_CLIP);
+    for (const el of labels) expect(el.className).toBe(LABEL_BASE);
     expect(labels.some((el) => /\bin [A-Z]{2,10}$/.test(el.textContent ?? ""))).toBe(false);
   });
 
@@ -253,7 +249,7 @@ describe("A8-A10, A13, A20 — chart and table titles", () => {
     expect(queryByText("Cumulative Returns in BTC")).not.toBeNull();
     expect(queryByText("Cumulative Returns")).toBeNull();
     expect(container.querySelector('[aria-label^="Cumulative Returns in BTC:"]')).not.toBeNull();
-    expect(queryByText("drawdown from running peak, in BTC")).not.toBeNull();
+    expect(queryByText("loss from the highest point so far, in BTC")).not.toBeNull();
     expect(
       queryByText("strategy equity in BTC · shaded bands mark the deepest 10 drawdowns"),
     ).not.toBeNull();
@@ -266,7 +262,7 @@ describe("A8-A10, A13, A20 — chart and table titles", () => {
     const { container, queryByText, getAllByText } = renderFactsheet(usdPayload());
     expect(queryByText("Cumulative Returns")).not.toBeNull();
     expect(container.querySelector('[aria-label^="Cumulative Returns:"]')).not.toBeNull();
-    expect(queryByText("drawdown from running peak")).not.toBeNull();
+    expect(queryByText("loss from the highest point so far")).not.toBeNull();
     expect(queryByText("strategy equity · shaded bands mark the deepest 10 drawdowns")).not.toBeNull();
     expect(getAllByText("Cumulative Return").length).toBeGreaterThan(0);
     expect(getAllByText("EOY Returns", { selector: "h3" }).length).toBeGreaterThan(0);
@@ -276,7 +272,7 @@ describe("A8-A10, A13, A20 — chart and table titles", () => {
   it("takes the unit it is given: an ETH factsheet says ETH in every title, and never BTC", () => {
     const { container, queryByText } = renderFactsheet(unitPayload("ETH"));
     expect(queryByText("Cumulative Returns in ETH")).not.toBeNull();
-    expect(queryByText("drawdown from running peak, in ETH")).not.toBeNull();
+    expect(queryByText("loss from the highest point so far, in ETH")).not.toBeNull();
     expect(container.textContent).not.toContain("in BTC");
   });
 });

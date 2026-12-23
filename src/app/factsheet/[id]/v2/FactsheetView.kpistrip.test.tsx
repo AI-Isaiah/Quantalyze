@@ -911,10 +911,10 @@ describe("FactsheetView KPI strip — 164.6.6.3.1 D-09: the alpha eyebrow keeps 
 });
 
 /**
- * Phase 164.6.6.3.3 plan 09 (B1-B6, D-07, UI-SPEC 3.4). The strip's five toned
- * cells (Cum. Return, CAGR, Max DD, α, IR) take their printed sign and their tone
+ * Phase 164.6.6.3.3 plan 09 (B1-B6, D-07, UI-SPEC 3.4). The strip's four toned
+ * cells (Cum. Return, CAGR, Max DD, α) take their printed sign and their tone
  * from the value ROUNDED to the cell's precision: 1dp of a percent for the three
- * returns and Max DD, 2dp for IR. A value that rounds to zero is neutral and
+ * returns, 2dp for Max DD (tail risk, Phase 313). A ratio carries no tone. A value that rounds to zero is neutral and
  * unsigned, so -0.0004 prints "0.0%" in the primary colour instead of a red
  * "-0.0%", and an exact 0 is no longer a green "+0.0%". Every other value keeps
  * today's tone (the Test 3 gate above stays true).
@@ -1024,14 +1024,14 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
     down.unmount();
   });
 
-  it("Max DD: -0.0004 and exactly 0 print 0.0% uncoloured; a real drawdown is red; a dash stays uncoloured", () => {
-    for (const v of [-0.0004, 0, -0]) {
+  it("Max DD (2dp): -0.00004 and exactly 0 print 0.00% uncoloured; a real drawdown is red; a dash stays uncoloured", () => {
+    for (const v of [-0.00004, 0, -0]) {
       const { unmount } = mountWith({ max_dd: v });
-      expect(strip("Max DD"), `max_dd=${v}`).toEqual({ text: "0.0%", color: PRIMARY });
+      expect(strip("Max DD"), `max_dd=${v}`).toEqual({ text: "0.00%", color: PRIMARY });
       unmount();
     }
     const real = mountWith({ max_dd: -0.0368 });
-    expect(strip("Max DD")).toEqual({ text: "-3.7%", color: NEG });
+    expect(strip("Max DD")).toEqual({ text: "-3.68%", color: NEG });
     real.unmount();
     mountWith({ max_dd: NaN });
     expect(strip("Max DD")).toEqual({ text: "—", color: PRIMARY });
@@ -1050,17 +1050,17 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
     expect(strip("α vs BTC")).toEqual({ text: "-12.3%", color: NEG });
   });
 
-  it("IR vs BTC (2dp): -0.004 and 0.004 print 0.00 uncoloured; -0.006 prints -0.01 red; 0.5 prints 0.50 green", () => {
+  it("IR vs BTC (2dp) is a ratio, so it is uncoloured like Sharpe: -0.004 prints 0.00, -0.006 prints -0.01, 0.5 prints 0.50", () => {
     for (const v of [-0.004, 0.004, 0]) {
       const { unmount } = mountWith({ info_ratio: v });
       expect(strip("IR vs BTC"), `ir=${v}`).toEqual({ text: "0.00", color: PRIMARY });
       unmount();
     }
     const down = mountWith({ info_ratio: -0.006 });
-    expect(strip("IR vs BTC")).toEqual({ text: "-0.01", color: NEG });
+    expect(strip("IR vs BTC")).toEqual({ text: "-0.01", color: PRIMARY });
     down.unmount();
     mountWith({ info_ratio: 0.5 });
-    expect(strip("IR vs BTC")).toEqual({ text: "0.50", color: POS });
+    expect(strip("IR vs BTC")).toEqual({ text: "0.50", color: PRIMARY });
   });
 
   it("Sharpe, Sortino, Calmar and Ann. Vol are unchanged: no tone, ratios at toFixed(2)", () => {

@@ -241,7 +241,7 @@ export function PanelWithheldNote({
   testId?: string;
 }) {
   return (
-    <p data-testid={testId} className="text-fixed-10 italic" style={{ color: headlineNoteColor(note.variant) }}>
+    <p data-testid={testId} className="text-caption" style={{ color: headlineNoteColor(note.variant) }}>
       {headlineNoteGlyph(note.variant)}
       {note.text}
     </p>

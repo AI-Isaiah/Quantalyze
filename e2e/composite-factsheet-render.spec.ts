@@ -16,12 +16,12 @@
  *   The hero KpiStrip renders each headline scalar through the real formatters
  *   in `src/app/factsheet/[id]/v2/format.ts` at `PCT_DEFAULT_DP = 1`:
  *     - Cum. Return → `pctSigned(m.cum_ret, 1)`   (FactsheetView.tsx:741)
- *     - Max DD      → `pct(m.max_dd, 1)`           (FactsheetView.tsx:746)
+ *     - Max DD      → `pct(m.max_dd, 2)`           (FactsheetView.tsx:746)
  *   `pctSigned(v,1) = `${x>=0?'+':''}${(v*100).toFixed(1)}%``; `pct(v,1) =
  *   `${(v*100).toFixed(1)}%``. Applying them to the seeded persisted scalars
  *   (seed-test-project.ts CASH_BASIS_SCALARS / MTM_BASIS_SCALARS):
  *     - cash cumulative_return 0.6266 → "+62.7%"   (NOT "62.66%")
- *     - cash max_drawdown     -0.0413 → "-4.1%"     (NOT "-4.13%")
+ *     - cash max_drawdown     -0.0413 → "-4.13%"
  *     - mtm  cumulative_return 0.6189 → "+61.9%"    (toggle-proof value)
  *   A wrong rounding (e.g. asserting the raw "62.66%") would FALSE-FAIL, so the
  *   expectations below are derived from the formatter, not the raw seed number.
@@ -71,7 +71,7 @@ const HAS_SEED_ENV =
 // Formatter-derived expectations (see file header — NOT hand-guessed rounding).
 const EXPECT_CUM_CASH = "+62.7%"; // pctSigned(0.6266, 1)
 const EXPECT_CUM_MTM = "+61.9%"; // pctSigned(0.6189, 1)  (basis-toggle proof)
-const EXPECT_MAXDD_CASH = "-4.1%"; // pct(-0.0413, 1)
+const EXPECT_MAXDD_CASH = "-4.13%"; // pct(-0.0413, 2)
 
 /**
  * Navigate the factsheet with the target-size HTTP-status guard (throw on

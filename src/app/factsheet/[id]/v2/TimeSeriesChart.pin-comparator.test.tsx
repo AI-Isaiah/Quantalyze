@@ -74,7 +74,7 @@ describe("283-05 ROLLING_CORR_CONFIG", () => {
     expect(BENCHMARK_ROLLING_WINDOW_DAYS).toBe(90);
     expect(ROLLING_CORR_CONFIG.title).toBe("Rolling correlation (90d) with BTC");
     expect(ROLLING_CORR_CONFIG.subtitle).toBe(
-      "Pearson correlation of daily returns with BTC over a rolling 90-day window · first 90d are warmup",
+      "correlation of daily returns with BTC over the last 90 days · no value in the first 90 days",
     );
     expect(ROLLING_CORR_CONFIG.warmup).toBe(BENCHMARK_ROLLING_WINDOW_DAYS);
     expect(ROLLING_CORR_CONFIG.pinComparator).toBe("btc");
