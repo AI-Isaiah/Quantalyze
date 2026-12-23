@@ -125,8 +125,8 @@ const rpcMock = vi.hoisted(() => vi.fn());
 
 // QA report 2026-05-21 ISSUE-010: csv-finalize now also runs an UPDATE
 // on `strategies` to persist classification metadata after the RPC
-// returns. The hoisted mock captures the table name, update payload,
-// and the chained .eq() filters so tests can assert on them.
+// returns, on the service client. The hoisted mock captures the table name,
+// update payload and the chained .eq() filters so tests can assert on them.
 const updateMock = vi.hoisted(() => vi.fn());
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -143,32 +143,7 @@ vi.mock("@/lib/supabase/server", () => ({
       }),
     },
     rpc: (name: string, args: Record<string, unknown>) => rpcMock(name, args),
-    from: (table: string) => ({
-      update: (payload: Record<string, unknown>) => {
-        // 159-06 / RANK-07 — the metadata UPDATE grew a compare-and-set tail:
-        // `.is("category_id", null).select("id")`. SCAFFOLD ONLY. `updateMock`
-        // is still called exactly once with the same table/payload/eq-filters,
-        // so every assertion in this file is untouched. Non-empty `data` means
-        // the CAS matched — the state every case here models, since these are
-        // fresh creates and the fold's INSERT never writes `category_id`. The
-        // race semantics themselves are pinned in
-        // csv-finalize-cross-submission-merge.test.ts, not here.
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        const casTail: any = {
-          is: () => casTail,
-          select: () =>
-            Promise.resolve({ data: [{ id: "cas-matched" }], error: null }),
-        };
-        const eqChain = {
-          eq: (col1: string, val1: unknown) => ({
-            eq: (col2: string, val2: unknown) => {
-              updateMock(table, payload, { [col1]: val1, [col2]: val2 });
-              return casTail;
-            },
-          }),
-        };
-        return eqChain;
-      },
+    from: () => ({
       // CR-01: csv-finalize now probes `csv_daily_returns` for rows OUTSIDE the
       // incoming payload's date range before persisting (the cross-submission
       // merge fence). This double reports "nothing already stored", which is
@@ -234,6 +209,25 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     rpc: (name: string, args: Record<string, unknown>) => adminRpcMock(name, args),
     from: (table: string) => ({
+      // Phase 305: the metadata UPDATE runs on the service client; the signed-in double above has no `update`, so a
+      // write there fails. 159-06 / RANK-07 gave it a compare-and-set tail, `.is("category_id", null).select("id")`.
+      // Non-empty `data` means it matched, the state every case here models. The race itself is pinned in
+      // csv-finalize-cross-submission-merge.test.ts.
+      update: (payload: Record<string, unknown>) => {
+        const filters: Record<string, unknown> = {};
+        const chain = {
+          eq: (col: string, val: unknown) => {
+            filters[col] = val;
+            return chain;
+          },
+          is: () => chain,
+          select: async () => {
+            updateMock(table, payload, filters);
+            return { data: [{ id: "cas-matched" }], error: null };
+          },
+        };
+        return chain;
+      },
       upsert: (payload: Record<string, unknown>, opts?: Record<string, unknown>) => {
         // Returns a result-shaped Promise so the route's `await ... upsert(...)`
         // pattern lands a `{ error }` envelope. The mock's resolved value
@@ -1073,6 +1067,8 @@ describe("/api/strategies/csv-finalize — strategy_name validation", () => {
       expect(filters).toMatchObject({
         id: "22222222-2222-4222-8222-222222222222",
         user_id: "00000000-0000-0000-0000-000000000abc",
+        // Only the state the submission just created, never a published row.
+        status: "pending_review",
       });
     });
 

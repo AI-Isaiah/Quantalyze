@@ -277,7 +277,7 @@ founder can take.
 - **[170.6.1-SYNCBADGE-OTHER-MOUNTS]** (logged 2026-10-14, DISCOVERYPHONE (2/2), D-06; owner: the next phase touching any of these surfaces). PR-B names the venue a strategy's trades come from on the Discovery table and grid only. Measured 2026-10-14: `CompositionDonut`, `StrategyBreakdownTable` and `/recommendations` mount `SyncBadge` and render no venue label today, and `StrategyHeader` passes `exchange` but its badge resolves to no bound and renders nothing, and the component is mounted on no page. Action: decide whether these surfaces should name the venue; if so, feed them the venue read (`readPublishedTradeVenues` is module-private in `src/lib/queries.ts`, so it needs exporting or a shared helper), and update the source-reading pin in `src/lib/queries.trade-venues.test.ts` deliberately, because it asserts these four files pass neither `tradeVenues` nor `listedExchanges`. Trigger: the next phase touching any of them.
 - **[170.6.1-PUBLIC-TRADEFETCHVENUE]** (logged 2026-10-14, DISCOVERYPHONE (2/2), D-07; owner: a TRADESYNC state decision for the founder). Public mounts pass `tradeFetchVenue={null}` to `SyncBadge`, so a never-fetched key strategy reads as no claim rather than "No trade fetch recorded yet". PR-B deliberately changed only the label and tooltip, because feeding the state's venue turns every null-stamp row on a public surface into a visible "never fetched" claim. Done when the founder decides whether the public badge should carry that claim and, if so, the venue read feeds `resolveTradeFetch` with the state tests updated in the same commit.
 - **[166.3.1-SYNC-PANEL-UNSTAMPED-FAILURES]** (logged 2026-10-13, NAVBREACH secure-phase T-25; plan 03 was to book it and is deferred; owner: a future phase touching analytics failure writers). Eight failure paths write `strategy_analytics` `failed` with no `computation_error_job_id`, so a failed-to-failed Retry on the key-card Sync panel gets no evidence (c) and waits for the ~120 s cap: the sync-trades `_mark_analytics_failed`, the stuck-computing reaper, bridge-generic `failed_final`s, a stamped writer that is not the latest failure, the `upsert_or_drop_provenance` degrade, `_unrecoverable_reissue_payload`, `run_csv_strategy_analytics` with `job_id=None`, and the TS pre-enqueue writers. The list with reasons is in the plan 07 SUMMARY. UX cost only, not integrity. Done when each path either stamps an id or the panel has another evidence signal for it, with a fast-fail test per class.
-- **[CI-LIVE-DB-LANE-GATEWAY-502]** (logged 2026-10-15, main CI run 38711968694 on the #1042 merge; owner: the next phase touching `scripts/local-stack/run.sh` or the live-DB lane). `frontend-live-db-lane` failed once: the claim RPC call in `compute-jobs-audit-2026-05-07-g10b.test.ts` (arm "P12-harm: a parented child is not claimable before its parent is done") received "An invalid response was received from the upstream server" from the runner-private local stack's gateway, so the execution ledger flagged one NEW failing arm. The same arm passed on the PR's own run and on main's next push; the lane passed 22 of the last 23 executed runs. Not a fan-in logic failure. Done when a second occurrence is either absent over the next 50 lane runs (close), or, if it recurs, the gateway or PostgREST log for that window names the cause and it is fixed at the source (never a retry around the arm).
+- **[CI-LIVE-DB-LANE-GATEWAY-502]** (logged 2026-10-15, main CI run 38711968694 on the #1042 merge; owner: the next phase touching `scripts/local-stack/run.sh` or the live-DB lane). `frontend-live-db-lane` failed once: the claim RPC call in `compute-jobs-audit-2026-05-07-g10b.test.ts` (arm "P12-harm: a parented child is not claimable before its parent is done") received "An invalid response was received from the upstream server" from the runner-private local stack's gateway, so the execution ledger flagged one NEW failing arm. The same arm passed on the PR's own run and on main's next push; the lane passed 22 of the last 23 executed runs. Not a fan-in logic failure. Second occurrence 2026-12-09 (run 48365102770, same arm); the containers and their log were gone by then. Since Phase 310 the job prints the gateway and PostgREST errors when it fails, so the next occurrence carries its cause. Done when a second occurrence is either absent over the next 50 lane runs (close), or, if it recurs, the gateway or PostgREST log for that window names the cause and it is fixed at the source (never a retry around the arm).
 
 ### 196-STYLE-DRIFT-CENSUS-BLIND-01 — the census counter cannot see the Style Drift table, so "0 repeated metrics" does not cover its rows (booked 2026-11-09, Phase 196 plan 09, open item 3)
 
@@ -1471,19 +1471,6 @@ file, but a `workflow_dispatch` still scans every ref, and other refs carry find
 not suppress, so a dispatch can still go red. This entry stays open as `.planning/WINDOWS.md`
 entry 61 half (b), the missing working re-trigger for CI's `secret-scan` job.
 
-### `gitleaks-allowlist.test.ts`'s real-scanner arm is probably skipped in CI (raised 2026-08-23, PR #705 review)
-
-**Priority:** P3 — a coverage claim that may not hold where it matters.
-
-The H-0017 arm (`suppresses a JWT at an allowlisted path…`) is `skipIf`-gated on the `gitleaks` binary
-being on `PATH`. It passes locally only because Homebrew installed 8.30.1; gitleaks is **not** in the
-`ubuntu-latest` runner image, so the arm is almost certainly skipped in CI. Confirm against a CI log.
-
-Combined with the new version-pin test being a YAML-text assertion, **nothing running in CI exercises
-scanner-version-vs-config-form behavior** — the pin guard is a proxy for it, not a measurement of it.
-The `npm run secret-scan` script booked above would close both: it puts the pinned binary on PATH, so
-the H-0017 arm runs everywhere and local/CI can no longer drift.
-
 ### Money-path correctness (latent / flag-gated / edge cases)
 ### Reliability / observability
 - **No cron migration in the repo has EVER asserted `cron.job.username`/`database`** (found
@@ -2160,12 +2147,6 @@ item is MEDIUM at confidence 5-6, survived the fix rounds, and is recorded rathe
 stopping rule. Each names an owner and a trigger and none is routed to a phase of its own. Most share one theme,
 the alert path's own failure modes.
 
-### CI-LOCALSTACK-DB-PORT-IN-USE — the local-stack lane's database container fails to bind its port on the runner (booked 2026-10-16)
-
-**Failure scenario.** Main's CI run `38865344350` (merge commit of #1070) failed in `frontend-local-stack` only: `failed to start docker container "supabase_db_quantalyze": … driver failed programming external connectivity on endpoint supabase_db_quantalyze … address already in use`. Every other job, and every later main commit, was green. First occurrence. Suspected cause, not measured: another process or a leftover container on the hosted runner already holds the lane's database port when `scripts/local-stack/run.sh up` starts the stack. A red from this is a runner flake, not a verdict on the SHA.
-**Fix (candidates).** Before `up`, have `run.sh` name the process or container holding the port and fail with that name, then decide between a free-port pick and a stop-and-retry from what the second occurrence shows.
-**Owner / Trigger:** the second occurrence, or the next phase touching `scripts/local-stack/run.sh`.
-
 ## Phase 170.6.1.1 (ANONKEYID) — routed review items, PR-A (logged 2026-10-14)
 
 Five MEDIUM findings from the PR-A review army (plan 03), booked rather than fixed because none is
@@ -2213,27 +2194,11 @@ Re-registering the cron job gives it a fresh PROD jobid and moves `supabase/test
 as booked, latent work. Recorded in CONTEXT ("Research clarifications") and in the ROADMAP phase section.
 **Owner / Trigger:** the first caller that enqueues with parents, or any PROD `compute_jobs` row with parents.
 
-### 164.9.3.1-VOLUNTARY-REMOVE-23514 — deleting a voluntary_remove decision fails 23514 through the same ON DELETE SET NULL cascade (booked 2026-10-15, FANINGRAPH research)
+### 309-OUTCOME-EDIT-DATE-LIMIT — posting an outcome again is refused once its date is a year old (booked 2026-12-23, Phase 309 verification, LOW IMPACT)
 
-**Failure scenario.** The outcome of a `voluntary_remove` decision has `strategy_id IS NULL`. Deleting the decision
-makes the `ON DELETE SET NULL` foreign key null `match_decision_id`, which leaves `strategy_id IS NULL AND
-match_decision_id IS NULL` and violates `bridge_outcomes_kind_rejected` / `bridge_outcomes_kind_allocated`. Lane result:
-`23514`. The admin decisions route cannot reach it (it requires a strategy id), and the option this phase takes for
-the 23505 (re-keying the index on a preserved former decision id) does not change it.
-**Fix.** Decide what a voluntary-remove outcome should become when its decision is deleted (keep it with a former
-decision id, or refuse the delete with a named error), then make the CHECKs and the cascade agree.
-**Owner / Trigger:** the next phase that adds a delete path for voluntary decisions.
+**Reading.** Migration `20261224056000` counts the 365-day limit on `bridge_outcomes.allocated_at` from the day of recording. `POST /api/bridge/outcome` counts from today in its schema, and so does `ALLOCATED_FIELDS` in `src/lib/bridge-outcome-schema.ts`. Relaxing them is not enough: the route upserts, and PostgreSQL checks the proposed row, whose `created_at` is now, before it looks for the conflict. No page offers an edit of a recorded outcome, and PROD held one outcome on 2026-12-23, recorded that day.
 
-### 164.9.3.1-HOLDING-REF-DIRECT-UPDATE — an owner can bypass the md-NULL duplicate guard by updating original_holding_ref directly (booked 2026-10-15, FANINGRAPH research, reasoned and not measured)
-
-**Failure scenario.** `bridge_outcomes_update_own` plus the table-level UPDATE grant let an allocator change
-`original_holding_ref` on its own `match_decision_id IS NULL` row. `bridge_outcomes_sync_holding_ref_trigger` fires on
-`INSERT OR UPDATE OF match_decision_id` only, so it does not run for that column, and a second born-NULL row with the
-same `(allocator, strategy)` then passes the partial unique index under a different holding key. Pre-existing. This
-phase makes the NEW column `former_match_decision_id` trigger-owned but leaves `original_holding_ref` as it is.
-**Fix.** Measure first. If it reproduces, extend the sync trigger to `UPDATE OF original_holding_ref` (or revoke the
-column UPDATE from `authenticated`).
-**Owner / Trigger:** the next phase touching the sync trigger.
+**Owner / Trigger:** the first page that lets an allocator edit a recorded outcome. **Closed when:** the route updates an existing outcome instead of upserting it, and checks the date only when it is new or changed, with a test for an outcome older than a year.
 
 ### 164.9.3.1-FL8-SEAM-RESTORE — the FL8 arm renames the lock helper and restores it in a DO block, so an error before the restore leaves the wrapper installed (booked 2026-10-16, FANINGRAPH round-4 review, accepted by the founder brief)
 
@@ -3368,14 +3333,6 @@ It runs the marker query first and reports counts only.
 **What closes it.** Two lines of `sanitize_user` together: the already-erased test also asks for `email IS NULL`, and the profiles UPDATE drops its `display_name IS DISTINCT FROM '[deleted]'` filter; plus a gate arm that erases such a user. Refusing the name in `handle_new_user` closes the source.
 
 **Owner / Trigger:** unrouted. Trigger: the next change to `sanitize_user` or `handle_new_user`, and in any case before the first erasure of a client.
-
-### [303-ERASURE-MATCH-CANDIDATE-FK] — an erasure fails when a match decision points at one of the subject's match candidates (booked 2026-12-22, Phase 303)
-
-**Reading.** `sanitize_user` deletes the subject's `match_batches`, which cascades to `match_candidates`. `match_decisions.candidate_id` references `match_candidates` with no ON DELETE action, and `sanitize_user` keeps `match_decisions`, so a decision that names a candidate makes the delete raise 23503 and the whole erasure rolls back. The admin send-intro route writes `candidate_id`. Read from `supabase/schema/baseline.sql`, not run. PROD held no decision with a candidate on 2026-12-22.
-
-**What closes it.** Clear `candidate_id` on the subject's decisions before the `match_batches` delete, or change the foreign key to ON DELETE SET NULL, with a gate arm that seeds such a decision.
-
-**Owner / Trigger:** unrouted. Trigger: the next change to `sanitize_user`, and in any case before the first erasure of a client.
 
 ### [303-EXPORT-BUNDLES-SURVIVE-ERASURE] — a stored data-export bundle is kept when its owner is erased (booked 2026-12-22, Phase 303 verification)
 

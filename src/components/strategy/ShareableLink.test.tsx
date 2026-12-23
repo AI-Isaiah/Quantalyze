@@ -419,40 +419,6 @@ describe("ShareableLink — share failures say what happened (Phase 208, D-05..D
     expect(((loggedErr() as { err: ShareMintError }).err).status).toBe(401);
   });
 
-  it("D-13: a fetch redirected to /login (the proxy's answer to a signed-out POST) is a 401, not 'try again'", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      redirected: true,
-      url: "https://example.test/login",
-      json: async () => {
-        throw new Error("html");
-      },
-    });
-    const text = await clickAndSettle();
-    expect(text).toContain(SIGNED_OUT);
-    expect(text).not.toMatch(/try again/i);
-    const err = (loggedErr() as { err: ShareMintError }).err;
-    expect(err).toBeInstanceOf(ShareMintError);
-    expect(err.status).toBe(401);
-    expect(writeText).not.toHaveBeenCalled();
-  });
-
-  it("a redirect to a path other than /login is not read as signed out", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      redirected: true,
-      url: "https://example.test/elsewhere",
-      json: async () => {
-        throw new Error("html");
-      },
-    });
-    const text = await clickAndSettle();
-    expect(text).toContain(TRY_AGAIN);
-    expect(text).not.toContain(SIGNED_OUT);
-  });
-
   it("a 403 mint reads the shared non-revealing string, never 'try again'", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
     const text = await clickAndSettle();

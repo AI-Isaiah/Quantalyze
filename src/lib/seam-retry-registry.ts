@@ -205,9 +205,9 @@ export const RETRY_SAFE_FLOW_TYPES: Readonly<
       "quietly stop benefiting): (a) the isUuid 400 gate in create-with-key rejects a " +
       "non-uuid session id BEFORE the RPC; (b) the two stamping RPCs (composite " +
       "and CSV creation) stamp strategies.wizard_session_id at creation " +
-      "[established, RULED OUT row 1]; (c) cleanup_abandoned_wizard_drafts " +
-      "atomically purges 7-day-old drafts, so pre-F6 NULL-carrying drafts do not " +
-      "survive to be finalized. DEDUP: the SV row is deduped by the FULL " +
+      "[established, RULED OUT row 1]; (c) the nightly " +
+      "cleanup_abandoned_wizard_drafts purged every pre-F6 NULL-carrying draft 7 days after its " +
+      "creation (its rule until 2026-12-23), so none is left to be finalized. DEDUP: the SV row is deduped by the FULL " +
       "(non-partial) unique index strategy_verifications_strategy_wizard_session_uniq " +
       "— no predicate, so no status qualification applies to the SV half. The " +
       "compute job is deduped on (strategy_id, kind) by the PARTIAL unique index " +

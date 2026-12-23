@@ -47411,39 +47411,35 @@ interactions:
     uri: https://www.okx.com/api/v5/account/balance
   response:
     body:
-      string: '{"code": "0", "data": [{"adjEq": "195159.86563722475", "availEq": "170620.1325096235",
-        "borrowFroz": "0", "delta": "", "deltaLever": "", "deltaNeutralStatus": "",
-        "details": [{"accAvgPx": "", "autoLendAmt": "0", "autoLendMtAmt": "0", "autoLendStatus":
-        "off", "autoStakingStatus": "unsupported", "availBal": "194798.36094640382",
-        "availEq": "195208.66733640383", "borrowFroz": "0", "cashBal": "194798.36094640382",
-        "ccy": "USDT", "clSpotInUseAmt": "", "colBorrAutoConversion": "0", "colRes":
-        "0", "collateralEnabled": true, "collateralRestrict": false, "crossLiab":
-        "0", "disEq": "195159.86516956973", "eq": "195208.66733640383", "eqUsd": "195159.86516956973",
-        "fixedBal": "0", "frozenBal": "0", "frpType": "0", "imr": "", "interest":
-        "0", "isoEq": "0", "isoLiab": "0", "isoUpl": "0", "liab": "0", "maxLoan":
-        "1706627.982091758", "maxSpotInUse": "", "mgnRatio": "", "mmr": "", "notionalLever":
+      string: '{"code": "0", "data": [{"adjEq": "1000", "availEq": "1000", "borrowFroz":
+        "0", "delta": "", "deltaLever": "", "deltaNeutralStatus": "", "details": [{"accAvgPx":
+        "", "autoLendAmt": "0", "autoLendMtAmt": "0", "autoLendStatus": "off", "autoStakingStatus":
+        "unsupported", "availBal": "1000", "availEq": "1000", "borrowFroz": "0", "cashBal":
+        "1000", "ccy": "USDT", "clSpotInUseAmt": "", "colBorrAutoConversion": "0",
+        "colRes": "0", "collateralEnabled": true, "collateralRestrict": false, "crossLiab":
+        "0", "disEq": "1000", "eq": "1000", "eqUsd": "1000", "fixedBal": "0", "frozenBal":
+        "0", "frpType": "0", "imr": "", "interest": "0", "isoEq": "0", "isoLiab":
+        "0", "isoUpl": "0", "liab": "0", "maxLoan": "1000", "maxSpotInUse": "", "mgnRatio":
+        "", "mmr": "", "notionalLever": "", "openAvgPx": "", "ordFrozen": "0", "rewardBal":
+        "", "smtSyncEq": "0", "spotBal": "", "spotCopyTradingEq": "0", "spotInUseAmt":
+        "", "spotIsoBal": "0", "spotUpl": "", "spotUplRatio": "", "stgyEq": "0", "totalPnl":
+        "", "totalPnlRatio": "", "twap": "0", "uTime": "1700000000000", "upl": "1000",
+        "uplLiab": "0"}, {"accAvgPx": "", "autoLendAmt": "0", "autoLendMtAmt": "0",
+        "autoLendStatus": "unsupported", "autoStakingStatus": "unsupported", "availBal":
+        "1000", "availEq": "1000", "borrowFroz": "0", "cashBal": "1000", "ccy": "BTC",
+        "clSpotInUseAmt": "", "colBorrAutoConversion": "0", "colRes": "0", "collateralEnabled":
+        true, "collateralRestrict": false, "crossLiab": "0", "disEq": "1000", "eq":
+        "1000", "eqUsd": "1000", "fixedBal": "0", "frozenBal": "0", "frpType": "0",
+        "imr": "", "interest": "0", "isoEq": "0", "isoLiab": "0", "isoUpl": "0", "liab":
+        "0", "maxLoan": "1000", "maxSpotInUse": "", "mgnRatio": "", "mmr": "", "notionalLever":
         "", "openAvgPx": "", "ordFrozen": "0", "rewardBal": "", "smtSyncEq": "0",
         "spotBal": "", "spotCopyTradingEq": "0", "spotInUseAmt": "", "spotIsoBal":
         "0", "spotUpl": "", "spotUplRatio": "", "stgyEq": "0", "totalPnl": "", "totalPnlRatio":
-        "", "twap": "0", "uTime": "1777622400774", "upl": "410.3063900000008", "uplLiab":
-        "0"}, {"accAvgPx": "", "autoLendAmt": "0", "autoLendMtAmt": "0", "autoLendStatus":
-        "unsupported", "autoStakingStatus": "unsupported", "availBal": "0.0000000061400005",
-        "availEq": "0.0000000061400005", "borrowFroz": "0", "cashBal": "0.0000000061400005",
-        "ccy": "BTC", "clSpotInUseAmt": "", "colBorrAutoConversion": "0", "colRes":
-        "0", "collateralEnabled": true, "collateralRestrict": false, "crossLiab":
-        "0", "disEq": "0.0004676550169227", "eq": "0.0000000061400005", "eqUsd": "0.0004771989968599",
-        "fixedBal": "0", "frozenBal": "0", "frpType": "0", "imr": "", "interest":
-        "0", "isoEq": "0", "isoLiab": "0", "isoUpl": "0", "liab": "0", "maxLoan":
-        "10.976633498947082", "maxSpotInUse": "", "mgnRatio": "", "mmr": "", "notionalLever":
-        "", "openAvgPx": "", "ordFrozen": "0", "rewardBal": "", "smtSyncEq": "0",
-        "spotBal": "", "spotCopyTradingEq": "0", "spotInUseAmt": "", "spotIsoBal":
-        "0", "spotUpl": "", "spotUplRatio": "", "stgyEq": "0", "totalPnl": "", "totalPnlRatio":
-        "", "twap": "0", "uTime": "1762162407941", "upl": "0", "uplLiab": "0"}], "imr":
-        "24539.733127601252", "isoEq": "0", "mgnRatio": "912.019638518648", "mmr":
-        "196.31786502081002", "notionalUsd": "49079.466255202504", "notionalUsdForBorrow":
-        "0", "notionalUsdForFutures": "0", "notionalUsdForOption": "0", "notionalUsdForSwap":
-        "49079.466255202504", "ordFroz": "0", "totalEq": "195159.86564676874", "uTime":
-        "1777638170357", "upl": "410.2038134025008"}], "msg": ""}'
+        "", "twap": "0", "uTime": "1700000000000", "upl": "0", "uplLiab": "0"}], "imr":
+        "1000", "isoEq": "0", "mgnRatio": "1000", "mmr": "1000", "notionalUsd": "1000",
+        "notionalUsdForBorrow": "0", "notionalUsdForFutures": "0", "notionalUsdForOption":
+        "0", "notionalUsdForSwap": "1000", "ordFroz": "0", "totalEq": "1000", "uTime":
+        "1700000000000", "upl": "1000"}], "msg": ""}'
     headers:
       CF-RAY:
       - 9f4ec104291ebc72-ZRH

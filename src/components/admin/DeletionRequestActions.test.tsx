@@ -96,6 +96,10 @@ describe("<DeletionRequestActions> — P466", () => {
 
     expect(promptSpy).toHaveBeenCalledTimes(1);
     expect(promptSpy.mock.calls[0][0]).toMatch(/reason/i);
+    // Phase 311 D-09: nothing tells the person, so the admin has to.
+    expect(promptSpy.mock.calls[0][0]).toContain(
+      "No email is sent and the person sees no notice, so tell them yourself.",
+    );
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 

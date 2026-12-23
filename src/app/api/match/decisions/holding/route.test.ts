@@ -277,7 +277,7 @@ describe("POST /api/match/decisions/holding — idempotent replay on 23505 (F6 H
       error: { code: "23505", message: "duplicate key value" },
     });
     mockDecisionExistingMaybeSingle.mockResolvedValueOnce({
-      data: { id: "existing-dec-uuid" },
+      data: { id: "existing-dec-uuid", original_holding_ref: "holding:binance:BTC:spot" },
       error: null,
     });
 
@@ -293,6 +293,37 @@ describe("POST /api/match/decisions/holding — idempotent replay on 23505 (F6 H
     expect(body.match_decision_id).toBe("existing-dec-uuid");
     // Replay must NOT emit a second audit event — the original insert already did.
     expect(logAuditEventAsUser).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["a founder introduction", null],
+    ["another holding", "holding:okx:ETH:spot"],
+  ])("refuses to hand out the decision of %s", async (_label, original_holding_ref) => {
+    // WHY: the outcome would be stored against that decision, or overwrite its outcome.
+    mockHoldingSelectSingle.mockResolvedValueOnce({ data: { id: "holding-row-id" }, error: null });
+    mockStrategySelectSingle.mockResolvedValueOnce({
+      data: { id: "11111111-2222-4333-8444-555555555555" },
+      error: null,
+    });
+    mockDecisionInsertSingle.mockResolvedValueOnce({
+      data: null,
+      error: { code: "23505", message: "duplicate key value" },
+    });
+    mockDecisionExistingMaybeSingle.mockResolvedValueOnce({
+      data: { id: "other-dec-uuid", original_holding_ref },
+      error: null,
+    });
+
+    const res = await POST(
+      mkReq({
+        holding_ref: "holding:binance:BTC:spot",
+        top_candidate_strategy_id: "11111111-2222-4333-8444-555555555555",
+      }),
+    );
+    expect(res.status).toBe(409);
+    expect(await res.json()).toEqual({
+      error: "This strategy was already introduced to you for something else.",
+    });
   });
 
   it("23505 but the existing-decision lookup returns null → 500, no undefined id leaked", async () => {

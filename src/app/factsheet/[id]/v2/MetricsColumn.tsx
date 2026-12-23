@@ -8,6 +8,7 @@ import { formatDay, formatMonth } from "@/lib/utils";
 import type { ComparatorBlock, ComparatorSummary, FactsheetPayload, JointMetrics } from "@/lib/factsheet/types";
 import { formatCagrSpan, formatRecordLength } from "@/lib/factsheet/record-length";
 import { recordCoversWindow } from "@/lib/factsheet/compute";
+import { endedYear } from "@/lib/ended-year";
 import { COMPARATOR_CALENDARS, isPastCoverage, startsAfterCoverage, type WeekdayCalendar } from "@/lib/factsheet/align";
 import { yearlyFromCumulative } from "@/lib/factsheet/comparator-block";
 import { OPTIONS_CASH_WALLET_CAUSE, OPTIONS_CASH_WALLET_PHRASES, joinGuardPhrases } from "@/lib/factsheet/headline-basis";
@@ -669,7 +670,7 @@ export function MetricsColumn({
             {!selected && (
               <>
                 <Row windowKey="mtd" label={monthRowLabel(m.end)} value={pctSigned(m.mtd, 2)} bench={pctSigned(hb?.mtd, 2)} />
-                <Row windowKey="ytd" label="Year-to-date" value={pctSigned(m.ytd, 2)} bench={pctSigned(hb?.ytd, 2)} />
+                <Row windowKey="ytd" label={yearRowLabel(m.end)} value={pctSigned(m.ytd, 2)} bench={pctSigned(hb?.ytd, 2)} />
                 <Row windowKey="p3m" label="3 Month" value={pctSigned(m.p3m, 2)} bench={pctSigned(hb?.p3m, 2)} />
                 {(m.p6m != null || covers6m) && <Row windowKey="p6m" label="6 Month" value={pctSigned(m.p6m, 2)} bench={pctSigned(hb?.p6m, 2)} />}
                 {(m.p1y != null || covers1y) && <Row windowKey="p1y" label="1 Year" value={pctSigned(m.p1y, 2)} bench={pctSigned(hb?.p1y, 2)} />}
@@ -835,7 +836,7 @@ export function MetricsColumn({
             {!selected && (
               <>
                 <Row windowKey="mtd" label={monthRowLabel(m.end)} value={pctSigned(m.mtd, 2)} bench={pctSigned(hb?.mtd, 2)} />
-                <Row windowKey="ytd" label="Year-to-date" value={pctSigned(m.ytd, 2)} bench={pctSigned(hb?.ytd, 2)} />
+                <Row windowKey="ytd" label={yearRowLabel(m.end)} value={pctSigned(m.ytd, 2)} bench={pctSigned(hb?.ytd, 2)} />
                 <Row windowKey="p3m" label="3 Month" value={pctSigned(m.p3m, 2)} bench={pctSigned(hb?.p3m, 2)} />
                 {(m.p6m != null || covers6m) && <Row windowKey="p6m" label="6 Month" value={pctSigned(m.p6m, 2)} bench={pctSigned(hb?.p6m, 2)} />}
                 {(m.p1y != null || covers1y) && <Row windowKey="p1y" label="1 Year" value={pctSigned(m.p1y, 2)} bench={pctSigned(hb?.p1y, 2)} />}
@@ -1288,6 +1289,17 @@ export function monthRowLabel(end: string, now: Date = new Date()): string {
 }
 
 /**
+ * The label of the year row, by the month row's rule: `ytd` is the return of the calendar year of the
+ * record's last day, so once that year is over the row names it: "Last year (2026)", or
+ * "Final year (2024)" for a record that stopped two or more years ago. The value never moves.
+ */
+export function yearRowLabel(end: string, now: Date = new Date()): string {
+  const year = endedYear(end, now);
+  if (year === null) return "Year-to-date";
+  return now.getUTCFullYear() - Number(year) === 1 ? `Last year (${year})` : `Final year (${year})`;
+}
+
+/**
  * Phase 169.1 (SC10, D-27) — the data eyebrow naming the range the figures beside
  * it cover: "Full history: <start> – <end>" or "Selected range: <start> – <end>".
  * The KPI strip and the rail both render it from the same `RangeScope` their
@@ -1578,7 +1590,7 @@ function CumulativeReturnsPanel({ figureState }: { figureState: FigureState }) {
         <Row label={monthRowLabel(m.end)} value={pctSigned(m.mtd, 2)} bench="" />
         <Row label="3 Month" value={pctSigned(m.p3m, 2)} bench="" />
         {(m.p6m != null || covers6m) && <Row label="6 Month" value={pctSigned(m.p6m, 2)} bench="" />}
-        <Row label="Year-to-date" value={pctSigned(m.ytd, 2)} bench="" />
+        <Row label={yearRowLabel(m.end)} value={pctSigned(m.ytd, 2)} bench="" />
         {(m.p1y != null || covers1y) && <Row label="1 Year" value={pctSigned(m.p1y, 2)} bench="" />}
         {m.p3y != null && <Row label="3 Year" value={pctSigned(m.p3y, 2)} bench="" />}
         {m.p5y != null && <Row label="5 Year" value={pctSigned(m.p5y, 2)} bench="" />}

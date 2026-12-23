@@ -2793,7 +2793,7 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
   // ⚠️ `cause` CLAIMS THE STATE DOES NOT AGE OUT, AND THAT CLAIM WAS MEASURED
   // (161-05 plan assumption A2, re-read at HEAD rather than inherited).
   // `cleanup_abandoned_wizard_drafts()` builds `v_candidate_keys` from the
-  // drafts THAT RUN is deleting (`created_at < now() - interval '7 days'`) and
+  // drafts THAT RUN is deleting (`draft_edited_at < now() - interval '30 days'`) and
   // sweeps only those ids; a key that was ALREADY orphaned before the run is
   // never a candidate again. So the leftover key genuinely persists, which is
   // why no bullet below tells the user to wait for it to clear.
@@ -7185,7 +7185,7 @@ export const CSV_PREVIEW_STEP_HEADINGS = {
 export const CSV_SUBMIT_STEP_HEADINGS = {
   title: "Review and submit",
   subtitle:
-    "The founder reviews CSV-uploaded strategies within 48 hours. You will receive an email when your listing is approved.",
+    "The founder reviews CSV-uploaded strategies within 48 hours. When your listing is approved, its status on your Strategies page changes from Pending review to Published.",
   submitCtaLabel: "Submit strategy",
   submittingCtaLabel: "Submitting…",
 } as const;

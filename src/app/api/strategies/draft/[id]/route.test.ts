@@ -33,8 +33,9 @@ const STATE = vi.hoisted(() => ({
   // Auth: null means unauthenticated; otherwise the user id.
   user: null as { id: string } | null,
   // Strategy lookup result. null models RLS-hidden or absent row.
+  draftError: null as { message: string; code: string } | null,
   draftRow: null as
-    | { id: string; user_id: string; source: string; status: string; api_key_id: string | null }
+    | { id: string; user_id: string; source: string; status: string; api_key_id: string | null; created_at?: string }
     | null,
   // Captured DELETE filter chain (so we can confirm user_id scoping).
   strategiesDeleteCalls: [] as Array<{ column: string; value: unknown }>,
@@ -52,6 +53,11 @@ const STATE = vi.hoisted(() => ({
   // 294: the holdings rows of the draft's key, and a failed read of them.
   holdings: [] as Array<{ id: string; api_key_id: string }>,
   holdingsError: null as { message: string } | null,
+  // 294: the draft's key with its age, and a failed read of it.
+  keys: [] as Array<{ id: string; created_at: string }>,
+  keysError: null as { message: string } | null,
+  // postgrest-js answers an empty 404 with `{ data: null, error: null }`.
+  keysAnswerEmpty: false,
   // Captured audit emissions.
   auditCalls: [] as Array<{ action: string; entity_id: unknown }>,
   // 297 DOLLARREAD: the select string the GET issued, and the gated aum answer. `undefined`
@@ -103,7 +109,7 @@ vi.mock("@/lib/supabase/server", () => ({
         //   .delete().eq().eq().eq().eq()           (DELETE)
         const buildSelectChain = () => ({
           eq: (_column: string, _value: unknown) => buildSelectChain(),
-          maybeSingle: async () => ({ data: STATE.draftRow, error: null }),
+          maybeSingle: async () => ({ data: STATE.draftRow, error: STATE.draftError }),
         });
         const buildDeleteChain = () => ({
           eq: (column: string, value: unknown) => {
@@ -136,6 +142,26 @@ vi.mock("@/lib/supabase/server", () => ({
           limit: async (n: number) =>
             STATE.holdingsError
               ? { data: null, error: STATE.holdingsError }
+              : { data: rows.slice(0, n), error: null },
+        };
+        return chain;
+      }
+      if (table === "api_keys") {
+        // As PostgREST: the filters run in the database, on instants.
+        let rows = STATE.keys;
+        const chain = {
+          select: () => chain,
+          eq: (column: "id", value: string) => {
+            rows = rows.filter((r) => r[column] === value);
+            return chain;
+          },
+          lt: (column: "created_at", value: string) => {
+            rows = rows.filter((r) => Date.parse(r[column]) < Date.parse(value));
+            return chain;
+          },
+          limit: async (n: number) =>
+            STATE.keysError || STATE.keysAnswerEmpty
+              ? { data: null, error: STATE.keysError }
               : { data: rows.slice(0, n), error: null },
         };
         return chain;
@@ -191,6 +217,7 @@ function makeCtx(id = DRAFT_ID) {
 
 beforeEach(() => {
   STATE.user = null;
+  STATE.draftError = null;
   STATE.draftRow = null;
   STATE.strategiesDeleteCalls = [];
   STATE.rpcCalls = [];
@@ -198,6 +225,9 @@ beforeEach(() => {
   STATE.apiKeyRevokeError = null;
   STATE.holdings = [];
   STATE.holdingsError = null;
+  STATE.keys = [];
+  STATE.keysError = null;
+  STATE.keysAnswerEmpty = false;
   STATE.auditCalls = [];
   STATE.getSelectColumns = null;
   STATE.gatedAnswer = undefined;
@@ -295,6 +325,24 @@ describe("/api/strategies/draft/[id] — 404 when not owned by caller (C-0115)",
     // never trigger the strategies-delete or audit side effects.
     expect(STATE.strategiesDeleteCalls.length).toBe(0);
     expect(STATE.auditCalls.length).toBe(0);
+  });
+});
+
+// The wizard takes a 404 for "finished in another tab": it drops its state and leaves. A read that merely failed must
+// not look like that, because the draft and its key are still there.
+describe("/api/strategies/draft/[id] — a failed draft read on DELETE is a 500, never a 404 (294)", () => {
+  it("answers 500, deletes nothing and reports it", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    STATE.user = { id: OWNER_ID };
+    STATE.draftError = { message: "statement timeout", code: "57014" };
+
+    const { DELETE } = await import("./route");
+    const res = await DELETE(makeDeleteReq(), makeCtx());
+
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toBe("draft_lookup_failed");
+    expect(STATE.strategiesDeleteCalls.length).toBe(0);
+    expect(sentry.captureToSentry).toHaveBeenCalledTimes(1);
   });
 });
 
@@ -591,6 +639,37 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
     warnSpy.mockRestore();
   });
 
+  it.each([
+    ["the key was connected before the draft", "2026-10-01T09:59:59Z", null, false],
+    ["the age check failed", "2026-10-01T10:00:00Z", { message: "read blew up" }, false],
+    ["the key was created with the draft", "2026-10-01T10:00:00Z", null, true],
+  ])("294: %s (created %s)", async (_name, keyCreatedAt, keysError, removed) => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "wizard",
+      status: "draft",
+      api_key_id: API_KEY_ID,
+      created_at: "2026-10-01T10:00:00Z",
+    };
+    STATE.keys = [{ id: API_KEY_ID, created_at: keyCreatedAt }];
+    STATE.keysError = keysError;
+    const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
+
+    const { DELETE } = await import("./route");
+    const res = await DELETE(makeDeleteReq(), makeCtx());
+
+    expect(res.status).toBe(200);
+    expect(STATE.rpcCalls.map((c) => c.fn)).toEqual(removed ? ["delete_api_key_if_unreferenced"] : []);
+    expect(STATE.auditCalls.map((c) => c.action)).toEqual(
+      removed ? ["strategy.delete", "api_key.revoke"] : ["strategy.delete"],
+    );
+    // A failed check leaves the key live and no later sweep looks at it, so it is reported.
+    expect(sentry.captureToSentry).toHaveBeenCalledTimes(keysError ? 1 : 0);
+    warnSpy.mockRestore();
+  });
+
   it("treats an RPC failure as non-fatal — 200, no revoke audit (H-0314 fail-safe)", async () => {
     // The atomic RPC unifies what used to be two failure modes (an errored
     // ref-count AND an errored delete) into one: any RPC error means "cannot
@@ -625,7 +704,26 @@ describe("DELETE /api/strategies/draft/[id] — api_keys cleanup via atomic RPC 
       (c) => c.action === "api_key.revoke",
     );
     expect(revokeAudit).toBeUndefined();
+    // The key stays live and no later sweep looks at it, so the failure is reported.
+    expect(sentry.captureToSentry).toHaveBeenCalledTimes(1);
     warnSpy.mockRestore();
+  });
+
+  it("294: keeps the key when a check answers with neither rows nor an error", async () => {
+    STATE.user = { id: OWNER_ID };
+    STATE.draftRow = {
+      id: DRAFT_ID,
+      user_id: OWNER_ID,
+      source: "wizard",
+      status: "draft",
+      api_key_id: API_KEY_ID,
+      created_at: "2026-10-01T10:00:00Z",
+    };
+    STATE.keysAnswerEmpty = true;
+    const { DELETE } = await import("./route");
+    const res = await DELETE(makeDeleteReq(), makeCtx());
+    expect(res.status).toBe(200);
+    expect(STATE.rpcCalls).toEqual([]);
   });
 });
 
