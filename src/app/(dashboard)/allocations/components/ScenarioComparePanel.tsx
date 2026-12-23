@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import type { ComputedMetrics, DailyPoint, StrategyForBuilder } from "@/lib/scenario";
 import {
   computeDraftColumn,
@@ -16,6 +16,9 @@ import {
 } from "../lib/scenario-state";
 import { sanitizeLeverageMap } from "@/lib/leverage";
 import { holdingEquityContribution } from "@/lib/holding-equity";
+import { parseReturnsUnit } from "@/lib/factsheet/returns-unit";
+import { normalizeDailyReturns } from "@/lib/portfolio-math-utils";
+import { readTinyBaseDays } from "@/lib/tiny-base-flag";
 import {
   ScenarioCompareTable,
   type ScenarioColumn,
@@ -28,7 +31,9 @@ import type { SavedScenarioListRow } from "./SavedScenariosList";
  * Given the selected saved rows (each carrying its persisted draft) + an
  * includeLiveBook flag + the live payload, it:
  *   1. derives a `ScenarioCompareInputs` from the SSR-lifted payload — the SAME
- *      derivation the composer does (no second fetch path);
+ *      derivation the composer does. A strategy that is not in the allocation has
+ *      no series in the payload, so its returns come from the route the composer
+ *      uses (311 D-01);
  *   2. decodes each row's draft through the codec trichotomy (M-0153: never a
  *      bare cast) — an `ok`/`readonly` draft computes via `computeMetricsForDraft`;
  *      a `reset` (older incompatible format) draft cannot be honestly compared,
@@ -43,7 +48,7 @@ import type { SavedScenarioListRow } from "./SavedScenariosList";
  *     There is NO `?? 0` anywhere in this panel.
  *   - < 2 columns → the under-selection hint (rendered by ScenarioCompareTable),
  *     never a fabricated table.
- *   - The live payload is reused — no second fetch; leverage is never read.
+ *   - A column whose strategies are not all loaded shows no figures and says so.
  */
 
 export interface ScenarioComparePanelProps {
@@ -189,10 +194,11 @@ const NULL_METRICS: ComputedMetrics = {
  *   - equityByApiKeyId — per-key equity shares grouped from the live holdings
  *     (the per-key WEIGHT basis; series-space, not a holdings-snapshot engine
  *     input).
- * No leverage, no fetch.
+ * No leverage. `fetched` holds the strategies that are not in the payload.
  */
 function deriveCompareInputs(
   payload: ScenarioComparePanelProps["payload"],
+  fetched: Record<string, FetchedStrategy | "failed">,
 ): ScenarioCompareInputs {
   const strategyById = new Map(
     payload.strategies.map((s) => [s.strategy.id, s]),
@@ -225,6 +231,12 @@ function deriveCompareInputs(
     };
   }
 
+  for (const [id, f] of Object.entries(fetched)) {
+    if (f === "failed" || strategyById.has(id)) continue; // the payload wins
+    addedStrategyReturnsLookup[id] = f.returns;
+    addedStrategyMetadataLookup[id] = f.metadata;
+  }
+
   // P61-BUG-2 — per-key equity shares, grouped by api_key_id. The panel reads
   // the ONE shared definition (167.1.1.2 D-04): derivative → unrealized_pnl_usd
   // (value_usd is leveraged NOTIONAL), spot → value_usd. An unreported
@@ -254,6 +266,56 @@ function deriveCompareInputs(
   };
 }
 
+interface FetchedStrategy {
+  returns: DailyPoint[];
+  metadata: ScenarioCompareInputs["addedStrategyMetadataLookup"][string];
+}
+
+/**
+ * 311 D-01: the returns of a strategy that is not in the allocation, read the way
+ * the composer reads them (`fetchAddedReturns`): the USD series for a strategy
+ * recorded in a coin, the asset class for the blend clock, the tiny-base days.
+ * Anything but a 200 with a series array is "failed", never an empty series.
+ */
+async function fetchStrategy(
+  id: string,
+  signal: AbortSignal,
+): Promise<FetchedStrategy | "failed"> {
+  try {
+    const res = await fetch(`/api/strategies/${encodeURIComponent(id)}/returns`, { signal });
+    if (!res.ok) throw new Error(`returns route responded ${res.status}`);
+    const d = (await res.json()) as Record<string, unknown>;
+    if (!Array.isArray(d?.daily_returns)) {
+      throw new Error("returns route body missing a daily_returns array");
+    }
+    const tinyBaseDays = readTinyBaseDays(d.tiny_base_days);
+    return {
+      returns: normalizeDailyReturns(
+        parseReturnsUnit(d.returns_unit) === null ? d.daily_returns : d.daily_returns_usd,
+      ),
+      metadata: {
+        disclosure_tier: "public",
+        cagr: null,
+        sharpe: null,
+        asset_class: typeof d.asset_class === "string" ? d.asset_class : null,
+        ...(tinyBaseDays.length > 0 ? { undefined_return_days: tinyBaseDays } : {}),
+      },
+    };
+  } catch (err) {
+    if (!signal.aborted) {
+      warnAudit("scenario_compare_returns_failed", { id, error: String(err) });
+    }
+    return "failed";
+  }
+}
+
+/** The strategies this draft blends: added and not switched off. */
+function activeAddedIds(draft: ScenarioDraft): string[] {
+  return draft.addedStrategies
+    .map((s) => s.id as string)
+    .filter((id) => draft.toggleByScopeRef[id] !== false);
+}
+
 /**
  * Decode a saved row's raw draft JSONB through the codec trichotomy and return
  * the decodable draft (ok/readonly) or null (reset — older incompatible format,
@@ -277,7 +339,11 @@ export function ScenarioComparePanel({
   includeLiveBook,
   payload,
 }: ScenarioComparePanelProps) {
-  const liveInputs = useMemo(() => deriveCompareInputs(payload), [payload]);
+  const [fetched, setFetched] = useState<Record<string, FetchedStrategy | "failed">>({});
+  const liveInputs = useMemo(
+    () => deriveCompareInputs(payload, fetched),
+    [payload, fetched],
+  );
 
   // The default draft (current holdings) is the codec's absent/corrupt fallback
   // and the schema source of truth for the decode.
@@ -291,6 +357,30 @@ export function ScenarioComparePanel({
     [payload.holdingsSummary],
   );
 
+  const drafts = useMemo(
+    () => selectedRows.map((row) => decodeDraft(row.draft, defaultDraft)),
+    [selectedRows, defaultDraft],
+  );
+
+  // One batch per change, so a settled batch (which re-runs this effect) finds
+  // nothing left to ask for. An aborted batch is dropped and asked for again.
+  useEffect(() => {
+    const inPayload = new Set(payload.strategies.map((s) => s.strategy.id));
+    const missing = [...new Set(drafts.flatMap((d) => (d ? activeAddedIds(d) : [])))].filter(
+      (id) => !inPayload.has(id) && !(id in fetched),
+    );
+    if (missing.length === 0) return;
+    const controller = new AbortController();
+    void Promise.all(missing.map((id) => fetchStrategy(id, controller.signal))).then((results) => {
+      if (controller.signal.aborted) return;
+      setFetched((prev) => ({
+        ...prev,
+        ...Object.fromEntries(missing.map((id, i) => [id, results[i]])),
+      }));
+    });
+    return () => controller.abort();
+  }, [drafts, payload.strategies, fetched]);
+
   // Per-selection columns: decode → compute (ok/readonly) or null (reset).
   // The compute runs SYNCHRONOUSLY in render and the panel is mounted outside
   // any error boundary, so a single throwing draft would crash the whole
@@ -299,14 +389,26 @@ export function ScenarioComparePanel({
   // never blanks the tab.
   const columns: ScenarioColumn[] = useMemo(
     () =>
-      selectedRows.map((row) => {
-        const draft = decodeDraft(row.draft, defaultDraft);
+      selectedRows.map((row, i) => {
+        const draft = drafts[i];
         // A reset (older/incompatible format) draft can't be compared — mark
         // the column `undecodable` so the table renders the "older format"
         // footer stamp, NOT the sample-floor "0 overlapping days" copy (which
         // would conflate older-format with insufficient-history, the #509 class).
         if (draft === null)
           return { name: row.name, metrics: NULL_METRICS, undecodable: true };
+        const notLoaded = activeAddedIds(draft).filter(
+          (id) =>
+            fetched[id] === "failed" || !(id in liveInputs.addedStrategyReturnsLookup),
+        );
+        if (notLoaded.length > 0)
+          return {
+            name: row.name,
+            metrics: NULL_METRICS,
+            returnsMissing: notLoaded.some((id) => fetched[id] === "failed")
+              ? ("failed" as const)
+              : ("loading" as const),
+          };
         // v1.6 MEMBER-02 — normalize UNDERIVED membership at the single
         // per-column compute seam. A codec-decoded upgraded v2/v3 draft (or a
         // round-tripped underived-v4 blob) arrives with `memberKeyIds ===
@@ -335,10 +437,21 @@ export function ScenarioComparePanel({
             normalized,
             liveInputs,
           );
+          // The engine's own member set; on the union path it lists a strategy with
+          // no returns too, so an empty series counts as left out.
+          const memberIds = metrics.member_ids;
+          const leftOutCount = memberIds
+            ? activeAddedIds(normalized).filter(
+                (id) =>
+                  !memberIds.includes(id) ||
+                  liveInputs.addedStrategyReturnsLookup[id]?.length === 0,
+              ).length
+            : 0;
           return {
             name: row.name,
             metrics,
             periodsPerYear,
+            leftOutCount,
             leveraged: draftHasEffectiveLeverage(normalized),
           };
         } catch (err) {
@@ -349,7 +462,7 @@ export function ScenarioComparePanel({
           return { name: row.name, metrics: NULL_METRICS };
         }
       }),
-    [selectedRows, defaultDraft, liveInputs, payload],
+    [selectedRows, drafts, fetched, liveInputs, payload],
   );
 
   // The live-book column — synthetic all-on draft through the SAME engine path.

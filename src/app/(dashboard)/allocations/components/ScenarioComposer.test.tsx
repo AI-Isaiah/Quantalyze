@@ -352,7 +352,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => parityDbClient(),
 }));
 vi.mock("@/lib/ratelimit", () => ({
-  userActionLimiter: { __mock: "userActionLimiter" },
+  strategyReturnsLimiter: { __mock: "strategyReturnsLimiter" },
   checkLimit: async () => ({ success: true, retryAfter: 0 }),
   isRateLimitMisconfigured: () => false,
 }));
@@ -3734,8 +3734,24 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
         return vi.mocked(KpiStrip).mock.calls[0][0];
       };
       const withBook = props({ equityDailyReturns, equityHistoryState: "ready" });
-      expect(withBook.liveMetrics?.ytd_twr).toBeCloseTo(0.1, 10);
       expect(withBook.metrics.ytd_twr).toBeCloseTo(0.1, 10);
+      // 311 review A-3: the book's record ends in 2026, the scenario's window in 2025. The
+      // two year-to-dates are different years, so there is no live side and no delta.
+      const otherYear = props({
+        ...winUnits([{ id: REF_WIN_A, dates: WIN_DATES.map((d) => d.replace("2026", "2025")) }]),
+        equityDailyReturns,
+        equityHistoryState: "ready",
+      });
+      expect(otherYear.scenarioMetrics?.ytd_twr).not.toBeNull();
+      expect(otherYear.liveMetrics?.ytd_twr).toBeNull();
+      expect(otherYear.liveMetrics?.max_drawdown_12m).toBeNull();
+      const sameYear = props({
+        ...winUnits([{ id: REF_WIN_A, dates: WIN_DATES }]),
+        equityDailyReturns,
+        equityHistoryState: "ready",
+      });
+      // The window ends on 12 January 2026; the book's +10 % came on 1 February.
+      expect(sameYear.liveMetrics?.ytd_twr).toBe(0);
       const without = props({ equityDailyReturns: [] });
       expect(without.liveMetrics?.twr).toBe(0.05); // the baseline still carries a figure
       expect(without.liveMetrics?.ytd_twr).toBeNull();

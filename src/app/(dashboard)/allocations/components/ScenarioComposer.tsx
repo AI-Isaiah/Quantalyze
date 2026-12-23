@@ -4552,16 +4552,29 @@ export function ScenarioComposer({
     : deltaRecords !== undefined
       ? gateAnnualized(deltaRecords.book)
       : "null";
+  // A delta needs both sides to end on the same day. A window that ends in June is
+  // compared with the book's record up to June, not up to today; a book with no record
+  // in that year has no live side.
+  const scenarioLastDay = portfolioDaily.at(-1)?.date;
+  const liveCalendarFiguresToWindowEnd = useMemo(() => {
+    const upTo =
+      scenarioLastDay === undefined
+        ? []
+        : baselineEquityDailyReturns.filter((d) => d.date <= scenarioLastDay);
+    return upTo.at(-1)?.date.slice(0, 4) === scenarioLastDay?.slice(0, 4)
+      ? calendarFigures(upTo)
+      : { ytd_twr: null, max_drawdown_12m: null };
+  }, [baselineEquityDailyReturns, scenarioLastDay]);
   const gatedLiveMetrics = useMemo<KpiStripMetrics>(
     () => ({
       ...liveMetricsForKpi,
-      ...liveCalendarFigures,
+      ...liveCalendarFiguresToWindowEnd,
       // Phase 213 decision (d), UI-SPEC 4.3: the "Current allocation" tooltip's book
       // Sharpe reads the dash while a leg's probe is open (the delta it sits beside
       // is held).
       sharpe: legsPending ? null : gatedValue(liveFigures.sharpe, liveSharpeState),
     }),
-    [liveMetricsForKpi, liveCalendarFigures, liveFigures, liveSharpeState, legsPending],
+    [liveMetricsForKpi, liveCalendarFiguresToWindowEnd, liveFigures, liveSharpeState, legsPending],
   );
 
   // -------------------------------------------------------------------------
@@ -5941,6 +5954,9 @@ export function ScenarioComposer({
             metrics={scenarioMetrics}
             unionSpan={fullRangeWindow}
             leftOutCount={leftOutCount}
+            emptyMemberCount={
+              scenarioMetrics.member_ids?.filter((id) => !selectedSpanById.get(id)).length
+            }
           />
         </div>
       )}

@@ -113,8 +113,8 @@ export interface ResolvedOk {
   /**
    * 311 D-04 — SELECTED strategies that are not in these figures: outside the saved
    * window, or without a series here. `names` holds only the ones whose published
-   * series the RPC returned; a strategy it withheld (unpublished since the save) is
-   * counted in `unnamed` and never named on a public link.
+   * series the RPC returned; a strategy it returned none for (not published, or
+   * published without returns) is counted in `unnamed` and never named on a public link.
    */
   leftOut: { names: string[]; unnamed: number };
 }
@@ -283,9 +283,9 @@ export function resolveSharedScenario(
   for (const added of draft.addedStrategies) {
     const id = added.id as string;
     const daily = seriesById.get(id) ?? [];
-    // 311 D-04: these labels reach the anonymous browser. A strategy the RPC withheld
-    // (no longer published) keeps a neutral label, never its name.
-    strategyNames[id] = seriesById.has(id) ? added.name : "Unpublished strategy";
+    // 311 D-04: these labels reach the anonymous browser. A strategy the RPC returned
+    // no series for keeps a neutral label, never its name.
+    strategyNames[id] = seriesById.has(id) ? added.name : "Strategy with no published returns";
     strategies.push({
       id,
       name: added.name,

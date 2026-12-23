@@ -51,7 +51,7 @@ import { withAllocatorAuth, type AllocatorUser } from "@/lib/api/withAllocatorAu
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { captureToSentry } from "@/lib/sentry-capture";
 import {
-  userActionLimiter,
+  strategyReturnsLimiter,
   checkLimit,
   isRateLimitMisconfigured,
 } from "@/lib/ratelimit";
@@ -280,7 +280,7 @@ export async function GET(
       // caller cannot dodge the limit by enumerating ids). B15: runs after the
       // uuid validation above. 503 on a misconfigured limiter so canary/health
       // checks see the outage rather than a throttle.
-      const rl = await checkLimit(userActionLimiter, `returns:${user.id}`);
+      const rl = await checkLimit(strategyReturnsLimiter, `returns:${user.id}`);
       if (!rl.success) {
         if (isRateLimitMisconfigured(rl)) {
           return NextResponse.json(

@@ -720,7 +720,7 @@ describe("ScenarioSharePage (SHARE-02 / SHARE-03)", () => {
     const html = await renderPage("left-out-token");
     const caption = html.match(/<p data-testid="scenario-left-out-caption"[^>]*>(.*?)<\/p>/)?.[1] ?? "";
     expect(caption.replace(/<!-- -->/g, "")).toBe(
-      "Not included in these figures: Short Track, 1 strategy that is no longer published",
+      "Not included in these figures: Short Track, 1 strategy with no published returns",
     );
     expect(html).not.toContain("Withdrawn Name");
 

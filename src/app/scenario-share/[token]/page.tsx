@@ -441,7 +441,7 @@ export default async function ScenarioSharePage({
     ...leftOut.names,
     ...(leftOut.unnamed > 0
       ? [
-          `${leftOut.unnamed} ${leftOut.unnamed === 1 ? "strategy that is" : "strategies that are"} no longer published`,
+          `${leftOut.unnamed} ${leftOut.unnamed === 1 ? "strategy" : "strategies"} with no published returns`,
         ]
       : []),
   ];
