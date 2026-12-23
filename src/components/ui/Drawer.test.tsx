@@ -51,6 +51,21 @@ describe("<Drawer>", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("stays open when a dialog opened inside it closes", () => {
+    const onDrawerClose = vi.fn();
+    const onModalClose = vi.fn();
+    render(
+      <Drawer open onClose={onDrawerClose} title="Candidates">
+        <Modal open onClose={onModalClose} title="Send intro">
+          x
+        </Modal>
+      </Drawer>,
+    );
+    fireEvent(screen.getByRole("dialog", { name: "Send intro" }), new Event("close"));
+    expect(onModalClose).toHaveBeenCalledTimes(1);
+    expect(onDrawerClose).not.toHaveBeenCalled();
+  });
+
   it("gives focus back to the opener when the parent unmounts it while open", () => {
     function Host() {
       const [open, setOpen] = useState(false);
