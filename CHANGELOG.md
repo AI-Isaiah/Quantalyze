@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.87] - 2026-12-23 — Phase 305 ACCESSLOCK step 1: the server saves the details of a CSV submission
+
+No migration, and no figure moves.
+
+### Changed
+- `POST /api/strategies/csv-finalize` saves the category, the asset class and the other submitted details with the service client. It used the owner's own client on a strategy that is already in review. The owner condition is unchanged, the strategy still comes from the caller's own submission, and the write now also requires the status the strategy had when it was read. A strategy that was published in between is not touched and the user is asked to submit again.
+
+### Tests
+- `csv-finalize-cross-submission-merge.test.ts`: a strategy published after the read is not touched. The route's test doubles expect the write on the service client; one on the owner's client fails.
+
+### Notes
+- This ships before the database rule that fixes the reviewed columns, so a CSV submission keeps its details whichever of the two is live first.
+
 ## [0.133.162.59] - 2026-12-23 — Phase 310 CISTABLE: test recordings use made-up account values
 
 Test data and test tooling only. No product code, workflow, migration or figure changes.
