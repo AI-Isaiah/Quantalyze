@@ -5,7 +5,7 @@
 **HELD until Phase 155.2 plan 14 is done.** It changes when MT5 strategies are recomputed. It writes no figure itself. Merging applies one migration to TEST and then to PROD.
 
 ### Fixed
-- **The hourly refresh no longer calls a healthy small account stale** (`20261223120000_ledger_staleness_covers_stated_days.sql`). A day whose starting balance is under 5% of the account's 30-day peak has no return row on purpose, and the finished run states it in `tiny_base_days`. `ledger_refresh_staleness` judged the last return row only, so a drained account read stale five days later. On 2026-12-23 one MT5 strategy was refreshed at 00:31Z for that reason. That used up its 20-hour attempt window before its key's own derive ran at 01:24Z, so nothing recomputed it after the newer day arrived. `last_return_date` is now the last covered day.
+- **The hourly refresh no longer calls a healthy small account stale** (`20261224060000_ledger_staleness_covers_stated_days.sql`). A day whose starting balance is under 5% of the account's 30-day peak has no return row on purpose, and the finished run states it in `tiny_base_days`. `ledger_refresh_staleness` judged the last return row only, so a drained account read stale five days later. On 2026-12-23 one MT5 strategy was refreshed at 00:31Z for that reason. That used up its 20-hour attempt window before its key's own derive ran at 01:24Z, so nothing recomputed it after the newer day arrived. `last_return_date` is now the last covered day.
 - **A key's derive now recomputes its strategy when the newer day is a stated one** (`job_worker.py`, both key-mode exits of `run_derive_broker_dailies_job`). The re-entry looked for a newer return row, which such an account never writes.
 
 ### Changed
@@ -14,7 +14,7 @@
 ### Notes
 - A stated day counts only when a finished compute has published it, only when the whole list is readable, and never when the strategy has no return row at all. Every doubtful case falls back to the last return row, toward stale.
 - An account whose stated days stop still reads stale after four days.
-- To undo this, roll back the view with `down/20261223120000-rollback.sql` and revert the worker change together. With the view alone rolled back, a small account's strategy is recomputed after its key's derive about once a day.
+- To undo this, roll back the view with `down/20261224060000-rollback.sql` and revert the worker change together. With the view alone rolled back, a small account's strategy is recomputed after its key's derive about once a day.
 - The freshness labels users see have the same flaw. They are fixed in a separate PR that needs no migration.
 
 ### Tests

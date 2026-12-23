@@ -286,7 +286,7 @@
 -- ⚠️ The sentinel string itself is deliberately NOT repeated in this header:
 -- this file's own verify pins it to exactly ONE occurrence, so that the roster
 -- can only be edited where it is RAISED.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","scripts/pg-lane/fixtures/31-fixture-system-flags.sql","supabase/migrations/20260825130000_ledger_refresh_fanout_dormant.sql","supabase/migrations/20260825140000_ledger_refresh_composite_arm.sql","supabase/migrations/20260907130000_ledger_refresh_switch_to_system_flags.sql","scripts/pg-lane/fixtures/33-fixture-cron-runs.sql","supabase/migrations/20260911130000_ledger_fanout_grantees_and_dormancy.sql","supabase/migrations/20260924120000_ledger_fanout_failure_count.sql","supabase/migrations/20261114151700_ledger_staleness_closed_composites.sql","supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","scripts/pg-lane/fixtures/31-fixture-system-flags.sql","supabase/migrations/20260825130000_ledger_refresh_fanout_dormant.sql","supabase/migrations/20260825140000_ledger_refresh_composite_arm.sql","supabase/migrations/20260907130000_ledger_refresh_switch_to_system_flags.sql","scripts/pg-lane/fixtures/33-fixture-cron-runs.sql","supabase/migrations/20260911130000_ledger_fanout_grantees_and_dormancy.sql","supabase/migrations/20260924120000_ledger_fanout_failure_count.sql","supabase/migrations/20261114151700_ledger_staleness_closed_composites.sql","supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql"]}
 --
 -- Usage:
 --   psql "$TEST_SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f \
@@ -1117,7 +1117,7 @@ BEGIN
   --            changed" case it exists to catch. The view's own STEP-3 drift
   --            assertions cover deferred_venues and has_mt5_member, not this
   --            expression, so the apply still succeeds.
-  -- RED-UNDER-M: {"arm":"D/precondition","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"SELECT 1 FROM public.strategy_keys sk WHERE sk.strategy_id = s.id","replace":"SELECT 1","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D/precondition","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"SELECT 1 FROM public.strategy_keys sk WHERE sk.strategy_id = s.id","replace":"SELECT 1","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_d;
 
   SELECT lrs.is_stale, lrs.is_composite, lrs.has_mt5_member
@@ -1187,7 +1187,7 @@ BEGIN
   --            assertions still pass and the apply succeeds — and yet
   --            has_mt5_member reads FALSE for the mixed fixture, which is the
   --            silent-stop-excluding drift the migration's comment describes.
-  -- RED-UNDER-M: {"arm":"E1/precondition","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"ARRAY['mt5']::TEXT[]                    AS deferred_venues","replace":"ARRAY['sfox']::TEXT[]                   AS deferred_venues","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E1/precondition","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"ARRAY['mt5']::TEXT[]                    AS deferred_venues","replace":"ARRAY['sfox']::TEXT[]                   AS deferred_venues","occurrences":1}]}
   -- E-precondition: both fixtures must be otherwise eligible, or the exclusion
   -- below is being performed by something else.
   SELECT lrs.is_stale, lrs.is_composite, lrs.has_mt5_member
@@ -2072,7 +2072,7 @@ BEGIN
   --            window_end itself. The exclusive end makes that impossible, the
   --            composite reads stale again and is enqueued. Every earlier arm uses
   --            open windows, which never close, so this arm is the first failure.
-  -- RED-UNDER-M: {"arm":"CL","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"lr.last_return_date >= max(sk.window_end) - 1","replace":"lr.last_return_date >= max(sk.window_end)","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"CL","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"lr.last_return_date >= max(sk.window_end) - 1","replace":"lr.last_return_date >= max(sk.window_end)","occurrences":1}]}
   UPDATE strategies SET status = 'published' WHERE id = s_cl;
   v_ret := public.enqueue_ledger_composite_refresh();
   IF v_ret <> 0 THEN

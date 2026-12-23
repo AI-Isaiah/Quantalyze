@@ -4562,7 +4562,7 @@ jobs:
           #   and ARMS_FLOOR 386, re-derived by ci-anti-skip-gate.contract.test.ts on the merged tree, never
           #   by adding the moves.
           SENTINEL_FLOOR=47  # files declaring a sentinel
-          # Re-measured 2026-12-23 (Phase 302 NOCAPDAY plan 04, migration 20261223120000), no file joined:
+          # Re-measured 2026-12-23 (Phase 302 NOCAPDAY plan 04, migration 20261224060000), no file joined:
           #   test_ledger_refresh_staleness.sql 14 -> 21 (O to U, a stated day covers the series) and
           #   test_ledger_refresh_fanout.sql 44 -> 45 (TB1), so ARMS_FLOOR 846 -> 854.
           ARMS_FLOOR=854     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 15 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 45 + 21 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 77 + 45

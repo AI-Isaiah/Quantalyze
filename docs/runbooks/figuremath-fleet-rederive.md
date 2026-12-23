@@ -21,7 +21,7 @@ other strategy that holds a stored `metrics_json`; plus the stored allocator MWR
 
 **The population is read from `strategies` and `strategy_analytics`, never from
 `ledger_refresh_staleness`.** That view is ledger-scoped by design (`venues` is `deribit`, `sfox`,
-`mt5`, migration `20261223120000_ledger_staleness_covers_stated_days.sql`): a CSV strategy or a
+`mt5`, migration `20261224060000_ledger_staleness_covers_stated_days.sql`): a CSV strategy or a
 Binance, OKX or Bybit strategy has no row in it. A population joined to it reaches only those three
 venues and still reads "done". Do not join it back in.
 

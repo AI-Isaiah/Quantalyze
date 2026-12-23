@@ -6257,7 +6257,7 @@ async def _enqueue_linked_strategy_recompute(
 
     VENUE SCOPE, by design: ``ledger_refresh_staleness`` is ledger-venue-scoped (its final
     ``WHERE sv.exchanges && lv.venues``, venues ``deribit``, ``sfox``, ``mt5`` in migration
-    20261223120000), so this re-entry only ever sees strategies on those venues. That is the
+    20261224060000), so this re-entry only ever sees strategies on those venues. That is the
     set ``cron_sync``'s daily strategy derive does NOT serve (it defers a key whose exchange is not
     in ``EXCHANGE_CLASSES`` and ``DAILY_PNL_VENUES``). A binance, okx or bybit strategy gets no row
     from the view, so it is skipped here with no log: ``cron_sync`` re-derives it daily, and the

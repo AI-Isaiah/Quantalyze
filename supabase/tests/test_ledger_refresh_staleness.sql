@@ -58,7 +58,7 @@
 --   U  a snapshot of a different success does not.
 --
 -- ⭐ PHASE 302 NOTE ON THE TWINS (2026-12-23). The live view text moved again, to
--- 20261223120000_ledger_staleness_covers_stated_days.sql, and every view twin of arms
+-- 20261224060000_ledger_staleness_covers_stated_days.sql, and every view twin of arms
 -- A to N moved with it, find text and occurrence counts unchanged. The Phase 214 note
 -- below names the previous file and is lineage; read the 2026-12-23 file where it, or
 -- an arm's prose, says 20261114151700 or "the NEW view migration".
@@ -127,7 +127,7 @@
 -- exercises the view the other two read, so it names a strict subset of their
 -- objects). Proven `ALL 21 ARMS EXECUTED (A-U)` (the 1.03 s/lane mean over 3 timed runs was
 -- measured at the original eight arms; Phase 214 added the closed-composite arms).
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","supabase/migrations/20260825130000_ledger_refresh_fanout_dormant.sql","supabase/migrations/20260825140000_ledger_refresh_composite_arm.sql","supabase/migrations/20261114151700_ledger_staleness_closed_composites.sql","supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","supabase/migrations/20260825130000_ledger_refresh_fanout_dormant.sql","supabase/migrations/20260825140000_ledger_refresh_composite_arm.sql","supabase/migrations/20261114151700_ledger_staleness_closed_composites.sql","supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql"]}
 --
 -- Usage:
 --   psql "$TEST_SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f \
@@ -392,7 +392,7 @@ BEGIN
   --            CASE carries the same comparison and keeps its own copy), which
   --            is what makes the verdict — not the label — the thing this arm
   --            measures.
-  -- RED-UNDER-M: {"arm":"A","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"OR (CURRENT_DATE - lr.last_return_date) > 4","replace":"OR (CURRENT_DATE - lr.last_return_date) > 100","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"A","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"OR (CURRENT_DATE - lr.last_return_date) > 4","replace":"OR (CURRENT_DATE - lr.last_return_date) > 100","occurrences":1}]}
   SELECT is_stale, stale_reason, last_return_date, days_since_last_return, has_mt5_member
     INTO v_stale, v_reason, v_last, v_days, v_has_mt5
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_a;
@@ -434,7 +434,7 @@ BEGIN
   --            exists to refuse. Arm A above still reads TRUE, so without this
   --            arm the mutation would ship green — which is the whole argument
   --            for keeping a negative control.
-  -- RED-UNDER-M: {"arm":"B","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"    sa.strategy_id IS NULL\n    OR sa.computation_status IS NULL","replace":"    sa.strategy_id IS NOT NULL\n    OR sa.computation_status IS NULL","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"B","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"    sa.strategy_id IS NULL\n    OR sa.computation_status IS NULL","replace":"    sa.strategy_id IS NOT NULL\n    OR sa.computation_status IS NULL","occurrences":1}]}
   SELECT is_stale, stale_reason INTO v_stale, v_reason
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_b;
   IF v_stale IS DISTINCT FROM FALSE THEN
@@ -453,7 +453,7 @@ BEGIN
   --            healthy strategy at status=complete is marked broken. The
   --            stale_reason CASE keeps its own copy of the pair, so what reddens
   --            is the verdict.
-  -- RED-UNDER-M: {"arm":"C","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"OR sa.computation_status NOT IN ('complete', 'complete_with_warnings')\n    OR lr.last_return_date IS NULL","replace":"OR sa.computation_status NOT IN ('complete_with_warnings')\n    OR lr.last_return_date IS NULL","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"C","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"OR sa.computation_status NOT IN ('complete', 'complete_with_warnings')\n    OR lr.last_return_date IS NULL","replace":"OR sa.computation_status NOT IN ('complete_with_warnings')\n    OR lr.last_return_date IS NULL","occurrences":1}]}
   SELECT is_stale INTO v_stale FROM public.ledger_refresh_staleness WHERE strategy_id = s_c_complete;
   IF v_stale IS DISTINCT FROM FALSE THEN
     RAISE EXCEPTION 'TEST FAILED (C): fresh strategy at status=complete read is_stale=%, expected FALSE', v_stale;
@@ -489,7 +489,7 @@ BEGIN
   --            `exchanges` collapses to the empty array, the terminal venue
   --            conjunct drops it, and the ONLY live deribit strategy vanishes
   --            from the surface built to observe it.
-  -- RED-UNDER-M: {"arm":"D","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"\n          UNION ALL\n          SELECT ak_m.exchange\n            FROM public.strategy_keys sk_m\n            JOIN public.api_keys ak_m ON ak_m.id = sk_m.api_key_id\n           WHERE sk_m.strategy_id = s.id","replace":"","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"D","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"\n          UNION ALL\n          SELECT ak_m.exchange\n            FROM public.strategy_keys sk_m\n            JOIN public.api_keys ak_m ON ak_m.id = sk_m.api_key_id\n           WHERE sk_m.strategy_id = s.id","replace":"","occurrences":1}]}
   SELECT count(*) INTO v_cnt FROM public.ledger_refresh_staleness WHERE strategy_id = s_d;
   IF v_cnt <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (D): the deribit composite returned % rows, expected 1 — a view resolving venue only through strategies.api_key_id is blind to every composite', v_cnt;
@@ -525,7 +525,7 @@ BEGIN
   --    bare object — makes the VIEW raise 22023. That aborts the gate with no
   --    `TEST FAILED (…)` at all, which the runner scores NO-IDENTITY rather
   --    than as this arm biting. Mutate what the arm can observe.
-  -- RED-UNDER-M: {"arm":"E1","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"THEN 'no_return_date'","replace":"THEN 'no_return_date_drifted'","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E1","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"THEN 'no_return_date'","replace":"THEN 'no_return_date_drifted'","occurrences":1}]}
   SELECT is_stale, stale_reason, last_return_date INTO v_stale, v_reason, v_last
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_e_object;
   IF v_stale IS DISTINCT FROM TRUE OR v_last IS NOT NULL THEN
@@ -542,7 +542,7 @@ BEGIN
   --            T-161.1-04 forbids: 'not-a-date' then yields a last_return_date
   --            of today. Arm E1's fixture is normalised to an empty array by
   --            guard 1 and is untouched, so this arm is the first failure.
-  -- RED-UNDER-M: {"arm":"E2","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"\n     AND (e.elem ->> 'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'","replace":"","occurrences":1},{"kind":"edit","file":"supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","find":"EXCEPTION\n  WHEN invalid_datetime_format OR datetime_field_overflow THEN\n    RETURN NULL;","replace":"EXCEPTION\n  WHEN invalid_datetime_format OR datetime_field_overflow THEN\n    RETURN CURRENT_DATE;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"E2","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"\n     AND (e.elem ->> 'date') ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'","replace":"","occurrences":1},{"kind":"edit","file":"supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","find":"EXCEPTION\n  WHEN invalid_datetime_format OR datetime_field_overflow THEN\n    RETURN NULL;","replace":"EXCEPTION\n  WHEN invalid_datetime_format OR datetime_field_overflow THEN\n    RETURN CURRENT_DATE;","occurrences":1}]}
   SELECT is_stale, last_return_date INTO v_stale, v_last
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_e_garbage;
   IF v_stale IS DISTINCT FROM TRUE OR v_last IS NOT NULL THEN
@@ -572,7 +572,7 @@ BEGIN
   --            fixture stays fresh (so the arm's first half still passes) and
   --            the 5-day fixture stops reading stale, which is the drift past
   --            the derivation the arm's own message names.
-  -- RED-UNDER-M: {"arm":"F","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"OR (CURRENT_DATE - lr.last_return_date) > 4","replace":"OR (CURRENT_DATE - lr.last_return_date) > 5","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"F","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"OR (CURRENT_DATE - lr.last_return_date) > 4","replace":"OR (CURRENT_DATE - lr.last_return_date) > 5","occurrences":1}]}
   SELECT is_stale, days_since_last_return INTO v_stale, v_days
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_f4;
   IF v_days IS DISTINCT FROM 4 THEN
@@ -601,7 +601,7 @@ BEGIN
   --            arm above" case this arm exists for. The venue ARRAYS are left
   --            alone deliberately: check 6 of that migration asserts their
   --            cardinality, so editing them would abort the apply instead.
-  -- RED-UNDER-M: {"arm":"G","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"WHERE sv.exchanges && lv.venues;","replace":"WHERE TRUE;","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"G","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"WHERE sv.exchanges && lv.venues;","replace":"WHERE TRUE;","occurrences":1}]}
   SELECT count(*) INTO v_cnt FROM public.ledger_refresh_staleness WHERE strategy_id = s_g;
   IF v_cnt <> 0 THEN
     RAISE EXCEPTION 'TEST FAILED (G): an okx strategy appears in ledger_refresh_staleness (% rows) — the cohort must be scoped to the ledger-backed venue set', v_cnt;
@@ -682,7 +682,7 @@ BEGIN
   --            day before it can never satisfy that and the closed composite
   --            reads stale again. Earlier arms use no window_end and are
   --            untouched, so this arm is the first failure.
-  -- RED-UNDER-M: {"arm":"I","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"lr.last_return_date >= max(sk.window_end) - 1","replace":"lr.last_return_date >= max(sk.window_end)","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"I","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"lr.last_return_date >= max(sk.window_end) - 1","replace":"lr.last_return_date >= max(sk.window_end)","occurrences":1}]}
   SELECT is_stale, stale_reason, is_closed, closed_through
     INTO v_stale, v_reason, v_closed, v_closed_thru
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_i;
@@ -707,7 +707,7 @@ BEGIN
   --            condition vacuous (replace it with TRUE). The open window then no
   --            longer blocks closing and the composite reads closed. Arm I's
   --            fixture has every window set, so it is unaffected.
-  -- RED-UNDER-M: {"arm":"J","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"count(*) = count(sk.window_end)","replace":"TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"J","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"count(*) = count(sk.window_end)","replace":"TRUE","occurrences":1}]}
   SELECT is_stale, stale_reason, is_closed
     INTO v_stale, v_reason, v_closed
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_j;
@@ -728,7 +728,7 @@ BEGIN
   --            short then qualifies and reads closed. Arm I's series sits at the
   --            day before the end and still qualifies, so this arm is the first
   --            failure.
-  -- RED-UNDER-M: {"arm":"K","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"lr.last_return_date >= max(sk.window_end) - 1","replace":"lr.last_return_date >= max(sk.window_end) - 2","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"K","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"lr.last_return_date >= max(sk.window_end) - 1","replace":"lr.last_return_date >= max(sk.window_end) - 2","occurrences":1}]}
   SELECT is_stale, stale_reason, is_closed, closed_through
     INTO v_stale, v_reason, v_closed, v_closed_thru
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_k;
@@ -748,7 +748,7 @@ BEGIN
   -- RED-UNDER: in the NEW view migration, make the latest-window_end-is-today-or-
   --            earlier condition vacuous (replace it with TRUE). A composite whose
   --            end is still ahead then reads closed.
-  -- RED-UNDER-M: {"arm":"L","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"max(sk.window_end) <= CURRENT_DATE","replace":"TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"L","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"max(sk.window_end) <= CURRENT_DATE","replace":"TRUE","occurrences":1}]}
   SELECT is_closed, closed_through
     INTO v_closed, v_closed_thru
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_l;
@@ -767,7 +767,7 @@ BEGIN
   --            composite then reads fresh whatever its status. The reason CASE is
   --            untouched, so the reason is still status_not_success while the
   --            verdict says fresh, which is what this arm measures.
-  -- RED-UNDER-M: {"arm":"M","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"  (\n    sa.strategy_id IS NULL","replace":"  NOT cl.is_closed AND (\n    sa.strategy_id IS NULL","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"M","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"  (\n    sa.strategy_id IS NULL","replace":"  NOT cl.is_closed AND (\n    sa.strategy_id IS NULL","occurrences":1}]}
   SELECT is_stale, stale_reason, is_closed
     INTO v_stale, v_reason, v_closed
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_m;
@@ -787,7 +787,7 @@ BEGIN
   -- ======================================================================
   -- RED-UNDER: in the NEW view migration, remove the coalesce around the closed
   --            test. The empty-series composite then yields is_closed NULL.
-  -- RED-UNDER-M: {"arm":"N","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"COALESCE(c.closed_raw, FALSE)","replace":"c.closed_raw","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"N","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"COALESCE(c.closed_raw, FALSE)","replace":"c.closed_raw","occurrences":1}]}
   SELECT count(*) INTO v_cnt FROM public.ledger_refresh_staleness
    WHERE strategy_id IN (s_b, s_j, s_n_empty);
   IF v_cnt <> 3 THEN
@@ -815,7 +815,7 @@ BEGIN
   -- ======================================================================
   -- RED-UNDER: make the covered day the last ROW alone. On the view as
   --            20261114151700 defined it this arm is RED the same way.
-  -- RED-UNDER-M: {"arm":"O","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"ELSE GREATEST(rr.last_return_row_date, st.last_stated_day)","replace":"ELSE rr.last_return_row_date","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"O","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"ELSE GREATEST(rr.last_return_row_date, st.last_stated_day)","replace":"ELSE rr.last_return_row_date","occurrences":1}]}
   SELECT is_stale, stale_reason, last_return_date, days_since_last_return
     INTO v_stale, v_reason, v_last, v_days
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_o;
@@ -837,7 +837,7 @@ BEGIN
   -- this arm a view that reads any small-balance account as fresh passes arm O.
   -- ======================================================================
   -- RED-UNDER: read any stated day as covering today.
-  -- RED-UNDER-M: {"arm":"P","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"THEN max(d.day)","replace":"THEN CURRENT_DATE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"P","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"THEN max(d.day)","replace":"THEN CURRENT_DATE","occurrences":1}]}
   SELECT is_stale, stale_reason, days_since_last_return INTO v_stale, v_reason, v_days
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_p;
   IF v_stale IS DISTINCT FROM TRUE OR v_reason IS DISTINCT FROM 'series_behind' OR v_days IS DISTINCT FROM 5 THEN
@@ -850,7 +850,7 @@ BEGIN
   -- the last row, toward stale.
   -- ======================================================================
   -- RED-UNDER: skip the unreadable entry instead of voiding the list.
-  -- RED-UNDER-M: {"arm":"Q","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"WHEN bool_and(d.day IS NOT NULL)","replace":"WHEN TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"Q","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"WHEN bool_and(d.day IS NOT NULL)","replace":"WHEN TRUE","occurrences":1}]}
   SELECT is_stale, last_return_date INTO v_stale, v_last
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_q_mixed;
   IF v_stale IS DISTINCT FROM TRUE OR v_last IS DISTINCT FROM (CURRENT_DATE - 9) THEN
@@ -869,7 +869,7 @@ BEGIN
   -- ======================================================================
   -- RED-UNDER: drop the no-row test, so GREATEST ignores the NULL and returns the
   --            stated day.
-  -- RED-UNDER-M: {"arm":"R","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"WHEN rr.last_return_row_date IS NULL","replace":"WHEN FALSE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"R","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"WHEN rr.last_return_row_date IS NULL","replace":"WHEN FALSE","occurrences":1}]}
   SELECT is_stale, stale_reason, last_return_date INTO v_stale, v_reason, v_last
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_r;
   IF v_stale IS DISTINCT FROM TRUE OR v_reason IS DISTINCT FROM 'no_return_date' OR v_last IS NOT NULL THEN
@@ -882,7 +882,7 @@ BEGIN
   -- that compute then fails, the row still shows the old series and must read stale.
   -- ======================================================================
   -- RED-UNDER: take the live flags without asking for the success marker.
-  -- RED-UNDER-M: {"arm":"S","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"WHEN COALESCE(sa.data_quality_flags ->> 'cumulative_method', '') <> ''","replace":"WHEN NOT (sa.data_quality_flags ? 'last_success_snapshot')","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"S","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"WHEN COALESCE(sa.data_quality_flags ->> 'cumulative_method', '') <> ''","replace":"WHEN NOT (sa.data_quality_flags ? 'last_success_snapshot')","occurrences":1}]}
   SELECT is_stale, last_return_date INTO v_stale, v_last
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_s;
   IF v_stale IS DISTINCT FROM TRUE OR v_last IS DISTINCT FROM (CURRENT_DATE - 9) THEN
@@ -895,7 +895,7 @@ BEGIN
   -- stated days still cover it.
   -- ======================================================================
   -- RED-UNDER: never read the snapshot.
-  -- RED-UNDER-M: {"arm":"T","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"THEN sa.data_quality_flags #> '{last_success_snapshot,flags,tiny_base_days}'","replace":"THEN NULL","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"T","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"THEN sa.data_quality_flags #> '{last_success_snapshot,flags,tiny_base_days}'","replace":"THEN NULL","occurrences":1}]}
   SELECT is_stale, last_return_date INTO v_stale, v_last
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_t;
   IF v_stale IS DISTINCT FROM FALSE OR v_last IS DISTINCT FROM (CURRENT_DATE - 1) THEN
@@ -907,7 +907,7 @@ BEGIN
   -- another success says nothing about the stored series.
   -- ======================================================================
   -- RED-UNDER: drop the same-instant test.
-  -- RED-UNDER-M: {"arm":"U","apply":[{"kind":"edit","file":"supabase/migrations/20261223120000_ledger_staleness_covers_stated_days.sql","find":"THEN (sa.data_quality_flags #>> '{last_success_snapshot,computed_at}')::timestamptz = sa.computed_at","replace":"THEN TRUE","occurrences":1}]}
+  -- RED-UNDER-M: {"arm":"U","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"THEN (sa.data_quality_flags #>> '{last_success_snapshot,computed_at}')::timestamptz = sa.computed_at","replace":"THEN TRUE","occurrences":1}]}
   SELECT is_stale, last_return_date INTO v_stale, v_last
     FROM public.ledger_refresh_staleness WHERE strategy_id = s_u;
   IF v_stale IS DISTINCT FROM TRUE OR v_last IS DISTINCT FROM (CURRENT_DATE - 9) THEN

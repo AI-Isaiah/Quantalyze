@@ -1,5 +1,5 @@
 -- ============================================================================
--- ROLLBACK for 20261223120000_ledger_staleness_covers_stated_days.sql
+-- ROLLBACK for 20261224060000_ledger_staleness_covers_stated_days.sql
 -- Phase 302 NOCAPDAY, plan 04.
 -- ============================================================================
 -- Manual, off the auto-apply path: nothing runs this file unless a person does, after the
@@ -19,7 +19,7 @@
 --
 -- THE MIGRATION LEDGER ROW IS LEFT IN PLACE. `supabase db push` will not re-apply the
 -- migration until its version is marked reverted (`supabase migration repair --status
--- reverted 20261223120000`). No row of any table changes.
+-- reverted 20261224060000`). No row of any table changes.
 -- ============================================================================
 
 BEGIN;
@@ -256,7 +256,7 @@ BEGIN
        AND c.relname = 'ledger_refresh_staleness'
        AND c.relkind = 'v'
   ) THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: ledger_refresh_staleness view missing';
+    RAISE EXCEPTION 'Rollback 20261224060000: ledger_refresh_staleness view missing';
   END IF;
 
   -- 2. security_invoker survived the replace (T-214-03). Without it the view
@@ -267,7 +267,7 @@ BEGIN
    WHERE n.nspname = 'public'
      AND c.relname = 'ledger_refresh_staleness';
   IF v_opts IS NULL OR NOT ('security_invoker=true' = ANY(v_opts)) THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: ledger_refresh_staleness is not security_invoker=true (reloptions=%)', v_opts;
+    RAISE EXCEPTION 'Rollback 20261224060000: ledger_refresh_staleness is not security_invoker=true (reloptions=%)', v_opts;
   END IF;
 
   -- 3a. zero catalogued grants for PUBLIC (grantee oid 0), anon and
@@ -286,22 +286,22 @@ BEGIN
        )
      );
   IF v_grants <> 0 THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: ledger_refresh_staleness still carries % grant(s) for PUBLIC/anon/authenticated', v_grants;
+    RAISE EXCEPTION 'Rollback 20261224060000: ledger_refresh_staleness still carries % grant(s) for PUBLIC/anon/authenticated', v_grants;
   END IF;
 
   -- 3b. the same fact asked the way a reader would: has_table_privilege resolves
   --     grants made to PUBLIC and inherited through role membership.
   IF has_table_privilege('anon', 'public.ledger_refresh_staleness', 'SELECT') THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: role anon can still SELECT ledger_refresh_staleness (cross-tenant read)';
+    RAISE EXCEPTION 'Rollback 20261224060000: role anon can still SELECT ledger_refresh_staleness (cross-tenant read)';
   END IF;
   IF has_table_privilege('authenticated', 'public.ledger_refresh_staleness', 'SELECT') THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: role authenticated can still SELECT ledger_refresh_staleness (cross-tenant read)';
+    RAISE EXCEPTION 'Rollback 20261224060000: role authenticated can still SELECT ledger_refresh_staleness (cross-tenant read)';
   END IF;
 
   -- 4. service_role CAN read it. The broad REVOKE above could take this out by
   --    accident, and a view nobody can query is not an observability surface.
   IF NOT has_table_privilege('service_role', 'public.ledger_refresh_staleness', 'SELECT') THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: service_role cannot SELECT ledger_refresh_staleness — the observability surface is unreadable';
+    RAISE EXCEPTION 'Rollback 20261224060000: service_role cannot SELECT ledger_refresh_staleness — the observability surface is unreadable';
   END IF;
 
   -- 5. both new columns exist (the replace appended them).
@@ -315,7 +315,7 @@ BEGIN
      AND NOT at.attisdropped
      AND at.attname IN ('is_closed', 'closed_through');
   IF v_cols <> 2 THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: expected the is_closed and closed_through columns on ledger_refresh_staleness, found % of 2', v_cols;
+    RAISE EXCEPTION 'Rollback 20261224060000: expected the is_closed and closed_through columns on ledger_refresh_staleness, found % of 2', v_cols;
   END IF;
 
   -- 6. what Postgres INSTALLED: both venue arrays read back out of the catalogue
@@ -327,7 +327,7 @@ BEGIN
   v_venue_lit := substring(v_def FROM 'ARRAY\[([^\]]*)\] AS venues');
   v_defer_lit := substring(v_def FROM 'ARRAY\[([^\]]*)\] AS deferred_venues');
   IF v_venue_lit IS NULL OR v_defer_lit IS NULL THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: could not read venues=% and deferred_venues=% back out of pg_get_viewdef — the extraction is broken, so the checks below prove NOTHING',
+    RAISE EXCEPTION 'Rollback 20261224060000: could not read venues=% and deferred_venues=% back out of pg_get_viewdef — the extraction is broken, so the checks below prove NOTHING',
       coalesce(v_venue_lit, '<not found>'),
       coalesce(v_defer_lit, '<not found>');
   END IF;
@@ -339,15 +339,15 @@ BEGIN
   IF coalesce(cardinality(v_venues), 0) <> 3
      OR coalesce(cardinality(v_deferred), 0) < 1
      OR NOT (v_deferred <@ v_venues) THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: the installed venue arrays read back as % and % — expected three ledger venues containing the deferred one. The replace dropped or altered an array that every drift gate pins',
+    RAISE EXCEPTION 'Rollback 20261224060000: the installed venue arrays read back as % and % — expected three ledger venues containing the deferred one. The replace dropped or altered an array that every drift gate pins',
       v_venues, v_deferred;
   END IF;
 
   IF v_def !~ ('NOT\s+cl\.' || 'is_closed') THEN
-    RAISE EXCEPTION 'Rollback 20261223120000: the installed view definition does not carry the closed excuse, so a closed composite would still read stale';
+    RAISE EXCEPTION 'Rollback 20261224060000: the installed view definition does not carry the closed excuse, so a closed composite would still read stale';
   END IF;
 
-  RAISE NOTICE 'Rollback 20261223120000: ledger_refresh_staleness restored with is_closed and closed_through; ACL and security_invoker verified';
+  RAISE NOTICE 'Rollback 20261224060000: ledger_refresh_staleness restored with is_closed and closed_through; ACL and security_invoker verified';
 END $$;
 
 COMMIT;
