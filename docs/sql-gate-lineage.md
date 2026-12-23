@@ -950,3 +950,13 @@ The `KD-SANITIZE-HOLDINGS` twin now edits this migration, because it holds the f
 A DATED reading: `--parse-only` printed `coverage: files 111/138`, `arms: 0/1399/0`; the `--file` run of the gate printed `arms: 77/77/0`, `biting: 77`. `ARMS_FLOOR` 1386 -> 1399
 (`FILES_FLOOR` stays 111, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 833 -> 846 (`SENTINEL_FLOOR` stays 47).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql).** One new gate file, fourteen twinned arms:
+`test_direct_database_access.sql` pins what the two client roles reach when they talk to the database directly. Four server-only functions
+are not callable by `anon` or `authenticated` and stay callable by `service_role` (`FN-*`); a new function in schema `public` is not
+granted to a client role by default (`DEFAULT-FN`); every SECURITY DEFINER function a client role can call is on the file's own list
+(`CENSUS-ANON`, `CENSUS-AUTH`); `position_snapshots` rows go to the strategy's owner only (`PS-*`); an intro request is not directly
+updatable, and a signed-in insert names only the route's columns (`CR-*`). New lane fixture `50-fixture-direct-access-columns.sql`.
+A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1413/0`; the `--file` run of the gate printed `arms: 14/14/0`, `biting: 14`. `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1413 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`SENTINEL_FLOOR` 47 -> 48 and `ARMS_FLOOR` 846 -> 860. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history,
+not a live constant.
