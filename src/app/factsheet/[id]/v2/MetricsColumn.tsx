@@ -756,7 +756,7 @@ export function MetricsColumn({
               children: (
                 <>
                   <LeverageProfilePanel />
-                  <TermsPanel variant="document" scenarioMode={scenarioMode} />
+                  <TermsPanel variant="document" />
                 </>
               ),
             },
@@ -927,7 +927,7 @@ export function MetricsColumn({
         children: (
       <>
         <LeverageProfilePanel />
-        <TermsPanel scenarioMode={scenarioMode} />
+        <TermsPanel />
       </>
         ),
       },

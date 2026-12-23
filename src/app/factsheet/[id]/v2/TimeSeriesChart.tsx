@@ -1862,15 +1862,6 @@ function namesComparator(cfg: ChartConfig, cmp: ComparatorBlock): boolean {
 }
 
 /**
- * Phase 315: a scenario's BTC is a curve without daily returns or rolling figures, so a chart names
- * it only when it draws one of its series. Every other comparator has daily returns and is named as before.
- */
-function namesComparator(cfg: ChartConfig, cmp: ComparatorBlock): boolean {
-  if (!cmp.cumulative) return false;
-  return cmp.dailyReturns != null || (cfg.comparatorField != null && cmp[cfg.comparatorField] != null);
-}
-
-/**
  * Phase 170.1 (D-11): with no comparator series (`hasCmp` false: the picker is on "None",
  * or the block carries a name but no cumulative series) the subtitle is empty. The `<p>`
  * stays rendered so the header height does not jump when a benchmark is toggled.
