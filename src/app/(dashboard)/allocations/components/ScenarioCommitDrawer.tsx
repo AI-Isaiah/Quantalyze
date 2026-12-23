@@ -93,6 +93,23 @@ interface PerRowState {
   note?: string;
 }
 
+const decisions = (n: number) => `${n} ${n === 1 ? "decision" : "decisions"}`;
+
+/**
+ * Phase 315: the percent an added row shows. What the allocator typed here wins, an emptied
+ * field included; until then it is the size they set in the composer, as a share of the
+ * scenario to two decimals. Undefined when that size or the scenario's AUM is unknown.
+ */
+function shownPercent(
+  d: VoluntaryAddDiff | BridgeRecommendedDiff,
+  row: PerRowState | undefined,
+  scenarioAum: number,
+): number | undefined {
+  if (row && "percent_allocated" in row) return row.percent_allocated;
+  const percent = Math.round((d.size_at_decision_usd / scenarioAum) * 10_000) / 100;
+  return percent > 0 && percent <= 100 ? percent : undefined;
+}
+
 export interface ScenarioCommitDrawerProps {
   isOpen: boolean;
   onClose: () => void;
@@ -115,6 +132,8 @@ export interface ScenarioCommitDrawerProps {
    * supplies a finite number — see ScenarioComposer.tsx render.
    */
   scenarioAum?: number;
+  /** Strategy id → name, for the rows. A strategy without one shows its id. */
+  strategyNames?: Record<string, string>;
   /**
    * B11 / NEW-C18-10: the holdings fingerprint the committed diffs were built
    * against (the composer freezes scenario.draft.init_holdings_fingerprint at
@@ -194,6 +213,7 @@ export function ScenarioCommitDrawer({
   diffs,
   onSubmitSuccess,
   scenarioAum = 0,
+  strategyNames = {},
   initHoldingsFingerprint = null,
   manualAumUsd,
 }: ScenarioCommitDrawerProps) {
@@ -357,11 +377,12 @@ export function ScenarioCommitDrawer({
         d.kind === "voluntary_add" ||
         d.kind === "bridge_recommended"
       ) {
+        const percent = shownPercent(d, r, scenarioAum);
         if (
-          r?.percent_allocated === undefined ||
-          !Number.isFinite(r.percent_allocated) ||
-          r.percent_allocated < 0 ||
-          r.percent_allocated > 100
+          percent === undefined ||
+          !Number.isFinite(percent) ||
+          percent < 0 ||
+          percent > 100
         )
           return false;
       }
@@ -433,11 +454,10 @@ export function ScenarioCommitDrawer({
             scenarioAum > 0
               ? { size_at_decision_usd: (r.percent_allocated / 100) * scenarioAum }
               : {};
+          const percent = shownPercent(d, r, scenarioAum);
           return {
             ...d,
-            ...(r.percent_allocated !== undefined
-              ? { percent_allocated: r.percent_allocated }
-              : {}),
+            ...(percent !== undefined ? { percent_allocated: percent } : {}),
             ...overrideSize,
             ...(note !== undefined ? { note } : {}),
           };
@@ -777,7 +797,7 @@ export function ScenarioCommitDrawer({
         busy={submitting}
         closeLabel="Close drawer"
         title="Commit scenario"
-        description={`${diffs.length} decisions to record · each is saved as an outcome`}
+        description={`${decisions(diffs.length)} to record · each is saved as an outcome`}
         width="xl"
         footer={
           state.kind === "success" ? undefined : (
@@ -816,7 +836,7 @@ export function ScenarioCommitDrawer({
             className="rounded-lg border border-positive bg-[rgba(21,128,61,0.08)] p-4 text-sm text-text-primary"
             data-testid="commit-drawer-success"
           >
-            <strong>{state.response.recorded} decisions recorded.</strong>{" "}
+            <strong>{decisions(state.response.recorded)} recorded.</strong>{" "}
             Scenario draft reset to new live state.
           </div>
         )}
@@ -948,7 +968,7 @@ export function ScenarioCommitDrawer({
                         data-diff-index={idx}
                       >
                         <div className="text-sm font-medium text-text-primary">
-                          {d.strategy_id}
+                          {strategyNames[d.strategy_id] ?? d.strategy_id}
                         </div>
                         <div className="mt-2 flex flex-wrap items-end gap-3 border-t border-border pt-3 text-sm font-sans">
                           <label className="flex flex-col gap-1">
@@ -959,9 +979,9 @@ export function ScenarioCommitDrawer({
                               type="number"
                               min={0}
                               max={100}
-                              step={0.1}
+                              step={0.01}
                               required
-                              value={row.percent_allocated ?? ""}
+                              value={shownPercent(d, row, scenarioAum) ?? ""}
                               onChange={(e) => {
                                 const v = e.target.value;
                                 setRow(key, {
@@ -970,7 +990,7 @@ export function ScenarioCommitDrawer({
                                 });
                               }}
                               className="font-metric w-24 rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50"
-                              aria-label={`Percent allocated (${d.strategy_id})`}
+                              aria-label={`Percent allocated (${strategyNames[d.strategy_id] ?? d.strategy_id})`}
                               data-testid={`commit-percent-${idx}`}
                             />
                           </label>

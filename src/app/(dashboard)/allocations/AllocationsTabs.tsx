@@ -1131,8 +1131,12 @@ function ScenarioTabContent(props: MyAllocationDashboardPayload) {
   );
 
   // The list's Open delegates to the composer's codec-trichotomy Open handler.
+  const composerTopRef = useRef<HTMLDivElement>(null);
   const handleOpen = useCallback((row: SavedScenarioOpenRow) => {
     composerOpenRef.current?.(row);
+    // The list sits under the composer. Without this a phone stays at the foot of the page
+    // while the opened scenario fills in far above it.
+    composerTopRef.current?.scrollIntoView?.({ block: "start" });
   }, []);
 
   // The list's Compare raises the >=2 selection; mounting ScenarioComparePanel.
@@ -1186,13 +1190,15 @@ function ScenarioTabContent(props: MyAllocationDashboardPayload) {
     <div className="space-y-6">
       {/* H3 — allocator_id propagated from the SSR-lifted payload.
           allocatorMandate is read from the existing `props.mandate` field. */}
-      <ScenarioComposer
-        payload={props}
-        allocatorId={props.allocator_id}
-        allocatorMandate={props.mandate}
-        onRegisterOpen={handleRegisterOpen}
-        onScenarioSaved={handleMutated}
-      />
+      <div ref={composerTopRef} className="scroll-mt-20">
+        <ScenarioComposer
+          payload={props}
+          allocatorId={props.allocator_id}
+          allocatorMandate={props.mandate}
+          onRegisterOpen={handleRegisterOpen}
+          onScenarioSaved={handleMutated}
+        />
+      </div>
 
       <SavedScenariosList
         rows={savedRows}

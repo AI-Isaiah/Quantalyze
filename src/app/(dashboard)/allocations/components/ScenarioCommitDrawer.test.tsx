@@ -139,7 +139,7 @@ describe("T_D2-T_D8 — drawer shell + grouped sections + form embedding + foote
         onSubmitSuccess={NOOP}
       />,
     );
-    expect(drawer()).toHaveAccessibleDescription(/^1 decisions to record/);
+    expect(drawer()).toHaveAccessibleDescription(/^1 decision to record/);
     expect(showModal).toHaveBeenCalledTimes(1);
     showModal.mockRestore();
   });
@@ -639,7 +639,7 @@ describe("T_D11 — H4 full success → green confirmation card visible", () => 
     fireEvent.click(preflightBtns[preflightBtns.length - 1]);
 
     await waitFor(() => {
-      expect(screen.getByText(/1 decisions recorded/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 decision recorded/i)).toBeInTheDocument();
     });
 
     // T_D16 — after 1.5s, onClose + onSubmitSuccess fire
@@ -1954,6 +1954,37 @@ describe("M-5 (red-team) — non-ok response with structural mismatch fires Sent
 // NEW-C18-06 (B1, audit-2026-05-07) — percent_allocated and
 // size_at_decision_usd cannot disagree on the wire
 // ===========================================================================
+
+describe("Phase 315 — an added row shows what the allocator already decided", () => {
+  const drawerFor = (props: Partial<Parameters<typeof ScenarioCommitDrawer>[0]> = {}) =>
+    render(
+      <ScenarioCommitDrawer isOpen onClose={NOOP} diffs={[VA_DIFF]} onSubmitSuccess={NOOP} {...props} />,
+    );
+  const percent = () => screen.getByTestId("commit-percent-0") as HTMLInputElement;
+  const submit = () => screen.getByTestId("commit-drawer-submit") as HTMLButtonElement;
+
+  it("names the strategy and opens with its share of the scenario, ready to submit", () => {
+    // VA_DIFF is 2,000 of 10,000.
+    drawerFor({ scenarioAum: 10_000, strategyNames: { [VA_DIFF.strategy_id]: "Quiet Harbour" } });
+    expect(screen.getByText("Quiet Harbour")).toBeInTheDocument();
+    expect(screen.queryByText(VA_DIFF.strategy_id)).toBeNull();
+    expect(percent().value).toBe("20");
+    expect(submit()).toBeEnabled();
+  });
+
+  it("an emptied field stays empty and blocks the submit", () => {
+    drawerFor({ scenarioAum: 10_000 });
+    fireEvent.change(percent(), { target: { value: "" } });
+    expect(percent().value).toBe("");
+    expect(submit()).toBeDisabled();
+  });
+
+  it("asks for the percent when the scenario has no size", () => {
+    drawerFor();
+    expect(percent().value).toBe("");
+    expect(submit()).toBeDisabled();
+  });
+});
 
 describe("NEW-C18-06 — drawer recomputes size_at_decision_usd from edited percent_allocated", () => {
   // The composer emits voluntary_add diffs with size = composer-time

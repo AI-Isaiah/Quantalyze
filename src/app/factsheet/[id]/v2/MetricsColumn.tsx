@@ -745,7 +745,7 @@ export function MetricsColumn({
                 <>
                   {scenarioMode && <ConstituentMandatePanel />}
                   <LeverageProfilePanel />
-                  <TermsPanel variant="document" />
+                  <TermsPanel variant="document" scenarioMode={scenarioMode} />
                 </>
               ),
             },
@@ -920,7 +920,7 @@ export function MetricsColumn({
             stays byte-identical. */}
         {scenarioMode && <ConstituentMandatePanel />}
         <LeverageProfilePanel />
-        <TermsPanel />
+        <TermsPanel scenarioMode={scenarioMode} />
       </>
         ),
       },

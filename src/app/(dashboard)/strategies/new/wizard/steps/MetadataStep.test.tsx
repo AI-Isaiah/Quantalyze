@@ -19,7 +19,7 @@ import { MAGNITUDE_CAPS } from "@/lib/closed-sets";
 // Supabase client mock: MetadataStep does
 //   supabase.from("discovery_categories").select("id, name").order("sort_order")
 // and awaits the result. `orderResult` is overridden per-test.
-let orderResult: { data: unknown; error: unknown } = { data: [], error: null };
+let orderResult: { data: unknown; error: unknown } | Promise<never> = { data: [], error: null };
 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
@@ -67,6 +67,15 @@ describe("[H-0191] MetadataStep", () => {
     render(<MetadataStep {...baseProps} />);
     const select = (await screen.findByLabelText("Category")) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe("cat-aaa"));
+  });
+
+  it("a press while the categories load says so, instead of doing nothing (Phase 315)", async () => {
+    orderResult = new Promise<never>(() => {});
+    render(<MetadataStep {...baseProps} />);
+    expect(screen.queryByText(/still loading/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
+    expect(await screen.findByText(/The categories are still loading/)).toBeInTheDocument();
+    expect(baseProps.onComplete).not.toHaveBeenCalled();
   });
 
   it("surfaces categoryLoadError copy when the supabase query returns an error", async () => {

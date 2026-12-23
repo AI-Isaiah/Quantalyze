@@ -7155,6 +7155,9 @@ export function ScenarioComposer({
         onClose={() => setCommitDrawerOpen(false)}
         diffs={commitDiffs}
         scenarioAum={scenarioAum}
+        strategyNames={Object.fromEntries(
+          scenario.draft.addedStrategies.map((s) => [s.id, s.name]),
+        )}
         // Phase 151 AUM-01 — the MANUAL value only, never `scenarioAum`. A
         // book-mode commit that never touched the AUM field passes undefined,
         // so the drawer omits the key and the audit row stays on the

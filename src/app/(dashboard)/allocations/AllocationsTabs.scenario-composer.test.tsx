@@ -140,6 +140,7 @@ vi.mock("./components/ScenarioComposer", () => ({
 vi.mock("./components/SavedScenariosList", () => ({
   SavedScenariosList: (props: {
     rows: unknown[];
+    onOpen?: (row: unknown) => void;
     onCompare?: (selection: { rows: unknown[]; includeLiveBook: boolean }) => void;
   }) => (
     <div
@@ -147,6 +148,9 @@ vi.mock("./components/SavedScenariosList", () => ({
       data-row-count={props.rows.length}
     >
       SAVED_SCENARIOS_LIST_BODY
+      <button type="button" onClick={() => props.onOpen?.({ id: "s1" })}>
+        fire-open
+      </button>
       <button
         type="button"
         data-testid="saved-list-fire-compare"
@@ -395,6 +399,25 @@ describe("AllocationsTabs — scenario panel v2 branching (Plan 06b Task 2)", ()
     // A composer save fires onScenarioSaved → the host refetches.
     fireEvent.click(screen.getByTestId("composer-fire-saved"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("opening a saved scenario brings the composer above the list into view (Phase 315)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: async () => [] }) as Response),
+    );
+    const scrolled: Element[] = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+    };
+    setSearchParams("tab=scenario");
+    render(<AllocationsTabs {...STUB_PROPS} />);
+    const composer = await screen.findByTestId("scenario-composer-body");
+    scrolled.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "fire-open" }));
+    expect(scrolled).toHaveLength(1);
+    expect(scrolled[0].contains(composer)).toBe(true);
+    expect(scrolled[0].contains(screen.getByTestId("saved-scenarios-list-body"))).toBe(false);
   });
 
   // -------------------------------------------------------------------------

@@ -838,7 +838,12 @@ export function MetadataStep({
     const code = fieldErrors[id];
     if (!code) return undefined;
     if (!(blurredFields[id] || submitAttempted)) return undefined;
-    if (id === "category" && categoryHasNoOptions) return undefined;
+    if (id === "category" && categoryHasNoOptions) {
+      // Phase 315: a press while the list was loading was refused with nothing beside the field.
+      return submitAttempted && !categoriesLoaded && !categoryLoadError
+        ? "The categories are still loading. Press the button again in a moment."
+        : undefined;
+    }
     // `charCount` belongs to the description bounds alone — `formatKeyError`
     // appends the "you have {n}" tail only for those two codes, and only when
     // it is given a count, so passing it elsewhere would be inert noise.

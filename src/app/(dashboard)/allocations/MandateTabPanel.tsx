@@ -52,8 +52,8 @@ function MandateSnapshotCard({
           <Term k="mandate">Mandate</Term> snapshot
         </div>
         <div className="mt-2 text-sm text-text-secondary">
-          No mandate set yet. Open the Mandate form below to define max weight,
-          correlation ceiling, and style exclusions.
+          No mandate set yet. Set a maximum weight, a correlation limit and the
+          styles to leave out.
         </div>
       </div>
     );
@@ -171,7 +171,7 @@ export function MandateTabPanel(props: MyAllocationDashboardPayload) {
       <MandateSnapshotCard mandate={mandate ?? null} />
       <div className="border-t border-border p-4 text-sm">
         <p className="mb-2 text-text-secondary">
-          Edit your mandate in the profile surface. Changes apply at once to
+          Edit your mandate in your profile. Changes apply at once to
           the mandate check and the replacement suggestions.
         </p>
         <Link

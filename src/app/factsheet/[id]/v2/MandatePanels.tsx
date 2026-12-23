@@ -64,7 +64,14 @@ export function StrategyThesisPanel() {
   );
 }
 
-export function TermsPanel({ variant = "full" }: { variant?: "full" | "document" }) {
+export function TermsPanel({
+  variant = "full",
+  scenarioMode = false,
+}: {
+  variant?: "full" | "document";
+  /** Phase 315: a what-if has no manager and no fund, so no fees and no offering memorandum. */
+  scenarioMode?: boolean;
+}) {
   // Phase 196 (D-04, UI-SPEC "Empty sections"): `"document"` drops the observation start and
   // end (Start Date and End Date live in the Main metrics table) and the whole Fees &
   // Subscription block, whose seven rows are all the same placeholder; the offering memorandum
@@ -150,7 +157,7 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
         <Term label="Currency basis">Returns reported in decimal · compounded</Term>
       </dl>
 
-      {!documentVariant && (
+      {!documentVariant && !scenarioMode && (
         <>
           {/* Fees / commercial terms slot. Each row states that the terms come from
               the manager on request, rather than fabricating a figure. */}
@@ -169,9 +176,11 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
         </>
       )}
 
-      <p className="mt-2 text-fixed-10 italic text-text-muted">
-        Allocators should request the full fund offering memorandum directly from the manager before subscribing.
-      </p>
+      {!scenarioMode && (
+        <p className="mt-2 text-fixed-10 italic text-text-muted">
+          Allocators should request the full fund offering memorandum directly from the manager before subscribing.
+        </p>
+      )}
     </section>
   );
 }

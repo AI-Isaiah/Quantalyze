@@ -241,6 +241,23 @@ describe("MandatePanels state the record length through formatRecordLength (D-12
     );
   }
 
+  it("a scenario's Terms name no fees and no offering memorandum (Phase 315)", () => {
+    const payload = payloadOf(sparse166(), 365);
+    const text = (scenarioMode: boolean) => {
+      const { container, unmount } = render(
+        <FactsheetProvider payload={payload} persist={false}>
+          <TermsPanel scenarioMode={scenarioMode} />
+        </FactsheetProvider>,
+      );
+      const content = container.textContent ?? "";
+      unmount();
+      return content;
+    };
+    expect(text(false)).toMatch(/Management fee.*offering memorandum/);
+    expect(text(true)).toContain("Sample size");
+    expect(text(true)).not.toMatch(/fee|offering memorandum/i);
+  });
+
   it("the thesis sentence and the Sample size Term state the same calendar length and daily-observation count", () => {
     const payload = payloadOf(sparse166(), 365);
     const expected = formatRecordLength({ n: payload.strategyMetrics.n, years: payload.strategyMetrics.years });
