@@ -95,6 +95,13 @@ DECLARE
   -- EMPTY before. Each entry must carry a reason beside it, as a comment on its own line
   -- (for example: 'internal_notes', -- reason: staff-only).
   v_hidden_column_exemptions TEXT[] := ARRAY[
+    -- reason (Phase 305, migration 20261224090000): details of the last computation, for the owner's pages.
+    -- The server reads them, after an ownership check. test_internal_columns_and_unused_rules.sql holds the revoke.
+    'computation_error',
+    'computation_error_job_id',
+    'computation_error_source',
+    'computation_warned',
+    'computing_started_at',
     -- reason (Phase 285.1 D-04): dollar-valued analytics blob; anon holds no SELECT on
     -- it since migration 20261211120000; the factsheet reads it through the service role.
     'trade_metrics',
