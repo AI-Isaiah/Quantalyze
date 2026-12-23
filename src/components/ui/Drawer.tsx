@@ -51,9 +51,13 @@ export function Drawer({
   return (
     <dialog
       ref={dialogRef}
-      onClose={onClose}
+      // `close` and `cancel` do not bubble in the DOM, but React hands them to ancestors:
+      // a dialog opened from inside this drawer must not close the drawer with it.
+      onClose={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
       onCancel={(e) => {
-        if (busy) e.preventDefault();
+        if (busy && e.target === e.currentTarget) e.preventDefault();
       }}
       // The panel fills the dialog's box, so only the backdrop has the dialog itself as
       // target. Mouse DOWN, so a text selection that ends on the backdrop closes nothing.

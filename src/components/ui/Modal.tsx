@@ -25,8 +25,13 @@ export function Modal({ open, onClose, onCancel, title, children }: ModalProps) 
   return (
     <dialog
       ref={dialogRef}
-      onClose={onClose}
-      onCancel={onCancel}
+      // React hands a nested dialog's `close` and `cancel` to this one too (see Drawer).
+      onClose={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+      onCancel={(e) => {
+        if (e.target === e.currentTarget) onCancel?.(e);
+      }}
       aria-labelledby={titleId}
       className="m-auto w-[calc(100%-2rem)] max-w-lg whitespace-normal text-left bg-transparent p-0 backdrop:bg-black/40"
     >
