@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.44] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: the nightly draft cleanup no longer deletes a key that is being linked to a strategy
+## [0.133.162.53] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: the nightly draft cleanup no longer deletes a key that is being linked to a strategy
 
 **Merging applies one migration to TEST and then to PROD.** It replaces one function. No table, row, policy, grant or schedule changes, nothing is deleted by the apply, and no figure moves (P-12).
 
@@ -15,7 +15,7 @@
 ### Tests
 - New gate `test_key_link_race.sql`, eight arms with two real backends: a delete, a draft discard and the nightly sweep, each against a strategy link, and a sweep that must not wait for a key in use. The six cases that already held stay green; the history-free one is red on the shipped function.
 - `KD-SWEEP-CRON-SHARE-BATCH` in `test_key_lifecycle_tombstone.sql`: found in review of the first version of this fix, which left a key behind when a run had more than ten candidates.
-- The ten cron-sweep twins of that gate edit the new migration, which holds the newest body. `FILES_FLOOR` 111 → 112, `ARMS_FLOOR` 1399 → 1408; the `sql-tests` arm floor 846 → 847.
+- The ten cron-sweep twins of that gate edit the new migration, which holds the newest body. `FILES_FLOOR` 111 → 112, `ARMS_FLOOR` 1399 → 1408; `sql-tests`: `SENTINEL_FLOOR` 47 → 48, `ARMS_FLOOR` 846 → 855.
 
 ### Notes
 - By construction `test-db-drift` and the `frontend` aggregator are red on the PR until the merge applies the migration to TEST.

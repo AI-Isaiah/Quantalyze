@@ -305,7 +305,9 @@ describe("anti-SKIP CI gate (ci.yml sql-tests) — F10 pin", () => {
     // EXECUTED` and is declared here without being checked against a run, so the verified count
     // sits four under the floor. MEASURED: this arm read `expected 16 to be 17` against the old
     // offset once ci.yml carried SENTINEL_FLOOR=20.
-    expect(Number(verified)).toBe(sentinelFloor - 4);
+    // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL): a FIFTH, test_key_link_race.sql (LANE-ONLY: two
+    // dblink backends), so the verified count sits five under the floor.
+    expect(Number(verified)).toBe(sentinelFloor - 5);
     // Guard the guard: proves the excluded file's OWN sentinel was skipped
     // this run — not merely that the totals still add up. A different file,
     // test_sync_status_curated_sentence_survives.sql, shares the SAME "ALL 7

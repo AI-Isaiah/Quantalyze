@@ -958,6 +958,6 @@ does not wait for a key in use. `KD-SWEEP-CRON-SHARE-BATCH` (`test_key_lifecycle
 run changed is still swept. The nine
 `KD-SWEEP-CRON-*` twins and `KD-SWEEP-NO-ENQUEUE` of `test_key_lifecycle_tombstone.sql` now edit this migration, because it holds the function's newest body.
 A DATED reading: `--parse-only` printed `coverage: files 112/139`, `arms: 0/1408/0`; the `--file` runs printed `biting: 8` and `biting: 78`.
-`FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1408 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 846 -> 847
-(`SENTINEL_FLOOR` stays 47: the new file is LANE-ONLY).
+`FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1408 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 47 -> 48 and `ARMS_FLOOR` 846 -> 855
+(the new file is LANE-ONLY and is counted by its declared sentinel).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
