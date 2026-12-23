@@ -1014,3 +1014,10 @@ Nine older gates seed their user as approved.
 A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1478/0`.
 `FILES_FLOOR` 114 -> 115, `ARMS_FLOOR` 1459 -> 1478 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 50 -> 51 and `ARMS_FLOOR` 906 -> 925.
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql).** Two arms, eleven twins, in
+`test_bridge_outcome_deltas_derived.sql` (14 -> 16 arms, 33 -> 44 twins): a strategy or voluntary-add outcome fills its 90- and 180-day results
+after its 30-day result landed, and a stored result is kept (`W2`), and each allocator with a window that landed gets one
+`rescore_allocator` job (`Q1`). A DATED reading: the `--file` run of the gate
+printed `arms: 44/44/0`, `biting: 44`. `ARMS_FLOOR` 1478 -> 1489 (`FILES_FLOOR` 115, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`ARMS_FLOOR` 925 -> 927. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

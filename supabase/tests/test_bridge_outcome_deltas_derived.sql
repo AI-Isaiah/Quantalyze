@@ -55,6 +55,12 @@
 --       days (1) or 180 days (1b), fills delta_90d / delta_180d. Fix round 2: a stored delta is
 --       kept (1c: the curve is restated between the runs, delta_30d stays, delta_90d fills),
 --       and a row picked again with nothing new to fill is not written or counted (1d).
+--   W2  Phase 309: the same refill in the strategy branch (2: 90 days, 2b: 180) and the
+--       voluntary_add branch (2c, 2d); a stored delta is kept (2e) and a row with nothing new is
+--       not written or counted (2f); an outcome whose decision was deleted is not refilled (2g).
+--   Q1  Phase 309: an allocator with a window that landed gets ONE rescore_allocator job from a
+--       session without a JWT, as pg_cron has (1); an estimate queues nothing (1b); a later
+--       window queues again (1c); a refused enqueue loses no outcome (1d).
 --   R1  D-06: a holding row with stale non-null deltas and needs_recompute FALSE has all
 --       three deltas and deltas_computed_at NULLed and needs_recompute TRUE by the reset,
 --       the returned count includes it, and the next batch run measures it.
@@ -83,9 +89,9 @@
 -- nothing in the merge path would make a missing object appear. Do not add a presence
 -- skip.
 --
--- SENTINEL. The final `ALL 14 ARMS EXECUTED (B1,...,C1)` notice at the foot of this file,
+-- SENTINEL. The final `ALL 16 ARMS EXECUTED (B1,...,C1)` notice at the foot of this file,
 -- before ROLLBACK, joins ci.yml's `sql-tests` sentinel census; it counts arms, not the
--- sub-identities (3b-3d, 4a/4b, 5a-5g, 6a/6b, G2/G2b, H1/H1b, W1/W1b-W1d, C1/C1b-C1d) that give
+-- sub-identities (3b-3d, 4a/4b, 5a-5g, 6a/6b, G2/G2b, H1/H1b, W1/W1b-W1d, W2/W2b-W2g, Q1/Q1b-Q1d, C1/C1b-C1d) that give
 -- each twin its own id.
 --
 -- Every identity carries a digit. Every `TEST FAILED (N)` raise sits DIRECTLY in the DO
@@ -99,12 +105,13 @@
 -- ⭐ RED-UNDER ANNOTATIONS. Each arm carries a prose `RED-UNDER:` and a machine-readable
 -- `RED-UNDER-M:` twin the mutation runner applies on a throwaway pg-lane cluster to PROVE
 -- the arm reds on its own, then restores GREEN. Schema: scripts/mutation-runner/GRAMMAR.md.
--- Every twin edits the migration that DEFINES what it mutates, 20261102120000. The
+-- Every twin edits the migration that DEFINES what it mutates: 20261224056500 for the batch,
+-- 20261102120000 for the helper and the reset. The
 -- migration's own verify block is catalogue-only and asserts names, the SECURITY DEFINER
 -- and SECURITY INVOKER split and the privilege matrix, never a formula line, so each edit
 -- below leaves it standing and the mutated migration applies clean; the gate, not the
 -- apply, is what speaks.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260515114555_compute_jobs_claim_token_fencing.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20260418074935_bridge_outcome_cron.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260421154030_compute_bridge_outcome_deltas_holding_branch.sql","supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260515114555_compute_jobs_claim_token_fencing.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20260418074935_bridge_outcome_cron.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260421154030_compute_bridge_outcome_deltas_holding_branch.sql","supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql"]}
 -- ⚠️ The creating migrations of match_decisions and bridge_outcomes are NOT listed: they do
 -- not replay on the lane, which is why fixture 40 stands in for them (lint R5/R6). The
 -- three bridge migrations that ARE listed supply the helpers the batch names
@@ -116,6 +123,10 @@
 -- and service_role in production.
 
 BEGIN;
+
+-- Fixture 40 has bridge_outcomes in the shape before 20261024120000, without this column. On a
+-- fully migrated database this is a no-op.
+ALTER TABLE public.bridge_outcomes ADD COLUMN IF NOT EXISTS former_match_decision_id uuid;
 
 -- Seeds one auth user and its allocator profile. pg_temp functions live and die with this
 -- transaction and carry no arm.
@@ -159,6 +170,35 @@ LANGUAGE sql AS $f$
     jsonb_build_object('date', to_char(p_anchor + 30, 'YYYY-MM-DD'),  'value', 1.10),
     jsonb_build_object('date', to_char(p_anchor + 90, 'YYYY-MM-DD'),  'value', 1.20),
     jsonb_build_object('date', to_char(p_anchor + 180, 'YYYY-MM-DD'), 'value', 1.50))
+$f$;
+
+-- A strategy-measured outcome (p_kind bridge_recommended or voluntary_add) on its own strategy,
+-- whose returns_series holds the anchor and every window day up to p_upto (Phase 309).
+CREATE FUNCTION pg_temp.bd_series_upto(p_anchor date, p_upto integer, p_day30 numeric DEFAULT 1.10) RETURNS jsonb
+LANGUAGE sql AS $f$
+  SELECT jsonb_agg(jsonb_build_object('date', to_char(p_anchor + d, 'YYYY-MM-DD'), 'value', v) ORDER BY d)
+    FROM (VALUES (0, 1.00), (10, 1.05), (30, p_day30), (90, 1.20), (180, 1.50)) AS t(d, v)
+   WHERE d <= p_upto
+$f$;
+
+CREATE FUNCTION pg_temp.bd_series_outcome(p_user uuid, p_kind text, p_anchor date, p_upto integer) RETURNS uuid
+LANGUAGE plpgsql AS $f$
+DECLARE
+  v_s uuid := pg_temp.bd_strategy(p_user, pg_temp.bd_series_upto(p_anchor, p_upto));
+BEGIN
+  RETURN pg_temp.bd_outcome(p_user,
+    pg_temp.bd_decision(p_user, p_kind, v_s,
+      CASE WHEN p_kind = 'bridge_recommended' THEN pg_temp.bd_strategy(p_user) END, NULL),
+    v_s, p_anchor);
+END
+$f$;
+
+CREATE FUNCTION pg_temp.bd_grow_series(p_outcome uuid, p_upto integer, p_day30 numeric DEFAULT 1.10) RETURNS void
+LANGUAGE sql AS $f$
+  UPDATE public.strategy_analytics sa
+     SET returns_series = pg_temp.bd_series_upto(bo.allocated_at, p_upto, p_day30)
+    FROM public.bridge_outcomes bo
+   WHERE bo.id = p_outcome AND sa.strategy_id = bo.strategy_id
 $f$;
 
 -- A decision. A bridge_recommended one names a strategy and exactly one of an original
@@ -705,9 +745,9 @@ BEGIN
   -- +30 / +90 / +180), so the deltas are exactly 0.1 / 0.2 / 0.5. The holding branch's
   -- re-base must not have moved them.
   -- RED-UNDER: change the strategy branch's 30-day extract_delta to 31 days (6a).
--- RED-UNDER-M: {"arm":"B6a","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"public.extract_delta(c.series, c.allocated_at, 30)","replace":"public.extract_delta(c.series, c.allocated_at, 31)","occurrences":1}]}
+-- RED-UNDER-M: {"arm":"B6a","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"public.extract_delta(c.series, c.allocated_at, 30)","replace":"public.extract_delta(c.series, c.allocated_at, 31)","occurrences":1}]}
   -- RED-UNDER: change the voluntary_add branch's 30-day extract_delta to 31 days (6b).
--- RED-UNDER-M: {"arm":"B6b","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"public.extract_delta(vc.series, vc.allocated_at, 30)","replace":"public.extract_delta(vc.series, vc.allocated_at, 31)","occurrences":1}]}
+-- RED-UNDER-M: {"arm":"B6b","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"public.extract_delta(vc.series, vc.allocated_at, 30)","replace":"public.extract_delta(vc.series, vc.allocated_at, 31)","occurrences":1}]}
   v_a := pg_temp.bd_user();
   v_s1 := pg_temp.bd_strategy(v_a, pg_temp.bd_series(v_anchor));
   v_s2 := pg_temp.bd_strategy(v_a);
@@ -734,9 +774,9 @@ BEGIN
   -- it out. A sound row in the same call is still measured. The aged row is deleted at the
   -- end so no later call can reach it.
   -- RED-UNDER: remove the `bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)`
-  --            conjunct from holding_candidates in 20261102120000; the aged row becomes a
+  --            conjunct from holding_candidates in 20261224056500; the aged row becomes a
   --            candidate and its UPDATE raises 23514.
--- RED-UNDER-M: {"arm":"G1","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"Such a row is not a candidate.\n      AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)","replace":"Such a row is not a candidate.","occurrences":1}]}
+-- RED-UNDER-M: {"arm":"G1","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"on touching an older row.)\n      AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)","replace":"on touching an older row.)","occurrences":1}]}
   v_a := pg_temp.bd_user();
   v_b := pg_temp.bd_user();
   PERFORM pg_temp.bd_derive(v_a, pg_temp.bd_payload(CURRENT_DATE - 400, 30, 0.01));
@@ -764,8 +804,8 @@ BEGIN
   -- statement. Each sub-arm runs the batch with only its own aged row present, and deletes
   -- the row at the end so no later call can reach it.
   -- RED-UNDER: remove the `bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)` conjunct
-  --            from strategy_candidates in 20261102120000.
--- RED-UNDER-M: {"arm":"G2","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"AND bo.allocated_at IS NOT NULL\n      AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)\n      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)\n      AND (\n        bo.match_decision_id IS NULL","replace":"AND bo.allocated_at IS NOT NULL\n      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)\n      AND (\n        bo.match_decision_id IS NULL","occurrences":1}]}
+  --            from strategy_candidates in 20261224056500.
+-- RED-UNDER-M: {"arm":"G2","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"AND bo.allocated_at IS NOT NULL\n      AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)\n      -- Phase 309: a row whose +30d landed is picked again while its +90d or +180d is NULL\n      -- and old enough, as the holding branch does.\n      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE\n           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))\n           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval)))\n      AND (\n        bo.match_decision_id IS NULL","replace":"AND bo.allocated_at IS NOT NULL\n      -- Phase 309: a row whose +30d landed is picked again while its +90d or +180d is NULL\n      -- and old enough, as the holding branch does.\n      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE\n           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))\n           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval)))\n      AND (\n        bo.match_decision_id IS NULL","occurrences":1}]}
   v_a := pg_temp.bd_user();
   v_s1 := pg_temp.bd_strategy(v_a, pg_temp.bd_series(CURRENT_DATE - 400));
   v_s2 := pg_temp.bd_strategy(v_a);
@@ -781,8 +821,8 @@ BEGIN
   END IF;
   DELETE FROM public.bridge_outcomes WHERE id = v_o;
 
-  -- RED-UNDER: remove the same conjunct from voluntary_add_candidates in 20261102120000.
--- RED-UNDER-M: {"arm":"G2b","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)\n      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)\n      AND md.kind = 'voluntary_add'","replace":"AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)\n      AND md.kind = 'voluntary_add'","occurrences":1}]}
+  -- RED-UNDER: remove the same conjunct from voluntary_add_candidates in 20261224056500.
+-- RED-UNDER-M: {"arm":"G2b","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)\n      -- Phase 309: a row whose +30d landed is picked again while its +90d or +180d is NULL\n      -- and old enough, as the holding branch does.\n      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE\n           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))\n           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval)))\n      AND md.kind = 'voluntary_add'","replace":"-- Phase 309: a row whose +30d landed is picked again while its +90d or +180d is NULL\n      -- and old enough, as the holding branch does.\n      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE\n           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))\n           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval)))\n      AND md.kind = 'voluntary_add'","occurrences":1}]}
   v_s3 := pg_temp.bd_strategy(v_a, pg_temp.bd_series(CURRENT_DATE - 400));
   v_md := pg_temp.bd_decision(v_a, 'voluntary_add', v_s3, NULL, NULL);
   v_o2 := pg_temp.bd_aged_outcome(v_a, v_md, v_s3, 400);
@@ -805,7 +845,7 @@ BEGIN
   -- stay failed candidates in every call) cancel out.
   -- RED-UNDER: remove the `hc.d30 IS NOT NULL OR hc.d90 IS NOT NULL OR hc.d180 IS NOT NULL`
   --            conjunct from holding_updated; the all-NULL row is stamped computed.
--- RED-UNDER-M: {"arm":"H1","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"\n      AND (hc.d30 IS NOT NULL OR hc.d90 IS NOT NULL OR hc.d180 IS NOT NULL)","replace":"","occurrences":1}]}
+-- RED-UNDER-M: {"arm":"H1","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n      AND (hc.d30 IS NOT NULL OR hc.d90 IS NOT NULL OR hc.d180 IS NOT NULL)","replace":"","occurrences":1}]}
   SELECT updated_count, failed_count INTO v_u0, v_f0 FROM public.compute_bridge_outcome_deltas();
   v_a := pg_temp.bd_user();
   v_b := pg_temp.bd_user();
@@ -824,7 +864,7 @@ BEGIN
   END IF;
 
   -- RED-UNDER: make the failed count in the final SELECT always zero (`WHERE FALSE`).
--- RED-UNDER-M: {"arm":"H1b","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"WHERE hc.d30 IS NULL AND hc.d90 IS NULL AND hc.d180 IS NULL)","replace":"WHERE FALSE)","occurrences":1}]}
+-- RED-UNDER-M: {"arm":"H1b","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"WHERE hc.d30 IS NULL AND hc.d90 IS NULL AND hc.d180 IS NULL)","replace":"WHERE FALSE)","occurrences":1}]}
   IF v_f1 - v_f0 <> 1 THEN
     RAISE EXCEPTION 'TEST FAILED (H1b): failed_count moved by % between the call before and the call after the all-NULL holding row was seeded - it must count exactly that row (+1)', v_f1 - v_f0;
   END IF;
@@ -836,7 +876,7 @@ BEGIN
   -- later windows stay NULL for ever.
   -- RED-UNDER: remove the `delta_90d IS NULL AND allocated_at <= CURRENT_DATE - 91 days`
   --            disjunct from holding_candidates (the first of its two occurrences).
--- RED-UNDER-M: {"arm":"W1","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"\n        OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))","replace":"","occurrences":2,"nth":1}]}
+-- RED-UNDER-M: {"arm":"W1","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n        OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))","replace":"","occurrences":2,"nth":1}]}
   v_a := pg_temp.bd_user();
   PERFORM pg_temp.bd_derive(v_a, pg_temp.bd_payload(CURRENT_DATE - 100, 30, 0.01));
   v_o := pg_temp.bd_holding(v_a, 'BTC', CURRENT_DATE - 100);
@@ -855,7 +895,7 @@ BEGIN
 
   -- RED-UNDER: remove the `delta_180d IS NULL AND allocated_at <= CURRENT_DATE - 181 days`
   --            disjunct from holding_candidates (the first of its two occurrences).
--- RED-UNDER-M: {"arm":"W1b","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"\n        OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval))","replace":"","occurrences":2,"nth":1}]}
+-- RED-UNDER-M: {"arm":"W1b","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n        OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval))","replace":"","occurrences":2,"nth":1}]}
   v_a := pg_temp.bd_user();
   PERFORM pg_temp.bd_derive(v_a, pg_temp.bd_payload(CURRENT_DATE - 190, 100, 0.01));
   v_o := pg_temp.bd_holding(v_a, 'BTC', CURRENT_DATE - 190);
@@ -880,7 +920,7 @@ BEGIN
   -- RED-UNDER: swap the 30-day value order in the not-needs_recompute branch of the holding
   --            UPDATE to `COALESCE(hc.d30, bo.delta_30d)` (new wins); the stored +34.8% turns
   --            into the restated curve's -26.0%.
--- RED-UNDER-M: {"arm":"W1c","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"ELSE COALESCE(bo.delta_30d,  hc.d30)  END","replace":"ELSE COALESCE(hc.d30,  bo.delta_30d)  END","occurrences":1}]}
+-- RED-UNDER-M: {"arm":"W1c","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"ELSE COALESCE(bo.delta_30d,  hc.d30)  END","replace":"ELSE COALESCE(hc.d30,  bo.delta_30d)  END","occurrences":1}]}
   v_a := pg_temp.bd_user();
   PERFORM pg_temp.bd_derive(v_a, pg_temp.bd_payload(CURRENT_DATE - 100, 30, 0.01));
   v_o := pg_temp.bd_holding(v_a, 'BTC', CURRENT_DATE - 100);
@@ -902,7 +942,7 @@ BEGIN
   -- row present and a call with it deleted, so rows other arms left behind cancel out.
   -- RED-UNDER: remove the `bo.needs_recompute = TRUE OR (bo.delta_30d IS NULL AND hc.d30 IS NOT NULL) ...`
   --            conjunct from holding_updated; the idle row is rewritten and counted every run.
--- RED-UNDER-M: {"arm":"W1d","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"\n      AND (\n        bo.needs_recompute = TRUE\n        OR (bo.delta_30d  IS NULL AND hc.d30  IS NOT NULL)\n        OR (bo.delta_90d  IS NULL AND hc.d90  IS NOT NULL)\n        OR (bo.delta_180d IS NULL AND hc.d180 IS NOT NULL)\n      )","replace":"","occurrences":1}]}
+-- RED-UNDER-M: {"arm":"W1d","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n      AND (\n        bo.needs_recompute = TRUE\n        OR (bo.delta_30d  IS NULL AND hc.d30  IS NOT NULL)\n        OR (bo.delta_90d  IS NULL AND hc.d90  IS NOT NULL)\n        OR (bo.delta_180d IS NULL AND hc.d180 IS NOT NULL)\n      )","replace":"","occurrences":1}]}
   v_a := pg_temp.bd_user();
   PERFORM pg_temp.bd_derive(v_a, pg_temp.bd_payload(CURRENT_DATE - 150, 60, 0.01));
   v_o := pg_temp.bd_holding(v_a, 'BTC', CURRENT_DATE - 150);
@@ -916,6 +956,187 @@ BEGIN
   SELECT updated_count INTO v_u1 FROM public.compute_bridge_outcome_deltas();
   IF v_u0 - v_u1 <> 0 THEN
     RAISE EXCEPTION 'TEST FAILED (W1d): a holding row with nothing new to fill (+90d can never fill, +30d is stored) was counted in updated_count (% with it, % without it) - a row picked again is written only when a NULL window fills or needs_recompute is set', v_u0, v_u1;
+  END IF;
+
+  -- ===== ARM W2 - the strategy and voluntary_add branches fill their later windows too (Phase 309) =====
+  -- Before 20261224056500 both took a row only while delta_30d was NULL, so the nightly run
+  -- after day 30 closed it for good. Every sub-arm runs twice: run 1 with a series that covers
+  -- only the earlier windows, run 2 after the series grew. The day-N values are 1.10 / 1.20 /
+  -- 1.50 on an anchor of 1.00. The row is old enough for ONE missing window only, so each
+  -- disjunct is proved on its own.
+  -- RED-UNDER: remove the `delta_90d IS NULL` disjunct from strategy_candidates.
+-- RED-UNDER-M: {"arm":"W2","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))","replace":"","occurrences":2,"nth":1}]}
+  v_a := pg_temp.bd_user();
+  v_o := pg_temp.bd_series_outcome(v_a, 'bridge_recommended', CURRENT_DATE - 100, 30);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_30d, delta_90d, needs_recompute INTO v_d30, v_d90, v_need FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d30 IS DISTINCT FROM 0.1 OR v_d90 IS NOT NULL OR v_need IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'TEST FAILED (W2): run 1 with a series up to day 30 left delta_30d %, delta_90d %, needs_recompute % - expected 0.1, NULL and a row stamped computed', v_d30, v_d90, v_need;
+  END IF;
+  PERFORM pg_temp.bd_grow_series(v_o, 90);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_90d INTO v_d90 FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d90 IS DISTINCT FROM 0.2 THEN
+    RAISE EXCEPTION 'TEST FAILED (W2): after the series reached day 90 a strategy outcome has delta_90d % instead of 0.2 - its 90-day result never fills', v_d90;
+  END IF;
+
+  -- RED-UNDER: remove the `delta_180d IS NULL` disjunct from strategy_candidates.
+-- RED-UNDER-M: {"arm":"W2b","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval))","replace":"","occurrences":2,"nth":1}]}
+  v_a := pg_temp.bd_user();
+  v_o := pg_temp.bd_series_outcome(v_a, 'bridge_recommended', CURRENT_DATE - 190, 90);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_30d, delta_180d, needs_recompute INTO v_d30, v_d90, v_need FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d30 IS DISTINCT FROM 0.1 OR v_d90 IS NOT NULL OR v_need IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'TEST FAILED (W2b): run 1 with a series up to day 90 left delta_30d %, delta_180d %, needs_recompute % - expected 0.1, NULL and a row stamped computed', v_d30, v_d90, v_need;
+  END IF;
+  PERFORM pg_temp.bd_grow_series(v_o, 180);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_180d INTO v_d90 FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d90 IS DISTINCT FROM 0.5 THEN
+    RAISE EXCEPTION 'TEST FAILED (W2b): after the series reached day 180 a strategy outcome has delta_180d % instead of 0.5 - its 180-day result never fills', v_d90;
+  END IF;
+
+  -- RED-UNDER: remove the `delta_90d IS NULL` disjunct from voluntary_add_candidates.
+-- RED-UNDER-M: {"arm":"W2c","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))","replace":"","occurrences":2,"nth":2}]}
+  v_a := pg_temp.bd_user();
+  v_o := pg_temp.bd_series_outcome(v_a, 'voluntary_add', CURRENT_DATE - 100, 30);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_30d, delta_90d, needs_recompute INTO v_d30, v_d90, v_need FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d30 IS DISTINCT FROM 0.1 OR v_d90 IS NOT NULL OR v_need IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'TEST FAILED (W2c): run 1 with a series up to day 30 left delta_30d %, delta_90d %, needs_recompute % - expected 0.1, NULL and a row stamped computed', v_d30, v_d90, v_need;
+  END IF;
+  PERFORM pg_temp.bd_grow_series(v_o, 90);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_90d INTO v_d90 FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d90 IS DISTINCT FROM 0.2 THEN
+    RAISE EXCEPTION 'TEST FAILED (W2c): after the series reached day 90 a voluntary_add outcome has delta_90d % instead of 0.2 - its 90-day result never fills', v_d90;
+  END IF;
+
+  -- RED-UNDER: remove the `delta_180d IS NULL` disjunct from voluntary_add_candidates.
+-- RED-UNDER-M: {"arm":"W2d","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval))","replace":"","occurrences":2,"nth":2}]}
+  v_a := pg_temp.bd_user();
+  v_o := pg_temp.bd_series_outcome(v_a, 'voluntary_add', CURRENT_DATE - 190, 90);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_30d, delta_180d, needs_recompute INTO v_d30, v_d90, v_need FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d30 IS DISTINCT FROM 0.1 OR v_d90 IS NOT NULL OR v_need IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'TEST FAILED (W2d): run 1 with a series up to day 90 left delta_30d %, delta_180d %, needs_recompute % - expected 0.1, NULL and a row stamped computed', v_d30, v_d90, v_need;
+  END IF;
+  PERFORM pg_temp.bd_grow_series(v_o, 180);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_180d INTO v_d90 FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d90 IS DISTINCT FROM 0.5 THEN
+    RAISE EXCEPTION 'TEST FAILED (W2d): after the series reached day 180 a voluntary_add outcome has delta_180d % instead of 0.5 - its 180-day result never fills', v_d90;
+  END IF;
+
+  -- 2e: a stored delta is kept. Between the runs the series is restated: day 30 now reads 1.40.
+  -- The row is picked again for its 90-day window and delta_30d must stay 0.1.
+  -- RED-UNDER: let the new 30-day value win in the strategy UPDATE.
+-- RED-UNDER-M: {"arm":"W2e","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"      delta_30d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d30,  bo.delta_30d)  ELSE COALESCE(bo.delta_30d,  c.d30)  END,","replace":"      delta_30d           = COALESCE(c.d30, bo.delta_30d),","occurrences":2,"nth":1}]}
+  v_a := pg_temp.bd_user();
+  v_o := pg_temp.bd_series_outcome(v_a, 'bridge_recommended', CURRENT_DATE - 100, 30);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  PERFORM pg_temp.bd_grow_series(v_o, 90, 1.40);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_30d, delta_90d INTO v_d30, v_d90 FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d30 IS DISTINCT FROM 0.1 OR v_d90 IS DISTINCT FROM 0.2 THEN
+    RAISE EXCEPTION 'TEST FAILED (W2e): after the series was restated between the runs the deltas are % / % instead of 0.1 / 0.2 - needs_recompute was never set, so the stored 30-day result must be kept', v_d30, v_d90;
+  END IF;
+
+  -- 2f: a row picked again with nothing new is not written, counted or stamped. Its series stops
+  -- at day 30, so its matured 90-day window can not fill. updated_count is read with the row
+  -- present and with it deleted, so rows other arms left behind cancel out.
+  -- RED-UNDER: write every row the strategy branch picked.
+-- RED-UNDER-M: {"arm":"W2f","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n           OR (bo.delta_90d IS NULL AND c.d90 IS NOT NULL)\n           OR (bo.delta_180d IS NULL AND c.d180 IS NOT NULL))","replace":"\n           OR TRUE)","occurrences":2,"nth":1}]}
+  v_a := pg_temp.bd_user();
+  v_o := pg_temp.bd_series_outcome(v_a, 'bridge_recommended', CURRENT_DATE - 100, 30);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT updated_count INTO v_u0 FROM public.compute_bridge_outcome_deltas();
+  DELETE FROM public.bridge_outcomes WHERE id = v_o;
+  SELECT updated_count INTO v_u1 FROM public.compute_bridge_outcome_deltas();
+  IF v_u0 IS DISTINCT FROM v_u1 THEN
+    RAISE EXCEPTION 'TEST FAILED (W2f): the batch counts % row(s) with an outcome that has nothing new to fill and % without it - such a row must not be written every night', v_u0, v_u1;
+  END IF;
+
+  -- 2g: an outcome whose decision was deleted is not refilled. It falls into the strategy branch
+  -- whichever branch measured its +30d, so a strategy return could land beside an account return.
+  -- The UPDATE writes the column where the lane's old sync trigger does not; the real trigger owns
+  -- it and stores the same value on the delete.
+  -- RED-UNDER: refill such a row like any other.
+-- RED-UNDER-M: {"arm":"W2g","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"\n      AND (bo.former_match_decision_id IS NULL OR bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)","replace":"","occurrences":1}]}
+  v_a := pg_temp.bd_user();
+  v_o := pg_temp.bd_series_outcome(v_a, 'bridge_recommended', CURRENT_DATE - 100, 30);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT match_decision_id INTO v_md FROM public.bridge_outcomes WHERE id = v_o;
+  DELETE FROM public.match_decisions WHERE id = v_md;
+  UPDATE public.bridge_outcomes SET former_match_decision_id = v_md WHERE id = v_o;
+  PERFORM pg_temp.bd_grow_series(v_o, 90);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT delta_30d, delta_90d INTO v_d30, v_d90 FROM public.bridge_outcomes WHERE id = v_o;
+  IF v_d30 IS DISTINCT FROM 0.1 OR v_d90 IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (W2g): an outcome whose decision was deleted has deltas % / % instead of 0.1 / NULL - its 90-day result was filled on a basis its 30-day result may not share', v_d30, v_d90;
+  END IF;
+
+  -- ===== ARM Q1 - an allocator whose outcome landed is rescored, once (Phase 309) =====
+  -- The session is what pg_cron gives the batch: the owner, and no JWT. One allocator has two
+  -- outcomes that land in one run, a strategy one and a voluntary_add one: one job.
+  -- RED-UNDER: enqueue through the public enqueue_compute_job, as 20260419061003 did. Its
+  --            allocator branch refuses a caller that is neither the allocator nor service_role.
+-- RED-UNDER-M: {"arm":"Q1","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"      PERFORM public._enqueue_compute_job_internal(\n        NULL::uuid, NULL::uuid, 'rescore_allocator', NULL::text, '{}'::uuid[], NULL::text,\n        NULL::jsonb, v_allocator, NULL::uuid, NULL::timestamptz);\n","replace":"      PERFORM public.enqueue_compute_job(NULL::uuid, 'rescore_allocator', NULL::text, '{}'::uuid[], NULL::text, NULL::jsonb, v_allocator);\n","occurrences":1}]}
+  PERFORM set_config('request.jwt.claims', NULL, true);
+  v_a := pg_temp.bd_user();
+  v_o := pg_temp.bd_series_outcome(v_a, 'bridge_recommended', CURRENT_DATE - 100, 30);
+  v_o2 := pg_temp.bd_series_outcome(v_a, 'voluntary_add', CURRENT_DATE - 100, 30);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT count(*) INTO v_cnt FROM public.compute_jobs WHERE allocator_id = v_a AND kind = 'rescore_allocator' AND status = 'pending';
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (Q1): % rescore_allocator job(s) for an allocator with two outcomes that landed in one run, expected 1 - a measured outcome must reach the match scores', v_cnt;
+  END IF;
+
+  -- 1b: an outcome that got only its running estimate (10 days of data) queues nothing, although
+  -- the row is written.
+  -- RED-UNDER: count every written row as landed.
+-- RED-UNDER-M: {"arm":"Q1b","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"       OR (before_run.delta_180d IS NULL AND u.delta_180d IS NOT NULL)","replace":"       OR (before_run.delta_180d IS NULL AND u.delta_180d IS NOT NULL)\n       OR TRUE","occurrences":1}]}
+  v_b := pg_temp.bd_user();
+  v_o3 := pg_temp.bd_series_outcome(v_b, 'bridge_recommended', CURRENT_DATE - 12, 10);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT estimated_days INTO v_cnt FROM public.bridge_outcomes WHERE id = v_o3;
+  IF v_cnt IS DISTINCT FROM 10 THEN
+    RAISE EXCEPTION 'TEST FAILED (Q1b): the 12-day-old outcome has estimated_days % instead of 10 - this arm needs a row that is written without a landed window', v_cnt;
+  END IF;
+  SELECT count(*) INTO v_cnt FROM public.compute_jobs WHERE allocator_id = v_b AND kind = 'rescore_allocator';
+  IF v_cnt <> 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (Q1b): % rescore_allocator job(s) for an allocator with an estimate only, expected 0 - a rescore a night per open outcome is work for nothing', v_cnt;
+  END IF;
+
+  -- 1c: a later window that lands queues again. The first job is gone (done long ago).
+  -- RED-UNDER: leave the 90-day window out of the landed test.
+-- RED-UNDER-M: {"arm":"Q1c","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"       OR (before_run.delta_90d  IS NULL AND u.delta_90d  IS NOT NULL)\n","replace":"","occurrences":1}]}
+  DELETE FROM public.compute_jobs WHERE allocator_id = v_a;
+  PERFORM pg_temp.bd_grow_series(v_o, 90);
+  PERFORM * FROM public.compute_bridge_outcome_deltas();
+  SELECT count(*) INTO v_cnt FROM public.compute_jobs WHERE allocator_id = v_a AND kind = 'rescore_allocator' AND status = 'pending';
+  IF v_cnt <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (Q1c): % rescore_allocator job(s) after a 90-day result landed, expected 1', v_cnt;
+  END IF;
+
+  -- 1d: an enqueue that fails costs that allocator its rescore, never the measured outcomes. A
+  -- CHECK refuses jobs for allocator v_a; its outcome and the job of v_c in the same run stand.
+  -- RED-UNDER: let the enqueue error leave the function.
+-- RED-UNDER-M: {"arm":"Q1d","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"    EXCEPTION WHEN OTHERS THEN\n      RAISE WARNING","replace":"    EXCEPTION WHEN division_by_zero THEN\n      RAISE WARNING","occurrences":1}]}
+  v_a := pg_temp.bd_user();
+  v_c := pg_temp.bd_user();
+  EXECUTE format('ALTER TABLE public.compute_jobs ADD CONSTRAINT bd_refuse CHECK (allocator_id IS DISTINCT FROM %L::uuid) NOT VALID', v_a);
+  v_o := pg_temp.bd_series_outcome(v_a, 'bridge_recommended', CURRENT_DATE - 40, 30);
+  v_o2 := pg_temp.bd_series_outcome(v_c, 'bridge_recommended', CURRENT_DATE - 40, 30);
+  v_out := pg_temp.bd_try_compute();
+  IF v_out <> 'OK' THEN
+    RAISE EXCEPTION 'TEST FAILED (Q1d): the batch raised % because one enqueue failed - that rolls back every outcome measured in the run', v_out;
+  END IF;
+  ALTER TABLE public.compute_jobs DROP CONSTRAINT bd_refuse;
+  SELECT delta_30d INTO v_d30 FROM public.bridge_outcomes WHERE id = v_o;
+  SELECT count(*) INTO v_cnt FROM public.compute_jobs WHERE allocator_id = v_c AND kind = 'rescore_allocator';
+  IF v_d30 IS DISTINCT FROM 0.1 OR v_cnt <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (Q1d): with one refused enqueue the outcome has delta_30d % and the other allocator % job(s), expected 0.1 and 1', v_d30, v_cnt;
   END IF;
 
   -- ===== ARM R1 - the D-06 reset puts a stored holding outcome back to "not measured" ====
@@ -1091,9 +1312,10 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (C1c): derived_account_return_over is SECURITY DEFINER - it must run as its caller so the owner policy of allocator_equity_derived applies to a direct caller';
   END IF;
 
-  -- RED-UNDER: leave `authenticated` out of the batch's REVOKE (and out of the verify
-  --            block's role list).
--- RED-UNDER-M: {"arm":"C1d","apply":[{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"REVOKE ALL ON FUNCTION public.compute_bridge_outcome_deltas() FROM PUBLIC, anon, authenticated;","replace":"REVOKE ALL ON FUNCTION public.compute_bridge_outcome_deltas() FROM PUBLIC, anon;","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261102120000_bridge_outcome_holding_branch_derived.sql","find":"ARRAY['anon', 'authenticated']","replace":"ARRAY['anon']","occurrences":1}]}
+  -- RED-UNDER: grant the batch to `authenticated` as well (and leave it out of the verify
+  --            block's role list). A weaker REVOKE would not do: the earlier migration's revoke
+  --            survives CREATE OR REPLACE.
+-- RED-UNDER-M: {"arm":"C1d","apply":[{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"GRANT EXECUTE ON FUNCTION public.compute_bridge_outcome_deltas() TO service_role;","replace":"GRANT EXECUTE ON FUNCTION public.compute_bridge_outcome_deltas() TO service_role, authenticated;","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261224056500_outcome_batch_rescores_and_fills_windows.sql","find":"ARRAY['anon', 'authenticated']","replace":"ARRAY['anon']","occurrences":1}]}
   v_oid := to_regprocedure('public.compute_bridge_outcome_deltas()');
   FOREACH v_role IN ARRAY ARRAY['anon', 'authenticated'] LOOP
     IF has_function_privilege(v_role, v_oid, 'EXECUTE') THEN
@@ -1107,7 +1329,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (C1d): service_role cannot EXECUTE compute_bridge_outcome_deltas - the cron could not run it';
   END IF;
 
-  RAISE NOTICE 'ALL 14 ARMS EXECUTED (B1,B2,B3,B4,B5,B6,G1,G2,H1,W1,R1,R2,R3,C1): a holding outcome is measured on the account''s compounded flow-neutral derived returns over the days present, NULL where the curve does not cover the window, a row that measured nothing is counted failed and not stamped, a matured window is filled by a later run, aged rows cannot abort any branch of the batch, the D-06 reset touches holding rows only, and the three functions carry the intended privileges.';
+  RAISE NOTICE 'ALL 16 ARMS EXECUTED (B1,B2,B3,B4,B5,B6,G1,G2,H1,W1,W2,Q1,R1,R2,R3,C1): a holding outcome is measured on the account''s compounded flow-neutral derived returns over the days present, NULL where the curve does not cover the window, a row that measured nothing is counted failed and not stamped, a matured window is filled by a later run in all three branches, an allocator whose outcome landed is rescored once, aged rows cannot abort any branch of the batch, the D-06 reset touches holding rows only, and the three functions carry the intended privileges.';
 END $$;
 
 ROLLBACK;

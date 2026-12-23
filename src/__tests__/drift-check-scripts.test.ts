@@ -4818,7 +4818,8 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=51 and ARMS_FLOOR=925 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=51 and ARMS_FLOOR=927 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql): 51/925 -> 51/927. No file joined; test_bridge_outcome_deltas_derived.sql grew 14 -> 16 (`ALL 16 ARMS EXECUTED`).
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql): 50/902 -> 50/906. No file joined; test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (`ALL 12 ARMS EXECUTED`).
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030): 50/906 -> 51/925. test_strategy_owner_limits.sql joined with 18 arms, test_direct_database_access.sql 14 -> 15.
     // ⭐ CURRENCY 2026-12-23: Merged on top of 20261223050000 (+3 INTRO arms): 50/899 -> 50/902.
@@ -5187,7 +5188,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=925", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=927", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",
