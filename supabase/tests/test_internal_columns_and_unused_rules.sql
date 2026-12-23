@@ -10,8 +10,8 @@
 --   COLS-ANALYTICS   nor the five about the last computation in strategy_analytics.
 --   COLS-SERVER      service_role still reads all eleven.
 --   INVITE-UPDATE    no client role and no row policy can change an organisation invite.
---   LEGACY-REQUESTS  anon holds no write on verification_requests_legacy, and no policy offers its
---                    rows to a client who is not an admin.
+--   LEGACY-REQUESTS  neither client role reads or writes verification_requests_legacy, and no policy
+--                    offers its rows to a client who is not an admin.
 --
 -- pgTAP is NOT installed (CLAUDE.md): plain PL/pgSQL with RAISE. One transaction, ending in ROLLBACK.
 -- Usage: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_internal_columns_and_unused_rules.sql
@@ -85,15 +85,22 @@ BEGIN
   END IF;
 
   -- ===== ARM LEGACY-REQUESTS - the old verification requests are closed to clients =====
-  -- WHY: the public status page reads them on the server, by token.
-  -- RED-UNDER: hand a write back to anon.
-  -- RED-UNDER-M: {"arm":"LEGACY-REQUESTS","apply":[{"kind":"sql","stmt":"GRANT UPDATE ON TABLE public.verification_requests_legacy TO anon"}]}
-  IF EXISTS (SELECT 1 FROM pg_policy WHERE polrelid = 'public.verification_requests_legacy'::regclass
-                AND polname = 'verification_requests_legacy_public_token_select')
-     OR has_any_column_privilege('anon', 'public.verification_requests_legacy', 'INSERT')
-     OR has_any_column_privilege('anon', 'public.verification_requests_legacy', 'UPDATE')
-     OR has_table_privilege('anon', 'public.verification_requests_legacy', 'DELETE') THEN
-    RAISE EXCEPTION 'TEST FAILED (LEGACY-REQUESTS): the public row policy of verification_requests_legacy is back, or anon can write to the table';
+  -- WHY: the rows hold email addresses, tokens and results of people who asked for a check. The
+  -- dropped policy asked for no matching token, so a SELECT grant next to one like it would show
+  -- every row. No screen reads this table.
+  -- RED-UNDER: hand the read back to anon.
+  -- RED-UNDER-M: {"arm":"LEGACY-REQUESTS","apply":[{"kind":"sql","stmt":"GRANT SELECT ON TABLE public.verification_requests_legacy TO anon"}]}
+  SELECT string_agg(r.role || ' ' || p.verb, ', ' ORDER BY r.role, p.verb) INTO v_bad
+    FROM unnest(ARRAY['anon', 'authenticated']) AS r(role)
+    CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE']) AS p(verb)
+   WHERE CASE WHEN p.verb = 'DELETE' THEN has_table_privilege(r.role, 'public.verification_requests_legacy', 'DELETE')
+              ELSE has_any_column_privilege(r.role, 'public.verification_requests_legacy', p.verb) END;
+  SELECT concat_ws(', ', v_bad, string_agg('policy ' || polname, ', ' ORDER BY polname)) INTO v_bad
+    FROM pg_policy
+   WHERE polrelid = 'public.verification_requests_legacy'::regclass AND polpermissive AND polcmd IN ('r', '*')
+     AND polname NOT IN ('verification_requests_legacy_admin_select', 'verification_requests_service_all');
+  IF v_bad <> '' THEN
+    RAISE EXCEPTION 'TEST FAILED (LEGACY-REQUESTS): verification_requests_legacy is open to a client role again: %', v_bad;
   END IF;
 
   RAISE NOTICE 'ALL 5 ARMS EXECUTED (COLS-STRATEGY, COLS-ANALYTICS, COLS-SERVER, INVITE-UPDATE, LEGACY-REQUESTS)';

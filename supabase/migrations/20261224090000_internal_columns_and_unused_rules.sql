@@ -15,7 +15,7 @@
 --    did not limit which columns an answer may change. No step of the organisation screens works
 --    today, so nothing in use depends on it.
 -- C. verification_requests_legacy: the SELECT policy for public links goes, and anon's unused
---    write privileges. The status route reads the table with the service role.
+--    write privileges. No screen reads this table; the status route uses the newer one.
 --
 -- ⛔ DELIBERATELY NO DATA-READING STEP: only the catalogue is read, so the schema-only shared TEST
 -- database behaves exactly like PROD.
