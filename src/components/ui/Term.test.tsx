@@ -95,7 +95,7 @@ describe("Term (Form A trigger)", () => {
       "rounded-sm",
       "focus-visible:outline-none",
       "focus-visible:ring-2",
-      "focus-visible:ring-accent/50",
+      "focus-visible:ring-accent",
       "print:no-underline",
     ]) {
       expect(cls.split(/\s+/)).toContain(required);

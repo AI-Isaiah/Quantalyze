@@ -108,7 +108,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
       <Card>
         <h2 className="text-lg font-semibold text-text-primary mb-4">Role</h2>
         <div
-          className="flex items-center gap-3 rounded-lg border border-border bg-surface-muted px-4 py-3"
+          className="flex items-center gap-3 rounded-lg border border-border bg-page px-4 py-3"
           data-testid="profile-role-readonly"
         >
           <span className="text-sm font-medium text-text-primary">

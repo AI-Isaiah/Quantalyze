@@ -45,7 +45,7 @@ export function PlainTerms({ children }: { children: ReactNode }) {
 }
 
 const FORM_A_CLASSES =
-  "cursor-help underline decoration-dotted decoration-1 decoration-text-muted underline-offset-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 print:no-underline";
+  "cursor-help underline decoration-dotted decoration-1 decoration-text-muted underline-offset-2 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent print:no-underline";
 
 export function Term({
   k,
