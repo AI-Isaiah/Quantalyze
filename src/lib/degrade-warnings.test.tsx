@@ -253,6 +253,8 @@ const SAMPLES = {
   // 199-05 Task 3: the inventory entries. Five are marker-only (the surface keeps its own
   // JSX, the registry records its class and surface); the alerts line renders from the registry.
   "allocation.first-sync": { args: undefined, labels: [], days: [] },
+  // Phase 293 plan 07 (EXPO-03): the decomposition while the capital levels are not known.
+  "allocation.risk.decomposition-pending": { args: undefined, labels: [], days: [] },
   "allocation.onboarding": { args: undefined, labels: [], days: [] },
   "allocation.alerts-unverified": { args: undefined, labels: [], days: [] },
   "allocation.holdings-unpriced-check-failed": { args: undefined, labels: [], days: [] },

@@ -148,3 +148,95 @@ describe("RiskDecomposition - capital-share weights (EXPO-03)", () => {
     expect(tableRows()).toEqual([[LABEL_1, "100.0%", "100.0%"]]);
   });
 });
+
+const PENDING = "The risk decomposition appears after the next daily recompute.";
+const EMPTY = "No strategy data for risk decomposition";
+const oneKey = { perKeyReturnsByApiKeyId: { [K1]: SERIES_1 }, contributingApiKeyIds: [K1] };
+
+const barCount = (container: HTMLElement) =>
+  container.querySelectorAll(".recharts-bar-rectangle").length;
+
+// A split drawn from equal weights or from holdings looks as real as a true one.
+// When the capital is not known the widget has to say so instead.
+describe("RiskDecomposition - capital not known, or not usable", () => {
+  it.each([
+    ["null", null],
+    ["absent", undefined],
+  ])("two keys, capital levels %s: the pending line, and no split at all", (_state, keyTerminals) => {
+    const { container } = draw(book({ keyTerminals }));
+    const line = container.querySelector(
+      '[data-degrade-id="allocation.risk.decomposition-pending"]',
+    );
+    expect(container.textContent).toBe(PENDING);
+    expect(line?.textContent).toBe(PENDING);
+    expect(barCount(container)).toBe(0);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("one key, capital levels not known: it is the whole allocation, 100.0% of the capital and of the risk", () => {
+    const { container } = draw(book({ ...oneKey, keyTerminals: null }));
+    expect(tableRows()).toEqual([[LABEL_1, "100.0%", "100.0%"]]);
+    expect(barCount(container)).toBe(1);
+  });
+
+  it("one key with a capital level reads the same", () => {
+    const { container } = draw(
+      book({ ...oneKey, keyTerminals: [terminal(K1, 60_000)] }),
+    );
+    expect(tableRows()).toEqual([[LABEL_1, "100.0%", "100.0%"]]);
+    expect(barCount(container)).toBe(1);
+  });
+
+  it("two keys with exactly equal capital get equal weights, in label order", () => {
+    // The payload order is reversed, so only the label can put Binance first.
+    draw(
+      book({
+        perKeyReturnsByApiKeyId: { [K2]: SERIES_2, [K1]: SERIES_1 },
+        keyTerminals: [terminal(K2, 50_000), terminal(K1, 50_000)],
+      }),
+    );
+    expect(tableRows()).toEqual([
+      [LABEL_1, "50.0%", "50.0%"],
+      [LABEL_2, "50.0%", "50.0%"],
+    ]);
+  });
+
+  it("a key whose capital is 0 stays in the table at 0.0%", () => {
+    draw(book({ keyTerminals: [terminal(K1, 60_000), terminal(K2, 0)] }));
+    expect(tableRows()).toEqual([
+      [LABEL_1, "100.0%", "100.0%"],
+      [LABEL_2, "0.0%", "0.0%"],
+    ]);
+  });
+
+  it.each([
+    ["sums to 0", 0, 0],
+    ["is negative for one key", 60_000, -10_000],
+    // 1e308 + 1e308 is past the largest double, so the sum is Infinity.
+    ["sums past the largest number", 1e308, 1e308],
+  ])("capital that %s: the shipped empty line, never equal weights", (_why, level1, level2) => {
+    const { container } = draw(
+      book({ keyTerminals: [terminal(K1, level1), terminal(K2, level2)] }),
+    );
+    expect(container.textContent).toBe(EMPTY);
+  });
+
+  it("a level that is not a number draws no split", () => {
+    // The capital reader and the widget's payload check both refuse it first.
+    const { container } = draw(
+      book({ keyTerminals: [terminal(K1, 60_000), terminal(K2, NaN)] }),
+    );
+    expect(barCount(container)).toBe(0);
+    expect(screen.queryByRole("table")).toBeNull();
+  });
+
+  it("no key with returns: the shipped empty line, whether or not the capital is known", () => {
+    for (const keyTerminals of [null, [terminal(K1, 60_000)]]) {
+      const { container, unmount } = draw(
+        book({ perKeyReturnsByApiKeyId: {}, keyTerminals }),
+      );
+      expect(container.textContent).toBe(EMPTY);
+      unmount();
+    }
+  });
+});

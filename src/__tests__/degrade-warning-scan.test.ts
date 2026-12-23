@@ -183,6 +183,14 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     reason:
       "degrade: every S3 line renders registry text through DegradeLine inside its own <p> (muted, not role=status), so the file has no warning styling of its own",
   },
+  // Phase 293 plan 07 (EXPO-03; 288 S7): the risk decomposition's pending line, through
+  // DegradeLine in the widget's own empty-state container, which has no warning styling.
+  [`${A}/widgets/risk/RiskDecomposition.tsx`]: {
+    tripHits: 0,
+    ids: ["allocation.risk.decomposition-pending"],
+    reason:
+      "in_progress: with two or more keys and no capital levels the widget says when the decomposition appears, instead of splitting the risk by weights it does not have",
+  },
   // 199-05 Task 3: the six files whose warning is registered, marker only (the shared
   // banners do not forward data-* props, so the marker sits on an element the file owns).
   [`${A}/EmptyState.tsx`]: {
