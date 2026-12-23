@@ -7,6 +7,7 @@ import {
   readLatestWizardDraft,
 } from "@/lib/wizard/draft-query";
 import { holdCapture } from "@/lib/hold-capture";
+import { isUuid } from "@/lib/utils";
 import { WizardClient } from "./WizardClient";
 
 /**
@@ -36,7 +37,7 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 
 interface WizardPageProps {
-  searchParams: Promise<{ source?: string }>;
+  searchParams: Promise<{ source?: string; draft?: string | string[] }>;
 }
 
 export default async function WizardPage({ searchParams }: WizardPageProps) {
@@ -52,6 +53,9 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
   // to remount the subtree when the query string crosses the branch.
   const sp = await searchParams;
   const source: "api" | "csv" = sp?.source === "csv" ? "csv" : "api";
+
+  // Which draft to resume, from the banner on /strategies. Anything that is not an id is ignored.
+  const draftId = isUuid(sp?.draft) ? sp.draft : undefined;
 
   const supabase = await createClient();
 
@@ -100,7 +104,7 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
   // existed. The failed draft is never handed to WizardClient, so it stays out of finalize.
   let draftReadFailed = false;
   try {
-    const read = await readLatestWizardDraft(supabase, user.id, holdCapture);
+    const read = await readLatestWizardDraft(supabase, user.id, holdCapture, draftId);
     ({ draft, kind } = read);
     draftReadFailed = read.error !== null;
   } catch (err) {
@@ -155,9 +159,9 @@ export default async function WizardPage({ searchParams }: WizardPageProps) {
           We couldn&apos;t load your saved draft. Reload to try again.
         </p>
       ) : null}
-      <Suspense key={source} fallback={null}>
+      <Suspense key={`${source}:${draftId ?? ""}`} fallback={null}>
         <WizardClient
-          key={source}
+          key={`${source}:${draftId ?? ""}`}
           initialDraft={initialDraft}
           initialDraftKind={initialDraftKind}
         />

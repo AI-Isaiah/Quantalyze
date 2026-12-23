@@ -153,7 +153,8 @@ export function ProfileTabs({
           for every role, like its trigger (Phase 200 D-06), and is null-safe
           inside, so the trigger never points at a missing panel when
           `exchanges` is absent. */}
-      <TabsContent value="personal">
+      {/* Kept mounted, only hidden, so text typed here survives a look at another tab. */}
+      <TabsContent value="personal" forceMount className="data-[state=inactive]:hidden">
         <ProfileForm profile={profile} />
       </TabsContent>
       {isAllocator && (

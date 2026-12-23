@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import Link from "next/link";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { CsvEscapeHatchCard } from "./CsvEscapeHatchCard";
 import {
   formatKeyError,
   recogniseSeamErrorCode,
@@ -193,7 +194,7 @@ const EXCHANGES: ExchangeOption[] = [
 // scope endpoint, so we cannot PROBE scope the way the ccxt scope-rejection claim
 // implies — say the structural facts instead, never a false verified-scope claim.
 const SFOX_REJECT_ATOM_BODY =
-  "sFOX keys are used read-only by our adapter — no order or withdraw path exists. sFOX exposes no per-key scope endpoint, so mint a READ-ONLY token.";
+  "We only read from sFOX: there is no way to trade or withdraw through us. sFOX does not tell us what a key may do, so create a read-only token.";
 
 // Phase 138 / MT5UI-01 (UI-SPEC Delta 2): the mt5 honest "what we reject" atom.
 // MT5 accounts carry a master password (can trade) and a separate investor
@@ -1834,7 +1835,7 @@ export function ConnectKeyStep({
                   key={ex.id}
                   type="button"
                   onClick={() => onSelectExchange(ex.id)}
-                  className={`rounded-md border px-4 py-3 text-left transition-colors ${
+                  className={`rounded-lg border px-4 py-3 text-left transition-colors ${
                     active
                       ? "border-accent bg-accent/5"
                       : "border-border bg-white hover:border-accent/50"
@@ -1843,7 +1844,7 @@ export function ConnectKeyStep({
                   data-testid={`wizard-exchange-${ex.id}`}
                 >
                   <p className="text-body font-semibold text-text-primary">{ex.name}</p>
-                  <p className="mt-1 text-micro text-text-secondary">{ex.caption}</p>
+                  <p className="mt-1 text-caption text-text-secondary">{ex.caption}</p>
                 </button>
               );
             })}
@@ -1860,6 +1861,8 @@ export function ConnectKeyStep({
             </Link>
           </p>
         </fieldset>
+
+        <CsvEscapeHatchCard />
 
         <Input
           label={keyLabel}
@@ -2055,23 +2058,6 @@ export function ConnectKeyStep({
             {submitting ? "Validating..." : "Validate key and continue"}
           </Button>
         </div>
-
-        {/* Phase 15 follow-up (2026-05-07): the CSV branch shipped without a
-            GUI entry point — only reachable via direct URL — so founders
-            with a track-record CSV but no exchange API key had no way in.
-            This is the bridge: a quiet inline link from the API wizard's
-            first step to the CSV branch. Same wizard chrome, just a
-            different first-step component. */}
-        <p className="pt-2 text-caption text-text-muted">
-          Don&apos;t have an API key yet?{" "}
-          <Link
-            href="/strategies/new/wizard?source=csv"
-            className="font-medium text-accent underline-offset-4 hover:underline"
-            data-testid="wizard-csv-branch-link"
-          >
-            Upload a CSV track record instead →
-          </Link>
-        </p>
       </form>
     </section>
   );

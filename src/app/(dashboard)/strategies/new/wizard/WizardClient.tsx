@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { RequestCallModal } from "@/app/(marketing)/for-quants/RequestCallModal";
 import { WizardChrome, WIZARD_STEPS_CSV } from "./WizardChrome";
 import {
@@ -389,6 +390,12 @@ export function WizardClient({
    */
   const [dedupedHeldOnly, setDedupedHeldOnly] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Phase 315: a refused delete closed the dialog, so the draft looked deleted.
+  const [deleteState, setDeleteState] = useState<"idle" | "busy" | "failed">("idle");
+  const closeDeleteDialog = () => {
+    setConfirmDelete(false);
+    setDeleteState("idle");
+  };
   const [requestCallOpen, setRequestCallOpen] = useState(false);
   const wizardStartFiredRef = useRef(false);
 
@@ -1208,6 +1215,7 @@ export function WizardClient({
       return;
     }
 
+    setDeleteState("busy");
     trackForQuantsEventClient("wizard_delete_draft", {
       wizard_session_id: wizardSessionId,
       strategy_id: strategyId,
@@ -1230,6 +1238,7 @@ export function WizardClient({
           // 109 manager-guarded /strategies route.
           clearWizardState();
           setConfirmDelete(false);
+          setDeleteState("idle");
           setShowResumeBanner(false);
           if (isContribution) onClose?.();
           else router.push("/strategies");
@@ -1244,14 +1253,15 @@ export function WizardClient({
         setSyncSnapshot(null);
         setMetadataDraft(null);
         setConfirmDelete(false);
+        setDeleteState("idle");
         setShowResumeBanner(false);
       } else {
         console.error("[wizard] delete draft failed:", res.status, await res.text().catch(() => ""));
-        setConfirmDelete(false);
+        setDeleteState("failed");
       }
     } catch (err) {
       console.error("[wizard] delete draft threw:", err);
-      setConfirmDelete(false);
+      setDeleteState("failed");
     }
   }, [strategyId, wizardSessionId, source, router, isContribution, onClose]);
 
@@ -1926,19 +1936,36 @@ export function WizardClient({
 
       <Modal
         open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
+        onClose={closeDeleteDialog}
+        busy={deleteState === "busy"}
         title="Delete this draft?"
       >
         <p className="text-body text-text-secondary">
           Your draft and its linked API key will be removed. You will start over
           from step 1.
         </p>
+        {deleteState === "failed" && (
+          <div className="mt-3">
+            <FormError>
+              The draft was not deleted. It is still here. Check your connection
+              and try again.
+            </FormError>
+          </div>
+        )}
         <div className="mt-4 flex justify-end gap-3">
-          <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+          <Button
+            variant="secondary"
+            onClick={closeDeleteDialog}
+            disabled={deleteState === "busy"}
+          >
             Cancel
           </Button>
-          <Button variant="danger" onClick={handleDeleteDraft}>
-            Delete draft
+          <Button
+            variant="danger"
+            onClick={handleDeleteDraft}
+            disabled={deleteState === "busy"}
+          >
+            {deleteState === "busy" ? "Deleting…" : "Delete draft"}
           </Button>
         </div>
       </Modal>

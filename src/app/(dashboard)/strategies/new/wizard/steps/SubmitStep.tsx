@@ -758,7 +758,7 @@ export function SubmitStep({
         id="wizard-submit-heading"
         className="font-sans text-h3 font-semibold text-text-primary"
       >
-        {isContribution ? "Review and add" : "Review and submit"}
+        {isContribution ? "Add to your strategies" : "Submit for review"}
       </h2>
       <p className="mt-2 text-body text-text-secondary">
         {isContribution
@@ -827,7 +827,7 @@ export function SubmitStep({
           <WizardErrorEnvelope
             envelope={errorEnvelope}
             contactDraftId={strategyId}
-            onRetry={() => setErrorCode(null)}
+            onRetry={() => void handleSubmit()}
           />
         </div>
       )}

@@ -135,7 +135,7 @@ describe("[APPLY-02] ReviewStep — API branch recap", () => {
     // The CTA advances to SubmitStep (which carries the real finalize verb);
     // it must NOT claim to "Create strategy" — that would be a button-that-
     // says-create-but-doesn't (WR-01).
-    expect(cta).toHaveTextContent("Continue to create");
+    expect(cta).toHaveTextContent("Continue to submit");
     expect(screen.queryByText("Create strategy")).toBeNull();
     expect(screen.queryByText("Submit strategy")).toBeNull();
   });

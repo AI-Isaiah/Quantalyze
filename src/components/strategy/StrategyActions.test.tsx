@@ -88,7 +88,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     // The status update fires first…
     await waitFor(() =>
@@ -132,7 +132,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     await waitFor(() => expect(mockRouterRefresh).toHaveBeenCalled());
 
@@ -156,7 +156,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     // Gate copy appears; no status update and no notify POST fire.
     expect(
@@ -222,7 +222,7 @@ describe("<StrategyActions> — a refused update is shown", () => {
   it("a refused submit says so and does not notify the founder", async () => {
     const fetchSpy = vi.spyOn(global, "fetch");
     render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "The strategy was not submitted. Try again.",
     );
@@ -234,7 +234,7 @@ describe("<StrategyActions> — a refused update is shown", () => {
     mockEq.mockReturnValue({ select: async () => ({ data: [], error: null }) });
     const fetchSpy = vi.spyOn(global, "fetch");
     render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     expect(fetchSpy).not.toHaveBeenCalled();
   });
@@ -252,7 +252,7 @@ describe("<StrategyActions> — a refused update is shown", () => {
 
   it("a refused resubmission of an archived strategy says so", async () => {
     render(<StrategyActions strategyId={STRATEGY_ID} status="archived" />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     expect((await screen.findByRole("alert")).textContent).toBe(
       "The strategy was not submitted. Try again.",
     );
@@ -264,7 +264,7 @@ describe("<StrategyActions> — an unanswered founder notice is reported", () =>
     const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     vi.spyOn(global, "fetch").mockResolvedValue(new Response(null, { status: 429 }));
     render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     await waitFor(() =>
       expect(errorSpy).toHaveBeenCalledWith(
         "[StrategyActions] founder-submission notify failed:",
@@ -277,7 +277,7 @@ describe("<StrategyActions> — an unanswered founder notice is reported", () =>
 describe("<StrategyActions> — the data gate states only what the product does", () => {
   it("makes no claim about interviews and sends a CSV to the page that can take one", () => {
     render(<StrategyActions strategyId={STRATEGY_ID} status="draft" />);
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
     const dialog = screen.getByRole("dialog");
     expect(dialog.textContent).not.toMatch(/3x|interviews|significantly/i);
     fireEvent.click(

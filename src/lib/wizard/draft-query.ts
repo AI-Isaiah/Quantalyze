@@ -198,13 +198,17 @@ export async function readLatestWizardDraft(
   supabase: SupabaseClient,
   userId: string,
   hold?: (capture: Promise<unknown>) => void,
+  /** Resume this draft instead of the newest one. It is still the caller's own draft or nothing. */
+  draftId?: string,
 ): Promise<WizardDraftRead> {
-  const { data: draft, error } = await supabase
+  let query = supabase
     .from("strategies")
     .select(WIZARD_DRAFT_COLUMNS)
     .eq("user_id", userId)
     .eq("source", "wizard")
-    .eq("status", "draft")
+    .eq("status", "draft");
+  if (draftId !== undefined) query = query.eq("id", draftId);
+  const { data: draft, error } = await query
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

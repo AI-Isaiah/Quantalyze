@@ -1424,6 +1424,24 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     );
   });
 
+  // Phase 315: a refused delete closed the dialog, so the draft looked deleted.
+  it("a refused delete keeps the dialog open and says the draft is still there", async () => {
+    resumeOverrides = { showResumeBanner: true };
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 500 }));
+
+    render(<WizardClient initialDraft={DRAFT} />);
+    fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
+    await waitFor(() => expect(confirmDialogIsOpen()).toBe(true));
+    const dialog = screen
+      .getByText(/Delete this draft\?/i)
+      .closest("dialog") as HTMLDialogElement;
+    fireEvent.click(within(dialog).getByRole("button", { name: "Delete draft" }));
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("The draft was not deleted.");
+    expect(confirmDialogIsOpen()).toBe(true);
+  });
+
   // ⚠️ RE-ARGUED 161-04 / WIZERR-02. This slot held "ANTI-REGRESSION — the
   // INTENTIONAL delete path is untouched and still deletes", which pinned that
   // TRAP-4 had not over-corrected by routing `onTryAnotherKey` through the

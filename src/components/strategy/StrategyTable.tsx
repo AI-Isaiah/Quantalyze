@@ -2309,7 +2309,9 @@ export function StrategyTable({
                     (strategies.length > 0 || placeholders.length === 0) && (
                     <tr>
                       <td colSpan={emptyRowColSpan} className="px-4 py-8 text-center text-text-muted">
-                        No strategies match your filters.
+                        {strategies.length > 0
+                          ? "No strategies match your filters."
+                          : "No strategies here yet."}
                         {notShownStatus}
                       </td>
                     </tr>

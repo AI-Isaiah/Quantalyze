@@ -82,10 +82,10 @@ const DRAFT: InitialDraft = {
   asset_class: null,
 };
 
-async function renderPage(source?: string) {
+async function renderPage(source?: string, draft?: string) {
   const mod = await import("./page");
   const ui = await mod.default({
-    searchParams: Promise.resolve(source ? { source } : {}),
+    searchParams: Promise.resolve({ ...(source && { source }), ...(draft && { draft }) }),
   });
   render(ui);
   return clientPropsSpy.mock.calls.at(-1)?.[0] as
@@ -98,6 +98,14 @@ describe("[154 / WIZCONT-01] /strategies/new/wizard — the page applies the bra
     vi.clearAllMocks();
     getUserMock.mockResolvedValue({ data: { user: { id: USER_ID } } });
     readDraftMock.mockResolvedValue({ draft: null, kind: null, error: null });
+  });
+
+  // Phase 315: the banner on /strategies lists every draft, so the link says which one.
+  it("asks for the draft the link names, and ignores a value that is not an id", async () => {
+    await renderPage(undefined, DRAFT.id);
+    expect(readDraftMock.mock.calls.at(-1)?.[3]).toBe(DRAFT.id);
+    await renderPage(undefined, "../admin");
+    expect(readDraftMock.mock.calls.at(-1)?.[3]).toBeUndefined();
   });
 
   it("forwards the draft AND its kind on the branch it belongs to", async () => {

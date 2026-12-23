@@ -768,7 +768,7 @@ export function CsvSubmitStep({
         <div className="mt-4">
           <WizardErrorEnvelope
             envelope={seamEnvelope}
-            onRetry={() => setSeamEnvelope(null)}
+            onRetry={() => void handleSubmit()}
           />
         </div>
       )}

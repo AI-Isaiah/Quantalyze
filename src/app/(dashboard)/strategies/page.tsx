@@ -1,6 +1,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { StrategyActions } from "@/components/strategy/StrategyActions";
 import { ShareableLink } from "@/components/strategy/ShareableLink";
@@ -68,7 +68,6 @@ import {
 import { withPublishedOrOwner } from "@/lib/visibility";
 import { PendingIntros } from "@/components/strategy/PendingIntros";
 import { readAllPages } from "@/lib/read-all-pages";
-import Link from "next/link";
 import { ContactPointerText } from "@/components/contact/ContactPointerText";
 import { contactHref } from "@/lib/contact";
 import { redirect } from "next/navigation";
@@ -479,7 +478,10 @@ function captureProbeThrows(throws: readonly unknown[]): void {
  * `searchParams` is a Promise in Next 16.
  */
 interface StrategiesPageProps {
-  searchParams: Promise<{ wizard_submitted?: string | string[] }>;
+  searchParams: Promise<{
+    wizard_submitted?: string | string[];
+    strategy_saved?: string | string[];
+  }>;
 }
 
 // 170.1.1 D-06: distinct from /my-strategies ("My strategies" tab title, "My Strategies" H1).
@@ -489,7 +491,7 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // D-07 / T-170.1-19: only the exact string "1" shows the status line. The
   // value is compared and never echoed, so a forged param can show only the
   // fixed sentence. An array (`?wizard_submitted=1&wizard_submitted=1`) is not "1".
-  const { wizard_submitted } = await searchParams;
+  const { wizard_submitted, strategy_saved } = await searchParams;
   const justSubmitted = wizard_submitted === "1";
 
   const supabase = await createClient();
@@ -607,7 +609,10 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // invariant while closing the dogfood UX gap (2026-05-21).
   // Manager and `both` only (CD-10): an allocator-only viewer has no banner, so
   // the read is not made at all rather than made and thrown away.
-  const { data: wizardDraft } = isManager
+  //
+  // Phase 315: every draft, not only the newest. A manager with two rejected
+  // strategies saw the feedback for one, and nothing said the other existed.
+  const { data: draftRows, error: draftsError } = isManager
     ? await supabase
         .from("strategies")
         .select("id, name, created_at, review_note")
@@ -615,9 +620,18 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
         .eq("source", "wizard")
         .eq("status", "draft")
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle()
-    : { data: null };
+        .limit(20)
+    : { data: null, error: null };
+  if (draftsError) {
+    console.error("[strategies/page] wizard draft read failed", draftsError.message);
+    captureToSentry(new Error(draftsError.message), {
+      tags: { route: "strategies/page", stage: "wizard-drafts" },
+    });
+  }
+  // Feedback waiting for an answer comes first.
+  const wizardDrafts = [...(draftRows ?? [])].sort(
+    (a, b) => Number(Boolean(b.review_note)) - Number(Boolean(a.review_note)),
+  );
 
   // M-0255: a rejected wizard draft is the SAME hidden row (source='wizard',
   // status='draft') but with review_note set by the admin reject path. The
@@ -626,7 +640,6 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // surfaced (and the cleanup cron would CASCADE-delete it). Surface it here in
   // the banner instead, preserving the StrategyForm-routing safety invariant
   // (the Resume CTA targets the wizard, which understands wizard state).
-  const wizardDraftRejected = Boolean(wizardDraft?.review_note);
 
   const strategyIds = strategies?.map((s) => s.id) ?? [];
 
@@ -1522,9 +1535,7 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
           isManager ? (
             // Phase 200 D-12: the manager's ONE entry point to add a strategy,
             // straight to the wizard (`/strategies/new` is only a redirect now).
-            <Link href="/strategies/new/wizard">
-              <Button>Add a strategy</Button>
-            </Link>
+            <ButtonLink href="/strategies/new/wizard">Add a strategy</ButtonLink>
           ) : undefined
         }
       />
@@ -1547,6 +1558,16 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
         </p>
       )}
 
+      {/* Phase 315: the edit form lands here, and nothing said that it had saved. */}
+      {strategy_saved === "1" && (
+        <p
+          role="status"
+          className="mb-4 border border-border bg-surface px-4 py-3 text-small text-text-primary"
+        >
+          Your changes are saved.
+        </p>
+      )}
+
       {isManager && introsUnreadable && (
         <p
           data-testid="strategies-intros-unreadable"
@@ -1563,56 +1584,51 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
         <PendingIntros requests={introRequests as Parameters<typeof PendingIntros>[0]["requests"]} />
       )}
 
-      {isManager && wizardDraft && (
-        <Card
-          data-testid="wizard-draft-resume-banner"
-          data-rejected={wizardDraftRejected ? "true" : "false"}
-          // 2026-10-09 Phase 170.7 D-08: review feedback is recoverable -> amber (DESIGN.md colour gate)
-          className={
-            wizardDraftRejected
-              ? "mb-3 border-warning/40 bg-warning/5"
-              : "mb-3 border-accent/40 bg-accent/5"
-          }
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex-1 min-w-0">
-              {wizardDraftRejected ? (
-                <>
-                  <p className="text-sm font-medium text-text-primary">
-                    Your strategy submission was sent back for changes.
-                  </p>
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    {wizardDraft.name
-                      ? `"${wizardDraft.name}" needs revisions before it can be published.`
-                      : "Your draft needs revisions before it can be published."}
-                  </p>
-                  {/* No fill, no padding of its own: it sits on the shell's single
-                      bg-warning/5 layer (4.68:1); a second layer is 4.39:1 (AD-06). */}
+      {wizardDrafts.map((draft) => {
+        const rejected = Boolean(draft.review_note);
+        return (
+          <Card
+            key={draft.id}
+            data-testid="wizard-draft-resume-banner"
+            data-rejected={rejected ? "true" : "false"}
+            // 2026-10-09 Phase 170.7 D-08: review feedback is recoverable -> amber (DESIGN.md colour gate)
+            className={
+              rejected
+                ? "mb-3 border-warning/40 bg-warning/5"
+                : "mb-3 border-accent/40 bg-accent/5"
+            }
+          >
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                <p className="text-sm font-medium text-text-primary">
+                  {rejected
+                    ? "Your strategy submission was sent back for changes."
+                    : "You have an unfinished strategy draft."}
+                </p>
+                <p className="mt-0.5 text-xs text-text-muted">
+                  {rejected
+                    ? draft.name
+                      ? `"${draft.name}" needs revisions before it can be published.`
+                      : "Your draft needs revisions before it can be published."
+                    : draft.name
+                      ? `"${draft.name}" — started ${formatDay(draft.created_at)}. Drafts expire after 30 days.`
+                      : `Started ${formatDay(draft.created_at)}. Drafts expire after 30 days.`}
+                </p>
+                {/* No fill, no padding of its own: it sits on the shell's single
+                    bg-warning/5 layer (4.68:1); a second layer is 4.39:1 (AD-06). */}
+                {rejected && (
                   <p className="mt-2 text-xs text-warning">
-                    Review feedback: {wizardDraft.review_note}
+                    Review feedback: {draft.review_note}
                   </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm font-medium text-text-primary">
-                    You have an unfinished strategy draft.
-                  </p>
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    {wizardDraft.name
-                      ? `"${wizardDraft.name}" — started ${formatDay(wizardDraft.created_at)}. Drafts expire after 30 days.`
-                      : `Started ${formatDay(wizardDraft.created_at)}. Drafts expire after 30 days.`}
-                  </p>
-                </>
-              )}
+                )}
+              </div>
+              <ButtonLink size="sm" href={`/strategies/new/wizard?draft=${draft.id}`}>
+                {rejected ? "Revise & resubmit" : "Resume draft"}
+              </ButtonLink>
             </div>
-            <Link href="/strategies/new/wizard">
-              <Button size="sm">
-                {wizardDraftRejected ? "Revise & resubmit" : "Resume draft"}
-              </Button>
-            </Link>
-          </div>
-        </Card>
-      )}
+          </Card>
+        );
+      })}
 
       {/* UI-SPEC read-failure order: the list read's own card replaces the table
           below; this line is the placeholder-key read's. One muted line, above
@@ -1649,14 +1665,14 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
           // Phase 199 plan 16 (D-04): one registry id for the manager's empty card, in
           // both its variants (a draft in progress, or nothing at all).
           <Card className="text-center py-12" data-degrade-id="strategies.empty">
-            {wizardDraft ? (
+            {wizardDrafts.length > 0 ? (
               <>
                 <p className="text-text-muted mb-4">
                   No published strategies yet — but you have a draft in progress.
                 </p>
-                <Link href="/strategies/new/wizard">
-                  <Button>Resume your draft</Button>
-                </Link>
+                <ButtonLink href={`/strategies/new/wizard?draft=${wizardDrafts[0].id}`}>
+                  Resume your draft
+                </ButtonLink>
               </>
             ) : (
               // D-12 / LEAN-04: no second create control. The header's

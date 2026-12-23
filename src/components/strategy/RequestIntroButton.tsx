@@ -263,10 +263,11 @@ export function RequestIntroButton({
             </p>
             <Textarea
               ref={messageRef}
+              label="Message (optional)"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={3}
-              placeholder="What are you looking for? (optional)"
+              placeholder="What are you looking for?"
               className="mb-4"
             />
 
@@ -279,12 +280,13 @@ export function RequestIntroButton({
                 aria-expanded={mandateOpen}
               >
                 <span
+                  aria-hidden="true"
                   className={cn(
                     "inline-block text-xs transition-transform",
                     mandateOpen ? "rotate-90" : "rotate-0",
                   )}
                 >
-                  ▶
+                  →
                 </span>
                 Add mandate context (optional)
               </button>
@@ -292,10 +294,11 @@ export function RequestIntroButton({
               {mandateOpen && (
                 <div className="mt-3 space-y-3">
                   <Textarea
+                    label="Mandate details"
                     value={mandateFreeform}
                     onChange={(e) => setMandateFreeform(e.target.value)}
                     rows={2}
-                    placeholder="Mandate details: horizon, constraints, preferred styles..."
+                    placeholder="Horizon, constraints, preferred styles"
                     maxLength={2000}
                   />
 
@@ -369,7 +372,7 @@ export function RequestIntroButton({
               )}
             </div>
 
-            {error && <p className="text-sm text-negative mb-4">{error}</p>}
+            {error && <p role="alert" className="text-sm text-negative mb-4">{error}</p>}
             <div className="flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setOpen(false)}>
                 Close without sending

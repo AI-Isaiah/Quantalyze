@@ -97,7 +97,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           onClick={handleSubmitForReview}
           disabled={loading}
         >
-          {loading ? "Submitting..." : "Submit for Review"}
+          {loading ? "Submitting..." : "Submit for review"}
         </Button>
 
         <Modal
@@ -206,7 +206,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           onClick={submitForReview}
           disabled={loading}
         >
-          {loading ? "Submitting..." : "Submit for Review"}
+          {loading ? "Submitting..." : "Submit for review"}
         </Button>
       </>
     );

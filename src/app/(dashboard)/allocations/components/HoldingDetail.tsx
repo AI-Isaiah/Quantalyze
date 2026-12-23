@@ -273,6 +273,7 @@ export function HoldingDetail({
             <div>
               {noteEditing ? (
                 <textarea
+                  aria-label="Your note on this holding"
                   value={noteDraft}
                   onChange={(e) => setNoteDraft(e.target.value)}
                   onBlur={onNoteBlur}

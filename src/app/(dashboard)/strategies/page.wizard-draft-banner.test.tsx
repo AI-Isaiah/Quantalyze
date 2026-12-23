@@ -165,6 +165,7 @@ const state = vi.hoisted(() => ({
   user: null as { id: string } | null,
   publishedStrategies: [] as MockStrategyRow[],
   wizardDraft: null as MockDraftRow | null,
+  moreDrafts: [] as MockDraftRow[],
 }));
 
 vi.mock("@/lib/supabase/server", () => ({
@@ -226,7 +227,13 @@ vi.mock("@/lib/supabase/server", () => ({
         },
         or: () => builder,
         in: () => builder,
-        limit: () => builder,
+        limit: () => ({
+          then: (onF: (v: { data: unknown; error: unknown }) => unknown) =>
+            Promise.resolve({
+              data: isDraftQuery ? [state.wizardDraft, ...state.moreDrafts].filter(Boolean) : [],
+              error: null,
+            }).then(onF),
+        }),
         order: () => builder,
         maybeSingle: async () => {
           if (isDraftQuery) {
@@ -443,6 +450,28 @@ describe("StrategiesPage — a rejected wizard draft's banner is amber (170.7 D-
     // Copy and the button are unchanged.
     expect(banner.textContent).toContain("Your strategy submission was sent back for changes.");
     expect(banner.textContent).toContain("Revise & resubmit");
+  });
+
+  // Phase 315: only the newest draft was read, so the second strategy that was sent back
+  // showed neither its feedback nor that it existed.
+  it("shows every draft, the ones with feedback first, each with its own way in", async () => {
+    const at = "2026-05-21T12:00:00Z";
+    state.wizardDraft = { id: "draft-new", name: "Newest", created_at: at };
+    state.moreDrafts = [
+      { id: "draft-a", name: "Alpha", created_at: at, review_note: "Longer record" },
+      { id: "draft-b", name: "Beta", created_at: at, review_note: "Name the markets" },
+    ];
+    const container = await renderPage();
+    state.moreDrafts = [];
+    const banners = Array.from(
+      container.querySelectorAll("[data-testid='wizard-draft-resume-banner']"),
+    );
+    expect(banners.map((b) => b.querySelector("a")?.getAttribute("href"))).toEqual([
+      "/strategies/new/wizard?draft=draft-a",
+      "/strategies/new/wizard?draft=draft-b",
+      "/strategies/new/wizard?draft=draft-new",
+    ]);
+    expect(banners[1].textContent).toContain("Review feedback: Name the markets");
   });
 
   it("keeps the unfinished-draft banner accent, not amber", async () => {

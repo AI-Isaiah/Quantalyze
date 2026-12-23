@@ -162,7 +162,7 @@ describe("deriveWizardResumeOverrides — pure LS-derivation helper", () => {
       expect(out.step).toBe("sync_preview");
     });
 
-    // Regression: /qa 2026-05-21 — clicking "Review and submit" persisted
+    // Regression: /qa 2026-05-21 — clicking "Submit for review" persisted
     // step="submit" to LS, but syncSnapshot + metadataDraft are React-only
     // state. On any resume (refresh, tab close, viewport change that
     // remounts), the wizard restored step="submit" with both deps null,

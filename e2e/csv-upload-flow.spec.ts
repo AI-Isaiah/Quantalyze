@@ -205,20 +205,20 @@ test.describe("/strategies/new/wizard?source=csv (Phase 15 / CSV-01..CSV-03)", (
       timeout: 15_000,
     });
 
-    await page.getByRole("button", { name: /review and submit/i }).click();
+    await page.getByRole("button", { name: "Continue to review" }).click();
 
-    // 10. Phase 53 / APPLY-02 — read-only Review & confirm recap renders
+    // 10. Phase 53 / APPLY-02 — read-only Review recap renders
     //     before Submit on the CSV branch. It recaps the entered values and
     //     carries no role=alert. Continue advances to the Submit step.
     await expect(
-      page.getByRole("heading", { name: /review & confirm/i }),
+      page.getByRole("heading", { name: "Review", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page.getByText(typedName).first()).toBeVisible();
     await page.getByTestId("wizard-review-continue").click();
 
     // 11. Submit screen renders.
     await expect(
-      page.getByRole("heading", { name: "Review and submit" }),
+      page.getByRole("heading", { name: "Submit for review" }),
     ).toBeVisible();
     await expect(page.getByText(typedName).first()).toBeVisible();
 
