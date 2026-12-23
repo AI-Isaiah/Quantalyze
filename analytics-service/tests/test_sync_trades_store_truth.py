@@ -822,7 +822,7 @@ class TestFlagWrite:
                 supabase=supabase,
                 rec=rec,
                 ingestion=False,
-                exchange=object.__new__(Mt5Session),
+                exchange=Mt5Session(MagicMock(), 1, "pw", "server", None),
             )
         assert result.outcome == DispatchOutcome.DONE
         assert "strategy_analytics" not in rec.tables_touched
@@ -850,7 +850,7 @@ class TestFlagWrite:
                 rec=rec,
                 ingestion=True,
                 raw_fills=[],
-                exchange=object.__new__(Mt5Session),
+                exchange=Mt5Session(MagicMock(), 1, "pw", "server", None),
             )
         assert result.outcome == DispatchOutcome.DONE
         assert rec.analytics_upserts == []
