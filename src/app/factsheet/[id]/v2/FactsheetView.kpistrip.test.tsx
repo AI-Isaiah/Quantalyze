@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, fireEvent, within, screen } from "@testing-library/react";
+import { cleanup, render, fireEvent, within, screen } from "@testing-library/react";
 import type { DailyPoint } from "@/lib/portfolio-math-utils";
 import type { DailyPrice, DailyReturn, FactsheetPayload } from "@/lib/factsheet/types";
 import { buildFactsheetPayload } from "@/lib/factsheet/build-payload";
