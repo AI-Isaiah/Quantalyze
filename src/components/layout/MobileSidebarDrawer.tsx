@@ -71,6 +71,18 @@ export function MobileSidebarDrawer({
     previousPathname.current = pathname;
   }, [pathname, open, onClose]);
 
+  // Close when the sidebar takes over at `lg` (a tablet turned to landscape). CSS hides the
+  // drawer there, but the page behind it would stay inert.
+  useEffect(() => {
+    if (!open) return;
+    const wide = window.matchMedia("(min-width: 1024px)");
+    const onChange = () => {
+      if (wide.matches) onClose();
+    };
+    wide.addEventListener("change", onChange);
+    return () => wide.removeEventListener("change", onChange);
+  }, [open, onClose]);
+
   // Escape key + Tab focus trap + body scroll lock + initial focus when
   // the drawer opens. Focus restoration on close goes to the hamburger
   // via triggerRef — but only on the actual close transition (was-open
