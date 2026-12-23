@@ -1,5 +1,5 @@
 -- ============================================================================
--- ROLLBACK for 20261224070000_blocked_draft_does_not_stop_the_sweep.sql
+-- ROLLBACK for 20261224056200_blocked_draft_does_not_stop_the_sweep.sql
 -- Phase 294 KEYREMOVAL (KEY-02).
 -- ============================================================================
 -- Manual, off the auto-apply path: CI does not apply rollbacks, and nothing runs this
@@ -13,7 +13,7 @@
 -- call passes its statement timeout.
 --
 -- THE MIGRATION LEDGER ROW IS LEFT IN PLACE. To re-apply the migration, delete the row for
--- version 20261224070000 in the same change that re-applies it.
+-- version 20261224056200 in the same change that re-applies it.
 --
 -- Before running, name the database:
 --   SELECT shobj_description(oid, 'pg_database') AS which_database

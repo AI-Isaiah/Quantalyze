@@ -2,7 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261224070000_blocked_draft_does_not_stop_the_sweep.sql
+-- source migration: 20261224056200_blocked_draft_does_not_stop_the_sweep.sql
 CREATE FUNCTION public.cleanup_abandoned_wizard_drafts()
   RETURNS TABLE(deleted_drafts int, swept_keys int, blocked_drafts uuid[], stopped_early boolean)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog

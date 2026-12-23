@@ -35,7 +35,7 @@ import { captureToSentry } from "@/lib/sentry-capture";
  * key_sweep_errors, blocked_drafts}`. `blocked_drafts` counts the drafts that
  * another row refused to let go or that were too heavy for the statement
  * timeout: they are kept, reported to Sentry and tried again the next night,
- * and the others still go (migration 20261224070000).
+ * and the others still go (migration 20261224056200).
  * `key_sweep_errors` is now CONSTANTLY 0 — any other failure fails the
  * WHOLE call → a plain 500, which Vercel Cron treats as FAILED and alerts on
  * (preserving H-1251's loud-degradation intent without the old per-key

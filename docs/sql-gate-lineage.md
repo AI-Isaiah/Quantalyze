@@ -999,7 +999,7 @@ A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1452
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
 ⭐ Merged on top of 20261223050000 (+3 INTRO arms): `ARMS_FLOOR` 1452 -> 1455, `sql-tests` `ARMS_FLOOR` 899 -> 902. This entry is history, not a live constant.
 
-⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224070000_blocked_draft_does_not_stop_the_sweep.sql`).** Five arms join `test_key_lifecycle_tombstone.sql` (93 -> 98):
+⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224056200_blocked_draft_does_not_stop_the_sweep.sql`).** Five arms join `test_key_lifecycle_tombstone.sql` (93 -> 98):
 `KD-SWEEP-CRON-BLOCKED` (one draft that a foreign key refuses to let go does not keep the drafts of another owner) `-BLOCKED-REPORT` (the
 sweep names that draft) `-OWNER-CAP` (one run takes at most 50 drafts of one owner) `-CAP-TURN` (not the same 50 every night) and `-KEY-INDEX` (a key is looked up by index). New lane fixture `53-fixture-allocation-events.sql`. The cron-sweep twins and those of `KR6` to `KR9` now edit this migration.
 A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1464/0`. `ARMS_FLOOR` 1455 -> 1464 (`FILES_FLOOR` stays 114, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 902 -> 911.

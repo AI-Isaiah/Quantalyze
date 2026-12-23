@@ -1,4 +1,4 @@
--- 20261224070000_blocked_draft_does_not_stop_the_sweep.sql
+-- 20261224056200_blocked_draft_does_not_stop_the_sweep.sql
 -- ============================================================================
 -- Phase 294 KEYREMOVAL (KEY-02), follow-up to 20261224055000.
 --
