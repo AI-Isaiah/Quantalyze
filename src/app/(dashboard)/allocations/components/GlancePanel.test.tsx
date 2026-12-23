@@ -498,6 +498,27 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     );
   });
 
+  // 293 OI-13: a figure in dollars says so, beside the group it belongs to.
+  it("293 OI-13: the Return and Risk groups name the USD view; Holdings counts things and does not", () => {
+    render(<AllocationDashboardV2 {...payload()} />);
+    const eyebrowOf = (testId: string) =>
+      screen.getByTestId(testId).closest(".grid")!.previousElementSibling!.textContent;
+    expect(eyebrowOf("glance-ytd")).toBe("Return \u00b7 USD");
+    expect(eyebrowOf("glance-sharpe")).toBe("Risk \u00b7 USD");
+    expect(eyebrowOf("glance-positions")).toBe("Holdings");
+  });
+
+  it.each(["ready", "rebuilding"] as const)(
+    "293 OI-13: the Risk section says it is in USD beside its heading, and stays named Risk (%s history)",
+    (equityHistoryState) => {
+      render(<AllocationDashboardV2 {...payload({ equityHistoryState })} />);
+      const heading = within(screen.getByRole("region", { name: "Risk" })).getByRole("heading", {
+        name: "Risk",
+      });
+      expect(heading.nextElementSibling?.textContent).toBe("Risk \u00b7 USD");
+    },
+  );
+
   it("a book with no returns yet prints dashes for return and risk and never throws", () => {
     render(<AllocationDashboardV2 {...payload({ equityDailyReturns: [] })} />);
     expect(screen.getByTestId("glance-ytd").textContent).toBe("—");
