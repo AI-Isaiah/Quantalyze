@@ -22634,8 +22634,11 @@ async def run_derive_allocator_equity_job(
 
     # 186 plan 11, SC-4 (D-03, D-07; they replace 167.1.2.1.1 D-03's blocking token): a SINGLE
     # eligible key that is failing (not ``working_holder_predicate``) OR whose last derive was
-    # refused by name (a ``read_incomplete:`` marker), and whose series ends before the book's
-    # last return day. Carried flat it would dilute the book with frozen capital, so it LEAVES
+    # refused by name (a ``read_incomplete:`` marker), and whose last good day is before the
+    # book's. 302 plan 03: a key's last good day is its last return day or, if later, the last day
+    # its own row states in ``tiny_base_days``: the derive measured that day and left its return out
+    # by rule (188 D-02), so no return row there does not mean the key stopped. Carried flat it
+    # would dilute the book with frozen capital, so it LEAVES
     # the book on its last good day through the existing departed path
     # (``departed_end_by_key``; no sibling exit): its history counts up to that day, its capital
     # then leaves as a flow, and the rest of the curve draws and stays trustworthy. It is named in
@@ -22646,7 +22649,7 @@ async def run_derive_allocator_equity_job(
     # intended shape (RESEARCH Pitfall 7), so it is skipped. The exit is applied to BOTH compose
     # inputs, the primary one and the no-capital fallback's stored copy, so a re-compose after a
     # no-capital refusal cannot re-admit the key flat. The anchor is the key's level on its last
-    # return day (RESEARCH Pitfall 4: a refused or failed derive writes neither returns nor
+    # good day (RESEARCH Pitfall 4: a refused or failed derive writes neither returns nor
     # inputs, so they stay a matched pair). A WORKING, unmarked key that ends early is a sync lag
     # the daily recompute answers, and a failing key that reaches the book's last day dilutes
     # nothing; a MARKED key that reaches it stays in and is named with that day. A key with no
@@ -22657,9 +22660,13 @@ async def run_derive_allocator_equity_job(
     # id, no day, no USD - T-167.1.2-22).
     failing_key_exit_by_key: dict[str, tuple[str, str | None]] = {}
     failing_key_exits_applied = 0
-    _book_last_days = [last_return_day[k] for k in counted_ids if k in last_return_day]
-    if _book_last_days:
-        _book_last_day = max(_book_last_days)
+    _last_good_day = {
+        k: max([last_return_day[k], *tiny_base_days_by_key.get(k, ())])
+        for k in counted_ids
+        if k in last_return_day
+    }
+    if _last_good_day:
+        _book_last_day = max(_last_good_day.values())
         for _group in account_groups(key_rows):
             _eligible_members = [row for row in _group if row["id"] in eligible_ids]
             if len(_eligible_members) == 1:
@@ -22683,7 +22690,7 @@ async def run_derive_allocator_equity_job(
             _member_marked = _member_id in marked_ids
             if working_holder_predicate(_member) and not _member_marked:
                 continue
-            _member_last = last_return_day.get(_member_id)
+            _member_last = _last_good_day.get(_member_id)
             if _member_last is None:
                 continue
             _member_reason = "read_incomplete" if _member_marked else "sync_failing"
