@@ -19,6 +19,9 @@ ruleTester.run("no-undefined-design-token", rule, {
     { code: 'const c = "text-micro text-left border-b-2 border-dashed ring-inset text-fixed-11 shadow-card outline-none";' },
     // Prose is not a class list.
     { code: 'const c = "Download as border-left:3px";' },
+    { code: 'const stage = "placeholder-upsert"; const fk = "a to-one embed";' },
+    // A name built at run time cannot be judged here.
+    { code: "const c = `var(--color-${tone})`;" },
     { code: 'const c = "var(--color-accent) var(--font-mono) var(--radius-md) var(--font-dm-sans)";' },
     // A variable the same file sets.
     { code: 'const s = { "--kpi-color": x, color: "var(--kpi-color)" };' },

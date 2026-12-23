@@ -28,7 +28,7 @@ export function Modal({ open, onClose, onCancel, title, children }: ModalProps) 
       onClose={onClose}
       onCancel={onCancel}
       aria-labelledby={titleId}
-      className="m-auto w-[calc(100%-2rem)] max-w-lg bg-transparent p-0 backdrop:bg-black/40"
+      className="m-auto w-[calc(100%-2rem)] max-w-lg whitespace-normal text-left bg-transparent p-0 backdrop:bg-black/40"
     >
       <div className="rounded-lg border border-border bg-surface p-6 shadow-elevated">
         <div className="mb-4 flex items-center justify-between gap-4">
