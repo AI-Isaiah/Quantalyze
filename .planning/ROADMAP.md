@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 311: ROLEWALK — what each role sees is true, and every link leads somewhere** - Booked 2026-12-23 from the end-to-end role walk of 2026-12-22 (16 problems): a shared scenario shows its author the same figures as its readers, year-to-date means year-to-date, admin pages are gated on the server, recommendations and links tell the truth, and the app stops promising mail it cannot send
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -802,7 +803,28 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 311. ROLEWALK | 3/3 | In Progress: built, reviewed and verified in code (7/7); four PRs open (#1610 the sign-up form, #1604, #1608, #1606); closes after merge and the PROD checks in 311-VERIFICATION.md; leftovers under `ROLEWALK-LEFTOVERS-01` in `TODOS.md` | - |
 
+### Phase 311: ROLEWALK — what each role sees is true, and every link leads somewhere
+
+**Goal:** Every role sees figures that mean what their label says, only the pages meant for it, and links that open something. The evidence is the production role walk of 2026-12-22 (every page as visitor, allocator, manager, both, admin and an allocator with a book), re-measured in the code at HEAD. The main defect: a scenario's author saw +22.17% where the people it was shared with saw +6.64%, because the composer froze its default window on whichever strategy's data arrived first.
+**Requirements**: none yet; booked from the 2026-12-22 role walk by founder instruction, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. For one draft and one set of series, the author's composer, the saved scenario and the shared page compute from the same window and the same member set, whatever order the series arrive in. One fixture run through both paths proves it. A window the user set is never moved, and a selected strategy that is left out is named on both sides.
+2. A figure labelled year-to-date or 12-month covers that period. One that cannot be computed reads as unavailable, never as another figure.
+3. Every page under /admin refuses a non-admin on the server, and a test fails for a new admin page without the gate. An admin can open the factsheet of a strategy waiting for review, and nobody else but its owner can.
+4. A recommendation's fit wording follows its score, an archived strategy leaves the list, the track-record length comes from the record itself, and a CSV strategy in a crypto category defaults to 365.
+5. No link in the walk's list leads to a 404, and an unknown category answers not found.
+6. No screen promises an email the product cannot send, and an admin whose approval sent no mail is told so.
+7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN.
+**Plans:** 3 plans
+**UI hint**: yes
+
+Plans:
+- [x] 311-01-PLAN.md — one scenario window and member set for author, saved scenario and shared page; year-to-date and 12-month cells cover their period
+- [x] 311-02-PLAN.md — admin gates, recommendations, track-record length, CSV day basis, dead links and small fixes
+- [x] 311-03-PLAN.md — no screen promises a mail the product cannot send
 
 ---
 

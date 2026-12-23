@@ -386,6 +386,30 @@ other lines are DM Sans `text-caption` (12 to 13 px), while the pill (`text-xs`)
 move to `text-caption`, after checking every surface that mounts the component, and DESIGN.md's
 typography stays one tier per role.
 
+### ROLEWALK-LEFTOVERS-01 — what the Phase 311 role walk found and did not fix (booked 2026-12-23, Phase 311)
+
+All of it predates Phase 311. No owner phase yet; book one through `/gsd-phase`.
+
+- [ ] **The Organizations tab cannot work for anyone (founder decision: remove it or build it).**
+  Measured on PROD 2026-12-23: no INSERT policy on `organizations` or `organization_invites`, and
+  `org_members_insert` needs an admin the organization cannot have yet. The invite read hits
+  `profiles.email`, which `authenticated` may not read, so it is refused, and `OrganizationTab.tsx`
+  drops the error and prints that there are no invitations.
+- [ ] **A failed profile read sends an approved user to "pending approval" without a trace.**
+  `onboarding/page.tsx`, `pending-approval/page.tsx`, the dashboard `layout.tsx` and
+  `approval-gate.ts` drop the read's `error`. `src/app/home/page.tsx` shows the right shape: report and throw.
+- [ ] **Three places still link to an archived strategy's 404:** outcomes widget rows, a scenario's own
+  strategies, stored optimizer suggestions.
+- [ ] **Intro requests lose the admin.** "Mark Complete" and "Save Note" on an "Intro made" row always
+  answer 409, because `/api/admin/intro-request` updates pending rows only. When a manager accepts an
+  intro nothing alerts the founder, while the screen promises contact within 48 hours. The match queue
+  ignores `audit_warning` and still says "Sent" for an intro whose mail never went out.
+- [ ] **`/api/alert-digest` stamps `emailed_at` on alerts whose mail was skipped**, so a later channel would never send them.
+- [ ] **`StrategyGrid`'s health score reads `start_date`, which nothing fills**, so its track-record part (a quarter of the score) is 0 for every strategy.
+- [ ] **"Return over 6M" on the allocation's equity curve is the change in account money**, deposits and
+  withdrawals included (`EquityChart.tsx`, `periodReturn` over `equityDailyPoints`). The walk read it as
+  a loss. Use the daily returns or rename it.
+
 ### SECURITY-TXT-EXPIRES-01 — `security.txt` Expires lapses on 2027-11-01 and nothing renews it (booked 2026-10-07, Phase 164.6.6.3.5; re-booked 2026-12-07, Phase 285)
 
 **Why it is open.** `public/.well-known/security.txt` carries `Expires: 2027-11-01T00:00:00.000Z`.
