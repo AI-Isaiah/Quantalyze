@@ -165,6 +165,7 @@ describe("POST /api/admin/intro-request — M-1152 allocator-notify failure logg
           }),
           select: () => ({
             eq: () => ({
+              maybeSingle: async () => ({ data: { status: "pending" }, error: null }),
               single: async () => ({
                 data:
                   table === "contact_requests"
@@ -212,5 +213,103 @@ describe("POST /api/admin/intro-request — M-1152 allocator-notify failure logg
       expect.anything(),
     );
     errSpy.mockRestore();
+  });
+});
+
+/**
+ * 311: "Mark Complete" and "Save Note" on an accepted intro always answered 409, because
+ * the update only ever matched a pending row.
+ */
+describe("POST /api/admin/intro-request — what an admin can do from each status (311)", () => {
+  const url = "http://localhost:3000/api/admin/intro-request";
+  type Row = { status: string; admin_note?: string; responded_at?: string };
+
+  beforeEach(() => {
+    delete process.env.UPSTASH_REDIS_REST_URL;
+    delete process.env.UPSTASH_REDIS_REST_TOKEN;
+    vi.doUnmock("@/lib/ratelimit");
+    vi.resetModules();
+  });
+
+  /** One stored row behind a double that applies the update's own filters. */
+  async function post(row: Row, body: Record<string, unknown>, racedTo?: string) {
+    const afters: unknown[] = [];
+    const audit = vi.fn();
+    vi.doMock("next/server", async (importOriginal) => ({
+      ...(await importOriginal<typeof import("next/server")>()),
+      after: (cb: unknown) => afters.push(cb),
+    }));
+    vi.doMock("@/lib/audit", () => ({ logAuditEventAsUser: audit }));
+    vi.doMock("@/lib/supabase/admin", () => ({
+      createAdminClient: () => ({
+        from: () => ({
+          select: () => ({
+            eq: () => ({
+              maybeSingle: async () => {
+                const data = { status: row.status };
+                if (racedTo) row.status = racedTo; // someone answers after this read
+                return { data, error: null };
+              },
+            }),
+          }),
+          update: (payload: Partial<Row>) => ({
+            eq: () => ({
+              eq: (_col: string, status: string) => ({
+                select: async () => {
+                  if (row.status !== status) return { data: [], error: null };
+                  Object.assign(row, payload);
+                  return { data: [{ id: "req-1" }], error: null };
+                },
+              }),
+            }),
+          }),
+        }),
+      }),
+    }));
+    const { POST } = await import("./route");
+    const res = await POST(
+      new NextRequest(url, {
+        method: "POST",
+        headers: { origin: "http://localhost:3000" },
+        body: JSON.stringify({ id: "req-1", ...body }),
+      }),
+    );
+    return { status: res.status, notified: afters.length, audit };
+  }
+
+  it("Mark Complete works on an accepted intro, and the audit row names the true prior status", async () => {
+    const row: Row = { status: "intro_made" };
+    const r = await post(row, { status: "completed" });
+    expect(r.status).toBe(200);
+    expect(row.status).toBe("completed");
+    expect(r.audit.mock.calls[0][2].metadata).toMatchObject({
+      prior_status: "intro_made",
+      new_status: "completed",
+    });
+  });
+
+  it.each(["pending", "intro_made"])("Save Note on a %s request changes the note and nothing else", async (status) => {
+    const row: Row = { status };
+    const r = await post(row, { status, admin_note: "called both" });
+    expect(r.status).toBe(200);
+    expect(row).toEqual({ status, admin_note: "called both" });
+    expect(r.notified, "a note is not a status change, so nobody is notified").toBe(0);
+  });
+
+  it.each([
+    ["intro_made", "declined"],
+    ["intro_made", "intro_made"],
+    ["declined", "intro_made"],
+    ["completed", "intro_made"],
+  ])("a %s request cannot be set to %s", async (from, to) => {
+    const row: Row = { status: from };
+    expect((await post(row, { status: to })).status).toBe(409);
+    expect(row).toEqual({ status: from });
+  });
+
+  it("a manager's answer that lands in between is not overwritten", async () => {
+    const row: Row = { status: "pending" };
+    expect((await post(row, { status: "intro_made" }, "declined")).status).toBe(409);
+    expect(row).toEqual({ status: "declined" });
   });
 });

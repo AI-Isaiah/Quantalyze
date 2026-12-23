@@ -6,6 +6,7 @@ import { isProfileApproved } from "@/lib/approval";
 import { roleHomeFor } from "@/lib/routing/role-home";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import { contactHref } from "@/lib/contact";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 /**
  * /pending-approval — task #14 (2026-05-21).
@@ -57,11 +58,17 @@ export default async function PendingApprovalPage() {
     redirect("/login");
   }
 
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("role, allocator_status, manager_status, is_admin, display_name")
     .eq("id", user.id)
     .maybeSingle();
+  if (profileError) {
+    // A failed read says nothing about the approval: report it and show the error
+    // page, as /home does, never "your application is being reviewed".
+    captureToSentry(profileError, { tags: { route: "pending-approval", stage: "profile" } });
+    throw profileError;
+  }
 
   if (isProfileApproved(profile)) {
     // Approved + onboarded → the role's own home (CD-01, roleHomeFor).

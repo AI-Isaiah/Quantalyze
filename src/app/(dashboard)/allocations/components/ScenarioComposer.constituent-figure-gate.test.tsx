@@ -493,6 +493,23 @@ describe("ScenarioComposer — constituent figure states beyond the 40 / 200 day
     expect(noteCount()).toBe(0);
   });
 
+  it("311: a strategy that is gone (404) says so and offers no factsheet link; a failed fetch still does", async () => {
+    for (const status of [404, 500]) {
+      const { fetchMock, failWithStatus } = deferredReturnsFetch();
+      vi.stubGlobal("fetch", fetchMock);
+      renderScen();
+      add();
+      openDetail();
+      await failWithStatus(status);
+      const gone = status === 404;
+      await waitFor(() => expect(unavailableNoteCount()).toBe(gone ? 0 : 1));
+      if (gone) await within(panel()).findByText("This strategy is no longer published.");
+      expect(within(panel()).queryAllByRole("link", { name: /View factsheet/ })).toHaveLength(gone ? 0 : 1);
+      cleanup();
+      lsStore.clear();
+    }
+  });
+
   it("a settled lazy leg whose route withheld both figures still earns the absence note (raw pair, not gated)", async () => {
     await drawerLeg({
       cagr: null,

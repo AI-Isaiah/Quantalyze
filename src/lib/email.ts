@@ -909,5 +909,9 @@ export async function sendAlertDigest(
     </div>
   `,
     "alert_digest",
+    undefined,
+    // The digest route marks an alert as emailed when this resolves, so a mail that did
+    // not go out has to throw.
+    { throwOnFailure: true },
   );
 }

@@ -437,6 +437,24 @@ describe("email.ts — notification_dispatches audit trail", () => {
     expect(state.rows[0]?.error).toBe("PLATFORM_EMAIL not configured");
   });
 
+  it("311: an alert digest that did not go out rejects, so its alerts are not marked as emailed", async () => {
+    vi.stubEnv("RESEND_API_KEY", "");
+    vi.resetModules();
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    const { sendAlertDigest } = await import("./email");
+    await expect(
+      sendAlertDigest("allocator@example.com", "Book", [
+        {
+          id: "a-1",
+          alert_type: "drawdown",
+          severity: "high",
+          message: "Drawdown",
+          triggered_at: "2026-12-01T00:00:00Z",
+        },
+      ]),
+    ).rejects.toThrow(/Resend not configured/);
+  });
+
   it("D-04 the sender is read at send time: an env set after import is honoured", async () => {
     vi.stubEnv("PLATFORM_EMAIL", "");
     vi.stubEnv("PLATFORM_NAME", "Acme");

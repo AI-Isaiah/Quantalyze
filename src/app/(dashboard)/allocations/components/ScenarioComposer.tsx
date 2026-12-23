@@ -1408,6 +1408,9 @@ export function ScenarioComposer({
   const [addedMetricsById, setAddedMetricsById] = useState<
     Record<string, AddedMetricsEntry>
   >({});
+  // The returns route answered 404: the viewer cannot open this strategy (any more), and
+  // the factsheet, which applies the same rule, would be a 404 too.
+  const [closedById, setClosedById] = useState<Record<string, boolean>>({});
   // Phase 147 / SCEN-01 — the lazily-fetched `series_state` discriminator for a
   // drawer-added, NON-book strategy, keyed by id. Same lifecycle as
   // addedAssetClassById (settle writer + purge on remove, so a re-add starts
@@ -1603,6 +1606,7 @@ export function ScenarioComposer({
       // including when both are null: the WRITE is what turns "still asking"
       // into the settled claim the absence note is allowed to make (C-4).
       setAddedMetricsById((prev) => ({ ...prev, [id]: metrics }));
+      setClosedById((prev) => ({ ...prev, [id]: false }));
       clearInflight();
     };
     // HONEST-05 — record that the metrics question could not be ANSWERED,
@@ -1632,6 +1636,9 @@ export function ScenarioComposer({
     })
       .then((r) => {
         if (!r.ok) {
+          if (!controller.signal.aborted) {
+            setClosedById((prev) => ({ ...prev, [id]: r.status === 404 }));
+          }
           // WR-01: a non-ok response (404 / 500 / transient) is a FAILURE, not a
           // genuine "this strategy has no returns" empty. Do NOT settle([]) —
           // that poisons `addedReturnsById[id]` with a permanent [] that blocks
@@ -3010,6 +3017,17 @@ export function ScenarioComposer({
 
   // SFH-1 — added-strategy id → true when the leg is native but could not be
   // priced (left out of the blend). Same narrow-projection idiom as above.
+  /** The added strategies this viewer cannot open, from the book payload or the returns route. */
+  const closedByRef = useMemo<Record<string, boolean>>(
+    () =>
+      Object.fromEntries(
+        scenario.draft.addedStrategies.map((a) => [
+          a.id,
+          closedById[a.id] === true || strategyById.get(a.id)?.strategy.closed === true,
+        ]),
+      ),
+    [scenario.draft.addedStrategies, closedById, strategyById],
+  );
   const addedNativeUnpricedByRef = useMemo<Record<string, boolean>>(() => {
     const out: Record<string, boolean> = {};
     for (const [id, meta] of Object.entries(addedStrategyMetadataLookup)) {
@@ -6923,6 +6941,7 @@ export function ScenarioComposer({
           addedProvenanceByRef={addedProvenanceByRef}
           addedReturnsUnitByRef={addedReturnsUnitByRef}
           addedNativeUnpricedByRef={addedNativeUnpricedByRef}
+          closedByRef={closedByRef}
           addedMetricsByRef={addedMetricsByRef}
           onToggle={scenario.toggleHolding}
           onSetWeight={handleWeightChange}
@@ -7385,6 +7404,8 @@ interface CompositionListProps {
    * LEFT OUT. Swaps the "Blended in USD" line for a muted note saying so.
    */
   addedNativeUnpricedByRef: Record<string, boolean>;
+  /** Added strategies this viewer cannot open: the row says so and has no factsheet link. */
+  closedByRef: Record<string, boolean>;
   /**
    * Phase 152 SCEN-03 — added-strategy id → the in-memory metrics the row's
    * detail panel renders. A NARROW `{cagr, sharpe}` projection of the parent's
@@ -7530,6 +7551,7 @@ function CompositionList({
   addedProvenanceByRef,
   addedReturnsUnitByRef,
   addedNativeUnpricedByRef,
+  closedByRef,
   addedMetricsByRef,
   onToggle,
   onSetWeight,
@@ -8882,7 +8904,9 @@ function CompositionList({
                       absence is not an error (DESIGN.md gates). */}
                   {metricsUnavailable && (
                     <p className="mt-2 text-xs text-text-muted">
-                      We could not load metrics for this strategy right now.
+                      {closedByRef[a.id]
+                        ? "This strategy is no longer published."
+                        : "We could not load metrics for this strategy right now."}
                     </p>
                   )}
                   {/* The panel's single action and its only accent element
@@ -8891,12 +8915,14 @@ function CompositionList({
                       control lives server-side in the factsheet's own two-lane
                       selection — this is an href for an id the viewer's draft
                       already contains, never a disclosure. */}
-                  <Link
-                    href={buildFactsheetHref(a.id, { key: "allocations" })}
-                    className="mt-3 inline-block text-sm text-accent transition-colors hover:text-accent-hover"
-                  >
-                    View factsheet →
-                  </Link>
+                  {!closedByRef[a.id] && (
+                    <Link
+                      href={buildFactsheetHref(a.id, { key: "allocations" })}
+                      className="mt-3 inline-block text-sm text-accent transition-colors hover:text-accent-hover"
+                    >
+                      View factsheet →
+                    </Link>
+                  )}
                 </div>
               )}
               {/* Phase 147 / SCEN-01 — the excluded-from-blend note, keyed off

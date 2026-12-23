@@ -3,6 +3,7 @@ import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { isProfileApproved } from "@/lib/approval";
 import { OnboardingWizard } from "@/components/auth/OnboardingWizard";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 export const metadata: Metadata = {
   title: "Welcome",
@@ -24,11 +25,17 @@ export default async function OnboardingPage() {
   if (!user) {
     redirect("/login");
   }
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("role, allocator_status, manager_status, is_admin")
     .eq("id", user.id)
     .maybeSingle();
+  if (profileError) {
+    // A failed read says nothing about the approval: report it and show the error
+    // page, as /home does, never "your application is being reviewed".
+    captureToSentry(profileError, { tags: { route: "onboarding", stage: "profile" } });
+    throw profileError;
+  }
   if (!isProfileApproved(profile)) {
     redirect("/pending-approval");
   }

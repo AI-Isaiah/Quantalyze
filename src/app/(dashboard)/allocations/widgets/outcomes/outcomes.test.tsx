@@ -39,7 +39,7 @@ vi.mock("recharts", async () => {
 // Mock-data shape — mirrors OutcomeRow from src/lib/queries.ts (W1-07)
 // ---------------------------------------------------------------------------
 
-type MockStrategy = { id: string; name: string };
+type MockStrategy = { id: string; name: string; closed?: true };
 type MockOutcome = {
   id: string;
   strategy_id: string;
@@ -447,6 +447,19 @@ describe("OutcomesWidget — Timeline (inline TimelineTable + TimelineRow)", () 
     const replLink = screen.getByRole("link", { name: "Crypto Momentum LP" });
     expect(origLink.getAttribute("href")).toBe("/factsheet/s-orig?from=allocations");
     expect(replLink.getAttribute("href")).toBe("/factsheet/s-repl?from=allocations");
+  });
+
+  it("311: a strategy the viewer cannot open keeps its name and is not a link", () => {
+    const outcome = makeOutcome({ id: "o1" });
+    outcome.replacement_strategy = { ...outcome.replacement_strategy!, closed: true };
+    outcome.match_decision = {
+      original_strategy: { ...outcome.match_decision!.original_strategy, closed: true },
+    };
+    renderWidget([outcome]);
+    for (const name of ["Legacy Equity LP", "Crypto Momentum LP"]) {
+      expect(screen.getByText(name)).toBeInTheDocument();
+      expect(screen.queryByRole("link", { name })).toBeNull();
+    }
   });
 
   it("Best Delta cell renders em-dash '\u2014' on rejected rows", () => {
