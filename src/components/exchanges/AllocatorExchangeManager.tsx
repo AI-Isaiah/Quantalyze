@@ -2031,10 +2031,8 @@ export function AllocatorExchangeManager({
                   positions and writes them into your allocation.
                 </li>
                 <li>
-                  Deposits and withdrawals on the exchange become{" "}
-                  <code>allocation_events</code> with{" "}
-                  <code>source=&apos;auto&apos;</code>. Your invest/divest
-                  lifecycle is captured with zero manual entry.
+                  Deposits and withdrawals on the exchange are recorded for you.
+                  You do not enter them by hand.
                 </li>
               </>
             ) : null}
