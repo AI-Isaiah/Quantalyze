@@ -42,6 +42,8 @@ describe("proxy matcher config", () => {
     it.each([
       "/security.txt",
       "/robots.txt",
+      "/sitemap.xml",
+      "/opengraph-image.png",
       "/.well-known/security.txt",
       "/.well-known/anything",
       "/security-packet.pdf",
@@ -69,6 +71,9 @@ describe("proxy matcher config", () => {
       // S1 fix: arbitrary .txt files are no longer bypassed
       "/unknown.txt",
       "/data/dump.txt",
+      "/unknown.xml",
+      "/x-sitemap.xml/secret",
+      "/admin/sitemap.xml",
       // Auth-required app routes
       "/security",
       "/security/",
@@ -257,6 +262,10 @@ describe("proxy public-route gating (anonymous session)", () => {
       // for people without accounts. Pre-fix proxy.ts omitted both from
       // PUBLIC_ROUTES, so anon hit 307 → /login and the feature was dead.
       "/scenario-share/abc-token-123",
+      // Phase 314: the dead-link page and the font it loads. A signed-out reader
+      // redirected to sign-in for the font would see the system face.
+      "/factsheet-share/gone",
+      "/factsheet-share/fonts/InstrumentSerif-Regular.woff",
       "/api/benchmark/btc",
       "/for-quants",
       "/for-quants/about",

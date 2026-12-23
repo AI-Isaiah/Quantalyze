@@ -4,6 +4,9 @@ const PLATFORM_NAME = process.env.NEXT_PUBLIC_PLATFORM_NAME ?? "Quantalyze";
 
 export const metadata = {
   title: "Risk Disclaimer",
+  description:
+    "The risks of the strategies listed on Quantalyze, and what our analytics do and do not cover.",
+  alternates: { canonical: "/legal/disclaimer" },
 };
 
 /**

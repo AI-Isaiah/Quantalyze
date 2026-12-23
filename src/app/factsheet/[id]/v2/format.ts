@@ -27,6 +27,14 @@
  */
 import type { Usd, DecimalReturn, Ratio } from "@/lib/units";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
+import { isNeverComputedStamp } from "@/lib/factsheet/never-computed-stamp";
+import { formatDay } from "@/lib/utils";
+
+/** The document's reference: the same on the factsheet and on its tear sheet, so a printed page can be
+ *  traced back. A never-computed row has no date and ends in the null dash. */
+export function documentStamp(strategyId: string, computedAt: string): string {
+  return `QSF · ${strategyId.slice(0, 8).toUpperCase()} · ${formatDay(isNeverComputedStamp(computedAt) ? null : computedAt)}`;
+}
 
 const PCT_DEFAULT_DP = 1;
 const RATIO_DP = 2;
@@ -72,7 +80,8 @@ export function signed(v: number | null | undefined, dp = RATIO_DP): string {
 /** Integer with thousand separators. */
 export function intl(v: number | null | undefined): string {
   if (v == null || !Number.isFinite(v)) return "—";
-  return Math.round(v).toLocaleString();
+  // The locale is fixed: the server and every browser must print one string (Phase 313, Q S34).
+  return Math.round(v).toLocaleString("en-US");
 }
 
 /**

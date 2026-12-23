@@ -25,14 +25,14 @@
  * later column insertion does not silently shift what a case reads.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import React from "react";
 import { installFetchMock, restoreFetchMock } from "@/test/helpers/fetch";
 import { Badge } from "@/components/ui/Badge";
 import { formatDay } from "@/lib/utils";
-import { STRATEGY_OWNER_COLUMNS } from "@/lib/constants";
+import { STRATEGY_PUBLIC_COLUMNS } from "@/lib/constants";
 
 vi.mock("server-only", () => ({}));
 // Phase 199 plan 10 (D-02, CD-12): the page now ranks the owner's rows and
@@ -110,16 +110,34 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
     from: (table: string) => {
       let id = "";
+      let cols = "";
+      const eqs: Array<[string, unknown]> = [];
       const b: Record<string, unknown> = {};
       const self = () => b;
-      b.select = self;
+      b.select = (c: string) => {
+        cols = c;
+        return b;
+      };
       b.order = self;
       b.limit = self;
       b.or = self;
       b.abortSignal = self;
       b.eq = (column: string, value: string) => {
+        eqs.push([column, value]);
         if (column === "id") id = value;
         return b;
+      };
+      // Phase 305: the review notes (`.select().eq("user_id").not(...)`), from the same fixtures.
+      b.not = async () => {
+        state.noteReads.push({ cols, eqs });
+        return state.notesError
+          ? { data: null, error: { message: state.notesError } }
+          : {
+              data: (
+                [...(state.strategies ?? []), state.wizardDraft] as Array<{ review_note?: string | null } | null>
+              ).filter((r) => r?.review_note),
+              error: null,
+            };
       };
       b.maybeSingle = async () =>
         table === "strategies"
@@ -205,6 +223,9 @@ interface MockStrategyRow {
 }
 
 const state = vi.hoisted(() => ({
+  /** Phase 305: the service-role review-note reads, and a failure for them. */
+  noteReads: [] as Array<{ cols: string; eqs: Array<[string, unknown]> }>,
+  notesError: null as string | null,
   user: null as { id: string } | null,
   strategies: [] as unknown[],
   /** The wizard-draft banner's row (`maybeSingle` on `strategies`); null reads as "no draft". */
@@ -402,6 +423,8 @@ beforeEach(() => {
   state.user = { id: "00000000-0000-4000-8000-0000000000a1" };
   state.strategies = [];
   state.wizardDraft = null;
+  state.noteReads = [];
+  state.notesError = null;
   state.selects = [];
   readViewerAumMock.mockReset();
   readViewerAumMock.mockImplementation(async (_client, ids) => new Map(ids.map((id) => [id, 1_000_000])));
@@ -655,6 +678,45 @@ describe("StrategiesPage — the note row (D-06, D-08, P6)", () => {
   );
 });
 
+describe("StrategiesPage — review notes come from the service-role read (Phase 305)", () => {
+  it(
+    "reads them once, for the signed-in user only, and no client read selects them",
+    async () => {
+      state.strategies = [row("s-1", "published")];
+      await renderPage();
+      expect(state.noteReads).toEqual([
+        { cols: "id, review_note", eqs: [["user_id", state.user!.id]] },
+      ]);
+      expect(state.selects.filter((s) => s.cols.includes("review_note"))).toEqual([]);
+    },
+    T,
+  );
+
+  it(
+    "a failed notes read shows the list as unreadable and no draft banner, never rows without their feedback",
+    async () => {
+      state.strategies = [row("s-1", "draft", { review_note: "Add a longer track record" })];
+      state.wizardDraft = {
+        id: "d-1",
+        name: "WIP",
+        created_at: "2026-01-02T00:00:00.000Z",
+        review_note: "Add a longer track record",
+      };
+      const container = await renderPage();
+      expect(strategyRows(container)).toHaveLength(1);
+      expect(container.querySelector("[data-testid='wizard-draft-resume-banner']")).not.toBeNull();
+      cleanup();
+
+      state.notesError = "synthetic notes failure";
+      const failed = await renderPage();
+      expect(strategyRows(failed)).toHaveLength(0);
+      expect(failed.textContent).not.toContain("No strategies yet");
+      expect(failed.querySelector("[data-testid='wizard-draft-resume-banner']")).toBeNull();
+    },
+    T,
+  );
+});
+
 describe("StrategiesPage — pagination is the table's (20 per page)", () => {
   it(
     "renders 20 rows of 21 on the first page",
@@ -690,7 +752,7 @@ describe("StrategiesPage — the owner list read (source pins, T-170.7-05 and T-
     // and the wizard-draft lookup), so a bare substring check stays green when
     // the list read loses it. Anchor the filter to the list select's own chain.
     expect(page).toMatch(
-      /\.select\(`\$\{STRATEGY_OWNER_COLUMNS\}, api_key_id, strategy_analytics \(\$\{CATEGORY_RANKING_ANALYTICS_COLUMNS\}\)`\)\s*\.eq\("user_id", user\.id\)/,
+      /\.select\(`\$\{STRATEGY_PUBLIC_COLUMNS\}, api_key_id, strategy_analytics \(\$\{CATEGORY_RANKING_ANALYTICS_COLUMNS\}\)`\)\s*\.eq\("user_id", user\.id\)/,
     );
     // Phase 297: no wildcard item and no `aum` on the strategies side of the select.
     expect(page).not.toContain(".select(`*,");
@@ -715,7 +777,7 @@ describe("StrategiesPage — the owner list read (source pins, T-170.7-05 and T-
     // Phase 297: the strategies side of the select is the owner projection plus api_key_id,
     // never a wildcard item and never `aum` (the owner's figure comes through the gated read).
     const strategySide = list!.cols.slice(0, list!.cols.indexOf("strategy_analytics ("));
-    expect(strategySide.startsWith(STRATEGY_OWNER_COLUMNS)).toBe(true);
+    expect(strategySide.startsWith(STRATEGY_PUBLIC_COLUMNS)).toBe(true);
     const strategyItems = strategySide.split(",").map((c) => c.trim()).filter(Boolean);
     expect(strategyItems).not.toContain("*");
     expect(strategyItems).not.toContain("aum");

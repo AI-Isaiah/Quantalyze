@@ -232,22 +232,6 @@ vi.mock("@/lib/supabase/server", () => ({
       (rpcMock as any)(name, args),
     from: (table: string) => ({
       select: (cols: string) => {
-        if (table === "strategies") {
-          // The resolve arm's C-08 scoped re-fetch:
-          // .eq(user_id).eq(wizard_session_id).eq(source).maybeSingle()
-          const filters: Record<string, unknown> = {};
-          const chain = {
-            eq: (col: string, val: unknown) => {
-              filters[col] = val;
-              return chain;
-            },
-            maybeSingle: async () => {
-              resolveFetch.filters.push({ ...filters });
-              return { data: resolveFetch.row, error: resolveFetch.error };
-            },
-          };
-          return chain;
-        }
         if (table === "strategy_analytics") {
           // 146.2-01 / R1 — the clock-safety guard's read:
           // .select(<the 7 ranked KPI columns>).eq(strategy_id).maybeSingle().
@@ -314,6 +298,22 @@ vi.mock("@/lib/supabase/admin", () => ({
       // successful resolve (Pitfall 6). On the admin client since Phase 305.
       ...(table === "strategies" && {
         update: (payload: Record<string, unknown>) => makeUpdateChain(payload),
+        // The resolve arm's C-08 scoped re-fetch, on the admin client since Phase 305:
+        // .eq(user_id).eq(wizard_session_id).eq(source).maybeSingle()
+        select: (_cols: string) => {
+          const filters: Record<string, unknown> = {};
+          const chain = {
+            eq: (col: string, val: unknown) => {
+              filters[col] = val;
+              return chain;
+            },
+            maybeSingle: async () => {
+              resolveFetch.filters.push({ ...filters });
+              return { data: resolveFetch.row, error: resolveFetch.error };
+            },
+          };
+          return chain;
+        },
       }),
     }),
   }),

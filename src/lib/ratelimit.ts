@@ -111,6 +111,9 @@ export const keysSyncUserLimiter = makeLimiter(30, "60 s");
 // a foreign id can only exhaust its own throwaway bucket, and the isUuid 400
 // (before the limiter) bounds the keyspace to real UUIDs. Read-appropriate:
 // higher than the write limiters since the projection read is cheap + idempotent.
+// Phase 305: GET /api/strategies/[id]/sync-status, polled at the same cadence, uses
+// this limiter under its own key (`sync-status:<user>:<strategy>`), so the two polls
+// do not spend each other's budget.
 export const syncProgressLimiter = makeLimiter(60, "60 s");
 
 // 10/minute per IP — public GETs (PDF routes) exposed to crawlers and scrapers.

@@ -47,7 +47,6 @@ import { parseUnitSwitch } from "@/lib/factsheet/unit-segments";
 import type { BenchmarkPricesOpt } from "@/lib/factsheet/types";
 import {
   API_KEY_USER_COLUMNS,
-  STRATEGY_OWNER_COLUMNS,
   STRATEGY_PUBLIC_COLUMNS,
   type ApiKeyUserColumn,
 } from "./constants";
@@ -1332,12 +1331,12 @@ export async function getMyStrategies(
     // kept `strategy_analytics (*)` here (scoped by `.eq("user_id", userId)` below) is
     // gone: PR-3 refuses `authenticated` the four dollar-valued columns, so even an
     // owner-scoped wildcard read would fail whole with 42501. The strategies half is the
-    // owner projection plus `api_key_id` (the owner-read pin's literal) and the analytics
+    // public projection plus `api_key_id` (the owner-read pin's literal) and the analytics
     // half is the projection the live owner list uses, with no blob. The read has no
     // caller today and is kept narrowed, not deleted: the owner-read pin, the anon census's
     // calibration sample and the compile guard's `OwnerRow` type all reference it.
     .select(
-      `${STRATEGY_OWNER_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+      `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
     )
     .eq("user_id", userId)
     .neq("status", "archived");
