@@ -15,6 +15,7 @@ vi.mock("@/components/portfolio/PortfolioOptimizer", () => ({
 
 import { HoldingsTabPanel } from "./HoldingsTabPanel";
 import { GlancePanel } from "./components/GlancePanel";
+import { bookGlanceFigures } from "./lib/book-glance";
 import { EMPTY_EXPOSURE } from "./lib/exposure-props";
 
 const spot = (symbol: string, value_usd: number, asof?: string) => ({
@@ -81,10 +82,9 @@ function renderBoth(holdingsSummary: unknown[]) {
   render(
     <>
       <GlancePanel
-        liveBaselineMetrics={null}
+        figures={bookGlanceFigures(null)}
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
         holdingsSummary={p.holdingsSummary as any}
-        allKeysStale={false}
         noteBelow={false}
         aum={null}
         derivedCurveComputedAt={null}

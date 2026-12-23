@@ -51,7 +51,7 @@ vi.mock("@/lib/factsheet/allocator-portfolio-payload", () => ({
 
 beforeEach(() => {
   // Default: the builder accepts the book's returns. The warm-up arm flips it.
-  buildPayload.mockReturnValue({ stub: true });
+  buildPayload.mockReturnValue({ dates: [], strategyMetrics: {} });
 });
 
 afterEach(() => {

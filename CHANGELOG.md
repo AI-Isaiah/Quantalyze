@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.133.162.60] - 2026-12-23 — Phase 293 BOOKPERF PR-B: the glance, the factsheet and the per-strategy table read one return series
+
+Second PR of Phase 293 BOOKPERF, milestone v1.25 PORTFOLIO (PERF-01, PERF-02, PERF-03, PROOF-01). It carries plans 04, 05, 06 and 09, which are the phase's PR-B and PR-D: both need the 289 UI, both are held by the same gate, and plan 09's Total is plan 05's figure. It reads the contribution list and the leg roster that v0.133.162.17 (#1565) writes. It changes `src/` and one e2e seed helper, with no migration, workflow or analytics-service file. ⛔ **HELD under P-12, and stacked on the Phase 289 UI PR (#1564):** it is not merged until Phase 155.2 LIVEPARITY passes and #1564 is on main.
+
+### Added
+- **Contribution YTD (S2, PERF-01).** The AUM by strategy table has a sixth column: what each strategy added to the allocation's YTD return, in points. The Total sums every stored contribution, so it equals the YTD TWR. When keys that no longer have a row contributed, one caption says how much: "Includes +0.4 pts from keys no longer in your allocation." A payload stored before the contributions existed keeps the five-column table.
+- The Return and Risk groups of the glance and the Risk section say `USD`.
+
+### Changed
+- **One return series (PERF-01, closes FIND-10).** The glance's YTD TWR, Sharpe and Max DD 12m come from the same factsheet payload the page renders below them, at the factsheet's precision (one decimal). They used to come from a blend weighted by today's holdings, which on one measured book read +11.46% beside the factsheet's +80.94%. The S2 Total's Return YTD is the glance's own value. Scenario's live strip keeps its own engine.
+- **Every key stale no longer blanks the glance.** The figures print, as the factsheet's do, under the staleness banner.
+- **Risk annualises by the book's legs (PERF-02).** Sharpe, Sortino, volatility and alpha use 252 periods only when every key that contributed to the series is MT5, and 365 otherwise. An unknown or absent leg reads as 365. CAGR and returns stay on the calendar.
+- **The factsheet's compute time is the book's (PERF-03).** "Factsheet computed" and the glance's caption print the stored compute time. With none, the first prints `—` and the second says nothing about time. Neither can print the page's load time any more.
+- The glance's caption reads "Return and risk: one series for your allocation, each strategy weighted by its capital the day before. Computed {time}."
+
+### Fixed
+- **A loss on the first day of a range counts as a drawdown.** `drawdowns()` started its peak at the first day's close, so a range that opened with a loss read too shallow, or 0. The peak now starts at the opening level, as the Python metrics already do. This moves the drawdown figures, the underwater chart and the Worst 10 table of any factsheet range, share page, benchmark column or Scenario blend that opens on a loss, on every venue. The factsheet payload cache key moves with it (v35 to v40), so no page mixes the two rules.
+- Defects found in review before release, which never ran:
+  - The S2 Total could print last year's return and contributions under a day in the new year, between Jan 1 and the first return of the year.
+  - A glance YTD TWR of `—` gave no reason. It now carries the shipped "No return to show for this year yet." for screen readers.
+  - While the history was rebuilding, the caption printed a compute time under three dashes.
+
+### Removed
+- The glance's reader of the holdings-weighted baseline, its caption, and `GlancePanel.scenario-parity.test.tsx`: the glance no longer has to match Scenario's strip.
+- `TODOS.md` "Overview 'your live book' baseline: consider a partial-blend baseline" (deferred from Phase 151): the glance now reads the composed series, which covers a partial book by construction.
+
+### Tests
+- `GlancePanel.factsheet-parity.test.tsx` renders the real builder and the real factsheet body beside a baseline that disagrees on purpose, and compares the printed strings. `AllocationDashboardV2.freshness.test.tsx` sets the clock to another day and checks that day appears nowhere. `AumByStrategyTable.contribution.test.tsx` pins the contributions to a hand-linked literal.
+- Every gate was shown RED on a neutered copy, restored byte for byte and run GREEN. The records are in the plan summaries.
+- The seeded several-strategy book carries contributions, so the 320px reflow sweep renders six columns.
+
+### Notes
+- **Which figures move at merge, and for whom.** Every allocator with a book: YTD TWR, Sharpe and Max DD 12m in the glance, and the S2 Total's Return YTD. A book whose every leg is MT5: Sharpe, Sortino, volatility and alpha as well, from 365 to 252 periods, once a nightly compose has stored its legs. Any reader of a range that opens on a loss: its drawdowns.
+- **Open founder question.** MT5 daily series carry a zero return for each weekend day, so 252 periods over seven rows a week reads an all-MT5 Sharpe about 17% low. MT5 strategy factsheets already work this way. This PR makes the all-MT5 book consistent with them and does not settle the rule.
+- **Recorded, not fixed (LOW):** a drawdown that opens on day one prints the same date as its peak and its trough; an all-MT5 book's Sharpe gate counts 90 calendar days because the Overview has no stored observation count; a malformed contribution list is reported to Sentry on every read.
+- Stacked on #1564. After #1564 is squashed, merge main into this branch and keep this branch's side of the 289 hunks.
+
 ## [0.133.162.40] - 2026-12-23 — Phase 289 BOOKAUM UI: My allocation shows one AUM figure, its per-strategy breakdown adds up to it, and every key left out is named with its reason
 
 UI PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-03, BAUM-04, BAUM-05, EXPO-02, PROOF-01). It reads the per-key AUM terminals, basis pairs and out-of-AUM lists that v0.133.162.10 (#1555) writes. It changes `src/` and `e2e/` only, with no migration, workflow or analytics-service file. ⛔ **HELD under P-12:** this PR moves displayed MT5 figures (the AUM headline, the breakdown and the Profile key-list balance), so it is not merged until Phase 155.2 LIVEPARITY passes.

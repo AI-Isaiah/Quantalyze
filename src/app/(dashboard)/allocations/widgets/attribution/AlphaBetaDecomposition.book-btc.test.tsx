@@ -4,12 +4,22 @@ import { render, screen, within } from "@testing-library/react";
 import AlphaBetaDecomposition, { computeBookAlphaBeta, type AlphaBetaWidgetData } from "./AlphaBetaDecomposition";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 import { jointMetrics, MIN_PAIRED_OBSERVATIONS } from "@/lib/factsheet/joint";
+import { figureRecord } from "@/lib/figure-gate";
+import {
+  PERIODS_PER_YEAR_CRYPTO,
+  PERIODS_PER_YEAR_TRADITIONAL,
+} from "@/lib/figure-conventions";
 import { FactsheetProvider } from "@/app/factsheet/[id]/v2/factsheet-context";
 import { FactsheetBody } from "@/app/factsheet/[id]/v2/FactsheetView";
 import { pctSigned } from "@/app/factsheet/[id]/v2/format";
 import type { DailyReturn } from "@/lib/factsheet/types";
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+// Passed through: the 293 clock arms read which period count the widget hands the record.
+vi.mock("@/lib/figure-gate", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/figure-gate")>();
+  return { ...actual, figureRecord: vi.fn(actual.figureRecord) };
+});
 vi.mock("recharts", async () => {
   const actual = await vi.importActual<typeof import("recharts")>("recharts");
   return {
@@ -360,5 +370,57 @@ describe("AlphaBetaDecomposition — the book's total record gates the annualise
       "Alpha, information ratio, Treynor and tracking error are annualized from 60 days of overlap, under one year.",
     );
     expect(screen.getByText("annualized")).toBeTruthy();
+  });
+});
+
+/**
+ * 293 PERF-02. The widget measures on the same leg-derived clock as the Overview: a pure-MT5
+ * book annualises its alpha on 252, everything else on 365. Both places that take a period
+ * count (the annualised alpha and the record the gate judges) read the one value.
+ */
+describe("AlphaBetaDecomposition — the book's leg-derived clock (293 PERF-02)", () => {
+  // Every BOOK day has a BTC close and PRE has none, so the pairs are exactly BOOK. The daily
+  // alpha is worked here by ordinary least squares, without the widget or `jointMetrics`.
+  const closeOn = new Map(CLOSES.map((p) => [p.date, p.close]));
+  const s = BOOK.map((r) => r.value);
+  const b = BOOK.map((r, i) => closeOn.get(r.date)! / closeOn.get(isoDay("2026-07-31", i))! - 1);
+  const mean = (v: number[]) => v.reduce((a, x) => a + x, 0) / v.length;
+  const ms = mean(s);
+  const mb = mean(b);
+  const beta =
+    s.reduce((a, x, i) => a + (x - ms) * (b[i] - mb), 0) /
+    b.reduce((a, x) => a + (x - mb) ** 2, 0);
+  const dailyAlpha = ms - beta * mb;
+
+  it.each([
+    ["traditional", "traditional" as const, PERIODS_PER_YEAR_TRADITIONAL],
+    ["crypto", "crypto" as const, PERIODS_PER_YEAR_CRYPTO],
+    ["absent", undefined, PERIODS_PER_YEAR_CRYPTO],
+  ])("%s: alpha and the judged record use %s periods", (_label, bookAssetClass, periods) => {
+    const data = { ...readyData(BTC), ...(bookAssetClass ? { bookAssetClass } : {}) };
+    vi.mocked(figureRecord).mockClear();
+    const result = computeBookAlphaBeta(data);
+    expect(result.kind).toBe("ok");
+    if (result.kind !== "ok") return;
+    expect(result.alpha).toBeCloseTo(dailyAlpha * periods, 12);
+    expect(result.beta).toBeCloseTo(beta, 12);
+    expect(vi.mocked(figureRecord).mock.lastCall?.[0].periodsPerYear).toBe(periods);
+  });
+
+  it("a traditional book: the widget renders the alpha the Overview's 252 comparator block holds", () => {
+    const joint = buildAllocatorPortfolioFactsheetPayload([], {
+      allocatorId: "a-1",
+      dailyReturns: [...PRE, ...BOOK],
+      btcBenchmarkPrices: BTC,
+      assetClass: "traditional",
+    })!.comparators.btc.joint!;
+    render(
+      <AlphaBetaDecomposition
+        data={{ ...readyData(BTC), bookAssetClass: "traditional" }}
+        {...base}
+      />,
+    );
+    expect(screen.getByText(pctSigned(dailyAlpha * PERIODS_PER_YEAR_TRADITIONAL, 1))).toBeTruthy();
+    expect(joint.alpha).toBeCloseTo(dailyAlpha * PERIODS_PER_YEAR_TRADITIONAL, 12);
   });
 });

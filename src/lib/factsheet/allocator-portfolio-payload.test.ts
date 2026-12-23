@@ -7,6 +7,11 @@ import {
 import * as resolveSeries from "./resolve-series";
 import { buildFactsheetPayload } from "./build-payload";
 import type { DailyReturn } from "./types";
+import {
+  PERIODS_PER_YEAR_CRYPTO,
+  PERIODS_PER_YEAR_TRADITIONAL,
+} from "@/lib/figure-conventions";
+import { NEVER_COMPUTED_STAMP } from "./never-computed-stamp";
 
 describe("equityCurveToDailyReturns", () => {
   it("returns an empty array when fewer than two valid points are supplied", () => {
@@ -160,6 +165,49 @@ describe("buildAllocatorPortfolioFactsheetPayload", () => {
     expect(alloc!.strategyMetrics.years).toBeCloseTo(58 / 365, 12);
     const compounded = dailyReturns.reduce((acc, r) => acc * (1 + r.value), 1);
     expect(alloc!.strategyMetrics.cagr).toBeCloseTo(Math.pow(compounded, 365 / 58) - 1, 10);
+  });
+
+  it("PERF-02: a traditional book annualises risk on 252, an unstated one on 365, and CAGR does not move", () => {
+    const base = Date.UTC(2025, 0, 1);
+    const dailyReturns: DailyReturn[] = Array.from({ length: 60 }, (_, i) => ({
+      date: new Date(base + i * 86_400_000).toISOString().slice(0, 10),
+      value: 0.004 * Math.sin(i / 5) + 0.001,
+    }));
+    const build = (assetClass?: "crypto" | "traditional") =>
+      buildAllocatorPortfolioFactsheetPayload([], {
+        allocatorId: "alloc-clock",
+        dailyReturns,
+        ...(assetClass ? { assetClass } : {}),
+      })!;
+    const mt5 = build("traditional");
+    const unstated = build();
+
+    expect(mt5.periodsPerYear).toBe(PERIODS_PER_YEAR_TRADITIONAL);
+    expect(unstated.periodsPerYear).toBe(PERIODS_PER_YEAR_CRYPTO);
+    expect(build("crypto").periodsPerYear).toBe(PERIODS_PER_YEAR_CRYPTO);
+    expect(unstated.strategyMetrics.sharpe / mt5.strategyMetrics.sharpe).toBeCloseTo(
+      Math.sqrt(365 / 252),
+      6,
+    );
+    // CAGR runs on the calendar clock, so the leg rule cannot move it.
+    expect(mt5.strategyMetrics.cagr).toBe(unstated.strategyMetrics.cagr);
+  });
+
+  it("PERF-03: with no compute time the payload says never computed; a given time is kept verbatim", () => {
+    const dailyReturns: DailyReturn[] = [
+      { date: "2025-01-02", value: 0.01 },
+      { date: "2025-01-03", value: -0.004 },
+    ];
+    const build = (computedAt?: string | null) =>
+      buildAllocatorPortfolioFactsheetPayload([], {
+        allocatorId: "alloc-stamp",
+        dailyReturns,
+        ...(computedAt !== undefined ? { computedAt } : {}),
+      })!.computedAt;
+
+    expect(build()).toBe(NEVER_COMPUTED_STAMP);
+    expect(build(null)).toBe(NEVER_COMPUTED_STAMP);
+    expect(build("2026-12-21T01:55:00Z")).toBe("2026-12-21T01:55:00Z");
   });
 
   it("D-06: a supplied dailyReturns series is the Sharpe input and the $-curve is not converted", () => {

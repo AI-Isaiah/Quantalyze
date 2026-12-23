@@ -727,6 +727,12 @@ export const ALLOWLIST: Allowlist = {
       reason: "The role=alert line for a failed bridge action (`state.error`), an error sentence.",
     },
   },
+  "src/app/(dashboard)/allocations/components/GlancePanel.tsx": {
+    R5: {
+      count: 1,
+      reason: "`TONE_CLASS` maps `signTone`'s and `drawdownTone`'s own verdict (display-sign, at the printed 1 decimal) to its class; no sign is read here.",
+    },
+  },
   "src/app/(dashboard)/allocations/components/MandateQuickSetCard.tsx": {
     R5: {
       count: 1,

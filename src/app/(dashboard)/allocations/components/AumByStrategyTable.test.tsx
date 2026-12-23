@@ -32,9 +32,6 @@ vi.mock("@/app/factsheet/[id]/v2/factsheet-context", () => ({
 vi.mock("@/app/factsheet/[id]/v2/FactsheetView", () => ({
   FactsheetBody: () => <div data-testid="mock-factsheet-body" />,
 }));
-vi.mock("@/lib/factsheet/allocator-portfolio-payload", () => ({
-  buildAllocatorPortfolioFactsheetPayload: () => null,
-}));
 
 function row(over: Partial<StrategyRow> & { apiKeyId: string; label: string }): StrategyRow {
   return {
@@ -376,6 +373,12 @@ function mountPayload(over: Partial<MyAllocationDashboardPayload> = {}): MyAlloc
     hasSyncing: false,
     hasConnectedKeys: true,
     equityHistoryState: "ready",
+    // By hand: 1.10 * 0.95 - 1 = +4.5% year to date. The live baseline below disagrees.
+    equityDailyReturns: [
+      { date: "2027-01-01", value: 0.1 },
+      { date: "2027-01-02", value: -0.05 },
+      { date: "2027-03-15", value: 0 },
+    ],
     liveBaselineMetrics: {
       aum: 999_999_999,
       ytdTwr: 0.0421,
@@ -433,15 +436,23 @@ describe("289-06 S2: the mount under the glance (BAUM-03)", () => {
     expect(screen.queryByRole("heading", { name: "AUM by strategy" })).toBeNull();
   });
 
-  it("the Total's Return YTD reads the glance's YTD TWR source (one value, 1 decimal here, 2 there)", () => {
+  it("the Total's Return YTD is the glance's YTD TWR: one value, the same 1-decimal digits (293 PERF-01)", () => {
     render(<AllocationDashboardV2 {...mountPayload()} />);
     const total = screen.getByTestId("aum-total-row");
-    expect(total.querySelector('[data-testid="aum-return-ytd"]')?.textContent).toBe("+4.2%");
-    expect(screen.getByTestId("glance-ytd").textContent).toContain("+4.21%");
+    expect(total.querySelector('[data-testid="aum-return-ytd"]')?.textContent).toBe("+4.5%");
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
   });
 
-  it("when every key is stale the glance's YTD TWR is a dash, and so is the Total's", () => {
+  it("when every key is stale the glance's YTD TWR and the Total's both still print (293 OI-11)", () => {
     render(<AllocationDashboardV2 {...mountPayload({ allKeysStale: true })} />);
+    expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
+    expect(
+      screen.getByTestId("aum-total-row").querySelector('[data-testid="aum-return-ytd"]')?.textContent,
+    ).toBe("+4.5%");
+  });
+
+  it("when the glance's YTD TWR is a dash, so is the Total's", () => {
+    render(<AllocationDashboardV2 {...mountPayload({ equityDailyReturns: [] })} />);
     expect(screen.getByTestId("glance-ytd").textContent).toContain("\u2014");
     const total = screen.getByTestId("aum-total-row");
     expect(cellsOf(total)[2].textContent).toBe(`\u2014${NO_RETURN_SR}`);
