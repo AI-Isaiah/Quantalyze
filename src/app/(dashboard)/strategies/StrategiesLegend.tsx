@@ -4,7 +4,7 @@
  * print.
  *
  * Server-renderable and STATIC: it carries no client directive, no state and no
- * live region, it prints, and it renders the same entries whether or not a row
+ * live region, and it renders the same entries whether or not a row
  * uses them. It is a plain square data panel (DESIGN.md). Phase 315: it is folded, because open
  * it was longer than the table it explains.
  *
