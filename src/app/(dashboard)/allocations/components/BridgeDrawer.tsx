@@ -6,9 +6,11 @@
  * Right slide-over drawer (width 620, maxWidth 96vw) opened from
  * BridgeWidget's Review CTA. Two-stage state machine:
  *   - browse  → MANDATE GATES FAILED card + ranked candidates
- *   - confirm → From → To row + Send intro
+ *   - confirm → From → To row + Record interest
+ *   - recorded → what was stored, and that no message was sent
  *
- * "Send intro" routes through the SHARED `sendBridgeIntro` helper
+ * "Record interest" stores a decision and tells nobody: the route sends no message.
+ * It was labelled "Send intro" until Phase 315. It routes through the SHARED `sendBridgeIntro` helper
  * (`src/lib/bridge/send-intro.ts`) — the same helper now consumed by
  * ScenarioFlaggedHoldingsList. NO string-literal fetch URL appears in this
  * file; the acceptance-criterion grep
@@ -21,7 +23,10 @@
 
 import { useEffect, useRef, useState } from "react";
 import { sendBridgeIntro } from "@/lib/bridge/send-intro";
+import Link from "next/link";
+import { buttonClassName } from "@/components/ui/Button";
 import { Term } from "@/components/ui/Term";
+import { buildFactsheetHref } from "@/lib/factsheet/origin";
 import {
   BREACH_REASON_EMPTY_LABEL,
   breachReasonLabel,
@@ -47,7 +52,8 @@ type DrawerState =
       ref: string;
       submitting: boolean;
       error: string | null;
-    };
+    }
+  | { stage: "recorded"; strategyId: string; strategyName: string };
 
 const INITIAL_STATE: DrawerState = { stage: "browse" };
 
@@ -218,7 +224,11 @@ export function BridgeDrawer({
         );
         return;
       }
-      onClose();
+      setState({
+        stage: "recorded",
+        strategyId: selected.top_candidate_strategy_id,
+        strategyName: selected.top_candidate_name,
+      });
     } catch (e) {
       // A deliberate abort surfaces here too — ignore it (drawer dismissing).
       if (
@@ -231,10 +241,10 @@ export function BridgeDrawer({
       // the resolved {ok:false} path: re-enable the button and show an error
       // so the allocator can retry. Without this, the await rejection escapes
       // as an unhandled promise rejection and the button strands on "Sending…".
-      const message = e instanceof Error ? e.message : "Failed to send intro";
+      console.error("[BridgeDrawer] record interest failed:", e);
       setState((prev) =>
         prev.stage === "confirm"
-          ? { ...prev, submitting: false, error: message }
+          ? { ...prev, submitting: false, error: "Your interest was not recorded. Try again." }
           : prev,
       );
     } finally {
@@ -313,7 +323,7 @@ export function BridgeDrawer({
           bottom: 0,
           width: 620,
           maxWidth: "96vw",
-          background: "var(--surface, white)",
+          background: "var(--color-surface)",
           boxShadow: "-8px 0 20px rgba(0,0,0,0.08)",
           zIndex: 101,
           animation: "bd-slide 220ms ease",
@@ -323,13 +333,17 @@ export function BridgeDrawer({
       >
         <div className="flex items-center justify-between">
           <div className="text-lg font-semibold text-text-primary">
-            {state.stage === "browse" ? "Review candidates" : "Confirm intro"}
+            {state.stage === "browse"
+              ? "Review candidates"
+              : state.stage === "confirm"
+                ? "Record your interest"
+                : "Interest recorded"}
           </div>
           <button
             type="button"
             onClick={closeWithAbort}
             aria-label="Close drawer"
-            className="text-text-muted hover:text-text-primary"
+            className="-mr-3 inline-flex size-11 items-center justify-center rounded-md text-text-muted hover:text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             ×
           </button>
@@ -438,6 +452,24 @@ export function BridgeDrawer({
           </div>
         )}
 
+        {state.stage === "recorded" && (
+          <div className="mt-4 grid gap-4" role="status">
+            <p className="text-body text-text-primary">
+              Your interest in {state.strategyName} is recorded on your account. No message was
+              sent to the manager.
+            </p>
+            <p className="text-small text-text-secondary">
+              To ask for an introduction, open the strategy&apos;s factsheet.
+            </p>
+            <Link
+              href={buildFactsheetHref(state.strategyId, { key: "allocations" })}
+              className={buttonClassName({ className: "justify-self-start" })}
+            >
+              Open factsheet
+            </Link>
+          </div>
+        )}
+
         {state.stage === "confirm" && selected && (
           <div className="mt-4 grid gap-4">
             {/* From → To row — designer screenshot 13.51.40 */}
@@ -447,14 +479,6 @@ export function BridgeDrawer({
                 <div className="text-base font-medium text-text-primary">
                   {selected.symbol} ({venueLabel(selected.venue)})
                 </div>
-                <div
-                  className="text-sm text-text-secondary"
-                  style={{
-                    fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                  }}
-                >
-                  composite {selected.top_candidate_composite}
-                </div>
               </div>
               <div aria-hidden="true" className="text-2xl text-text-muted">
                 →
@@ -463,9 +487,6 @@ export function BridgeDrawer({
                 <div className="text-xs uppercase text-text-muted">To</div>
                 <div className="text-base font-medium text-text-primary">
                   {selected.top_candidate_name}
-                </div>
-                <div className="text-xs text-text-muted">
-                  {selected.top_candidate_strategy_id}
                 </div>
               </div>
             </div>
@@ -481,13 +502,13 @@ export function BridgeDrawer({
                   onAddToScenario ? "flex-1" : "self-start"
                 } rounded-md bg-accent px-4 py-2 text-sm text-white hover:bg-accent/90 disabled:opacity-50`}
               >
-                {state.submitting ? "Sending…" : "Send intro"}
+                {state.submitting ? "Recording…" : "Record interest"}
               </button>
               {onAddToScenario && (
                 <button
                   type="button"
                   onClick={handleAddToScenario}
-                  className="flex-1 rounded-md bg-accent px-4 py-2 text-sm text-white hover:bg-accent/90"
+                  className="flex-1 rounded-md border border-border bg-surface px-4 py-2 text-sm text-text-primary hover:bg-page"
                   data-testid="bridge-add-to-scenario"
                 >
                   Add to scenario

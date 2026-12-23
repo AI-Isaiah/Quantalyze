@@ -9,7 +9,9 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 vi.mock("./widgets", () => ({
   WIDGET_COMPONENTS: new Proxy({}, { get: () => () => null }),
 }));
-vi.mock("./widgets/lib/book-risk-input", () => ({ bookRiskInput: () => ({}) }));
+vi.mock("./widgets/lib/book-risk-input", () => ({
+  bookRiskInput: () => ({ compositeReturns: [{ date: "2026-12-20", value: 0.01 }] }),
+}));
 
 import { RiskTabPanel } from "./RiskTabPanel";
 
@@ -19,7 +21,21 @@ describe("RiskTabPanel", () => {
     (id) => {
       const { container } = render(<RiskTabPanel {...({} as MyAllocationDashboardPayload)} />);
       const tile = container.querySelector(`[data-widget-id="${id}"]`);
-      expect(tile?.className).toMatch(/(^|\s)h-\d+(\s|$)/);
+      expect(tile?.lastElementChild?.className).toMatch(/(^|\s)h-\d+(\s|$)/);
     },
   );
+
+  it("every tile is named and shows no internal id, and the book's own tiles are dated", () => {
+    const { container, getByRole } = render(
+      <RiskTabPanel {...({} as MyAllocationDashboardPayload)} />,
+    );
+    for (const tile of container.querySelectorAll("[data-widget-id]")) {
+      const id = tile.getAttribute("data-widget-id") as string;
+      expect(tile.querySelector("h3")?.textContent).toBeTruthy();
+      expect(tile.textContent).not.toContain(id);
+    }
+    expect(getByRole("region", { name: "Value at risk" }).textContent).toContain("Dec\u00a020,\u00a02026");
+    // The correlation pairs do not share one last day, so no date is claimed.
+    expect(getByRole("region", { name: "Correlation" }).textContent).not.toContain("2026");
+  });
 });
