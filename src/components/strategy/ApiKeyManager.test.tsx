@@ -3196,13 +3196,14 @@ describe("ApiKeyManager — KCS-23 composite key card", () => {
 // (one account behind several logins is intended), so there is nothing to
 // clean up. A composite_member pair (D-04) is legitimate and shows nothing.
 // ---------------------------------------------------------------------------
-describe("ApiKeyManager — the linked key is fixed while a strategy is published or in review (Phase 305)", () => {
-  async function renderStatus(strategyStatus?: string) {
+describe("ApiKeyManager — a published or pending strategy keeps its exchange account (Phase 305)", () => {
+  type Extra = Record<string, unknown>;
+  async function renderStatus(strategyStatus: string | undefined, a: Extra = {}, b: Extra = {}) {
     selectResultMock.mockReturnValue({
-      data: ["a", "b"].map((k) => ({
-        id: `key-${k}`,
+      data: [a, b].map((extra, i) => ({
+        id: `key-${"ab"[i]}`,
         exchange: "binance",
-        label: `Synthetic Key ${k}`,
+        label: `Synthetic Key ${"ab"[i]}`,
         is_active: true,
         sync_status: "complete",
         last_sync_at: null,
@@ -3211,6 +3212,10 @@ describe("ApiKeyManager — the linked key is fixed while a strategy is publishe
         sync_error: null,
         last_429_at: null,
         disconnected_at: null,
+        venue_account_id: null,
+        venue_server: null,
+        account_shared_with_api_key_id: null,
+        ...extra,
       })),
       error: null,
     });
@@ -3226,28 +3231,77 @@ describe("ApiKeyManager — the linked key is fixed while a strategy is publishe
     });
     await screen.findByRole("button", { name: "Resync" });
   }
+  const changeKey = () => screen.queryByRole("button", { name: "Change key…" });
 
-  it.each([
-    ["published", /^This strategy is published, so its key is fixed\./],
-    ["pending_review", /^This strategy is in review, so its key is fixed/],
-  ])("%s: no Change key…, the reason instead, and Resync stays", async (status, reason) => {
-    await renderStatus(status);
-    expect(screen.queryByRole("button", { name: "Change key…" })).not.toBeInTheDocument();
-    expect(screen.getByText(reason)).toBeInTheDocument();
+  describe.each(["published", "pending_review"])("%s", (status) => {
+    it.each<[string, Extra, Extra]>([
+      ["the same account id", { venue_account_id: "1" }, { venue_account_id: "1" }],
+      ["the new key marked as sharing the old one's account", {}, { account_shared_with_api_key_id: "key-a" }],
+      ["the old key marked as sharing the new one's account", { account_shared_with_api_key_id: "key-b" }, {}],
+      [
+        "one MT5 login on one server",
+        { exchange: "mt5", venue_account_id: "1", venue_server: "s" },
+        { exchange: "mt5", venue_account_id: "1", venue_server: "s" },
+      ],
+    ])("offers a new key with %s", async (_name, a, b) => {
+      await renderStatus(status, a, b);
+      expect(changeKey()).toBeInTheDocument();
+    });
+
+    it.each<[string, Extra, Extra]>([
+      ["of another account", { venue_account_id: "1" }, { venue_account_id: "2" }],
+      ["of an unknown account", {}, {}],
+      ["with the same id on another exchange", { venue_account_id: "1" }, { exchange: "okx", venue_account_id: "1" }],
+      [
+        "with one MT5 login on another server",
+        { exchange: "mt5", venue_account_id: "1", venue_server: "s" },
+        { exchange: "mt5", venue_account_id: "1", venue_server: "t" },
+      ],
+      [
+        "with one MT5 login and no known server",
+        { exchange: "mt5", venue_account_id: "1" },
+        { exchange: "mt5", venue_account_id: "1" },
+      ],
+    ])("offers no key %s", async (_name, a, b) => {
+      await renderStatus(status, a, b);
+      expect(changeKey()).not.toBeInTheDocument();
+    });
+
+    it("says how to renew an expired key", async () => {
+      await renderStatus(status);
+      expect(screen.getByText(/If the key has expired, add a new key of the same account in/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "your API keys" })).toHaveAttribute("href", "/profile?tab=exchanges");
+    });
   });
 
-  it("each fixed state names a way to get the change made", async () => {
+  it("lists only the same account's keys in the picker", async () => {
+    await renderStatus("published", { venue_account_id: "1" }, { venue_account_id: "1" });
+    fireEvent.click(changeKey()!);
+    expect(screen.getByTestId("change-key-option-key-b")).toBeInTheDocument();
+  });
+
+  it("names the way to another account", async () => {
     await renderStatus("published");
-    expect(screen.getByText(/archive the strategy on the Strategies page, change the key here and submit it for review again\.$/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/archive the strategy on the Strategies page, change the key here and submit it for review again\.$/),
+    ).toBeInTheDocument();
     cleanup();
     await renderStatus("pending_review");
-    expect(screen.getByRole("link", { name: "contact form" })).toHaveAttribute("href", "/contact?topic=support&strategy=strat-1");
+    expect(screen.getByRole("link", { name: "contact form" })).toHaveAttribute(
+      "href",
+      "/contact?topic=support&strategy=strat-1",
+    );
   });
 
-  it.each(["draft", "archived", "private"])("%s: Change key… is offered", async (status) => {
+  it("an MT5 key is renewed by updating its password", async () => {
+    await renderStatus("published", { exchange: "mt5" });
+    expect(screen.getByText(/If the password has changed, update it in/)).toBeInTheDocument();
+  });
+
+  it.each(["draft", "archived", "private"])("%s: every key is offered and nothing is said", async (status) => {
     await renderStatus(status);
-    expect(screen.getByRole("button", { name: "Change key…" })).toBeInTheDocument();
-    expect(screen.queryByText(/so its key is fixed/)).not.toBeInTheDocument();
+    expect(changeKey()).toBeInTheDocument();
+    expect(screen.queryByText(/stays on its exchange account/)).not.toBeInTheDocument();
   });
 });
 

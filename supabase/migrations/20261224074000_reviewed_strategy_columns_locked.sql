@@ -10,6 +10,10 @@
 --    key, the asset class, the return basis, the start date) and what the strategy is (its name, codename,
 --    source, tier, tenant). To change one of them the owner archives the strategy, changes it and submits
 --    it for review again.
+--    One exception, key renewal: the linked key may be replaced by another key of the SAME exchange account, because
+--    credentials expire and most venues renew them as a new key. What counts is the account id our server stored
+--    when it checked the key, or its mark that one key shares the other's account. No client role writes api_keys.
+--    An unknown account is refused.
 --    The category may be changed but not emptied, because an empty one tells the CSV route that the strategy
 --    was never classified.
 -- B. public.strategy_keys: a composite's member keys are written by set_wizard_composite_members alone,
@@ -37,7 +41,7 @@ AS $$
 DECLARE
   -- What the owner still edits: the state itself, what the edit form saves, the contact address and the ownership mark.
   -- draft_edited_at belongs to its own trigger.
-  c_owner_may CONSTANT text[] := ARRAY[
+  v_owner_may text[] := ARRAY[
     'status', 'review_note', 'description', 'category_id', 'strategy_types', 'subtypes', 'markets',
     'supported_exchanges', 'leverage_range', 'aum', 'max_capacity', 'public_contact_email', 'capital_ownership',
     'draft_edited_at'];
@@ -45,8 +49,20 @@ BEGIN
   IF current_user NOT IN ('authenticated', 'anon') THEN
     RETURN NEW;
   END IF;
+  -- Key renewal: another key of the same exchange account, by what the server stored on both keys.
+  IF NEW.api_key_id IS DISTINCT FROM OLD.api_key_id AND EXISTS (
+    SELECT 1
+      FROM public.api_keys o
+      JOIN public.api_keys n ON n.user_id = o.user_id AND n.exchange = o.exchange
+     WHERE o.id = OLD.api_key_id AND n.id = NEW.api_key_id AND o.user_id = OLD.user_id
+       AND (COALESCE(n.account_shared_with_api_key_id, n.id) = COALESCE(o.account_shared_with_api_key_id, o.id)
+            -- An MT5 login names an account only together with its broker server.
+            OR (n.venue_account_id = o.venue_account_id
+                AND (n.exchange <> 'mt5' OR n.venue_server = o.venue_server)))) THEN
+    v_owner_may := v_owner_may || 'api_key_id'::text;
+  END IF;
   IF OLD.status IN ('published', 'pending_review')
-     AND (to_jsonb(NEW) - c_owner_may IS DISTINCT FROM to_jsonb(OLD) - c_owner_may
+     AND (to_jsonb(NEW) - v_owner_may IS DISTINCT FROM to_jsonb(OLD) - v_owner_may
           -- An empty category means "never classified": the CSV route then writes the asset class for the owner.
           OR (OLD.category_id IS NOT NULL AND NEW.category_id IS NULL)) THEN
     RAISE EXCEPTION 'this strategy is published or in review; archive it to change this'
@@ -56,7 +72,7 @@ BEGIN
 END;
 $$;
 COMMENT ON FUNCTION public.guard_reviewed_strategy_columns() IS
-  'While a strategy is published or pending review, a client role changes only the columns listed in the function. Phase 305.';
+  'While a strategy is published or pending review, a client role changes only the columns listed in the function, and the linked key only to another key of the same exchange account. Phase 305.';
 REVOKE ALL ON FUNCTION public.guard_reviewed_strategy_columns() FROM PUBLIC, anon, authenticated;
 
 CREATE TRIGGER guard_reviewed_strategy_columns_trigger

@@ -423,6 +423,17 @@ function KeyFeedsLine({
   );
 }
 
+/**
+ * Phase 305: do both keys read one exchange account? The same rule as guard_reviewed_strategy_columns
+ * (migration 20261224074000), which decides; this only keeps the picker from offering a key it refuses.
+ */
+function sameAccount(a: ApiKey, b: ApiKey): boolean {
+  if (a.exchange !== b.exchange) return false;
+  if ((a.account_shared_with_api_key_id ?? a.id) === (b.account_shared_with_api_key_id ?? b.id)) return true;
+  if (!a.venue_account_id || a.venue_account_id !== b.venue_account_id) return false;
+  return a.exchange !== "mt5" || (!!a.venue_server && a.venue_server === b.venue_server);
+}
+
 export function ApiKeyManager({
   strategyId,
   strategyName,
@@ -882,12 +893,16 @@ export function ApiKeyManager({
   // Phase 200 D-07: the account keys the strategy could be re-pointed to. The
   // one `Change key…` control exists only for a single-key shape (KCS-23) and
   // only when there is another key to pick.
-  const changeKeyCandidates = linkControlsAllowed
-    ? keys.filter((k) => k.id !== currentKeyId)
-    : [];
+  // Phase 305: a published or pending strategy keeps its exchange account, so
+  // only that account's keys can replace an expired one.
   const keyLocked = strategyStatus === "published" || strategyStatus === "pending_review";
-  const canPickKey = firstReadSettled && changeKeyCandidates.length > 0;
-  const showChangeKey = canPickKey && !keyLocked;
+  const currentKey = currentKeyId ? keysById.get(currentKeyId) : undefined;
+  const changeKeyCandidates = linkControlsAllowed
+    ? keys.filter(
+        (k) => k.id !== currentKeyId && (!keyLocked || (currentKey !== undefined && sameAccount(currentKey, k))),
+      )
+    : [];
+  const showChangeKey = firstReadSettled && changeKeyCandidates.length > 0;
   const changeKeyBlocked = !!syncingKeyId;
 
   const panelSubjectUntrusted = isUntrustedKeySyncStatus(
@@ -1438,17 +1453,30 @@ export function ApiKeyManager({
         </div>
       </div>
 
-      {canPickKey && keyLocked && (
-        <p className="text-xs text-text-muted">
-          {strategyStatus === "published" ? (
-            "This strategy is published, so its key is fixed. To use another key, archive the strategy on the Strategies page, change the key here and submit it for review again."
-          ) : (
-            <ContactPointerText
-              text="This strategy is in review, so its key is fixed until the review is done. To change it sooner, use the contact form."
-              href={supportContactHref}
-            />
-          )}
-        </p>
+      {firstReadSettled && linkControlsAllowed && currentKeyId && keyLocked && (
+        <div className="space-y-1 text-xs text-text-muted">
+          <p>
+            {strategyStatus === "published" ? "This strategy is published" : "This strategy is in review"}, so it stays
+            on its exchange account.{" "}
+            {currentKey?.exchange === "mt5"
+              ? "If the password has changed, update it in "
+              : "If the key has expired, add a new key of the same account in "}
+            <Link href="/profile?tab=exchanges" className="text-accent underline underline-offset-4">
+              your API keys
+            </Link>
+            {currentKey?.exchange === "mt5" ? "." : " and pick it here with “Change key…”."}
+          </p>
+          <p>
+            {strategyStatus === "published" ? (
+              "To use a different account, archive the strategy on the Strategies page, change the key here and submit it for review again."
+            ) : (
+              <ContactPointerText
+                text="To use a different account before the review is done, use the contact form."
+                href={supportContactHref}
+              />
+            )}
+          </p>
+        </div>
       )}
 
       {/* Phase 200 D-07 / D-01: every other account key, each with what it

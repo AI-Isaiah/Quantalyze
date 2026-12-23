@@ -6,8 +6,8 @@
 -- creates one. The pages and routes keep both rules. The database API answers the same user on its own
 -- terms, so both rules have to hold there too. The KEEP arms hold every legitimate writer open.
 --
--- THE SIXTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
---   LOCK-PUBLISHED, LOCK-PENDING, KEEP-FORM, LOCK-CATEGORY, KEEP-ARCHIVE, KEEP-DRAFT, KEEP-SERVER, MEMBERS,
+-- THE EIGHTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
+--   LOCK-PUBLISHED, LOCK-PENDING, KEEP-FORM, LOCK-CATEGORY, KEEP-RENEWAL, LOCK-ACCOUNT, KEEP-ARCHIVE, KEEP-DRAFT, KEEP-SERVER, MEMBERS,
 --   APPROVE-CREATE, APPROVE-RPC, APPROVE-SHARE, APPROVE-RESTORE, KEEP-REVOKE,
 --   APPROVE-BOTH, KEEP-APPROVED, KEEP-NO-USER. Each arm's heading says what it holds.
 --
@@ -76,6 +76,11 @@ BEGIN
   RETURN v_res;
 END
 $f$;
+CREATE FUNCTION pg_temp.ol_key(p_owner uuid, p_exchange text, p_account text, p_server text, p_shares uuid) RETURNS uuid
+LANGUAGE sql AS $f$
+  INSERT INTO public.api_keys (user_id, exchange, label, api_key_encrypted, venue_account_id, venue_server, account_shared_with_api_key_id)
+  VALUES (p_owner, p_exchange, 'ownerlimits', 'x', p_account, p_server, p_shares) RETURNING id
+$f$;
 CREATE FUNCTION pg_temp.ol_try(p_sub uuid, p_sql text) RETURNS text
 LANGUAGE sql AS $f$ SELECT pg_temp.ol_run(p_sub, CASE WHEN p_sub IS NULL THEN NULL ELSE 'authenticated' END, p_sql) $f$;
 CREATE FUNCTION pg_temp.ol_try_as_owner(p_sub uuid, p_sql text) RETURNS text
@@ -109,6 +114,10 @@ DECLARE
   s_wait_c uuid := pg_temp.ol_strategy(u_waiting, 'draft');
   c_new CONSTANT text := 'INSERT INTO public.strategies (user_id, name, status, strategy_types, subtypes, markets, supported_exchanges, source) VALUES (%L, ''ownerlimits new'', ''draft'', ''{}'', ''{}'', ''{}'', ''{binance}'', ''csv'')';
   k_linked uuid;
+  k_same   uuid;
+  k_shared uuid;
+  k_mt5    uuid;
+  v_key    uuid;
   c_one    uuid;
   c_two    uuid;
   v_bad text;
@@ -153,6 +162,43 @@ BEGIN
   IF v_res <> '42501:strategy_reviewed_locked 42501:strategy_reviewed_locked' THEN
     RAISE EXCEPTION 'TEST FAILED (LOCK-CATEGORY): emptying the category of a published and of a pending strategy answered %, expected two refusals', v_res;
   END IF;
+
+  -- ===== ARM KEEP-RENEWAL - an expired key is replaced by a new key of the same account, without archiving =====
+  -- The same stored account id, then a key marked as sharing that account, then back to the key it is marked against.
+  -- RED-UNDER: drop the renewal exception.
+  -- RED-UNDER-M: {"arm":"KEEP-RENEWAL","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"v_owner_may := v_owner_may || 'api_key_id'::text;","replace":"NULL;","occurrences":1}]}
+  UPDATE public.api_keys SET venue_account_id = 'acct-1' WHERE id = k_linked;
+  k_same   := pg_temp.ol_key(u_manager, 'binance', 'acct-1', NULL, NULL);
+  k_shared := pg_temp.ol_key(u_manager, 'binance', NULL, NULL, k_same);
+  v_res := '';
+  FOREACH v_key IN ARRAY ARRAY[k_same, k_shared, k_same] LOOP
+    v_res := v_res || pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET api_key_id = %L WHERE id = %L', v_key, s_pub))
+          || ' ' || pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET api_key_id = %L WHERE id = %L', v_key, s_pend)) || ' ';
+  END LOOP;
+  IF v_res <> repeat('ok:1 ', 6) THEN
+    RAISE EXCEPTION 'TEST FAILED (KEEP-RENEWAL): linking a new key of the same account to a published and to a pending strategy answered %, expected one row each', v_res;
+  END IF;
+
+  -- ===== ARM LOCK-ACCOUNT - a key of another account, or of one the server does not know, is refused =====
+  -- Another account, an unknown one, the same id on another exchange, a stranger's key; for MT5 the same login on
+  -- another broker server and on an unknown one.
+  -- RED-UNDER: accept any key of the same exchange.
+  -- RED-UNDER-M: {"arm":"LOCK-ACCOUNT","apply":[{"kind":"edit","file":"supabase/migrations/20261224074000_reviewed_strategy_columns_locked.sql","find":"OR (n.venue_account_id = o.venue_account_id\n                AND (n.exchange <> 'mt5' OR n.venue_server = o.venue_server))","replace":"OR true","occurrences":1}]}
+  k_mt5 := pg_temp.ol_key(u_manager, 'mt5', '1001', 'broker-a', NULL);
+  UPDATE public.strategies SET api_key_id = k_mt5 WHERE id = s_pend;
+  SELECT string_agg(r.res, ' ') INTO v_res FROM (
+    SELECT pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET api_key_id = %L WHERE id = %L', t.k, t.s)) AS res
+      FROM (VALUES (pg_temp.ol_key(u_manager, 'binance', 'acct-2', NULL, NULL), s_pub),
+                   (pg_temp.ol_key(u_manager, 'binance', NULL, NULL, NULL), s_pub),
+                   (pg_temp.ol_key(u_manager, 'okx', 'acct-1', NULL, NULL), s_pub),
+                   (pg_temp.ol_key(u_allocator, 'binance', 'acct-1', NULL, NULL), s_pub),
+                   (pg_temp.ol_key(u_manager, 'mt5', '1001', 'broker-b', NULL), s_pend),
+                   (pg_temp.ol_key(u_manager, 'mt5', '1001', NULL, NULL), s_pend)) AS t(k, s)) r
+   WHERE r.res <> '42501:strategy_reviewed_locked';
+  IF v_res IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (LOCK-ACCOUNT): linking a key of another account answered %, expected six refusals', v_res;
+  END IF;
+  UPDATE public.strategies SET api_key_id = k_linked WHERE id IN (s_pub, s_pend);
 
   -- ===== ARM KEEP-ARCHIVE - archive, change, submit again is open: the way to change a locked column =====
   -- RED-UNDER: lock archived strategies too.
@@ -257,7 +303,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KEEP-NO-USER): a server insert for an account that waits for approval answered %, expected one row', v_res;
   END IF;
 
-  RAISE NOTICE 'ALL 16 ARMS EXECUTED (LOCK-PUBLISHED, LOCK-PENDING, KEEP-FORM, LOCK-CATEGORY, KEEP-ARCHIVE, KEEP-DRAFT, KEEP-SERVER, MEMBERS, APPROVE-CREATE, APPROVE-RPC, APPROVE-SHARE, APPROVE-RESTORE, KEEP-REVOKE, APPROVE-BOTH, KEEP-APPROVED, KEEP-NO-USER)';
+  RAISE NOTICE 'ALL 18 ARMS EXECUTED (LOCK-PUBLISHED, LOCK-PENDING, KEEP-FORM, LOCK-CATEGORY, KEEP-RENEWAL, LOCK-ACCOUNT, KEEP-ARCHIVE, KEEP-DRAFT, KEEP-SERVER, MEMBERS, APPROVE-CREATE, APPROVE-RPC, APPROVE-SHARE, APPROVE-RESTORE, KEEP-REVOKE, APPROVE-BOTH, KEEP-APPROVED, KEEP-NO-USER)';
 END $$;
 
 ROLLBACK;

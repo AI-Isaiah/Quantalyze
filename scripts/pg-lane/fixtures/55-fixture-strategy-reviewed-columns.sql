@@ -14,4 +14,10 @@ ALTER TABLE public.strategies
   ADD COLUMN IF NOT EXISTS category_id                UUID,
   ADD COLUMN IF NOT EXISTS leverage_range             TEXT,
   ADD COLUMN IF NOT EXISTS capital_ownership          TEXT;
+-- The account identity the server stores on a key; the owner reads it (20260920120000, 20260925120000, 20261125132334).
+ALTER TABLE public.api_keys
+  ADD COLUMN IF NOT EXISTS venue_account_id               TEXT,
+  ADD COLUMN IF NOT EXISTS venue_server                   TEXT,
+  ADD COLUMN IF NOT EXISTS account_shared_with_api_key_id UUID;
+GRANT SELECT (id, user_id, exchange, venue_account_id, venue_server, account_shared_with_api_key_id) ON public.api_keys TO authenticated;
 ALTER TABLE public.discovery_categories ADD COLUMN IF NOT EXISTS slug TEXT UNIQUE;

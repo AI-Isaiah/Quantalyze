@@ -5,18 +5,18 @@
 **Merging applies three migrations to TEST and then to PROD.** They add two trigger functions and three triggers, make one table read-only for signed-in users and drop one unused storage policy. No existing function is replaced, no content of a row changes, and no figure moves (P-12).
 
 ### Security
-- **A published or pending strategy keeps the columns its figures and its identity rest on** (`20261224074000_reviewed_strategy_columns_locked.sql`). Its owner still edits what the edit form saves, the contact address, the ownership mark and the status. Every other column is fixed until the strategy is archived, changed and submitted for review again. The category can be changed but not emptied. A column added later is fixed until someone adds it to the list. The service role, the database's own functions, key removal and the erasure are not limited.
+- **A published or pending strategy keeps the columns its figures and its identity rest on** (`20261224074000_reviewed_strategy_columns_locked.sql`). Its owner still edits what the edit form saves, the contact address, the ownership mark and the status. The linked key can be replaced by another key of the same exchange account, because credentials expire; a key of another or an unknown account is refused. The account is the one our server stored when it checked the key. Every other column is fixed until the strategy is archived, changed and submitted for review again. The category can be changed but not emptied. A column added later is fixed until someone adds it to the list. The service role, the database's own functions, key removal and the erasure are not limited.
 - **The member keys of a composite are written by `set_wizard_composite_members` only.** Signed-in users keep reading their own rows.
 - **An account that waits for approval creates no strategy and no share link** (`20261224075000_approval_before_strategy_and_share.sql`). The pages and routes that create a strategy already asked for approval; the share route now asks too, and the database holds the rule for both. Nothing in the sign-up path needs a strategy before approval. Existing strategies and links stay as they are, and a link can always be revoked.
 - **No client uploads files to storage** (`20261224076000_no_client_upload_to_storage.sql`). The bucket `portfolio-documents` belonged to a page removed in Phase 195 and is empty; its upload policy is gone. Personal-data exports are written by the server as before.
 
 ### Changed
-- The "API keys" card on the edit page offers no "Change key…" while a strategy is published or in review. It says how to get the change: archive the strategy, change the key and submit it again, or use the contact form while it is in review. Resync stays.
+- While a strategy is published or in review, "Change key…" on its edit page lists only keys of the same exchange account. The card says how to renew an expired key, and how to use a different account: archive the strategy, change the key and submit it again, or use the contact form while it is in review. Resync stays.
 - The name block on the edit page says that the asset class, how returns are calculated and the data source are fixed too, and links the contact form.
 
 ### Tests
-- New gate `test_strategy_owner_limits.sql`, 16 arms, each with a twin. New arm `STORAGE-WRITE` in `test_direct_database_access.sql`. In `test_strategy_keys_rls.sql` the three arms over a user's direct write became one arm that expects the refusal. Nine older gates and the live-database helpers seed approved accounts.
-- `FILES_FLOOR` 114 → 115, `ARMS_FLOOR` 1455 → 1472; `sql-tests`: `SENTINEL_FLOOR` 50 → 51, `ARMS_FLOOR` 902 → 919. Two dated `snapshot-only` rows wait for the re-dump.
+- New gate `test_strategy_owner_limits.sql`, 18 arms, each with a twin. New arm `STORAGE-WRITE` in `test_direct_database_access.sql`. In `test_strategy_keys_rls.sql` the three arms over a user's direct write became one arm that expects the refusal. Nine older gates and the live-database helpers seed approved accounts.
+- `FILES_FLOOR` 114 → 115, `ARMS_FLOOR` 1455 → 1474; `sql-tests`: `SENTINEL_FLOOR` 50 → 51, `ARMS_FLOOR` 902 → 921. Two dated `snapshot-only` rows wait for the re-dump.
 
 ### Notes
 - Step 1 (the CSV route) has to be live before this is merged. Otherwise a CSV submission would be stored without its category and asset class.
