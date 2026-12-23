@@ -164,8 +164,7 @@ const DARK_KEY_RE = /\bdark\b/i;
 /**
  * Does comment-stripped next.config.ts carry `source -> destination` with this
  * `permanent` flag? `permanent` is pinned per rule (WR-04): D-04's /decks is a
- * 307 so removing the rule restores the page, and a browser-cached 308 would
- * defeat that.
+ * 307, so no browser caches the redirect if the path is ever used again.
  */
 function hasRedirectRule(stripped: string, source: string, destination: string, permanent: boolean): boolean {
   const esc = (v: string) => v.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
@@ -350,6 +349,13 @@ describe("trim-removed-surfaces — a. routes on disk", () => {
     ).toBe(false);
   });
 
+  it("the /decks page does not exist (D-04, page deleted in Phase 315)", () => {
+    expect(
+      exists("src/app/(dashboard)/decks"),
+      `src/app/(dashboard)/decks exists again: its cards linked to a page that never existed. ${fix("D-04")}`,
+    ).toBe(false);
+  });
+
   it("the /api/portfolio-pdf route does not exist (D-03)", () => {
     expect(
       exists("src/app/api/portfolio-pdf"),
@@ -398,7 +404,7 @@ describe("trim-removed-surfaces — b. redirects", () => {
   });
 
   it("each retired source lands on its named destination with its pinned permanence (D-01, D-03, D-04)", () => {
-    // /decks is a 307 (removing the rule restores the page); the other two are 308.
+    // /decks is a 307 (never cached by a browser); the other two are 308.
     const rules: Array<[string, string, boolean]> = [
       ["/portfolios/:path*", "/allocations", true],
       ["/decks", "/discovery/crypto-sma", false],

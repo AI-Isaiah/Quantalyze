@@ -77,7 +77,6 @@ import type {
   PublicStrategy,
   StrategyAnalytics,
   PortfolioWithCount,
-  DeckWithCount,
   Portfolio,
   PortfolioAnalytics,
   PortfolioAlert,
@@ -2140,39 +2139,6 @@ export async function getUserPortfolios(): Promise<PortfolioWithCount[]> {
   }));
 }
 
-export async function getDecks(): Promise<DeckWithCount[]> {
-  const supabase = await createClient();
-
-  const { data: decks, error } = await supabase
-    .from("decks")
-    .select("*, deck_strategies(strategy_id)")
-    .order("created_at", { ascending: false });
-
-  // NEW-C03-08: split error vs empty so a transient DB failure is logged
-  // rather than silently appearing as "no decks exist."
-  // captureToSentry ensures ops alerting fires so an outage on the decks
-  // table doesn't silently look like "no decks exist" indefinitely.
-  if (error) {
-    console.error("[queries.getDecks] supabase error:", error.message ?? error);
-    captureToSentry(error, { tags: { op: "getDecks" }, level: "error" });
-    return [];
-  }
-  if (!decks) return [];
-
-  return decks.map((d) => ({
-    id: d.id,
-    name: d.name,
-    description: d.description,
-    slug: d.slug,
-    // Generated DB types declare decks.created_at as nullable, but the column
-    // is filled by `DEFAULT now()` on insert — the Deck interface tightens to
-    // non-null. Coerce to epoch so older rows that somehow have null don't
-    // crash the consumer.
-    created_at: d.created_at ?? new Date(0).toISOString(),
-    strategy_count: Array.isArray(d.deck_strategies) ? d.deck_strategies.length : 0,
-  }));
-}
-
 /**
  * audit-2026-05-07 M-0557 + L-0028: log non-PGRST116 errors so transient
  * RLS/network failures are distinguishable from "not found" in server logs.
@@ -2197,7 +2163,7 @@ export async function getPortfolioDetail(portfolioId: string) {
         { portfolioId, code: error.code, message: error.message ?? error },
       );
       // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-      // captureToSentry ensures ops alerting fires (matches getDecks convention).
+      // captureToSentry ensures ops alerting fires.
       captureToSentry(error, {
         tags: { op: "getPortfolioDetail" },
         level: "error",
@@ -2256,7 +2222,7 @@ export async function getPortfolioStrategies(portfolioId: string) {
       { portfolioId, message: error.message ?? error },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     captureToSentry(error, {
       tags: { op: "getPortfolioStrategies" },
       level: "error",
@@ -2719,7 +2685,7 @@ export async function getPortfolioAlerts(portfolioId: string) {
       { portfolioId, message: error.message },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     // A failed PAGE takes this same path and returns []: a prefix of the list is never shown.
     captureToSentry(error, {
       tags: { op: "getPortfolioAlerts" },
@@ -2771,7 +2737,7 @@ export async function getAllocationEvents(portfolioId: string) {
       { portfolioId, message: error.message },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     // A failed PAGE takes this same path and returns []: a prefix of the history is never shown.
     captureToSentry(error, {
       tags: { op: "getAllocationEvents" },

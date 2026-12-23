@@ -111,8 +111,8 @@ function buildNavSections(
     });
     // Phase 51 NAV-01 — surface the genuine allocator orphans that had no nav
     // entry (direct-link only today): /compare and /recommendations are
-    // allocator-owned dashboard surfaces. (Decks is hidden until it works,
-    // Phase 195 D-04, so it has no entry either.) They live INSIDE the
+    // allocator-owned dashboard surfaces. (Decks was removed,
+    // Phase 195 D-04 and Phase 315, so it has no entry either.) They live INSIDE the
     // showsAllocatorWorkspace branch so they never leak to a manager (T-45-01 /
     // T-51-02 info-disclosure). The role OR-logic derivations above are
     // byte-unchanged. /recommendations is now a top-level nav item per the
