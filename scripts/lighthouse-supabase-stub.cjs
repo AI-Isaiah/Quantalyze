@@ -14,6 +14,7 @@
  * retry wait come back as a slightly lower score instead of a named failure.
  */
 "use strict";
+// eslint-disable-next-line @typescript-eslint/no-require-imports -- --require loads CommonJS
 const fs = require("node:fs");
 
 const HOST = "placeholder.supabase.co";

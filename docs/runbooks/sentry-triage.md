@@ -119,9 +119,11 @@ The nightly npm audit (`nightly.yml`) and the hourly production prober
 issue lists everything that is still found.
 
 The alert goes through the analytics service (`POST /api/probe-alert`). When that
-service or Sentry does not take it, the workflow run shows a warning, the issue says
-the alert was not delivered, and the next run sends it again. The state is the hidden
-`probe-state` line in the issue's body. Deleting that line makes the next run alert on
+service or Sentry does not take it, a GitHub issue "A founder alert could not be
+delivered through Sentry" opens, and every run sends the alert again until it is
+delivered, also when the finding has cleared by then. A lasting one usually means the
+service refuses the `ANALYTICS_SERVICE_KEY` secret. The state is the hidden
+`probe-state` line in the probe's issue. Deleting that line makes the next run alert on
 everything it finds.
 
 ## Unverified — confirm in the Sentry UI

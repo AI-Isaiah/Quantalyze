@@ -5,7 +5,7 @@
 Between 9 and 22 December, 17 Lighthouse jobs, 9 local-stack boots and 4 downloads or API calls turned CI red with nothing wrong in the change. In the same weeks a critical npm advisory and a refused Railway token sat unread in two GitHub issues with 108 and 407 comments.
 
 ### Added
-- **A new finding of a scheduled probe reaches the founder once, through Sentry.** The nightly npm audit and the hourly production prober compare what they found with the state kept in their open issue and raise one alert that names the new findings. A standing finding is not repeated. An alert Sentry did not take is sent again by the next run (`scripts/probe-alert.mjs`, `POST /api/probe-alert` in the analytics service, source `nightly_probe` or `prod_prober`). It uses the existing service key and the existing rule "Ops alert: outage (164.6.8)".
+- **A new finding of a scheduled probe reaches the founder once, through Sentry.** The nightly npm audit and the hourly production prober compare what they found with the state kept in their open issue and raise one alert that names the new findings. A standing finding is not repeated. An alert that was not delivered opens one GitHub issue of its own and is sent again by every run until it is, also when the finding has cleared by then: the alert goes through the analytics service, which is one of the things the prober watches. A run or an arm that could not measure leaves its standing findings standing (`scripts/probe-alert.mjs`, `POST /api/probe-alert` in the analytics service, source `nightly_probe` or `prod_prober`). It uses the existing service key and the existing rule "Ops alert: outage (164.6.8)".
 - **A failed local-stack boot names the process that holds the port**, and the live-DB lane prints its gateway and PostgREST errors when it fails.
 
 ### Changed
@@ -21,7 +21,7 @@ Between 9 and 22 December, 17 Lighthouse jobs, 9 local-stack boots and 4 downloa
 
 ### Notes
 - `e2e-seeded` was not split over two runners. Over 55 green runs the median full run would go from 16.1 to 15.7 minutes, because `sql-mutation` and `test-db-drift` end right behind it.
-- The prober's `mt5-ssh-transport` defect stays until the founder replaces the `RAILWAY_API_TOKEN` secret. The first run after the analytics deploy raises one alert for it.
+- The prober's `mt5-ssh-transport` defect stays until the founder replaces the `RAILWAY_API_TOKEN` secret. The first run after the analytics deploy raises one alert for it. Runs between the merge and that deploy cannot deliver, so one "could not be delivered" issue may open and close again.
 - The nightly stays red until Vite and es-toolkit are updated (Phase 305).
 - Closed in `TODOS.md`: `CI-LOCALSTACK-DB-PORT-IN-USE` and "`gitleaks-allowlist.test.ts`'s real-scanner arm is probably skipped in CI". `[CI-LIVE-DB-LANE-GATEWAY-502]` stays open with its second occurrence recorded.
 

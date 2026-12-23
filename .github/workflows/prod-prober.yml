@@ -448,8 +448,8 @@ jobs:
       # ⭐ Phase 310: one incident stayed open for 62 days and hid later defects under
       # 407 equal comments. A run now comments only when the SET of defects changed, and
       # each new defect raises one Sentry alert (`scripts/probe-alert.mjs`). The alert
-      # goes through the analytics service, so while that service is down it is not
-      # delivered, the step warns, and the next run sends it again.
+      # goes through the analytics service. While that service is down the alert is owed:
+      # a separate issue says so, every run sends it again, and the incident stays open.
       # `steps.probe.outputs.status != ''` keeps the guard keyed on the MEASURED
       # status: a probe that never published one is not a clean reading, so it can
       # never close an incident.
@@ -507,21 +507,32 @@ jobs:
             const run = { status: PROBE_STATUS, armInput: ARM_INPUT, mode: MODE_INPUT, openIssue };
             let action = incident.decideIncidentAction(run);
             let settled = null;
-            if (action === "open" || action === "comment") {
+            if (action !== "none") {
               settled = await probeAlert.settleFindings({
                 probe: "prod_prober",
-                findings: incident.defectLines(log),
+                findings: action === "close" ? [] : incident.defectLines(log),
                 issueBody: openIssue?.body,
                 runUrl,
                 baseUrl: process.env.ANALYTICS_BASE_URL,
                 serviceKey: process.env.ANALYTICS_SERVICE_KEY,
                 warn: (m) => core.warning(m),
               });
-              action = incident.decideIncidentAction({ ...run, changed: settled.changed });
+              await probeAlert.reportChannel({
+                github,
+                repo: { owner: context.repo.owner, repo: context.repo.repo },
+                probe: "prod_prober",
+                ...settled,
+                runUrl,
+              });
+              // An incident whose alert never got out stays open, so the next run sends it.
+              if (action === "close" && settled.delivery === "owed") action = "none";
+              if (action === "comment") {
+                action = incident.decideIncidentAction({ ...run, changed: settled.changed });
+              }
             }
             core.info(`incident action: ${action}`);
             const note = settled?.note ?? "";
-            if (settled && openIssue) {
+            if (settled && openIssue && action !== "close") {
               const body = probeAlert.writeState(openIssue.body, settled.state);
               if (body !== openIssue.body) {
                 await github.rest.issues.update({

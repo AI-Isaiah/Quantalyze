@@ -44,6 +44,13 @@ function withStub(reads: string): { out: unknown; elapsed: number; check: Return
   }
 }
 
+/** `text` from `anchor` on; a missing anchor throws, so a pin can never read the wrong text. */
+function from(text: string, anchor: string): string {
+  const at = text.indexOf(anchor);
+  if (at < 0) throw new Error(`anchor not found: ${anchor}`);
+  return text.slice(at);
+}
+
 describe("the Lighthouse Supabase stub", () => {
   it("answers the landing page's three reads and /browse's one, and --check passes", () => {
     const { out, check } = withStub(`await (async () => {
@@ -74,7 +81,7 @@ describe("the Lighthouse Supabase stub", () => {
 
   it("the job preloads the stub for lhci only, and then checks its log", () => {
     const ci = readFileSync(join(ROOT, ".github", "workflows", "ci.yml"), "utf8");
-    const job = ci.slice(ci.indexOf("\n  lighthouse-mobile:\n"));
+    const job = from(ci, "\n  lighthouse-mobile:\n");
     const preload = job.indexOf("NODE_OPTIONS: --require=${{ github.workspace }}/scripts/lighthouse-supabase-stub.cjs");
     const checkAt = job.indexOf("run: node scripts/lighthouse-supabase-stub.cjs --check");
     expect(job.indexOf("npx lhci autorun")).toBeGreaterThan(-1);

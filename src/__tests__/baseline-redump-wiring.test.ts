@@ -54,12 +54,10 @@ import {
 
 const ROOT = process.cwd();
 const WF_PATH = ".github/workflows/supabase-migrate.yml";
-const CI_PATH = ".github/workflows/ci.yml";
 const BASELINE_MD_PATH = "supabase/schema/BASELINE.md";
 const SCRIPT = "scripts/baseline-redump.mjs";
 const read = (rel: string): string => readFileSync(join(ROOT, rel), "utf8");
 const WF = read(WF_PATH);
-const CI = read(CI_PATH);
 const PINNED_BIN = read("scripts/ci-pinned-bin.sh");
 const BASELINE_MD = read(BASELINE_MD_PATH);
 const SCRIPT_TEXT = read(SCRIPT);

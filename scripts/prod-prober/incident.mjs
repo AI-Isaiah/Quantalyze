@@ -52,7 +52,8 @@ export function decideIncidentAction({ status, armInput, mode, openIssue, change
  * The defects of a run as `kind arm subject` lines, read from the table `run.mjs`
  * prints (26 and 10 character columns). A run that died before its table is one
  * finding of its own, so it alerts too. No kind is named here: a new kind is a new
- * line like any other.
+ * line like any other. A subject that is one tick's row id (`response 9001`) loses the
+ * id, because an hourly failure has another one every hour and is still one defect.
  *
  * @param {string} log
  * @returns {string[]}
@@ -64,7 +65,7 @@ export function defectLines(log) {
     .map((l) => /^ {2}(?=\S)([a-z0-9 -]{26}) {2}(?=\S)([a-z0-9 -]{10}) {2}(\S.*)$/.exec(l))
     .filter((m) => m !== null);
   if (rows.length === 0) return ["no-defect-table the prober died before it could report"];
-  return rows.map(([, kind, arm, subject]) => `${kind.trim()} ${arm.trim()} ${subject.trim()}`);
+  return rows.map(([, kind, arm, subject]) => `${kind.trim()} ${arm.trim()} ${subject.trim().replace(/^(response|runid) \d+$/, "$1")}`);
 }
 
 /**

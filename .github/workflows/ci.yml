@@ -36,8 +36,7 @@ concurrency:
 # write on issues/packages/PRs/statuses), so a compromised third-party
 # action would have a write-all credential to pivot from. We default to
 # `contents: read` (enough for actions/checkout to fetch the tree) and
-# uplift specific jobs that genuinely need more (secret-scan grants
-# pull-requests: write so gitleaks can post finding comments). The
+# uplift specific jobs that genuinely need more. The
 # release/migration paths live in other workflows that gate on the
 # `production` GitHub environment + manual approval.
 permissions:

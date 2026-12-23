@@ -90,8 +90,15 @@ describe("scripts/ci-pinned-bin.sh", () => {
   });
 });
 
+/** `text` from `anchor` on; a missing anchor throws, so a pin can never read the wrong text. */
+function from(text: string, anchor: string): string {
+  const at = text.indexOf(anchor);
+  if (at < 0) throw new Error(`anchor not found: ${anchor}`);
+  return text.slice(at);
+}
+
 describe("ci.yml secret-scan", () => {
-  const job = CI.slice(CI.indexOf("\n  secret-scan:\n"), CI.indexOf("\n  version-gate:\n"));
+  const job = from(CI, "\n  secret-scan:\n").split("\n  version-gate:\n")[0];
 
   it("proves the scanner can go red, then scans the event's own commits", () => {
     const at = (s: string) => {

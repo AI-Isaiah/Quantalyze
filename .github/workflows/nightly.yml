@@ -77,13 +77,14 @@ jobs:
       # (`scripts/probe-alert.mjs`). Until Phase 310 this step only commented, on an issue
       # opened in July, without naming the advisory, so a new critical one went unread.
       - name: Open, update or close the npm audit issue
-        if: ${{ !cancelled() && steps.audit.outputs.status != '' }}
+        if: ${{ !cancelled() }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         env:
           RUN_ID: ${{ github.run_id }}
           REPO_NAME: ${{ github.repository }}
           AUDIT_STATUS: ${{ steps.audit.outputs.status }}
-          FINDINGS: ${{ steps.audit.outputs.findings }}
+          # A step that died before it published anything is a finding, not a clean night.
+          FINDINGS: ${{ steps.audit.outputs.findings || '["npm-audit-unreadable the audit step failed before it reported"]' }}
           ANALYTICS_BASE_URL: ${{ vars.ANALYTICS_BASE_URL || 'https://quantalyze-analytics-production.up.railway.app' }}
           ANALYTICS_SERVICE_KEY: ${{ secrets.ANALYTICS_SERVICE_KEY }}
         with:
@@ -106,8 +107,23 @@ jobs:
             });
             const openIssue = existing[0];
 
-            if (AUDIT_STATUS === "0") {
-              if (!openIssue) return;
+            const clean = AUDIT_STATUS === "0";
+            if (clean && !openIssue) return;
+
+            const settled = await probeAlert.settleFindings({
+              probe: "nightly_probe",
+              findings: clean ? [] : JSON.parse(FINDINGS),
+              issueBody: openIssue?.body,
+              runUrl,
+              baseUrl: process.env.ANALYTICS_BASE_URL,
+              serviceKey: process.env.ANALYTICS_SERVICE_KEY,
+              warn: (m) => core.warning(m),
+            });
+            const { state, changed, delivery, note } = settled;
+            await probeAlert.reportChannel({ github, repo, probe: "nightly_probe", ...settled, runUrl });
+
+            // An issue whose alert never got out stays open, so the next night sends it.
+            if (clean && delivery !== "owed") {
               await github.rest.issues.createComment({
                 ...repo,
                 issue_number: openIssue.number,
@@ -121,16 +137,6 @@ jobs:
               });
               return;
             }
-
-            const { state, changed, note } = await probeAlert.settleFindings({
-              probe: "nightly_probe",
-              findings: JSON.parse(FINDINGS),
-              issueBody: openIssue?.body,
-              runUrl,
-              baseUrl: process.env.ANALYTICS_BASE_URL,
-              serviceKey: process.env.ANALYTICS_SERVICE_KEY,
-              warn: (m) => core.warning(m),
-            });
             if (!openIssue) {
               const body = [
                 "`npm audit --omit=dev --audit-level=high` failed in the nightly workflow: a high or critical advisory on a production dependency.",
@@ -155,7 +161,7 @@ jobs:
             if (body !== openIssue.body) {
               await github.rest.issues.update({ ...repo, issue_number: openIssue.number, body });
             }
-            if (changed) {
+            if (changed && !clean) {
               await github.rest.issues.createComment({
                 ...repo,
                 issue_number: openIssue.number,
