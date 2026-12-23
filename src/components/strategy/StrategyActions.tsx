@@ -49,11 +49,7 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
     return true;
   }
 
-  async function handleSubmitForReview() {
-    if (!hasData && !hasApiKey) {
-      setShowDataGate(true);
-      return;
-    }
+  async function submitForReview() {
     // The founder is told only about a submission that was stored.
     if (!(await updateStatus("pending_review", "The strategy was not submitted. Try again."))) {
       return;
@@ -76,6 +72,14 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           tags: { component: "StrategyActions", stage: "notify-submission" },
         });
       });
+  }
+
+  async function handleSubmitForReview() {
+    if (!hasData && !hasApiKey) {
+      setShowDataGate(true);
+      return;
+    }
+    await submitForReview();
   }
 
   if (status === "draft") {
@@ -165,7 +169,8 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
           title="Archive Strategy"
         >
           <p className="mb-4 whitespace-normal text-sm text-text-secondary">
-            This will remove the strategy from discovery. You can restore it later.
+            This removes the strategy from discovery. It stays in your list, and you can submit it
+            for review again.
           </p>
           {failure && (
             <p role="alert" className="mb-4 whitespace-normal text-small text-negative">
@@ -185,6 +190,8 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
     );
   }
 
+  // Back to review, never to 'draft': the nightly cleanup deletes old wizard drafts, and the
+  // list hides them. It was published before, so the data gate is not asked again.
   if (status === "archived") {
     return (
       <>
@@ -196,10 +203,10 @@ export function StrategyActions({ strategyId, status, hasApiKey, hasData }: Stra
         <Button
           size="sm"
           variant="ghost"
-          onClick={() => updateStatus("draft", "The strategy was not restored. Try again.")}
+          onClick={submitForReview}
           disabled={loading}
         >
-          Restore to Draft
+          {loading ? "Submitting..." : "Submit for Review"}
         </Button>
       </>
     );
