@@ -830,6 +830,13 @@ export const LISTING_COST_SENTENCE =
   "Listing a strategy is free. A success fee may apply to matched allocations, as set out in the manager agreement.";
 
 /**
+ * S-SOURCE (Phase 314 D-02). The one sentence a public page uses to say where the figures come
+ * from. The product accepts all three sources, so no public page may claim fewer.
+ */
+export const SOURCE_SENTENCE =
+  "Each track record states its source: exchange API, CSV upload or self-reported.";
+
+/**
  * S-EXCH. The venues a manager can connect, derived from EXCHANGES so the
  * list follows NEXT_PUBLIC_SFOX_ENABLED and no venue name or count is typed
  * into copy. EXCHANGES is already display labels (closed-sets.ts maps each

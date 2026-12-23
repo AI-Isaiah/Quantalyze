@@ -5,7 +5,6 @@ import type { PointerEvent as ReactPointerEvent } from "react";
 import { usePayload, useToggles } from "./factsheet-context";
 import { useBasisSeriesView } from "./basis-context";
 import { resolvePalette } from "./palette";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { useTapPin } from "@/hooks/useTapPin";
 import type { DailyHeatmapYear, MonthlyReturnsRow } from "@/lib/factsheet/types";
 import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
@@ -72,7 +71,7 @@ export function MonthlyReturnsHeatmap({ fullHistoryWithheld }: { fullHistoryWith
       style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${rows.length * 28 + 100}px` }}
     >
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Monthly Returns
         </h3>
         <p className="text-micro text-text-muted">
@@ -102,7 +101,7 @@ export function MonthlyReturnsHeatmap({ fullHistoryWithheld }: { fullHistoryWith
               {MONTH_ABBR.map(m => (
                 <th
                   key={m}
-                  className="text-center py-1 text-micro uppercase tracking-[0.12em] font-medium text-text-muted"
+                  className="text-center py-1 text-micro uppercase tracking-[0.14em] font-medium text-text-muted"
                 >
                   {m}
                 </th>
@@ -240,7 +239,7 @@ export function DailyReturnsHeatmap() {
       style={{ contentVisibility: "auto", containIntrinsicSize: `auto ${years.length * 200 + 100}px` }}
     >
       <header>
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-small font-semibold uppercase tracking-[0.14em] text-text-primary">
           Daily Returns Calendar
         </h3>
         <p className="text-micro text-text-muted">
@@ -271,15 +270,13 @@ export function DailyReturnsHeatmap() {
 }
 
 function YearCalendar({ year, maxAbs, palette }: { year: DailyHeatmapYear; maxAbs: number; palette: { base: string; accent: string; negative: string } }) {
-  const isMobile = useBreakpoint() === "mobile";
   const cols = year.cells.length;
   const labelW = 14;
-  // Mobile legibility (CHART-02): bump the month overlay label font from its desktop literal
-  // (9) so it clears the floor at 320px. Desktop arm = today's literal -> byte-identical.
-  const monthFont = isMobile ? 13 : 9;
+  // The calendar never draws below its natural size (`minWidth` below), so 10 is 10 px or more.
+  const monthFont = 10;
   // Phase 170.1.3 NARROWCHARTS (D-03c): the baseline follows the font so the text box does not
-  // start above the overlay svg (desktop font 9 keeps today's 10), and the label band keeps its
-  // 4-unit gap below the baseline so a descender never lands on the first cell row (desktop 14).
+  // start above the overlay svg and the label band keeps its
+  // 4-unit gap below the baseline so a descender never lands on the first cell row .
   const monthY = fitBaselineY(10, monthFont);
   const monthLabelH = monthY + 4;
   const gridW = labelW + cols * (CELL + CELL_GAP);
@@ -359,10 +356,7 @@ function YearCalendarCanvas({
   monthY: number;
   monthLabels: { col: number; label: string }[];
 }) {
-  const isMobile = useBreakpoint() === "mobile";
-  // Mobile legibility (CHART-02): bump the weekday overlay label font from its desktop literal
-  // (8) so it clears the floor at 320px. Desktop arm = today's literal → byte-identical.
-  const dayFont = isMobile ? 12 : 8;
+  const dayFont = 10;
 
   const wrapRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -648,7 +642,7 @@ function YearCalendarCanvas({
 function DailyHeatmapLegend({ maxAbs, palette }: { maxAbs: number; palette: { base: string; accent: string; negative: string } }) {
   const stops = [-1, -0.5, -0.25, 0, 0.25, 0.5, 1];
   return (
-    <div className="mt-2 flex items-center gap-2 text-micro font-mono uppercase tracking-wider text-text-muted">
+    <div className="mt-2 flex items-center gap-2 text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
       <span>{formatPct(-maxAbs, 1)}</span>
       <div className="flex">
         {stops.map(s => {

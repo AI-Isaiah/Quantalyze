@@ -590,6 +590,10 @@ function makeAdminUpdate(table: string, payload: unknown) {
   return chain;
 }
 
+/** Phase 305 — the draft `venueStrategyLookupMock` last answered, and a fault for its session read. */
+let lastVenueDraft: { id: string; wizard_session_id?: unknown } | null = null;
+const draftSessionReadFault = { value: null as { code: string } | null };
+
 /**
  * ⭐ THE CLIENT DOUBLE IS TABLE- AND FILTER-AWARE, and it has to be.
  *
@@ -697,8 +701,21 @@ function makeSelectBuilder(
       // reds instead of quietly re-labelling itself.
       if ("api_key_id" in filters) {
         return "status" in filters
-          ? venueStrategyLookupMock()
+          ? Promise.resolve(venueStrategyLookupMock()).then((answer) => {
+              lastVenueDraft = answer.data;
+              return answer;
+            })
           : venueOwnerLookupMock();
+      }
+      // Phase 305 — the draft's session id, read apart from the draft on the
+      // service-role client. It answers the draft just resolved, and only for
+      // that row's id under the caller's own user id.
+      if (client === "admin" && columns === "wizard_session_id") {
+        const own = filters.id === lastVenueDraft?.id && filters.user_id === MOCK_USER.id;
+        return {
+          data: own ? { wizard_session_id: lastVenueDraft?.wizard_session_id ?? null } : null,
+          error: draftSessionReadFault.value,
+        };
       }
       // 164.2-04 — the reuse arm's post-23505 read. See
       // `collidingDraftLookupMock` for why `source` is the discriminator.
@@ -1832,6 +1849,20 @@ describe("POST /api/strategies/create-with-key — idempotency fence (F6 H-0304/
     expect(rpcMock).not.toHaveBeenCalled();
   });
 
+  it("the fence reads on the service-role client, scoped to the session's own user id (Phase 305)", async () => {
+    capturedSelects.length = 0;
+    const POST = await importPost();
+    await POST(makeReq(VALID_BODY));
+
+    // RLS does not apply to that client: `user_id` is the only tenant gate.
+    expect(capturedSelects[0]).toEqual({
+      table: "strategies",
+      client: "admin",
+      columns: "id, api_key_id",
+      filters: { user_id: MOCK_USER.id, wizard_session_id: WIZARD_SESSION_ID },
+    });
+  });
+
   it("proceeds to validate+encrypt+RPC on the first submit (no existing draft)", async () => {
     const POST = await importPost();
     const res = await POST(makeReq(VALID_BODY));
@@ -2187,6 +2218,34 @@ describe("[154-06 / WIZCONT-02] create-with-key — the venue-identity fence", (
     expect(rpcMock).not.toHaveBeenCalled();
     // Rule 12 — the fault is logged, never swallowed.
     expect(consoleErr).toHaveBeenCalled();
+  });
+
+  it("a fault on the draft's session read (Phase 305: its own service-role read) FAILS CLOSED the same way, and that read is owner-scoped", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    venueKeyLookupMock.mockResolvedValue({ data: { id: EXISTING_KEY_ID }, error: null });
+    venueStrategyLookupMock.mockResolvedValue({
+      data: { id: STRATEGY_ID, name: "Mine", wizard_session_id: WIZARD_SESSION_ID },
+      error: null,
+    });
+    draftSessionReadFault.value = { code: "57014" };
+    try {
+      const POST = await importPost();
+      const res = await POST(makeReq(MT5_RECONNECT_BODY));
+
+      expect(res.status).toBe(503);
+      expect(validateKeyMock).not.toHaveBeenCalled();
+      expect(rpcMock).not.toHaveBeenCalled();
+      expect(capturedSelects.filter((s) => s.columns === "wizard_session_id")).toEqual([
+        {
+          table: "strategies",
+          client: "admin",
+          columns: "wizard_session_id",
+          filters: { id: STRATEGY_ID, user_id: MOCK_USER.id },
+        },
+      ]);
+    } finally {
+      draftSessionReadFault.value = null;
+    }
   });
 
   it("a POST-validation strategies read fault after a working holder FAILS CLOSED the same way: 503 before encrypt and the RPC (the pre-validation read was clean)", async () => {
@@ -6846,7 +6905,7 @@ describe("[162-05 / D-162-3] create-with-key — the use-existing-key arm", () =
         return {
           rpc: (...args: unknown[]) => adminRpc(...args),
           from: (table: string) => ({
-            select: () => makeSelectBuilder(table, "admin"),
+            select: (cols?: string) => makeSelectBuilder(table, "admin", cols),
             update: () => {
               recordWrite("admin", table, "update");
               return { eq: () => ({ eq: async () => ({ error: null }) }) };

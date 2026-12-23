@@ -6,6 +6,7 @@ import { Field } from "@/components/ui/Field";
 import { Input } from "@/components/ui/Input";
 import { Select } from "@/components/ui/Select";
 import { Textarea } from "@/components/ui/Textarea";
+import { CREDENTIAL_KEY_INPUT_PROPS } from "@/lib/credential-input";
 import { cn } from "@/lib/utils";
 import {
   CONTACT_REFERENCE_MAX,
@@ -94,8 +95,8 @@ export function ContactForm({
   const [firm, setFirm] = useState("");
   const [reference, setReference] = useState(initialReference);
   const [message, setMessage] = useState("");
-  // H-0270 honeypot: a human never sees it, so it stays "". A bot that fills
-  // every input populates it and the server drops the message silently.
+  // H-0270 honeypot: a human never sees it. A bot that fills every input
+  // populates it, and the server marks the message as possible spam.
   const [website, setWebsite] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [sent, setSent] = useState<{ email: string; reference: string } | null>(
@@ -224,8 +225,8 @@ export function ContactForm({
     <form onSubmit={handleSubmit} className="space-y-4">
       {/*
         H-0270 honeypot, copied from RequestCallForm: off-screen (not
-        display:none, which some bots skip), aria-hidden, tabIndex -1 and
-        autoComplete off so password managers do not fill it.
+        display:none, which some bots skip), aria-hidden, tabIndex -1, and the
+        attributes that tell browsers and password managers to leave it alone.
       */}
       <div
         aria-hidden="true"
@@ -237,7 +238,7 @@ export function ContactForm({
           name="website"
           type="text"
           tabIndex={-1}
-          autoComplete="off"
+          {...CREDENTIAL_KEY_INPUT_PROPS}
           value={website}
           onChange={(e) => setWebsite(e.target.value)}
         />

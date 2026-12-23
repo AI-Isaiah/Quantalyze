@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent, waitFor } from "@testing-library/react";
+import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import { UserRolesPanel } from "./UserRolesPanel";
 
 /**
@@ -45,6 +45,7 @@ describe("<UserRolesPanel> — P465", () => {
     render(
       <UserRolesPanel
         targetUserId={TARGET_USER_ID}
+        targetName="Quant Eve (eve@example.test)"
         currentRoles={["admin"]}
         isSelf={true}
       />,
@@ -67,6 +68,7 @@ describe("<UserRolesPanel> — P465", () => {
     render(
       <UserRolesPanel
         targetUserId={TARGET_USER_ID}
+        targetName="Quant Eve (eve@example.test)"
         currentRoles={["admin"]}
         isSelf={false}
       />,
@@ -79,6 +81,7 @@ describe("<UserRolesPanel> — P465", () => {
     render(
       <UserRolesPanel
         targetUserId={TARGET_USER_ID}
+        targetName="Quant Eve (eve@example.test)"
         currentRoles={["allocator"]}
         isSelf={false}
       />,
@@ -110,15 +113,15 @@ describe("<UserRolesPanel> — P465", () => {
     render(
       <UserRolesPanel
         targetUserId={TARGET_USER_ID}
+        targetName="Quant Eve (eve@example.test)"
         currentRoles={[]}
         isSelf={false}
       />,
     );
 
-    // Click the first Grant button (analyst is alphabetically last but
-    // we don't care — we just need any one to fire the POST).
+    // Any role but Admin: those are granted with one click.
     const grantBtns = screen.getAllByRole("button", { name: /^Grant$/i });
-    fireEvent.click(grantBtns[0]);
+    fireEvent.click(grantBtns[grantBtns.length - 1]);
 
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -141,6 +144,7 @@ describe("<UserRolesPanel> — P465", () => {
     render(
       <UserRolesPanel
         targetUserId={TARGET_USER_ID}
+        targetName="Quant Eve (eve@example.test)"
         currentRoles={["admin"]}
         isSelf={false}
         roleMetadata={{ admin: { granted_at: "2026-04-16T23:30:00Z", granter_email: "boss@example.com" } }}
@@ -148,5 +152,73 @@ describe("<UserRolesPanel> — P465", () => {
     );
     expect(screen.getByText(/Granted Apr 16, 2026 by boss@example\.com/)).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/2026-04-16/);
+  });
+});
+
+// jsdom has no showModal()/close(); a real <dialog> fires `close` when it closes.
+if (!HTMLDialogElement.prototype.showModal) {
+  HTMLDialogElement.prototype.showModal = function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close = function (this: HTMLDialogElement) {
+    this.open = false;
+    this.dispatchEvent(new Event("close"));
+  };
+}
+
+/** UX-22: one click on "Grant" made a user an admin, with no question. */
+describe("<UserRolesPanel> - the Admin role asks first", () => {
+  const PERSON = "Quant Eve (eve@example.test)";
+
+  function mount(held: boolean) {
+    const fetchMock = vi
+      .spyOn(global, "fetch")
+      .mockImplementation(async () => Response.json({ success: true }));
+    render(
+      <UserRolesPanel
+        targetUserId={TARGET_USER_ID}
+        targetName={PERSON}
+        currentRoles={held ? ["admin"] : []}
+        isSelf={false}
+      />,
+    );
+    const row = within(screen.getByText("Admin").closest("li")!);
+    fireEvent.click(row.getByRole("button", { name: held ? "Revoke" : "Grant" }));
+    return fetchMock;
+  }
+
+  describe.each([
+    ["grant", false, "Grant Admin"],
+    ["revoke", true, "Revoke Admin"],
+  ])("%s", (action, held, confirmLabel) => {
+    it("one click sends nothing and names the person and what Admin can do", () => {
+      const fetchMock = mount(held);
+      expect(fetchMock).not.toHaveBeenCalled();
+      const text = screen.getByRole("dialog").textContent;
+      expect(text).toContain(PERSON);
+      expect(text).toMatch(/see every user's data, approve accounts, strategies and account deletions, and grant or revoke roles/);
+    });
+
+    it("confirming sends exactly one request", async () => {
+      const fetchMock = mount(held);
+      const confirm = within(screen.getByRole("dialog")).getByRole("button", { name: confirmLabel });
+      fireEvent.click(confirm);
+      fireEvent.click(confirm);
+      await waitFor(() => expect(routerRefreshMock).toHaveBeenCalledTimes(1));
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      expect(JSON.parse(fetchMock.mock.calls[0][1]!.body as string)).toEqual({ action, role: "admin" });
+      expect(screen.queryByRole("dialog")).toBeNull();
+    });
+
+    it.each([
+      ["Cancel", (d: HTMLElement) => fireEvent.click(within(d).getByRole("button", { name: "Cancel" }))],
+      ["the X", (d: HTMLElement) => fireEvent.click(within(d).getByRole("button", { name: "Close" }))],
+      ["Escape", (d: HTMLElement) => (d as HTMLDialogElement).close()],
+    ])("leaving with %s sends nothing", async (_label, leave) => {
+      const fetchMock = mount(held);
+      leave(screen.getByRole("dialog"));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      expect(fetchMock).not.toHaveBeenCalled();
+    });
   });
 });

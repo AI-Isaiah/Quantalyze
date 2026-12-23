@@ -321,8 +321,8 @@ describe("Reset view and print leave Advanced alone (UI-SPEC Advanced Disclosure
 
   it("prints the active axis scale and not the button for the other one", () => {
     const { container } = mountView();
-    const tab = (name: string) => within(container).getByRole("tab", { name });
-    expect(tab("log").getAttribute("aria-selected")).toBe("true");
+    const tab = (name: string) => within(container).getByRole("button", { name });
+    expect(tab("log").getAttribute("aria-pressed")).toBe("true");
     expect(tab("log").classList.contains("factsheet-v2-no-print")).toBe(false);
     expect(tab("linear").classList.contains("factsheet-v2-no-print")).toBe(true);
   });
@@ -333,12 +333,12 @@ describe("Reset view and print leave Advanced alone (UI-SPEC Advanced Disclosure
     await waitFor(() => expect(container.querySelector("#factsheet-signatures")).not.toBeNull());
     const section = container.querySelector<HTMLDetailsElement>("#factsheet-signatures")!;
     // Premise: jsdom's IntersectionObserver never fires, as for a section below the fold.
-    expect(section.textContent).not.toContain("7 Days Horizon");
+    expect(section.textContent).not.toContain("7-day horizon");
     // ⛔ No `act` and no `await`: the browser lays the print out as soon as the listeners
     // return, so a panel that arrives in a later task prints as a blank page.
     window.dispatchEvent(new Event("beforeprint"));
-    expect(section.textContent).toContain("Returns Signatures for 7 Days Horizon");
-    expect(section.textContent).toContain("Returns Signatures for 1 Day Horizon");
+    expect(section.textContent).toContain("Returns Signatures, 7-day horizon");
+    expect(section.textContent).toContain("Returns Signatures, 1-day horizon");
     expect(section.querySelector(".animate-pulse"), "a loading skeleton would print").toBeNull();
     // The "?" explainers mount with the panels and are popovers too.
     const explainers = Array.from(section.querySelectorAll("details"));
@@ -378,8 +378,8 @@ describe("Reset view and print leave Advanced alone (UI-SPEC Advanced Disclosure
   });
 });
 
-describe("the Print view link (D-09, T-196-24)", () => {
-  const printLink = (c: HTMLElement) => within(c).queryByRole("link", { name: "Print view" });
+describe("the Tear sheet link (D-09, T-196-24)", () => {
+  const printLink = (c: HTMLElement) => within(c).queryByRole("link", { name: "Tear sheet" });
 
   it("links a published strategy's factsheet to its tearsheet", () => {
     const { container } = mountView();

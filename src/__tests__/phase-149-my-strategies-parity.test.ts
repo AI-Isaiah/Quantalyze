@@ -657,12 +657,12 @@ describe("NAV-01 — repo-wide: one widening consumer, one ranking implementatio
     // in that page — the list read and the wizard-draft lookup — so a bare
     // `toContain` survives losing the LIST read's filter.)
     // Phase 297 (2026-12-20): the list select no longer opens with a wildcard (the PR-3
-    // revoke makes a wildcard answer 42501 for the owner too); it is the owner projection
+    // revoke makes a wildcard answer 42501 for the owner too); it is the public projection
     // plus `api_key_id` plus the ranking embed. The pin keeps its intent: the owner scope
     // sits on the list read's own chain.
     const stripped = stripComments(readSource(STRATEGIES_PAGE));
     expect(stripped).toMatch(
-      /\.select\(`\$\{STRATEGY_OWNER_COLUMNS\}, api_key_id, strategy_analytics \(\$\{CATEGORY_RANKING_ANALYTICS_COLUMNS\}\)`\)\s*\.eq\("user_id", user\.id\)/,
+      /\.select\(`\$\{STRATEGY_PUBLIC_COLUMNS\}, api_key_id, strategy_analytics \(\$\{CATEGORY_RANKING_ANALYTICS_COLUMNS\}\)`\)\s*\.eq\("user_id", user\.id\)/,
     );
     // The page mounts the one host, and does not widen the table itself.
     expect(stripped).toContain("<StrategiesSection");

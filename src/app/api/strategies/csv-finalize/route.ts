@@ -1223,9 +1223,11 @@ async function resolveExistingStrategyOrRefuse(
   };
 
   // C-08 tenant scope: the re-fetch carries the SAME scope as the partial
-  // unique index — user_id AND wizard_session_id AND source — on the USER
-  // client, so RLS fences the read a second time under the explicit
-  // filters. `source` matters: an abandoned source='wizard' draft can hold
+  // unique index — user_id AND wizard_session_id AND source. ⛔ CORRECTED
+  // 2026-12-23 (Phase 305): it runs on the service-role client, because client
+  // roles are not to need SELECT on `wizard_session_id`, so RLS no longer
+  // fences it a second time: the user_id filter is the ONLY tenant gate and
+  // must stay. `source` matters: an abandoned source='wizard' draft can hold
   // the very same session id, and echoing THAT row would hand the user a
   // different strategy's id as if it were their CSV upload.
   //
@@ -1233,7 +1235,7 @@ async function resolveExistingStrategyOrRefuse(
   // the strategy's CLASSIFICATION, and the arm could not decide anything about
   // them while it could not see them. See the tri-state below for what each
   // reading means.
-  const { data: existing, error: refetchErr } = await supabase
+  const { data: existing, error: refetchErr } = await createAdminClient()
     .from("strategies")
     .select("id, name, status, category_id, asset_class")
     .eq("user_id", args.userId)

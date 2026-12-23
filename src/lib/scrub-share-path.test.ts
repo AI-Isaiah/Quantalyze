@@ -11,9 +11,14 @@
  * against a scrubber that mangled the URL some other way; asserting the token
  * is absent is the property the Sentry channel actually needs.
  */
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi, afterEach } from "vitest";
 
-import { scrubSharePath, isSharePath, isScenarioSharePath } from "./scrub-share-path";
+import {
+  scrubSharePath,
+  isSharePath,
+  isScenarioSharePath,
+  landedOnShareLane,
+} from "./scrub-share-path";
 
 /** A real-shaped token: 43 base64url characters, the width `deriveShareToken`
  *  emits. Typed by hand so these vectors do not depend on the deriver. */
@@ -206,6 +211,60 @@ describe("isScenarioSharePath — the Plausible gate's scenario-lane predicate (
     expect(
       isScenarioSharePath(`https://quantalyze.xyz/scenario-share/${TOKEN}`),
     ).toBe(false);
+  });
+});
+
+describe("landedOnShareLane: did this document begin on a share link (Phase 314)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  /** The browser's navigation entry names the URL the document was loaded with. */
+  const landOn = (name: string) =>
+    vi.stubGlobal("performance", {
+      getEntriesByType: (type: string) => (type === "navigation" ? [{ name }] : []),
+    });
+
+  it.each([
+    `https://quantalyze.xyz/factsheet-share/${TOKEN}`,
+    `https://quantalyze.xyz/factsheet-share/${TOKEN}?utm_source=email`,
+    `https://quantalyze.xyz/scenario-share/${TOKEN}`,
+    `https://quantalyze.xyz/scenario-share/${TOKEN}?x=1`,
+  ])("is TRUE for a document loaded at %j", (url) => {
+    landOn(url);
+    expect(landedOnShareLane()).toBe(true);
+  });
+
+  it.each([
+    "https://quantalyze.xyz/",
+    "https://quantalyze.xyz/factsheet/x",
+    // The lane in the query is not the lane.
+    `https://quantalyze.xyz/login?next=/factsheet-share/${TOKEN}`,
+    "not a url",
+  ])("is FALSE for a document loaded at %j", (url) => {
+    landOn(url);
+    expect(landedOnShareLane()).toBe(false);
+  });
+
+  it("stays TRUE in the tab after a reload elsewhere, and is TRUE on the page itself when storage is refused", () => {
+    landOn(`https://quantalyze.xyz/factsheet-share/${TOKEN}`);
+    landedOnShareLane();
+    landOn("https://quantalyze.xyz/");
+    expect(landedOnShareLane()).toBe(true);
+    expect(JSON.stringify({ ...sessionStorage }), "the marker is not the token").not.toContain(TOKEN);
+
+    sessionStorage.clear();
+    vi.stubGlobal("sessionStorage", { setItem: () => { throw new Error("denied"); } });
+    landOn(`https://quantalyze.xyz/factsheet-share/${TOKEN}`);
+    expect(landedOnShareLane()).toBe(true);
+  });
+
+  it("is FALSE, and never throws, with no entry, no method or no performance at all", () => {
+    for (const perf of [{ getEntriesByType: () => [] }, {}, undefined]) {
+      vi.stubGlobal("performance", perf);
+      expect(landedOnShareLane()).toBe(false);
+    }
   });
 });
 

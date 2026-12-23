@@ -29,12 +29,11 @@ import {
 // ---------------------------------------------------------------------------
 // Supabase client mock.
 //
-// `SyncProgress` issues three distinct `.from(table).select(...).eq(...).single()`
-// chains: `strategies` and `api_keys` (the exchange-name fetch effect,
-// SyncProgress.tsx:148-186) and `strategy_analytics` (the poll, :213-267). The
-// mock dispatches on table name. `strategy_analytics` reads a MUTABLE
-// `analyticsResult` the test drives per-poll and bumps a select counter so the
-// cadence pins can count poll ticks precisely.
+// `SyncProgress` issues two distinct `.from(table).select(...).eq(...).single()`
+// chains: `strategies` and `api_keys` (the exchange-name fetch effect). The mock
+// dispatches on table name. The poll reads through `readSyncStatus` (Phase 305),
+// mocked below: it answers a MUTABLE `analyticsResult` the test drives per-poll
+// and bumps a counter so the cadence pins can count poll ticks precisely.
 // ---------------------------------------------------------------------------
 const mockState = vi.hoisted(() => ({
   analyticsResult: { data: null, error: null } as {
@@ -98,14 +97,20 @@ vi.mock("@/lib/supabase/client", () => ({
                 error: null,
               });
             }
-            // strategy_analytics — the poll under characterization.
-            mockState.analyticsSelectCount += 1;
-            return Promise.resolve(mockState.analyticsResult);
+            throw new Error(`unexpected single on ${table}`);
           },
         }),
       }),
     }),
   }),
+}));
+
+// Phase 305: the poll under characterization reads through `readSyncStatus`.
+vi.mock("@/lib/sync-status", () => ({
+  readSyncStatus: () => {
+    mockState.analyticsSelectCount += 1;
+    return Promise.resolve(mockState.analyticsResult);
+  },
 }));
 
 // --- Helpers ---------------------------------------------------------------
@@ -229,8 +234,8 @@ describe("SyncProgress poll loop — timing (characterization)", () => {
 
   it("PIN 2 — MISSING-ROW GRACE: 10 polls tolerated, 11th escalates once", async () => {
     // Moved by Phase 167.2 / KCS-22: a give-up ends the attempt as "no_result", not "error" (the timing is unchanged).
-    // PGRST116 = 0 rows via .single() (the expected 'row not yet created' case).
-    mockState.analyticsResult = { data: null, error: { code: "PGRST116" } };
+    // A clean read with no row (the expected 'row not yet created' case).
+    mockState.analyticsResult = { data: null, error: null };
     const { onStatusChange } = renderPoller("computing");
     await tick(0);
 
@@ -271,7 +276,7 @@ describe("SyncProgress poll loop — timing (characterization)", () => {
 
   it("PIN 4 — COUNTER RESET: re-activation restarts the attempt counter (:272)", async () => {
     // Moved by Phase 167.2 / KCS-22: a give-up ends the attempt as "no_result", not "error" (the timing is unchanged).
-    mockState.analyticsResult = { data: null, error: { code: "PGRST116" } };
+    mockState.analyticsResult = { data: null, error: null };
     const { onStatusChange, rerenderStatus } = renderPoller("computing");
     await tick(0);
 
@@ -355,7 +360,7 @@ describe("SyncProgress poll loop — forwarding contract (characterization)", ()
     expect(onStatusChange).not.toHaveBeenCalled();
   });
 
-  it("PIN 7 — NO CONSECUTIVE-ERROR ESCALATION: a non-PGRST116 error never escalates early, and runs to the cap", async () => {
+  it("PIN 7 — NO CONSECUTIVE-ERROR ESCALATION: a failed read never escalates early, and runs to the cap", async () => {
     // Moved by Phase 167.2 / KCS-22: a give-up ends the attempt as "no_result", not "error".
     // Moved again by KCS-22: a failed read is not evidence that nothing was
     // recorded (UI-SPEC § State matrix, offline row), so it no longer consumes
@@ -412,8 +417,8 @@ describe("SyncProgress poll loop — forwarding contract (characterization)", ()
   // "pending". That hook is shared: this component is its OTHER consumer
   // (interval arm), so the edit reaches here whether or not anyone looked.
   //
-  // The shape matters. PIN 2 above drives the missing row as PGRST116 — an
-  // error-as-value. This case drives the EXACT shape the ladder fix is about:
+  // The shape matters. It is the EXACT shape the ladder fix is about (PIN 2 above
+  // drove PGRST116 until Phase 305; the status read answers one shape now):
   // a SUCCESSFUL read (`error: null`) that found nothing. The interval arm has
   // always folded that into the same `if (!data)` grace gate, and it must still
   // do so: nothing forwarded through the grace window, escalation exactly once
@@ -422,7 +427,7 @@ describe("SyncProgress poll loop — forwarding contract (characterization)", ()
   // ═══════════════════════════════════════════════════════════════════════
   it("PIN 9 — CLEAN ZERO-ROWS: {data:null,error:null} consumes grace unchanged (interval arm, 154-04)", async () => {
     // Moved by Phase 167.2 / KCS-22: a give-up ends the attempt as "no_result", not "error" (the timing is unchanged).
-    // PostgREST's zero-rows answer with NO error — not PGRST116, not a throw.
+    // The no-row answer with NO error, not a throw.
     mockState.analyticsResult = { data: null, error: null };
     const { onStatusChange } = renderPoller("computing");
     await tick(0);

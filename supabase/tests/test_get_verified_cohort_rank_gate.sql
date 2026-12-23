@@ -159,7 +159,7 @@
 -- columns the record predicate reads.
 -- 19-fixture-cohort-rank-metrics.sql adds only sharpe/sortino/max_drawdown,
 -- whose values come entirely from this file's own seeds.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/09-fixture-migration-ledger.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/19-fixture-cohort-rank-metrics.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","scripts/pg-lane/fixtures/42-fixture-strategies-asset-class.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","supabase/migrations/20260821120000_get_verified_cohort_rank_computed_gate.sql","supabase/migrations/20261107140000_get_verified_cohort_rank_span_gate.sql","supabase/migrations/20261110120000_get_verified_cohort_rank_unreadable_dates.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/09-fixture-migration-ledger.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/19-fixture-cohort-rank-metrics.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","scripts/pg-lane/fixtures/42-fixture-strategies-asset-class.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","supabase/migrations/20260821120000_get_verified_cohort_rank_computed_gate.sql","supabase/migrations/20261107140000_get_verified_cohort_rank_span_gate.sql","supabase/migrations/20261110120000_get_verified_cohort_rank_unreadable_dates.sql"]}
 
 -- --------------------------------------------------------------------------
 -- Defensive pre-clean (a prior aborted run may have committed synthetic rows).
@@ -406,6 +406,8 @@ BEGIN
   INSERT INTO profiles (id, display_name, email, role)
   VALUES (uid, 'mig159 cohort-gate owner', 'test-mig159-cohort-gate@quantalyze.test', 'allocator')
   ON CONFLICT (id) DO UPDATE SET role = EXCLUDED.role, display_name = EXCLUDED.display_name;
+  -- Approved: a session that names a caller creates a strategy only for an approved account (Phase 305).
+  UPDATE profiles SET manager_status = 'verified', allocator_status = 'verified' WHERE id = uid;
 
   INSERT INTO strategies (user_id, name, status, source, strategy_types, subtypes, markets, supported_exchanges)
   VALUES (uid, 'mig159 warned', 'published', 'csv', '{}', '{}', '{}', ARRAY['binance'])

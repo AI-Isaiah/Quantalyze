@@ -65,3 +65,9 @@ desktop golden diff means the no-recompute / frozen-math boundary was crossed
 (SCENARIO-05 / BODY-02 / compute.ts parity should have caught the value change
 first) — investigate it, do not bless it. The mobile/portrait goldens are
 expected to change when the mobile branch is tuned; rebake those freely.
+
+**2026-12-23 (Phase 313), a deliberate exception:** every chart is now drawn at the width of its
+own box instead of being scaled from one fixed drawing, so every golden, desktop included, was
+baked again in CI and looked at chart by chart. No series, domain or figure changed. There is no
+mobile drawing any more: a chart's text is 10 px or more at every width
+(`e2e/factsheet-charts-width.spec.ts`), and the rule above applies from these goldens on.

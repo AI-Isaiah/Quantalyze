@@ -165,3 +165,36 @@ describe("trackForQuantsEventClient — init failure handling", () => {
     expect(importSpy).not.toHaveBeenCalled();
   });
 });
+
+describe("Phase 314 — a visit that began on a share link never starts PostHog", () => {
+  // `capture_pageleave` posts the current URL. After Back to the share page that
+  // URL is the token, so the client must not exist in this document at all.
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+    vi.doUnmock("posthog-js");
+  });
+
+  async function initAfterLandingOn(path: string) {
+    vi.stubGlobal("performance", {
+      now: () => 0,
+      getEntriesByType: () => [{ name: `https://quantalyze.xyz${path}` }],
+    });
+    const posthog = { init: vi.fn() };
+    vi.doMock("posthog-js", () => ({ default: posthog }));
+    const { initForQuantsClient } = await import("./for-quants-analytics");
+    return { client: await initForQuantsClient(), posthog };
+  }
+
+  it.each(["/factsheet-share/abc", "/scenario-share/abc"])("landed on %s: null, and init is not called", async (path) => {
+    const { client, posthog } = await initAfterLandingOn(path);
+    expect(client).toBeNull();
+    expect(posthog.init).not.toHaveBeenCalled();
+  });
+
+  it("landed on /for-quants: PostHog starts as before", async () => {
+    const { client, posthog } = await initAfterLandingOn("/for-quants");
+    expect(client).toBe(posthog);
+    expect(posthog.init).toHaveBeenCalledTimes(1);
+  });
+});

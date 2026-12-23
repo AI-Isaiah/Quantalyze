@@ -5,14 +5,13 @@ import type { TermKey } from "@/lib/glossary";
 
 /**
  * Shared factsheet hero-metric panel. Takes preformatted strings so
- * demo seeds and real analytics can share the same component without
- * the demo side having to fake the full StrategyAnalytics shape.
+ * the sample and real analytics can share the same component without
+ * the sample side having to fake the full StrategyAnalytics shape.
  * Renders 6 metrics in a single shared-axis row (DESIGN.md anti-pattern
  * against 3x2 rounded cards).
  *
  * `verificationState` controls the header badge:
- *   - "verified" (default): "Verified by Quantalyze" in accent. Used
- *     on /for-quants (seeded) and /factsheet/[id] (approved).
+ *   - "sample": "Sample, not a real strategy" in muted text. Used on /for-quants.
  *   - "pending": "Submitted for review" in muted text. Used after
  *     wizard SubmitStep fires finalize.
  *   - "draft": "Draft preview · pending review" in muted text. Used
@@ -32,7 +31,7 @@ export interface FactsheetPreviewMetric {
   term?: TermKey;
 }
 
-export type FactsheetVerificationState = "draft" | "pending" | "verified";
+export type FactsheetVerificationState = "draft" | "pending" | "sample";
 
 export interface FactsheetPreviewProps {
   /** Strategy display name — shown in the header. Pass the displayed name: the strategy's name when the viewer can see it (D-09), else its codename. */
@@ -45,14 +44,13 @@ export interface FactsheetPreviewProps {
   sparklineReturns?: number[] | null;
   /** ISO timestamp shown as "computed" metadata. */
   computedAt?: string | null;
-  /** When true, renders a "Sample Strategy (Demo Data)" caption below the panel. */
+  /** Caption below the panel, for example what the sample figures are. */
   sampleLabel?: string;
   /**
-   * Trust/verification state shown in the header badge. Defaults to
-   * "verified" so existing /for-quants and /factsheet/[id] callers
-   * render unchanged. Wizard SyncPreviewStep passes "draft".
+   * State shown in the header badge. Required (Phase 314 D-04): the old default,
+   * "verified", put "Verified by Quantalyze" over the invented figures of the sample.
    */
-  verificationState?: FactsheetVerificationState;
+  verificationState: FactsheetVerificationState;
   /**
    * Phase 194.1 plan 08 (B6, 2026-11-08; 194 D-15 and the UI-SPEC panel idiom): the ONE muted
    * note under the metric row - the withheld reason when annualised tiles print a dash, or
@@ -94,11 +92,10 @@ function resolveBadge(
     };
   }
 
-  // "verified" — the historic default. Preserves /for-quants exactly.
   return {
-    headline: "Verified by Quantalyze",
-    caption: dateLabel ?? "",
-    className: "text-accent",
+    headline: "Sample, not a real strategy",
+    caption: "",
+    className: "text-text-muted",
   };
 }
 
@@ -109,14 +106,14 @@ export function FactsheetPreview({
   sparklineReturns,
   computedAt,
   sampleLabel,
-  verificationState = "verified",
+  verificationState,
   figureNote,
 }: FactsheetPreviewProps) {
-  const badge = resolveBadge(verificationState, computedAt ?? null);
+  const badge = resolveBadge(verificationState, computedAt);
 
   return (
     <div className="rounded-lg border border-border bg-white">
-      {/* Header: name + subtitle + verified badge */}
+      {/* Header: name + subtitle + state badge */}
       <div className="flex items-start justify-between border-b border-border px-6 py-4">
         <div>
           <h3 className="font-display text-lg text-text-primary">{strategyName}</h3>

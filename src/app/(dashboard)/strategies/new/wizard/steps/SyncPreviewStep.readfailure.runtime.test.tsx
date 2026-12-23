@@ -216,6 +216,9 @@ let currentClientFactory: () => unknown = () => ({
   }),
 });
 
+// Phase 305: the poll reads through the sync-status route; its row still comes from the client double.
+vi.mock("@/lib/sync-status", () => import("@/test/helpers/sync-status-double"));
+
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => currentClientFactory(),
 }));

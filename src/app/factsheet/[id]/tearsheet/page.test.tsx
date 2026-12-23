@@ -208,6 +208,8 @@ beforeEach(() => {
 
 afterEach(cleanup);
 
+const APP_URL = process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000";
+
 describe("TearSheet page - C-0189 disclosure-tier redaction", () => {
   it("anonymous viewer: institutional bio / LinkedIn / AUM range are NOT rendered", async () => {
     stubAuth(ANON);
@@ -582,7 +584,7 @@ describe("TearSheet page - what the print view keeps around the opening view", (
     try {
       stubAuth(ANON);
       await renderPage();
-      expect(screen.getByText("Generated Oct 9, 2026")).toBeTruthy();
+      expect(screen.getByText(/^Generated Oct 9, 2026 · Document/)).toBeTruthy();
     } finally {
       vi.useRealTimers();
     }
@@ -597,6 +599,13 @@ describe("TearSheet page - what the print view keeps around the opening view", (
     expect(
       screen.getByTestId("factsheet-view").compareDocumentPosition(lines[0]) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
+  });
+
+  it("carries the factsheet's own document stamp and numbers its printed pages", async () => {
+    stubAuth(ANON);
+    const { container } = await renderPage();
+    expect(screen.getByText(/^Generated /).textContent).toMatch(/Document QSF · [A-Z0-9-]{3,8} · /);
+    expect(container.querySelector("style")?.textContent).toContain('"Page " counter(page) " of " counter(pages)');
   });
 
   it("the contact block keeps its own copy under a hairline, printed, with no accent tint and a screen-only link", async () => {
@@ -619,6 +628,10 @@ describe("TearSheet page - what the print view keeps around the opening view", (
     expect(link.getAttribute("href")).toBe("/factsheet/s-1");
     expect(link.className).toContain("print:hidden");
     expect(link.className).toContain("underline");
+    // Paper has no links, so it prints the whole address (313 P8).
+    const printed = within(block).getByText(`Factsheet: ${APP_URL}/factsheet/s-1`);
+    expect(printed.className).toContain("hidden");
+    expect(printed.className).toContain("print:block");
     // It carries no manager identity and no AUM.
     expect(block.textContent).not.toMatch(/Jane Doe|\$100,000/);
   });
@@ -649,7 +662,7 @@ describe("TearSheet page - screen-only controls (D-09, UI-SPEC Print and Tearshe
     return screen.getByRole("link", { name: "Download PDF" }).parentElement as HTMLElement;
   }
 
-  it("reads Back to factsheet, Print tearsheet, Download PDF in that order, left-aligned, hidden in print", async () => {
+  it("reads Back to factsheet, Print tear sheet, Download PDF in that order, left-aligned, hidden in print", async () => {
     stubAuth(ANON);
     await renderPage();
     const row = controls();
@@ -659,7 +672,7 @@ describe("TearSheet page - screen-only controls (D-09, UI-SPEC Print and Tearshe
     expect(row.className).not.toContain("justify-center");
 
     const items = Array.from(row.children) as HTMLElement[];
-    expect(items.map((el) => el.textContent)).toEqual(["Back to factsheet", "Print tearsheet", "Download PDF"]);
+    expect(items.map((el) => el.textContent)).toEqual(["Back to factsheet", "Print tear sheet", "Download PDF"]);
     expect(items[0].getAttribute("href")).toBe("/factsheet/s-1");
     expect(items[1].tagName).toBe("BUTTON");
     expect(items[2].getAttribute("href")).toBe("/api/factsheet/s-1/tearsheet.pdf");
@@ -686,14 +699,14 @@ describe("TearSheet page - screen-only controls (D-09, UI-SPEC Print and Tearshe
     expect(screen.getAllByText(/Download PDF/)).toHaveLength(1);
   });
 
-  it("Print tearsheet calls window.print()", async () => {
+  it("Print tear sheet calls window.print()", async () => {
     const print = vi.fn();
     const original = window.print;
     window.print = print;
     try {
       stubAuth(ANON);
       await renderPage();
-      fireEvent.click(screen.getByRole("button", { name: "Print tearsheet" }));
+      fireEvent.click(screen.getByRole("button", { name: "Print tear sheet" }));
       expect(print).toHaveBeenCalledTimes(1);
     } finally {
       window.print = original;
@@ -736,7 +749,7 @@ describe("TearSheet page - one Risk Disclosure block (195 D-09, UC-19, T-195-09)
     // The custody box is gone: its capitalised wording appears nowhere.
     expect(text).not.toContain("Manager retains asset custody");
     expect(paragraph).toBe(
-      `${[...LEAD, API_CLAUSE, ANALYTICS_ONLY].join(" ")} Read the full risk disclaimer at /legal/disclaimer.`,
+      `${[...LEAD, API_CLAUSE, ANALYTICS_ONLY].join(" ")} Read the full risk disclaimer at ${APP_URL}/legal/disclaimer.`,
     );
     expect(section.querySelector('a[href="/legal/disclaimer"]')).not.toBeNull();
   });
@@ -759,7 +772,7 @@ describe("TearSheet page - one Risk Disclosure block (195 D-09, UC-19, T-195-09)
       expect(text.split(sentence).length - 1, sentence).toBe(1);
     }
     expect(paragraph).toBe(
-      `${[...LEAD, PLAIN_CLAUSE, ANALYTICS_ONLY].join(" ")} Read the full risk disclaimer at /legal/disclaimer.`,
+      `${[...LEAD, PLAIN_CLAUSE, ANALYTICS_ONLY].join(" ")} Read the full risk disclaimer at ${APP_URL}/legal/disclaimer.`,
     );
     expect(section.querySelector('a[href="/legal/disclaimer"]')).not.toBeNull();
   });
