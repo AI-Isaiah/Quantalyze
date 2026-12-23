@@ -4818,7 +4818,11 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=47 and ARMS_FLOOR=846 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=50 and ARMS_FLOOR=907 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224050000): 49/881 -> 50/907. ONE file joined, test_sanitize_user_personal_text.sql (26).
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK follow-up, migration 20261224040000): 49/879 -> 49/881, test_direct_database_access.sql grew 14 -> 16.
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 48/860 -> 49/879. ONE file joined, test_profiles_and_strategy_references.sql (14), and test_key_lifecycle_tombstone.sql grew 77 -> 82.
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql): 47/846 -> 48/860. ONE file joined, test_direct_database_access.sql (`ALL 14 ARMS EXECUTED`).
     // ⭐ CURRENCY 2026-12-22 (Phase 303 ERASEBOOK, migration 20261222230000_sanitize_user_erases_derived_book.sql): 47/833 -> 47/846. No file joined. One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 64 ARMS EXECUTED` -> `ALL 77 ARMS EXECUTED`.
     // ⭐ CURRENCY 2026-12-22 (Phase 304 SENTRYALERTS, migration 20261222180000_ops_staleness_recovery_repost.sql), 47/826 -> 47/833. No file joined. One sentinel grew: test_ops_staleness_check.sql `ALL 38 ARMS EXECUTED` -> `ALL 45 ARMS EXECUTED`.
     // ⭐ CURRENCY 2026-12-22 (Phase 294 KEYREMOVAL, migration 20261222010000_draft_sweep_keeps_key_with_holdings.sql), 47/825 -> 47/826. No file joined. One sentinel grew: test_key_lifecycle_tombstone.sql `ALL 63 ARMS EXECUTED` -> `ALL 64 ARMS EXECUTED`.
@@ -5168,7 +5172,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
     // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08, migration 20261221120000_key_lifecycle_tombstone.sql), 45/717 -> 47/811. TWO files JOINED (ordinary sql-tests gates on a database private to its runner): test_key_lifecycle_recompute.sql (`ALL 38 ARMS EXECUTED`) and test_key_lifecycle_tombstone.sql (`ALL 56 ARMS EXECUTED`), each read with `grep -a -o -m1 'ALL [0-9]* ARMS EXECUTED'`, so SENTINEL_FLOOR 45 -> 47 and ARMS_FLOOR 717 -> 811 (+38 +56), both re-derived by ci-anti-skip-gate.contract.test.ts. MEASURED off the failing assertions: that contract read `expected 47 to be 45` and the sentinel-set mismatch before ci.yml moved, and the first `grep -ac` pin here read `expected 1 to be +0` once ci.yml carried 47 and 811. No existing sentinel changed.
     const res = spawnSync(
       "grep",
-      ["-ac", "SENTINEL_FLOOR=47", ".github/workflows/ci.yml"],
+      ["-ac", "SENTINEL_FLOOR=50", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",
@@ -5179,7 +5183,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=846", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=907", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

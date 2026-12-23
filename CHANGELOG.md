@@ -1,5 +1,76 @@
 # Changelog
 
+## [0.133.162.54] - 2026-12-23 — Phase 305 ACCESSLOCK follow-up: an erasure also covers the sign-in identity and personal text, and browser roles read fewer internal columns
+
+**Merging applies two migrations to TEST and then to PROD.** It merges only after PR-2's app release is deployed. The apply itself changes no existing row.
+
+### Fixed
+- **Erasing an allocator with a decision made from the match queue no longer fails.** The kept decision pointed at a match candidate, the foreign key refused the delete, and the whole erasure rolled back. `sanitize_user` now clears that link first.
+
+### Security
+- **An erasure removes the sign-in identity, open one-time tokens, unfinished sign-ins and second factors** (`20261224050000_sanitize_user_erases_identity_and_text.sql`), so the address can register again as a new account. The banned `auth.users` row stays for its foreign keys.
+- **An erasure blanks the user's own text on rows that stay**, among them intro requests, where the manager is the counterparty, and match decisions. It deletes rows that are only about the user: recorded outcomes, portfolio positions, alerts, derived portfolio figures, uploaded documents, invites and contact forms sent with the address. It also clears a stored credential copy that no key leads to.
+- **These statements run on every call**, so approving again removes what was written after the first erasure. The migration header lists every table as removed, blanked or kept, with the reason.
+- **Visitors no longer read six internal columns of a strategy, and no browser role reads the internal note on an intro request** (`20261224040000_narrow_client_column_reads.sql`).
+
+### Changed
+- **Approving a deletion request also deletes the user's data-export files from storage.** If that fails, the request stays open, the admin sees why and can approve again.
+- ADR-0024 records the changed erasure rules.
+
+### Tests
+- New gate `test_sanitize_user_personal_text.sql`, twenty-six arms, one per new statement, and two new arms in `test_direct_database_access.sql`. The eight existing `sanitize_user` twins edit the new body.
+- A live test registers the same address again after an erasure and signs in.
+- Censuses moved: `FILES_FLOOR` 113 -> 114, `ARMS_FLOOR` 1432 -> 1460, the `sql-tests` floors 49 -> 50 and 879 -> 907.
+
+### Notes
+- An access token issued before an erasure stays valid for up to an hour. Strategy, portfolio and note text rewritten in that hour is not cleared by a second approval.
+
+## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
+
+**Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
+
+### Security
+- **A profile is read by its owner, and by a manager who received that person's intro request** (`20261223030000_profiles_and_strategy_references.sql`). Visitors read none. A manager's identity still reaches an allocator through the disclosure tier, as before, and never through the profile row.
+- **A signed-in user adds a strategy to a portfolio, or records an outcome on it, only if it is published, their own, or one the founder introduced them to.** One trigger function covers both tables, for a new row and for a row pointed at another strategy.
+- **The stored credential copy on a verification is cleared when its strategy stops using the key** (`20261223040000_clear_stored_credential_copies.sql`). The analytics service no longer writes one: nothing read it, and a verification job finishing after a key change could have stored it again. No browser role reads the column.
+- **Public strategy reads select 23 columns instead of 30**, only the ones a public page uses. The owner's own pages use the new `STRATEGY_OWNER_COLUMNS`.
+
+### Changed
+- The tear sheet reader returns the owner id apart from the strategy, for the server's AUM check only.
+- The compare page types its rows as `PublicStrategy` and no longer reads the key id. The marketing page counts intro requests by `id`.
+
+### Tests
+- New gate `test_profiles_and_strategy_references.sql`, fourteen arms, and five new arms in `test_key_lifecycle_tombstone.sql`, each seen red under its own mutation.
+- The two verification tests in the analytics service pin that the status step stores no credentials.
+- The compile guard pins which columns a public row type declares.
+- Censuses moved: `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432, the `sql-tests` floors 48 -> 49 and 860 -> 879.
+
+### Notes
+- One follow-up migration belongs to this change and lands after this release is deployed.
+
+## [0.133.162.42] - 2026-12-23 — Phase 305 ACCESSLOCK PR-1: direct database access is limited to the rows and calls each user needs
+
+Pages and API routes check who is asking. The database API answers on its own rules, and this release brings four of those rules in line with the product.
+
+**Merging applies one migration to TEST and then to PROD.** It changes grants, one read policy and one default. It reads and changes no row, and no page or route behaves differently.
+
+### Security
+- **Daily position snapshots are readable by the strategy's owner only** (`20261223010000_tighten_direct_database_access.sql`), the rule `positions` and `trades` already follow. No page reads the table, and the analytics service keeps its access.
+- **Four server-only functions are callable by the service role only**: `transition_strategy_verification`, `increment_user_session_count`, `stamp_first_bridge_surfaced` and `stamp_first_sync_success`. Every caller already uses the service role.
+- **A new database function is no longer granted to visitors or signed-in users by default.** A migration that adds a function for them must grant it, and must still revoke PostgreSQL's own grant to everyone.
+- **An intro request is changed only through the server routes.** A signed-in user no longer updates one directly, and a new one names only the eight columns `/api/intro` writes.
+
+### Tests
+- New gate `test_direct_database_access.sql`, fourteen arms, each seen red under its own mutation. Two of them list every SECURITY DEFINER function a visitor or a signed-in user can call, so an unlisted one fails CI.
+- `test_contact_requests_insert_intro_authz.sql` checks the insert grant per column. A route test pins the columns `/api/intro` sends.
+- `restore-test-from-baseline.test.ts` pins the form of the dump's default-privilege lines instead of their number, which the next baseline re-dump changes.
+- The Phase 303 name-set entry in `scripts/dump-sql-functions.ts` is deleted: the re-dump that clears it has landed, and `snapshot-drift` asks for its removal.
+- Censuses moved: `FILES_FLOOR` 111 -> 112, `ARMS_FLOOR` 1399 -> 1413, the `sql-tests` floors 47 -> 48 and 846 -> 860.
+
+### Notes
+- The default change covers functions that `postgres` creates in schema `public`, which is every function a migration creates there. Existing functions keep their grants.
+- More of this phase follows in later releases.
+
 ## [0.133.162.37] - 2026-12-23 — records: the founder's Phase 155.2 Gate B rulings and his Phase 291 confirmation
 
 Planning records only. No code, migration or product change. MT5 stays unadvertised: 155.2 has no verdict until plan 12 runs on a fresh capture.

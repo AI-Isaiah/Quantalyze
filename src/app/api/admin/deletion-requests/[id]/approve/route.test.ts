@@ -60,6 +60,10 @@ const state = vi.hoisted(() => ({
   signOutCalls: vi.fn(),
   signOutShouldFail: false as false | { message: string },
   signOutShouldThrow: false as false | Error,
+  exportFiles: [] as Array<{ name: string }>,
+  exportListError: null as null | { message: string },
+  exportRemoveError: null as null | { message: string },
+  exportRemoved: vi.fn(),
   // Result the ALWAYS-installed `@/lib/ratelimit` mock returns, read at
   // call time (mirrors how `deletionRow`/`casWins` flip behavior on the
   // always-installed mocks). Default = pass. Per-test flip to a denial /
@@ -111,6 +115,10 @@ const { buildDefaultAdminMock, buildDefaultRateLimitMock } = vi.hoisted(
         signOutCalls: (userId: string, scope: string) => void;
         signOutShouldFail: false | { message: string };
         signOutShouldThrow: false | Error;
+        exportFiles: Array<{ name: string }>;
+        exportListError: null | { message: string };
+        exportRemoveError: null | { message: string };
+        exportRemoved: (paths: string[]) => void;
         updateError: false | { message: string };
         sanitizeRpcError: false | { message: string };
       },
@@ -183,6 +191,21 @@ const { buildDefaultAdminMock, buildDefaultRateLimitMock } = vi.hoisted(
         // upstream (closes the sanitize-then-re-export loop at the auth
         // layer). The mock records every call and supports per-test
         // overrides for both error-return and throw paths.
+        // Phase 305: the data-export files of the erased user.
+        storage: {
+          from: (bucket: string) => ({
+            list: async (folder: string) => {
+              order.push(`storage.list:${bucket}:${folder}`);
+              return s.exportListError
+                ? { data: null, error: s.exportListError }
+                : { data: s.exportFiles, error: null };
+            },
+            remove: async (paths: string[]) => {
+              s.exportRemoved(paths);
+              return { data: null, error: s.exportRemoveError };
+            },
+          }),
+        },
         auth: {
           admin: {
             signOut: async (userId: string, scope: string) => {
@@ -296,6 +319,8 @@ vi.mock("@/lib/supabase/admin", () =>
   buildDefaultAdminMock(state, callOrder, TEST_REQUEST_ID),
 );
 
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+
 vi.mock("@/lib/audit", () => ({
   logAuditEvent: (
     _supabase: unknown,
@@ -404,6 +429,10 @@ describe("POST /api/admin/deletion-requests/[id]/approve (P452)", () => {
     state.signOutCalls.mockReset();
     state.signOutShouldFail = false;
     state.signOutShouldThrow = false;
+    state.exportFiles = [];
+    state.exportListError = null;
+    state.exportRemoveError = null;
+    state.exportRemoved.mockReset();
     state.rateLimitResult = { success: true };
     state.updateError = false;
     state.sanitizeRpcError = false;
@@ -1013,6 +1042,64 @@ describe("POST /api/admin/deletion-requests/[id]/approve (P452)", () => {
     expect(signOutIdx).toBeGreaterThanOrEqual(0);
     expect(signOutIdx).toBeGreaterThan(rpcIdx);
   });
+
+  /**
+   * Phase 305: an export file holds the whole pre-erasure bundle, so approving an erasure
+   * removes the user's files, after the erasure itself. A failure is reported and leaves
+   * the request open, so the admin can approve again.
+   */
+  it("305 — removes the erased user's export files after sanitize_user", async () => {
+    state.authedUser = TEST_ADMIN;
+    state.userRoles = ["admin"];
+    state.deletionRow = {
+      id: TEST_REQUEST_ID,
+      user_id: TEST_TARGET_USER_ID,
+      requested_at: "2026-05-01T00:00:00Z",
+      completed_at: null,
+      rejected_at: null,
+    };
+    state.exportFiles = [{ name: "a.json" }, { name: "b.json" }];
+
+    const { POST } = await import("./route");
+    const res = await POST(makeReq(), makeCtx());
+    expect(res.status).toBe(200);
+    expect(state.exportRemoved).toHaveBeenCalledWith([
+      `${TEST_TARGET_USER_ID}/a.json`,
+      `${TEST_TARGET_USER_ID}/b.json`,
+    ]);
+    expect(
+      callOrder.indexOf(`storage.list:gdpr-exports:${TEST_TARGET_USER_ID}`),
+    ).toBeGreaterThan(callOrder.indexOf("rpc:sanitize_user"));
+  });
+
+  it.each(["exportListError", "exportRemoveError"] as const)(
+    "305 — %s is reported to Sentry and the request stays open for a retry",
+    async (failure) => {
+      state.authedUser = TEST_ADMIN;
+      state.userRoles = ["admin"];
+      state.deletionRow = {
+        id: TEST_REQUEST_ID,
+        user_id: TEST_TARGET_USER_ID,
+        requested_at: "2026-05-01T00:00:00Z",
+        completed_at: null,
+        rejected_at: null,
+      };
+      state.exportFiles = [{ name: "a.json" }];
+      state[failure] = { message: failure };
+      const { captureToSentry } = await import("@/lib/sentry-capture");
+
+      const { POST } = await import("./route");
+      const res = await POST(makeReq(), makeCtx());
+      expect(res.status).toBe(500);
+      expect(state.updateCompleted).not.toHaveBeenCalled();
+      expect(captureToSentry).toHaveBeenCalledWith(
+        { message: failure },
+        expect.objectContaining({
+          tags: expect.objectContaining({ gate: "export_file_removal" }),
+        }),
+      );
+    },
+  );
 
   /**
    * C-0022 / C-0023: signOut failure (e.g., transient Supabase auth-
