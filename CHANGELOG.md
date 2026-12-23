@@ -9,12 +9,49 @@ No migration, and no figure moves.
   - The button on an archived strategy is now "Submit for Review". It writes `pending_review`: the row stays in the list, the cleanup cannot match it, and an admin approves it before it is published again.
   - Production had no archived wizard strategy and no draft when this was found, so nothing was lost or is waiting to be deleted.
 - **The archive dialog promises what happens:** "This removes the strategy from discovery. It stays in your list, and you can submit it for review again." It said "You can restore it later."
+- **A failed save says so.** Submitting or archiving a strategy hid a refused save: the button went back to normal, and the founder was still told to review it. It now shows "Not saved. Please try again.", sends no notice, and the archive dialog stays open.
 
 ### Tests
-- `StrategyActions.test.tsx`: both cases were red on the old code.
+- `StrategyActions.test.tsx`: five new cases, all red on the old code.
 
 ### Notes
 - The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
+
+## [0.133.162.48] - 2026-12-23 — BASELINE: automated re-dump after the PROD apply of 9a0ca10e
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51279236300`, after the PROD apply of merge `9a0ca10e`: sha256 `3e0c9a80…` → `dcea6606…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 161 → 164, distinct function names 159 → 162, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261223030000_profiles_and_strategy_references.sql`, `20261223040000_clear_stored_credential_copies.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-23` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.47 → 0.133.162.48.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=372 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 164 — MATCH 161, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51279236300` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51279236300` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.47] - 2026-12-23 — Phase 305 ACCESSLOCK PR-2: who reads a profile, which strategy a user can reference, and when a stored credential copy is cleared
+
+**Merging applies two migrations to TEST and then to PROD.** They change grants, policies and triggers. No existing row is changed by the apply itself.
+
+### Security
+- **A profile is read by its owner, and by a manager who received that person's intro request** (`20261223030000_profiles_and_strategy_references.sql`). Visitors read none. A manager's identity still reaches an allocator through the disclosure tier, as before, and never through the profile row.
+- **A signed-in user adds a strategy to a portfolio, or records an outcome on it, only if it is published, their own, or one the founder introduced them to.** One trigger function covers both tables, for a new row and for a row pointed at another strategy.
+- **The stored credential copy on a verification is cleared when its strategy stops using the key** (`20261223040000_clear_stored_credential_copies.sql`). The analytics service no longer writes one: nothing read it, and a verification job finishing after a key change could have stored it again. No browser role reads the column.
+- **Public strategy reads select 23 columns instead of 30**, only the ones a public page uses. The owner's own pages use the new `STRATEGY_OWNER_COLUMNS`.
+
+### Changed
+- The tear sheet reader returns the owner id apart from the strategy, for the server's AUM check only.
+- The compare page types its rows as `PublicStrategy` and no longer reads the key id. The marketing page counts intro requests by `id`.
+
+### Tests
+- New gate `test_profiles_and_strategy_references.sql`, fourteen arms, and five new arms in `test_key_lifecycle_tombstone.sql`, each seen red under its own mutation.
+- The two verification tests in the analytics service pin that the status step stores no credentials.
+- The compile guard pins which columns a public row type declares.
+- Censuses moved: `FILES_FLOOR` 112 -> 113, `ARMS_FLOOR` 1413 -> 1432, the `sql-tests` floors 48 -> 49 and 860 -> 879.
+
+### Notes
+- One follow-up migration belongs to this change and lands after this release is deployed.
 
 ## [0.133.162.46] - 2026-12-23 — BASELINE: carried-migrations marker advanced for a data-only migration after the PROD apply of e56e4c31, dump byte-equal
 

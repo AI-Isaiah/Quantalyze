@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
-import type { Strategy, StrategyAnalytics } from "@/lib/types";
+import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import { pearson } from "@/lib/return-stats";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import {
@@ -10,7 +10,7 @@ import {
 } from "@/lib/factsheet/resolve-series";
 
 interface CompareItem {
-  strategy: Strategy;
+  strategy: PublicStrategy;
   analytics: StrategyAnalytics;
 }
 
