@@ -1,6 +1,5 @@
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { apiKeyLabelById } from "@/lib/api-key-label";
-import { holdingEquityContributionLocal } from "../../lib/live-holdings-summary";
 import { CONNECTED_KEY_FALLBACK_NAME } from "../../lib/scenario-adapter";
 import type { RiskWidgetData } from "./widget-data";
 
@@ -23,11 +22,12 @@ import type { RiskWidgetData } from "./widget-data";
  * would otherwise win over the per-key computation in CorrelationMatrix.
  *
  * It returns the WHOLE payload and overrides only the fields it owns
- * (`compositeReturns`, `strategies`, `analytics.correlation_matrix`), so every
- * other field a widget reads (169.4-02's BTC series among them) passes through
- * unchanged. Call it only when `equityHistoryState` is "ready": while the
- * history is rebuilding `equityDailyReturns` is `[]` by contract, and the Risk
- * tab shows the rebuilding panel instead of any widget.
+ * (`compositeReturns`, `strategies`, `analytics.correlation_matrix`,
+ * `capitalWeightsKnown`), so every other field a widget reads (169.4-02's BTC
+ * series among them) passes through unchanged. Call it only when
+ * `equityHistoryState` is "ready": while the history is rebuilding
+ * `equityDailyReturns` is `[]` by contract, and the Risk tab shows the
+ * rebuilding panel instead of any widget.
  */
 export type BookRiskInput = Omit<
   MyAllocationDashboardPayload,
@@ -36,6 +36,8 @@ export type BookRiskInput = Omit<
   strategies: RiskWidgetData["strategies"];
   analytics: Omit<NonNullable<MyAllocationDashboardPayload["analytics"]>, "correlation_matrix"> | null;
   compositeReturns: MyAllocationDashboardPayload["equityDailyReturns"];
+  /** False when the payload carries no per-key capital levels: every weight is then null. */
+  capitalWeightsKnown: boolean;
 };
 
 export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskInput {
@@ -44,6 +46,7 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
     strategies: perKeyStrategies(payload),
     analytics: withoutPrecomputedCorrelation(payload.analytics),
     compositeReturns: payload.equityDailyReturns ?? [],
+    capitalWeightsKnown: Array.isArray(payload.keyTerminals),
   };
 }
 
@@ -56,25 +59,18 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
  * - a key with an empty series is skipped;
  * - named by `apiKeyLabelById`, falling back to the Scenario's neutral
  *   `CONNECTED_KEY_FALLBACK_NAME`, never the raw id;
- * - weighted by the key's equity share, Σ `holdingEquityContributionLocal` over
- *   its holdings, clamped at 0: the Scenario's raw weight. RiskDecomposition
- *   renormalizes, and falls back to equal weights when every weight is 0 (a
- *   book with no reported holdings), so there is no second fallback here.
+ * - weighted by the key's capital, the USD level the daily compose stored for it
+ *   (`keyTerminals`, Phase 293 EXPO-03). A key without one has a null weight,
+ *   never 0 and never its holdings: a key can hold capital and report no holdings
+ *   rows (Deribit). RiskDecomposition divides by the sum.
  */
 function perKeyStrategies(
   payload: MyAllocationDashboardPayload,
 ): RiskWidgetData["strategies"] {
   const labels = apiKeyLabelById(payload.apiKeys ?? []);
-  const equity = new Map<string, number>();
-  for (const h of payload.holdingsSummary ?? []) {
-    if (!h.api_key_id) continue;
-    // 167.1.1.2 D-06: an unreported derivative P&L is `null`; its weight stays
-    // 0 (`?? 0`), because weights are not disclosed totals.
-    equity.set(
-      h.api_key_id,
-      (equity.get(h.api_key_id) ?? 0) + (holdingEquityContributionLocal(h) ?? 0),
-    );
-  }
+  const levels = new Map(
+    (payload.keyTerminals ?? []).map((t) => [t.apiKeyId, t.levelUsd]),
+  );
   const contributing = new Set(payload.contributingApiKeyIds ?? []);
   const out: RiskWidgetData["strategies"] = [];
   for (const [keyId, returns] of Object.entries(
@@ -86,7 +82,7 @@ function perKeyStrategies(
     out.push({
       strategy_id: keyId,
       alias: name,
-      current_weight: Math.max(0, equity.get(keyId) ?? 0),
+      current_weight: levels.get(keyId) ?? null,
       strategy: {
         id: keyId,
         name,
