@@ -2,6 +2,7 @@
 
 import React, { type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import { revokeFailure } from "@/lib/share-revoke-failure";
 import type { FactsheetPayload, FactsheetUsdView, RollWindowPick } from "@/lib/factsheet/types";
 import { COMPARATOR_CALENDARS } from "@/lib/factsheet/align";
 import { flatLegReason, pairedFloorReason } from "@/lib/factsheet/joint";
@@ -3065,10 +3066,10 @@ function ShareRevokeControl({
   onShareLiveChange?: (live: boolean) => void;
 }) {
   const [confirming, setConfirming] = React.useState(false);
-  const [failed, setFailed] = React.useState(false);
+  const [failed, setFailed] = React.useState<string | null>(null);
 
   const confirmRevoke = React.useCallback(async () => {
-    setFailed(false);
+    setFailed(null);
     try {
       const res = await fetch(`/api/strategies/${strategyId}/share/revoke`, {
         method: "POST",
@@ -3077,7 +3078,7 @@ function ShareRevokeControl({
       if (!res.ok && res.status !== 404) {
         // Honest failure — the link stays LIVE, so the live state is not
         // flipped and the Copy/Revoke controls stay on screen beside the alert.
-        setFailed(true);
+        setFailed(revokeFailure(res.status));
         setConfirming(false);
         return;
       }
@@ -3085,7 +3086,7 @@ function ShareRevokeControl({
       onShareLiveChange?.(false);
     } catch (err) {
       console.warn("[factsheet] share revoke failed", { strategyId, err });
-      setFailed(true);
+      setFailed(revokeFailure(null));
       setConfirming(false);
     }
   }, [strategyId, onShareLiveChange]);
@@ -3120,7 +3121,7 @@ function ShareRevokeControl({
       <button
         type="button"
         onClick={() => {
-          setFailed(false);
+          setFailed(null);
           setConfirming(true);
         }}
         title="Turn off the private share link — anyone holding it loses access immediately"
@@ -3130,7 +3131,7 @@ function ShareRevokeControl({
       </button>
       {failed && (
         <span role="alert" className="text-caption text-negative">
-          Couldn&apos;t revoke this link. Try again.
+          {failed}
         </span>
       )}
     </span>
