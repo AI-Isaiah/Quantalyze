@@ -37,6 +37,8 @@ import {
   sortByDayAscending,
   utcEpochFromIsoString,
 } from "@/lib/dateday";
+import type { FactsheetPayload } from "@/lib/factsheet/types";
+import { bookPeriodReturn } from "../../lib/book-glance";
 import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary";
 import {
   equityChartWidgetDataSchema,
@@ -2222,6 +2224,9 @@ function TooltipRow({
 // payload, renders the warm-up empty state + fires ONE deduped Sentry
 // breadcrumb (strictly better than the previous console.warn-only path). So the
 // inner adapter receives `data` already narrowed to `EquityChartWidgetData`.
+/** The reason read with a dash in the period return. */
+const NO_PERIOD_RETURN_SR = "No return to show for this period yet.";
+
 function EquityChartWidgetInner({
   data: d,
 }: { data: EquityChartWidgetData } & BaseWidgetProps) {
@@ -2359,22 +2364,13 @@ function EquityChartWidgetInner({
     [anchored],
   );
 
-  // Period total return for the always-visible summary chip in the
-  // card header. NULL when there's not enough data to draw a window
-  // (the chip simply doesn't render). The `Number.isFinite(last)`
-  // guard catches a corrupt trailing point that the f7 anchor's
-  // `value > 0` predicate doesn't strip — without it the chip would
-  // render 'NaN%' to the allocator.
-  const periodReturn = useMemo<number | null>(() => {
-    if (anchored.length === 0) return null;
-    const window = sliceByPeriod(anchored, period, customRange);
-    if (window.length === 0) return null;
-    const base = window[0].value;
-    const last = window[window.length - 1].value;
-    if (!Number.isFinite(base) || base <= 0) return null;
-    if (!Number.isFinite(last)) return null;
-    return last / base - 1;
-  }, [anchored, period, customRange]);
+  // The return for the period, for the chip in the card header. Read from the factsheet
+  // payload, never from `equityDailyPoints`: those are account levels, so a deposit would
+  // read as a gain and a withdrawal as a loss.
+  const periodReturn = useMemo(
+    () => bookPeriodReturn(d.factsheetPayload as FactsheetPayload | null | undefined, period, customRange),
+    [d.factsheetPayload, period, customRange],
+  );
 
   const handlePeriodClick = (p: Period) => {
     if (p === "CUSTOM") {
@@ -2556,11 +2552,10 @@ function EquityChartWidgetInner({
           {/* ADVERSARIAL-EQ-5 — always-visible period return summary so
               the allocator doesn't need to hover or read the y-axis to
               know "where the line ends up". Sits at the right edge of
-              the card header next to the sync stamp. Hidden when the
-              equity series doesn't yet have enough data to compute a
-              window return (the chart itself still renders the
-              warm-up placeholder). */}
-          {periodReturn != null && (
+              the card header next to the sync stamp. A dash with its reason
+              when the record does not cover the period; hidden while the
+              chart has no point to draw (it shows its warm-up text). */}
+          {anchored.length > 0 && (
             <div
               aria-label={`Return over ${period}`}
               className="flex items-baseline gap-1 font-mono tabular-nums"
@@ -2576,6 +2571,7 @@ function EquityChartWidgetInner({
               >
                 {formatFixedSigned(periodReturn, { dp: 2, scale: 100, suffix: "%", plus: true })}
               </span>
+              {periodReturn === null && <span className="sr-only">{NO_PERIOD_RETURN_SR}</span>}
             </div>
           )}
           <div

@@ -1,4 +1,5 @@
 import { windowView } from "@/app/factsheet/[id]/v2/basis-context";
+import { recordCoversWindow } from "@/lib/factsheet/compute";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 import {
   gateAnnualized,
@@ -6,6 +7,7 @@ import {
   type FigureRecord,
   type FigureState,
 } from "@/lib/figure-gate";
+import type { CustomRange, Period } from "../widgets/performance/EquityChart";
 
 /**
  * Phase 293 plan 02 (PERF-01, 288 section S4 "One series"): the glance's three
@@ -109,4 +111,50 @@ export function bookGlanceFigures(
     maxDd12m,
     seriesEndDay,
   };
+}
+
+/**
+ * The return the Overview's equity curve prints for a period, from the same payload as the
+ * glance and the factsheet. Deposits and withdrawals are not in it: the payload's series is
+ * the composed daily returns, while the curve itself is the account's level. The named
+ * periods are the payload's own windows, so the digits are the factsheet's; 1M and a custom
+ * range (both end days included) have no window there and are compounded over a slice.
+ * Null when the record does not cover the period.
+ */
+export function bookPeriodReturn(
+  payload: FactsheetPayload | null | undefined,
+  period: Period,
+  customRange: CustomRange | null,
+): number | null {
+  if (!payload || payload.dates.length === 0) return null;
+  const { dates, strategyMetrics: m } = payload;
+  const last = dates.length - 1;
+  const over = (from: string, to: string): number | null => {
+    const start = dates.findIndex((d) => d >= from);
+    const end = dates.findLastIndex((d) => d <= to);
+    if (start < 0 || end < start) return null;
+    const view = windowView(payload, start, end);
+    return view.withheld ? null : finiteOrNull(view.strategyMetrics.cum_ret);
+  };
+  switch (period) {
+    case "3M":
+      return finiteOrNull(m.p3m);
+    case "6M":
+      return finiteOrNull(m.p6m);
+    case "YTD":
+      return finiteOrNull(m.ytd);
+    case "1Y":
+      return finiteOrNull(m.p1y);
+    case "ALL":
+      return finiteOrNull(m.cum_ret);
+    case "1M": {
+      if (!recordCoversWindow(dates, 30)) return null;
+      const lastMs = Date.parse(`${dates[last]}T00:00:00Z`);
+      return over(new Date(lastMs - 29 * DAY_MS).toISOString().slice(0, 10), dates[last]);
+    }
+    case "CUSTOM":
+      return customRange && customRange.start >= dates[0]
+        ? over(customRange.start, customRange.end)
+        : null;
+  }
 }

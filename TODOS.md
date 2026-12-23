@@ -3384,3 +3384,13 @@ It runs the marker query first and reports counts only.
 **What closes it.** Remove the subject's folder in `gdpr-exports` through the storage API in the approve route after the erasure succeeds, and fail loud when the removal fails, with a test for both.
 
 **Owner / Trigger:** unrouted. Trigger: before the first erasure of a client.
+
+## Phase 293 (BOOKPERF) — routed items (logged 2026-12-23)
+
+### [293-VITEST-PARTIAL-MOCK] — vitest 5.1 can hand a test an empty `recharts`, depending on file order (booked 2026-12-23, PR #1612)
+
+**Reading.** In vitest 5.1.0 to 5.1.2 a `vi.mock` factory that spreads the real module can get an empty one when several modules import the package at once (vitest-dev/vitest#12006). It shows only when another test file has already warmed the module cache, so adding or resizing a test file can start or stop it. `RiskTabPanel.book-series.test.tsx` failed twice on one commit in CI (`No "BarChart" export is defined on the "recharts" mock`) and passes on 5.0.5. It now imports `recharts` alone before the panel. 19 more test files mock `recharts` the same way and can still hit it. Only tests are affected, never the product.
+
+**What closes it.** Upgrade `vitest` and `@vitest/coverage-v8` to the first stable release with vitest-dev/vitest#12161 (in 5.2.0-beta.2, in no stable release on 2026-12-23), then remove the extra import and its comment. Until then, repair a file that fails this way with the same one-line import. #12241, a related report about import cycles, was still open on 2026-12-23: check it before the upgrade.
+
+**Owner / Trigger:** the next dependency update PR. Trigger: a stable vitest release that contains #12161.
