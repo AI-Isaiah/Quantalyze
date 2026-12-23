@@ -151,7 +151,11 @@ describe("RiskDecomposition - capital-share weights (EXPO-03)", () => {
 
 const PENDING = "The risk decomposition appears after the next daily recompute.";
 const EMPTY = "No strategy data for risk decomposition";
-const oneKey = { perKeyReturnsByApiKeyId: { [K1]: SERIES_1 }, contributingApiKeyIds: [K1] };
+const oneKey = {
+  apiKeys: [{ id: K1, exchange: "binance", label: "Main" }],
+  perKeyReturnsByApiKeyId: { [K1]: SERIES_1 },
+  contributingApiKeyIds: [K1],
+};
 
 const barCount = (container: HTMLElement) =>
   container.querySelectorAll(".recharts-bar-rectangle").length;
@@ -177,6 +181,27 @@ describe("RiskDecomposition - capital not known, or not usable", () => {
     const { container } = draw(book({ ...oneKey, keyTerminals: null }));
     expect(tableRows()).toEqual([[LABEL_1, "100.0%", "100.0%"]]);
     expect(barCount(container)).toBe(1);
+  });
+
+  it("two keys held and returns on one, capital levels not known: the pending line, never 100% on the one", () => {
+    const { container } = draw(
+      book({ ...oneKey, apiKeys: book().apiKeys, keyTerminals: null }),
+    );
+    expect(container.textContent).toBe(PENDING);
+  });
+
+  it.each([
+    ["flat returns", SERIES_1.map(({ date }) => ({ date, value: 0 }))],
+    ["one day of returns", SERIES_1.slice(0, 1)],
+  ])("one strategy with %s carries all of the risk there is: 100.0%%", (_why, returns) => {
+    draw(
+      book({
+        ...oneKey,
+        perKeyReturnsByApiKeyId: { [K1]: returns },
+        keyTerminals: [terminal(K1, 60_000)],
+      }),
+    );
+    expect(tableRows()).toEqual([[LABEL_1, "100.0%", "100.0%"]]);
   });
 
   it("one key with a capital level reads the same", () => {
@@ -240,5 +265,56 @@ describe("RiskDecomposition - capital not known, or not usable", () => {
   ])("no key with returns, capital %s: the shipped empty line, and each key with capital named", (_state, keyTerminals, named) => {
     const { container } = draw(book({ perKeyReturnsByApiKeyId: {}, keyTerminals }));
     expect(container.textContent).toBe(EMPTY + named);
+  });
+});
+
+// The split is measured on the days every strategy shares. A key that joined last week
+// cuts that window for all of them, and a covariance of one or two days is noise that
+// prints like a measurement.
+describe("RiskDecomposition - too few shared days to measure", () => {
+  const K3 = "key-cccc-3333";
+  const LABEL_3 = "OKX — New";
+  const SHORT =
+    "Risk contributions appear once these strategies share at least 10 days of returns.";
+  const withThird = (days: number, level: number) =>
+    book({
+      apiKeys: [...book().apiKeys, { id: K3, exchange: "okx", label: "New" }],
+      perKeyReturnsByApiKeyId: {
+        [K1]: SERIES_1,
+        [K2]: SERIES_2,
+        [K3]: days === 0 ? [] : SERIES_1.slice(-days),
+      },
+      contributingApiKeyIds: [K1, K2, K3],
+      keyTerminals: [terminal(K1, 60_000), terminal(K2, 30_000), terminal(K3, level)],
+    });
+
+  it.each([1, 2, 9])("%i shared days: the weights print, each risk contribution is a dash, and the line says why", (days) => {
+    const { container } = draw(withThird(days, 10_000));
+    expect(tableRows()).toEqual([
+      [LABEL_1, "60.0%", "—"],
+      [LABEL_2, "30.0%", "—"],
+      [LABEL_3, "10.0%", "—"],
+    ]);
+    expect(barCount(container)).toBe(0);
+    expect(
+      container.querySelector('[data-degrade-id="allocation.risk.few-shared-days"]')?.textContent,
+    ).toBe(SHORT);
+  });
+
+  it("10 shared days: the contributions print, sum to 100, and no line renders", () => {
+    const { container } = draw(withThird(10, 10_000));
+    const shares = tableRows().map((r) => Number(r[2].replace("%", "")));
+    expect(Math.abs(shares.reduce((a, b) => a + b, 0) - 100)).toBeLessThan(0.2);
+    expect(container.textContent).not.toContain(SHORT);
+  });
+
+  it("a key with no capital does not narrow the window for the others", () => {
+    draw(withThird(1, 0));
+    expect(tableRows()).toEqual([
+      // 60/90 and 30/90. Risk: 0.36 / (0.36 + 0.09) = 80%, and 0.09 / 0.45 = 20%.
+      [LABEL_1, "66.7%", "80.0%"],
+      [LABEL_2, "33.3%", "20.0%"],
+      [LABEL_3, "0.0%", "0.0%"],
+    ]);
   });
 });

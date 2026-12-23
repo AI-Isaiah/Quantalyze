@@ -24,7 +24,7 @@ import type { RiskWidgetData } from "./widget-data";
  *
  * It returns the WHOLE payload and overrides only the fields it owns
  * (`compositeReturns`, `strategies`, `analytics.correlation_matrix`,
- * `capitalWeightsKnown`, `decompositionExcluded`), so every other field a widget
+ * `capitalWeightsKnown`, `soleStrategy`, `decompositionExcluded`), so every other field a widget
  * reads (169.4-02's BTC series among them) passes through unchanged. Call it only when
  * `equityHistoryState` is "ready": while the history is rebuilding
  * `equityDailyReturns` is `[]` by contract, and the Risk tab shows the
@@ -39,6 +39,11 @@ export type BookRiskInput = Omit<
   compositeReturns: MyAllocationDashboardPayload["equityDailyReturns"];
   /** False when the payload carries no per-key capital levels: every weight is then null. */
   capitalWeightsKnown: boolean;
+  /**
+   * True only when the allocation provably holds one strategy: one row, or, with the
+   * capital levels unknown, an account with one key.
+   */
+  soleStrategy: boolean;
   /** The allocation's keys the risk decomposition leaves out, by label, one group per reason and day. */
   decompositionExcluded: {
     noReturns: string[];
@@ -60,6 +65,7 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
     analytics: withoutPrecomputedCorrelation(payload.analytics),
     compositeReturns: payload.equityDailyReturns ?? [],
     capitalWeightsKnown: rows !== null,
+    soleStrategy: (rows ?? payload.apiKeys ?? []).length === 1,
     decompositionExcluded: excludedKeys(rows ?? [], strategies),
   };
 }

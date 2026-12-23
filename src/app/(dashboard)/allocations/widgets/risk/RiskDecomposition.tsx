@@ -22,6 +22,7 @@ import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary
 import { riskWidgetDataSchema } from "../lib/widget-data";
 import { mean } from "@/lib/portfolio-math-utils";
 import { computeRiskDecomposition } from "@/lib/portfolio-stats";
+import { MIN_PAIRED_OBSERVATIONS } from "@/lib/factsheet/joint";
 
 // ---------------------------------------------------------------------------
 // Risk Decomposition Widget
@@ -35,6 +36,7 @@ import { computeRiskDecomposition } from "@/lib/portfolio-stats";
 const riskDecompositionDataSchema = riskWidgetDataSchema
   .extend({
     capitalWeightsKnown: z.boolean().optional(),
+    soleStrategy: z.boolean().optional(),
     decompositionExcluded: z
       .object({
         noReturns: z.array(z.string()),
@@ -46,12 +48,15 @@ const riskDecompositionDataSchema = riskWidgetDataSchema
 
 type RiskDecompositionData = z.infer<typeof riskDecompositionDataSchema>;
 
-/** Compute the covariance matrix from aligned daily returns. */
+/**
+ * Compute the covariance matrix from aligned daily returns. Null when the strategies share
+ * fewer than `MIN_PAIRED_OBSERVATIONS` days, the floor Alpha/Beta measures on.
+ */
 function buildCovMatrix(
   returnArrays: number[][],
   dates: string[],
   dateMaps: Map<string, number>[],
-): number[][] {
+): number[][] | null {
   const n = returnArrays.length;
   // Align on common dates
   const aligned: number[][] = Array.from({ length: n }, () => []);
@@ -66,9 +71,7 @@ function buildCovMatrix(
   }
 
   const len = aligned[0]?.length ?? 0;
-  if (len < 2) {
-    return Array.from({ length: n }, () => Array(n).fill(0));
-  }
+  if (len < MIN_PAIRED_OBSERVATIONS) return null;
 
   const means = aligned.map((a) => mean(a));
   const cov: number[][] = Array.from({ length: n }, () => Array(n).fill(0));
@@ -153,8 +156,8 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
         );
         if (dr.length === 0) continue;
         // No capital level, no weight: the key is left out, never weighed at 0.
-        // One strategy needs no level: with none known, every weight is 1 and
-        // two or more of them are refused below.
+        // An allocation's only strategy needs no level: with none known its weight
+        // is 1, and any other allocation is refused below.
         const weight = capitalKnown ? s?.current_weight : 1;
         if (weight == null) continue;
 
@@ -180,7 +183,7 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
       }
     }
 
-    if (!capitalKnown && strategies.length > 1) return "pending";
+    if (!capitalKnown && strategies.length > 0 && !data.soleStrategy) return "pending";
 
     const totalWeight = strategies.reduce((s, st) => s + st.weight, 0);
     const usable =
@@ -194,25 +197,37 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
 
     const weights = strategies.map((s) => s.weight / totalWeight);
 
+    // A strategy with no capital adds no risk, so its days must not narrow the window
+    // the others share. It sorts last, so the first `held` weights are the others'.
+    const held = strategies.filter((s) => s.weight > 0);
+
     // Collect all dates
     const allDates = new Set<string>();
-    for (const s of strategies) {
+    for (const s of held) {
       for (const d of s.dateMap.keys()) allDates.add(d);
     }
     const dates = [...allDates].sort();
 
     const covMatrix = buildCovMatrix(
-      strategies.map((s) => s.returns),
+      held.map((s) => s.returns),
       dates,
-      strategies.map((s) => s.dateMap),
+      held.map((s) => s.dateMap),
     );
 
-    const decomp = computeRiskDecomposition(weights, covMatrix);
+    // The only strategy with capital carries all of the risk, however little it moved.
+    const percentages: (number | null)[] =
+      held.length === 1
+        ? [100]
+        : covMatrix === null
+          ? held.map(() => null)
+          : computeRiskDecomposition(weights.slice(0, held.length), covMatrix).map(
+              (d) => Math.round(d.percentage * 10) / 10,
+            );
 
-    return decomp.map((d, i) => ({
-      name: strategies[i].name,
+    return strategies.map((s, i) => ({
+      name: s.name,
       weight: weights[i],
-      contribution: Math.round(d.percentage * 10) / 10,
+      contribution: i < held.length ? percentages[i] : 0,
     }));
   }, [data]);
 
@@ -235,51 +250,55 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
     );
   }
 
+  const measured = chartData.every((row) => row.contribution !== null);
+
   return (
     <div data-testid="risk-decomposition" className="flex h-full flex-col gap-4">
-      {/* The chart fills what its box is given, so without a minimum height the table takes it all. */}
-      <div className="min-h-40 flex-1">
-        <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 100, height: 100 }}>
-          <BarChart
-            accessibilityLayer={false}
-            data={chartData}
-            layout="vertical"
-            margin={{ top: 5, right: 20, bottom: 5, left: 5 }}
-          >
-            <XAxis
-              type="number"
-              tick={{ fontSize: 10, fill: "#64748B" }}
-              tickLine={false}
-              axisLine={{ stroke: "#E2E8F0" }}
-              tickFormatter={(v: number) => `${v}%`}
-            />
-            <YAxis
-              type="category"
-              dataKey="name"
-              tick={{ fontSize: 11, fill: "#4A5568" }}
-              tickLine={false}
-              axisLine={false}
-              width={80}
-            />
-            <TouchTooltip
-              contentStyle={{
-                fontSize: 12,
-                borderColor: "#E2E8F0",
-                borderRadius: 6,
-              }}
-              formatter={(v) => [formatRiskContribution(v), "Risk Contribution"]}
-            />
-            <Bar dataKey="contribution" radius={[0, 3, 3, 0]} maxBarSize={20}>
-              {chartData.map((entry, i) => (
-                <Cell
-                  key={`cell-${i}`}
-                  fill={riskContributionFill(entry.contribution)}
-                />
-              ))}
-            </Bar>
-          </BarChart>
-        </ResponsiveContainer>
-      </div>
+      {measured && (
+        /* The chart fills what its box is given, so without a minimum height the table takes it all. */
+        <div className="min-h-40 flex-1">
+          <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 100, height: 100 }}>
+            <BarChart
+              accessibilityLayer={false}
+              data={chartData}
+              layout="vertical"
+              margin={{ top: 5, right: 20, bottom: 5, left: 5 }}
+            >
+              <XAxis
+                type="number"
+                tick={{ fontSize: 10, fill: "#64748B" }}
+                tickLine={false}
+                axisLine={{ stroke: "#E2E8F0" }}
+                tickFormatter={(v: number) => `${v}%`}
+              />
+              <YAxis
+                type="category"
+                dataKey="name"
+                tick={{ fontSize: 11, fill: "#4A5568" }}
+                tickLine={false}
+                axisLine={false}
+                width={80}
+              />
+              <TouchTooltip
+                contentStyle={{
+                  fontSize: 12,
+                  borderColor: "#E2E8F0",
+                  borderRadius: 6,
+                }}
+                formatter={(v) => [formatRiskContribution(v), "Risk Contribution"]}
+              />
+              <Bar dataKey="contribution" radius={[0, 3, 3, 0]} maxBarSize={20}>
+                {chartData.map((entry, i) => (
+                  <Cell
+                    key={`cell-${i}`}
+                    fill={riskContributionFill(entry.contribution ?? 0)}
+                  />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
       <ResponsiveTable label="Risk decomposition">
         <table className="w-full text-caption">
           <thead>
@@ -303,13 +322,23 @@ function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & Base
                   {formatPercent(row.weight, 1, { signed: false })}
                 </td>
                 <td className="px-2 py-1 text-right font-mono tabular-nums text-text-primary">
-                  {formatRiskContribution(row.contribution)}
+                  {row.contribution === null ? "—" : formatRiskContribution(row.contribution)}
                 </td>
               </tr>
             ))}
           </tbody>
         </table>
       </ResponsiveTable>
+      {!measured && (
+        <DegradeLine
+          id="allocation.risk.few-shared-days"
+          segments={degradeSegments("allocation.risk.few-shared-days", {
+            days: MIN_PAIRED_OBSERVATIONS,
+          })}
+          element="p"
+          className="text-caption text-text-secondary"
+        />
+      )}
       <ExcludedLines excluded={data.decompositionExcluded} />
     </div>
   );

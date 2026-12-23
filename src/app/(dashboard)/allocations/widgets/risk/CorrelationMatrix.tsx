@@ -97,11 +97,9 @@ function alignedPair(
   return [av, bv];
 }
 
-/** Shared contract plus the keys `bookRiskInput` found with capital and no returns. */
+/** Shared contract plus whether `bookRiskInput` found one strategy in the allocation. */
 const correlationMatrixDataSchema = riskWidgetDataSchema
-  .extend({
-    decompositionExcluded: z.object({ noReturns: z.array(z.string()) }).optional(),
-  })
+  .extend({ soleStrategy: z.boolean().optional() })
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
 
 function CorrelationMatrixInner({
@@ -281,7 +279,7 @@ function CorrelationMatrixInner({
       </div>
 
       {/* 288 FQ-2: one strategy has no pair, so the matrix is its own 1.00 and nothing else. */}
-      {names.length === 1 && !data.decompositionExcluded?.noReturns.length && (
+      {names.length === 1 && data.soleStrategy && (
         <p className="text-caption text-text-secondary">
           {`Correlations appear once your allocation holds a second strategy. Each pair needs at least ${PEARSON_MIN_OVERLAP} overlapping days of returns.`}
         </p>

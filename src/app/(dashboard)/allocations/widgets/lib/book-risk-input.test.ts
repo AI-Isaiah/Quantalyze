@@ -215,6 +215,15 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
       expect(weights(setOf())).toEqual({ A: 60_000, C: null, E: 40_000 });
     });
 
+    it("soleStrategy is true only for one row, and with levels unknown only for an account with one key", () => {
+      const one = { keyTerminals: [terminal("A", 60_000)], unpricedNativeAccounts: [] };
+      const oneKey = [{ id: "A", exchange: "binance", label: "A" }];
+      expect(setOf().soleStrategy).toBe(false);
+      expect(setOf(one).soleStrategy).toBe(true);
+      expect(setOf({ keyTerminals: null, contributingApiKeyIds: ["A"] }).soleStrategy).toBe(false);
+      expect(setOf({ keyTerminals: null, apiKeys: oneKey }).soleStrategy).toBe(true);
+    });
+
     it("B and C are listed as left out of the decomposition; D is not", () => {
       expect(setOf().decompositionExcluded).toEqual({
         noReturns: ["Binance — B"],

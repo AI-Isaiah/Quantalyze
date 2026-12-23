@@ -189,6 +189,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     tripHits: 0,
     ids: [
       "allocation.risk.decomposition-pending",
+      "allocation.risk.few-shared-days",
       "allocation.risk.no-returns-excluded",
       "allocation.risk.not-priced-excluded",
     ],

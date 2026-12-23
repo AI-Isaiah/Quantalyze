@@ -31,8 +31,8 @@ const strategy = (id: string, seed: number) => ({
   },
 });
 
-const draw = (strategies: ReturnType<typeof strategy>[]) =>
-  render(<CorrelationMatrix data={{ strategies }} {...base} />).container;
+const draw = (strategies: ReturnType<typeof strategy>[], soleStrategy = strategies.length === 1) =>
+  render(<CorrelationMatrix data={{ strategies, soleStrategy }} {...base} />).container;
 
 const caption = () => screen.queryByText(/^Correlations appear once/);
 
@@ -65,16 +65,8 @@ describe("CorrelationMatrix - one strategy (FQ-2)", () => {
     expect(caption()).toBeNull();
   });
 
-  it("a second strategy that has no returns yet: no caption, because the allocation already holds two", () => {
-    render(
-      <CorrelationMatrix
-        data={{
-          strategies: [strategy("Main", 1)],
-          decompositionExcluded: { noReturns: ["Binance — Hedge"] },
-        }}
-        {...base}
-      />,
-    );
+  it("an allocation not known to hold one strategy: no caption, because it may already hold two", () => {
+    draw([strategy("Main", 1)], false);
     expect(screen.getAllByTestId("corr-cell")).toHaveLength(1);
     expect(caption()).toBeNull();
   });
