@@ -58,6 +58,20 @@ No migration, and no figure moves.
 - Three `NAME_SET_RATCHET` rows (`scripts/dump-sql-functions.ts`) are deleted: the re-dump v0.133.162.48 carries those functions, and `snapshot-drift` asks for it.
 - The cleanup itself is fixed in its own change: it will never take a strategy that was submitted before, and it will wait 30 days, as the product says.
 
+## [0.133.162.50] - 2026-12-23 — Phase 305 ACCESSLOCK PR-3: four dependency upgrades, and the production audit passes again
+
+`npm audit --omit=dev --audit-level=high` exits 0. It exited 1 before. No application code changes and no migration.
+
+### Security
+- **anyio 4.14.0 -> 4.14.2 and pillow 12.2.0 -> 13.0.0** in the analytics service. Neither is imported by our code: anyio comes with FastAPI, pillow with matplotlib.
+- **es-toolkit 1.45.1 -> 1.53.1.** Only `recharts` pulls it in, and it does reach the browser bundle through the charts. The function the advisory names is not one that recharts imports.
+- **vite 8.3.5 -> 8.3.7**, with the `rolldown` 1.2.18 it requires. A build and test tool here. The production audit counts it because `@sentry/nextjs` names it as a peer.
+
+### Notes
+- Only `analytics-service/requirements.txt` and `package-lock.json` change. No package is added or removed, and `rpyc` stays at 5.3.1.
+- pillow 13.0.0 is the latest release and still carries one medium advisory with no fixed version. It is in `ImageMath`, which our code does not use.
+- The audit that includes development tools still reports `cross-spawn` and `body-parser`. They are not part of this change.
+
 ## [0.133.162.49] - 2026-12-23 — Phase 310 CISTABLE: a red check means a real problem, and a real problem is noticed
 
 Between 9 and 22 December, 17 Lighthouse jobs, 9 local-stack boots and 4 downloads or API calls turned CI red with nothing wrong in the change. In the same weeks a critical npm advisory and a refused Railway token sat unread in two GitHub issues with 108 and 407 comments.
