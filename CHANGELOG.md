@@ -19,6 +19,7 @@ No migration, no figure moves. Contains #1619 (an archived strategy goes back to
 - **A save that fails says what happened.** Offline, the form said "Not authenticated". It now tells apart no connection, an ended session, a strategy that is not yours and a save we could not confirm.
 - **The CSV preview says what was done to the file.** Percent figures are divided by 100 and the step said nothing. It does now, and it also says when dates were re-read as day-first and when a day lost 100% or more. The rules did not change. The service already made two of these notes, but they stopped at the CSV adapter; they now travel inside `preview`.
 - **A long name without spaces no longer hides the figures** in the strategy table. Only such a name gets a fixed width and may break.
+- **Saving the edit form leaves an audit entry** (`strategy.details_update`) with the stated AUM and capacity. The browser used to write them with no trace.
 
 ### Changed
 - Compute jobs has one jobs table instead of two, with the exchange, the trades and the kind of error. A count that could not be read is a dash.
