@@ -64,6 +64,9 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 - "Snoozed" on the match queue is "No attention needed", which is what the list holds.
 - Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
 
+### Changed (Phase 305)
+- A sync request is accepted only for a strategy that reads its figures from a connected API key. Any other request gets a clear answer and starts no job.
+
 ### Changed (#1601)
 - **Every log line is one-line JSON with `level` and `message`**, in `main.py`, `main_worker.py`, uvicorn, structlog and Python warnings, so Railway tags the real severity. httpx writes from WARNING up.
 
