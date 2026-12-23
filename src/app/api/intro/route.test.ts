@@ -51,6 +51,8 @@ const STATE = vi.hoisted(() => ({
     details?: string;
     hint?: string;
   } | null,
+  // The row a 23505 collides with, as the 409 arm reads it back.
+  existingRequest: null as { status: string } | null,
   contactInsertPayload: null as Record<string, unknown> | null,
   rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   adminRpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
@@ -123,6 +125,13 @@ vi.mock("@/lib/supabase/server", () => {
         }
         if (table === "contact_requests") {
           return {
+            select: () => ({
+              eq: () => ({
+                eq: () => ({
+                  maybeSingle: async () => ({ data: STATE.existingRequest, error: null }),
+                }),
+              }),
+            }),
             insert: (payload: Record<string, unknown>) => {
               STATE.contactInsertPayload = payload;
               return {
@@ -463,6 +472,22 @@ describe("POST /api/intro — C-0096 contact_requests error envelopes", () => {
       STATE.rpcCalls.filter((c) => c.name === "log_audit_event"),
     ).toHaveLength(0);
   });
+
+  it.each([["declined"], ["pending"], [null]])(
+    "the 409 says where the existing request stands (%s)",
+    async (status) => {
+      STATE.insertError = { code: "23505", message: "duplicate key" };
+      STATE.existingRequest = status ? { status } : null;
+      try {
+        const { POST } = await import("./route");
+        const res = await POST(makeRequest({ strategy_id: STRAT_ID }));
+        expect(res.status).toBe(409);
+        expect((await res.json()).status).toBe(status);
+      } finally {
+        STATE.existingRequest = null;
+      }
+    },
+  );
 
   it("maps a generic insert error to 500 with no audit", async () => {
     STATE.insertError = { code: "P0001", message: "internal db error" };
