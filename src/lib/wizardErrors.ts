@@ -7178,6 +7178,19 @@ export const CSV_PREVIEW_STEP_HEADINGS = {
 } as const;
 
 /**
+ * What the preview step says about a file that passed. Keyed by the rule names
+ * `csv_validator.py` puts in `preview.info_rules`; a rule without an entry prints nothing.
+ */
+export const CSV_PREVIEW_NOTES: Readonly<Record<string, string>> = {
+  auto_normalized_percent_form:
+    "Your file lists returns in percent, so we divided every value by 100: 1.5 is read as 1.5%, not 150%. The rows below show the file as you uploaded it. If 1.5 means 150% in your file, go back and do not submit it.",
+  date_format_normalized:
+    "We changed the dates in your file to year-month-day. Check that the first and last day are right.",
+  daily_return_total_loss:
+    "At least one day in this file is a loss of 100% or more. We accept that because a leveraged account can have such a day. If it is a typing error, go back and correct the file.",
+};
+
+/**
  * CsvSubmitStep.tsx user-visible chrome strings (heading, subtitle,
  * submit CTA). Hoisted verbatim from CsvSubmitStep.tsx lines
  * 170 / 174 / 226.

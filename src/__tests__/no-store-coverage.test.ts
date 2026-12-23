@@ -111,6 +111,8 @@ const MUST_STAMP_NO_STORE: readonly string[] = [
   "portfolio-strategies/allocation/route.ts",
   "strategies/[id]/ownership/route.ts",
   "strategies/[id]/name/route.ts",
+  // Phase 315: the owner saves the edit form; its 400 body names the refused fields.
+  "strategies/[id]/route.ts",
   // Phase 154 (WIZCONT-01) — GET /api/strategies/wizard-draft returns the
   // caller's own wizard DRAFT row (name, description, AUM, capacity, linked
   // api_key_id). That is squarely the tenant-data class this gate locks — the
