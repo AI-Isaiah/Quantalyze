@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.95] - 2026-12-23 — Phase 315 APPPAGES: a CSV strategy sent back with feedback can be submitted again
+
+Web only. No migration, and no figure moves.
+
+### Fixed
+- **"Submit for Review" on a CSV strategy that came back with feedback** sends it to review with the data it already has. It opened "Connect Your Data" and asked for an API key, so the strategy could never go back. The list counted only a key on the strategy's own row as data (`strategies/page.tsx`).
+- **A strategy built from several keys** had the same fault and can be submitted again too. When the read of its keys fails, that is not taken as proof that it has no data.
+- Not changed: a strategy with no key and no CSV is still asked for its data, the review feedback stays visible until the strategy is submitted, and an archived strategy goes back to review as before.
+
+### Tests
+- `page.merged.test.tsx`: a CSV and a multi-key draft may be submitted, a draft with no data may not, and a failed key read does not block. The first and the last case fail on the old code.
+
+### Notes
+- A CSV strategy without stored daily figures can be submitted, as the wizard allows, but not approved: the approval still refuses it.
+
 ## [0.133.162.88] - 2026-12-23 — Phase 313: a finished year is named, so 1 January does not show 2026's return as "Year-to-date"
 
 A year-to-date figure covers the calendar year of the record's last return day. On 1 January, before the first return of the new year, that is the whole of 2026, and the page still called it "Year-to-date". The same label already stood on every strategy whose record ended in an earlier year. No figure changes: only the label follows the clock (UTC), by the rule the month row has had since Phase 170.
