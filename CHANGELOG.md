@@ -13,12 +13,13 @@ From the multi-key check of 2026-12-23, defects D1 (first half) and D3. It chang
 - **Only a key that was disconnected or left may be replaced by a new one** (`allocator_equity_compose.py`, `allocator_equity_derive.py`). A connected key that has gone silent keeps its last level and is named, as it already was when no new key arrived. The log counts each refused replacement, without a key id.
 
 ### Tests
-- 21 new tests with figures worked out by hand. Each rule was taken out in turn: its test failed, and passed again with the rule back.
+- 27 new tests with figures worked out by hand. One runs an empty wallet whose trades or flows could not be read: no reason is stored for it, so the figures stay withheld. Each rule was taken out in turn: its test failed, and passed again with the rule back.
 - Three existing test files relied on a silent key being replaced; they now say that the key was disconnected.
 
 ### Notes
 - **Which figures move.** Empty account: no stored figure; an allocation that was hidden appears. Silent key: the curve moves only for an allocation in which a connected key was silent for two nights or more when a new key's first returns came. The same holds for MT5 keys.
 - The page prints the name of a left-out empty account once #1564 is on main. Until then it is only stored, as for an account below one dollar.
+- If the key of an account that is empty today was replaced, that account's past can be missing from the curve until the new key has returns. The AUM is right, because the account holds nothing.
 - Money that sits only in OKX's Funding wallet is not in the balance OKX reports for trading, so such an account reads as empty.
 - An sFOX account is not covered: its balance answer cannot prove that it is empty.
 - A newly connected account that holds money and has fewer than two days of returns still withholds the figures. Changing that is a separate decision.

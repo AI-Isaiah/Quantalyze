@@ -192,6 +192,42 @@ async def test_only_an_empty_account_that_never_held_money_is_dust(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("empty_total", [{"USDT": 0.0, "BTC": 0.0}, {}], ids=["zeros", "no_coins"])
+@pytest.mark.parametrize("failed", ["none", "trades", "flows"])
+async def test_an_empty_wallet_whose_trades_or_flows_could_not_be_read_is_never_dust(
+    failed: str, empty_total: dict[str, float]
+) -> None:
+    """D1. "No flow and no return day" is a proof only when both reads worked. A failed one ends the
+    derive before it stores any inputs for the key, so no word is stored and the book stays held."""
+    import asyncio
+    from unittest.mock import AsyncMock, patch
+
+    from services.job_worker import run_derive_broker_dailies_job
+
+    ctx, capture = _build_ctx(
+        key_row={"id": "key-eq", "exchange": "binance", "user_id": "alloc-owner"}, strategy_row=None
+    )
+    ctx.exchange.fetch_balance = AsyncMock(return_value={"total": empty_total})
+    patches = _patches(ctx, key_mode=True, returns=_no_returns())
+    flags = {"daily_pnl_truncated_binance": True} if failed == "trades" else {}
+    transfers = AsyncMock(
+        side_effect=asyncio.TimeoutError() if failed == "flows" else None, return_value=[]
+    )
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patch(
+        "services.job_worker.get_and_clear_last_dq_flags", return_value=flags
+    ), patch("services.ccxt_flow_fetch.fetch_ccxt_transfers", new=transfers):
+        result = await run_derive_broker_dailies_job(
+            {"id": "j-key", "kind": "derive_broker_dailies", "api_key_id": "key-eq"}
+        )
+    if failed == "none":
+        assert _persisted_ki_payload(capture)["anchor_null_reason"] == "dust"
+        return
+    assert result.outcome.name == "FAILED"
+    assert "dust" not in repr(capture["upserts"])
+    assert "key_inputs:key-eq" not in repr(capture["upserts"])
+
+
+@pytest.mark.asyncio
 async def test_an_empty_second_key_no_longer_hides_the_book() -> None:
     """D1, end to end over the word the writer stores: the book is the other key's, and the empty
     key is named."""
