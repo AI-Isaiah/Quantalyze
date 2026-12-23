@@ -140,11 +140,21 @@ again sends nothing.
 - Find the job in `compute_jobs` by the tag `compute_job_id`. The error text is
   in its `last_error`, never in the event.
 - An `other_<hash>` class means the text may have come from outside. The same
-  hash is the same text, apart from ids and numbers.
+  hash is the same text, apart from ids, url queries and numbers.
 - While an MT5 outage alert is open, temporary failures of jobs that sign in to
   the terminal send no event of their own. They are in the Railway log as
   `not sent, the MT5 outage page is open`.
 - A key the user entered and the venue refused at onboarding sends nothing.
+- After the worker was down for more than 4 hours, the hourly cleanup may have
+  ended jobs without an alert. List them (read-only):
+
+```sql
+SELECT id, kind, updated_at
+  FROM public.compute_jobs
+ WHERE status = 'failed_final' AND error_kind = 'orphaned'
+ ORDER BY updated_at DESC
+ LIMIT 50;
+```
 
 **`reconciliation`: the nightly comparison of fills is not clean.** The cause
 ends in the strategy id.
@@ -152,7 +162,8 @@ ends in the strategy id.
 - `stale_fills`: fills are no longer being stored, so nothing was compared. Look
   at the strategy's `sync_trades` jobs first.
 - `fill_mismatch`: the stored fills differ from the venue's. The differences are
-  in `reconciliation_reports`.
+  in `reconciliation_reports`. A venue read that was cut short is retried and
+  never reported as a mismatch.
 
 One alert covers one episode. The same state on later nights sends nothing; a
 change from one state to the other does.
@@ -169,8 +180,8 @@ first check-in of each creates it.
 - `cron-sync` missed: the schedule in pg_cron or the analytics service is down.
   An error means the run was aborted. Failing keys still count as ok, because
   they have their own alert.
-- `ops-staleness-check` missed: pg_cron or the analytics service is down. The
-  worker sends the check-in when it sees a new `cron_runs` row of
+- `ops-staleness-check` missed: pg_cron is down, or every analytics service that
+  runs the worker loops is. The worker sends the check-in when it sees a new `cron_runs` row of
   `ops_staleness_check`. What that check found does not matter here.
 
 **A monitor issue notifies nobody without its own alert rule**: tag
