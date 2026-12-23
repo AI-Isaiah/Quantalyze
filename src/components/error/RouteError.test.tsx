@@ -17,12 +17,12 @@ describe("<RouteError>", () => {
   it("reports the error once, naming the boundary, and shows only the digest", () => {
     const { container, rerender } = render(
       <RouteError error={error} retry={() => {}} area="compare" eyebrow="Compare · Error" title="Not loaded">
-        <p>Your data is unchanged.</p>
+        <p>Try again in a moment.</p>
       </RouteError>,
     );
     rerender(
       <RouteError error={error} retry={() => {}} area="compare" eyebrow="Compare · Error" title="Not loaded">
-        <p>Your data is unchanged.</p>
+        <p>Try again in a moment.</p>
       </RouteError>,
     );
     expect(capture).toHaveBeenCalledTimes(1);

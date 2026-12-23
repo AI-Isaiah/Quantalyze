@@ -42,7 +42,7 @@ describe("/allocations/error.tsx — route boundary contract (STATE-02 / ASVS V7
       screen.getByRole("heading", { name: "Your allocation could not be loaded" }),
     ).toBeTruthy();
     expect(
-      screen.getByText(/your data is unchanged/i),
+      screen.getByText(/something failed while loading it/i),
     ).toBeTruthy();
     expect(
       screen.getByRole("button", { name: /try again/i }),
