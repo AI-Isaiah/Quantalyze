@@ -2451,25 +2451,14 @@ async def process_key(
         },
     ).execute()
 
-    # encrypt_credentials (API path only)
-    encrypted: dict[str, Any] | None = None
-    if body.source != "csv":
-        from services.encryption import encrypt_credentials, get_kek
-
-        encrypted = encrypt_credentials(
-            body.context["api_key"],
-            body.context["api_secret"],
-            body.context.get("passphrase"),
-            get_kek(),
-        )
+    # The status step stays; no credential copy is stored (Phase 305). Nothing read it, and
+    # the key row is the one place that keeps the credentials.
     supabase.rpc(
         "transition_strategy_verification",
         {
             "p_verification_id": verification_id,
             "p_new_status": "encrypted",
-            "p_metadata": {"encrypted_credentials": encrypted}
-            if encrypted
-            else {},
+            "p_metadata": {},
         },
     ).execute()
 
@@ -2533,7 +2522,8 @@ async def process_key(
         # unified callers can read either location.
         "matched_strategy_id": matched_strategy_id,
         "fingerprint": fp.to_jsonb(),
-        "encrypted_credentials": encrypted,
+        # Always null since Phase 305; the key stays for the response shape.
+        "encrypted_credentials": None,
         "errors": [],
         "correlation_id": correlation_id,
     }

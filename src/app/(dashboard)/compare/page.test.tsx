@@ -554,7 +554,7 @@ describe("ComparePage — RANK-02 explicit analytics projection", () => {
     expect(embed.length).toBeGreaterThan(0);
   });
 
-  it("297: the strategies half is the public projection plus api_key_id, with no top-level wildcard and no aum", async () => {
+  it("297: the strategies half is the public projection, with no key id, no top-level wildcard and no aum", async () => {
     // A wildcard names `aum` and the three blobs, so the PR-3 revoke would refuse the whole
     // compare read for every allocator. Split at the top level only: the analytics embed's own
     // commas sit inside parentheses and are not items of the strategies list.
@@ -574,9 +574,13 @@ describe("ComparePage — RANK-02 explicit analytics projection", () => {
     }
     topLevel.push(cur.trim());
     expect(topLevel[0]).toBe(STRATEGY_PUBLIC_COLUMNS_ARR[0]);
-    expect(topLevel).toEqual(expect.arrayContaining([...STRATEGY_PUBLIC_COLUMNS_ARR, "api_key_id"]));
+    expect(topLevel).toEqual(expect.arrayContaining([...STRATEGY_PUBLIC_COLUMNS_ARR]));
     expect(topLevel).not.toContain("*");
     expect(topLevel).not.toContain("aum");
+    // Phase 305: the rows are other managers' and go to client components.
+    expect(topLevel).not.toContain("user_id");
+    expect(topLevel).not.toContain("review_note");
+    expect(topLevel).not.toContain("api_key_id");
   });
 
   it("keeps every analytics field the compare UI consumes", async () => {

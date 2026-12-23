@@ -219,6 +219,13 @@ async def test_long_fetch_resolves_stored_credentials_when_absent() -> None:
     assert captured["ctx"]["api_key"] == "RESOLVED_KEY"
     assert captured["ctx"]["api_secret"] == "RESOLVED_SECRET"
     assert captured["ctx"]["passphrase"] == "RESOLVED_PASS"
+    # Phase 305: the status step runs and carries no credential copy.
+    metadata_by_status = {
+        c.args[1]["p_new_status"]: c.args[1]["p_metadata"]
+        for c in sb.rpc.call_args_list
+        if c.args[0] == "transition_strategy_verification"
+    }
+    assert metadata_by_status["encrypted"] == {}
 
 
 @pytest.mark.asyncio
