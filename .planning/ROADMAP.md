@@ -173,6 +173,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 312: UIKIT — one consistent set of shared components, so every page looks like the same product** - Booked 2026-12-23 from the three frontend audits of 2026-12-23 (founder: "Not just working, but beautiful frontend"): one button, panel, table header, badge, drawer, dialog, focus ring, palette and error page, adopted by 313, 314 and 315
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -802,7 +803,31 @@ Plans:
 | 302. NOCAPDAY | 0/? | Not started | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 312. UIKIT | 0/5 | In Progress | - |
 
+### Phase 312: UIKIT — one consistent set of shared components, so every page looks like the same product
+
+**Goal:** The same object is drawn one way everywhere. The audits of 2026-12-23 found buttons, panels, table headers, badges, overlays and focus rings in three to nine versions each, colour classes that name no token and so draw nothing, chart lines in the colours of gain and loss, and error pages that report to nobody. This phase supplies the shared parts and the tokens, and a lint check that keeps an undefined colour from shipping again. Phases 313, 314 and 315 adopt the parts on their pages.
+**Requirements**: none yet; booked from the 2026-12-23 frontend audits by founder instruction, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. One component each draws the button (and the link that looks like one), the data panel, the table header, the small data label, the badge, the drawer, the dialog and the full-page error, and DESIGN.md describes what they draw.
+2. A colour class or CSS variable that names no token fails `npm run lint`. The only exempt files are those a held PR edits, and the exemption goes with that PR.
+3. Every focus ring, chip and small text the phase owns meets WCAG AA (3:1 for the ring, 4.5:1 for text), asserted by tests that read the shipped classes.
+4. Every overlay under `src/components` keeps focus inside, returns it to its opener, closes on Esc and has a name.
+5. Every error page names what failed and what is safe, and reports to Sentry.
+6. The navigation marks the page the reader is on, and only that one.
+7. No line in a chart that compares strategies uses a colour that means gain, loss or warning, and one strategy order gives one colour order on every page.
+8. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN.
+**Plans:** 5 plans
+**UI hint**: yes
+
+Plans:
+- [ ] 312-01-PLAN.md — the shared parts, the undefined-token lint and the one error page
+- [ ] 312-02-PLAN.md — colours, chart lines, focus rings and contrast on every page no held PR edits
+- [ ] 312-03-PLAN.md — navigation marks the right place and reaches every admin page
+- [ ] 312-04-PLAN.md — overlays under src/components move to Drawer and Modal, form errors are announced
+- [ ] 312-05-PLAN.md — the true minus sign by default, and the held-file follow-up
 
 ---
 
