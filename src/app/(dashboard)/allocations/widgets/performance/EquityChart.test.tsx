@@ -65,13 +65,13 @@ function makeSeries(n: number, opts: { leadingZeros?: number } = {}): DailyPoint
 }
 
 describe("EquityChart", () => {
-  it("renders 7 period buttons (1M / 3M / 6M / YTD / 1Y / ALL / CUSTOM)", () => {
+  it("renders 7 period buttons, the year button naming the 2024 its data ends in", () => {
     const { getByRole, getAllByRole } = render(
       <EquityChart equityDailyPoints={makeSeries(200)} />,
     );
     const tabs = getAllByRole("tab");
     expect(tabs).toHaveLength(7);
-    for (const label of ["1M", "3M", "6M", "YTD", "1Y", "ALL", "CUSTOM"]) {
+    for (const label of ["1M", "3M", "6M", "2024", "1Y", "ALL", "CUSTOM"]) {
       // getByRole resolves text-content by name (default in Testing Library)
       expect(getByRole("tab", { name: label })).toBeTruthy();
     }
