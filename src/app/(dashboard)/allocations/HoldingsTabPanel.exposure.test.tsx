@@ -144,7 +144,7 @@ describe("HoldingsTabPanel — Exposure section (99-04 wiring)", () => {
 
   /** The ExposureByClass card: the element holding the "Exposure by asset class" title. */
   function exposureCard(section: Element): Element {
-    const title = Array.from(section.querySelectorAll("h4")).find(
+    const title = Array.from(section.querySelectorAll("h3")).find(
       (h) => h.textContent === "Exposure by asset class",
     )!;
     return title.parentElement!.parentElement!;

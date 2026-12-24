@@ -166,6 +166,8 @@ const state = vi.hoisted(() => ({
     api_key_id: string | null;
     status: string;
     capital_ownership?: string | null;
+    // Phase 289 plan 07: the name the feeds read projects (`id, name, status, api_key_id`).
+    name?: string;
   }>,
   // Phase 151 / 151-02 (AUM-04) — the composite link table (migration
   // 20260710120000). Rows carry `owner_id`, so a builder that scopes
@@ -175,6 +177,9 @@ const state = vi.hoisted(() => ({
     owner_id: string;
     strategy_id: string;
     api_key_id: string;
+    // Phase 289 plan 07: the to-one embed the feeds read selects as
+    // `strategies ( name, status, user_id )`. Absent = a dangling embed.
+    strategies?: { name: string | null; status: string | null; user_id: string } | null;
   }>,
   // 151 test-analyzer gap 2 — per-table read-error injection. A PostgREST
   // failure (or a `strategy_keys` missing from the schema cache on a
@@ -4843,12 +4848,14 @@ describe("getMyAllocationDashboard — every eligible key, linked or not, is in 
   // `strategy_keys`) existed only for the Overview's "history could not be
   // rebuilt" note, which is gone. Since Phase 176 (D-01) book membership never
   // read them, so a dashboard load makes neither read any more (two round-trips
-  // fewer). This pin is what makes the book-membership assertion below able to
-  // fail: with both tables erroring, the book is `eligibleKeyIds` only because
-  // nothing asks them, and a refactor that reads a link table again to decide
-  // membership goes red on the read assertion first.
+  // fewer). ⭐ 2026-12-20 (Phase 289 plan 07): the Strategy cell's line 2 reads both
+  // tables again, ONLY to name the strategies a key feeds (`readKeyFeedsByApiKeyId`).
+  // The pin below now says exactly that: one read of each, keyed by the book's own key
+  // ids, and book membership unchanged with both reads failing. It stays able to
+  // fail: a refactor that lets a link table decide membership goes red on the
+  // membership assertion.
   // -------------------------------------------------------------------------
-  it("the dashboard reads neither link table, and book membership is unchanged when both would fail", async () => {
+  it("book membership is unchanged when both link tables would fail, and the only reads of them are the feeds read (289-07)", async () => {
     state.portfolios = [P7_PORTFOLIO];
     state.apiKeys = AUM04_KEYS;
     state.strategies = AUM04_STRATEGIES;
@@ -4858,15 +4865,24 @@ describe("getMyAllocationDashboard — every eligible key, linked or not, is in 
       message: "PGRST002 schema cache lookup failed (test)",
     };
     state.tableErrors["strategies"] = { message: "connection reset (test)" };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
 
     const { getMyAllocationDashboard } = await import("./queries");
     const result = await getMyAllocationDashboard("user-1");
+    errSpy.mockRestore();
 
-    expect(
-      chainAudit.entries.filter(
-        (e) => e.table === "strategy_keys" || e.table === "strategies",
-      ),
-    ).toHaveLength(0);
+    // Phase 289 plan 07 (S2 line 2) reads both tables again, ONLY to name the
+    // strategies a key feeds: one read of each, scoped by the book's own key ids.
+    // Neither read may decide book membership, which this pin still proves by the
+    // membership below surviving both reads failing.
+    const linkReads = chainAudit.entries.filter(
+      (e) => e.table === "strategy_keys" || e.table === "strategies",
+    );
+    expect(linkReads.map((e) => e.table).sort()).toEqual(["strategies", "strategy_keys"]);
+    for (const read of linkReads) {
+      expect(read.ins.map((i) => i.column)).toEqual(["api_key_id"]);
+    }
+    expect(result.keyFeedsByApiKeyId).toEqual({});
     expect(result.allocatorEligibleApiKeyIds).toEqual(AUM04_KEY_IDS);
     expect(result.contributingApiKeyIds).toEqual([
       "k-bybit",
@@ -7265,6 +7281,152 @@ describe("Phase 235 HOLD-04: a failed native-unpriced marker read is flagged and
     expect(extra).not.toContain("key-btc");
     expect(extra).not.toContain("key-usd");
     captureSpy.mockRestore();
+  });
+});
+
+
+// ---------------------------------------------------------------------------
+// Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2 and R6). The payload's
+// apiKeys carry the account unit and the history inclusion, and `keyFeedsByApiKeyId`
+// names, per key, the strategies it feeds: the same two reads GET /api/keys/feeds
+// makes, on the service role, with its owner filters.
+// ---------------------------------------------------------------------------
+describe("getMyAllocationDashboard — keyFeedsByApiKeyId (289-07, T-289-16)", () => {
+  beforeEach(resetState);
+  afterEach(() => vi.restoreAllMocks());
+
+  const key = (id: string, extra: Record<string, unknown> = {}) => ({
+    ...aum04Key(id, "okx"),
+    account_currency: "USDT",
+    history_inclusion: null,
+    ...extra,
+  });
+
+  it("the payload's apiKeys carry account_currency and history_inclusion (R6)", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k1", { history_inclusion: "include" }), key("k2", { account_currency: "BTC" })];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+    const byId = new Map(result.apiKeys.map((k) => [k.id, k]));
+    expect(byId.get("k1")?.account_currency).toBe("USDT");
+    expect(byId.get("k1")?.history_inclusion).toBe("include");
+    expect(byId.get("k2")?.account_currency).toBe("BTC");
+  });
+
+  it("maps every book key to the strategies it feeds, single and composite, in sortFeeds order", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k1"), key("k2"), key("k3")];
+    state.strategies = [
+      { id: "s-beta", user_id: "user-1", api_key_id: "k1", status: "published", name: "Beta" },
+      { id: "s-gamma", user_id: "user-1", api_key_id: "k2", status: "private", name: "Gamma" },
+    ];
+    state.strategyKeys = [
+      {
+        owner_id: "user-1",
+        strategy_id: "s-alpha",
+        api_key_id: "k1",
+        strategies: { name: "Alpha", status: "published", user_id: "user-1" },
+      },
+    ];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.keyFeedsByApiKeyId?.k1?.map((f) => [f.name, f.kind])).toEqual([
+      ["Alpha", "composite"],
+      ["Beta", "single"],
+    ]);
+    expect(result.keyFeedsByApiKeyId?.k2?.map((f) => f.name)).toEqual(["Gamma"]);
+    // Every book key is in the map: [] is "feeds nothing", absence is "could not read".
+    expect(result.keyFeedsByApiKeyId?.k3).toEqual([]);
+  });
+
+  // N7-A (T-289-16): the service role bypasses RLS, so the owner filters are the only wall.
+  it("N7-A: another owner's strategy on the same key id never reaches the payload", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k1")];
+    state.strategies = [
+      { id: "s-mine", user_id: "user-1", api_key_id: "k1", status: "published", name: "Mine" },
+      { id: "s-theirs", user_id: "user-2", api_key_id: "k1", status: "published", name: "Their Secret Fund" },
+    ];
+    state.strategyKeys = [
+      {
+        owner_id: "user-2",
+        strategy_id: "s-theirs-composite",
+        api_key_id: "k1",
+        strategies: { name: "Their Composite Fund", status: "published", user_id: "user-2" },
+      },
+    ];
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    const wire = JSON.stringify(result.keyFeedsByApiKeyId);
+    expect(wire).not.toContain("Their Secret Fund");
+    expect(wire).not.toContain("Their Composite Fund");
+    expect(wire).not.toContain("s-theirs");
+    // The composite membership is listed, redacted to a nameless composite row.
+    expect(result.keyFeedsByApiKeyId?.k1?.map((f) => [f.name, f.strategy_id, f.kind])).toEqual([
+      ["Mine", "s-mine", "single"],
+      [null, null, "composite"],
+    ]);
+    errSpy.mockRestore();
+  });
+
+  it("the feeds reads ask only for the book's own key ids, and the strategies read carries the owner's id", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k1"), key("k2")];
+    const { getMyAllocationDashboard } = await import("./queries");
+    await getMyAllocationDashboard("user-1");
+
+    const strategiesRead = chainAudit.entries.find((e) => e.table === "strategies" && e.ins.length > 0);
+    expect(strategiesRead?.eqs).toEqual([{ column: "user_id", value: "user-1" }]);
+    expect(strategiesRead?.ins).toEqual([{ column: "api_key_id", value: ["k1", "k2"] }]);
+    const linksRead = chainAudit.entries.find((e) => e.table === "strategy_keys");
+    expect(linksRead?.ins).toEqual([{ column: "api_key_id", value: ["k1", "k2"] }]);
+  });
+
+  it("a failed feeds read yields {} for every key, the dashboard still returns, and ONE counts-only line is logged", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    state.apiKeys = [key("k-secret-id-1"), key("k-secret-id-2")];
+    state.strategies = [
+      { id: "s1", user_id: "user-1", api_key_id: "k-secret-id-1", status: "published", name: "Hidden Name" },
+    ];
+    state.tableErrors["strategy_keys"] = { message: "PGRST002 detail with k-secret-id-1" };
+    const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    const sentry = await import("./sentry-capture");
+    const captureSpy = vi.spyOn(sentry, "captureToSentry").mockImplementation(async () => {});
+
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.keyFeedsByApiKeyId).toEqual({});
+    expect(result.apiKeys).toHaveLength(2);
+    const lines = errSpy.mock.calls.filter((c) => String(c[0]).startsWith("[queries.readKeyFeedsByApiKeyId]"));
+    expect(lines).toHaveLength(1);
+    const logged = JSON.stringify(lines);
+    expect(logged).not.toContain("k-secret-id");
+    expect(logged).not.toContain("Hidden Name");
+    const captures = captureSpy.mock.calls.filter(
+      (c) => (c[1] as { tags?: { op?: string } } | undefined)?.tags?.op === "readKeyFeedsByApiKeyId",
+    );
+    expect(captures).toHaveLength(1);
+    expect(JSON.stringify(captures[0][1])).not.toContain("k-secret-id");
+  });
+
+  it("a fresh allocator (no portfolio) still carries the map", async () => {
+    state.apiKeys = [key("k1")];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+    expect(result.portfolio).toBeNull();
+    expect(result.keyFeedsByApiKeyId).toEqual({ k1: [] });
+  });
+
+  it("no keys: no read at all", async () => {
+    state.portfolios = [P7_PORTFOLIO];
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+    expect(result.keyFeedsByApiKeyId).toEqual({});
+    expect(chainAudit.entries.filter((e) => e.table === "strategy_keys")).toHaveLength(0);
   });
 });
 

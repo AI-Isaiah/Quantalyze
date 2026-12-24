@@ -7,22 +7,20 @@ import {
   type FigureRecord,
   type FigureState,
 } from "@/lib/figure-gate";
-import {
-  holdingEquityContribution,
-  holdingEquityIsReported,
-} from "@/lib/holding-equity";
+import { holdingEquityIsReported } from "@/lib/holding-equity";
 
 /**
- * Phase 198 plan 01 (D-06, ROUTE-07, SC-2): the ONE figures module the Overview's
- * at-a-glance panel and Scenario's live-book strip both read, so the two surfaces
- * cannot print different values for one payload. Pure: no React, no clock, no I/O.
+ * Phase 198 plan 01 (D-06, ROUTE-07, SC-2): the figures module the Overview's
+ * at-a-glance panel and Scenario's live-book strip both read for return and risk, so
+ * the two surfaces cannot print different values for one payload. The Holdings
+ * Positions header reads its read day and its unreported-derivative caption here too.
+ * Pure: no React, no clock, no I/O.
  *
- * Three research corrections shaped it:
- *   - C5: Book equity is the sum of `holdingEquityContribution` over EVERY
- *     `holdingsSummary` row. It is never read from the baseline's AUM field, which
- *     is basis-dependent (the empty-baseline branch and the per-key branch disagree
- *     about what feeds it). A derivative with no reported P&L adds nothing and is
- *     counted, never silently dropped.
+ * Phase 289 plan 12: the holdings-sum helper (`bookEquityUsd`, research C5) is gone.
+ * The glance's AUM is the accepted curve's last point (plan 05), not a sum of the
+ * holdings rows, and no surface prints a holdings sum any more.
+ *
+ * Two research corrections still shape it:
  *   - C6: Scenario's live Sharpe cell was ungated (`metrics={liveMetricsForKpi}`).
  *     `liveBookFigures` judges the live baseline's own record through the 194 D-15
  *     gate, and Scenario now passes this module's gated Sharpe into its strip.
@@ -85,25 +83,7 @@ export function liveBookFigures(
   };
 }
 
-/**
- * Book equity (C5): the sum of every reported contribution. Null for an empty
- * list AND when no row reported one (all derivatives without P&L): a sum over
- * nothing is unknown, never a zero.
- */
-export function bookEquityUsd(holdings: ReadonlyArray<Holding>): number | null {
-  let total = 0;
-  let anyReported = false;
-  for (const h of holdings) {
-    const c = holdingEquityContribution(h);
-    if (c !== null) {
-      total += c;
-      anyReported = true;
-    }
-  }
-  return anyReported ? total : null;
-}
-
-/** Derivative rows whose P&L is not reported: they add nothing to Book equity, and the glance says how many. */
+/** Derivative rows whose P&L is not reported: the Positions header says how many. */
 export function unreportedDerivativeCount(
   holdings: ReadonlyArray<Holding>,
 ): number {
@@ -115,9 +95,9 @@ export function unreportedDerivativeCount(
 }
 
 /**
- * The caption that states how many derivative rows Book equity left out, or null
- * for none. One copy, printed by the glance and by the Holdings Positions header,
- * so the two surfaces cannot word it differently.
+ * The caption that states how many derivative rows have no reported P&L, or null
+ * for none. One copy, printed by the Holdings Positions header (founder ruling d3,
+ * 2026-12-21: it stays there).
  */
 export function unreportedDerivativeCaption(n: number): string | null {
   if (n <= 0) return null;

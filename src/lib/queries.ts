@@ -25,7 +25,24 @@ import {
   isOptionsCashWalletReason,
   OPTIONS_CASH_WALLET_CAUSE,
 } from "@/lib/factsheet/headline-basis";
-import { NOT_WORKING_SYNC_STATUSES } from "@/lib/account-share-note";
+import {
+  equityHistoryReadiness,
+  failingToSync,
+  identityStillPending,
+  isPerKeyDailiesEligibleKey,
+  type EquityHistoryKey,
+  type EquityHistoryRebuildReason,
+  type MissingSeriesReason,
+} from "@/lib/equity-history-readiness";
+// Phase 289 (WR-03): these moved to a client-safe module; re-exported so every
+// existing `from "@/lib/queries"` import keeps working.
+export {
+  equityHistoryReadiness,
+  isPerKeyDailiesEligibleKey,
+  type EquityHistoryKey,
+  type EquityHistoryRebuildReason,
+  type MissingSeriesReason,
+} from "@/lib/equity-history-readiness";
 import {
   curveMethodFromFlags,
   curveRecordStart,
@@ -96,6 +113,24 @@ import {
 import { getOwnPreferences, type AllocatorOwnPreferences } from "./preferences";
 import { displayStrategyName } from "@/lib/strategy-display";
 import { captureToSentry } from "@/lib/sentry-capture";
+import {
+  KEY_OMISSIONS_FIELD,
+  KEY_OMISSION_REASONS,
+  NO_CAPITAL_EXITED_FIELD,
+  NO_CAPITAL_EXIT_REASONS,
+  readKeyTerminals,
+  type KeyOmission,
+  type KeyOmissionReason,
+  type KeyTerminal,
+  type NoCapitalExitReason,
+  type NoCapitalExitedKey,
+} from "@/lib/aum-breakdown";
+import {
+  compositeFeedFromRow,
+  errorCodeTag,
+  sortFeeds,
+  type KeyFeed,
+} from "@/lib/key-feeds";
 import { deriveSyncFreshness } from "@/lib/sync-freshness/types";
 import { safeFraction } from "./units";
 import { drainById } from "./drain-by-id";
@@ -104,6 +139,7 @@ import { readAllPages, type PageResponse } from "./read-all-pages";
 import {
   accountLoginIdentity,
   departedHistoryInclusion,
+  departedHistoryKeysOf,
   isDepartedKey,
   type DepartedHistoryKey,
 } from "./departed-history";
@@ -3084,6 +3120,31 @@ export interface MyAllocationDashboardPayload {
     last_429_at: string | null;
     /** Migration 075 — non-null = key is soft-disconnected; drives Reconnect UI. */
     disconnected_at: string | null;
+    /** Phase 294: non-null = the key was deleted and kept as a tombstone. Optional so hand-built fixtures compile. */
+    deleted_at?: string | null;
+    /**
+     * Phase 289 plan 07 (288 R6; UI-SPEC OI-9): the key's account unit, read by the
+     * S2 Strategy cell's second line. Already projected by `getUserApiKeys`
+     * (`API_KEY_USER_COLUMNS`); optional so hand-built fixtures compile.
+     */
+    account_currency?: string | null;
+    /**
+     * Phase 289 plan 07 (288 R6): the owner's include/exclude choice for a departed
+     * key's history, read by the S3 history reasons. Already projected by
+     * `getUserApiKeys`; optional so hand-built fixtures compile.
+     */
+    history_inclusion?: string | null;
+    /**
+     * Phase 289 plan 08 (BAUM-03; 288 S3): the account-identity columns
+     * `departedHistoryInclusion` reads to decide a departed key's history (the S3
+     * history reasons). Already projected by `getUserApiKeys`
+     * (`API_KEY_USER_COLUMNS`); optional so hand-built fixtures compile. Absent reads as
+     * "no identity", which the rule answers with `account_unknown`.
+     */
+    venue_account_id?: string | null;
+    venue_server?: string | null;
+    account_shared_with_api_key_id?: string | null;
+    account_share_kind?: string | null;
   }>;
   alertCount: {
     critical: number;
@@ -3338,6 +3399,38 @@ export interface MyAllocationDashboardPayload {
    * producer always sets it.
    */
   failingKeyExits?: FailingKeyExit[];
+  /**
+   * Phase 289 plan 05 (BAUM-01, BAUM-03). The per-key AUM terminals of the stored
+   * curve: each key's USD level on the curve's last day, the day it is priced
+   * through, the day of the reading it rests on and its AUM basis. Read from the
+   * compose's `key_terminals` by `readKeyTerminals`, which keeps only a version 2
+   * trustworthy payload's entries for keys the owner holds. `null` when the curve is
+   * not shown (rebuilding) or the row predates 289 (no list); never `[]` for either.
+   * Optional so legacy fixtures compile; the producer always sets it.
+   */
+  keyTerminals?: KeyTerminal[] | null;
+  /**
+   * Phase 289 plan 08 (BAUM-03; 288 S3). The keys the compose left out of AUM by their
+   * anchor, with the closed reason (`payload.key_omissions`), read by `readKeyOmissions`.
+   * Needs a version 2 payload but NOT a trustworthy one: a refused book still names its
+   * omissions. `[]` when the payload carries none. Optional so legacy fixtures compile;
+   * the producer always sets it.
+   */
+  keyOmissions?: KeyOmission[];
+  /**
+   * Phase 289 plan 08 (BAUM-03; 288 S3). The keys whose live read found no capital after a
+   * day (`payload.no_capital_exited_keys`), read by `readNoCapitalExitedKeys` under the same
+   * rule as `keyOmissions`. Optional so legacy fixtures compile; the producer always sets it.
+   */
+  noCapitalExitedKeys?: NoCapitalExitedKey[];
+  /**
+   * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2). For each key the owner
+   * holds, the strategies it feeds, built from the same two reads `GET /api/keys/feeds`
+   * makes with the same helpers (`compositeFeedFromRow`, `sortFeeds`). `[]` is "feeds
+   * nothing"; a key missing from the map is "could not read" (the whole map is `{}` when
+   * a read failed). Optional so legacy fixtures compile; the producer always sets it.
+   */
+  keyFeedsByApiKeyId?: Record<string, KeyFeed[]>;
   /**
    * Phase 198 plan 03 (D-01, ROUTE-07). The Overview missing-data message's
    * producer: for each key the server can attribute a fault to, its cause, the
@@ -3672,6 +3765,98 @@ export function deriveMandateIsSet(
  * compile-time link to the allowlist tuple).
  */
 export type ApiKeyUserView = Pick<ApiKey, ApiKeyUserColumn>;
+
+/**
+ * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2). Which strategies does each of
+ * the book's keys feed? The same two reads `GET /api/keys/feeds` makes, on the service role,
+ * built with the same helpers, for the keys the owner holds: `strategies.api_key_id` (a
+ * single-key link) and `strategy_keys` (a composite membership).
+ *
+ * TENANT GATE (T-289-16). The service role bypasses RLS, so ownership is imposed here:
+ * `strategies` is filtered by `user_id = userId` AND the book's key ids, `strategy_keys` by
+ * the book's key ids (themselves the owner's), and each composite row's embedded strategy
+ * goes through `compositeFeedFromRow`, which redacts a strategy that is not the owner's
+ * (null id, name and status) so its name never leaves. Only id, name, status and kind do.
+ *
+ * Never fails the dashboard: a failed read, or a throw, answers `{}` (every key "could not
+ * read", never "feeds nothing") with ONE counts-only log line and one Sentry capture, no id
+ * and no name in either.
+ */
+export async function readKeyFeedsByApiKeyId(
+  userId: string,
+  keyIds: ReadonlyArray<string>,
+): Promise<Record<string, KeyFeed[]>> {
+  const feeds: Record<string, KeyFeed[]> = Object.fromEntries(keyIds.map((id) => [id, []]));
+  if (keyIds.length === 0) return feeds;
+  const fail = (stage: string, code: string): Record<string, KeyFeed[]> => {
+    console.error("[queries.readKeyFeedsByApiKeyId] the feeds read failed; line 2 omits the feeds part:", {
+      stage,
+      code,
+      keys: keyIds.length,
+    });
+    captureToSentry(new Error("dashboard key feeds read failed"), {
+      tags: { op: "readKeyFeedsByApiKeyId", stage, code },
+      extra: { keys: keyIds.length },
+    });
+    return {};
+  };
+  try {
+    const admin = createAdminClient();
+    const ids = [...keyIds];
+    const [membersRes, singleRes] = await Promise.all([
+      admin
+        .from("strategy_keys")
+        .select("api_key_id, strategy_id, strategies ( name, status, user_id )")
+        .in("api_key_id", ids),
+      admin
+        .from("strategies")
+        .select("id, name, status, api_key_id")
+        .eq("user_id", userId)
+        .in("api_key_id", ids),
+    ]);
+    const { data: memberRows, error: membersErr } = membersRes;
+    const { data: singleRows, error: singleErr } = singleRes;
+    if (membersErr || !Array.isArray(memberRows)) {
+      return fail("memberships", errorCodeTag(membersErr));
+    }
+    if (singleErr || !Array.isArray(singleRows)) {
+      return fail("single-links", errorCodeTag(singleErr));
+    }
+
+    let ownerMismatches = 0;
+    let danglingEmbeds = 0;
+    for (const row of memberRows as Array<{ api_key_id?: unknown }>) {
+      const list = typeof row.api_key_id === "string" ? feeds[row.api_key_id] : undefined;
+      if (!list) continue;
+      const { feed, problem } = compositeFeedFromRow(row, userId);
+      if (problem === "ownerMismatch") ownerMismatches += 1;
+      if (problem === "dangling") danglingEmbeds += 1;
+      list.push(feed);
+    }
+    if (ownerMismatches > 0 || danglingEmbeds > 0) {
+      // Counts only, the route's tripwire: a membership's strategy is not the owner's.
+      captureToSentry(new Error("dashboard key feeds: strategy owner mismatch or dangling embed"), {
+        tags: { op: "readKeyFeedsByApiKeyId", stage: "coherence" },
+        extra: { ownerMismatches, danglingEmbeds },
+      });
+    }
+    for (const row of singleRows as Array<Record<string, unknown>>) {
+      const list = typeof row.api_key_id === "string" ? feeds[row.api_key_id] : undefined;
+      if (!list) continue;
+      list.push({
+        strategy_id: typeof row.id === "string" ? row.id : null,
+        name: typeof row.name === "string" ? row.name : null,
+        status: typeof row.status === "string" ? row.status : null,
+        kind: "single",
+      });
+    }
+    for (const id of keyIds) feeds[id] = sortFeeds(feeds[id]);
+    return feeds;
+  } catch (e) {
+    return fail("threw", e instanceof Error ? e.name : "none");
+  }
+}
+
 
 /**
  * Fetch all API keys for a user. Shared by the allocations page
@@ -4020,40 +4205,6 @@ export function allActiveKeysHavePerKeyDailies(
   });
 }
 
-/**
- * Phase 36 / D3 — a key is eligible to HAVE a per-key `csv_daily_returns`
- * series IFF it matches the SAME active-key predicate the backfill uses to
- * enqueue its derive job — the active-key predicate documented in the module
- * docstring of `analytics-service/scripts/phase35_backfill_enqueue.py` (the
- * canonical migration-075 worker-dispatch filter), implemented there as the
- * `is_active` / `sync_status` / `disconnected_at` PostgREST chain
- * (`.eq("is_active", True).or_("sync_status.is.null,sync_status.neq.revoked").is_("disconnected_at", "null")`):
- *
- *   is_active = true AND sync_status IS DISTINCT FROM 'revoked' AND disconnected_at IS NULL
- *
- * This MUST stay byte-identical to that backfill predicate, because the
- * all-or-nothing gate below requires EVERY eligible key to have a series. For
- * ALLOCATORS specifically, a credential-revoked or soft-disconnected key keeps
- * `is_active = true` (the allocator-protected path — rows persist for audit
- * continuity; routers/cron.py sets `sync_status='revoked'` / `disconnected_at`
- * WITHOUT deactivating). A bare `is_active` filter would therefore count such a
- * key as "active" while the backfill NEVER derives a series for it →
- * `allActiveKeysHavePerKeyDailies` would return false FOREVER and the whole
- * allocator would be silently pinned to the honest emptyDefault baseline
- * (`emptyLiveBaselineMetrics`), defeating the repoint for anyone who has ever
- * revoked or disconnected a key. Mirroring the
- * predicate keeps the gate honest. (Cross-language SoT: the Python backfill is
- * authoritative; this TS predicate is its mirror — keep them in lockstep.)
- */
-export function isPerKeyDailiesEligibleKey(key: {
-  is_active: boolean;
-  sync_status: string | null;
-  disconnected_at: string | null;
-}): boolean {
-  return (
-    key.is_active && key.sync_status !== "revoked" && key.disconnected_at == null
-  );
-}
 
 /**
  * @internal Exported for unit testing only (Phase 36). Group the raw
@@ -4096,28 +4247,10 @@ export function marksIncludedKeys(
   perKeyReturnsByApiKeyId: Record<string, DailyPoint[]>,
   allocatorEligibleApiKeyIds: ReadonlyArray<string>,
 ): { included: string[]; departedIncluded: Set<string> } {
-  const historyKeys: DepartedHistoryKey[] = apiKeys.map((k) => {
-    let first: string | null = null;
-    let last: string | null = null;
-    for (const point of perKeyReturnsByApiKeyId[k.id] ?? []) {
-      if (first === null || point.date < first) first = point.date;
-      if (last === null || point.date > last) last = point.date;
-    }
-    return {
-      id: k.id,
-      exchange: k.exchange,
-      venue_account_id: k.venue_account_id ?? null,
-      venue_server: k.venue_server ?? null,
-      account_shared_with_api_key_id: k.account_shared_with_api_key_id ?? null,
-      account_share_kind: k.account_share_kind ?? null,
-      is_active: k.is_active,
-      disconnected_at: k.disconnected_at ?? null,
-      sync_status: k.sync_status ?? null,
-      history_inclusion: k.history_inclusion ?? null,
-      first_returns_day: first,
-      last_returns_day: last,
-    };
-  });
+  const historyKeys: DepartedHistoryKey[] = departedHistoryKeysOf(
+    apiKeys,
+    perKeyReturnsByApiKeyId,
+  );
   const departedIncluded = new Set<string>();
   for (const key of historyKeys) {
     if (isDepartedKey(key) && departedHistoryInclusion(key, historyKeys).included) {
@@ -4532,6 +4665,97 @@ export function readFailingKeyExits(
 }
 
 /**
+ * Phase 289 plan 08 (BAUM-03, T-289-18). The shared defence of the two S3 readers below: the
+ * stored list under `field`, kept entry by entry. The payload must be a version 2 object (a
+ * row from an older writer carries neither list) and, unlike `readKeyTerminals`, it does NOT
+ * need `is_trustworthy`: both lists name facts of the compose run, and a refused book is
+ * exactly when a "balance read failed" line explains the refusal. An absent field is `[]`
+ * (both lists are written only when non-empty); a field that is not an array is damage.
+ * Owner-held ids only, one entry per key (the first, in id order), and a drop is counted
+ * and reported ONCE with counts only: no id, label, day or reason reaches the log or Sentry.
+ */
+function readStoredKeyList<T extends { apiKeyId: string }>(
+  op: string,
+  field: string,
+  payload: unknown,
+  apiKeys: ReadonlyArray<{ id: string }>,
+  parse: (entry: Record<string, unknown>) => Omit<T, "apiKeyId"> | null,
+): T[] {
+  if (payload === null || typeof payload !== "object") return [];
+  const record = payload as Record<string, unknown>;
+  if (record.version !== 2) return [];
+  const raw = record[field];
+  if (raw === undefined) return [];
+  const entries: unknown[] = Array.isArray(raw) ? raw : [];
+  const owned = new Set(apiKeys.map((k) => k.id));
+  const byId = new Map<string, T>();
+  for (const entry of entries) {
+    if (entry === null || typeof entry !== "object") continue;
+    const rec = entry as Record<string, unknown>;
+    const id = rec.api_key_id;
+    if (typeof id !== "string" || !owned.has(id)) continue;
+    const parsed = parse(rec);
+    if (parsed === null || byId.has(id)) continue;
+    byId.set(id, { apiKeyId: id, ...parsed } as T);
+  }
+  if (!Array.isArray(raw) || byId.size < entries.length) {
+    const message =
+      `[queries.${op}] the stored ${field} list could not all be named: received ` +
+      `${entries.length}, kept ${byId.size}` +
+      (Array.isArray(raw) ? "" : " (the list is not an array)");
+    console.error(message);
+    captureToSentry(new Error(message), { tags: { op }, level: "warning" });
+  }
+  return [...byId.values()].sort((a, b) =>
+    a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0,
+  );
+}
+
+/**
+ * Phase 289 plan 08 (BAUM-03). The keys the compose left out of AUM by their anchor
+ * (`payload.key_omissions`: `{api_key_id, reason}`, the reason one of the closed set).
+ */
+export function readKeyOmissions(
+  payload: unknown,
+  apiKeys: ReadonlyArray<{ id: string }>,
+): KeyOmission[] {
+  return readStoredKeyList<KeyOmission>(
+    "readKeyOmissions",
+    KEY_OMISSIONS_FIELD,
+    payload,
+    apiKeys,
+    (e) =>
+      typeof e.reason === "string" &&
+      (KEY_OMISSION_REASONS as readonly string[]).includes(e.reason)
+        ? { reason: e.reason as KeyOmissionReason }
+        : null,
+  );
+}
+
+/**
+ * Phase 289 plan 08 (BAUM-03). The keys whose live read found no capital after a day
+ * (`payload.no_capital_exited_keys`: `{api_key_id, reason, day}`, `dust` or `nonpositive`,
+ * the day a real calendar day). Same defences as `readKeyOmissions`.
+ */
+export function readNoCapitalExitedKeys(
+  payload: unknown,
+  apiKeys: ReadonlyArray<{ id: string }>,
+): NoCapitalExitedKey[] {
+  return readStoredKeyList<NoCapitalExitedKey>(
+    "readNoCapitalExitedKeys",
+    NO_CAPITAL_EXITED_FIELD,
+    payload,
+    apiKeys,
+    (e) =>
+      typeof e.reason === "string" &&
+      (NO_CAPITAL_EXIT_REASONS as readonly string[]).includes(e.reason) &&
+      isCalendarDay(e.day)
+        ? { reason: e.reason as NoCapitalExitReason, day: e.day }
+        : null,
+  );
+}
+
+/**
  * The pre-167.1.2 curve check: trustworthy + a non-empty well-formed curve.
  * Does NOT require version 2. `extractTrustworthyDerivedSeries` builds on it
  * and adds the version-2 returns check. The producer also stamps
@@ -4701,47 +4925,6 @@ export type DerivedEquityRowRead =
   | null
   | typeof DERIVED_ROW_READ_FAILED;
 
-/**
- * Venues whose account id can be read. sFOX has no stable id (D-10) and MT5
- * is not in this set, so both are exempt rather than "pending".
- */
-const ACCOUNT_IDENTITY_EXCHANGES: ReadonlySet<string> = new Set([
-  "binance",
-  "okx",
-  "bybit",
-  "deribit",
-]);
-
-export type EquityHistoryRebuildReason =
-  | "duplicate_account"
-  | "key_not_syncing"
-  | "account_identity_pending"
-  | "awaiting_derivation"
-  | "derivation_rejected"
-  | "shared_account_no_working_key"
-  | "shared_account_history_truncated"
-  | "history_read_failed";
-
-/**
- * Why there is no display series, once the key list is clear. Only
- * `awaiting_derivation` is answered by the daily recompute: no row yet, or a
- * pre-v2 row. Review C2 round 2 R2-CR-03: every row written before C2 is
- * pre-v2, and `derive-allocator-key-dailies` (05:30 UTC) re-composes each book
- * as v2, so "recomputed once a day" is true for it. Review C2 SFH-05 / SFH-06:
- * a v2 row the reader rejected, or a read that failed, must not be shown as a
- * wait. Review C2 round 3 R3-WR-03: a v2 row the writer marked untrustworthy
- * for a shared account names that cause (`untrustworthyRebuildReason`).
- */
-export type MissingSeriesReason = Extract<
-  EquityHistoryRebuildReason,
-  | "awaiting_derivation"
-  | "derivation_rejected"
-  | "duplicate_account"
-  | "account_identity_pending"
-  | "shared_account_no_working_key"
-  | "shared_account_history_truncated"
-  | "history_read_failed"
->;
 
 /**
  * Review C2 round 3 R3-WR-03 / SFH-R3-04, widened by 167.1.2.1.1 SC-1 (D-04).
@@ -4825,61 +5008,6 @@ function untrustworthyRebuildReason(
   return "derivation_rejected";
 }
 
-export type EquityHistoryKey = {
-  id: string;
-  exchange: string;
-  is_active: boolean;
-  sync_status: string | null;
-  disconnected_at: string | null;
-  venue_account_id: string | null;
-  // Phase 225 (CONN-03, CONTEXT Q6): the broker server is part of the account
-  // identity. Optional so a key list that predates the column compiles; absent
-  // reads as no server. getUserApiKeys projects it (API_KEY_USER_COLUMNS).
-  venue_server?: string | null;
-  account_share_kind: string | null;
-  account_shared_with_api_key_id: string | null;
-};
-
-function knownVenueAccountId(id: string | null | undefined): boolean {
-  return typeof id === "string" && id.trim() !== "";
-}
-
-/**
- * Whether an eligible ccxt key's account is still unknown.
- *
- * Review C2 CR-02 / SFH-04: a key marked `duplicate` keeps a NULL
- * `venue_account_id` for as long as its holder is live, because the holder
- * keeps the partial unique index slot (`disconnected_at IS NULL`) whatever its
- * status, and the stamper leaves the marked key's id NULL until the holder has
- * left. Its account is still KNOWN: it is the holder's. So a marked duplicate
- * whose holder is in the key list with a known id is identity-known. Reading
- * it as unknown held the book in `account_identity_pending` for as long as a
- * dead holder stayed connected, and no sync could ever clear that. Since Phase
- * 183 D-01 a marked pair never blocks "ready" from the key list; the derive
- * counts it once.
- */
-function identityStillPending(
-  key: EquityHistoryKey,
-  byId: ReadonlyMap<string, EquityHistoryKey>,
-): boolean {
-  if (!isPerKeyDailiesEligibleKey(key)) return false;
-  if (!ACCOUNT_IDENTITY_EXCHANGES.has(key.exchange.toLowerCase())) return false;
-  if (key.account_share_kind === "composite_member") return false;
-  if (knownVenueAccountId(key.venue_account_id)) return false;
-  const holder = key.account_shared_with_api_key_id
-    ? byId.get(key.account_shared_with_api_key_id)
-    : undefined;
-  return !(
-    key.account_share_kind === "duplicate" &&
-    holder !== undefined &&
-    knownVenueAccountId(holder.venue_account_id)
-  );
-}
-
-/** Review C2 WR-02: a key whose last sync failed (D-18's not-working statuses). */
-function failingToSync(key: EquityHistoryKey): boolean {
-  return key.sync_status !== null && NOT_WORKING_SYNC_STATUSES.has(key.sync_status);
-}
 
 /**
  * Review C2 round 2 IN-04. The keys a `key_not_syncing` reason is about:
@@ -5040,46 +5168,6 @@ export function deriveSharedAccountFailingGroupsField(
   );
 }
 
-/**
- * Phase 167.1.2 plan 11. Ready iff the version-2 series is present and every
- * eligible key on okx/bybit/binance/deribit has a venue account id, is a
- * composite member, or is a duplicate whose holder in the key list carries the
- * shared id. The reason names the first failing condition, in that order. An
- * unknown account on a key that is failing to sync is `key_not_syncing` (review
- * C2 WR-02); on any other key it is `account_identity_pending`.
- *
- * A marked duplicate is counted once by the derive's account-group resolution
- * and never blocks here (Phase 183 D-01). A real double count, two COUNTED keys
- * on one account, reaches the reader only as the stored
- * `account_identity_collision` token (`untrustworthyRebuildReason`), because a
- * key list alone cannot prove it: the writer needs the returns intervals.
- *
- * ⚠️ Phase 183 coupling: "ready" relies on the writer counting each marked
- * pair once. Both runtimes assert the same table,
- * `analytics-service/tests/fixtures/shared_account_resolution.json`.
- */
-export function equityHistoryReadiness(
-  apiKeys: readonly EquityHistoryKey[],
-  series: { curve: DailyPoint[]; returns: DailyPoint[] } | null,
-  missingSeriesReason: MissingSeriesReason = "awaiting_derivation",
-): { state: "ready" | "rebuilding"; reason: EquityHistoryRebuildReason | null } {
-  const byId = new Map<string, EquityHistoryKey>();
-  for (const key of apiKeys) byId.set(key.id, key);
-  const pending = apiKeys.filter((key) => identityStillPending(key, byId));
-  // Review C2 WR-02: the stamper runs only after a SUCCESSFUL poll, so a key
-  // failing to sync (`error` / `sign_in_failed`; eligibility already excludes
-  // `revoked`) is never stamped while it fails. The hold stays, because its
-  // account really is unknown and the derive still counts it, but the reason
-  // names the failing key rather than promising a sync that cannot stamp it.
-  if (pending.some(failingToSync)) {
-    return { state: "rebuilding", reason: "key_not_syncing" };
-  }
-  if (pending.length > 0) {
-    return { state: "rebuilding", reason: "account_identity_pending" };
-  }
-  if (!series) return { state: "rebuilding", reason: missingSeriesReason };
-  return { state: "ready", reason: null };
-}
 
 /**
  * Phase 07 / 07-03: compute the Phase 07 payload derivations shared by
@@ -5172,6 +5260,9 @@ export function derivePhase07Fields(
   | "departedHistoryUnavailable"
   | "unpricedNativeAccounts"
   | "failingKeyExits"
+  | "keyTerminals"
+  | "keyOmissions"
+  | "noCapitalExitedKeys"
   | "partialPositionReads"
   | "holdingsFingerprintRows"
   | "activeVenues"
@@ -5250,6 +5341,15 @@ export function derivePhase07Fields(
     derivedPayload,
     apiKeys,
   );
+  // Phase 289 plan 05: the per-key terminals of the curve on screen. Same gate as
+  // the readers above; `null` (not `[]`) when the curve is hidden or predates 289.
+  const keyTerminals =
+    equityHistoryState === "ready" ? readKeyTerminals(derivedPayload, apiKeys) : null;
+  // Phase 289 plan 08 (BAUM-03): the two S3 lists. NOT behind the `ready` gate and NOT
+  // behind `is_trustworthy`: they name facts of the compose run, and a refused book is
+  // exactly when a "balance read failed" line explains it.
+  const keyOmissions = readKeyOmissions(derivedPayload, apiKeys);
+  const noCapitalExitedKeys = readNoCapitalExitedKeys(derivedPayload, apiKeys);
   const equityDailyPoints: DailyPoint[] =
     equityHistoryState === "ready" && series ? series.curve : [];
   const equityDailyReturns: DailyPoint[] =
@@ -5381,6 +5481,9 @@ export function derivePhase07Fields(
     departedHistoryUnavailable,
     unpricedNativeAccounts,
     failingKeyExits,
+    keyTerminals,
+    keyOmissions,
+    noCapitalExitedKeys,
     partialPositionReads: partialReads
       .filter((p) => shownKeyIds.has(p.api_key_id))
       .map((p) => ({ ...p })),
@@ -5932,6 +6035,13 @@ export const getMyAllocationDashboard = cache(
         ? await readFactsheetBenchmark(admin, phase07.equityDailyReturns, undefined, null)
         : null;
 
+    // Phase 289 plan 07 (BAUM-03): which strategies each key feeds, for the S2 Strategy
+    // cell's second line. Never throws and never fails the page: a failed read is `{}`.
+    const keyFeedsByApiKeyId = await readKeyFeedsByApiKeyId(
+      userId,
+      apiKeys.map((k) => k.id),
+    );
+
     // Phase 09 / D-07 + D-08 + D-11 + finding f5
     // Derive flaggedHoldings by READING match_batches.holding_flags JSONB.
     // DO NOT derive from match_candidates + allocator_preferences (Voice A rejected that as ungrounded).
@@ -6312,6 +6422,7 @@ export const getMyAllocationDashboard = cache(
         apiKeysCount,
         mandateIsSet,
         ...phase07,
+        keyFeedsByApiKeyId,
         keyDataGaps,
         sharedAccountFailingGroups,
         holdingsUnpricedCheckFailed,
@@ -6904,6 +7015,7 @@ export const getMyAllocationDashboard = cache(
       apiKeysCount,
       mandateIsSet,
       ...phase07,
+      keyFeedsByApiKeyId,
       keyDataGaps,
       sharedAccountFailingGroups,
       holdingsUnpricedCheckFailed,

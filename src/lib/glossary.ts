@@ -22,7 +22,7 @@
 import { SIX_MONTH_WINDOW_DAYS } from "@/lib/factsheet/compute";
 
 /** Where a term's wording differs from its generic definition. */
-export type TermContext = "discovery" | "last12m";
+export type TermContext = "discovery" | "last12m" | "allocation";
 
 export interface GlossaryEntry {
   /** The printed label. */
@@ -51,6 +51,10 @@ const RETURN_FULL = `Total return over the whole record. ${FULL_RECORD_BASIS}`;
 const RETURN_6M = `Return over the ${SIX_MONTH_WINDOW_DAYS} calendar days that end on the record's last day.`;
 const AUM =
   "Assets under management as the manager states it. It is not measured from the exchange.";
+// Phase 289 plan 12 (d1-shorten, founder 2026-12-21): the My allocation glance's AUM is the
+// capital in the allocation's accounts, a different claim from the manager-stated discovery AUM.
+const AUM_ALLOCATION =
+  "The capital in your allocation's accounts: each counts its balance plus open profit and loss once. A derivative's notional is exposure, not capital, and never counts.";
 const RETURN_CURVE = "Cumulative return over the whole record.";
 const UNDERWATER = "Distance below the previous peak over the whole record.";
 
@@ -302,7 +306,7 @@ export const GLOSSARY = {
   aum: {
     label: "AUM",
     definition: AUM,
-    contexts: { discovery: AUM },
+    contexts: { discovery: AUM, allocation: AUM_ALLOCATION },
   },
   return_curve: {
     label: "Return curve",

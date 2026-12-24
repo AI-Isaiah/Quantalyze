@@ -1,6 +1,5 @@
 import { describe, it, expect } from "vitest";
 import {
-  bookEquityUsd,
   holdingsReadDay,
   liveBookFigures,
   unreportedDerivativeCaption,
@@ -10,7 +9,7 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 // Phase 198 plan 01 (D-06, research C5-C7): the shared figures module. The
 // 194 D-15 boundary for the live record (a crypto record: 90 covered days
-// clears) and the Book equity rule (C5: every row, never the baseline AUM).
+// clears). The holdings-sum arms left with `bookEquityUsd` (289-12).
 
 type Baseline = MyAllocationDashboardPayload["liveBaselineMetrics"];
 type Holding = MyAllocationDashboardPayload["holdingsSummary"][number];
@@ -83,30 +82,15 @@ describe("liveBookFigures: the 194 D-15 gate on the live baseline's own record",
   });
 });
 
-describe("bookEquityUsd (C5)", () => {
-  it("is null for an empty list, never a zero", () => {
-    expect(bookEquityUsd([])).toBeNull();
-  });
-
-  it("spot rows contribute value_usd; a derivative contributes its P&L, never its notional", () => {
-    expect(bookEquityUsd([spot(1_000), spot(250), deriv(300), deriv(-100)])).toBe(1_450);
-  });
-
-  it("a derivative with no reported P&L adds nothing and is counted", () => {
+describe("unreportedDerivativeCount", () => {
+  it("counts the derivative rows with no reported P&L, never a spot row", () => {
     const rows = [spot(1_000), deriv(null), deriv(null), deriv(5)];
-    expect(bookEquityUsd(rows)).toBe(1_005);
     expect(unreportedDerivativeCount(rows)).toBe(2);
     expect(unreportedDerivativeCount([spot(1)])).toBe(0);
   });
 
-  it("is null, not zero, when holdings exist but no row reports a contribution", () => {
-    // Why: the glance prints formatUsd(equity); a 0 here reads as "$0" for a
-    // book that is merely unreported. Unknown is null and renders as a dash.
-    expect(bookEquityUsd([deriv(null), deriv(null)])).toBeNull();
-  });
-
-  it("a reported zero is still a zero", () => {
-    expect(bookEquityUsd([deriv(0)])).toBe(0);
+  it("a reported zero is reported: it is not counted", () => {
+    expect(unreportedDerivativeCount([deriv(0)])).toBe(0);
   });
 });
 

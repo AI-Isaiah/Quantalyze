@@ -14,15 +14,15 @@
  *    therefore the idempotency key plus the held set, and the held set has to see
  *    an `allocated` outcome as well as a Holdings row, or a strategy recorded
  *    under Outcomes could be added a second time.
- *  - No share of book is guessed: with no usable Book equity the third-party
+ *  - No share of book is guessed: with no usable AUM the third-party
  *    branch refuses, it does not send `percent_allocated: 0`.
  */
 
 import { describe, expect, it } from "vitest";
 import {
-  BOOK_EQUITY_UNAVAILABLE_MESSAGE,
+  AUM_UNAVAILABLE_MESSAGE,
   COMMIT_ROUTE,
-  aboveBookEquityMessage,
+  aboveAumMessage,
   buildAllocationRequest,
   commitSucceeded,
   heldStrategyIdsFrom,
@@ -43,12 +43,12 @@ const OTHER_ID = "22222222-2222-4222-8222-222222222222";
 const THIRD_ID = "33333333-3333-4333-8333-333333333333";
 
 describe("buildAllocationRequest", () => {
-  it("own strategy: allocation route, no date, no Book equity needed, not idempotent", () => {
+  it("own strategy: allocation route, no date, no AUM needed, not idempotent", () => {
     const out = buildAllocationRequest({
       row: { id: OWN_ID, isOwn: true },
       amountUsd: 25000,
       dateIso: "2026-11-01",
-      bookEquityUsd: null,
+      aumUsd: null,
       allKeysStale: false,
     });
     expect(out).toEqual({
@@ -65,7 +65,7 @@ describe("buildAllocationRequest", () => {
       row: { id: OTHER_ID, isOwn: false },
       amountUsd: 25000,
       dateIso: "2026-11-01",
-      bookEquityUsd: 100000,
+      aumUsd: 100000,
       allKeysStale: false,
     });
     expect(out).toEqual({
@@ -81,6 +81,8 @@ describe("buildAllocationRequest", () => {
             effective_date: "2026-11-01",
           },
         ],
+        // 289 G5 / T-289-27: names the base the route must size the audit row on.
+        sizing_base: "allocation_aum",
       },
       idempotent: true,
     });
@@ -94,58 +96,58 @@ describe("buildAllocationRequest", () => {
       row: { id: OTHER_ID },
       amountUsd: 1000,
       dateIso: "2026-11-01",
-      bookEquityUsd: 100000,
+      aumUsd: 100000,
       allKeysStale: false,
     });
     expect(out.ok && out.route).toBe(COMMIT_ROUTE);
   });
 
   it.each([null, 0, -5, Number.NaN, Number.POSITIVE_INFINITY])(
-    "someone else's strategy with Book equity %s refuses at the amount field and sizes nothing",
-    (bookEquityUsd) => {
+    "someone else's strategy with AUM %s refuses at the amount field and sizes nothing",
+    (aumUsd) => {
       const out = buildAllocationRequest({
         row: { id: OTHER_ID, isOwn: false },
         amountUsd: 25000,
         dateIso: "2026-11-01",
-        bookEquityUsd,
+        aumUsd,
         allKeysStale: false,
       });
       expect(out).toEqual({
         ok: false,
         field: "amount",
         message:
-          "We cannot size this allocation until your allocation equity is available.",
+          "We cannot size this allocation until your AUM is available.",
       });
-      expect(BOOK_EQUITY_UNAVAILABLE_MESSAGE).toBe(
-        "We cannot size this allocation until your allocation equity is available.",
+      expect(AUM_UNAVAILABLE_MESSAGE).toBe(
+        "We cannot size this allocation until your AUM is available.",
       );
     },
   );
 
-  it("someone else's strategy above Book equity is refused, naming the Book equity", () => {
+  it("someone else's strategy above AUM is refused, naming the AUM", () => {
     const out = buildAllocationRequest({
       row: { id: OTHER_ID, isOwn: false },
       amountUsd: 150000,
       dateIso: "2026-11-01",
-      bookEquityUsd: 100000,
+      aumUsd: 100000,
       allKeysStale: false,
     });
     expect(out).toEqual({
       ok: false,
       field: "amount",
-      message: "Enter an amount up to your allocation equity ($100,000).",
+      message: "Enter an amount up to your AUM ($100,000).",
     });
-    expect(aboveBookEquityMessage(100000)).toBe(
-      "Enter an amount up to your allocation equity ($100,000).",
+    expect(aboveAumMessage(100000)).toBe(
+      "Enter an amount up to your AUM ($100,000).",
     );
   });
 
-  it("an amount equal to Book equity is allowed (100%, not above it)", () => {
+  it("an amount equal to AUM is allowed (100%, not above it)", () => {
     const out = buildAllocationRequest({
       row: { id: OTHER_ID, isOwn: false },
       amountUsd: 100000,
       dateIso: "2026-11-01",
-      bookEquityUsd: 100000,
+      aumUsd: 100000,
       allKeysStale: false,
     });
     expect(out.ok).toBe(true);
@@ -159,7 +161,7 @@ describe("buildAllocationRequest", () => {
       row: { id: OTHER_ID, isOwn: false },
       amountUsd: 1,
       dateIso: "2026-11-01",
-      bookEquityUsd: 3,
+      aumUsd: 3,
       allKeysStale: false,
     });
     expect(out.ok).toBe(true);
@@ -176,7 +178,7 @@ describe("buildAllocationRequest", () => {
           row: { id: OWN_ID, isOwn },
           amountUsd,
           dateIso: "2026-11-01",
-          bookEquityUsd: 100000,
+          aumUsd: 100000,
           allKeysStale: false,
         });
         expect(out).toEqual({
@@ -194,7 +196,7 @@ describe("buildAllocationRequest", () => {
         row: { id: OWN_ID, isOwn },
         amountUsd: 2_000_000_000,
         dateIso: "2026-11-01",
-        bookEquityUsd: 5_000_000_000,
+        aumUsd: 5_000_000_000,
         allKeysStale: false,
       });
       expect(out).toEqual({
@@ -205,18 +207,18 @@ describe("buildAllocationRequest", () => {
     }
   });
 
-  it("someone else's strategy with every key stale is refused at the amount: the stored percent is never built from stale Book equity", () => {
+  it("someone else's strategy with every key stale is refused at the amount: the stored percent is never built from a stale AUM", () => {
     const out = buildAllocationRequest({
       row: { id: OTHER_ID, isOwn: false },
       amountUsd: 25000,
       dateIso: "2026-11-01",
-      bookEquityUsd: 100000,
+      aumUsd: 100000,
       allKeysStale: true,
     });
     expect(out).toEqual({
       ok: false,
       field: "amount",
-      message: BOOK_EQUITY_UNAVAILABLE_MESSAGE,
+      message: AUM_UNAVAILABLE_MESSAGE,
     });
   });
 
@@ -225,10 +227,46 @@ describe("buildAllocationRequest", () => {
       row: { id: OWN_ID, isOwn: true },
       amountUsd: 25000,
       dateIso: "2026-11-01",
-      bookEquityUsd: 100000,
+      aumUsd: 100000,
       allKeysStale: true,
     });
     expect(out.ok && out.route).toBe(ALLOCATION_ROUTE);
+  });
+});
+
+describe("buildAllocationRequest: the divisor is AUM (289 G5, EXPO-02)", () => {
+  it("stores percent_allocated as the amount over AUM, whatever the holdings sum is", () => {
+    // WHY: the stored percent is the only size an Outcomes row keeps. It must be a
+    // share of the AUM the page shows, so a holdings sum (here implied to be
+    // 60,000) can never be the divisor.
+    const out = buildAllocationRequest({
+      row: { id: OTHER_ID, isOwn: false },
+      amountUsd: 25000,
+      dateIso: "2026-11-01",
+      aumUsd: 100000,
+      allKeysStale: false,
+    });
+    expect(out.ok).toBe(true);
+    if (out.ok && out.idempotent) {
+      expect(out.body.diffs[0].percent_allocated).toBe(25);
+      expect(out.body.sizing_base).toBe("allocation_aum");
+    }
+  });
+
+  it("Rule 9: neither refusal says 'allocation equity'", () => {
+    expect(AUM_UNAVAILABLE_MESSAGE).not.toMatch(/allocation equity/i);
+    expect(aboveAumMessage(100000)).not.toMatch(/allocation equity/i);
+  });
+
+  it("an own-capital row's body carries no sizing_base (the allocation route takes none)", () => {
+    const out = buildAllocationRequest({
+      row: { id: OWN_ID, isOwn: true },
+      amountUsd: 25000,
+      dateIso: "2026-11-01",
+      aumUsd: 100000,
+      allKeysStale: false,
+    });
+    expect(out.ok && JSON.stringify(out.body)).not.toContain("sizing_base");
   });
 });
 

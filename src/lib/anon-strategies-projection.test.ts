@@ -332,6 +332,12 @@ const READER_CLASSES: Record<string, { cls: ReaderClass; scope?: string; reason:
     reason:
       "An allocator reads OTHER managers' published candidate strategies under withPublishedOnly, so it must never name api_key_id or a wildcard.",
   },
+  readKeyFeedsByApiKeyId: {
+    cls: "authenticated-owner",
+    scope: '.eq("user_id", userId)',
+    reason:
+      "Phase 289 plan 07: the owner's own strategies that a key of the book feeds (id, name, status, api_key_id), for the S2 Strategy cell's second line. A service-role read (a composite strategy may belong to another tenant and must show without its name), so the owner filter is the only wall; no wildcard, no dollar-valued column.",
+  },
   getMyStrategies: {
     cls: "authenticated-owner",
     scope: '.eq("user_id", userId)',
