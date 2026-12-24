@@ -505,7 +505,7 @@ describe("KpiStrip — an impossible drawdown on either scenario operand (170.6 
     // Typed by hand. Before R3-SFH-1 this pill read "+12.0%" (0.04 - -0.08), improved, green.
     expect(figure.textContent?.trim()).toBe("—");
     expect(pill.children[1].textContent).toBe("vs current allocation");
-    expect(pill.getAttribute("aria-label")).toBe("Max DD 12m delta vs current allocation: — (no change)");
+    expect(pill.getAttribute("aria-label")).toBe("Max DD 12m delta vs current allocation: — (not available)");
     expect(figure.className).not.toMatch(/text-(positive|negative)/);
     expect(pill.getAttribute("title")).toBe("Current allocation: -8.00%");
     expect(captureToSentry).toHaveBeenCalledTimes(1);

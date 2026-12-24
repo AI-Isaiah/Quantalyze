@@ -92,8 +92,7 @@ describe("currentAllocationOver", () => {
     expect(f.max_drawdown_12m).not.toBeNull();
   });
 
-  it("no scenario period or no book, no figure", () => {
-    expect(currentAllocationOver(one, { start: null, end: null })).toBeNull();
+  it("no book, no figure", () => {
     expect(currentAllocationOver(book({}, {}), over("2026-09-01", "2026-12-21"))).toBeNull();
   });
 });

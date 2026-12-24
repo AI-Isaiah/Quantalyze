@@ -60,9 +60,9 @@ export function calendarFigures(daily: readonly DailyPoint[]): CalendarFigures {
  */
 export function currentAllocationOver(
   book: { strategies: StrategyForBuilder[]; state: ScenarioState },
-  period: { start: string | null; end: string | null; last_day?: string },
+  period: { start: string; end: string; last_day?: string },
 ): (ComputedMetrics & CalendarFigures) | null {
-  if (book.strategies.length === 0 || period.start === null || period.end === null) return null;
+  if (book.strategies.length === 0) return null;
   const metrics = computeScenario(
     book.strategies,
     { ...book.state, window: { start: period.start, end: period.end } },

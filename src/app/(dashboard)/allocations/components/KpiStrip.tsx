@@ -306,8 +306,9 @@ function deltaSign(
   delta: number | null,
   direction: KpiDirection,
   noiseFloor: number,
-): "improved" | "regressed" | "no change" {
-  if (delta == null || Math.abs(delta) < noiseFloor) return "no change";
+): "improved" | "regressed" | "no change" | "not available" {
+  if (delta == null) return "not available";
+  if (Math.abs(delta) < noiseFloor) return "no change";
   return isImprovement(delta, direction) ? "improved" : "regressed";
 }
 

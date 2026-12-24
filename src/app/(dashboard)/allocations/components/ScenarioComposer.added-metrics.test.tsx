@@ -1530,7 +1530,12 @@ describe("ScenarioComposer - Phase 213 decision (d): a leg with an open probe ho
   it("decision (d): the own-book delta's basis-dependent slots and basis-built records are held while a leg's probe is open; max drawdown still renders", async () => {
     const { fetchMock, answer } = deferredReturnsFetch();
     vi.stubGlobal("fetch", fetchMock);
-    mountWithBookLegAndOwnBook();
+    // A traditional key, so the blend settles on the 252 clock once the drawer leg answers.
+    mountWithBookLegAndOwnBook({
+      apiKeys: [{ id: HOLDING_BTC.api_key_id, exchange: "mt5", label: "Desk" }] as never,
+      contributingApiKeyIds: [HOLDING_BTC.api_key_id],
+      perKeyReturnsByApiKeyId: { [HOLDING_BTC.api_key_id]: ownBookReturns },
+    });
 
     // Non-vacuity: with the book leg alone every slot is on offer.
     const settled = lastOwnBookDelta()!;
@@ -1564,8 +1569,7 @@ describe("ScenarioComposer - Phase 213 decision (d): a leg with an open probe ho
     const final = lastOwnBookDelta()!;
     expect(final.sortino).not.toBeNull();
     expect(final.records).toBeDefined();
-    // FINAL 252 clock: the blend Sharpe the strip shows, minus the book's.
-    expect(sharpeCell()).toBe(FINAL_252_SHARPE);
+    expect(final.records!.blend.crypto, "the FINAL clock is 252").toBe(false);
   });
 
   // The two verdict branches of the rolling panel that name a cause or a basis:

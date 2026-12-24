@@ -559,6 +559,19 @@ describe("ScenarioComposer footer delta summary - the Sharpe chip follows the bl
     ]);
   });
 
+  it("the vs Your Allocation panel compares one period too", () => {
+    // The composed record is another series altogether; only the scenario's days may count.
+    renderBlend(denseSeries(400), {
+      extra: {
+        equityHistoryState: "ready",
+        equityDailyReturns: bookOf(400),
+        perKeyReturnsByApiKeyId: { [KEY]: denseSeries(400), young: denseSeries(400).slice(250) },
+        contributingApiKeyIds: [KEY, "young"],
+      },
+    });
+    expect(handedDelta()).toMatchObject({ sharpe: 0, sortino: 0, max_dd: 0, blend_n: 150, book_n: 150 });
+  });
+
   it("a withheld LIVE BOOK record also drops the Sharpe delta, while the unannualised Max DD delta stays", () => {
     // A 60-day book beside a 400-day blend: the book record fails D-15.
     const book = Array.from({ length: 60 }, (_, i) => ({

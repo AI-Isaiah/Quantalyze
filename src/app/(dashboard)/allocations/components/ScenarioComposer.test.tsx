@@ -9235,9 +9235,9 @@ describe("ScenarioComposer — Phase 57 coverage window (WINDOW-01, hazard fix)"
         a.strategyIds.includes(REF_WIN_A) && a.strategyIds.includes(REF_WIN_B),
     );
     expect(composedArgs.length).toBeGreaterThan(0);
-    // The first is the scenario's own call. The second is the current allocation, which is read
-    // over the days the scenario covered.
-    expect("window" in composedArgs[0].state).toBe(false);
+    for (const a of composedArgs) {
+      expect("window" in a.state).toBe(false);
+    }
   });
 });
 
@@ -19601,7 +19601,8 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     const props = lastChart();
     expect(props.equityDailyPoints).toEqual(THREE_POINT_CURVE);
     expect(props.scenarioOwnBookDelta).toBeDefined();
-    expect(props.scenarioOwnBookDelta?.book_n).toBe(2);
+    // The key's days in the scenario's window, not the two days of the composed record.
+    expect(props.scenarioOwnBookDelta?.book_n).toBe(WIN_DATES.length);
     expect(screen.queryByTestId("scenario-ownbook-rebuilding")).toBeNull();
   });
 
@@ -19609,8 +19610,8 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
   // anything. The level ratio reads 201,000 / 101,000 - 1 = +99% that day and
   // feeds it into the book's Sharpe, Sortino and max drawdown; the persisted
   // flow-neutral return for that day is 0. The delta must be computed from the
-  // persisted returns, so the series handed to sampleBasisRatios is exactly
-  // them and never contains the deposit.
+  // keys' persisted returns over the scenario's window, so no series handed to
+  // sampleBasisRatios ever contains the deposit.
   it("ready + a deposit day: the own-book delta is computed from the persisted returns, not the level ratios", () => {
     const DEPOSIT_CURVE = [
       { date: "2026-01-01", value: 100_000 },
@@ -19636,11 +19637,11 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
       />,
     );
     const props = lastChart();
-    expect(props.scenarioOwnBookDelta?.book_n).toBe(3);
+    expect(props.scenarioOwnBookDelta?.book_n).toBe(WIN_DATES.length);
     const seriesSeen = vi
       .mocked(sampleBasisRatios)
       .mock.calls.map((call) => call[0]);
-    expect(seriesSeen).toContainEqual([0.01, 0, 0.005]);
+    expect(seriesSeen.some((series) => series.length === WIN_DATES.length)).toBe(true);
     for (const series of seriesSeen) {
       expect(series.some((r) => r > 0.5)).toBe(false);
     }
@@ -21129,5 +21130,58 @@ describe("ScenarioComposer — the current allocation is read over the scenario'
     expect(lastScenarioMetrics()?.member_count).toBe(1);
     expect(strip().scenarioMetrics?.twr).toEqual(expect.any(Number));
     for (const k of FIGURES) expect(strip().liveMetrics?.[k]).toBeNull();
+  });
+
+  it("the dashes come with their reason, and an ordinary comparison without one", () => {
+    mount("reason", 300);
+    expect(strip().liveMetrics?.twr).toEqual(expect.any(Number));
+    expect(screen.queryByTestId("scenario-no-comparison-note")).not.toBeInTheDocument();
+    setWindow(DAYS[200], DAYS[399]);
+    expect(screen.getByTestId("scenario-no-comparison-note")).toHaveTextContent(
+      "No comparison with your current allocation: one of its keys has no returns for part of this period.",
+    );
+  });
+
+  it("a key that holds money but has no returns yet leaves no current figure either", () => {
+    const base = winUnits([{ id: BOOK_KEY, dates: DAYS }, { id: LATE, dates: DAYS }]);
+    render(
+      <ScenarioComposer
+        payload={makePayload({
+          ...base,
+          perKeyReturnsByApiKeyId: { [BOOK_KEY]: wild },
+          contributingApiKeyIds: [BOOK_KEY],
+          allocatorEligibleApiKeyIds: [BOOK_KEY, LATE],
+          apiKeys: [winApiKey(BOOK_KEY), winApiKey(LATE)],
+        })}
+        allocatorId={`${ALLOCATOR_A}-one-period-unread`}
+        allocatorMandate={null}
+      />,
+    );
+    expect(strip().scenarioMetrics?.twr).toEqual(expect.any(Number));
+    for (const k of FIGURES) expect(strip().liveMetrics?.[k]).toBeNull();
+    expect(screen.getByTestId("scenario-no-comparison-note")).toBeInTheDocument();
+  });
+
+  // U29: without a common window the days cover every selected leg, one with no weight included.
+  it("strategies without a common period get no year-to-date, no 12-month drawdown and no comparison", () => {
+    render(
+      <ScenarioComposer
+        payload={makePayload({
+          ...winUnits([{ id: BOOK_KEY, dates: DAYS.slice(0, 150) }, { id: LATE, dates: DAYS.slice(200) }]),
+          apiKeys: [winApiKey(BOOK_KEY), winApiKey(LATE)],
+        })}
+        allocatorId={`${ALLOCATOR_A}-one-period-disjoint`}
+        allocatorMandate={null}
+      />,
+    );
+    const { scenarioMetrics, liveMetrics } = strip();
+    expect(scenarioMetrics?.twr).toEqual(expect.any(Number));
+    expect(scenarioMetrics?.ytd_twr).toBeNull();
+    expect(scenarioMetrics?.max_drawdown_12m).toBeNull();
+    expect(scenarioMetrics?.portfolio_daily_returns).toBeUndefined();
+    expect(liveMetrics?.twr).toBeNull();
+    expect(screen.getByTestId("scenario-no-comparison-note")).toHaveTextContent(
+      "the selected strategies share no common period",
+    );
   });
 });

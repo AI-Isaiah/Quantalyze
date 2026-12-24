@@ -546,7 +546,7 @@ describe("KpiStrip — scenario delta names its baseline (170.1-03)", () => {
     const pill = scenarioPill({ ...SCENARIO_IMPROVEMENT, sharpe: null }, "Sharpe");
     expect(figureOf(pill).textContent).toBe("—");
     expect(suffixOf(pill).textContent).toBe("vs current allocation");
-    expect(pill.getAttribute("aria-label")).toBe("Sharpe delta vs current allocation: — (no change)");
+    expect(pill.getAttribute("aria-label")).toBe("Sharpe delta vs current allocation: — (not available)");
   });
 
   it("aria-label reads '{label} delta vs current allocation: {delta} ({sign})' and the title 'Current allocation: {live value}'", () => {

@@ -4205,11 +4205,44 @@ export function ScenarioComposer({
   // reads the silent em-dash and no later consumer of this object can paint an
   // interim-basis value. When the last leg settles Sharpe renders once, on the
   // final basis. Max drawdown and the rest are basis-invariant and stay raw.
-  // The two calendar cells (311 D-02) read the unrounded daily series.
+  // The two calendar cells (311 D-02) read the unrounded daily series. With no common window
+  // its days cover every selected leg, one with no weight included (U29), so it cannot say
+  // which period the return covers: no calendar figure, and no days for the strip.
   const blendCalendarFigures = useMemo(
-    () => calendarFigures(scenarioMetrics.portfolio_daily_returns ?? []),
-    [scenarioMetrics.portfolio_daily_returns],
+    () => calendarFigures(coverageWindow ? (scenarioMetrics.portfolio_daily_returns ?? []) : []),
+    [scenarioMetrics.portfolio_daily_returns, coverageWindow],
   );
+  // Every comparison with the current allocation (the strip, the footer, the "vs Your Allocation"
+  // panel) reads it over the scenario's own window, never its whole record. Null leaves every
+  // live figure empty, so they print a dash: a key does not cover the window, a key that holds
+  // money has no returns at all, or the strategies share no window.
+  const currentAllocation = useMemo(() => {
+    const contributing = new Set(payload.contributingApiKeyIds ?? []);
+    const missingKey = (payload.allocatorEligibleApiKeyIds ?? []).some(
+      (id) => !contributing.has(id) && (equityByApiKeyId[id] ?? 0) > 0,
+    );
+    if (!payload.bookEntryGateSatisfied || !coverageWindow || missingKey) return null;
+    return currentAllocationOver(perKeyAdapterOutput, {
+      ...coverageWindow,
+      last_day: blendCalendarFigures.last_day,
+    });
+  }, [
+    payload.bookEntryGateSatisfied,
+    payload.contributingApiKeyIds,
+    payload.allocatorEligibleApiKeyIds,
+    equityByApiKeyId,
+    perKeyAdapterOutput,
+    coverageWindow,
+    blendCalendarFigures.last_day,
+  ]);
+  // The reason beside those dashes. A scenario without a figure of its own has nothing to compare.
+  const noComparisonReason =
+    !payload.bookEntryGateSatisfied || currentAllocation !== null || scenarioMetrics.n <= 0
+      ? null
+      : coverageWindow
+        ? "one of its keys has no returns for part of this period"
+        : "the selected strategies share no common period";
+
   const gatedBlendMetrics = useMemo<KpiStripMetrics>(
     () => ({
       ...scenarioMetrics,
@@ -4224,8 +4257,9 @@ export function ScenarioComposer({
       sortino: legsPending
         ? null
         : gatedValue(scenarioMetrics.sortino, blendGateState),
+      portfolio_daily_returns: coverageWindow ? scenarioMetrics.portfolio_daily_returns : undefined,
     }),
-    [scenarioMetrics, blendCalendarFigures, blendGateState, legsPending],
+    [scenarioMetrics, blendCalendarFigures, blendGateState, legsPending, coverageWindow],
   );
   // ONE muted caption: the withheld reason, or the short-track note. Absent for
   // a full record, an unknown record, and an empty blend (nothing to explain).
@@ -4327,12 +4361,8 @@ export function ScenarioComposer({
 
   // PEER-05 (Phase 42) — the blend-vs-live-book signed delta on the sample basis
   // at the blend's periodsPerYear (like-for-like legs; #597 BLEND-01). The
-  // own-book leg recomputes the live book's Sharpe/Sortino/maxDD via
-  // `sampleBasisRatios` on the OWN-BOOK DAILY RETURNS — the payload's persisted
-  // flow-neutral returns (`baselineEquityDailyReturns`, Phase 167.1.2 plan 11,
-  // D-06). They used to be level ratios of the $-curve (value[i]/value[i-1] − 1),
-  // which read a deposit or a withdrawal as a return. NOT `liveBaselineMetrics`
-  // (a different/population basis). BLEND-01: the book leg is annualized at the
+  // allocation leg is `currentAllocation` (the keys at their current weights over the
+  // scenario's window), recomputed via `sampleBasisRatios` at the
   // SAME `blendBasis` the engine used for the blend
   // leg (`scenarioMetrics`), so the delta stays like-for-like in BASIS at 365 as
   // well as 252 — a crypto book's blend and own-book legs both ride √365. Each
@@ -4376,18 +4406,15 @@ export function ScenarioComposer({
     }
     // One observation is not a Sharpe or Sortino worth showing.
     if (bookReturns.length < 2) return undefined;
-    const book = sampleBasisRatios(bookReturns, blendBasis);
+    // The allocation side is the current allocation over the scenario's window, as on the strip.
+    // The composed record still decides whether there is a book, and gates the Sharpe below.
+    const bookInWindow = (currentAllocation?.portfolio_daily_returns ?? []).map((d) => d.value);
+    const book = sampleBasisRatios(bookInWindow, blendBasis);
     // Blend ratios are the engine's already-rounded sample-basis output at the
     // SAME `blendBasis` — the SAME FORMULA as `book` (which `sampleBasisRatios`
     // rounds identically at that basis), so the subtraction is like-for-like in
-    // BASIS. The two legs do NOT necessarily span
-    // the SAME calendar window, though: the blend leg is the engine's overlap
-    // window (`scenarioMetrics.n` obs from the constituents' include-from dates),
-    // while the book leg is the allocator's full live-book equity history
-    // (`bookReturns.length` obs), generally a different/longer range. We therefore
-    // disclose BOTH counts (blend_n + book_n) so the reader sees the window
-    // difference rather than inferring full comparability from the shared formula
-    // (WR-02 honesty fix).
+    // BASIS. Both cover the scenario's window; a weekday record has fewer observations in it than
+    // a daily one, so both counts are disclosed (blend_n + book_n).
     const blendSharpe = scenarioMetrics.sharpe;
     const blendSortino = scenarioMetrics.sortino;
     const blendMaxDD = scenarioMetrics.max_drawdown;
@@ -4411,7 +4438,7 @@ export function ScenarioComposer({
       sortino: legsPending ? null : sub(blendSortino, book.sortino),
       max_dd: sub(blendMaxDD, book.max_drawdown),
       blend_n: scenarioMetrics.n,
-      book_n: bookReturns.length,
+      book_n: bookInWindow.length,
       ...(legsPending
         ? {}
         : {
@@ -4431,6 +4458,7 @@ export function ScenarioComposer({
   }, [
     baselineEquityDailyReturns,
     ownBookUnreadable,
+    currentAllocation,
     blendRecord,
     scenarioMetrics.n,
     scenarioMetrics.sharpe,
@@ -4594,22 +4622,6 @@ export function ScenarioComposer({
     : deltaRecords !== undefined
       ? gateAnnualized(deltaRecords.book)
       : "null";
-  // Every "vs current allocation" comparison (this strip and the footer) reads the current
-  // allocation over the scenario's own period, never its whole record. Null (a key does not
-  // cover the period, or no book) leaves every live figure empty, so the strip prints a dash.
-  const { effective_start: periodStart, effective_end: periodEnd } = scenarioMetrics;
-  const periodLastDay = blendCalendarFigures.last_day;
-  const currentAllocation = useMemo(
-    () =>
-      payload.bookEntryGateSatisfied
-        ? currentAllocationOver(perKeyAdapterOutput, {
-            start: periodStart,
-            end: periodEnd,
-            last_day: periodLastDay,
-          })
-        : null,
-    [payload.bookEntryGateSatisfied, perKeyAdapterOutput, periodStart, periodEnd, periodLastDay],
-  );
   const gatedLiveMetrics = useMemo<KpiStripMetrics>(
     () => ({
       ...(currentAllocation ?? NO_CURRENT_ALLOCATION),
@@ -6149,6 +6161,11 @@ export function ScenarioComposer({
         {/* Phase 213 decision (d), UI-SPEC 4.3: the caption's verdict reads
             `blendRecord`, built at `blendBasis`, so while any leg's probe is open its
             text is basis-dependent. Silent until the last leg settles. */}
+        {noComparisonReason !== null && (
+          <p data-testid="scenario-no-comparison-note" className="px-4 pb-3 text-xs text-text-muted">
+            No comparison with your current allocation: {noComparisonReason}.
+          </p>
+        )}
         {blendGateNote !== null && !legsPending && (
           <p
             data-testid="scenario-figure-gate-note"
@@ -6984,6 +7001,7 @@ export function ScenarioComposer({
         committableCount={scenario.draft.addedStrategies.length}
         deltaSummary={deltaSummary}
         pending={legsPending}
+        noComparisonReason={noComparisonReason}
         legMissing={engineSet.strategies.some(
           (s) => engineState.selected[s.id] && s.daily_returns.length === 0,
         )}
