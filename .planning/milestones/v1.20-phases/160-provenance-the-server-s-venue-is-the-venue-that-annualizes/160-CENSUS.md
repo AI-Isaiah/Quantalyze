@@ -97,7 +97,7 @@ nothing exists.
 
 | api_key_id | exchange | attested_venue | created_on | linked_single | linked_composite | wizard_carriage |
 | --- | --- | --- | --- | --- | --- | --- |
-| fe3057e5-e284-4b8f-92f1-2d1a6a9a7bfc | mt5 | mt5 | 2026-08-13 | true | false | true |
+| <key id> | mt5 | mt5 | 2026-08-13 | true | false | true |
 | 136ad336-c145-4c52-9130-7409e40f1540 | mt5 | mt5 | 2026-08-21 | true | false | true |
 
 Both are MT5 and both arrived attested. ⚠️ **This does NOT mean the hole is closed** — see

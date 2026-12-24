@@ -394,6 +394,21 @@ other lines are DM Sans `text-caption` (12 to 13 px), while the pill (`text-xs`)
 move to `text-caption`, after checking every surface that mounts the component, and DESIGN.md's
 typography stays one tier per role.
 
+### ROLEWALK-LEFTOVERS-01 — what the Phase 311 role walk found and did not fix (booked 2026-12-23, re-checked on main 2026-12-24, Phase 311)
+
+All of it predates Phase 311.
+
+- [ ] **The Organizations tab cannot work for anyone (founder decision: hide it, remove it or build it).**
+  Measured on PROD 2026-12-23: no INSERT policy on `organizations` or `organization_invites`, and
+  `org_members_insert` needs an admin the organization cannot have yet. `OrganizationTab.tsx` drops the
+  refused invite read and prints that there are no invitations.
+- [ ] **The daily alert digest never runs.** Vercel's cron calls `/api/alert-digest` with GET; the route
+  exports only POST. It has no mail channel either. Remove it, or fix it once a channel exists.
+- [ ] **"The founder will reach out within 24 hours"** after a call request (`RequestCallModal.tsx`), where
+  every other promise says 48 (founder decision).
+- [ ] **"Return over 6M" on the allocation's equity curve counts deposits and withdrawals**
+  (`EquityChart.tsx`, `periodReturn`). Phase 293 owns the fix.
+
 ### SECURITY-TXT-EXPIRES-01 — `security.txt` Expires lapses on 2027-11-01 and nothing renews it (booked 2026-10-07, Phase 164.6.6.3.5; re-booked 2026-12-07, Phase 285)
 
 **Why it is open.** `public/.well-known/security.txt` carries `Expires: 2027-11-01T00:00:00.000Z`.
@@ -3204,6 +3219,23 @@ It runs the marker query first and reports counts only.
 **Reading.** `_fetch_spot_rows` (`allocator_positions.py`) and `_price_wallet_totals` (`equity_reconstruction.py`) skip every balance at or below 0. A Bybit account that borrowed USDT, or a Binance futures account in Multi-Assets Mode whose USDT went negative against BTC collateral, shows the full collateral and not the debt, and the poll reports success. The derive anchor counts the debt with its sign, so the Binance mark refuses `wallet_basis_mismatch` every night: loud, under a name that points elsewhere. Every reader of `allocator_holdings` assumes a positive spot value, so a signed row needs a look at each of them.
 
 **Owner / Trigger:** the first key with a negative coin balance. **Closed when:** the holdings and the mark count a debt with its sign, or name it.
+
+### 309-BENCHMARK-PAIR-AFTER-TINY-DAY — the first return after nearly empty days is compared with BTC's move over all of them (booked 2026-12-24, Phase 309 review, a displayed figure, MEDIUM)
+
+**Reading.** A day on a nearly empty account (`tiny_base_days`, 188 D-02) has no return, but its level still counts (`apply_marks` rule 15). So the next return covers only the time since the last mark. The benchmark side takes the time since the last RETURN: `_interval_matched_benchmark` (`analytics-service/services/metrics.py`) compounds BTC over every day since then and calls the pair complete.
+
+**Example.** Returns on 1 and 5 January, 2 to 4 January nearly empty. BTC makes +2 % on each of 2, 3 and 4 January and +1 % on 5 January. The strategy's +1 % of 5 January, one day, is compared with BTC's +7.18 %, four days, instead of +1 %.
+
+**Where.** Correlation, alpha, beta and the other figures against BTC, for single keys and composites:
+- Engine: days from the first stored mark on. `analytics_runner.py` and `run_stitch_composite_job` hand such a day on without a row. A nearly empty day before the first mark keeps an empty (NaN) row and pairs correctly.
+- Factsheet: `alignCoveredReturns` (`src/lib/factsheet/align.ts`) reads stored rows only, so both kinds of day are affected, for every comparator.
+- Not checked: the other callers of `alignCoveredReturns` (`scenario-benchmark.ts`, `AlphaBetaDecomposition.tsx`, `native-to-usd.ts`) and the portfolio's own pairing (`interval_matched_benchmark_pair`).
+
+A return after ordinary days without a mark is right as it is: it does span them (`covered_days`).
+
+**Do not** give a nearly empty day a 0 % row to repair the pairing: 188 D-02 forbids that return.
+
+**Owner / Trigger:** its own change after the 155.2 freeze (P-12) ends, because it can move MT5 figures. **Closed when:** the engine and the factsheet leave such an interval out of the pairing, or pair it with BTC over the time the return covers, with one test each for a single key and a composite in which BTC moves on the nearly empty days.
 
 ## Phase 167.2.1.1.1 (NAVMTM) — routed items (logged 2026-10-26)
 

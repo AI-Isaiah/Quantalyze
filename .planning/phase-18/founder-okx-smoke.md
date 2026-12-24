@@ -56,7 +56,7 @@ requirement: FIX-02
 | encrypted_key fingerprint | `a57695c9` (last 8 hex chars of `sha256(api_keys.api_key_encrypted)` — fingerprint only) |
 | encrypted_key length | 268 bytes (Fernet ciphertext shape — matches expected envelope size) |
 | envelope encryption present | yes — `dek_encrypted` 140 bytes; `kek_version=1` |
-| api_key_id | `5ece5214-29ab-481c-8484-7cb74f32de2b` |
+| api_key_id | `<key id>` |
 | api_keys.is_active | true |
 | api_keys.label | `Read-key (Phase 18 founder smoke)` |
 | api_keys.exchange | okx |
