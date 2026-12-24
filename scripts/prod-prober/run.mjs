@@ -5632,7 +5632,7 @@ export async function selfTest() {
       pass =
         expect(
           !String(d.detail).includes("python3: command not found"),
-          "and does NOT echo raw ssh stdout — only the PROBE line and one stderr line may leave this arm",
+          "and does NOT echo raw ssh stdout beside a stderr message — stdout is quoted only when stderr is empty",
         ) && pass;
       pass =
         expect(
@@ -5806,8 +5806,8 @@ export async function selfTest() {
         expect(r.exitCode === 0, `the probe ran green against ok.txt (got ${r.exitCode})`) &&
         expect(capture.length === 1, `exactly ONE railway ssh spawn (got ${capture.length}) — every extra call into the container is another chance to wedge the terminal`) &&
         expect(
-          argv[0] === "ssh" && String(argv[argv.indexOf("--") + 1]).startsWith("python3 "),
-          `the argv is a single ssh exec of python3 (${JSON.stringify(argv.slice(0, 9))})`,
+          argv[0] === "ssh" && String(argv[argv.indexOf("--") + 1]).startsWith("HOME=/config python3 "),
+          `the argv is a single ssh exec of python3 with the HOME that holds mt5linux (${JSON.stringify(argv.slice(0, 9))})`,
         ) &&
         // ⛔ THE ARM'S ONLY DEFENCE AGAINST A COMMAND THAT NEVER RUNS.
         // Railway CLI 4.36.1 JOINS every word after `--` with spaces and hands

@@ -200,7 +200,7 @@ export const REMEDIES = {
   "mt5-ipc-timeout":
     "The bridge IS ATTACHED but the terminal is NOT ANSWERING (-10005). Two known causes read identically on this transcript, and it cannot tell them apart: the modal-login-dialog wedge, PERSISTED with the Wine prefix on the named volume and unaffected by a redeploy; and the account-switch wedge measured 2026-09-21, a PROCESS state where the terminal's own console was clean and the Alerts tab was empty even though it was not answering. Do this in order: first, recycle the gateway's terminal process. The analytics service's MT5 session monitor attempts that recycle automatically when its own poll reads -10005 (`_escalate_ipc_fault` in analytics-service/services/mt5_relogin.py, polling every MT5_SESSION_POLL_INTERVAL_S), so read its log for the verdict before acting by hand. A recycle is unattended and cannot make the dialog cause worse, but it is not instant. Measured: 2.0 s to authorized for the 2026-09-21 manual restart; on the 2026-09-25 kill-and-relaunch spike, 86 s from the kill to logged in (run 1), and about 4m45s to a relaunched terminal when the relaunch waited for the next caller (run 2). If -10005 returns, open the gateway's VNC console and clear the MODAL LOGIN DIALOG by completing any login; a redeploy does NOT fix that cause, because the dialog and the Wine prefix live on the persistent volume and come straight back. See the -10005 differential-diagnosis section in docs/runbooks/mt5-go-live.md for the full procedure. A transient reading is possible while a real validate call holds the terminal's IPC bridge, so a SECOND consecutive hourly hit is the confirmation.",
   "mt5-ssh-transport":
-    "railway ssh did not return a PROBE line, so the terminal was never reached and nothing about it was measured. Check, in order: the RAILWAY_API_TOKEN's scope (it must be the WORKSPACE/account slot — the CLI's project-slot token is refused by `railway ssh`), then the project / environment / service variables, then the gateway container's own state in Railway.",
+    "railway ssh did not return a PROBE line, so the terminal was never reached and nothing about it was measured. If the row's stdout shows an error from python3 or the shell, the command ran inside the gateway container: fix that error, the token is fine. A connection banner alone proves nothing. Otherwise check, in order: the RAILWAY_API_TOKEN's scope (it must be the WORKSPACE/account slot — the CLI's project-slot token is refused by `railway ssh`), then the project / environment / service variables, then the gateway container's own state in Railway.",
   "mt5-probe-timeout":
     "The PROBER's own 120 s transport budget elapsed before railway ssh returned — this is our instrument's timeout, NOT the terminal's -10005 IPC timeout, and it says nothing about the terminal. Check the Railway relay and the gateway container, then re-run.",
   "mt5-not-authorized":
@@ -212,6 +212,20 @@ export const REMEDIES = {
 // ---------------------------------------------------------------------------
 // Classification (PURE — the whole reason fixtures can drive it)
 // ---------------------------------------------------------------------------
+
+/**
+ * The first line of a stdout that carried no PROBE line, plus the last one when
+ * it differs: a Python traceback names its error on the LAST line. Each is
+ * capped at 200 characters. The seam has already redacted the token.
+ */
+function stdoutSummary(stdout) {
+  const lines = String(stdout || "")
+    .split("\n")
+    .map((l) => l.trim().slice(0, 200))
+    .filter(Boolean);
+  if (lines.length === 0) return "<empty>";
+  return lines.length === 1 ? lines[0] : `${lines[0]} … ${lines[lines.length - 1]}`;
+}
 
 /**
  * Classify one `railway ssh` result into at most one defect.
@@ -258,7 +272,8 @@ export function classifyProbe(result) {
     .split("\n")
     .find((l) => l.startsWith("PROBE "));
   const exitPart = `railway ssh exit ${r.status === null || r.status === undefined ? "unknown" : r.status}`;
-  const stderrPart = `stderr: ${String(r.stderr || "").split("\n")[0].trim() || "<empty>"}`;
+  const stderrLine = String(r.stderr || "").split("\n")[0].trim();
+  const stderrPart = `stderr: ${stderrLine || "<empty>"}`;
 
   if (line === undefined) {
     return {
@@ -267,7 +282,9 @@ export function classifyProbe(result) {
       // ⚠️ The exit status is REPORTED, never used as the verdict. An exit 0
       // with no PROBE line is exactly as much of a failure as an exit 255 —
       // the difference mt5-diag.sh's `| grep` pipeline throws away.
-      detail: `${exitPart}, no PROBE line; ${stderrPart}`,
+      // With an empty stderr the cause is on STDOUT: the pinned CLI's relay
+      // sends the remote command's stderr there too.
+      detail: `${exitPart}, no PROBE line; ${stderrPart}${stderrLine ? "" : `; stdout: ${stdoutSummary(r.stdout)}`}`,
       info: null,
     };
   }
@@ -480,7 +497,13 @@ export function buildProbeArgv(env) {
     // this now matches it. b64 is [A-Za-z0-9+/=] only, so it cannot break out
     // of either quote layer. Still assembled by CONCATENATION, never a template
     // literal, so the no-interpolation grep keeps working.
-    "python3 -c \"import base64;exec(base64.b64decode('" + b64 + "'))\"",
+    //
+    // ⛔ HOME=/config IS LOAD-BEARING. The gateway image installs `mt5linux` with
+    // a user-level pip, so it lives in /config/.local/lib/python3.11/site-packages
+    // and python3 finds it only when HOME is /config. The bare command worked
+    // until 2026-10-20; on 2026-12-23 it died in the same image with
+    // `ModuleNotFoundError: No module named 'mt5linux'`, and this one answered.
+    "HOME=/config python3 -c \"import base64;exec(base64.b64decode('" + b64 + "'))\"",
   ];
 }
 
