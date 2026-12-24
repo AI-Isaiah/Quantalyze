@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.162.138] - 2026-12-24 — the unused trades upload route is gone, and the reject window names the manager
+
+### Changed
+- **The window for rejecting a strategy names the person who will read the note.** It said "the manager"; it now shows the manager's name and address, as the other admin windows do. The note is still dropped when the window closes, and that is now tested for Cancel, the X and Escape.
+
+### Removed
+- **The unused route `POST /api/trades/upload`**, with its tests, its entry in the proxy's public paths and its audit action `trades.upload`. Nothing called it: the production logs of the last 30 days and the audit trail since April hold no use. It could not work either, because it wrote a column that `trades` does not have.
+
+### Notes
+- The dated `snapshot-only` row for `guard_upload_label` in `scripts/dump-sql-functions.ts` is deleted: the re-dump after 20261224056800 carries the function.
+
 ## [0.133.162.137] - 2026-12-24 — Phase 315 APPPAGES: faults found on the live pages, first of all the hidden figures in a manager's Strategies table
 
 No migration, no figure changes.

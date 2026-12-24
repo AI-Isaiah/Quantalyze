@@ -543,6 +543,8 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
     }
   }
 
+  const rejecting = strategies.find((s) => s.id === rejectId);
+
   // The note is about one strategy, so it never outlives its window.
   function closeReject() {
     setRejectId(null);
@@ -703,9 +705,10 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
         <p className="mb-3 whitespace-normal text-small text-text-secondary [overflow-wrap:anywhere]">
           You are sending back{" "}
           <span className="font-medium text-text-primary">
-            {strategies.find((s) => s.id === rejectId)?.name ?? "a strategy that left this list"}
+            {rejecting?.name ?? "a strategy that left this list"}
           </span>
-          . The manager will see this note on their strategy page.
+          . {personToTell(rejecting?.profiles?.display_name, rejecting?.profiles?.email, "The manager")}{" "}
+          will see this note on their strategy page.
         </p>
         <Textarea
           label="Review note"

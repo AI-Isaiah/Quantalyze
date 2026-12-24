@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AdminTabs,
@@ -282,12 +282,20 @@ describe("AdminTabs — Strategy Review reject surfaces the server error (M-0378
 
   // Phase 315: a cancelled note stayed in the window and could be sent to the
   // manager of the next strategy, and the window did not say which one it was about.
-  it("names the strategy and drops the note when the window closes", async () => {
+  it.each([
+    ["Cancel", () => fireEvent.click(screen.getAllByText("Cancel").at(-1)!)],
+    ["the X", () => fireEvent.click(within(document.querySelector<HTMLElement>("dialog[open]")!).getByLabelText("Close"))],
+    // The browser closes the dialog on Escape and fires `close`.
+    ["Escape", () => fireEvent(document.querySelector("dialog[open]")!, new Event("close"))],
+  ])("names the strategy and its manager, and drops the note when the window closes with %s", async (_label, leave) => {
     const user = userEvent.setup();
     render(
       <AdminTabs
         introRequests={[]}
-        pendingStrategies={[STRAT, { ...STRAT, id: "st-3", name: "Gamma Strat" }]}
+        pendingStrategies={[
+          { ...STRAT, profiles: quantBob },
+          { ...STRAT, id: "st-3", name: "Gamma Strat", profiles: { display_name: "Quant Eve", email: "owner-eve@example.test" } },
+        ]}
         pendingAllocators={[]}
         pendingManagers={[]}
       />,
@@ -296,12 +304,16 @@ describe("AdminTabs — Strategy Review reject surfaces the server error (M-0378
     const dialogText = () => document.querySelector("dialog[open]")!.textContent;
 
     fireEvent.click(screen.getAllByText("Reject")[0]);
-    expect(dialogText()).toContain("You are sending back Beta Strat");
+    expect(dialogText()).toContain(
+      "You are sending back Beta Strat. Quant Bob (owner-bob@example.test) will see this note",
+    );
     fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "About Beta" } });
-    fireEvent.click(screen.getAllByText("Cancel").at(-1)!);
+    leave();
 
     fireEvent.click(screen.getAllByText("Reject")[1]);
-    expect(dialogText()).toContain("You are sending back Gamma Strat");
+    expect(dialogText()).toContain(
+      "You are sending back Gamma Strat. Quant Eve (owner-eve@example.test) will see this note",
+    );
     expect(screen.getByLabelText("Review note")).toHaveValue("");
   });
 });

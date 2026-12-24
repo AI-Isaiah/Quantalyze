@@ -392,15 +392,8 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
-  {
-    name: "guard_upload_label",
-    side: "snapshot-only",
-    capturedAt: "2026-12-24",
-    clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
-    reason:
-      "Phase 305 ACCESSLOCK defines the trigger function that keeps the label of an uploaded strategy in migration 20261224056800_upload_keeps_its_label.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
-  },
+  // ⭐ 2026-12-24: the Phase 305 ACCESSLOCK row (`guard_upload_label`, `snapshot-only`, captured the same day) is DELETED:
+  // the re-dump taken after 20261224056800 applied to PROD is on main, so the function is in supabase/schema/baseline.sql.
   // ⭐ 2026-12-23: the three Phase 305 ACCESSLOCK PR-2 rows (`clear_verification_credentials`,
   // `guard_strategy_reference` and `is_intro_requester_of_caller`, `snapshot-only`, captured the same
   // day) are DELETED: the re-dump taken after 20261223030000 and 20261223040000 applied to PROD landed
