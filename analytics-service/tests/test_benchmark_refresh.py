@@ -222,6 +222,14 @@ def table(monkeypatch: pytest.MonkeyPatch) -> _FakeTable:
     return fake
 
 
+@pytest.fixture(autouse=True)
+def price_check(monkeypatch: pytest.MonkeyPatch) -> AsyncMock:
+    """The price check that follows the refresh asks outside sources: never here."""
+    mock = AsyncMock(return_value=None)
+    monkeypatch.setattr(cron_mod.daily_prices, "check_daily_prices", mock)
+    return mock
+
+
 @pytest.fixture
 def client(table: _FakeTable) -> Iterator[TestClient]:
     app = build_test_app(cron_mod.router)
@@ -622,8 +630,36 @@ def test_deadline_sits_below_the_typescript_seam_budget():
     match = re.search(r'"benchmark-refresh":\s*\{\s*timeoutMs:\s*([\d_]+)', source)
     assert match, 'SEAM_BUDGETS["benchmark-refresh"].timeoutMs not found'
     budget_ms = int(match.group(1).replace("_", ""))
+    total_ms = cron_mod._BENCHMARK_REFRESH_TOTAL_S * 1000
+    assert 0 < total_ms <= budget_ms - 10_000, (total_ms, budget_ms)
+    # The price check that follows the refresh gets at least 10 s of the total.
     deadline_ms = cron_mod._BENCHMARK_REFRESH_DEADLINE_S * 1000
-    assert 0 < deadline_ms <= budget_ms - 10_000, (deadline_ms, budget_ms)
+    assert 0 < deadline_ms <= total_ms - 10_000, (deadline_ms, total_ms)
+
+
+@pytest.mark.parametrize(
+    "outcome", [{"return_value": (None, True)}, {"side_effect": RuntimeError("boom")}]
+)
+def test_the_price_check_runs_even_when_the_btc_refresh_fails(
+    client, monkeypatch, price_check, outcome
+):
+    """ETH, gold, US 10Y and S&P closes must not be lost on a night BTC fails, and the
+    check must not turn that night's 500 into anything else."""
+    _patch(monkeypatch, **outcome)
+
+    assert client.post(ROUTE).status_code == 500
+
+    price_check.assert_awaited_once()
+    assert price_check.await_args.args == (_TODAY,)
+    assert price_check.await_args.kwargs["timeout_s"] >= 10
+
+
+def test_the_price_check_runs_after_a_good_refresh(client, monkeypatch, price_check):
+    _patch(monkeypatch, return_value=(_returns_ending(_yesterday()), False))
+
+    assert client.post(ROUTE).status_code == 200
+
+    price_check.assert_awaited_once()
 
 
 def test_today_is_read_once_before_the_fetch(client, monkeypatch, table):

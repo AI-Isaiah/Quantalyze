@@ -92,6 +92,10 @@ class KeySubmissionRequest:
     flow_type: FlowType
     source: Source
     context: dict[str, Any]
+    # True only when the worker loaded the credentials from `api_keys` itself, so
+    # the key passed the strict check when it was connected. Read by the exchange
+    # adapters' `validate`. ⛔ Never derive it from `context` (request body).
+    stored_key: bool = False
 
 
 @dataclass
