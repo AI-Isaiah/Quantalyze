@@ -2930,6 +2930,17 @@ export function ScenarioComposer({
 
   // SFH-1 — added-strategy id → true when the leg is native but could not be
   // priced (left out of the blend). Same narrow-projection idiom as above.
+  /** The added strategies this viewer cannot open, from the book payload or the returns route. */
+  const closedByRef = useMemo<Record<string, boolean>>(
+    () =>
+      Object.fromEntries(
+        scenario.draft.addedStrategies.map((a) => [
+          a.id,
+          closedById[a.id] === true || strategyById.get(a.id)?.strategy.closed === true,
+        ]),
+      ),
+    [scenario.draft.addedStrategies, closedById, strategyById],
+  );
   const addedNativeUnpricedByRef = useMemo<Record<string, boolean>>(() => {
     const out: Record<string, boolean> = {};
     for (const [id, meta] of Object.entries(addedStrategyMetadataLookup)) {
@@ -6827,6 +6838,7 @@ export function ScenarioComposer({
           addedProvenanceByRef={addedProvenanceByRef}
           addedReturnsUnitByRef={addedReturnsUnitByRef}
           addedNativeUnpricedByRef={addedNativeUnpricedByRef}
+          closedByRef={closedByRef}
           addedMetricsByRef={addedMetricsByRef}
           onToggle={scenario.toggleHolding}
           onSetWeight={handleWeightChange}
@@ -7289,6 +7301,8 @@ interface CompositionListProps {
    * LEFT OUT. Swaps the "Blended in USD" line for a muted note saying so.
    */
   addedNativeUnpricedByRef: Record<string, boolean>;
+  /** Added strategies this viewer cannot open: the row says so and has no factsheet link. */
+  closedByRef: Record<string, boolean>;
   /**
    * Phase 152 SCEN-03 — added-strategy id → the in-memory metrics the row's
    * detail panel renders. A NARROW `{cagr, sharpe}` projection of the parent's
@@ -7434,6 +7448,7 @@ function CompositionList({
   addedProvenanceByRef,
   addedReturnsUnitByRef,
   addedNativeUnpricedByRef,
+  closedByRef,
   addedMetricsByRef,
   onToggle,
   onSetWeight,
@@ -8752,7 +8767,12 @@ function CompositionList({
                       `metricsAbsent`: an in-flight fetch has the same two nulls
                       and must not be described, and NEITHER may a failed one —
                       see the sibling note below (C-4). */}
-                  {metricsAbsentSettled && (
+                  {closedByRef[a.id] && (
+                    <p className="mt-2 text-xs text-text-muted">
+                      This strategy is no longer published.
+                    </p>
+                  )}
+                  {metricsAbsentSettled && !closedByRef[a.id] && (
                     <p className="mt-2 text-xs text-text-muted">
                       No computed metrics for this strategy — open the factsheet
                       for detail.
@@ -8784,7 +8804,7 @@ function CompositionList({
                       remove + re-add retry (WR-01) really does re-fire the
                       fetch. No red: a failure to load is still absence, and
                       absence is not an error (DESIGN.md gates). */}
-                  {metricsUnavailable && (
+                  {metricsUnavailable && !closedByRef[a.id] && (
                     <p className="mt-2 text-xs text-text-muted">
                       We could not load metrics for this strategy right now.
                     </p>
@@ -8795,12 +8815,14 @@ function CompositionList({
                       control lives server-side in the factsheet's own two-lane
                       selection — this is an href for an id the viewer's draft
                       already contains, never a disclosure. */}
-                  <Link
-                    href={buildFactsheetHref(a.id, { key: "allocations" })}
-                    className="mt-3 inline-block text-sm text-accent transition-colors hover:text-accent-hover"
-                  >
-                    View factsheet →
-                  </Link>
+                  {!closedByRef[a.id] && (
+                    <Link
+                      href={buildFactsheetHref(a.id, { key: "allocations" })}
+                      className="mt-3 inline-block text-sm text-accent transition-colors hover:text-accent-hover"
+                    >
+                      View factsheet →
+                    </Link>
+                  )}
                 </div>
               )}
               {/* Phase 147 / SCEN-01 — the excluded-from-blend note, keyed off

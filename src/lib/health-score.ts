@@ -32,9 +32,9 @@ function freshnessScore(computedAt: string | null): number {
   return 25;
 }
 
-function trackRecordScore(startDate: string | null): number {
-  if (!startDate) return 0;
-  const months = (Date.now() - new Date(startDate).getTime()) / (1000 * 60 * 60 * 24 * 30);
+function trackRecordScore(recordDays: number | null): number {
+  if (recordDays == null) return 0;
+  const months = recordDays / 30;
   if (months >= 24) return 100;
   if (months >= 12) return 80;
   if (months >= 6) return 60;
@@ -73,12 +73,13 @@ function winRateScore(analytics: StrategyAnalytics): number {
 
 export function computeHealthScore(
   analytics: StrategyAnalytics,
-  startDate: string | null,
+  /** Days the strategy's own record covers (`rowRecord().spanDays`), null when unknown. */
+  recordDays: number | null,
   weights: WeightConfig = DEFAULT_WEIGHTS,
 ): number {
   const scores = {
     freshness: freshnessScore(analytics.computed_at),
-    trackRecord: trackRecordScore(startDate),
+    trackRecord: trackRecordScore(recordDays),
     sharpe: sharpeScore(analytics.sharpe),
     drawdown: drawdownScore(analytics.max_drawdown),
     winRate: winRateScore(analytics),

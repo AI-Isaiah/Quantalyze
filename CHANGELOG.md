@@ -15,6 +15,8 @@ From the production role walk of 2026-12-22, problems 1 and 4. No migration. No 
 - **The compare table shows the whole scenario.** It had no returns for a strategy that is not in the allocation and printed the remaining ones as if they were the scenario. It now loads them, prints no figure until they are in, and each column says how many selected strategies or keys it leaves out, one that is no longer available included.
 - **A selected strategy without returns changes no figure.** It still set the day basis (365 instead of 252), and in a scenario without a common period it halved the others' days. Composer, shared page and compare table now leave it out in the same way. The same holds for a strategy that was taken down. One whose data could not be loaded keeps the 365 basis in the composer, as decided in Phase 213.
 - **A database error no longer reads as "this strategy is gone".** The returns route answered 404 for a failed read; it answers 500.
+- **A scenario says when a strategy in it is no longer published**, and offers no factsheet link for it.
+- **The health badge in the strategy grid counts the track record.** A quarter of the score came from a start date nothing fills, so it was 0 for every strategy. A one-year record adds 20 points, two years add 25.
 - **More than five added strategies load.** `GET /api/strategies/[id]/returns` shared the 5 per minute budget of sensitive writes, so the sixth failed on every reload. It has its own limit of 60 per minute.
 - **The shared page no longer sends the name of a strategy that has no published returns.** It is counted, not named.
 
