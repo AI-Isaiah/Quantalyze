@@ -2948,17 +2948,28 @@ COMMENT ON FUNCTION "public"."claim_compute_jobs_with_priority"("p_batch_size" i
 
 
 
-CREATE OR REPLACE FUNCTION "public"."cleanup_abandoned_wizard_drafts"() RETURNS TABLE("deleted_drafts" integer, "swept_keys" integer)
+CREATE OR REPLACE FUNCTION "public"."cleanup_abandoned_wizard_drafts"() RETURNS TABLE("deleted_drafts" integer, "swept_keys" integer, "blocked_drafts" "uuid"[], "stopped_early" boolean)
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
     SET "lock_timeout" TO '3s'
+    SET "enable_seqscan" TO 'off'
     AS $$
 DECLARE v_candidate_keys uuid[];
   v_key uuid;
+  v_drafts uuid[];
+  v_edited uuid[];
+  v_draft record;
+  v_started timestamptz := clock_timestamp();
 BEGIN
-  -- 0. Lock the abandoned drafts first. A save that holds one is waited for, and steps 1 and 2, new statements with a
-  --    fresh snapshot, then see what it wrote.
-  PERFORM 1 FROM strategies s WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days' ORDER BY s.id FOR UPDATE;
+  -- 0. Choose the drafts of this run, at most 50 per owner, at random: the first of every owner, then the second ones, each round in
+  --    random order. Then lock them. A save that holds one is waited for, and steps 1 and 2, new statements with a fresh
+  --    snapshot, then see what it wrote.
+  SELECT array_agg(c.id ORDER BY c.nth_of_owner, random()) INTO v_drafts FROM (
+    SELECT s.id, row_number() OVER (PARTITION BY s.user_id ORDER BY random()) AS nth_of_owner FROM strategies s
+     WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days'
+    ) c
+     WHERE c.nth_of_owner <= 50;
+  PERFORM 1 FROM strategies s WHERE s.id = ANY(v_drafts) ORDER BY s.id FOR UPDATE;
 
   -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys. In both steps a key is a candidate only
   --    when it is NOT OLDER than the draft: a key that was connected before the draft is the owner's account, not a
@@ -2969,26 +2980,51 @@ BEGIN
     FROM strategy_keys sk
     JOIN strategies s ON s.id = sk.strategy_id
     JOIN api_keys k ON k.id = sk.api_key_id AND k.created_at >= s.created_at
-   WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
+   WHERE sk.strategy_id = ANY(v_drafts) AND s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
      AND s.draft_edited_at < now() - interval '30 days';
 
-  -- 2. Atomic single DELETE of the drafts; RETURNING adds single-key api_key_ids. A draft is abandoned when nothing in it
-  --    changed for 30 days: not the row (draft_edited_at, NULL for a strategy that was ever submitted), not its key windows
-  --    (set_wizard_composite_members writes new strategy_keys rows on every save), and, for a composite draft, no new key
-  --    of its owner (add_wizard_composite_key leaves no other trace).
-  WITH doomed AS (
-    DELETE FROM strategies s
+  -- 2. Delete the drafts one by one, each on its own savepoint, and add their single keys. A draft is abandoned when nothing
+  --    in it changed for 30 days: not the row (draft_edited_at, NULL for a strategy that was ever submitted), not its key
+  --    windows (set_wizard_composite_members writes new strategy_keys rows on every save), and, for a composite draft, no
+  --    new key of its owner (add_wizard_composite_key leaves no other trace).
+  --    A row that still names the draft through a foreign key without ON DELETE refuses the delete. That draft is kept and
+  --    named in blocked_drafts, and the others go on. Step 3 finds its key in use. An error of another class ends the run.
+  --    The call has a statement timeout, and passing it would roll back the drafts of all owners. Hence the 4 seconds, and
+  --    query_canceled: a draft that is too heavy to delete is kept and named too.
+  --    The drafts with new key windows are read once, into a list. Asked per draft, the same question read all of strategy_keys
+  --    for each of them.
+  SELECT array_agg(DISTINCT m.strategy_id) INTO v_edited FROM strategy_keys m
+   WHERE m.strategy_id = ANY(v_drafts) AND m.created_at >= now() - interval '30 days';
+  deleted_drafts := 0;
+  blocked_drafts := '{}';
+  stopped_early := false;
+  FOR v_draft IN
+    SELECT s.id, s.api_key_id, s.created_at
+      FROM unnest(v_drafts) WITH ORDINALITY AS c(id, turn)
+      JOIN strategies s ON s.id = c.id
      WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
        AND s.draft_edited_at < now() - interval '30 days'
-       AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days')
+       AND s.id <> ALL(COALESCE(v_edited, '{}'))
        AND (s.api_key_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM api_keys n WHERE n.user_id = s.user_id AND n.created_at >= now() - interval '30 days'))
-     RETURNING s.id, s.api_key_id, s.created_at
-  )
-  SELECT count(*)::int,
-         COALESCE(v_candidate_keys, '{}') || COALESCE(array_remove(array_agg(k.id), NULL), '{}')
-    INTO deleted_drafts, v_candidate_keys
-    FROM doomed d
-    LEFT JOIN api_keys k ON k.id = d.api_key_id AND k.created_at >= d.created_at;
+     ORDER BY c.turn
+  LOOP
+    IF deleted_drafts + cardinality(blocked_drafts) > 0 AND clock_timestamp() > v_started + interval '4 seconds' THEN
+      stopped_early := true;
+      EXIT;
+    END IF;
+    BEGIN
+      DELETE FROM strategies WHERE id = v_draft.id;
+      v_candidate_keys := COALESCE(v_candidate_keys, '{}') || ARRAY(
+        SELECT k.id FROM api_keys k WHERE k.id = v_draft.api_key_id AND k.created_at >= v_draft.created_at);
+      deleted_drafts := deleted_drafts + 1;
+    EXCEPTION WHEN integrity_constraint_violation THEN
+      blocked_drafts := blocked_drafts || v_draft.id;
+    WHEN query_canceled THEN
+      blocked_drafts := blocked_drafts || v_draft.id;
+      stopped_early := true;
+      EXIT;
+    END;
+  END LOOP;
 
   -- 3. Sweep the candidate keys one by one, in id order: skip a key that is in use, LOCK the row of any other, check it
   --    AGAIN, then remove it. A link (strategies.api_key_id or a strategy_keys row) and a holdings row each take a share
@@ -3021,7 +3057,7 @@ END $$;
 ALTER FUNCTION "public"."cleanup_abandoned_wizard_drafts"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() IS 'Nightly, service_role only: deletes wizard drafts that were never submitted and that nobody changed for 30 days (strategies.draft_edited_at, the key windows and, for a composite draft, a newly connected key), and removes the keys that came with them in the same transaction. A key is kept when it is older than the draft, feeds another strategy or has holdings. A removed key with a book history is tombstoned, one without is deleted; swept_keys counts both.';
+COMMENT ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() IS 'Nightly, service_role only: deletes wizard drafts that were never submitted and that nobody changed for 30 days (strategies.draft_edited_at, the key windows and, for a composite draft, a newly connected key), and removes the keys that came with them in the same transaction. A key is kept when it is older than the draft, feeds another strategy or has holdings. A removed key with a book history is tombstoned, one without is deleted; swept_keys counts both. blocked_drafts names the drafts that another row refused to let go, or that hit the statement timeout; they are kept and tried again the next night. One run takes at most 50 drafts of one owner and starts no further one after 4 seconds; stopped_early says that it ran out of time.';
 
 
 
@@ -18772,6 +18808,10 @@ CREATE INDEX "scenarios_allocator_updated_idx" ON "public"."scenarios" USING "bt
 
 
 
+CREATE INDEX "strategies_api_key_idx" ON "public"."strategies" USING "btree" ("api_key_id");
+
+
+
 CREATE INDEX "strategies_fingerprint_gin_idx" ON "public"."strategies" USING "gin" ("fingerprint") WHERE ("fingerprint" IS NOT NULL);
 
 
@@ -18785,6 +18825,10 @@ CREATE UNIQUE INDEX "strategies_user_wizard_session_source_uniq" ON "public"."st
 
 
 COMMENT ON INDEX "public"."strategies_user_wizard_session_source_uniq" IS 'Phase 140.4 / SEAMRIM-03 (review finding C-2). At most one strategies row per (user, wizard_session_id, source) — the double-submit fence for BOTH wizard paths. GUARANTEES: a repeat POST /api/strategies/csv-finalize for the same wizard session raises 23505 and rolls back both the strategies row and the strategy_verifications row (finalize_csv_strategy has no EXCEPTION block), and the pre-existing API-path guarantee is preserved EXACTLY because every API writer sets source=''wizard'' (create_wizard_strategy, add_wizard_composite_key). WHY `source` IS IN THE KEY: src/lib/wizard/localStorage.ts:379-381 restores wizardSessionId UNCONDITIONALLY on source from ONE shared storage key (STORAGE_KEY quantalyze_wizard_state_v1, :51), so an ABANDONED API draft carrying session S is later replayed into the CSV wizard; a two-column (user_id, wizard_session_id) key would make that user''s FIRST legitimate CSV submit collide and — because every retry reuses S — fail PERMANENTLY. Scoping by source removes the cross-source collision at zero cost to the API guarantee. Do NOT "simplify" this back to two columns; strategies.source is NOT NULL so there is no NULL-distinctness hole. user_id LEADS deliberately: wizard_session_id is caller-supplied and a non-tenant-leading unique index is the C-08 cross-tenant leak (see 20260726000225). SUPERSEDES strategies_user_wizard_session_uniq (20260602190000:52-54). Gate: supabase/tests/test_csv_finalize_double_submit.sql.';
+
+
+
+CREATE INDEX "strategy_keys_api_key_idx" ON "public"."strategy_keys" USING "btree" ("api_key_id");
 
 
 
