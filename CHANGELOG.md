@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.133.162.142] - 2026-12-24 — records: Phase 313 is complete; Phases 302, 309 and 311 stay open
+
+Records only. No code, migration or figure changes. It joins the records of four phases: 313 is complete; 302, 309 and 311 stay open.
+
+### Changed
+- Wording of 27 older planning notes tidied; their content is unchanged.
+
+### Notes
+- Phase 313 is booked in the roadmap with its goal and eight success criteria, and closed. Verification passed 8 of 8 at main `f1ea13523`. Shipped with #1637, #1649, #1652 (which contains #1620), #1653, #1655 and #1656.
+- Two deviations are accepted by the orchestrator, not by the founder: some notes about data stand under the figures they qualify instead of in the block under the masthead, and the tear sheet's first line says "Institutional Factsheet".
+- Four founder choices are written down with a recommendation each and stay open: the empty right third beside the later Advanced sections, "Compare strategies" for a visitor, the document frame, and whether Terms should say that days before the live date are not live trading.
+- Known limit: printed with 1 in margins, the charts of My allocation other than the calendar come out at about 6.5 pt. That is calculated, not measured.
+- **Phase 309 is merged and stays open.** Its three PRs are on main: #1599 (v0.133.162.89), #1593 (v0.133.162.118) and #1598 (v0.133.162.129), and so is the follow-up for the nightly outcome batch, #1659 (v0.133.162.126). The part with the deadline of 2027-01-22 is live.
+- **The verification found gaps, and two criteria wait for the founder.** Criteria 1 to 4 hold, and 7 was closed after the report. A Binance key inside a composite leaves its BTC out of its anchor (`309-COMPOSITE-ANCHOR-WITHOUT-BTC`). The outcome route still counts its 365-day limit from today (`309-OUTCOME-EDIT-DATE-LIMIT`). PROD holds no Binance key and one outcome, recorded on 2026-12-23, so neither affects a stored figure.
+- **Not on main:** the days between two keys of a composite, exchange products we do not count, and the status of a transfer are built. The rule for an outcome day without data is not. The first three wait for the founder or for the end of the MT5 freeze, the last for the founder.
+- **Booked:** `309-BENCHMARK-PAIR-AFTER-TINY-DAY`. The first return after days on a nearly empty account is compared with BTC over all of those days, so correlation, alpha and beta can be off, for single keys too. A fix can move MT5 figures and waits until the freeze ends.
+- **Phase 302 NOCAPDAY is recorded and stays open.** Its backend half is on main: #1585 shipped inside #1662 (v0.133.162.124), so a key left out of AUM for having no capital stores the day that started, or null when the day is not known. No page shows the day yet.
+- **Four built PRs wait until the MT5 freeze ends (155.2 plan 14).** #1591 shows the day in the Not in AUM list and also needs #1564. #1607 keeps a healthy small account in AUM when one poll fails, and merges after #1564. #1614 stops the refreshers from calling such an account stale and carries one migration. #1613 corrects the freshness labels.
+- The verification is `human_needed`. Two questions are with the founder: what the Not in AUM line says when no day is known, which is the usual case, and whether an MT5 key that loses everything to exactly 0.00 should be named. No list names it today.
+- The stored day has not been read on production yet.
+- **Phase 311 ROLEWALK is recorded and stays open**, with its context, four plans, summaries, review, security check and verification. On main: the sign-up form (#1610), admin gates, match scores and links (#1608), mail wording (#1606 inside #1641), accepted introductions (inside #1647) and the Admin role question (inside #1650). Open: one scenario figure for author and reader (#1604) and the rest of #1616.
+- `311-VERIFICATION.md` lists nine production checks: three passed, three passed in part, three open.
+- `ROLEWALK-LEFTOVERS-01` in `TODOS.md`: four older problems the walk found and that phase does not fix.
+- Counters: 27 phases, 7 complete, 132 plans, 120 done, 26 %.
+
 ## [0.133.162.141] - 2026-12-24 — Phase 315 APPPAGES: the buttons in the Strategies table no longer cut a figure
 
 No migration, and no figure changes.
