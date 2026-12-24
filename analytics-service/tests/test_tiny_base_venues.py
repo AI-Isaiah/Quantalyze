@@ -12,7 +12,7 @@ The same synthetic account, key C's realized shape, goes through the four REAL c
 
 The account: day 0 funds 100000 (with 250 of P&L), days 1..30 run ordinary P&L, day 31
 withdraws almost everything (NAV 400, P&L +100), and days 32..34 carry P&L +188, -310, -29, so
-their starting NAVs are 400, 588 and 278, each under 5% of the 30-day peak (about 100000).
+their starting NAVs are 400, 588 and 278, each under 1% of the 30-day peak (about 100000).
 
 Hand arithmetic of every expected value: the tiny days are 2026-03-05, 2026-03-06 and
 2026-03-07 (day 32 + 2026-02-01 is 2026-03-05, in a 28-day February). Their P&L is the
@@ -117,7 +117,7 @@ def test_the_fixture_is_the_shape_it_claims() -> None:
     book = _key_c_book()
     assert [_iso(i) for i in (32, 33, 34)] == TINY_DAYS
     assert [float(book.nav[i]) for i in (31, 32, 33, 34)] == [400.0, 588.0, 278.0, 249.0]
-    # each tiny day opens on a level under 5% of 100000 (5000), and the withdrawal day does not
+    # each tiny day opens on a level under 1% of 100000 (1000), and the withdrawal day does not
     assert [float(book.prev[i]) for i in (32, 33, 34)] == [400.0, 588.0, 278.0]
     assert float(book.prev[31]) > 90000
 

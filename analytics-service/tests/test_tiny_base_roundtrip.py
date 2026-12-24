@@ -15,7 +15,7 @@ The first mark's base is its wallet rolled back one day: (400.0 - (-99600.0)) / 
 100000.0 at 2026-03-05. Hand arithmetic of every expected value:
 
 * r(03-06) = (400 - 100000 - (-99600)) / 100000 = 0 / 100000 = 0.0, a real measured day.
-* 03-07: base 400.0 against a 30-day peak of 100000.0, 400 < 0.05 * 100000 = 5000, so tiny.
+* 03-07: base 400.0 against a 30-day peak of 100000.0, 400 < 0.01 * 100000 = 1000, so tiny.
   Its P&L is 588 - 400 - 0 = +188.0 (the old row would be 188/400 = +0.47).
 * 03-08: base 588.0 against the same peak, tiny. P&L 278 - 588 - 0 = -310.0 (old -310/588).
 * 03-09: base 278.0, tiny. P&L 249 - 278 - 0 = -29.0 (old -29/278).

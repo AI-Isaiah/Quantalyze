@@ -8,9 +8,11 @@ is left reads as +47% or -53%. The founder's decisions (2026-11-03): D-03 sets t
 D-02 the treatment (leave the day out of the returns and show it flagged), D-05 excludes a base
 at or below zero (those days stay with the machinery that already handles them).
 
-The rule (D-03)
----------------
-A day ``t`` is tiny-base when its starting NAV ``base`` is positive and under
+The rule (founder 2026-12-23, replacing the 5% of D-03)
+-------------------------------------------------------
+"Let's do 99% redemption as the threshold, or at least 1k in the account", "or in general, at
+least 1k in the account left". A day ``t`` is tiny-base when its starting NAV ``base`` is positive,
+under the unit's floor (``UnitFloors.tiny_base_floor``, 1000 USD) AND under
 ``TINY_BASE_FRACTION`` of the highest end-of-day level over the previous
 ``TINY_BASE_WINDOW_DAYS`` calendar days, the window being the days ``t-30`` through ``t-1``
 inclusive. A calendar day with no level of its own carries the last level before it, so the
@@ -20,8 +22,8 @@ series' first measured day has a ratio of at most 1 and is never tiny.
 Purity
 ------
 Standard library only: no I/O, no logging, no pandas. Every refusal raises ``ValueError`` with
-static text that carries no amount. This module is the only home of 0.05 and 30 in production
-code; every caller imports the constants or calls the two functions.
+static text that carries no amount. This module is the only home of 0.01 and 30 in production
+code (the floor is a unit-sized number, so it lives in ``services.account_unit``); every caller imports the constants or calls the two functions.
 """
 from __future__ import annotations
 
@@ -31,10 +33,13 @@ from collections.abc import Iterable, Mapping
 from datetime import date, timedelta
 from typing import Final
 
-# D-03 (founder 2026-11-03, "Under 5% of the 30-day peak"): the only home of this number.
-TINY_BASE_FRACTION: Final[float] = 0.05
+# Founder 2026-12-23, "99% redemption as the threshold" (D-03 had 5%): the only home of this number.
+TINY_BASE_FRACTION: Final[float] = 0.01
 # D-03: the window length in calendar days, t-30 through t-1 inclusive. The only home of this number.
 TINY_BASE_WINDOW_DAYS: Final[int] = 30
+# Levels are rolled backward in floats, so exactly 1000.00 left can read 999.9999999999999. A base
+# within this share of the peak of a limit is ON it, so not under it; far below a cent.
+_LEVEL_NOISE_REL: Final[float] = 1e-12
 
 
 def _parse_day(value: object) -> date:
@@ -84,15 +89,17 @@ def window_peaks(levels: Mapping[str, float], days: Iterable[str]) -> dict[str, 
     return out
 
 
-def is_tiny_base(base: float, peak: float | None) -> bool:
-    """True when ``base`` is positive and strictly under ``TINY_BASE_FRACTION`` of ``peak``.
+def is_tiny_base(base: float, peak: float | None, floor: float) -> bool:
+    """True when ``base`` is positive, strictly under ``TINY_BASE_FRACTION`` of ``peak`` and
+    strictly under ``floor``, the base's own unit's ``UnitFloors.tiny_base_floor``.
 
     D-05: a base at or below zero is never tiny (those days stay with the existing machinery),
-    a ``None`` peak (no level before the day) is never tiny, and neither is a non-finite base."""
+    a ``None`` peak (no level before the day) is never tiny, and neither is a non-finite base.
+    A base on a limit up to float noise is not under it."""
     return (
         peak is not None
         and math.isfinite(base)
-        and 0.0 < base < TINY_BASE_FRACTION * peak
+        and 0.0 < base < min(floor, TINY_BASE_FRACTION * peak) - _LEVEL_NOISE_REL * peak
     )
 
 

@@ -42,7 +42,7 @@ def test_a_marks_only_series_is_judged_against_its_marks() -> None:
     """No input day before the first mark, so ``base0`` is None and 03-06 has no row (today's
     rule). 03-07: base 100000, nav 100000, r = 0.0. 03-08: base 100000, flow -99600, nav 400,
     r = (400 - 100000 + 99600) / 100000 = 0.0. 03-09: base 400 against a peak of 100000 is
-    under 5000, so tiny: no row, P&L 588 - 400 - 0 = 188.0. A level map built only when
+    under 1000, so tiny: no row, P&L 588 - 400 - 0 = 188.0. A level map built only when
     ``base0`` is not None leaves 03-09 measured at +0.47."""
     import services.nav_marks_apply as nma
 
@@ -115,7 +115,7 @@ def _withheld_gap_marks() -> list["object"]:
 def test_gap_days_before_a_withheld_mark_are_left_out_with_it() -> None:
     """T-GAP. The first mark's base is its wallet rolled back one day, (400 + 99600) / (1 + 0) =
     100000.0, and 03-06 r = (400 - 100000 + 99600) / 100000 = 0.0. The 03-09 mark's base is
-    400 + 0 = 400.0 against the 100000.0 peak (under 5000): no row. The two gap days (03-07,
+    400 + 0 = 400.0 against the 100000.0 peak (under 1000): no row. The two gap days (03-07,
     03-08) are inside no return, so they leave with it: listed, out of the covered set, and
     given a 0.0 P&L (rule 8: the period's whole P&L, 588 - 400 - 0 = 188.0, lands on 03-09)."""
     import services.nav_marks_apply as nma
@@ -137,7 +137,7 @@ def test_gap_days_before_a_withheld_mark_are_left_out_with_it() -> None:
 
 
 def test_a_gap_flow_before_a_withheld_mark_keeps_its_step() -> None:
-    """The same, plus a +50.0 deposit on 03-08: base 400 + 50 = 450.0, still under 5000.0. The
+    """The same, plus a +50.0 deposit on 03-08: base 400 + 50 = 450.0, still under 1000.0. The
     three days are listed; 03-07 and 03-08 hold 0.0 (the flow day keeps the 0.0 rule 8 gives it)
     and 03-09 holds 588 - 450 - 0 = 138.0. The compose's replay lands on 400.0 at 03-06 and on
     588.0 at 03-09."""
@@ -289,7 +289,8 @@ def test_roll_off_the_thirty_first_day_is_measured_again() -> None:
 def test_a_gap_deposit_that_lifts_the_base_keeps_the_mark_measured() -> None:
     """T-A1: the gap flow is in the base, so T-GAP never fires on a measured mark. Marks on
     03-06 (nav 400.0, after a -99600.0 withdrawal that day) and 03-09; a +9600.0 deposit on 03-08
-    makes the 03-09 base 400 + 9600 = 10000.0, over 5% of 100000.0 (5000.0): 03-09 has a row
+    makes the 03-09 base 400 + 9600 = 10000.0, over the 1000.0 line (1% of 100000.0,
+    and the USD floor): 03-09 has a row
     r = (10100 - 10000 - 0) / 10000 = 0.01, and nothing is listed."""
     import services.nav_marks_apply as nma
 
@@ -354,10 +355,10 @@ def _daily_marks(first: str, count: int, nav0: float, step: float) -> list["obje
 
 
 PRE_DAYS = [f"2026-03-{d:02d}" for d in range(1, 20)]  # 03-01 .. 03-19, S - 1 is 03-19
-# The level was 100000.0 at the end of 03-10 (S - 10); a -97000.0 withdrawal on 03-11 left 3000.0.
-# Marks run daily from S = 03-20 at 3000.0 + 10.0 per day, so nav on 03-20 + k is 3000 + 10 k.
+# The level was 100000.0 at the end of 03-10 (S - 10); a -99700.0 withdrawal on 03-11 left 300.0.
+# Marks run daily from S = 03-20 at 300.0 + 1.0 per day, so nav on 03-20 + k is 300 + k.
 # A mark on day t looks at t-30 .. t-1, so 03-10 is in its window while t <= 04-09 (04-09 minus
-# 30 days is 03-10); 04-10 minus 30 days is 03-11, the first day at 3000.0. The marks tiny
+# 30 days is 03-10); 04-10 minus 30 days is 03-11, the first day at 300.0. The marks tiny
 # against that 100000.0 peak are 03-20 through 04-09: 12 days in March (20..31) + 9 in April.
 PRE_PEAK_TINY = tuple(
     [f"2026-03-{d:02d}" for d in range(20, 32)] + [f"2026-04-{d:02d}" for d in range(1, 10)]
@@ -372,52 +373,52 @@ def _assert_pre_peak_window(out: object) -> None:
     assert out.tiny_base_days == PRE_PEAK_TINY
     rows = {str(k)[:10]: v for k, v in out.returns.items()}
     assert "2026-04-09" not in rows
-    # 04-10 and 04-11: the 100000.0 level has left the window; the peak is the 3000-ish marks.
-    assert rows["2026-04-10"] == pytest.approx((3210.0 - 3200.0) / 3200.0, abs=1e-12)
-    assert rows["2026-04-11"] == pytest.approx((3220.0 - 3210.0) / 3210.0, abs=1e-12)
+    # 04-10 and 04-11: the 100000.0 level has left the window; the peak is the 300-ish marks.
+    assert rows["2026-04-10"] == pytest.approx((321.0 - 320.0) / 320.0, abs=1e-12)
+    assert rows["2026-04-11"] == pytest.approx((322.0 - 321.0) / 321.0, abs=1e-12)
     assert out.covered_days == ()
 
 
 def test_pre_start_peak_on_the_writer_chain_makes_the_early_marks_tiny() -> None:
-    """T-OQ4 on the writer chain. The writer terminal is 3000.0 at S-1 (03-19); the withdrawal of
-    -97000.0 on 03-11 means L(03-10) = 3000 - 0 - (-97000) = 100000.0 when the roll goes back.
+    """T-OQ4 on the writer chain. The writer terminal is 300.0 at S-1 (03-19); the withdrawal of
+    -99700.0 on 03-11 means L(03-10) = 300 - 0 - (-99700) = 100000.0 when the roll goes back.
     Marks on and after S are tiny while 03-10 is in their window. Peak from S-1 and the marks
-    only (the tracer) sees 3000.0 and measures every one of them."""
+    only (the tracer) sees 300.0 and measures every one of them."""
     import services.nav_marks_apply as nma
 
     out = nma.apply_marks(
         _series(PRE_DAYS, [0.0] * 19),
-        {"2026-03-11": -97000.0},
-        _daily_marks("2026-03-20", 23, 3000.0, 10.0),  # 03-20 .. 04-11
+        {"2026-03-11": -99700.0},
+        _daily_marks("2026-03-20", 23, 300.0, 1.0),  # 03-20 .. 04-11
         day_pnl={"2026-03-19": 0.0},
-        writer_terminal=("2026-03-19", 3000.0),
+        writer_terminal=("2026-03-19", 300.0),
     )
     _assert_pre_peak_window(out)
 
 
 def test_pre_start_peak_on_the_wallet_roll_makes_the_early_marks_tiny() -> None:
     """The same shape as input returns and flows, rolled back from the first mark's wallet: base
-    (3000 - 0) / (1 + 0) = 3000.0 at 03-19, and the roll at 03-11 gives (3000 + 97000) / (1 + 0) =
+    (300 - 0) / (1 + 0) = 300.0 at 03-19, and the roll at 03-11 gives (300 + 99700) / (1 + 0) =
     100000.0."""
     import services.nav_marks_apply as nma
 
     out = nma.apply_marks(
         _series(PRE_DAYS, [0.0] * 19),
-        {"2026-03-11": -97000.0},
-        _daily_marks("2026-03-20", 23, 3000.0, 10.0),
+        {"2026-03-11": -99700.0},
+        _daily_marks("2026-03-20", 23, 300.0, 1.0),
     )
     _assert_pre_peak_window(out)
 
 
 def test_pre_start_peak_on_the_day_pnl_roll_ignores_the_input_returns() -> None:
-    """``roll_basis="day_pnl"`` rolls by P&L and flow alone: L(03-10) = 3000 - (-1000) - (-96000)
+    """``roll_basis="day_pnl"`` rolls by P&L and flow alone: L(03-10) = 300 - (-1000) - (-98700)
     = 100000.0. The input returns (0.5 a day) are never read for the roll."""
     import services.nav_marks_apply as nma
 
     out = nma.apply_marks(
         _series(PRE_DAYS, [0.5] * 19),
-        {"2026-03-11": -96000.0},
-        _daily_marks("2026-03-20", 23, 3000.0, 10.0),
+        {"2026-03-11": -98700.0},
+        _daily_marks("2026-03-20", 23, 300.0, 1.0),
         day_pnl={"2026-03-11": -1000.0},
         roll_basis="day_pnl",
     )
@@ -426,7 +427,7 @@ def test_pre_start_peak_on_the_day_pnl_roll_ignores_the_input_returns() -> None:
 
 def test_kl3_the_roll_stops_at_an_unknown_day_and_never_raises() -> None:
     """KL-3, a RECORDED LIMIT and not a refusal. A NaN input day (03-15) with no day P&L stops
-    the wallet roll there: the levels 03-15..03-18 are 3000.0 and the 100000.0 of 03-10 is never
+    the wallet roll there: the levels 03-15..03-18 are 300.0 and the 100000.0 of 03-10 is never
     seen, so the marks are measured. Rolling through an unknown day would invent a level (SC-5).
     On a ccxt venue (no day P&L) a guard day or a quiet day does the same."""
     import services.nav_marks_apply as nma
@@ -435,27 +436,27 @@ def test_kl3_the_roll_stops_at_an_unknown_day_and_never_raises() -> None:
     values[14] = float("nan")  # 2026-03-15
     out = nma.apply_marks(
         _series(PRE_DAYS, values),
-        {"2026-03-11": -97000.0},
-        _daily_marks("2026-03-20", 23, 3000.0, 10.0),
+        {"2026-03-11": -99700.0},
+        _daily_marks("2026-03-20", 23, 300.0, 1.0),
     )
     assert out.tiny_base_days == ()
     rows = {str(k)[:10]: v for k, v in out.returns.items()}
     assert rows["2026-03-20"] == pytest.approx(0.0, abs=1e-12)
-    assert rows["2026-03-21"] == pytest.approx(10.0 / 3000.0, abs=1e-12)
+    assert rows["2026-03-21"] == pytest.approx(1.0 / 300.0, abs=1e-12)
 
 
 def test_an_unusable_s_minus_1_base_still_rolls_the_window_back() -> None:
     """T-LM with T-OQ4. Writer terminal 50.0 on S-1 (03-19) with a 100.0 dust floor: the base is
     unusable, so 03-20 has no row (today's rule), but the 50.0 level still rolls: L(03-14) = 50 -
-    0 - (-99950) = 100000.0, inside 03-21's window. 03-21's base is 3000.0 (the 03-20 mark, no
-    gap flow), tiny against 100000.0: no row, P&L 3100 - 3000 - 0 = 100.0. The +2950.0 flow on
+    0 - (-99950) = 100000.0, inside 03-21's window. 03-21's base is 300.0 (the 03-20 mark, no
+    gap flow), tiny against 100000.0: no row, P&L 310 - 300 - 0 = 10.0. The +250.0 flow on
     03-20 steps the compose's level there, so that day holds 0.0."""
     import services.nav_marks_apply as nma
 
-    marks = [nma.AppliedMark("2026-03-20", 3000.0, 0.0), nma.AppliedMark("2026-03-21", 3100.0, 0.0)]
+    marks = [nma.AppliedMark("2026-03-20", 300.0, 0.0), nma.AppliedMark("2026-03-21", 310.0, 0.0)]
     out = nma.apply_marks(
         _series(PRE_DAYS, [0.0] * 19),
-        {"2026-03-15": -99950.0, "2026-03-20": 2950.0},
+        {"2026-03-15": -99950.0, "2026-03-20": 250.0},
         marks,
         day_pnl={},
         dust_floor=100.0,
@@ -465,23 +466,23 @@ def test_an_unusable_s_minus_1_base_still_rolls_the_window_back() -> None:
     assert "2026-03-20" not in rows
     assert "2026-03-21" not in rows
     assert out.tiny_base_days == ("2026-03-21",)
-    assert out.writer_day_pnl["2026-03-21"] == pytest.approx(100.0, abs=1e-9)
+    assert out.writer_day_pnl["2026-03-21"] == pytest.approx(10.0, abs=1e-9)
     assert out.writer_day_pnl["2026-03-20"] == 0.0
 
 
 def test_a_withheld_first_mark_takes_its_pre_start_covered_days_with_it() -> None:
-    """T-GAP's first-mark half. Input days 03-01..03-07 all r = 0.0, a -97000.0 flow on 03-05,
-    marks 03-10 (nav 3100, open profit 100) and 03-11 (nav 3200, open profit 200). The first
-    mark's wallet is 3000.0 and, with r = 0 on the absent 03-10, its base is 3000.0 = L(03-09).
-    The roll gives 3000.0 back through 03-09..03-05's returns and (3000 + 97000) / (1 + 0) =
-    100000.0 at 03-04. Both marks are tiny (3000 and 3100 under 5000), so the days from
+    """T-GAP's first-mark half. Input days 03-01..03-07 all r = 0.0, a -99700.0 flow on 03-05,
+    marks 03-10 (nav 310, open profit 10) and 03-11 (nav 320, open profit 20). The first
+    mark's wallet is 300.0 and, with r = 0 on the absent 03-10, its base is 300.0 = L(03-09).
+    The roll gives 300.0 back through 03-09..03-05's returns and (300 + 99700) / (1 + 0) =
+    100000.0 at 03-04. Both marks are tiny (300 and 310 under 1000), so the days from
     ``covered_from`` (03-08) through S-1 (03-09) leave with the first mark. Their P&L is 0.0; the
-    marks' P&L is 3100 - 3000 - 0 and 3200 - 3100 - 0."""
+    marks' P&L is 310 - 300 - 0 and 320 - 310 - 0."""
     import services.nav_marks_apply as nma
     from services.allocator_equity_derive import replay_key_equity
 
-    marks = [nma.AppliedMark("2026-03-10", 3100.0, 100.0), nma.AppliedMark("2026-03-11", 3200.0, 200.0)]
-    flows = {"2026-03-05": -97000.0}
+    marks = [nma.AppliedMark("2026-03-10", 310.0, 10.0), nma.AppliedMark("2026-03-11", 320.0, 20.0)]
+    flows = {"2026-03-05": -99700.0}
     out = nma.apply_marks(
         _series([f"2026-03-{d:02d}" for d in range(1, 8)], [0.0] * 7), flows, marks
     )
@@ -492,21 +493,97 @@ def test_a_withheld_first_mark_takes_its_pre_start_covered_days_with_it() -> Non
     assert out.writer_day_pnl == {
         "2026-03-08": 0.0,
         "2026-03-09": 0.0,
-        "2026-03-10": pytest.approx(100.0, abs=1e-9),
-        "2026-03-11": pytest.approx(100.0, abs=1e-9),
+        "2026-03-10": pytest.approx(10.0, abs=1e-9),
+        "2026-03-11": pytest.approx(10.0, abs=1e-9),
     }
     assert {str(k)[:10] for k in out.returns.index} == {f"2026-03-{d:02d}" for d in range(1, 8)}
 
     replay = replay_key_equity(
         out.returns,
         _flows_list(flows),
-        3200.0,
-        realized_terminal=("2026-03-11", 3200.0),
+        320.0,
+        realized_terminal=("2026-03-11", 320.0),
         dropped_day_pnl=out.writer_day_pnl,
     )
     assert replay.equity is not None
-    assert replay.equity["2026-03-11"] == pytest.approx(3200.0, rel=1e-9)
-    assert replay.equity["2026-03-10"] == pytest.approx(3100.0, rel=1e-9)
-    assert replay.equity["2026-03-09"] == pytest.approx(3000.0, rel=1e-9)
-    assert replay.equity["2026-03-07"] == pytest.approx(3000.0, rel=1e-9)
+    assert replay.equity["2026-03-11"] == pytest.approx(320.0, rel=1e-9)
+    assert replay.equity["2026-03-10"] == pytest.approx(310.0, rel=1e-9)
+    assert replay.equity["2026-03-09"] == pytest.approx(300.0, rel=1e-9)
+    assert replay.equity["2026-03-07"] == pytest.approx(300.0, rel=1e-9)
     assert replay.equity["2026-03-04"] == pytest.approx(100000.0, rel=1e-9)
+
+
+def test_an_account_left_at_five_percent_keeps_a_return_on_every_day() -> None:
+    """Founder 2026-12-23: two accounts trading alike, one just under and one just over 5% of the
+    peak, showed different histories. 100000.0 at S-1, a -95200.0 withdrawal on S leaves 4800.0;
+    the next marks are 4900.0 and 4800.0. Every mark has its return."""
+    import services.nav_marks_apply as nma
+
+    out = nma.apply_marks(
+        _series(["2026-03-05"], [0.0]),
+        {"2026-03-06": -95200.0},
+        [
+            nma.AppliedMark("2026-03-06", 4800.0, 0.0),
+            nma.AppliedMark("2026-03-07", 4900.0, 0.0),
+            nma.AppliedMark("2026-03-08", 4800.0, 0.0),
+        ],
+    )
+    assert out.tiny_base_days == ()
+    rows = {str(k)[:10]: v for k, v in out.returns.items()}
+    assert rows["2026-03-07"] == pytest.approx(100.0 / 4800.0, abs=1e-12)
+    assert rows["2026-03-08"] == pytest.approx(-100.0 / 4900.0, abs=1e-12)
+
+
+@pytest.mark.parametrize(("floor", "tiny"), [(0.02, ()), (1000.0, ("2026-03-07",))])
+def test_the_marked_era_reads_the_floor_it_is_given(floor: float, tiny: tuple[str, ...]) -> None:
+    """A BTC series: 10.0 BTC at S-1, 0.03 BTC left (0.3% of the peak). Under the BTC floor of
+    0.02 the next mark is measured; the USD number read as BTC would leave it out."""
+    import services.nav_marks_apply as nma
+
+    out = nma.apply_marks(
+        _series(["2026-03-05"], [0.0]),
+        {"2026-03-06": -9.97},
+        [nma.AppliedMark("2026-03-06", 0.03, 0.0), nma.AppliedMark("2026-03-07", 0.033, 0.0)],
+        tiny_base_floor=floor,
+    )
+    assert out.tiny_base_days == tiny
+
+
+@pytest.mark.parametrize(("deposit", "flagged"), [(50000.0, True), (1499.0, False)])
+def test_a_marked_day_with_a_flow_as_large_as_its_base_says_so(deposit: float, flagged: bool) -> None:
+    """1500.0 left of 100000.0 is measured now, so a refund day is too. The mark counts the flow at
+    the end of the day: (52500 - 1500 - 50000) / 1500 = 66.7%, against about 2% on the money that
+    was there. The day is kept and named, never silent."""
+    import services.nav_marks_apply as nma
+
+    out = nma.apply_marks(
+        _series(["2026-03-05"], [0.0]),
+        {"2026-03-06": -98500.0, "2026-03-07": deposit},
+        [
+            nma.AppliedMark("2026-03-06", 1500.0, 0.0),
+            nma.AppliedMark("2026-03-07", 1500.0 + deposit + 1000.0, 0.0),
+        ],
+    )
+    rows = {str(k)[:10]: v for k, v in out.returns.items()}
+    assert rows["2026-03-07"] == pytest.approx(1000.0 / 1500.0, abs=1e-12)
+    assert bool(out.large_flow_days) is flagged
+
+
+def test_a_large_withdrawal_on_an_unmarked_day_says_so_on_the_next_mark() -> None:
+    """03-07 has no mark: +1000 was earned on 100000 and then 98500 withdrawn. 03-08's base is 1500,
+    so its return reads (2500 - 1500) / 1500 = 66.7% for a 1% day. A gap DEPOSIT enlarges the base
+    and dilutes the return instead, so it is not named."""
+    import services.nav_marks_apply as nma
+
+    def run(flow: float, nav: float) -> nma.MarkedSeries:
+        return nma.apply_marks(
+            _series(["2026-03-05"], [0.0]),
+            {"2026-03-07": flow},
+            [nma.AppliedMark("2026-03-06", 100000.0, 0.0), nma.AppliedMark("2026-03-08", nav, 0.0)],
+        )
+
+    out = run(-98500.0, 2500.0)
+    rows = {str(k)[:10]: v for k, v in out.returns.items()}
+    assert rows["2026-03-08"] == pytest.approx(1000.0 / 1500.0, abs=1e-12)
+    assert out.large_flow_days
+    assert not run(150000.0, 251000.0).large_flow_days

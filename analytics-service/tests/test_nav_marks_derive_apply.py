@@ -743,6 +743,39 @@ async def test_mt5_btc_strategy_series_applies_in_native_units(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("btc", "floor"), [(True, 0.02), (False, 1000.0)])
+async def test_mt5_marks_are_judged_on_the_accounts_own_tiny_base_floor(
+    monkeypatch: pytest.MonkeyPatch, btc: bool, floor: float
+) -> None:
+    """Founder 2026-12-23, "at least 1k in the account left". The floor reaches ``apply_marks`` in
+    the series' unit: a BTC account read against 1000 BTC would lose the protection entirely."""
+    from services.nav_marks_apply import apply_marks as real_apply_marks
+
+    with patch("services.job_worker.apply_marks", wraps=real_apply_marks) as spy:
+        await run_mt5(monkeypatch, btc=btc)
+    assert spy.call_count >= 1
+    assert {c.kwargs["tiny_base_floor"] for c in spy.call_args_list} == {floor}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("large", [True, False])
+async def test_a_large_flow_on_a_marked_mt5_day_reaches_the_stamped_flags(
+    monkeypatch: pytest.MonkeyPatch, large: bool
+) -> None:
+    """The realized MT5 run times its flows and never raises the flag, so the marks must."""
+    from services.nav_marks_apply import apply_marks as real_apply_marks
+
+    def marked(*args: Any, **kwargs: Any) -> Any:
+        return real_apply_marks(*args, **kwargs)._replace(
+            large_flow_days=("2026-10-07",) if large else ()
+        )
+
+    with patch("services.job_worker.apply_marks", new=marked):
+        run = await run_mt5(monkeypatch, btc=False)
+    assert prestamp(run.capture).get("flow_timing_day_level_large") is (True if large else None)
+
+
+@pytest.mark.asyncio
 async def test_mt5_deposit_made_before_the_read_is_counted_in_the_mark_day(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

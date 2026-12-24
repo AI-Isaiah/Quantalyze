@@ -536,7 +536,7 @@ describe("FactsheetView hero strip — 164.6.6.2.3 D-15 flow_timing_day_level_la
   // The same amber caveat small_base_measured drives (one paragraph, the same style); the
   // large-flow wording says what is different about its days.
   const LARGE_FLOW_COPY =
-    "Some days carried a deposit or withdrawal at least as large as the balance before it, with no time of day, so their returns can be extreme.";
+    "Some returns were measured across a deposit or withdrawal at least as large as the balance before or after it, so they can be extreme.";
   const SMALL_BASE_COPY =
     "Some days were measured on a very small balance, so their returns can be extreme.";
 

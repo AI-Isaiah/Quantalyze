@@ -40,6 +40,7 @@ import re
 import sys
 from collections import Counter
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import date
 from typing import Any
 
@@ -49,7 +50,6 @@ from services.account_unit import (
     AccountCurrencyBlank,
     AccountCurrencyMalformed,
     AccountCurrencyUnsupported,
-    UnitFloors,
     classify_account_currency,
 )
 from services.allocator_equity_derive import (
@@ -62,7 +62,7 @@ from services.broker_dailies import combine_mt5_deal_ledger
 # The USD row as it stood BEFORE 167.1.2 D-27: dust NAV 1000. It is the historical row, written
 # here once and used for SIZING ONLY: no service module imports it, and it is always passed
 # explicitly (the default of ``_guard_denominator`` binds at definition time).
-PRE_D27_USD_FLOORS = UnitFloors(dust_nav=1000.0, material_equity=100.0, residual_abs_tol=1.00)
+PRE_D27_USD_FLOORS = replace(USD_FLOORS, dust_nav=1000.0)
 
 # Guard keys a stored or recomputed series can carry. ``flow_dominated_guard`` is the retired one
 # (D-05): it only ever appears in BEFORE.
