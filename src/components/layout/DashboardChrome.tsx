@@ -142,7 +142,9 @@ export function DashboardChrome({
           id="main-content"
           tabIndex={-1}
           inert={menuOpen}
-          className="flex-1 overflow-y-auto pb-16 md:pb-0"
+          // `relative`: this is the scroller, so it must also hold its `sr-only` labels. Without it
+          // they hang off the page, which then scrolls a second time into empty space.
+          className="relative flex-1 overflow-y-auto pb-16 md:pb-0"
         >
           <MobileTopBar
             ref={hamburgerRef}
@@ -206,7 +208,8 @@ export function DashboardChrome({
         tabIndex={-1}
         inert={menuOpen}
         aria-label="Dashboard content"
-        className="flex-1 md:ml-[260px] overflow-y-auto pb-16 md:pb-0"
+        // `relative`: see the other shell above.
+        className="relative flex-1 md:ml-[260px] overflow-y-auto pb-16 md:pb-0"
       >
         <MobileTopBar
           ref={hamburgerRef}

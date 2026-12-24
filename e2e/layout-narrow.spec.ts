@@ -2620,9 +2620,8 @@ test.describe("/discovery — SC6-DISCOVERY unpinned", () => {
 
         // ... and absent at the scroll end, where Simulate Impact must be
         // inside the region, the element at its own centre, and not under the
-        // fade. The fade is located STRUCTURALLY (the aria-hidden ancestor div
-        // of the hint text), so this can fail on markup that predates any
-        // test id.
+        // fade. The fade is found by its test id: the hint text stands below the
+        // table, outside it.
         await collect("hint absent at the scroll end (D-02)", async () => {
           await region.evaluate((el) => {
             el.scrollLeft = el.scrollWidth;
@@ -2658,20 +2657,9 @@ test.describe("/discovery — SC6-DISCOVERY unpinned", () => {
               r.left + r.width / 2,
               r.top + r.height / 2,
             );
-            // The fade: the closest aria-hidden div around the hint text.
-            let fade: HTMLElement | null = null;
-            const walker = document.createTreeWalker(
-              document.body,
-              NodeFilter.SHOW_TEXT,
+            const fade = document.querySelector<HTMLElement>(
+              '[data-testid="strategy-table-scroll-cue"]',
             );
-            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-              if ((n.textContent ?? "").includes("Scroll for more columns")) {
-                fade = n.parentElement!.closest<HTMLElement>(
-                  'div[aria-hidden="true"]',
-                );
-                break;
-              }
-            }
             let fadeHit = false;
             if (fade) {
               const f = fade.getBoundingClientRect();

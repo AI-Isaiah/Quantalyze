@@ -137,8 +137,9 @@ export function PendingIntros({ requests }: { requests: IntroRequest[] }) {
       <div className="space-y-3">
         {requests.map((r) => (
           <Card key={r.id} padding="sm">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+              {/* A real basis: on a phone the buttons go below instead of squeezing the text. */}
+              <div className="min-w-0 flex-1 basis-60">
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium text-text-primary">
                     {r.profiles?.display_name ?? "Unknown allocator"}
