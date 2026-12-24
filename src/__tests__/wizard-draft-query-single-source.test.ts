@@ -46,9 +46,9 @@ import { join, relative } from "node:path";
  *     helper would destroy the fence. Asserted structurally below rather than
  *     taken on trust.
  *
- *  3. `src/app/(dashboard)/strategies/page.tsx` — a PRE-EXISTING second
- *     latest-draft read (`:41-49`), feeding the Resume CTA on the strategies
- *     list. It selects a DIFFERENT column set (`id, name, created_at,
+ *  3. `src/app/(dashboard)/strategies/page.tsx` — feeds the draft banner on the
+ *     strategies list. Since Phase 315 it reads EVERY open draft, not the newest
+ *     one, so Scan B no longer sees it. It selects a DIFFERENT column set (`id, name, created_at,
  *     review_note`) for a different consumer — `review_note` drives the
  *     rejected-draft notice at `:51+` and is not part of the wizard's hydration
  *     contract — so it could not adopt the helper without widening
@@ -106,7 +106,6 @@ const ALLOWED_PAIR_CARRIERS: readonly string[] = [
 /** The files permitted to issue a LATEST-wizard-draft read (Scan B, frozen). */
 const ALLOWED_LATEST_READERS: readonly string[] = [
   HELPER,
-  "src/app/(dashboard)/strategies/page.tsx",
 ];
 
 // --- predicates (match CODE, never a filename) ------------------------------

@@ -324,11 +324,10 @@ describe("OutcomesWidget — KPI strip (inline KpiStrip)", () => {
     expect(screen.getByText("Total outcomes")).toBeInTheDocument();
   });
 
-  it("renders 'Replacement outcomes' h3 header with 'Feedback loop' badge (Phase 09.1 Plan 10 designer header)", () => {
+  it("renders the 'Replacement outcomes' h3 header without a tag beside it (Phase 315, DESIGN.md)", () => {
     renderWidget([makeOutcome({ id: "o1" })]);
     const header = screen.getByRole("heading", { level: 3 });
-    expect(header.textContent).toContain("Replacement outcomes");
-    expect(header.textContent).toContain("Feedback loop");
+    expect(header.textContent).toBe("Replacement outcomes");
   });
 
   // Plan 201-14 (F-04, U-26): the retired word no longer heads this panel; the

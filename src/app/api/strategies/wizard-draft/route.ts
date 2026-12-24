@@ -4,6 +4,7 @@ import { withAuth } from "@/lib/api/withAuth";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { getCorrelationId } from "@/lib/correlation-id";
 import { readLatestWizardDraft } from "@/lib/wizard/draft-query";
+import { readDraftSession } from "@/lib/wizard/draft-session";
 import { holdCapture } from "@/lib/hold-capture";
 import type { User } from "@supabase/supabase-js";
 
@@ -28,15 +29,14 @@ import type { User } from "@supabase/supabase-js";
  * draft. There is nothing to enumerate — no id to probe, hence no `isUuid`
  * check and no existence oracle to equalize.
  *
- * SECURITY (T-154-02-C): the RLS-scoped, cookie-authenticated `createClient()`
- * only — never the service-role admin client. (Named obliquely on purpose: the
- * acceptance gate for this route is a literal grep for that symbol, and a
- * comment mentioning it would satisfy the gate while proving nothing.)
+ * SECURITY (T-154-02-C): the draft is read with the RLS-scoped, cookie-authenticated
+ * `createClient()`. The one service-role read is `readDraftSession`: a multi-key draft's
+ * own token, after this read has shown the draft to be the caller's.
  * `withAuth` authenticates and applies the
  * universal approval gate; the helper's `user_id = <caller>` predicate rides on
  * top of the `strategies` owner RLS (defense in depth).
  *
- * SECRETLESS BY CONSTRUCTION: the helper's select names 14 non-secret columns
+ * SECRETLESS BY CONSTRUCTION: the helper's select names 13 non-secret columns
  * and no credential/envelope column, and the response below is built
  * FIELD-BY-FIELD — a DB row is never spread, so even an over-broad read could
  * not leak (the composite/members precedent, T-94-01).
@@ -106,6 +106,7 @@ export const GET = withAuth(async (_req: NextRequest, user: User) => {
           max_capacity: draft.max_capacity,
           api_key_id: draft.api_key_id,
           asset_class: draft.asset_class,
+          wizard_session_id: await readDraftSession(draft, user.id),
         },
         kind,
       },

@@ -56,7 +56,7 @@ describe("RegimeDetector", () => {
       />,
     );
     expect(
-      screen.getByText(/Insufficient data for regime detection/),
+      screen.getByText(/Needs at least 200 days/),
     ).toBeInTheDocument();
   });
 
@@ -67,18 +67,18 @@ describe("RegimeDetector", () => {
   // deterministic input AND assert the insufficient-data empty state is
   // absent, so a math regression that flips the regime — or silently drops to
   // empty — fails visibly.
-  it("M-0177: constant-positive series (no MA crossover) renders exactly 'Range-bound', not the empty state", () => {
+  it("M-0177: constant-positive series (no MA crossover) renders exactly 'No crossover', not the empty state", () => {
     // 300 days of constant +0.002 → strictly convex cumulative curve → the
     // 50d MA never crosses the 200d MA → zero crossovers → neutral regime.
     renderRegime(makeReturns(300, () => 0.002));
 
-    expect(screen.getByText("Range-bound")).toBeInTheDocument();
+    expect(screen.getByText("No crossover")).toBeInTheDocument();
     // The OTHER labels must be absent — proves a single, specific regime.
-    expect(screen.queryByText("Bull Market")).toBeNull();
-    expect(screen.queryByText("Bear Market")).toBeNull();
+    expect(screen.queryByText("Uptrend")).toBeNull();
+    expect(screen.queryByText("Downtrend")).toBeNull();
     // And the insufficient-data path must NOT be the thing that rendered.
     expect(
-      screen.queryByText(/Insufficient data for regime detection/),
+      screen.queryByText(/Needs at least 200 days/),
     ).toBeNull();
   });
 
@@ -89,40 +89,40 @@ describe("RegimeDetector", () => {
     expect(since.textContent).toMatch(/^Since [A-Z][a-z]{2}\u00a0\d{1,2},\u00a020\d\d$/);
   });
 
-  it("M-0177: down-then-up series produces a bullish crossover → exactly 'Bull Market'", () => {
+  it("M-0177: down-then-up series produces a bullish crossover → exactly 'Uptrend'", () => {
     // 250 mildly-declining days then 100 strongly-rising days drives the fast
     // MA from below the slow MA to above it → a single bullish crossover.
     const bull = makeReturns(350, (i) => (i < 250 ? -0.001 : 0.02));
     renderRegime(bull);
 
-    expect(screen.getByText("Bull Market")).toBeInTheDocument();
-    expect(screen.queryByText("Bear Market")).toBeNull();
-    expect(screen.queryByText("Range-bound")).toBeNull();
+    expect(screen.getByText("Uptrend")).toBeInTheDocument();
+    expect(screen.queryByText("Downtrend")).toBeNull();
+    expect(screen.queryByText("No crossover")).toBeNull();
     expect(
-      screen.queryByText(/Insufficient data for regime detection/),
+      screen.queryByText(/Needs at least 200 days/),
     ).toBeNull();
   });
 
-  it("M-0177: up-then-down series produces a bearish crossover → exactly 'Bear Market'", () => {
+  it("M-0177: up-then-down series produces a bearish crossover → exactly 'Downtrend'", () => {
     // 250 rising days then 100 sharply-falling days drives the fast MA below
     // the slow MA → a single bearish crossover.
     const bear = makeReturns(350, (i) => (i < 250 ? 0.001 : -0.02));
     renderRegime(bear);
 
-    expect(screen.getByText("Bear Market")).toBeInTheDocument();
-    expect(screen.queryByText("Bull Market")).toBeNull();
-    expect(screen.queryByText("Range-bound")).toBeNull();
+    expect(screen.getByText("Downtrend")).toBeInTheDocument();
+    expect(screen.queryByText("Uptrend")).toBeNull();
+    expect(screen.queryByText("No crossover")).toBeNull();
     expect(
-      screen.queryByText(/Insufficient data for regime detection/),
+      screen.queryByText(/Needs at least 200 days/),
     ).toBeNull();
   });
 
   // M-0174 — the regime composite must be WEIGHTED by current_weight, not an
   // equal-weight mean. A 0.9-weight bullish strategy + a 0.1-weight bearish
   // strategy is a Bull-Market portfolio; an unweighted mean of the two opposing
-  // series is flat (Range-bound). This fixture discriminates: it passes only
+  // series is flat (No crossover). This fixture discriminates: it passes only
   // when the dominant-weight strategy drives the label.
-  it("M-0174: weights the composite — a 0.9-weight bullish strategy dominates a 0.1-weight bearish one → 'Bull Market'", () => {
+  it("M-0174: weights the composite — a 0.9-weight bullish strategy dominates a 0.1-weight bearish one → 'Uptrend'", () => {
     // Strategy A (0.9): down-then-up → bullish crossover when it dominates.
     const bullish = makeReturns(350, (i) => (i < 250 ? -0.001 : 0.02));
     // Strategy B (0.1): up-then-down → bearish on its own.
@@ -147,13 +147,13 @@ describe("RegimeDetector", () => {
 
     // Weighted: 0.9·(−0.001)+0.1·(0.001)=−0.0008 then 0.9·0.02+0.1·(−0.02)=0.016
     // → down-then-up → bullish crossover. (Equal-weight mean = exactly flat →
-    // would render 'Range-bound', so this assertion fails under the unweighted
+    // would render 'No crossover', so this assertion fails under the unweighted
     // sum/count regression.)
-    expect(screen.getByText("Bull Market")).toBeInTheDocument();
-    expect(screen.queryByText("Bear Market")).toBeNull();
-    expect(screen.queryByText("Range-bound")).toBeNull();
+    expect(screen.getByText("Uptrend")).toBeInTheDocument();
+    expect(screen.queryByText("Downtrend")).toBeNull();
+    expect(screen.queryByText("No crossover")).toBeNull();
     expect(
-      screen.queryByText(/Insufficient data for regime detection/),
+      screen.queryByText(/Needs at least 200 days/),
     ).toBeNull();
   });
 
@@ -175,9 +175,9 @@ describe("RegimeDetector", () => {
     // Bullish crossover from the injected series. (Dropping the
     // `data.compositeReturns ??` left operand → fallback over [] strategies →
     // "Insufficient data", so this assertion fails without the override.)
-    expect(screen.getByText("Bull Market")).toBeInTheDocument();
+    expect(screen.getByText("Uptrend")).toBeInTheDocument();
     expect(
-      screen.queryByText(/Insufficient data for regime detection/),
+      screen.queryByText(/Needs at least 200 days/),
     ).toBeNull();
   });
 });

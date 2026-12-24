@@ -14,7 +14,7 @@ import { Sidebar } from "./Sidebar";
  * half of that decision. Recommendations is again a top-level allocator
  * nav item (alongside Compare) so the daily match output is not a
  * dead-end. Scenarios stays a tab (its top-level route is a redirect-stub).
- * Decks left the nav in Phase 195 (D-04): hidden until it works.
+ * Decks left the nav in Phase 195 (D-04); Phase 315 deleted the page.
  *
  *   Allocator view: My allocation + Recommendations + Compare + Strategies.
  *     (Discovery + Account handle the rest. No Portfolios, no Scenarios
@@ -348,9 +348,8 @@ describe("Sidebar workspace — one Strategies entry per role (Phase 199 D-01)",
 });
 
 /**
- * Phase 195 TRIM (D-04) — Decks is hidden until it works. `/decks` redirects to
- * discovery and the nav entry is gone for every role; the Decks code stays on
- * disk so bringing it back is removing a gate. The portfolios surface is gone
+ * Phase 195 TRIM (D-04) — Decks is gone. `/decks` redirects to discovery, the
+ * nav entry is gone for every role, and Phase 315 deleted the page. The portfolios surface is gone
  * (D-01), so no nav item may point at it either. Selectors are by HREF: the
  * discovery categories "Crypto Decks" / "TradFi Decks" are categories, not the
  * Decks surface, and must keep rendering.

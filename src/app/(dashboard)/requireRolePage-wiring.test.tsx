@@ -154,14 +154,6 @@ const SURFACES: Surface[] = [
     },
   },
   {
-    label: "decks/page",
-    need: "allocator",
-    invoke: async () => {
-      const mod = await import("./decks/page");
-      return (mod.default as () => unknown)();
-    },
-  },
-  {
     label: "allocations/page",
     need: "allocator",
     invoke: async () => {

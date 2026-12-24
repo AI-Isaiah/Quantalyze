@@ -44,7 +44,7 @@ describe("the key step names what the reader reads", () => {
     expect(pnlBranch("binance")).toContain("exchange.fapiprivate_get_income");
     expect(pnlBranch("binance")).not.toMatch(/dapi|eapi|papi/i);
     expect(VENUE_COVERAGE.binance).toContain(
-      "we count USDⓈ-M futures, not spot, COIN-M futures or options",
+      "we count USDⓈ-M futures, not spot, margin, COIN-M futures or options",
     );
     expect(markedVenues).toContain("binance");
     // The daily read is the default (spot) balance plus the open profit of the positions; the

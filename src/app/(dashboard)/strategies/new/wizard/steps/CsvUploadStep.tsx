@@ -226,6 +226,7 @@ export function CsvUploadStep({
   onNameChange,
   onSuccess,
 }: CsvUploadStepProps) {
+  const formRef = useRef<HTMLFormElement>(null);
   const [strategyName, setStrategyName] = useState<string>(initialStrategyName);
   const [nameError, setNameError] = useState<string | null>(null);
   const [fmt, setFmt] = useState<Fmt>("daily_returns");
@@ -611,7 +612,7 @@ export function CsvUploadStep({
         {CSV_UPLOAD_STEP_HEADINGS.subtitle}
       </p>
 
-      <form onSubmit={handleSubmit} className="mt-8 space-y-5">
+      <form ref={formRef} onSubmit={handleSubmit} className="mt-8 space-y-5">
         {/* Row 1 — Strategy-name input (cross-AI revision 2026-04-30).
             Phase 53 / APPLY-02: wrapped in Field so aria-invalid +
             aria-describedby wire automatically (the exact gap the bare
@@ -756,8 +757,8 @@ export function CsvUploadStep({
         )}
 
         {/* 140.5-05 — the SHARED envelope, for branches 2 and 3 of the arm.
-            `onRetry` is the same dismiss handler `ConnectKeyStep` and
-            `SubmitStep` pass, and it is NOT decoration: `ErrorEnvelope`
+            `onRetry` sends the same file again (Phase 315: it only closed the
+            message), and it is NOT decoration: `ErrorEnvelope`
             computes `showRetry = recoverable && Boolean(onRetry)` and gates the
             advertised wait behind `showRetry`. Omitting it would render an
             envelope that structurally cannot show the `Retry-After` this route
@@ -765,7 +766,7 @@ export function CsvUploadStep({
         {seamEnvelope && (
           <WizardErrorEnvelope
             envelope={seamEnvelope}
-            onRetry={() => setSeamEnvelope(null)}
+            onRetry={() => formRef.current?.requestSubmit()}
           />
         )}
 

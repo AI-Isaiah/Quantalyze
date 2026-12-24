@@ -89,11 +89,15 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
     let cancelled = false;
     (async () => {
       const supabase = createClient();
-      const { data } = await supabase
+      const { data, error: categoriesError } = await supabase
         .from("discovery_categories")
         .select("id, name")
         .order("sort_order");
-      if (!cancelled && data) setCategories(data);
+      if (cancelled) return;
+      if (data) setCategories(data);
+      if (categoriesError) {
+        setError("The list of categories could not be loaded. Reload the page before you save.");
+      }
     })();
     return () => {
       cancelled = true;
@@ -323,7 +327,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
         setLoading(false);
         return;
       }
-      router.push("/strategies");
+      router.push("/strategies?strategy_saved=1");
       router.refresh();
       return;
     }
@@ -357,9 +361,9 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl">
+    <form onSubmit={handleSubmit} className="space-y-6">
       <Card>
-        <h2 className="text-lg font-semibold text-text-primary mb-4">Strategy Details</h2>
+        <h2 className="text-lg font-semibold text-text-primary mb-4">Strategy details</h2>
         <div className="space-y-4">
           {mode === "create" && (
             <Select
@@ -389,7 +393,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
       <Card>
         <h2 className="text-lg font-semibold text-text-primary mb-4">Classification</h2>
         <div className="space-y-4">
-          <ChipGroup label="Strategy Types" items={[...STRATEGY_TYPES]} selected={selectedTypes} onToggle={(t) => toggleItem(selectedTypes, t, setSelectedTypes)} />
+          <ChipGroup label="Strategy types" items={[...STRATEGY_TYPES]} selected={selectedTypes} onToggle={(t) => toggleItem(selectedTypes, t, setSelectedTypes)} />
           <ChipGroup label="Subtypes" items={[...SUBTYPES]} selected={selectedSubtypes} onToggle={(t) => toggleItem(selectedSubtypes, t, setSelectedSubtypes)} />
           <ChipGroup label="Markets" items={[...MARKETS]} selected={selectedMarkets} onToggle={(t) => toggleItem(selectedMarkets, t, setSelectedMarkets)} />
           <ChipGroup label="Exchanges" items={[...EXCHANGES]} selected={selectedExchanges} onToggle={(t) => toggleItem(selectedExchanges, t, setSelectedExchanges)} />
@@ -399,16 +403,16 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
       <Card>
         <h2 className="text-lg font-semibold text-text-primary mb-4">Parameters</h2>
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
-          <Input label="Leverage Range" value={leverageRange} onChange={(e) => setLeverageRange(e.target.value)} placeholder="e.g. 1x - 5x" error={fieldErrors.leverage_range} />
+          <Input label="Leverage range" value={leverageRange} onChange={(e) => setLeverageRange(e.target.value)} placeholder="e.g. 1x - 5x" error={fieldErrors.leverage_range} />
           <Input label="AUM ($)" value={aum} onChange={(e) => setAum(e.target.value)} type="number" placeholder="0" error={fieldErrors.aum} />
-          <Input label="Max Capacity ($)" value={maxCapacity} onChange={(e) => setMaxCapacity(e.target.value)} type="number" placeholder="0" error={fieldErrors.max_capacity} />
+          <Input label="Max capacity ($)" value={maxCapacity} onChange={(e) => setMaxCapacity(e.target.value)} type="number" placeholder="0" error={fieldErrors.max_capacity} />
         </div>
       </Card>
 
       {/* D-03 / D-07 (200-12): create only. Edit mode has no unconfirmed key writer. */}
       {mode === "create" && (
         <Card>
-          <h2 className="text-lg font-semibold text-text-primary mb-4">Data Source</h2>
+          <h2 className="text-lg font-semibold text-text-primary mb-4">Data source</h2>
           <p className="mb-4 text-sm text-text-secondary">
             A read-only key lets us compute your track record from the exchange. A CSV upload is
             labelled &ldquo;CSV uploaded&rdquo; on your factsheet.
@@ -446,7 +450,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
           Cancel
         </Button>
         <Button type="submit" disabled={loading}>
-          {loading ? "Saving..." : mode === "create" ? "Create Strategy" : "Save Changes"}
+          {loading ? "Saving..." : mode === "create" ? "Create strategy" : "Save changes"}
         </Button>
       </div>
 
@@ -535,6 +539,7 @@ function ChipGroup({ label, items, selected, onToggle }: {
           <button
             key={item}
             type="button"
+            aria-pressed={selected.includes(item)}
             onClick={() => onToggle(item)}
             className={`rounded-md px-3 py-1.5 text-xs font-medium border transition-colors ${
               selected.includes(item)

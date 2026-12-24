@@ -311,3 +311,25 @@ describe("MandateQuickSetCard — Save flow + Skip + error", () => {
     expect(root?.className).toContain("p-6");
   });
 });
+
+// Phase 315: the field took 0 to 100 while the server takes 5 to 50, so 60 answered "try again" and
+// could never succeed.
+describe("MandateQuickSetCard — the limits are the server's", () => {
+  it.each([
+    ["4", true],
+    ["5", false],
+    ["50", false],
+    ["51", true],
+  ])("%s%% refused: %s", (value, refused) => {
+    render(<MandateQuickSetCard />);
+    fireEvent.change(screen.getByLabelText("Maximum weight per holding"), { target: { value } });
+    const save = screen.getByRole("button", { name: /save mandate/i });
+    if (refused) {
+      expect(save).toBeDisabled();
+      expect(screen.getByRole("alert")).toHaveTextContent("Enter a value from 5% to 50%.");
+    } else {
+      expect(save).toBeEnabled();
+      expect(screen.queryByRole("alert")).toBeNull();
+    }
+  });
+});

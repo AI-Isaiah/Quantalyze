@@ -44,7 +44,7 @@ import { Modal } from "@/components/ui/Modal";
 import { ApiKeyForm } from "@/components/strategy/ApiKeyForm";
 import { UpdateMt5SecretDialog } from "@/components/strategy/UpdateMt5SecretDialog";
 import { createClient } from "@/lib/supabase/client";
-import { API_KEY_USER_COLUMNS } from "@/lib/constants";
+import { API_KEY_USER_COLUMNS, EXCHANGES } from "@/lib/constants";
 import { computeRetryAtSeconds } from "@/lib/allocator-cooldowns";
 import { accountShareNote, isWorkingHolder } from "@/lib/account-share-note";
 import {
@@ -213,6 +213,9 @@ interface Props {
   // what this manager was before it became the one key manager for every role.
   role?: Role;
 }
+
+/** The venues the connect form offers, as one phrase ("A, B, or C"). */
+const VENUES_TO_CONNECT = new Intl.ListFormat("en", { type: "disjunction" }).format(EXCHANGES);
 
 // Exchange tag: 3-letter code, tier-colored. No emoji in the UI per
 // DESIGN.md. Colors pull from the app's accent + neutral palette.
@@ -1735,8 +1738,8 @@ export function AllocatorExchangeManager({
           <div className="rounded-lg border border-dashed border-border bg-bg-secondary p-8 text-center">
             <p className="text-sm text-text-secondary">
               {isAllocatorRole
-                ? "Upload a read-only API key from Binance, OKX, Bybit, or Deribit to start tracking your positions automatically."
-                : "Upload a read-only API key from Binance, OKX, Bybit, or Deribit to connect a strategy to it."}
+                ? `Upload a read-only API key from ${VENUES_TO_CONNECT} to start tracking your positions automatically.`
+                : `Upload a read-only API key from ${VENUES_TO_CONNECT} to connect a strategy to it.`}
             </p>
             <p className="mt-2 text-xs text-text-muted">
               Keys are validated against the exchange. Trading and withdrawal
@@ -2031,10 +2034,8 @@ export function AllocatorExchangeManager({
                   positions and writes them into your allocation.
                 </li>
                 <li>
-                  Deposits and withdrawals on the exchange become{" "}
-                  <code>allocation_events</code> with{" "}
-                  <code>source=&apos;auto&apos;</code>. Your invest/divest
-                  lifecycle is captured with zero manual entry.
+                  Deposits and withdrawals on the exchange are recorded for you.
+                  You do not enter them by hand.
                 </li>
               </>
             ) : null}

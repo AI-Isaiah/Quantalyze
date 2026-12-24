@@ -54,6 +54,7 @@ async def test_fetch_allocator_holdings_returns_both_types(monkeypatch):
     must be priced 1.0 WITHOUT a fetch_tickers call for that symbol."""
     mock_exchange = AsyncMock()
     mock_exchange.id = "binance"
+    mock_exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     mock_exchange.fetch_balance = AsyncMock(return_value={
         "total": {"BTC": 0.5, "ETH": 2.0, "USDT": 1000.0},
     })
@@ -218,6 +219,7 @@ async def test_stablecoin_mark_price_is_one(monkeypatch):
     API cost, no rate-limit bleed)."""
     mock_exchange = AsyncMock()
     mock_exchange.id = "binance"
+    mock_exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     mock_exchange.fetch_balance = AsyncMock(return_value={
         "total": {"USDT": 500.0, "USDC": 250.0, "DAI": 100.0},
     })
@@ -269,6 +271,7 @@ async def test_partial_success_emits_warnings(monkeypatch):
     audience changed."""
     mock_exchange = AsyncMock()
     mock_exchange.id = "binance"
+    mock_exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     mock_exchange.fetch_balance = AsyncMock(return_value={
         "total": {"USDT": 500.0},
     })
@@ -321,6 +324,7 @@ def _spot_only_exchange(raiser):
     """A ccxt-shaped mock whose fetch_balance raises `raiser()`."""
     mock_exchange = AsyncMock()
     mock_exchange.id = "binance"
+    mock_exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     mock_exchange.fetch_balance = AsyncMock(side_effect=raiser)
     mock_exchange.fetch_tickers = AsyncMock(return_value={})
     return mock_exchange
@@ -507,6 +511,7 @@ async def test_permanent_failures_reach_the_handler_unwrapped(
     else:
         exchange = AsyncMock()
         exchange.id = "binance"
+        exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
         exchange.fetch_balance = AsyncMock(return_value={"total": {"USDT": 500.0}})
         exchange.fetch_tickers = AsyncMock(return_value={})
         monkeypatch.setattr(ap, "fetch_positions", _araise)
@@ -640,6 +645,7 @@ async def test_raw_payload_cap_4kb(monkeypatch):
     # position dict is the simplest way to exercise the branch too.
     mock_exchange = AsyncMock()
     mock_exchange.id = "binance"
+    mock_exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     mock_exchange.fetch_balance = AsyncMock(return_value={
         "total": {"BTC": 0.5},
     })
@@ -1616,6 +1622,7 @@ async def test_permanent_derivative_failure_shows_copy_not_venue_json(
 
     exchange = AsyncMock()
     exchange.id = "binance"
+    exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     exchange.fetch_balance = AsyncMock(return_value={"total": {"USDT": 250000.0}})
     exchange.fetch_tickers = AsyncMock(return_value={})
     exchange.close = AsyncMock()
@@ -3208,6 +3215,7 @@ def _gap_exchange(*, tickers=None, bulk_raises=False, single_raises=False) -> As
     controlled. `single_raises` makes the per-symbol fallback fail too."""
     ex = AsyncMock()
     ex.id = "binance"
+    ex.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     ex.fetch_balance = AsyncMock(return_value={"total": {"BTC": 0.5, "USDT": 1000.0}})
     if bulk_raises:
         ex.fetch_tickers = AsyncMock(side_effect=ccxt.ExchangeError("bulk not supported"))
@@ -3309,6 +3317,7 @@ async def test_poll_stable_value_assets_are_one(monkeypatch):
 
     ex = AsyncMock()
     ex.id = "binance"
+    ex.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     ex.fetch_balance = AsyncMock(
         return_value={"total": {"USDE": 50.0, "PYUSD": 25.0, "USDB": 5.0}}
     )

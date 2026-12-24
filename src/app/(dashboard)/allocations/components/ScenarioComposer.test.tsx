@@ -6816,7 +6816,13 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
       });
       expect(region).toContainElement(list);
       expect(region.tabIndex).toBe(0);
-      expect(list.className).toContain("min-w-max");
+      // Phase 315: one fixed line only where the card has room for it. Below that
+      // the fields wrap under the name, because the weight field lay out of view.
+      expect(region.className).toContain("@container");
+      expect(list.className).toMatch(/(^| )@3xl:min-w-max( |$)/);
+      expect(list.className).not.toMatch(/(^| )min-w-max( |$)/);
+      const weight = within(list).getAllByLabelText(/ weight$/)[0];
+      expect(weight.parentElement).toHaveTextContent(/^Weight/);
       expect(list.className).toContain("grid");
       expect(list.className).toContain("gap-2");
     });
@@ -20326,6 +20332,10 @@ describe("ScenarioComposer — Phase 237 FACT-02 S8 the Updating line on a drawe
       ).toBeInTheDocument();
     });
     expect(within(p).queryByTestId(lineId)).toBeNull();
+    // Phase 315: the result leaves this strategy out, so the bar must not call it "about the same".
+    expect(
+      screen.getByText("A strategy has no figures here, so there is no comparison."),
+    ).toBeInTheDocument();
   });
 
   it("S8-6 remove then re-add purges the fetched flag: the re-added row shows no line while its retry is in flight, and none after a body that says false", async () => {

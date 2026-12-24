@@ -19,7 +19,7 @@ import { MAGNITUDE_CAPS } from "@/lib/closed-sets";
 // Supabase client mock: MetadataStep does
 //   supabase.from("discovery_categories").select("id, name").order("sort_order")
 // and awaits the result. `orderResult` is overridden per-test.
-let orderResult: { data: unknown; error: unknown } = { data: [], error: null };
+let orderResult: { data: unknown; error: unknown } | Promise<never> = { data: [], error: null };
 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
@@ -67,6 +67,15 @@ describe("[H-0191] MetadataStep", () => {
     render(<MetadataStep {...baseProps} />);
     const select = (await screen.findByLabelText("Category")) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe("cat-aaa"));
+  });
+
+  it("a press while the categories load says so, instead of doing nothing (Phase 315)", async () => {
+    orderResult = new Promise<never>(() => {});
+    render(<MetadataStep {...baseProps} />);
+    expect(screen.queryByText(/still loading/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
+    expect(await screen.findByText(/The categories are still loading/)).toBeInTheDocument();
+    expect(baseProps.onComplete).not.toHaveBeenCalled();
   });
 
   it("surfaces categoryLoadError copy when the supabase query returns an error", async () => {
@@ -133,7 +142,7 @@ describe("[H-0191] MetadataStep", () => {
     expect(
       await screen.findByTestId("metadata-categories-empty"),
     ).toBeInTheDocument();
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
     expect(submit).not.toBeDisabled();
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: "A perfectly valid description of a strategy." },
@@ -259,7 +268,7 @@ describe("[H-0191] MetadataStep", () => {
     const description = (await screen.findByLabelText(
       "Description",
     )) as HTMLTextAreaElement;
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
 
     expect(submit).not.toBeDisabled();
     fireEvent.click(submit);
@@ -288,7 +297,7 @@ describe("[H-0191] MetadataStep", () => {
     ) as HTMLTextAreaElement;
     fireEvent.change(description, { target: { value: "   " } });
 
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
     expect(submit).not.toBeDisabled();
     fireEvent.click(submit);
 
@@ -320,7 +329,7 @@ describe("[H-0191] MetadataStep", () => {
     ) as HTMLTextAreaElement;
     fireEvent.change(description, { target: { value: "ab" } });
 
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
     expect(submit).not.toBeDisabled();
     fireEvent.click(submit);
 
@@ -347,7 +356,7 @@ describe("[H-0191] MetadataStep", () => {
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: atMinimum },
     });
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect((onComplete.mock.calls[0]![0] as MetadataDraft).description).toBe(
@@ -475,7 +484,7 @@ describe("[H-0191] MetadataStep", () => {
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: atMax },
     });
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
@@ -625,7 +634,7 @@ describe("[H-0191] MetadataStep", () => {
       target: { value: "A market-neutral basis strategy." },
     });
 
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
     await waitFor(() => expect(submit).not.toBeDisabled());
     fireEvent.click(submit);
 
@@ -755,7 +764,7 @@ describe("[H-0191] MetadataStep", () => {
       fireEvent.change(screen.getByLabelText("Description"), {
         target: { value: "A market-neutral basis strategy." },
       });
-      fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+      fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
       expect(onComplete).not.toHaveBeenCalled();
       expect(
@@ -867,7 +876,7 @@ describe("[H-0191] MetadataStep", () => {
       fireEvent.change(screen.getByLabelText("Description"), {
         target: { value: "A market-neutral basis strategy." },
       });
-      fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+      fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
       expect(onComplete).toHaveBeenCalledTimes(1);
       const draft = onComplete.mock.calls[0]![0] as MetadataDraft;
@@ -893,7 +902,7 @@ describe("[H-0191] MetadataStep", () => {
       fireEvent.change(screen.getByLabelText("AUM (USD)"), {
         target: { value: "-5" },
       });
-      fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+      fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
       expect(onComplete).not.toHaveBeenCalled();
     });
@@ -928,7 +937,7 @@ describe("[H-0191] MetadataStep", () => {
         onComplete,
         select,
         details: document.querySelector("form details") as HTMLDetailsElement,
-        submit: screen.getByRole("button", { name: /review and submit/i }),
+        submit: screen.getByRole("button", { name: /continue to review/i }),
         description: screen.getByLabelText("Description") as HTMLTextAreaElement,
         aum: screen.getByLabelText("AUM (USD)") as HTMLInputElement,
       };
@@ -1186,7 +1195,7 @@ describe("[H-0191] MetadataStep", () => {
         fireEvent.change(screen.getByLabelText("Description"), {
           target: { value: "A perfectly valid description." },
         });
-        fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+        fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
         return onComplete.mock.calls[0][0] as MetadataDraft;
       };
       return { view, assetClass, chooseCategory, submit };
@@ -1321,7 +1330,7 @@ describe("[H-0191] MetadataStep", () => {
         target: { value: DESCRIPTION },
       });
 
-      const submit = screen.getByRole("button", { name: /review and submit/i });
+      const submit = screen.getByRole("button", { name: /continue to review/i });
       await waitFor(() => expect(submit).not.toBeDisabled());
       fireEvent.click(submit);
 
@@ -1424,7 +1433,7 @@ describe("[H-0191] MetadataStep", () => {
       });
       fireEvent.click(screen.getByTestId("capital-ownership-own_capital"));
 
-      const submit = screen.getByRole("button", { name: /review and submit/i });
+      const submit = screen.getByRole("button", { name: /continue to review/i });
       await waitFor(() => expect(submit).not.toBeDisabled());
       fireEvent.click(submit);
 
@@ -1581,7 +1590,7 @@ describe("[H-0191] MetadataStep", () => {
       )) as HTMLSelectElement;
       await waitFor(() => expect(select.value).toBe("cat-aaa"));
 
-      const submit = screen.getByRole("button", { name: /review and submit/i });
+      const submit = screen.getByRole("button", { name: /continue to review/i });
       // Refused while the description is missing — the capital question is
       // answered (preselected), so this refusal can only be the description.
       fireEvent.click(submit);
@@ -1710,7 +1719,7 @@ describe("[MT5-14] the venue of the connected key is declarable, and pinned", ()
         onComplete={onComplete}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     const draft = onComplete.mock.calls[0][0] as MetadataDraft;
@@ -1746,7 +1755,7 @@ describe("[MT5-14] the venue of the connected key is declarable, and pinned", ()
         onComplete={onComplete}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     const draft = onComplete.mock.calls[0][0] as MetadataDraft;
     expect(draft.supportedExchanges).toEqual(["MT5"]);
@@ -1788,7 +1797,7 @@ describe("[MT5-14] the venue of the connected key is declarable, and pinned", ()
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: DESCRIPTION },
     });
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     const draft = onComplete.mock.calls[0][0] as MetadataDraft;
     expect(draft.supportedExchanges).toEqual(["mt5"]);
@@ -2036,7 +2045,7 @@ describe("[153.2-05] a server-side refusal, delivered to its field", () => {
     // assertion below is measuring the case it claims to.
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     // …and the user was never shown a summary naming a field they cannot see.
@@ -2059,7 +2068,7 @@ describe("[153.2-05] a server-side refusal, delivered to its field", () => {
     );
 
     expect(screen.getByRole("radiogroup")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).not.toHaveBeenCalled();
     expect(screen.getByTestId("metadata-submit-summary").textContent).toContain(

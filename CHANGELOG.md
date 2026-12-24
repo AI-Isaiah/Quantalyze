@@ -1,5 +1,73 @@
 # Changelog
 
+## [0.133.162.129] - 2026-12-24 — Two reviewed changes in one run: a Binance account is read whole, and the signed-in pages look finished and work on a phone
+
+One CI run. Each part was reviewed on its own. No migration.
+
+**#1598.** Needed before the first Binance key is connected. PROD held no Binance key on 2026-12-22, and its composites are all Deribit, so no stored figure changes. No MT5 figure moves.
+
+**Phase 315.** No migration, no figure moves.
+
+### Fixed (#1598)
+- **A Binance account is its spot wallet plus its USDⓈ-M futures wallet**, coin by coin and without open profit, in the derive's anchor, the nightly mark, the holdings rows and the key card (`read_wallet_balance`). Before, collateral in the futures wallet was in no figure. A futures read that fails for any reason is an error everywhere: a spot-only total never stands for the whole account.
+- **The Binance anchor counts every stable coin, BTC and euro**, with the stored daily prices Bybit already uses. It counted USDT alone, while a BTC or USDC deposit was booked as a flow. The nightly mark is restated at the same BTC close.
+- **A Binance key whose BTC close or euro rate is not stored yet writes no returns.** The job retries, and the key is named (`btc_close_missing`, `eur_rate_missing`), so the book leaves it out by name instead of waiting for it or carrying it flat. Bybit is unchanged.
+- **A composite keeps the days its Binance or Bybit member can no longer read.** Each stitch deleted them, because only OKX had a floor there. The kept range is the member's own window up to its venue's floor. A part-read day before the floor fills a missing row and never replaces a stored one.
+- **An account that holds money no longer leaves a normal-looking book without a word.** An account stored as empty (`dust`) is left out, and no page says so. That row also survived a night whose derive failed or waited: a price not stored yet, a deposit nobody can price, a venue error. The account is now named (`empty_unconfirmed`), on every venue.
+- **A small Bybit or Binance balance is `dust` only when nothing says that the account holds more**: a coin without a price, a wallet the mark cannot read or values above the floor, or more money paid in than is left. Such an account is named as not counted. One with stored returns still holds the book, as before.
+
+### Fixed (Phase 315)
+- **Every unfinished or returned draft is in the banner, not only the newest.** A manager with two returned strategies saw the feedback for one. Each has its own way back into the wizard (`?draft=<id>`), and the ones with feedback come first.
+- **"Retry" in the wizard retries** on the CSV upload, both submit steps and the multi-key Continue. It only closed the message.
+- **A draft delete that could not be confirmed says so.** The dialog closed as if it had worked. So does a draft that cannot be read or opened.
+- **One draft never takes another draft's session.** With a link to every draft, a key added to one multi-key draft could have been filed under another. The stored session is used only for the draft it belongs to, and signing in again returns to the same draft.
+- The edit page tells a failed read from a strategy that does not exist, and both have a way back. A failed category list says so. A save says that it saved.
+- A new wizard step takes the keyboard focus. Text typed on the profile form survives a look at another tab.
+- **"Send intro" in the bridge drawer never sent anything.** It stores the allocator's interest. The button now says "Record interest", and the next screen says that it is recorded and that no message was sent.
+- The mandate quick-set accepted 0 to 100% while the server accepts 5 to 50, so a save outside that range could never succeed. The field has the same limits now and says so.
+- A scenario row the server refused showed its raw text. It says what to do, and the raw text goes to Sentry.
+- **A comparison no longer drops strategies in silence.** A link to four could show three. The page says how many are no longer available. An id that is not a uuid counts as one of those and is not sent to the database.
+- The correlation grid uses the colour scale of the scenario heatmap, so the same number means the same in both. Hover is CSS.
+- **An introduction asked for from a replacement suggestion reads like a sentence.** The manager got an internal strategy id and a bare score.
+- **A sign-out that failed says so.** The button did nothing visible, and the session stayed open.
+- **Scenario, "Strategies & weights": the weight, dollar and leverage fields are in view on a phone and a tablet.** They lay outside the card to the right, with no sign of it. Below 48rem of card width they wrap under the name, each with its own label.
+- **Opening a saved scenario shows it.** The page stayed at the list, up to 10,000 px below the result on a phone. The scenario bar names the figures it compared, and says when a strategy is still loading, has no figures, or when there is nothing to compare with.
+- **Switching to "CSV upload" from "Finish setup" shows the upload step.** With nothing stored, the wizard body was empty.
+- The exposure figures no longer run into each other beside the sidebar at 768 and 1024 px, and their card titles no longer touch the date.
+- The scenario's correlation table shows the row names; they were cut at 80 px. Holdings and Open positions say when more columns follow to the right.
+
+### Changed (Phase 315)
+- **Users, Intro requests, CSV submissions and Usage share one table look and fit a phone.** The two columns that matter come first: who and what, then state and date. A user's name opens the user; the "Manage" link was off the screen at 768 and 390.
+- **Usage says once that PostHog does not answer**, not in three empty boxes. When it has an older answer, the rows stay on screen beside the reason; the notice used to replace them.
+- **One user's roles are below the profile until there is room for both.** At 768 the Grant buttons were cut off.
+- **Strategies: the legend is folded, and the row actions of a manager's own list stay in view from 1440 px.** The legend was longer than the table, and Edit and Submit were off to the right at 1440.
+- Edit strategy uses the full column. In the admin pages a zero count is grey, a deletion request is "closed" and not "terminal", and the match page says "Ticket to AUM" for the figure it called concentration.
+- **The wizard on a phone starts with its form.** Five stacked steps filled the first screen; there is one line, "Step 2 of 5: Verify data", and a bar.
+- **CSV has its card** under the exchange choice, as DESIGN.md describes. It was a small link under the last button.
+- **One review step by name:** Continue to review, Review, Continue to submit, Submit for review. "Review and submit" appeared three times.
+- The verified preview card uses 12 px text and has lines between its rows on a phone.
+- Labels and pressed states for the search fields, the view switch, the choice chips and the introduction form. Sentence case, and plain words instead of `pending_review` and "adapter".
+- **The risk section reads as one set of panels.** Each of the six tiles has a title, says what it counts and, where the book's own series feeds it, its last day. Loading keeps the same frame. The value-at-risk zones read Low, Medium and High, and the trend tile Uptrend, Downtrend or No crossover.
+- **The bridge, browse, commit and add-a-strategy panels are the shared `Drawer`**: one backdrop, one title size, a 44 px close button, and focus that stays inside and returns. Esc in the commit confirmation closes only the confirmation; it used to close the whole drawer and lose what was typed.
+- **My allocation has one side margin on a phone, not two.** Watchlist, Saved scenarios and Open positions stack or scroll inside their panel at 390 px. Long and short positions are no longer green and red: a direction is not a gain.
+- Saved scenarios has a real "Try again" button, and "Link copied" without an exclamation mark.
+- **Compare has three titled panels** with a unit and, where the data gives one, a date. Each strategy has one colour swatch in the legend, the table header and the correlation labels.
+- The table has row and column headers, the best value is also said to a screen reader, and on a phone the metric column stays in place.
+- The commit panel names the strategy and its share. Outcomes and the API keys tab use plain words, and the API keys tab names every venue it offers. Strategies, admin and the profile have loading screens that fill the page.
+- A multi-key draft's own token is read on the server only, for the draft's owner, before a coming migration takes the column away from signed-in users.
+- The breadcrumb leads back to My allocation, the page's own workspace.
+
+### Removed (Phase 315)
+- **The unfinished `/decks` page.** Its cards linked to a page that does not exist and a failed read looked empty. Nothing linked to it. An old link lands on Discovery. The table stays.
+
+### Tests (#1598)
+- New `test_binance_wallets.py`, and new arms for the composite floors, the missing price and the four readers of one Binance account that must agree. Thirteen reversions of the fix each turn a named test red.
+
+### Notes (#1598)
+- Closed in `TODOS.md`: `[291-BINANCE-ANCHOR-USDT-ONLY]`, `[274-COMPOSITE-BINANCE-FLOOR]` and `167.2.1.1-BINANCE-FUTURES-WALLET-UNREAD`.
+- Booked: `309-BINANCE-OTHER-WALLETS-UNREAD` (COIN-M, funding, margin and Earn wallets, and a key that can never read futures), `309-COMPOSITE-ANCHOR-WITHOUT-BTC`, `309-COMPOSITE-REMOVED-MEMBER-ROWS` and `309-NEGATIVE-BALANCE-DROPPED`.
+- Not measured: whether Binance lets a key without the futures-trading permission read the futures balance. If it does not, such a key fails loudly on its first poll. Check it on the first key.
+
 ## [0.133.162.128] - 2026-12-24 — records: Phase 155.2 LIVEPARITY plans 12 and 13: the three MT5 accounts pass the parity check, and the live pages show the same figures
 
 Records only. No code, no migration, and no shown figure moves.
