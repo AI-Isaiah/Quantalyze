@@ -6,6 +6,7 @@ import { assertSameOrigin } from "@/lib/csrf";
 import { userActionLimiter, checkLimit } from "@/lib/ratelimit";
 import { notifyAllocatorIntroStatus } from "@/lib/email";
 import { logAuditEventAsUser } from "@/lib/audit";
+import { sendFounderAlert } from "@/lib/founder-alert";
 
 /**
  * Audit-2026-05-07 C-0135 + C-0136 — manager-side intro response.
@@ -218,6 +219,11 @@ export async function POST(req: NextRequest) {
   // response] prefix — otherwise the missing allocator notification has
   // no audit signal at all.
   after(async () => {
+    // The manager's screen says the team connects them within 48 hours, so the founder
+    // has to hear of it. A decline asks nothing of them. Never throws.
+    if (newStatus === "intro_made") {
+      await sendFounderAlert({ kind: "intro_accepted", id });
+    }
     try {
       if (!request.allocator_id) {
         console.warn(

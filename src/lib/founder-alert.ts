@@ -19,6 +19,7 @@ const ALERT = z.discriminatedUnion("kind", [
       "deletion_request",
       "strategy_submitted",
       "intro_request",
+      "intro_accepted",
     ]),
     id: uuid,
   }),
@@ -83,6 +84,11 @@ const KINDS: Record<
     level: "warning",
     message: "Introduction requested",
     adminPath: "/admin/intros",
+  },
+  intro_accepted: {
+    level: "warning",
+    message: "A manager accepted an introduction",
+    adminPath: "/admin",
   },
   process_key_error_rate: {
     level: "error",

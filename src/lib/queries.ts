@@ -2883,8 +2883,11 @@ export type OutcomeRow = BridgeOutcome & {
    * (D-03 convention).
    */
   match_decision_id: string | null;
-  /** Derived from bridge_outcomes.strategy_id via strategies!fk embed. */
-  replacement_strategy: { id: string; name: string } | null;
+  /**
+   * Derived from bridge_outcomes.strategy_id via strategies!fk embed. `closed` marks a
+   * strategy this viewer cannot open (archived, not published): its factsheet is a 404.
+   */
+  replacement_strategy: { id: string; name: string; closed?: true } | null;
   /**
    * Resolved from bridge_outcomes.match_decision_id ->
    * match_decisions.original_strategy_id -> strategies(id, name) via
@@ -2892,7 +2895,7 @@ export type OutcomeRow = BridgeOutcome & {
    * case; should not occur for outcomes created by the current POST route).
    */
   match_decision: {
-    original_strategy: { id: string; name: string };
+    original_strategy: { id: string; name: string; closed?: true };
   } | null;
 };
 
@@ -2936,6 +2939,8 @@ export interface MyAllocationDashboardPayload {
        * `displayStrategyName`) and tolerate `null`.
        */
       name: string | null;
+      /** This viewer cannot open the strategy (archived, not published): its factsheet is a 404. */
+      closed?: true;
       codename: string | null;
       disclosure_tier: DisclosureTier;
       strategy_types: string[];
@@ -5697,7 +5702,7 @@ export const getMyAllocationDashboard = cache(
     // with that string. The leaf type stays `{id, name}` so downstream consumers
     // don't have to learn a new contract, and `status` / `user_id` never leave
     // this function; the server-side resolver is the gate.
-    type EmbeddedStrategy = { id: string; name: string };
+    type EmbeddedStrategy = { id: string; name: string; closed?: true };
     type RawRow = Record<string, unknown>;
     const normalizeEmbed = (v: unknown): EmbeddedStrategy | null => {
       if (v == null) return null;
@@ -5715,8 +5720,16 @@ export const getMyAllocationDashboard = cache(
         typeof raw.disclosure_tier === "string"
           ? (raw.disclosure_tier as DisclosureTier)
           : null;
+      const visible = isDiscoveryVisible(
+        {
+          status: typeof raw.status === "string" ? raw.status : null,
+          user_id: typeof raw.user_id === "string" ? raw.user_id : null,
+        },
+        userId,
+      );
       return {
         id: raw.id,
+        ...(visible ? {} : { closed: true as const }),
         name: displayStrategyName(
           {
             id: raw.id,
@@ -5724,15 +5737,7 @@ export const getMyAllocationDashboard = cache(
             codename: rawCodename,
             disclosure_tier: rawTier,
           },
-          {
-            visible: isDiscoveryVisible(
-              {
-                status: typeof raw.status === "string" ? raw.status : null,
-                user_id: typeof raw.user_id === "string" ? raw.user_id : null,
-              },
-              userId,
-            ),
-          },
+          { visible },
         ),
       };
     };
@@ -6809,6 +6814,7 @@ export const getMyAllocationDashboard = cache(
           strategy: {
             ...strategyRest,
             name: redactedName,
+            ...(visibleInDiscovery ? {} : { closed: true as const }),
             organization_name: redactedOrgName,
             // CONSTIT-02: derived provenance metadata (boolean/string only —
             // the raw verification + flags embeds are stripped above).
