@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.162.130] - 2026-12-24 — Phase 305 ACCESSLOCK: an introduction request is created by the server only
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056600_intro_requests_written_by_the_server.sql`). It removes a grant and a row policy. No function, column or row changes and no figure moves (P-12).
+
+### Security
+- **The server alone creates an introduction request.** The app's own request route checks who may ask, applies the limits, writes the audit entry and sends the notices, so every request now goes through it. Reading a request works as before. The route has created requests with the server's own access since an earlier release, so nothing changes for an allocator who asks for an introduction.
+
+### Tests
+- Ten SQL arms are retired because the policy they tested is gone: nine net in `test_contact_requests_insert_intro_authz.sql` (18 → 9; `POL-GONE` joins) and one in `test_profiles_and_strategy_references.sql` (14 → 13). `CR-INSERT` in `test_direct_database_access.sql` now holds the stricter rule. `/api/intro` decides who may ask, and its route tests cover that.
+- `ARMS_FLOOR` 1505 → 1495; `sql-tests` `ARMS_FLOOR` 943 → 933.
+
 ## [0.133.162.129] - 2026-12-23 — Phase 309 FLOWCARRY PR B: a Binance account is read whole, and a composite keeps its aged-out days
 
 Needed before the first Binance key is connected. PROD held no Binance key on 2026-12-22, and its composites are all Deribit, so no stored figure changes. No MT5 figure moves.

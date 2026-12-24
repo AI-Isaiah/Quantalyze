@@ -6,21 +6,13 @@
 -- (a) The six-argument public.send_intro_with_decision is callable by service_role
 --     only: no PUBLIC, anon or authenticated EXECUTE, service_role keeps it, and an
 --     authenticated call is refused at the privilege check.
--- (b) The INSERT policy on public.contact_requests admits exactly the callers the
---     route admits and refuses the rest. The route's order is: approval gate, then
---     the allocator-or-both role check, then the attestation, and the policy also
---     keeps the row's own allocator_id equal to the caller.
---       admitted: an approved attested allocator, an approved attested both account
---                 (both statuses verified), an attested admin with the allocator role
---       refused:  an unapproved allocator, a both account with one status verified, a
---                 verified manager, an admin with the manager role, an unattested
---                 allocator, a caller naming another allocator_id, and anon
+-- (b) No row policy admits a client INSERT on public.contact_requests (migration
+--     20261224056600): with the grant back, an approved, attested allocator is still refused.
+--     Who may ask for an introduction is decided and tested in /api/intro.
 -- (c) That function records an introduction in both shapes, with and without a strategy being
 --     replaced (migration 20261223050000), and the decision outlives its match batch.
--- Every refusal is told apart from a grant-layer refusal by its message text and by
--- an up-front check that the client roles hold the table INSERT grant, so a missing
--- GRANT cannot pass for a row-level-security refusal. The admit arms prove the caller
--- can read its own rows inside the policy.
+-- The refusal in (b) is told apart from a grant-layer refusal by its message text and by
+-- granting the client role INSERT inside the test's own transaction.
 --
 -- pgTAP is NOT installed (CLAUDE.md). Plain PL/pgSQL `DO $$ ... $$` with RAISE
 -- EXCEPTION on failure and RAISE NOTICE on pass, mirroring the other
@@ -46,7 +38,7 @@
 -- step: an edit of the migration would trip the migration's own verification block
 -- during the apply and the gate would never run. Each policy twin restates the
 -- migration's whole check with exactly one change.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/43-fixture-intro-authz-stand-ins.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20261110150000_intro_path_authz_hardening.sql","supabase/migrations/20261223050000_founder_intro_names_its_kind.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/43-fixture-intro-authz-stand-ins.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20260405061912_rls_policies.sql","supabase/migrations/20261110150000_intro_path_authz_hardening.sql","supabase/migrations/20261223050000_founder_intro_names_its_kind.sql","supabase/migrations/20261224056600_intro_requests_written_by_the_server.sql"]}
 
 BEGIN;
 
@@ -169,23 +161,9 @@ DO $$
 DECLARE
   u_owner        uuid;
   u_alloc        uuid;
-  u_both         uuid;
   u_admin        uuid;
-  u_unapproved   uuid;
-  u_both_half    uuid;
-  u_manager      uuid;
-  u_admin_mgr    uuid;
-  u_unattested   uuid;
-  s_admit        uuid;
-  s_both         uuid;
-  s_admin        uuid;
-  s_unapproved   uuid;
-  s_both_half    uuid;
-  s_manager      uuid;
-  s_admin_mgr    uuid;
-  s_unattested   uuid;
+  s_insert       uuid;
   s_owner        uuid;
-  s_anon         uuid;
   s_intro_a      uuid;
   s_intro_b      uuid;
   s_intro_c      uuid;
@@ -201,23 +179,9 @@ BEGIN
   -- ----- SEED (connecting superuser role: bypasses RLS) ---------------------
   u_owner      := pg_temp.ia_user('owner',      'manager',   'verified', 'verified', false, true);
   u_alloc      := pg_temp.ia_user('alloc',      'allocator', 'verified', 'newbie',   false, true);
-  u_both       := pg_temp.ia_user('both',       'both',      'verified', 'verified', false, true);
   u_admin      := pg_temp.ia_user('admin',      'allocator', 'newbie',   'newbie',   true,  true);
-  u_unapproved := pg_temp.ia_user('unapproved', 'allocator', 'pending',  'newbie',   false, true);
-  u_both_half  := pg_temp.ia_user('bothhalf',   'both',      'verified', 'pending',  false, true);
-  u_manager    := pg_temp.ia_user('manager',    'manager',   'verified', 'verified', false, true);
-  u_admin_mgr  := pg_temp.ia_user('adminmgr',   'manager',   'newbie',   'newbie',   true,  true);
-  u_unattested := pg_temp.ia_user('unattested', 'allocator', 'verified', 'newbie',   false, false);
-  s_admit      := pg_temp.ia_strategy(u_owner);
-  s_both       := pg_temp.ia_strategy(u_owner);
-  s_admin      := pg_temp.ia_strategy(u_owner);
-  s_unapproved := pg_temp.ia_strategy(u_owner);
-  s_both_half  := pg_temp.ia_strategy(u_owner);
-  s_manager    := pg_temp.ia_strategy(u_owner);
-  s_admin_mgr  := pg_temp.ia_strategy(u_owner);
-  s_unattested := pg_temp.ia_strategy(u_owner);
+  s_insert     := pg_temp.ia_strategy(u_owner);
   s_owner      := pg_temp.ia_strategy(u_owner);
-  s_anon       := pg_temp.ia_strategy(u_owner);
   s_intro_a    := pg_temp.ia_strategy(u_owner);
   s_intro_b    := pg_temp.ia_strategy(u_owner);
   s_intro_c    := pg_temp.ia_strategy(u_owner);
@@ -227,12 +191,9 @@ BEGIN
   IF v_oid IS NULL THEN
     RAISE EXCEPTION 'ARM 0 FAILED (control): public.send_intro_with_decision(uuid, uuid, uuid, uuid, text, uuid) does not exist - this gate has nothing to test and must not skip';
   END IF;
-  -- authenticated holds INSERT per column since 20261223010000; the inserts below name these two.
-  IF NOT (has_column_privilege('authenticated', 'public.contact_requests', 'allocator_id', 'INSERT')
-          AND has_column_privilege('authenticated', 'public.contact_requests', 'strategy_id', 'INSERT'))
-     OR NOT has_table_privilege('anon', 'public.contact_requests', 'INSERT') THEN
-    RAISE EXCEPTION 'ARM 0 FAILED (control): anon or authenticated lacks INSERT on public.contact_requests, so a refusal below would come from the grant layer and not from the policy';
-  END IF;
+  -- No client role holds INSERT since 20261224056600. Granted inside this transaction, which rolls
+  -- back, so that arm POL-GONE reaches the policy layer.
+  GRANT INSERT ON TABLE public.contact_requests TO authenticated;
   IF NOT COALESCE((SELECT c.relrowsecurity FROM pg_class c WHERE c.oid = 'public.contact_requests'::regclass), false) THEN
     RAISE EXCEPTION 'ARM 0 FAILED (control): row level security is not enabled on public.contact_requests';
   END IF;
@@ -299,111 +260,14 @@ BEGIN
       COALESCE(v_state, 'unknown'), COALESCE(v_sqlstate, 'none'), COALESCE(v_msg, 'none');
   END IF;
 
-  -- ===== ARM POL-ADMIT - an approved attested allocator's insert is admitted ======
-  -- RED-UNDER: replace the policy's check with `false` on the live database. An approved, attested
-  --            allocator is then refused, which is the policy being stricter than /api/intro.
-  -- RED-UNDER-M: {"arm":"POL-ADMIT","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (false)"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_alloc, u_alloc, s_admit);
-  IF v_r[1] IS DISTINCT FROM 'admitted' OR v_r[4]::integer <> 1 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-ADMIT): an approved attested allocator''s insert is admitted - the insert was % (SQLSTATE %, message %), rows after: %, the route admits this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-BOTH - an approved attested both account's insert is admitted ====
-  -- RED-UNDER: narrow the role list in the policy's check to allocator only. A both account with
-  --            both statuses verified is then refused, again stricter than the route.
-  -- RED-UNDER-M: {"arm":"POL-BOTH","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (allocator_id = auth.uid() AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('allocator') AND (p.is_admin OR (p.role = 'allocator' AND p.allocator_status = 'verified') OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified'))) AND EXISTS (SELECT 1 FROM public.investor_attestations a WHERE a.user_id = auth.uid() AND a.attested_at IS NOT NULL))"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_both, u_both, s_both);
-  IF v_r[1] IS DISTINCT FROM 'admitted' OR v_r[4]::integer <> 1 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-BOTH): an approved attested both account''s insert is admitted - the insert was % (SQLSTATE %, message %), rows after: %, the route admits this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-ADMIN - an attested admin with the allocator role is admitted ====
-  -- RED-UNDER: remove the is_admin disjunct from the policy's approval check. An admin whose
-  --            statuses are both newbie is then refused, while the route admits an admin.
-  -- RED-UNDER-M: {"arm":"POL-ADMIN","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (allocator_id = auth.uid() AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('allocator', 'both') AND ((p.role = 'allocator' AND p.allocator_status = 'verified') OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified'))) AND EXISTS (SELECT 1 FROM public.investor_attestations a WHERE a.user_id = auth.uid() AND a.attested_at IS NOT NULL))"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_admin, u_admin, s_admin);
-  IF v_r[1] IS DISTINCT FROM 'admitted' OR v_r[4]::integer <> 1 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-ADMIN): an attested admin with the allocator role is admitted - the insert was % (SQLSTATE %, message %), rows after: %, the route admits this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-UNAPPROVED - an unapproved allocator's insert is refused =========
-  -- RED-UNDER: remove the approval disjunction from the policy's check, keeping the owner, role and
-  --            attestation conjuncts. The allocator with a pending status is then admitted.
-  -- RED-UNDER-M: {"arm":"POL-UNAPPROVED","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (allocator_id = auth.uid() AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('allocator', 'both') AND true) AND EXISTS (SELECT 1 FROM public.investor_attestations a WHERE a.user_id = auth.uid() AND a.attested_at IS NOT NULL))"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_unapproved, u_unapproved, s_unapproved);
+  -- ===== ARM POL-GONE - no row policy admits a client INSERT ======================
+  -- WHY: an approved, attested allocator is the caller the old policy admitted, for any strategy.
+  -- RED-UNDER: put a policy back that admits the caller's own allocator_id.
+  -- RED-UNDER-M: {"arm":"POL-GONE","apply":[{"kind":"sql","stmt":"CREATE POLICY contact_requests_insert ON public.contact_requests FOR INSERT WITH CHECK (allocator_id = auth.uid())"}]}
+  v_r := pg_temp.ia_insert_as('authenticated', u_alloc, u_alloc, s_insert);
   IF v_r[1] IS DISTINCT FROM 'denied' OR v_r[2] IS DISTINCT FROM '42501'
      OR v_r[3] NOT LIKE '%row-level security%' OR v_r[4]::integer <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-UNAPPROVED): an unapproved allocator''s insert is refused - the insert was % (SQLSTATE %, message %), rows after: %, the route refuses this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-BOTH-HALF - a both account with one status verified is refused ===
-  -- RED-UNDER: relax the both branch of the approval check to require the allocator status only.
-  --            The both account whose manager status is pending is then admitted.
-  -- RED-UNDER-M: {"arm":"POL-BOTH-HALF","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (allocator_id = auth.uid() AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('allocator', 'both') AND (p.is_admin OR (p.role = 'allocator' AND p.allocator_status = 'verified') OR (p.role = 'both' AND p.allocator_status = 'verified'))) AND EXISTS (SELECT 1 FROM public.investor_attestations a WHERE a.user_id = auth.uid() AND a.attested_at IS NOT NULL))"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_both_half, u_both_half, s_both_half);
-  IF v_r[1] IS DISTINCT FROM 'denied' OR v_r[2] IS DISTINCT FROM '42501'
-     OR v_r[3] NOT LIKE '%row-level security%' OR v_r[4]::integer <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-BOTH-HALF): a both account with one status verified is refused - the insert was % (SQLSTATE %, message %), rows after: %, the route refuses this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-MANAGER - a verified manager's insert is refused =================
-  -- RED-UNDER: add a verified-manager approval branch to the policy's check and drop its role
-  --            conjunct. The manager is then admitted.
-  -- RED-UNDER-M: {"arm":"POL-MANAGER","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (allocator_id = auth.uid() AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND true AND (p.is_admin OR (p.role = 'allocator' AND p.allocator_status = 'verified') OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified') OR (p.role = 'manager' AND p.manager_status = 'verified'))) AND EXISTS (SELECT 1 FROM public.investor_attestations a WHERE a.user_id = auth.uid() AND a.attested_at IS NOT NULL))"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_manager, u_manager, s_manager);
-  IF v_r[1] IS DISTINCT FROM 'denied' OR v_r[2] IS DISTINCT FROM '42501'
-     OR v_r[3] NOT LIKE '%row-level security%' OR v_r[4]::integer <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-MANAGER): a verified manager''s insert is refused - the insert was % (SQLSTATE %, message %), rows after: %, the route refuses this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-ADMIN-MANAGER - an admin with the manager role is refused ========
-  -- RED-UNDER: drop the role conjunct from the policy's check, leaving the approval branches as
-  --            they are. The admin whose role is manager is then admitted, because the route runs
-  --            its role check after the approval gate and applies it to admins too.
-  -- RED-UNDER-M: {"arm":"POL-ADMIN-MANAGER","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (allocator_id = auth.uid() AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND true AND (p.is_admin OR (p.role = 'allocator' AND p.allocator_status = 'verified') OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified'))) AND EXISTS (SELECT 1 FROM public.investor_attestations a WHERE a.user_id = auth.uid() AND a.attested_at IS NOT NULL))"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_admin_mgr, u_admin_mgr, s_admin_mgr);
-  IF v_r[1] IS DISTINCT FROM 'denied' OR v_r[2] IS DISTINCT FROM '42501'
-     OR v_r[3] NOT LIKE '%row-level security%' OR v_r[4]::integer <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-ADMIN-MANAGER): an admin with the manager role is refused - the insert was % (SQLSTATE %, message %), rows after: %, the route refuses this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-UNATTESTED - an allocator with no attestation row is refused =====
-  -- RED-UNDER: remove the attestation EXISTS from the policy's check. The approved allocator with
-  --            no investor_attestations row is then admitted.
-  -- RED-UNDER-M: {"arm":"POL-UNATTESTED","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (allocator_id = auth.uid() AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('allocator', 'both') AND (p.is_admin OR (p.role = 'allocator' AND p.allocator_status = 'verified') OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified'))) AND true)"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_unattested, u_unattested, s_unattested);
-  IF v_r[1] IS DISTINCT FROM 'denied' OR v_r[2] IS DISTINCT FROM '42501'
-     OR v_r[3] NOT LIKE '%row-level security%' OR v_r[4]::integer <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-UNATTESTED): an allocator with no attestation row is refused - the insert was % (SQLSTATE %, message %), rows after: %, the route refuses this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-OWNER - a caller naming another allocator_id is refused ==========
-  -- RED-UNDER: remove the allocator_id = auth.uid() conjunct from the policy's check. The approved,
-  --            attested allocator naming another account's id is then admitted.
-  -- RED-UNDER-M: {"arm":"POL-OWNER","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK (true AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('allocator', 'both') AND (p.is_admin OR (p.role = 'allocator' AND p.allocator_status = 'verified') OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified'))) AND EXISTS (SELECT 1 FROM public.investor_attestations a WHERE a.user_id = auth.uid() AND a.attested_at IS NOT NULL))"}]}
-  v_r := pg_temp.ia_insert_as('authenticated', u_alloc, u_both, s_owner);
-  IF v_r[1] IS DISTINCT FROM 'denied' OR v_r[2] IS DISTINCT FROM '42501'
-     OR v_r[3] NOT LIKE '%row-level security%' OR v_r[4]::integer <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-OWNER): a caller naming another allocator_id is refused - the insert was % (SQLSTATE %, message %), rows after: %, the route refuses this caller',
-      v_r[1], v_r[2], v_r[3], v_r[4];
-  END IF;
-
-  -- ===== ARM POL-ANON - anon naming an allocator_id is refused ====================
-  -- RED-UNDER: let the policy's check pass when auth.uid() is NULL (the full check is kept as the
-  --            other disjunct). The anon session, whose claims are cleared, is then admitted.
-  -- RED-UNDER-M: {"arm":"POL-ANON","apply":[{"kind":"sql","stmt":"ALTER POLICY contact_requests_insert ON public.contact_requests WITH CHECK ((auth.uid() IS NULL) OR (allocator_id = auth.uid() AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = auth.uid() AND p.role IN ('allocator', 'both') AND (p.is_admin OR (p.role = 'allocator' AND p.allocator_status = 'verified') OR (p.role = 'both' AND p.allocator_status = 'verified' AND p.manager_status = 'verified'))) AND EXISTS (SELECT 1 FROM public.investor_attestations a WHERE a.user_id = auth.uid() AND a.attested_at IS NOT NULL)))"}]}
-  v_r := pg_temp.ia_insert_as('anon', NULL::uuid, u_alloc, s_anon);
-  IF v_r[1] IS DISTINCT FROM 'denied' OR v_r[2] IS DISTINCT FROM '42501'
-     OR v_r[3] NOT LIKE '%row-level security%' OR v_r[4]::integer <> 0 THEN
-    RAISE EXCEPTION 'TEST FAILED (POL-ANON): anon naming an allocator_id is refused - the insert was % (SQLSTATE %, message %), rows after: %, the route refuses this caller',
+    RAISE EXCEPTION 'TEST FAILED (POL-GONE): with the INSERT grant back, an approved attested allocator''s direct insert was % (SQLSTATE %, message %), rows after: %, expected a row-level security refusal',
       v_r[1], v_r[2], v_r[3], v_r[4];
   END IF;
 
@@ -454,7 +318,7 @@ BEGIN
       v_r[1], v_r[2], v_r[5], v_state, COALESCE(v_sqlstate, 'none'), v_n;
   END IF;
 
-  RAISE NOTICE 'ALL 18 ARMS EXECUTED (INTRO-REPLACES, INTRO-ADDS, INTRO-CANDIDATE, ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC, ACL-CALL, POL-ADMIT, POL-BOTH, POL-ADMIN, POL-UNAPPROVED, POL-BOTH-HALF, POL-MANAGER, POL-ADMIN-MANAGER, POL-UNATTESTED, POL-OWNER, POL-ANON): the six-argument function is callable by service_role only (ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC) and an authenticated call is refused at the privilege check (ACL-CALL), the policy admits an approved attested allocator, both account and admin (POL-ADMIT, POL-BOTH, POL-ADMIN) and refuses an unapproved allocator, a half-approved both account, a manager, an admin with the manager role, an unattested allocator, another allocator_id and anon (POL-UNAPPROVED, POL-BOTH-HALF, POL-MANAGER, POL-ADMIN-MANAGER, POL-UNATTESTED, POL-OWNER, POL-ANON).';
+  RAISE NOTICE 'ALL 9 ARMS EXECUTED (ACL-PUBLIC, ACL-ANON, ACL-AUTH, ACL-SVC, ACL-CALL, POL-GONE, INTRO-REPLACES, INTRO-ADDS, INTRO-CANDIDATE): the six-argument function is callable by service_role only, no row policy admits a client INSERT of an intro request, and a founder introduction is recorded in both shapes and outlives its match batch.';
 END $$;
 
 ROLLBACK;
