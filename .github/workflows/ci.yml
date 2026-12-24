@@ -2035,6 +2035,7 @@ jobs:
           SQL_GATE_REASON: ${{ needs.changed-paths.outputs.sql_gate_reason }}
         run: |
           set -uo pipefail
+          set +e  # GitHub runs this with `bash -e`: a red run ended before its log was printed (#1661)
           if [ "${SQL_GATE_MODE:-}" = "subset" ]; then
             if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] || { [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
               subset_list="$RUNNER_TEMP/sql-gate-subset.txt"
@@ -2656,6 +2657,7 @@ jobs:
           ANCHOR_LOG: ${{ runner.temp }}/plan-anchor-verify.log
         run: |
           set -uo pipefail
+          set +e  # GitHub runs this with `bash -e`: a red run ended before its log was printed (#1661)
           node scripts/verify-plan-anchors.mjs --pending > "$ANCHOR_LOG" 2>&1
           status=$?
           cat "$ANCHOR_LOG"

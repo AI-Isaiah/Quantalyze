@@ -49,6 +49,7 @@ from tests.test_derive_allocator_equity_job import (
 from tests.test_derive_broker_dailies_dualmode import _build_ctx
 from tests.test_nav_marks_derive_apply import (
     REALIZED_THROUGH_0305,
+    FirstRowQuery,
     at_0010,
     seed_mark,
     series,
@@ -127,6 +128,9 @@ class _CsvDelete:
 class _CsvQuery:
     def __init__(self, db: KeyDb) -> None:
         self._db = db
+
+    def select(self, _cols: str) -> FirstRowQuery:
+        return FirstRowQuery(self._db.csv)
 
     def upsert(self, payload: list[dict[str, Any]], on_conflict: str | None = None,
                **_kw: Any) -> _Exec:

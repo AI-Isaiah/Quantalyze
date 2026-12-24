@@ -28,6 +28,7 @@ must keep annotations evaluated at function-definition time.
 """
 
 import asyncio
+import contextvars
 import dataclasses
 import os
 import secrets
@@ -45,6 +46,7 @@ from postgrest.exceptions import APIError
 from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 
 from services import exchange as exchange_svc
+from services import ops_alert
 from services.basis_series import derive_basis_series
 from services.db import _is_gateway_timeout, db_read_with_retry, get_supabase, one, rows
 from services.ingestion import get_adapter
@@ -94,6 +96,30 @@ log = structlog.get_logger("quantalyze.analytics.process_key")
 # combined with task.add_done_callback(_audit_tasks.discard) — keeps
 # the Task alive until completion and self-cleans on success.
 _audit_tasks: set[asyncio.Task[None]] = set()
+
+#: When this process last alerted on a failed audit write (Phase 306).
+_audit_alert_at: float | None = None
+
+
+async def _alert_audit_write_failed(error_class: str) -> None:
+    """One founder alert an hour: without these rows the error-rate alerts count nothing."""
+    global _audit_alert_at  # noqa: PLW0603
+    now = time.monotonic()
+    if _audit_alert_at is not None and now - _audit_alert_at < 3600:
+        return
+    _audit_alert_at = now
+    # In an empty context: Sentry would add this request's body and headers to the event.
+    # `every_event`: the hour is counted here, where a suppressed call logs no ERROR line,
+    # which would be a Sentry event of its own.
+    await asyncio.create_task(
+        ops_alert.page(
+            "process_key_audit",
+            "write_failed",
+            detail=f"error_class={error_class}",
+            every_event=True,
+        ),
+        context=contextvars.Context(),
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -485,6 +511,8 @@ _ROUTE_TERMINAL_ERROR_CODES = frozenset(
         "CSV_FINALIZE_FAILED",
         "MISSING_STRATEGY_ID",
         "STRATEGY_NOT_OWNED",
+        "STRATEGY_HAS_NO_KEY",
+        "STRATEGY_USES_UPLOADED_FILE",
         "VALIDATION_UNEXPECTED",
     }
 )
@@ -1461,7 +1489,8 @@ async def process_key(
     #   RuntimeError: Task was destroyed but it is pending!
     # and silently losing the audit row.
 
-    def _write_audit_sync() -> None:
+    def _write_audit_sync() -> str | None:
+        """Write the row. Answers the class of the error that stopped it."""
         try:
             supabase.rpc(
                 "log_audit_event_service",
@@ -1484,8 +1513,16 @@ async def process_key(
             ).execute()
         except Exception as exc:  # noqa: BLE001
             log.warning("process_key.audit_write_failed", error=str(exc))
+            return type(exc).__name__
+        return None
 
-    _audit_task = asyncio.create_task(asyncio.to_thread(_write_audit_sync))
+    async def _write_audit() -> None:
+        failed = await asyncio.to_thread(_write_audit_sync)
+        # Without a user the RPC refuses the row by design (every teaser): not a fault.
+        if failed is not None and body.context.get("user_id") is not None:
+            await _alert_audit_write_failed(failed)
+
+    _audit_task = asyncio.create_task(_write_audit())
     _audit_tasks.add(_audit_task)
     _audit_task.add_done_callback(_audit_tasks.discard)
 
@@ -1625,6 +1662,48 @@ async def process_key(
                 None,
             ),
         )
+
+    # 1b) Both flows read an exchange through the strategy's own key, and the row
+    # inserted below says "api_verified" before the worker has read anything. So a
+    # strategy without a key is refused, and one that began as an uploaded file
+    # keeps its upload label even when a key was linked later. The upload is read
+    # from strategy_verifications because an owner can edit strategies.source.
+    # Composites never come here: keys/sync and finalize-wizard send them to
+    # stitch_composite.
+    if body.flow_type in {"onboard", "resync"}:
+        linked = one(
+            supabase.table("strategies")
+            .select("api_key_id, strategy_verifications(trust_tier)")
+            .eq("id", strategy_id)
+            .maybe_single()
+            .execute()
+        )
+        refusal: tuple[str, str] | None = None
+        if not linked or not linked.get("api_key_id"):
+            refusal = (
+                "STRATEGY_HAS_NO_KEY",
+                "This strategy has no API key connected, so there is nothing to sync.",
+            )
+        elif any(
+            row["trust_tier"] == "csv_uploaded"
+            for row in linked.get("strategy_verifications") or []
+        ):
+            refusal = (
+                "STRATEGY_USES_UPLOADED_FILE",
+                "This strategy uses an uploaded file. To use an API key, submit it as a new strategy.",
+            )
+        if refusal:
+            log.warning(
+                "process_key.sync_refused",
+                code=refusal[0],
+                flow_type=body.flow_type,
+                source=body.source,
+                strategy_id=strategy_id,
+            )
+            return JSONResponse(
+                status_code=409,
+                content=_envelope_error(refusal[0], refusal[1], correlation_id, None),
+            )
 
     # 2) Idempotency check (BACKBONE-08): the wizard_session_id UNIQUE INDEX.
     #
