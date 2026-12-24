@@ -22348,83 +22348,31 @@ GRANT ALL ON TABLE "public"."contact_requests" TO "service_role";
 
 
 
-GRANT SELECT("id") ON TABLE "public"."contact_requests" TO "anon";
 GRANT SELECT("id") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
-GRANT SELECT("allocator_id") ON TABLE "public"."contact_requests" TO "anon";
 GRANT SELECT("allocator_id") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
-GRANT SELECT("strategy_id") ON TABLE "public"."contact_requests" TO "anon";
 GRANT SELECT("strategy_id") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
-GRANT SELECT("message") ON TABLE "public"."contact_requests" TO "anon";
 GRANT SELECT("message") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
-GRANT SELECT("status") ON TABLE "public"."contact_requests" TO "anon";
 GRANT SELECT("status") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
-GRANT SELECT("created_at") ON TABLE "public"."contact_requests" TO "anon";
 GRANT SELECT("created_at") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
-GRANT SELECT("responded_at") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("responded_at") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("founder_notes") ON TABLE "public"."contact_requests" TO "anon";
 GRANT SELECT("founder_notes") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("allocation_amount") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("allocation_amount") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("tenant_id") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("tenant_id") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("partner_tag") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("partner_tag") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("mandate_context") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("mandate_context") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("portfolio_snapshot") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("portfolio_snapshot") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("source") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("source") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("replacement_for") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("replacement_for") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT SELECT("snapshot_status") ON TABLE "public"."contact_requests" TO "anon";
-GRANT SELECT("snapshot_status") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 
