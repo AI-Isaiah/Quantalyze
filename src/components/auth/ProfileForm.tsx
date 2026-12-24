@@ -35,7 +35,7 @@ export function ProfileForm({ profile }: { profile: Profile }) {
     setLoading(true);
 
     const supabase = createClient();
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from("profiles")
       .update({
         display_name: displayName,
@@ -46,10 +46,18 @@ export function ProfileForm({ profile }: { profile: Profile }) {
         linkedin: linkedin || null,
         // `role` intentionally omitted — see comment above.
       })
-      .eq("id", profile.id);
+      .eq("id", profile.id)
+      .select("id");
 
-    if (error) {
-      setError(error.message);
+    // Row security answers a write for another account's row with zero rows and no error.
+    if (error || !data?.length) {
+      // Without a session the request runs as nobody, and the database refuses the table (42501).
+      console.error("[ProfileForm] save failed:", error?.code ?? "no row changed");
+      setError(
+        error?.code === "42501"
+          ? "You are signed out. Sign in again in another tab, then save."
+          : "We could not save your profile. Try again.",
+      );
     } else {
       setSuccess(true);
       router.refresh();

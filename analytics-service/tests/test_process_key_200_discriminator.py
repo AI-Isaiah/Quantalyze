@@ -86,7 +86,7 @@ def _supabase(
     ``side_effect`` queue.
     """
     if owner_row is None:
-        owner_row = {"id": "s1"}
+        owner_row = {"id": "s1", "api_key_id": "k1"}
     if job_row is None:
         job_row = {"status": "pending"}
 

@@ -2258,6 +2258,10 @@ class TestDeriveBrokerDailies:
             stack.enter_context(
                 patch("services.job_worker._binance_write_floor_day", new=lambda _now: "1970-01-01")
             )
+            # Phase 309: so is Bybit's; its real walk starts 365 days back.
+            stack.enter_context(
+                patch("services.job_worker._bybit_write_floor_day", new=lambda _now: "1970-01-01")
+            )
             result = await run_derive_broker_dailies_job(job)
 
         assert result.outcome == DispatchOutcome.DONE

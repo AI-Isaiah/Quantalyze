@@ -72,7 +72,8 @@ export default async function AdminUserDetailPage({
 
   const admin = createAdminClient();
 
-  const [{ data: profile }, { data: roleRows }] = await Promise.all([
+  const [{ data: profile, error: profileError }, { data: roleRows, error: rolesError }] =
+    await Promise.all([
     admin
       .from("profiles")
       .select(
@@ -87,6 +88,12 @@ export default async function AdminUserDetailPage({
       .order("granted_at", { ascending: true }),
   ]);
 
+  // A failed read must not read as "no such user" or as a user without roles beside
+  // live grant and revoke controls. 22P02 is an id that is not a uuid: that is a 404.
+  if ((profileError && profileError.code !== "22P02") || (profile && rolesError)) {
+    console.error("[admin/users/id] query failed", { profileError, rolesError });
+    throw new Error("user detail query failed");
+  }
   if (!profile) {
     notFound();
   }

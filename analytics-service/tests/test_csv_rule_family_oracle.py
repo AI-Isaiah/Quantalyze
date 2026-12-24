@@ -33,9 +33,9 @@ applies for labels.
 decision about its disposition on the TypeScript side, fails
 ``test_the_executed_family_equals_the_hand_typed_family`` and names the code.
 
-The two info flags are not members: ``auto_normalized_percent_form`` and
-``date_format_normalized`` ride in the envelope as flags and are never the
-``errors[0]`` that becomes the wire code. Both are asserted to be present in the
+The three info flags are not members: ``auto_normalized_percent_form``,
+``date_format_normalized`` and ``daily_return_total_loss`` ride in the envelope as
+flags and are never the ``errors[0]`` that becomes the wire code. All are asserted to be present in the
 source, so the exclusion cannot go stale silently.
 """
 
@@ -55,9 +55,13 @@ _SERVICE_ROOT = Path(__file__).resolve().parents[1]
 _VALIDATOR_SOURCE = _SERVICE_ROOT / "services" / "csv_validator.py"
 _ADAPTER_SOURCE = _SERVICE_ROOT / "services" / "ingestion" / "csv_adapter.py"
 
-# The two flags that ride beside the errors and are never the first error.
+# The flags that ride beside the errors and are never the first error.
 INFO_FLAG_RULES = frozenset(
-    {"AUTO_NORMALIZED_PERCENT_FORM", "DATE_FORMAT_NORMALIZED"}
+    {
+        "AUTO_NORMALIZED_PERCENT_FORM",
+        "DAILY_RETURN_TOTAL_LOSS",
+        "DATE_FORMAT_NORMALIZED",
+    }
 )
 
 CUSTOM_CHECKS = frozenset(

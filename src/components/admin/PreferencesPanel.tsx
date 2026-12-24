@@ -226,7 +226,7 @@ export function PreferencesPanel({
           />
 
           {/* Capital */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="Ticket size (USD)"
               type="number"
@@ -246,7 +246,7 @@ export function PreferencesPanel({
           </div>
 
           {/* Risk */}
-          <div className="grid grid-cols-3 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <Input
               label="Max DD (0-1)"
               type="number"
@@ -274,7 +274,7 @@ export function PreferencesPanel({
           </div>
 
           {/* Phase 2 mandate fields */}
-          <div className="grid grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <Input
               label="Max weight (0.05-0.50)"
               type="number"

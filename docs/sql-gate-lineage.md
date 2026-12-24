@@ -1013,11 +1013,21 @@ or a share needs an approved account; revoking a share never does. `test_strateg
 Nine older gates seed their user as approved.
 A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1478/0`.
 `FILES_FLOOR` 114 -> 115, `ARMS_FLOOR` 1459 -> 1478 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 50 -> 51 and `ARMS_FLOOR` 906 -> 925.
+
+⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224056200_blocked_draft_does_not_stop_the_sweep.sql`).** Six arms join `test_key_lifecycle_tombstone.sql` (93 -> 99):
+`KD-SWEEP-CRON-BLOCKED` (one draft that a foreign key refuses to let go does not keep the drafts of another owner) `-BLOCKED-REPORT` (the
+sweep names that draft) `-OWNER-CAP` (one run takes at most 50 drafts of one owner) `-CAP-TURN` (not the same 50 every night) `-KEY-INDEX` (a key is looked up by index) and `-NO-FULL-READ` (the planner uses it). New lane fixture `53-fixture-allocation-events.sql`. The cron-sweep twins and those of `KR6` to `KR9` now edit this migration.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1488/0`. `ARMS_FLOOR` 1478 -> 1488 (`FILES_FLOOR` stays 115, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 925 -> 935.
+Four more join `test_key_link_race.sql` (9 -> 13): `KR10` (a draft too heavy for the statement timeout is kept and named), `KR11` (no further draft after 4 seconds) `KR12` (slow drafts of one owner do not come first every night) and `KR13` (a late run still tries one draft).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+⭐ **2026-12-23 (Phase 305 ACCESSLOCK, migration `20261224056040_approval_names_the_review_it_saw.sql`).** Six arms join `test_strategy_owner_limits.sql` (18 -> 24).
+`VERSION-*`: an approval finds no row when the strategy was edited, resubmitted or replaced after the review page was opened. `INPUTS-CHANGED` and `KEEP-INPUTS`: which changes make the stored figures out of date.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1484/0`. `ARMS_FLOOR` 1478 -> 1484, `sql-tests` `ARMS_FLOOR` 925 -> 931. This entry is history, not a live constant.
 
 **2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql).** Two arms, eleven twins, in
 `test_bridge_outcome_deltas_derived.sql` (14 -> 16 arms, 33 -> 44 twins): a strategy or voluntary-add outcome fills its 90- and 180-day results
 after its 30-day result landed, and a stored result is kept (`W2`), and each allocator with a window that landed gets one
 `rescore_allocator` job (`Q1`). A DATED reading: the `--file` run of the gate
-printed `arms: 44/44/0`, `biting: 44`. `ARMS_FLOOR` 1478 -> 1489 (`FILES_FLOOR` 115, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
-`ARMS_FLOOR` 925 -> 927. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+printed `arms: 44/44/0`, `biting: 44`. `ARMS_FLOOR` 1494 -> 1505 (`FILES_FLOOR` 115, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`ARMS_FLOOR` 941 -> 943. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.

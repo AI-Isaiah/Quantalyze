@@ -253,6 +253,30 @@ def get_and_clear_last_okx_ccy_price() -> dict[str, float] | None:
     return None
 
 
+# 293 (D1): whether the most recent account read on this task PROVED the account empty. The readers
+# below answer ``None`` for "no USDT", "only a coin we do not price", "net negative" and "failed"
+# alike, so ``None`` never means empty. This does: every coin the venue listed is exactly 0.
+_LAST_ACCOUNT_EMPTY: ContextVar[bool] = ContextVar("_LAST_ACCOUNT_EMPTY", default=False)
+
+
+def get_and_clear_last_account_empty() -> bool:
+    """Return whether the most recent account read on this task proved the account empty, then reset."""
+    empty = _LAST_ACCOUNT_EMPTY.get()
+    _LAST_ACCOUNT_EMPTY.set(False)
+    return empty
+
+
+def _holds_nothing(totals: object) -> bool:
+    """Every quantity of a ccxt ``balance['total']`` map reads as exactly 0. One that is unreadable is
+    not a proof."""
+    if not isinstance(totals, Mapping):
+        return False
+    try:
+        return all(float(qty) == 0.0 for qty in totals.values())
+    except (TypeError, ValueError):
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Phase 186 DERIVEGAPS (plan 05) — the realized read's sized caps, its deadline,
 # and the derive's single reader of the DQ buffer.
@@ -306,6 +330,9 @@ BYBIT_EXECUTION_HISTORY_DAYS: int = 730
 #: Bybit V5 ``/v5/position/closed-pnl`` documents a maximum page size of 100; the
 #: request used to send 200 (D-10: set to the documented maximum).
 BYBIT_CLOSED_PNL_LIMIT: int = 100
+#: How far back a full Bybit closed-P&L walk starts, from the wall clock. The derive's write floor
+#: (``job_worker._bybit_write_floor_day``) reads it, so the two cannot drift.
+BYBIT_DAILY_PNL_LOOKBACK_DAYS: int = 365
 #: Wall-clock budget for one ``fetch_daily_pnl`` walk, passed ONLY by the per-key derive
 #: (``read_deadline_s=``). Past it the OKX and Bybit walks stop and set their OWN flag,
 #: ``daily_pnl_deadline_<venue>``, so a key that cannot be read in the budget is refused by name
@@ -2733,8 +2760,10 @@ async def fetch_daily_pnl(
                 #    bybit_daily_totals aggregator unchanged.
                 if since_ms is None:
                     start_ms = int(
-                        (datetime.now(timezone.utc) - timedelta(days=365))
-                        .timestamp() * 1000
+                        (
+                            datetime.now(timezone.utc)
+                            - timedelta(days=BYBIT_DAILY_PNL_LOOKBACK_DAYS)
+                        ).timestamp() * 1000
                     )
                 else:
                     start_ms = since_ms
@@ -4264,6 +4293,7 @@ async def fetch_usdt_balance_with_status(
     those degraded numbers as canonical, with no DQF chip and no
     operator alert.
     """
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
         balance = await exchange.fetch_balance()
     except Exception as e:
@@ -4290,6 +4320,7 @@ async def fetch_usdt_balance_with_status(
         return None, True
     # Successful read, but USDT balance is zero / absent. Legitimate
     # state for a paper / drained account; not an error.
+    _LAST_ACCOUNT_EMPTY.set(_holds_nothing(balance.get("total")))
     return None, False
 
 
@@ -4307,6 +4338,7 @@ async def _fetch_bybit_stable_sum(
     ``total`` is not a mapping, a stable quantity is malformed or non-finite, or
     ANY stable quantity is ``None``. The ``None`` return has already been logged.
     """
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
         balance = await exchange.fetch_balance()
     except Exception as e:
@@ -4351,6 +4383,7 @@ async def _fetch_bybit_stable_sum(
             "Stable coin quantity is None, read unreadable: coins=%s", ",".join(none_coins),
         )
         return None
+    _LAST_ACCOUNT_EMPTY.set(_holds_nothing(totals))
     return stable_sum, totals
 
 
@@ -4618,6 +4651,7 @@ async def fetch_okx_total_equity_and_upl_usd(
     """
     _LAST_OKX_CCY_SHARE.set(None)
     _LAST_OKX_CCY_PRICE.set(None)
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
         raw = await exchange.private_get_account_balance()
     except Exception as e:  # noqa: BLE001
@@ -4643,6 +4677,7 @@ async def fetch_okx_total_equity_and_upl_usd(
         eq = float(raw_eq)
     except (TypeError, ValueError):
         return None, upl, upl_unreadable
+    _LAST_ACCOUNT_EMPTY.set(eq == 0.0)
     return (eq if eq > 0 else None), upl, upl_unreadable
 
 

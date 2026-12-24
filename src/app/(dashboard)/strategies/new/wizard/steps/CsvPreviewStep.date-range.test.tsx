@@ -24,10 +24,10 @@ const PREVIEW = {
 
 afterEach(cleanup);
 
-function renderStep() {
+function renderStep(info_rules?: string[]) {
   return render(
     <CsvPreviewStep
-      preview={PREVIEW}
+      preview={{ ...PREVIEW, info_rules }}
       fmt="daily_returns"
       strategyName="Range pill test"
       validationPassed
@@ -52,5 +52,28 @@ describe("CsvPreviewStep — 201-38 the date range pill", () => {
     const table = screen.getByRole("table");
     expect(within(table).getByText("2025-04-03")).toBeInTheDocument();
     expect(within(table).getByText("2026-05-06")).toBeInTheDocument();
+  });
+});
+
+/**
+ * Phase 315: a file with -3, -2, -1 was read as -3%, -2%, -1% and the step said
+ * nothing, so a manager could not see that every figure had been divided by 100.
+ */
+describe("CsvPreviewStep: what was done to the file, or noticed in it", () => {
+  it.each([
+    ["auto_normalized_percent_form", /divided every value by 100/],
+    ["date_format_normalized", /changed the dates/],
+    ["daily_return_total_loss", /loss of 100% or more/],
+  ])("%s is said in the preview", (rule, sentence) => {
+    renderStep([rule]);
+    expect(screen.getByText(sentence)).toBeInTheDocument();
+  });
+
+  it("says nothing for an unchanged file, an older service or an unknown rule", () => {
+    renderStep();
+    renderStep([]);
+    renderStep(["some_later_rule"]);
+    expect(screen.queryByText(/divided every value|changed the dates|or more/)).toBeNull();
+    expect(screen.queryByText(/some_later_rule/)).toBeNull();
   });
 });

@@ -35,6 +35,31 @@ class TestConfigureLogging:
         # sort_keys=True is asserted by the JSONRenderer; verify lexicographic order:
         assert list(record.keys()) == sorted(record.keys())
 
+    def test_a_structlog_line_has_message_equal_to_event_and_keeps_event(self, capsys):
+        structlog.get_logger().info("foo", bar=1)
+        record = json.loads(capsys.readouterr().out.strip().splitlines()[-1])
+        assert record["message"] == record["event"] == "foo"
+
+    def test_structlog_levels_are_debug_info_warn_error(self, capsys):
+        """Railway knows these four names only; `warning` would lose its tag."""
+        log = structlog.get_logger()
+        for method in ("info", "warning", "error", "critical", "exception"):
+            getattr(log, method)(method)
+        records = map(json.loads, capsys.readouterr().out.strip().splitlines())
+        assert {r["event"]: r["level"] for r in records} == {
+            "info": "info",
+            "warning": "warn",
+            "error": "error",
+            "critical": "error",
+            "exception": "error",
+        }
+
+    def test_a_denylisted_field_stays_redacted_beside_message(self, capsys):
+        structlog.get_logger().info("foo", api_key="should-be-gone")
+        line = capsys.readouterr().out.strip().splitlines()[-1]
+        assert json.loads(line)["api_key"] == "[REDACTED]"
+        assert "should-be-gone" not in line
+
     def test_bound_contextvars_merge_into_log_record(self, capsys):
         # Use BOTH the explicit ContextVar (FIX 11) AND structlog's binding helper
         # so we exercise the same path the middleware uses.

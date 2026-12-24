@@ -695,6 +695,15 @@ function getSortValue(s: StrategyWithAnalytics, key: TableSortKey): number | str
   }
 }
 
+/**
+ * A word this long cannot stay on one line: the pinned name column would take the
+ * whole table width and hide every figure. Only such a name gets a fixed width and
+ * may break; every other name keeps its column width.
+ */
+function hasOverlongWord(name: string): boolean {
+  return name.split(" ").some((word) => word.length > 28);
+}
+
 export function StrategyTable({
   strategies,
   categorySlug,
@@ -1915,9 +1924,9 @@ export function StrategyTable({
                           <div className="flex items-center gap-1.5">
                             <Link
                               href={buildFactsheetHref(s.id, linkOrigin)}
-                              className="font-medium text-text-primary hover:text-accent transition-colors"
+                              className={`font-medium text-text-primary hover:text-accent transition-colors${hasOverlongWord(s.name) ? " block w-[calc(60cqw-2rem)] @3xl:w-80" : ""}`}
                             >
-                              <NowrapWords text={s.name} />
+                              <NowrapWords text={s.name} breakOverlong={hasOverlongWord(s.name)} />
                             </Link>
                             {/* Phase 170.6.1.1 (census G): public rows
                                 (getStrategiesByCategory) no longer carry

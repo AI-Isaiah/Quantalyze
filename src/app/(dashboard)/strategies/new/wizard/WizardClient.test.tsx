@@ -68,7 +68,7 @@ let resumeOverrides: Record<string, unknown> = {};
 const clearWizardStateMock = vi.fn();
 // Phase 15: capture saveWizardState so the CSV autosave test can assert the
 // debounced write of the typed strategy name.
-const saveWizardStateMock = vi.fn(async (..._args: unknown[]) => {});
+const saveWizardStateMock = vi.fn(async (..._args: unknown[]) => true);
 // WIZ-03: a spy (not a bare arrow) so a test can assert whether the wizard
 // regenerated its session id.
 // 161-04 / WIZERR-02: this used to read "Only the DESTRUCTIVE 'Try another key'
@@ -414,6 +414,17 @@ describe("[H-0182] WizardClient — session expiry", () => {
     expect((errCall![1] as { code: string }).code).toBe("SESSION_EXPIRED");
   });
 
+  it("the banner goes away once the person has signed in again in the other tab", async () => {
+    render(<WizardClient initialDraft={null} />);
+    await waitFor(() => expect(authCallback).not.toBeNull());
+    act(() => authCallback!("SIGNED_OUT"));
+    expect(await screen.findByText(/Your session expired\./i)).toBeInTheDocument();
+
+    act(() => authCallback!("SIGNED_IN"));
+
+    expect(screen.queryByText(/Your session expired\./i)).toBeNull();
+  });
+
   it("a non-SIGNED_OUT auth event does NOT show the session-expired banner", async () => {
     render(<WizardClient initialDraft={null} />);
     await waitFor(() => expect(authCallback).not.toBeNull());
@@ -679,6 +690,32 @@ describe("[Phase 15] WizardClient — CSV strategy-name autosave (BUG P1)", () =
       });
       expect(autosave).toBeDefined();
     });
+  });
+
+  it.each([
+    [true, /^Name saved/],
+    [false, /^Not saved yet$/],
+  ])("stored: %s decides whether the name is called saved", async (stored, words) => {
+    searchParamsString = "source=csv";
+    saveWizardStateMock.mockResolvedValue(stored);
+    try {
+      render(<WizardClient initialDraft={null} />);
+      fireEvent.change(await screen.findByTestId("csv-strategy-name"), {
+        target: { value: "BTC Vol Carry" },
+      });
+      await waitFor(() => expect(saveWizardStateMock).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.getByText(words)).toBeInTheDocument();
+    } finally {
+      saveWizardStateMock.mockResolvedValue(true);
+    }
+  });
+
+  it("opening the wizard announces no save", async () => {
+    render(<WizardClient initialDraft={null} />);
+    await waitFor(() => expect(authCallback).not.toBeNull());
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.queryByTestId("wizard-progress-saved-toast")).toBeNull();
   });
 
   it("does NOT autosave an empty/whitespace-only name", async () => {

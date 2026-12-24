@@ -52,7 +52,7 @@ vi.mock("@/lib/wizard/localStorage", async (importOriginal) => {
   return {
     ...actual,
     loadWizardState: vi.fn(async () => storedPointer),
-    saveWizardState: vi.fn(async () => {}),
+    saveWizardState: vi.fn(async () => true),
     clearWizardState: vi.fn(),
   };
 });

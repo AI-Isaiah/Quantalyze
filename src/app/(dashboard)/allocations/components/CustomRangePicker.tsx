@@ -41,6 +41,10 @@ import { formatDay, formatMonth } from "@/lib/utils";
 //   [ MTD / YTD    | └───────────────────────────┘ |
 //   [ Max (180d)  | footer: range label + Apply  ]
 //
+// Below 640px it is a sheet at the bottom of the screen: presets wrap in rows,
+// the two date fields and the footer stack, and one month shows (with both month
+// buttons), so nothing sits outside the screen where touch cannot reach it.
+//
 // Outside-click + Esc dismissal (standard drawer/popover pattern).
 // ---------------------------------------------------------------------------
 
@@ -285,16 +289,12 @@ export function CustomRangePicker({
       ref={ref}
       role="dialog"
       aria-label="Custom date range"
+      className="fixed inset-x-2 bottom-2 z-50 flex flex-col sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-[calc(100%+6px)] sm:max-w-[calc(100vw-16px)] sm:flex-row sm:flex-wrap"
       style={{
-        position: "absolute",
-        top: "calc(100% + 6px)",
-        right: 0,
-        zIndex: 50,
         background: "var(--color-surface)",
         border: "1px solid var(--color-border)",
         borderRadius: 8,
         boxShadow: "0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.06)",
-        display: "flex",
         // M-1102: bound the popover to the viewport and let it scroll/wrap
         // rather than being clipped off-screen with no way to reach it. At the
         // dashboard's normal widths there is room for the ~650px layout, so
@@ -303,9 +303,7 @@ export function CustomRangePicker({
         // on narrow/half-screen viewports. (Anchor-aware repositioning — e.g.
         // flipping right→left when the anchor sits near the left edge — needs
         // measurement against the design contract and is a design-review item.)
-        flexWrap: "wrap",
-        maxWidth: "calc(100vw - 16px)",
-        maxHeight: "calc(100vh - 16px)",
+        maxHeight: "calc(100dvh - 16px)",
         overflowX: "hidden",
         overflowY: "auto",
         fontFamily: "var(--font-sans)",
@@ -330,16 +328,7 @@ export function CustomRangePicker({
         {clampNotice}
       </div>
       {/* Presets rail */}
-      <div
-        style={{
-          width: 130,
-          borderRight: "1px solid var(--color-border)",
-          padding: "12px 0",
-          display: "flex",
-          flexDirection: "column",
-          gap: 2,
-        }}
-      >
+      <div className="flex shrink-0 flex-wrap gap-0.5 border-b border-border p-2 sm:w-[130px] sm:flex-col sm:flex-nowrap sm:border-b-0 sm:border-r sm:px-0 sm:py-3">
         <PresetRow label="Last 7 days" onClick={() => applyPreset(7)} />
         <PresetRow label="Last 14 days" onClick={() => applyPreset(14)} />
         <PresetRow label="Last 30 days" onClick={() => applyPreset(30)} />
@@ -347,6 +336,7 @@ export function CustomRangePicker({
         <PresetRow label="Last 90 days" onClick={() => applyPreset(90)} />
         <div
           aria-hidden
+          className="hidden sm:block"
           style={{
             height: 1,
             background: "var(--color-border)",
@@ -359,15 +349,7 @@ export function CustomRangePicker({
       </div>
 
       {/* Calendar + input area */}
-      <div
-        style={{
-          padding: 14,
-          display: "flex",
-          flexDirection: "column",
-          gap: 12,
-          minWidth: 520,
-        }}
-      >
+      <div className="flex flex-col gap-3 p-3.5 sm:min-w-[520px]">
         {/* Input row — Phase 09.1 UI-FLAG-03: align-items: flex-end so the
             arrow + day-count text naturally sit at the baseline of the
             input, replacing magic-number `paddingTop: 14` overrides that
@@ -375,7 +357,7 @@ export function CustomRangePicker({
             fixed). DateInput is a flex-column label/input pair; flex-end
             on this row aligns the bottom of the input with the bottom of
             the sibling text elements. */}
-        <div style={{ display: "flex", alignItems: "flex-end", gap: "var(--space-grid-gap)" }}>
+        <div className="flex flex-col gap-[var(--space-grid-gap)] sm:flex-row sm:items-end">
           <DateInput
             label="Start"
             value={startIso}
@@ -400,6 +382,7 @@ export function CustomRangePicker({
           />
           <div
             aria-hidden
+            className="hidden sm:block"
             style={{ color: "var(--color-text-muted)", paddingBottom: 6 }}
           >
             →
@@ -435,8 +418,9 @@ export function CustomRangePicker({
           </div>
         </div>
 
-        {/* Two-month calendar */}
-        <div style={{ display: "flex", gap: 20 }}>
+        {/* Two-month calendar; the second month is hidden below 640px, where the
+            first one carries the "Next month" button. */}
+        <div className="flex gap-5">
           <MonthGrid
             month={leftMonth}
             start={start}
@@ -447,11 +431,13 @@ export function CustomRangePicker({
             onHover={setHover}
             onPick={pickDay}
             onPrev={() => setViewMonth(addMonths(viewMonth, -1))}
-            onNext={null}
+            onNext={() => setViewMonth(addMonths(viewMonth, 1))}
             showPrev
-            showNext={false}
+            showNext
+            nextClassName="sm:invisible"
           />
           <MonthGrid
+            className="hidden sm:block"
             month={rightMonth}
             start={start}
             end={end}
@@ -468,16 +454,7 @@ export function CustomRangePicker({
         </div>
 
         {/* footer */}
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            justifyContent: "space-between",
-            borderTop: "1px solid var(--color-border)",
-            marginTop: 2,
-            paddingTop: 12,
-          }}
-        >
+        <div className="mt-0.5 flex flex-col gap-3 border-t border-border pt-3 sm:flex-row sm:items-center sm:justify-between">
           <div
             style={{
               fontSize: 11,
@@ -487,12 +464,12 @@ export function CustomRangePicker({
           >
             {rangeLabel}
           </div>
-          <div style={{ display: "flex", gap: 8 }}>
+          <div className="flex gap-2">
             <button
               type="button"
               onClick={onClose}
+              className="min-h-[44px] flex-1 px-3 py-1.5 sm:min-h-0 sm:flex-none"
               style={{
-                padding: "6px 12px",
                 fontSize: 12,
                 fontWeight: 500,
                 background: "transparent",
@@ -510,8 +487,8 @@ export function CustomRangePicker({
               onClick={apply}
               disabled={invalid}
               aria-disabled={invalid}
+              className="min-h-[44px] flex-1 px-3.5 py-1.5 sm:min-h-0 sm:flex-none"
               style={{
-                padding: "6px 14px",
                 fontSize: 12,
                 fontWeight: 500,
                 background: invalid ? "transparent" : "var(--color-accent)",
@@ -541,9 +518,8 @@ function PresetRow({ label, onClick }: { label: string; onClick: () => void }) {
       onClick={onClick}
       onMouseEnter={() => setHover(true)}
       onMouseLeave={() => setHover(false)}
+      className="min-h-[44px] px-3 py-1.5 text-left sm:min-h-0 sm:px-3.5"
       style={{
-        textAlign: "left",
-        padding: "6px 14px",
         background: hover
           ? "color-mix(in srgb, var(--color-accent) 8%, transparent)"
           : "transparent",
@@ -591,24 +567,22 @@ function DateInput({
         min={min}
         max={max}
         onChange={(e) => onChange(e.target.value)}
+        className="min-h-[44px] w-full px-2 py-1.5 sm:min-h-0 sm:w-[140px]"
         style={{
-          padding: "6px 8px",
           fontSize: 12,
           fontFamily: "var(--font-mono)",
           border: "1px solid var(--color-border)",
           borderRadius: 6,
           background: "var(--color-surface)",
           color: "var(--color-text-primary)",
-          width: 140,
         }}
       />
     </label>
   );
 }
 
+const NAV_BTN_CLASS = "size-11 sm:size-[22px]";
 const NAV_BTN_STYLE: CSSProperties = {
-  width: 22,
-  height: 22,
   border: "none",
   background: "transparent",
   color: "var(--color-text-secondary)",
@@ -632,6 +606,8 @@ function MonthGrid({
   onNext,
   showPrev,
   showNext,
+  className = "",
+  nextClassName = "",
 }: {
   month: Date;
   start: Date;
@@ -645,6 +621,8 @@ function MonthGrid({
   onNext: (() => void) | null;
   showPrev: boolean;
   showNext: boolean;
+  className?: string;
+  nextClassName?: string;
 }) {
   // M-1103: key the cells memo on the month's year+month PRIMITIVES, not the
   // `month` Date object. The parent passes a fresh `startOfMonth(...)` Date on
@@ -676,7 +654,7 @@ function MonthGrid({
   );
 
   return (
-    <div style={{ width: 240 }}>
+    <div className={`w-full sm:w-[240px] ${className}`}>
       <div
         style={{
           display: "flex",
@@ -690,6 +668,7 @@ function MonthGrid({
             type="button"
             aria-label="Previous month"
             onClick={onPrev}
+            className={NAV_BTN_CLASS}
             style={NAV_BTN_STYLE}
           >
             ‹
@@ -712,6 +691,7 @@ function MonthGrid({
             type="button"
             aria-label="Next month"
             onClick={onNext}
+            className={`${NAV_BTN_CLASS} ${nextClassName}`}
             style={NAV_BTN_STYLE}
           >
             ›
@@ -811,8 +791,8 @@ const DayCell = memo(function DayCell({
       onMouseEnter={() => onHover(d)}
       onMouseLeave={() => onHover(null)}
       onClick={() => !disabled && onPick(d)}
+      className="min-h-[40px] py-1.5 sm:min-h-0"
       style={{
-        padding: "6px 0",
         fontSize: 11.5,
         fontFamily: "var(--font-mono)",
         border: "none",
