@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.131] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
+## [0.133.162.119] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
 
 One CI run. Each part was reviewed on its own. No migration.
 
