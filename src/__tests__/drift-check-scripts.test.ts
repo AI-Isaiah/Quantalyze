@@ -4818,7 +4818,8 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=51 and ARMS_FLOOR=933 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=52 and ARMS_FLOOR=938 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 51/933 -> 52/938. ONE file joined, test_internal_columns_and_unused_rules.sql (5).
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056600_intro_requests_written_by_the_server.sql): 51/943 -> 51/933. Two sentinels shrank (18 -> 9, 14 -> 13) because the policy they tested is gone.
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql): 51/941 -> 51/943. No file joined; test_bridge_outcome_deltas_derived.sql grew 14 -> 16 (`ALL 16 ARMS EXECUTED`).
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql): 50/902 -> 50/906. No file joined; test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (`ALL 12 ARMS EXECUTED`).
@@ -5180,7 +5181,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
     // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08, migration 20261221120000_key_lifecycle_tombstone.sql), 45/717 -> 47/811. TWO files JOINED (ordinary sql-tests gates on a database private to its runner): test_key_lifecycle_recompute.sql (`ALL 38 ARMS EXECUTED`) and test_key_lifecycle_tombstone.sql (`ALL 56 ARMS EXECUTED`), each read with `grep -a -o -m1 'ALL [0-9]* ARMS EXECUTED'`, so SENTINEL_FLOOR 45 -> 47 and ARMS_FLOOR 717 -> 811 (+38 +56), both re-derived by ci-anti-skip-gate.contract.test.ts. MEASURED off the failing assertions: that contract read `expected 47 to be 45` and the sentinel-set mismatch before ci.yml moved, and the first `grep -ac` pin here read `expected 1 to be +0` once ci.yml carried 47 and 811. No existing sentinel changed.
     const res = spawnSync(
       "grep",
-      ["-ac", "SENTINEL_FLOOR=51", ".github/workflows/ci.yml"],
+      ["-ac", "SENTINEL_FLOOR=52", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",
@@ -5191,7 +5192,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=933", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=938", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",
