@@ -583,9 +583,9 @@ export function arithmeticEquity(rets: number[]): number[] {
  * `peak = running max seeded at 0.0`, `out[i] = cum − peak` (≤ 0). Mirrors
  * `metrics.py:607-611` (`underwater = dd_cumsum − cummax().clip(lower=0)`).
  *
- * NOTE: this is NOT the geometric ratio {@link drawdowns} (`eq/peak − 1`). A
- * negative-first series is underwater from day 1 here (peak floored at 0),
- * whereas the geometric drawdown reports 0 on a monotone-up-from-inception leg.
+ * NOTE: this is NOT the geometric ratio {@link drawdowns} (`eq/peak − 1`): the
+ * depth is a difference of running sums. Both floor the peak at inception, so a
+ * negative-first series is underwater from day 1 in either.
  * Gap-day invariant: a 0.0 return advances neither `cum` nor `peak`, so the
  * trough (`min`) is identical between the sparse series and its dense-0.0 twin
  * (D3). Used only on the composite arithmetic branch.
@@ -602,20 +602,25 @@ export function arithmeticUnderwater(rets: number[]): number[] {
   return out;
 }
 
-/** Drawdown from running peak. `drawdowns(eq) = eq/running_peak - 1`. */
+/**
+ * Drawdown from running peak. `drawdowns(eq) = eq/running_peak - 1`. `eq` is a wealth
+ * index that opens at 1.0 ({@link cumEq}), so the peak starts there and a loss on the first
+ * day counts, as `_max_drawdown_from_wealth` in `analytics-service/services/metrics.py`
+ * does with `cummax().clip(lower=1.0)`. Never pass a curve in dollars.
+ */
 export function drawdowns(eq: number[]): number[] {
   const out: number[] = new Array(eq.length);
-  let peak = -Infinity;
+  let peak = 1;
   for (let i = 0; i < eq.length; i++) {
     if (eq[i] > peak) peak = eq[i];
-    out[i] = peak !== 0 ? eq[i] / peak - 1 : 0;
+    out[i] = eq[i] / peak - 1;
   }
   return out;
 }
 
 /** A single drawdown period: peak → trough → recover-end, plus trough depth. */
 export type DrawdownPeriod = {
-  start: number;   // index of last peak before the drawdown
+  start: number;   // index of last peak before the drawdown (0 when it opens the series)
   trough: number;  // index of trough (lowest dd)
   recover: number; // index where dd first returns to ~0 (or last index if open)
   depth: number;   // dd value at trough (always ≤ 0)

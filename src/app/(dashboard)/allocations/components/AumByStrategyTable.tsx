@@ -5,9 +5,11 @@ import { returnYtd, type StrategyRow } from "@/lib/aum-breakdown";
 import { degradePlainText, degradeSegments } from "@/lib/degrade-warnings";
 import { venueLabel } from "@/lib/display-labels";
 import { formatUsd } from "@/lib/dollar-validation";
+import { endedYear } from "@/lib/ended-year";
+import type { KeyContribution } from "@/lib/book-performance";
 import type { KeyFeed } from "@/lib/key-feeds";
 import type { FailingKeyExit } from "@/lib/queries";
-import { signTone } from "@/lib/factsheet/display-sign";
+import { formatFixedSigned, roundForDisplay, signTone } from "@/lib/factsheet/display-sign";
 import { formatDay, formatPercent } from "@/lib/utils";
 
 /**
@@ -32,10 +34,23 @@ import { formatDay, formatPercent } from "@/lib/utils";
  * (q7-asof); a key named in `failing_key_exits` that also holds a terminal (so S3 says nothing
  * of it) gets a muted line under its row, the shipped failing-key sentence for its exit
  * (q9-s2line, no new copy).
+ *
+ * Contribution YTD (293 UI-SPEC S2, PERF-01) prints the stored contributions and their sum;
+ * nothing here recomputes one. The Total sums every stored entry, keys without a row included,
+ * because that sum is the book's YTD TWR. No stored list (a payload written before 293): no
+ * column (OI-9).
  */
 
 /** The founder's sr-only reason for a Return YTD dash (q6-copy). */
-const NO_RETURN_SR = "No return to show for this year yet.";
+export const NO_RETURN_SR = "No return to show for this year yet.";
+
+/** The dash reason under a header that names a finished year. */
+export const noReturnSr = (year: string | null): string =>
+  year === null ? NO_RETURN_SR : `No return to show for ${year}.`;
+
+/** The sr-only reason for a Contribution YTD dash (293 OI-8): the row's return may print. */
+const noContributionSr = (year: string | null): string =>
+  `No contribution to show for ${year ?? "this year yet"}.`;
 
 /** Whole dollars exactly as `formatUsd` prints them, so the printed rows can be summed honestly. */
 const printedDollars = (n: number): number => Number(n.toFixed(0)) + 0;
@@ -44,6 +59,10 @@ const toneClass = (v: number | null): string => {
   const tone = signTone(v, 1, 100);
   return tone === "positive" ? "text-positive" : tone === "negative" ? "text-negative" : "";
 };
+
+/** A contribution in points: `+3.2 pts`. A value that rounds to zero prints `0.0 pts`. */
+const formatPoints = (v: number, suffix = " pts"): string =>
+  formatFixedSigned(v, { dp: 1, scale: 100, suffix, plus: true });
 
 /**
  * Phase 289 plan 07 (BAUM-03; 288 S2 Strategy cell, line 2): the venue, the key's account
@@ -79,15 +98,17 @@ function keyLine2(
 function ReturnYtdCell({
   value,
   fromDay,
+  year,
 }: {
   value: number | null;
   fromDay: string | null;
+  year: string | null;
 }) {
   // A dash is colourless and carries the founder's sr-only reason (q6-copy).
   if (value === null) {
     return (
       <>
-        —<span className="sr-only">{NO_RETURN_SR}</span>
+        —<span className="sr-only">{noReturnSr(year)}</span>
       </>
     );
   }
@@ -105,6 +126,21 @@ function ReturnYtdCell({
         </span>
       )}
     </>
+  );
+}
+
+function ContributionCell({ value, year }: { value: number | null; year: string | null }) {
+  if (value === null) {
+    return (
+      <>
+        —<span className="sr-only">{noContributionSr(year)}</span>
+      </>
+    );
+  }
+  return (
+    <span data-testid="aum-contribution-ytd" className={toneClass(value)}>
+      {formatPoints(value)}
+    </span>
   );
 }
 
@@ -137,6 +173,7 @@ export function AumByStrategyTable({
   apiKeys = [],
   keyFeedsByApiKeyId = {},
   failingKeyExits = [],
+  keyContributions = null,
 }: {
   aum: { usd: number; asOfDay: string };
   rows: StrategyRow[];
@@ -152,11 +189,28 @@ export function AumByStrategyTable({
    * filters, as for S3). A dated exit for a key with a row here prints its shipped sentence.
    */
   failingKeyExits?: ReadonlyArray<FailingKeyExit>;
+  /** The stored per-key YTD contributions; null when the payload carries none. */
+  keyContributions?: ReadonlyArray<KeyContribution> | null;
 }) {
   const headingId = useId();
   if (rows.length === 0) return null;
+  // Every figure below is for the calendar year of the AUM day; once that year is over, the
+  // headers name it.
+  const year = endedYear(aum.asOfDay);
   const keyById = new Map(apiKeys.map((k) => [k.id, k]));
   const exitById = new Map(failingKeyExits.map((e) => [e.apiKeyId, e]));
+
+  const hasContributionColumn = keyContributions !== null;
+  // One gate (OI-17): no YTD TWR on the glance, no contribution to it anywhere here.
+  const contributions = totalYtdTwr === null ? [] : (keyContributions ?? []);
+  const contributionById = new Map(contributions.map((c) => [c.apiKeyId, c.contributionYtd]));
+  const sumOf = (list: ReadonlyArray<KeyContribution>) =>
+    list.reduce((acc, c) => acc + c.contributionYtd, 0);
+  const totalContribution = contributions.length > 0 ? sumOf(contributions) : null;
+  // What the Total counts and no row shows, so the rows and the caption reach the Total.
+  const rowIds = new Set(rows.map((r) => r.apiKeyId));
+  const departedContribution = sumOf(contributions.filter((c) => !rowIds.has(c.apiKeyId)));
+  const showDeparted = roundForDisplay(departedContribution, 1, 100) !== 0;
 
   const share = (capital: number): string =>
     aum.usd > 0 ? formatPercent(capital / aum.usd, 1, { signed: false }) : "—";
@@ -201,8 +255,13 @@ export function AumByStrategyTable({
                   Share of AUM
                 </th>
                 <th scope="col" className="px-4 py-3 text-right font-semibold">
-                  Return YTD
+                  Return {year ?? "YTD"}
                 </th>
+                {hasContributionColumn && (
+                  <th scope="col" className="px-4 py-3 text-right font-semibold">
+                    Contribution {year ?? "YTD"}
+                  </th>
+                )}
                 <th scope="col" className="px-4 py-3 text-right font-semibold">
                   Priced through
                 </th>
@@ -275,8 +334,13 @@ export function AumByStrategyTable({
                       {r.capitalUsd === null ? "—" : share(r.capitalUsd)}
                     </td>
                     <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
-                      <ReturnYtdCell value={ytd?.value ?? null} fromDay={ytd?.fromDay ?? null} />
+                      <ReturnYtdCell value={ytd?.value ?? null} fromDay={ytd?.fromDay ?? null} year={year} />
                     </td>
+                    {hasContributionColumn && (
+                      <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
+                        <ContributionCell value={contributionById.get(r.apiKeyId) ?? null} year={year} />
+                      </td>
+                    )}
                     <td className="px-4 py-3 text-right align-top font-mono tabular-nums text-text-primary">
                       {r.pricedThrough === null ? "—" : formatDay(r.pricedThrough)}
                     </td>
@@ -299,8 +363,13 @@ export function AumByStrategyTable({
                   {formatPercent(1, 1, { signed: false })}
                 </td>
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
-                  <ReturnYtdCell value={totalYtdTwr} fromDay={null} />
+                  <ReturnYtdCell value={totalYtdTwr} fromDay={null} year={year} />
                 </td>
+                {hasContributionColumn && (
+                  <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
+                    <ContributionCell value={totalContribution} year={year} />
+                  </td>
+                )}
                 <td className="px-4 py-3 text-right font-mono tabular-nums font-semibold text-text-primary">
                   {formatDay(aum.asOfDay)}
                 </td>
@@ -309,8 +378,18 @@ export function AumByStrategyTable({
           </table>
         </ResponsiveTable>
       </div>
+      {showDeparted && (
+        <p data-testid="aum-departed-caption" className="mt-4 text-caption text-text-muted">
+          Includes{" "}
+          <span className="font-mono tabular-nums">{formatPoints(departedContribution, "")}</span>{" "}
+          pts from keys no longer in your allocation.
+        </p>
+      )}
       {roundingCaption !== null && (
-        <p data-testid="aum-rounding-caption" className="mt-4 text-caption text-text-muted">
+        <p
+          data-testid="aum-rounding-caption"
+          className={`${showDeparted ? "mt-1" : "mt-4"} text-caption text-text-muted`}
+        >
           {roundingCaption}
         </p>
       )}

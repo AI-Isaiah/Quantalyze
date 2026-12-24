@@ -111,12 +111,15 @@ describe("allocations EquityChart — hover legend row", () => {
   });
 });
 
+/** The chip reads its default 6M return from the factsheet payload, never from the levels. */
+const periodReturnPayload = (p6m: number) => ({ dates: ["2024-01-01"], strategyMetrics: { p6m } });
+
 describe("allocations EquityChartWidget — header period chip", () => {
   it("a window return of -0.00004 prints 0.00% and is neither positive nor negative coloured", () => {
     render(
       <EquityChartWidget
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ equityDailyPoints: flatThenLast(60, 0.99996) } as any}
+        data={{ equityDailyPoints: flatThenLast(60, 1), factsheetPayload: periodReturnPayload(-0.00004) } as any}
         timeframe="1YTD"
         width={6}
         height={4}
@@ -132,7 +135,7 @@ describe("allocations EquityChartWidget — header period chip", () => {
     render(
       <EquityChartWidget
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ equityDailyPoints: flatThenLast(60, 1.0123) } as any}
+        data={{ equityDailyPoints: flatThenLast(60, 1), factsheetPayload: periodReturnPayload(0.0123) } as any}
         timeframe="1YTD"
         width={6}
         height={4}

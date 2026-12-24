@@ -188,6 +188,18 @@ describe("computeScenario — edge cases", () => {
     expect(metrics.effective_end).toBe(dates[49]);
   });
 
+  it("a blend whose range opens on a loss counts that loss in the drawdown, as the factsheet body does (293)", () => {
+    const dates = buildDates("2024-01-02", 12);
+    // Opens -10%, then +2% a day: the deepest point is day one, 0.90 against the opening 1.00.
+    // The wealth passes 1.00 again on day 7 (0.9 * 1.02^6 = 1.0136), so days 1-6 are underwater.
+    const strategy = constantReturnStrategy("a", dates, 0, {
+      daily_returns: dates.map((date, i) => ({ date, value: i === 0 ? -0.1 : 0.02 })),
+    });
+    const m = computeScenario([strategy], defaultState([strategy]), buildDateMapCache([strategy]));
+    expect(m.max_drawdown).toBe(-0.1);
+    expect(m.max_dd_days).toBe(6);
+  });
+
   it("[REGRESSION PIN: catastrophic-day guard] does NOT trigger for normal market crashes (-50% single day)", () => {
     // Sanity check: a -50% single day is bad but plausible (Black
     // Monday, COVID crash, etc.). Cumulative stays positive, metrics

@@ -133,6 +133,9 @@ export const equityChartWidgetDataSchema = z
     marksStart: z.unknown().optional(),
     // SFH-2 N1: the day marks stopped updating; `unknown` for the same reason.
     marksTrailingSince: z.unknown().optional(),
+    // The dashboard's own factsheet payload (built in the browser, not server data): the
+    // period return is read from it, so it cannot differ from the glance or the factsheet.
+    factsheetPayload: z.unknown().optional(),
   })
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
 

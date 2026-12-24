@@ -45,6 +45,7 @@ describe("RiskDecomposition — full key labels (D-75)", () => {
     const { container } = render(
       <RiskDecomposition
         data={{
+          capitalWeightsKnown: true,
           strategies: [
             {
               strategy_id: "key-aaaa-1111",

@@ -721,6 +721,12 @@ export const ALLOWLIST: Allowlist = {
       reason: "`printedDollars` rounds a dollar amount to whole dollars as a NUMBER, to sum the printed rows against the printed Total; it prints nothing (the figures print through formatUsd).",
     },
   },
+  "src/app/(dashboard)/allocations/components/GlancePanel.tsx": {
+    R5: {
+      count: 1,
+      reason: "`TONE_CLASS` maps `signTone`'s and `drawdownTone`'s own verdict (display-sign, at the printed 1 decimal) to its class; no sign is read here.",
+    },
+  },
   "src/app/(dashboard)/allocations/components/MandateQuickSetCard.tsx": {
     R5: {
       count: 2,

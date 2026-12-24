@@ -2308,7 +2308,6 @@ or the first new credential field added to any `/process-key` body.
 ### Phase 151 (AUM) — deferred by ruling from plan 151-04 (added 2026-08-07)
 
 - [ ] **sFOX holdings: consider the `get_balance_history` `usd_value` NAV anchor instead of per-asset `get_balances`** — deferred from Phase 151, RESEARCH Open Q2. `_fetch_sfox_balance_rows` honours the CONTEXT lock on `get_balances()`, whose rows carry a STRING quantity and NO USD valuation, and whose facade has no ticker endpoint — so a non-stable asset is honestly SKIPPED and named rather than priced at an invented rate. `get_balance_history` returns a daily `usd_value` NAV series: an account-level USD anchor structurally identical to MT5's `account_info().equity`, which would value the whole book with no pricing problem at all. Switching is a CONTEXT amendment (a different method than the one locked), so it belongs to the sFOX go-live phase, not to 151. Until then a live sFOX key with non-stable holdings under-reports its AUM by exactly those assets — visibly, via the `complete_with_warnings` copy that names them.
-- [ ] **Overview "your live book" baseline: consider a partial-blend baseline now that the composer shows a partial book** — deferred from Phase 151, RESEARCH Open Q6. The honest-empty baseline is arguably too conservative once a partial-coverage book renders in the composer; 151-05 deliberately left the Overview on the old gate. Revisit as a product call, with an explicit test of what the baseline shows when only some keys contribute.
 
 ### Phase 152 (SCEN composer legibility) — deferred residuals (added 2026-08-07)
 
@@ -3373,6 +3372,16 @@ A return after ordinary days without a mark is right as it is: it does span them
 **What closes it.** Remove the subject's folder in `gdpr-exports` through the storage API in the approve route after the erasure succeeds, and fail loud when the removal fails, with a test for both.
 
 **Owner / Trigger:** unrouted. Trigger: before the first erasure of a client.
+
+## Phase 293 (BOOKPERF) — routed items (logged 2026-12-23)
+
+### [293-VITEST-PARTIAL-MOCK] — vitest 5.1 can hand a test an empty `recharts`, depending on file order (booked 2026-12-23, PR #1612)
+
+**Reading.** In vitest 5.1.0 to 5.1.2 a `vi.mock` factory that spreads the real module can get an empty one when several modules import the package at once (vitest-dev/vitest#12006). It shows only when another test file has already warmed the module cache, so adding or resizing a test file can start or stop it. `RiskTabPanel.book-series.test.tsx` failed twice on one commit in CI (`No "BarChart" export is defined on the "recharts" mock`) and passes on 5.0.5. It now imports `recharts` alone before the panel. 19 more test files mock `recharts` the same way and can still hit it. Only tests are affected, never the product.
+
+**What closes it.** Upgrade `vitest` and `@vitest/coverage-v8` to the first stable release with vitest-dev/vitest#12161 (in 5.2.0-beta.2, in no stable release on 2026-12-23), then remove the extra import and its comment. Until then, repair a file that fails this way with the same one-line import. #12241, a related report about import cycles, was still open on 2026-12-23: check it before the upgrade.
+
+**Owner / Trigger:** the next dependency update PR. Trigger: a stable vitest release that contains #12161.
 
 ## Phase 315 (APPPAGES) — routed items (logged 2026-12-24)
 

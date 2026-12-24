@@ -69,7 +69,7 @@ const sortinoRef365 =
 /** Max drawdown on the cumulative-product wealth curve. */
 function maxDrawdownRef(rets: number[]): number {
   let c = 1;
-  let peak = -Infinity;
+  let peak = 1;
   let maxDD = 0;
   for (const r of rets) {
     c *= 1 + r;
@@ -124,6 +124,12 @@ function singleStrategyScenario(dates: string[], periodsPerYear = 252) {
   const cache = buildDateMapCache([strategy]);
   return computeScenario([strategy], state, cache, periodsPerYear);
 }
+
+describe("sampleBasisRatios — a loss on the first day counts (293)", () => {
+  it("-10% then +2% a day is a -10% drawdown from the opening level, not 0", () => {
+    expect(sampleBasisRatios([-0.1, 0.02, 0.02]).max_drawdown).toBe(-0.1);
+  });
+});
 
 describe("sampleBasisRatios — hand-derived sample/252 reference", () => {
   it("Sharpe equals the SAMPLE (ddof=1) × √252 reference (the cohort basis)", () => {

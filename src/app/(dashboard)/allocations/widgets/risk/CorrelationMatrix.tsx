@@ -1,12 +1,13 @@
 "use client";
 
 import { useMemo } from "react";
+import { z } from "zod";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { normalizeDailyReturns, type DailyPoint } from "@/lib/portfolio-math-utils";
-import { pearson } from "@/lib/return-stats";
+import { PEARSON_MIN_OVERLAP, pearson } from "@/lib/return-stats";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary";
-import { riskWidgetDataSchema, type RiskWidgetData } from "../lib/widget-data";
+import { riskWidgetDataSchema } from "../lib/widget-data";
 
 // ---------------------------------------------------------------------------
 // Correlation Matrix Widget
@@ -96,7 +97,14 @@ function alignedPair(
   return [av, bv];
 }
 
-function CorrelationMatrixInner({ data }: { data: RiskWidgetData } & BaseWidgetProps) {
+/** Shared contract plus whether `bookRiskInput` found one strategy in the allocation. */
+const correlationMatrixDataSchema = riskWidgetDataSchema
+  .extend({ soleStrategy: z.boolean().optional() })
+  .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
+
+function CorrelationMatrixInner({
+  data,
+}: { data: z.infer<typeof correlationMatrixDataSchema> } & BaseWidgetProps) {
   const { names, matrix } = useMemo(() => {
     // Try pre-computed correlation matrix
     const precomputed = data.analytics?.correlation_matrix;
@@ -269,13 +277,20 @@ function CorrelationMatrixInner({ data }: { data: RiskWidgetData } & BaseWidgetP
           +1.0
         </span>
       </div>
+
+      {/* 288 FQ-2: one strategy has no pair, so the matrix is its own 1.00 and nothing else. */}
+      {names.length === 1 && data.soleStrategy && (
+        <p className="text-caption text-text-secondary">
+          {`Correlations appear once your allocation holds a second strategy. Each pair needs at least ${PEARSON_MIN_OVERLAP} overlapping days of returns.`}
+        </p>
+      )}
     </div>
   );
 }
 
 // B21: validate `data` against the shared risk-widget contract + contain throws.
 export const CorrelationMatrix = withWidgetBoundary(
-  riskWidgetDataSchema,
+  correlationMatrixDataSchema,
   CorrelationMatrixInner,
   { area: "correlation-matrix" },
 );

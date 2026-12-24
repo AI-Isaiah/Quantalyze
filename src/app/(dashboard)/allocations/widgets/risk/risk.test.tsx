@@ -95,6 +95,7 @@ const MOCK_STRATEGIES = [
 ];
 
 const MOCK_DATA = {
+  capitalWeightsKnown: true,
   strategies: MOCK_STRATEGIES,
   analytics: null,
 };

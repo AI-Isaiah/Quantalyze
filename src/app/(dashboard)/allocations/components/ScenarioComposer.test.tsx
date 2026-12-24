@@ -21099,7 +21099,7 @@ describe("ScenarioComposer — the current allocation is read over the scenario'
           apiKeys: keys.map((k) => winApiKey(k.id)),
           // What the server sends: the whole record. Nothing may be compared with it.
           liveBaselineMetrics: {
-            aum: 1, ytdTwr: 9, returnSince: DAYS[0], sharpe: 9, maxDd: -0.9, avgRho: 0.9,
+            aum: 1, ytdTwr: 9, sharpe: 9, maxDd: -0.9, avgRho: 0.9,
             equity: DAYS.map((date) => ({ date, value: 1 })), drawdown: [],
           },
         })}

@@ -236,7 +236,6 @@ describe("Phase 36 — liveBaselineMetrics shape-identity (per-key branch vs fal
   const EXPECTED_KEYS = [
     "aum",
     "ytdTwr",
-    "returnSince",
     "sharpe",
     "maxDd",
     "avgRho",
