@@ -1031,3 +1031,9 @@ after its 30-day result landed, and a stored result is kept (`W2`), and each all
 `rescore_allocator` job (`Q1`). A DATED reading: the `--file` run of the gate
 printed `arms: 44/44/0`, `biting: 44`. `ARMS_FLOOR` 1494 -> 1505 (`FILES_FLOOR` 115, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
 `ARMS_FLOOR` 941 -> 943. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056600_intro_requests_written_by_the_server.sql).** Ten arms are retired, because the policy they
+tested is gone: the server alone writes an intro request now. `test_contact_requests_insert_intro_authz.sql` 18 -> 9 (ten `POL-*` arms go, `POL-GONE`
+joins: with the grant back, no row policy admits a client INSERT) and `test_profiles_and_strategy_references.sql` 14 -> 13 (`PR-INTRO-INSERT`).
+`CR-INSERT` in `test_direct_database_access.sql` now refuses any client INSERT. A DATED reading: `--parse-only` printed `coverage: files 115/142`,
+`arms: 0/1495/0`. `ARMS_FLOOR` 1505 -> 1495 (`FILES_FLOOR` 115, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 943 -> 933. This entry is history, not a live constant.

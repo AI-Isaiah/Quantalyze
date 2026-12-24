@@ -4064,7 +4064,7 @@ jobs:
           #   test_compute_job_claim_renewal.sql               5
           #   test_compute_job_fence_errcode.sql              8
           #   test_compute_job_metadata_merge.sql            13
-          #   test_contact_requests_insert_intro_authz.sql   18
+          #   test_contact_requests_insert_intro_authz.sql    9
           #   test_create_wizard_strategy_for_key.sql         9
           #   test_cron_sync_tick.sql                         11
           #   test_enqueue_dedup_record_retract.sql          18
@@ -4581,7 +4581,7 @@ jobs:
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000),
           #   ONE file joined: test_profiles_and_strategy_references.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`), and
           #   test_key_lifecycle_tombstone.sql grew 77 -> 82 (KD-CREDS-*). SENTINEL_FLOOR 48 -> 49, ARMS_FLOOR 860 -> 879 (+19).
-          #   test_profiles_and_strategy_references.sql        14
+          #   test_profiles_and_strategy_references.sql        13
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql): no file
           #   joined; test_contact_requests_insert_intro_authz.sql 15 -> 18. ARMS_FLOOR 879 -> 882 (+3).
           # Merged on top of 20261223050000 (+3 INTRO arms): 899 -> 902.
@@ -4592,8 +4592,11 @@ jobs:
           # Merged on top of 20261224056040 (test_strategy_owner_limits.sql 18 -> 24): 931 -> 941.
           # Re-measured 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql),
           #   no file joined: test_bridge_outcome_deltas_derived.sql grew 14 -> 16 (W2, Q1). ARMS_FLOOR 941 -> 943 (+2).
+          # Re-measured 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056600_intro_requests_written_by_the_server.sql),
+          #   no file joined: test_contact_requests_insert_intro_authz.sql 18 -> 9 and test_profiles_and_strategy_references.sql 14 -> 13,
+          #   because the policy they tested is gone. ARMS_FLOOR 943 -> 933 (-10).
           SENTINEL_FLOOR=51  # files declaring a sentinel
-          ARMS_FLOOR=943     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 99 + 45 + 15 + 14 + 13 + 24
+          ARMS_FLOOR=933     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 99 + 45 + 15 + 13 + 13 + 24
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
