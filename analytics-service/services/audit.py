@@ -213,7 +213,6 @@ AuditAction = Literal[
     # id, never the account id. Emitted once per transition into 'duplicate'.
     # Kept in the TS union too (test_action_literal_matches_ts_union).
     "api_key.account_duplicate_detected",
-    "trades.upload",
     "admin.partner_import",
     # --- /review follow-up (T4-C1 + T4-M6) ----------------------------------
     "lead.process",

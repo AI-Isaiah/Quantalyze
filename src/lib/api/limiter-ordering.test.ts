@@ -113,7 +113,6 @@ const CANONICAL = new Set([
   "strategies/csv-validate/route.ts",
   "strategies/draft/[id]/route.ts",
   "strategies/finalize-wizard/route.ts",
-  "trades/upload/route.ts",
   "watchlist/[strategyId]/route.ts",
   // B15b (audit-2026-05-07): admin cluster — reordered from PENDING_B15B to
   // validate-then-limit. The inline checkLimit moved below body parse + field

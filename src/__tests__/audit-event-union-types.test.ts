@@ -47,14 +47,6 @@ function _typeAssertions(): void {
 
   // ── B4c MAP reconciliation pins (the drift the union now rejects). ───────
 
-  // trades.upload → strategy (ADR-0023 L149 + the call site; entity_id is the
-  // strategy the bulk insert is owned by). Old drift was "trades_upload".
-  const trades: AuditEvent = { action: "trades.upload", entity_type: "strategy", entity_id: "x" };
-  void trades;
-  // @ts-expect-error - trades.upload no longer pairs with the drifted "trades_upload"
-  const tradesDrift: AuditEvent = { action: "trades.upload", entity_type: "trades_upload", entity_id: "x" };
-  void tradesDrift;
-
   // allocator.holdings.sync_requested → api_key (ADR-0023 L192-218 reasoned
   // section + the call site; the polled key is the entity). Old drift: "allocation".
   const holdings: AuditEvent = { action: "allocator.holdings.sync_requested", entity_type: "api_key", entity_id: "x" };
@@ -104,7 +96,6 @@ describe("AuditEvent discriminated union (B4c / H-0423)", () => {
     // These four entries were corrected in B4c from definition-site drift to
     // match ADR-0023 + the actual emission sites. The union derives from this
     // map, so these values are now enforced by construction at every call site.
-    expect(AUDIT_ACTION_ENTITY_TYPE_MAP["trades.upload"]).toBe("strategy");
     expect(AUDIT_ACTION_ENTITY_TYPE_MAP["allocator.holdings.sync_requested"]).toBe("api_key");
     expect(AUDIT_ACTION_ENTITY_TYPE_MAP["allocator.holdings.sync_completed"]).toBe("api_key");
     expect(AUDIT_ACTION_ENTITY_TYPE_MAP["allocator.holdings.sync_failed"]).toBe("api_key");
