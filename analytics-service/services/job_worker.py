@@ -20721,6 +20721,9 @@ async def run_rescore_allocator_job(job: dict[str, Any]) -> DispatchResult:
     # Deferred import to avoid circular dependency — routers/match.py
     # imports from services.match_engine, which is a peer of services.job_worker.
     from routers.match import (
+        KILL_SWITCH_DISABLED,
+        KILL_SWITCH_ENABLED,
+        _engine_is_enabled,
         _load_allocator_context,
         _load_candidate_universe,
         _score_one_allocator,
@@ -20734,6 +20737,19 @@ async def run_rescore_allocator_job(job: dict[str, Any]) -> DispatchResult:
             outcome=DispatchOutcome.FAILED,
             error_kind="permanent",
             error_message="rescore_allocator job missing allocator_id — check migration 062 kind_target_coherence",
+        )
+
+    # The admin's match-engine switch stops this path too, as it stops the recompute route and the
+    # daily cron. The job is done, not retried: once the switch is on again, the daily cron rescores.
+    engine_state = await _engine_is_enabled()
+    if engine_state == KILL_SWITCH_DISABLED:
+        logger.info("rescore_allocator: match engine is switched off, skipping")
+        return DispatchResult(outcome=DispatchOutcome.DONE)
+    if engine_state != KILL_SWITCH_ENABLED:
+        return DispatchResult(
+            outcome=DispatchOutcome.FAILED,
+            error_kind="transient",
+            error_message="match engine switch could not be read; rescore not run",
         )
 
     # NEW-C12-09: validate the allocator's OWN (cheap, single-allocator-scoped)

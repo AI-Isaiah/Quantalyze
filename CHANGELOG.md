@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.126] - 2026-12-24 — Phase 309 FLOWCARRY: measured outcomes refresh match scores again, and the 90- and 180-day results fill
+
+⚠️ **Merging applies one migration to TEST and then to PROD, with no human stop**, and redeploys the analytics worker.
+
+### Fixed
+
+- **The 90- and 180-day results of strategy and voluntary-add outcomes fill.** The nightly batch took such an outcome only while its 30-day result was empty, so the run that filled it also closed the row. A row is now taken again while a matured window is empty, and a stored result is kept (`20261224056500_outcome_batch_rescores_and_fills_windows.sql`).
+- **A measured outcome refreshes the allocator's match scores again.** `20260419061003` queued one `rescore_allocator` job per allocator; `20260421154030` re-defined the function without that step. It is back for all three branches. It could not be copied: `20260515210300` has since closed `enqueue_compute_job`'s allocator branch to pg_cron, so the batch calls the internal function. A failed enqueue keeps the outcomes and leaves a WARNING in the Postgres log.
+- **A queued rescore stops at the match-engine switch.** `run_rescore_allocator_job` never read it, so a mandate edit was scored while the engine was off. It now ends without scoring when the engine is off, and is retried when the switch cannot be read.
+
+### Tests
+
+- `test_bridge_outcome_deltas_derived.sql` gains the arms `W2` and `Q1` with eleven mutation twins (33 -> 44).
+
+### Notes
+
+- **Not refilled:** an outcome whose decision was deleted. Nothing on the row says whether its 30-day result is the strategy's return or the account's, so its later windows stay empty, as they do today.
+- Outcomes measured before this migration need no backfill; the next nightly run picks them.
+
 ## [0.133.162.125] - 2026-12-23 — Phase 308 TRUEPANELS: a loss on the first day counts in match, bridge, simulator and optimiser drawdowns
 
 ### Fixed
