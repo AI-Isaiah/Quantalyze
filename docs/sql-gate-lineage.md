@@ -1046,3 +1046,7 @@ joins: with the grant back, no row policy admits a client INSERT) and `test_prof
 **2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql).** Two arms join `test_get_published_trust_signals.sql` (5 -> 7): a strategy that began as an uploaded file keeps its upload label
 when a newer verification row is written (`6`) and when its own row is rewritten (`7`). A DATED reading: `--parse-only` printed `coverage: files 116/143`,
 `arms: 0/1502/0`. `ARMS_FLOOR` 1500 -> 1502 (`FILES_FLOOR` 116, `WAIVED_CEILING` 0). The gate has no sentinel, so the `sql-tests` floors do not move. This entry is history, not a live constant.
+
+**2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql).** One arm, `CR-NOTE`, joins `test_direct_database_access.sql` (15 -> 16): the client roles read only the intro request columns the
+app shows them. A DATED reading: `--parse-only` printed `arms: 0/1503/0`. `ARMS_FLOOR` 1502 -> 1503 (`FILES_FLOOR` 116, `WAIVED_CEILING` 0); the `sql-tests`
+anti-skip `ARMS_FLOOR` 938 -> 939. This entry is history, not a live constant.

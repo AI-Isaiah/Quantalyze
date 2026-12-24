@@ -4577,7 +4577,7 @@ jobs:
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql),
           #   ONE file joined: test_direct_database_access.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`): the client roles reach only the
           #   rows and functions they need. SENTINEL_FLOOR 47 -> 48, ARMS_FLOOR 846 -> 860 (+14).
-          #   test_direct_database_access.sql                 15
+          #   test_direct_database_access.sql                 16
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000),
           #   ONE file joined: test_profiles_and_strategy_references.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`), and
           #   test_key_lifecycle_tombstone.sql grew 77 -> 82 (KD-CREDS-*). SENTINEL_FLOOR 48 -> 49, ARMS_FLOOR 860 -> 879 (+19).
@@ -4599,8 +4599,10 @@ jobs:
           #   ONE file joined: test_internal_columns_and_unused_rules.sql, NEW, 5 arms (`ALL 5 ARMS EXECUTED`): the client roles do not
           #   read eleven internal columns, and two unused access rules stay gone. SENTINEL_FLOOR 51 -> 52, ARMS_FLOOR 933 -> 938 (+5).
           #   test_internal_columns_and_unused_rules.sql       5
+          # Re-measured 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql): no file
+          #   joined; test_direct_database_access.sql 15 -> 16 (CR-NOTE). ARMS_FLOOR 938 -> 939 (+1).
           SENTINEL_FLOOR=52  # files declaring a sentinel
-          ARMS_FLOOR=938     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 99 + 45 + 15 + 13 + 13 + 24 + 5
+          ARMS_FLOOR=939     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 99 + 45 + 16 + 13 + 13 + 24 + 5
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

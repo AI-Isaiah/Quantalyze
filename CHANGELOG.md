@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.139] - 2026-12-24 — Phase 305 ACCESSLOCK: intro request reads
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056900_intro_request_reads.sql`). It changes column grants on `contact_requests` only: no function, row policy or stored row changes, and no figure moves (P-12).
+
+### Security
+- **Client roles read only the intro request columns the app shows them.** The admin pages read the rest on the server, as they already do. No page changes.
+
+### Tests
+- `supabase/tests/test_direct_database_access.sql` gets the arm `CR-NOTE`; it goes red when the change is undone. `ARMS_FLOOR` goes from 1502 to 1503 in `scripts/mutation-floors.mjs`, and the per-arm floor in `ci.yml` from 938 to 939. The column census in `src/lib/signed-in-dollar-census.test.ts` covers the table.
+
+### Notes
+- A column added to `contact_requests` later needs its own `GRANT SELECT`.
+
 ## [0.133.162.138] - 2026-12-24 — the unused trades upload route is gone, and the reject window names the manager
 
 ### Changed
