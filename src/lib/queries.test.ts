@@ -2916,3 +2916,71 @@ describe("keyTerminals: whole list or null (289 WR-01, SF-02)", () => {
     expect(read([]).keyTerminals).toBeNull();
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 293 plan 04 (PERF-02, PERF-01) — the book's risk clock comes from its stored legs,
+// and the stored contributions reach the payload. A wrong roster reading would annualise a
+// book's Sharpe and volatility on the wrong day count, so every arm that cannot be shown to
+// be pure MT5 reads as crypto (365).
+// ---------------------------------------------------------------------------
+describe("bookAssetClass and keyContributions from the stored curve (293 PERF-02)", () => {
+  const key = (id: string, exchange: string, venueAccountId: string | null = `va-${id}`) => ({
+    id,
+    is_active: true,
+    exchange,
+    label: id,
+    sync_status: "complete",
+    last_sync_at: "2026-10-09T00:00:00Z",
+    disconnected_at: null,
+    venue_account_id: venueAccountId,
+    account_share_kind: null,
+    account_shared_with_api_key_id: null,
+  });
+  const KEYS = [key("m1", "mt5"), key("b1", "binance")];
+  const row = (extra: Record<string, unknown>) => ({
+    payload: {
+      version: 2,
+      is_trustworthy: true,
+      curve: [{ date: "2026-10-09", equity_usd: 200 }],
+      returns: [{ date: "2026-10-09", r: 0.01 }],
+      ...extra,
+    },
+    computed_at: "2026-10-10T05:30:00Z",
+  });
+  const read = (extra: Record<string, unknown>, keys = KEYS) =>
+    derivePhase07Fields(keys, [], row(extra));
+
+  it("a book whose stored legs are all MT5 is traditional", () => {
+    const result = read({ return_legs: ["m1"] });
+    expect(result.equityHistoryState).toBe("ready");
+    expect(result.bookAssetClass).toBe("traditional");
+  });
+
+  it("any crypto leg makes the book crypto", () => {
+    expect(read({ return_legs: ["m1", "b1"] }).bookAssetClass).toBe("crypto");
+  });
+
+  it("a leg with no key row reads crypto: an unknown leg is never dropped", () => {
+    expect(read({ return_legs: ["m1", "gone"] }).bookAssetClass).toBe("crypto");
+  });
+
+  it("a row with no stored roster reads crypto", () => {
+    expect(read({}).bookAssetClass).toBe("crypto");
+  });
+
+  it("a history that is not ready reads crypto, whatever the row stores", () => {
+    // o1 has no account identity yet, so the history is rebuilding; the row's pure-MT5
+    // roster would read traditional if the gate were skipped.
+    const result = read({ return_legs: ["m1"] }, [key("m1", "mt5"), key("o1", "okx", null)]);
+    expect(result.equityHistoryState).toBe("rebuilding");
+    expect(result.bookAssetClass).toBe("crypto");
+    expect(result.keyContributions).toBeNull();
+  });
+
+  it("carries the stored contributions on a ready book", () => {
+    const result = read({
+      key_contributions: [{ api_key_id: "m1", contribution_ytd: 0.012 }],
+    });
+    expect(result.keyContributions).toEqual([{ apiKeyId: "m1", contributionYtd: 0.012 }]);
+  });
+});

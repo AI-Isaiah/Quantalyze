@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.133.162.150] - 2026-12-24 — Phase 293 BOOKPERF: the allocation's return, risk and per-strategy figures come from one return series, and risk weighs each strategy by its capital
+
+Phase 293 BOOKPERF of milestone v1.25 PORTFOLIO (PERF-01, PERF-02, PERF-03, EXPO-03, PROOF-01), plans 04 to 09. One release for three reviewed PRs, #1609, #1612 and #1618, because the last contains the other two. It stands on Phase 289's AUM breakdown (0.133.162.148) and reads the contributions and the account list that 0.133.162.17 (#1565) writes. It changes `src/`, one e2e seed helper and `TODOS.md`, with no migration, workflow or analytics-service file. It moves displayed figures of allocations with MT5 accounts, so it waited for Phase 155.2 LIVEPARITY.
+
+### Added
+- **Contribution YTD.** The AUM by strategy table has a sixth column: what each strategy added to the allocation's YTD return, in points. The Total sums every stored contribution, so it equals the YTD TWR. When accounts that no longer have a row contributed, one caption says how much. A payload stored before the contributions existed keeps the five-column table.
+- **A table under the risk chart** with each strategy's `Weight (capital share)` and `Risk contribution`, largest capital first, and one line for every account with capital that is left out, with the reason.
+- The Return and Risk groups of the glance and the Risk section say `USD`.
+
+### Changed
+- **One return series (PERF-01, closes FIND-10).** The glance's YTD TWR, Sharpe and Max DD 12m come from the factsheet payload the page renders below them. Max DD 12m has two decimals, as in the factsheet. The figures used to come from a blend weighted by today's holdings, in which an account that reports no holdings, as Deribit does, counted for nothing. The return cell is a real year-to-date figure again and reads "YTD TWR"; it replaces the "Cumulative Return since" words of 0.133.162.108. Scenario's live strip keeps its own engine and its words.
+- **A finished year is named.** From 1 January until the first return of the new year, the glance reads "Last year (2026)", and the table's columns read "Return 2026" and "Contribution 2026".
+- **Every account stale no longer blanks the glance.** The figures print, as the factsheet's do, under the staleness banner.
+- **Risk annualises by the accounts in the series (PERF-02).** Sharpe, Sortino, volatility and alpha use 252 periods only when every account that contributed is MT5, and 365 otherwise. An unknown or absent account list reads as 365.
+- **The factsheet's compute time is the allocation's (PERF-03).** The glance's caption names the one series and its stored compute time, never the time of the page view.
+- **Risk weights are capital shares (EXPO-03).** Each strategy is weighed by the capital the daily compose stored for it. The weights used to come from holdings rows, so a Deribit account weighed 0. The split covers the strategies of "AUM by strategy" that have returns.
+- **A period the record does not cover prints a dash** beside the equity curve, with its reason for screen readers ("No return to show for this period."). It used to print the return since the first day under the longer label. 3M and 6M follow the factsheet's windows, 91 and 182 days.
+
+### Fixed
+- **The return beside the equity curve is a return.** It divided the last account level of the period by the first, so a deposit read as a gain and a withdrawal as a loss.
+- **A loss on the first day of a range counts as a drawdown.** `drawdowns()` started its peak at the first day's close, so a range that opened with a loss read too shallow, or 0. This moves the drawdown figures, the underwater chart and the Worst 10 table of any factsheet range, share page, benchmark column or Scenario blend that opens on a loss, on every venue, by at most the size of that loss. A strategy's headline Max DD does not move: it is the stored figure, and the analytics service already counts the first day. The factsheet cache key moves with it (v36 to v40), so no page mixes the two rules.
+- Defects found in review before release, which never ran:
+  - The table's Total could print last year's return under a day in the new year.
+  - A glance YTD TWR of `—` gave no reason.
+  - A revoked account that still holds capital was told it "has no daily returns yet".
+  - One strategy with flat returns read 100.0% of the capital and 0.0% of the risk.
+
+### Removed
+- The equal-weights fallback of the risk split. When the capital is not known, nothing is split and one line says when it will appear. Below 10 days that all strategies share, each contribution is `—`.
+- The glance's reader of the holdings-weighted baseline with its caption, `returnSince`, and `GlancePanel.scenario-parity.test.tsx`: the glance no longer has to match Scenario's strip.
+- `TODOS.md` "Overview 'your live book' baseline: consider a partial-blend baseline" (deferred from Phase 151): the composed series covers a partial allocation by construction.
+
+### Tests
+- `GlancePanel.factsheet-parity.test.tsx` compares the printed strings of the glance and the real factsheet body beside a baseline that disagrees on purpose. `AllocationDashboardV2.curve-return-parity.test.tsx` compares every period with returns compounded by hand, with a deposit and a withdrawal; it failed first (1M printed -12.62% where the return is +4.16%). The contributions are pinned to a hand-linked literal and the risk contributions to hand calculations.
+- `year-end-labels.test.tsx` holds the clock at 31 December 23:59Z, 1 January 00:01Z and 2 January and checks the names of the year.
+- Every gate was shown RED on a neutered copy, restored byte for byte and run GREEN. The records are in the plan summaries.
+
+### Notes
+- **Which figures move, and for whom.** Measured read-only on production on 2026-12-24.
+  - Allocations with a Deribit account move most: the return cell turns from a loss or a small gain into a gain, Sharpe rises by three points or more, and Max DD 12m gets shallower. The holdings-weighted blend had left out the account that holds most of their capital.
+  - Allocations with one OKX account keep their Sharpe within 0.02 and their drawdown. Their YTD TWR reads `—`, because their record starts after 1 January; the return since the start stays under ALL beside the equity curve.
+  - Risk split of allocations with several strategies: a large Deribit account goes from no weight to most of the weight, yet carries only a few percent of the risk, because it moves little. The other shares fall by at most about three points.
+  - The return beside the equity curve changes for allocations with deposits or withdrawals, on the 6M view by 10 to 37 points. An allocation younger than six months opens on a dash.
+  - Independent check: in every allocation the stored contributions, linked by the analytics service, add up to the compounded YTD return.
+  - No allocation holds only MT5 accounts today, so no Sharpe or volatility moves from 365 to 252 periods. Mixed allocations stay on 365.
+- **ALL beside the equity curve can be very large.** It now prints the factsheet's cumulative return, which for a record that began with a small, fast-growing account runs to thousands of percent and more.
+- **Open founder question.** MT5 daily series carry a zero return for each weekend day, so 252 periods over seven rows a week reads an all-MT5 Sharpe about 17% low. MT5 strategy factsheets already work this way.
+- **New copy to confirm (founder):** the pending line, the 10-day line and the two left-out lines of the risk section, and "No return to show for this period."
+- **Recorded, not fixed (LOW):** a drawdown that opens on day one prints the same date as its peak and its trough; an all-MT5 allocation's Sharpe gate counts 90 calendar days; a malformed contribution list is reported to Sentry on every read; one new account with a short history turns every risk contribution into a dash until the strategies share 10 days; two strategies with exactly flat returns still print 0.0%; the drawn equity line still shows the account level, so after a deposit its end and the return beside it can differ.
+- `TODOS.md`: opens `[293-VITEST-PARTIAL-MOCK]`.
+
 ## [0.133.162.149] - 2026-12-24 — a CSV says how it was read, one slow MT5 answer costs a wait, and a healthy small account no longer reads stale
 
 No migration, and no stored figure changes. **Some new CSV uploads are read differently than before**; the list is under "Changed". In the 14 days to 2026-12-22, 21 MT5 jobs ended failed; 12 of them died while connecting, because a job opened its connection before it held the terminal.

@@ -26,8 +26,8 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // returns a non-null stub, so a regression that let the factsheet mount would
 // show that label here. The "ready" case is the positive control: the same
 // mocks DO render the curve and the label when the state allows it.
-// Phase 198 plan 01 (C7): the at-a-glance panel prints its own `Sharpe` cell
-// whatever the history state, so the mock's label is distinct from it.
+// The at-a-glance panel prints its own `Sharpe` label whatever the history state,
+// so the mock's label is distinct from it.
 //
 // Phase 198 plan 09 (D-01, ROUTE-07): the generic "equity history" panel and its
 // four class headings are retired from the Overview. D-01 names the key and the
@@ -37,7 +37,8 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // negative arm pins that no reason prints the old headings.
 // ---------------------------------------------------------------------------
 
-const buildPayloadSpy = vi.fn((..._args: unknown[]) => ({ stub: true }));
+// The glance reads the payload too (293 PERF-01), so the stub is an empty one.
+const buildPayloadSpy = vi.fn((..._args: unknown[]) => ({ dates: [], strategyMetrics: {} }));
 
 vi.mock("@/components/portfolio/InsightStrip", () => ({
   InsightStrip: () => <div data-testid="mock-insight-strip" />,
@@ -604,7 +605,7 @@ describe("AllocationDashboardV2 — 167.1.2 D-02 rebuilding state", () => {
     expect(after(section, insight)).toBe(true);
     expect(glance.nextElementSibling).toBe(section);
 
-    // 198-14 SFH-01: this payload carries no live baseline, so the glance is
+    // 198-14 SFH-01: the history is rebuilding, so the glance is
     // all dashes and the note below is the only explanation of them: the dash
     // cells carry the narrow sr-only pointer to it.
     expect(screen.getByTestId("glance-ytd").textContent).toBe(
@@ -629,7 +630,7 @@ describe("AllocationDashboardV2 — 167.1.2 D-02 rebuilding state", () => {
       const glanceText = screen.getByRole("region", {
         name: "Allocation at a glance",
       }).textContent;
-      // No live baseline here, so each dash cell points at the note that exists.
+      // The history is rebuilding, so each dash cell points at the note that exists.
       expect(glanceText).toContain(NO_LIVE_FIGURES_POINTER);
       expect(glanceText).not.toMatch(/not shown/i);
       cleanup();

@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo } from "react";
+import { z } from "zod";
 import {
   BarChart,
   Bar,
@@ -9,29 +10,53 @@ import {
   ResponsiveContainer,
   Cell,
 } from "recharts";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
 import { CHART_TEXT_MUTED } from "@/components/charts/chart-tokens";
+import { degradeSegments } from "@/lib/degrade-warnings";
 import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
 import { normalizeDailyReturns } from "@/lib/portfolio-math-utils";
+import { formatPercent } from "@/lib/utils";
 import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary";
-import { riskWidgetDataSchema, type RiskWidgetData } from "../lib/widget-data";
+import { riskWidgetDataSchema } from "../lib/widget-data";
 import { mean } from "@/lib/portfolio-math-utils";
 import { computeRiskDecomposition } from "@/lib/portfolio-stats";
+import { MIN_PAIRED_OBSERVATIONS } from "@/lib/factsheet/joint";
 
 // ---------------------------------------------------------------------------
 // Risk Decomposition Widget
 //
 // Computes per-strategy contribution to total portfolio risk using the
-// covariance matrix and current weights. Renders a horizontal bar chart
-// with strategy names as Y-axis labels.
+// covariance matrix and each strategy's capital share (Phase 293 EXPO-03).
+// Renders a horizontal bar chart with strategy names as Y-axis labels, and
+// under it the table that shows each weight.
 // ---------------------------------------------------------------------------
 
-/** Compute the covariance matrix from aligned daily returns. */
+const riskDecompositionDataSchema = riskWidgetDataSchema
+  .extend({
+    capitalWeightsKnown: z.boolean().optional(),
+    soleStrategy: z.boolean().optional(),
+    decompositionExcluded: z
+      .object({
+        noReturns: z.array(z.string()),
+        notPriced: z.array(z.object({ day: z.string(), labels: z.array(z.string()) })),
+      })
+      .optional(),
+  })
+  .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
+
+type RiskDecompositionData = z.infer<typeof riskDecompositionDataSchema>;
+
+/**
+ * Compute the covariance matrix from aligned daily returns. Null when the strategies share
+ * fewer than `MIN_PAIRED_OBSERVATIONS` days, the floor Alpha/Beta measures on.
+ */
 function buildCovMatrix(
   returnArrays: number[][],
   dates: string[],
   dateMaps: Map<string, number>[],
-): number[][] {
+): number[][] | null {
   const n = returnArrays.length;
   // Align on common dates
   const aligned: number[][] = Array.from({ length: n }, () => []);
@@ -46,9 +71,7 @@ function buildCovMatrix(
   }
 
   const len = aligned[0]?.length ?? 0;
-  if (len < 2) {
-    return Array.from({ length: n }, () => Array(n).fill(0));
-  }
+  if (len < MIN_PAIRED_OBSERVATIONS) return null;
 
   const means = aligned.map((a) => mean(a));
   const cov: number[][] = Array.from({ length: n }, () => Array(n).fill(0));
@@ -91,8 +114,40 @@ interface StrategyData {
   returns: number[];
 }
 
-function RiskDecompositionInner({ data }: { data: RiskWidgetData } & BaseWidgetProps) {
+/** One muted line per reason a key with capital is not in the decomposition. */
+function ExcludedLines({
+  excluded,
+}: {
+  excluded: RiskDecompositionData["decompositionExcluded"];
+}) {
+  if (!excluded) return null;
+  const { noReturns, notPriced } = excluded;
+  return (
+    <>
+      {noReturns.length > 0 && (
+        <DegradeLine
+          id="allocation.risk.no-returns-excluded"
+          segments={degradeSegments("allocation.risk.no-returns-excluded", { labels: noReturns })}
+          element="p"
+          className="text-caption text-text-secondary"
+        />
+      )}
+      {notPriced.map((group) => (
+        <DegradeLine
+          key={group.day}
+          id="allocation.risk.not-priced-excluded"
+          segments={degradeSegments("allocation.risk.not-priced-excluded", group)}
+          element="p"
+          className="text-caption text-text-secondary"
+        />
+      ))}
+    </>
+  );
+}
+
+function RiskDecompositionInner({ data }: { data: RiskDecompositionData } & BaseWidgetProps) {
   const chartData = useMemo(() => {
+    const capitalKnown = data?.capitalWeightsKnown === true;
     const strategies: StrategyData[] = [];
     if (data?.strategies && Array.isArray(data.strategies)) {
       for (const s of data.strategies) {
@@ -100,6 +155,11 @@ function RiskDecompositionInner({ data }: { data: RiskWidgetData } & BaseWidgetP
           s?.strategy?.strategy_analytics?.daily_returns,
         );
         if (dr.length === 0) continue;
+        // No capital level, no weight: the key is left out, never weighed at 0.
+        // An allocation's only strategy needs no level: with none known its weight
+        // is 1, and any other allocation is refused below.
+        const weight = capitalKnown ? s?.current_weight : 1;
+        if (weight == null) continue;
 
         // Phase 169.4 D-75: the FULL label, never cut in code. A cut collapsed
         // two keys on one exchange into one name; the Y axis width is the only
@@ -111,7 +171,6 @@ function RiskDecompositionInner({ data }: { data: RiskWidgetData } & BaseWidgetP
           (s?.strategy?.name?.trim() || undefined) ??
           s?.strategy?.codename ??
           "?";
-        const weight = s?.current_weight ?? 0;
         const dateMap = new Map<string, number>();
         for (const d of dr) dateMap.set(d.date, d.value);
 
@@ -124,96 +183,170 @@ function RiskDecompositionInner({ data }: { data: RiskWidgetData } & BaseWidgetP
       }
     }
 
-    if (strategies.length === 0) return [];
+    if (!capitalKnown && strategies.length > 0 && !data.soleStrategy) return "pending";
 
-    // Normalize weights
     const totalWeight = strategies.reduce((s, st) => s + st.weight, 0);
-    const weights =
-      totalWeight > 0
-        ? strategies.map((s) => s.weight / totalWeight)
-        : strategies.map(() => 1 / strategies.length);
+    const usable =
+      Number.isFinite(totalWeight) &&
+      totalWeight > 0 &&
+      strategies.every((s) => s.weight >= 0);
+    if (!usable) return [];
+
+    // One order for the bars and the table: capital share first, then the label.
+    strategies.sort((a, b) => b.weight - a.weight || a.name.localeCompare(b.name));
+
+    const weights = strategies.map((s) => s.weight / totalWeight);
+
+    // A strategy with no capital adds no risk, so its days must not narrow the window
+    // the others share. It sorts last, so the first `held` weights are the others'.
+    const held = strategies.filter((s) => s.weight > 0);
 
     // Collect all dates
     const allDates = new Set<string>();
-    for (const s of strategies) {
+    for (const s of held) {
       for (const d of s.dateMap.keys()) allDates.add(d);
     }
     const dates = [...allDates].sort();
 
     const covMatrix = buildCovMatrix(
-      strategies.map((s) => s.returns),
+      held.map((s) => s.returns),
       dates,
-      strategies.map((s) => s.dateMap),
+      held.map((s) => s.dateMap),
     );
 
-    const decomp = computeRiskDecomposition(weights, covMatrix);
+    // The only strategy with capital carries all of the risk, however little it moved.
+    const percentages: (number | null)[] =
+      held.length === 1
+        ? [100]
+        : covMatrix === null
+          ? held.map(() => null)
+          : computeRiskDecomposition(weights.slice(0, held.length), covMatrix).map(
+              (d) => Math.round(d.percentage * 10) / 10,
+            );
 
-    return decomp.map((d, i) => ({
-      name: strategies[i].name,
-      contribution: Math.round(d.percentage * 10) / 10,
+    return strategies.map((s, i) => ({
+      name: s.name,
+      weight: weights[i],
+      contribution: i < held.length ? percentages[i] : 0,
     }));
   }, [data]);
 
-  if (chartData.length === 0) {
+  if (chartData === "pending" || chartData.length === 0) {
     return (
       <div
-        className="flex h-full items-center justify-center text-sm"
+        className="flex h-full flex-col items-center justify-center gap-4 text-sm"
         style={{ color: "#64748B" }}
       >
-        No strategy data for risk decomposition
+        {chartData === "pending" ? (
+          <DegradeLine
+            id="allocation.risk.decomposition-pending"
+            segments={degradeSegments("allocation.risk.decomposition-pending", undefined)}
+          />
+        ) : (
+          "No strategy data for risk decomposition"
+        )}
+        <ExcludedLines excluded={data.decompositionExcluded} />
       </div>
     );
   }
 
+  const measured = chartData.every((row) => row.contribution !== null);
+
   return (
-    <div data-testid="risk-decomposition" className="h-full">
-      <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 100, height: 100 }}>
-        <BarChart
-          accessibilityLayer={false}
-          data={chartData}
-          layout="vertical"
-          margin={{ top: 5, right: 20, bottom: 5, left: 5 }}
-        >
-          <XAxis
-            type="number"
-            tick={{ fontSize: 10, fill: "#64748B" }}
-            tickLine={false}
-            axisLine={{ stroke: "#E2E8F0" }}
-            tickFormatter={(v: number) => `${v}%`}
-          />
-          <YAxis
-            type="category"
-            dataKey="name"
-            tick={{ fontSize: 11, fill: "#4A5568" }}
-            tickLine={false}
-            axisLine={false}
-            width={80}
-          />
-          <TouchTooltip
-            contentStyle={{
-              fontSize: 12,
-              borderColor: "#E2E8F0",
-              borderRadius: 6,
-            }}
-            formatter={(v) => [formatRiskContribution(v), "Risk Contribution"]}
-          />
-          <Bar dataKey="contribution" radius={[0, 3, 3, 0]} maxBarSize={20}>
-            {chartData.map((entry, i) => (
-              <Cell
-                key={`cell-${i}`}
-                fill={riskContributionFill(entry.contribution)}
+    <div data-testid="risk-decomposition" className="flex h-full flex-col gap-4">
+      {measured && (
+        /* The chart fills what its box is given, so without a minimum height the table takes it all. */
+        <div className="min-h-40 flex-1">
+          <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 100, height: 100 }}>
+            <BarChart
+              accessibilityLayer={false}
+              data={chartData}
+              layout="vertical"
+              margin={{ top: 5, right: 20, bottom: 5, left: 5 }}
+            >
+              <XAxis
+                type="number"
+                tick={{ fontSize: 10, fill: "#64748B" }}
+                tickLine={false}
+                axisLine={{ stroke: "#E2E8F0" }}
+                tickFormatter={(v: number) => `${v}%`}
               />
+              <YAxis
+                type="category"
+                dataKey="name"
+                tick={{ fontSize: 11, fill: "#4A5568" }}
+                tickLine={false}
+                axisLine={false}
+                width={80}
+              />
+              <TouchTooltip
+                contentStyle={{
+                  fontSize: 12,
+                  borderColor: "#E2E8F0",
+                  borderRadius: 6,
+                }}
+                formatter={(v) => [formatRiskContribution(v), "Risk Contribution"]}
+              />
+              <Bar dataKey="contribution" radius={[0, 3, 3, 0]} maxBarSize={20}>
+                {chartData.map((entry, i) => (
+                  <Cell
+                    key={`cell-${i}`}
+                    fill={riskContributionFill(entry.contribution ?? 0)}
+                  />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
+        </div>
+      )}
+      <ResponsiveTable label="Risk decomposition">
+        <table className="w-full text-caption">
+          <thead>
+            <tr className="border-b border-border text-left text-micro font-mono font-semibold uppercase tracking-[0.14em] text-text-muted">
+              <th scope="col" className="px-2 py-1 font-semibold">
+                Strategy
+              </th>
+              <th scope="col" className="px-2 py-1 text-right font-semibold">
+                Weight (capital share)
+              </th>
+              <th scope="col" className="px-2 py-1 text-right font-semibold">
+                Risk contribution
+              </th>
+            </tr>
+          </thead>
+          <tbody>
+            {chartData.map((row, i) => (
+              <tr key={`row-${i}`} className="border-b border-border/50 last:border-0">
+                <td className="px-2 py-1 text-text-primary">{row.name}</td>
+                <td className="px-2 py-1 text-right font-mono tabular-nums text-text-primary">
+                  {formatPercent(row.weight, 1, { signed: false })}
+                </td>
+                <td className="px-2 py-1 text-right font-mono tabular-nums text-text-primary">
+                  {row.contribution === null ? "—" : formatRiskContribution(row.contribution)}
+                </td>
+              </tr>
             ))}
-          </Bar>
-        </BarChart>
-      </ResponsiveContainer>
+          </tbody>
+        </table>
+      </ResponsiveTable>
+      {!measured && (
+        <DegradeLine
+          id="allocation.risk.few-shared-days"
+          segments={degradeSegments("allocation.risk.few-shared-days", {
+            days: MIN_PAIRED_OBSERVATIONS,
+          })}
+          element="p"
+          className="text-caption text-text-secondary"
+        />
+      )}
+      <ExcludedLines excluded={data.decompositionExcluded} />
     </div>
   );
 }
 
-// B21: validate `data` against the shared risk-widget contract + contain throws.
+// B21: validate `data` against this widget's contract + contain throws.
 export const RiskDecomposition = withWidgetBoundary(
-  riskWidgetDataSchema,
+  riskDecompositionDataSchema,
   RiskDecompositionInner,
   { area: "risk-decomposition" },
 );

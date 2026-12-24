@@ -2,36 +2,39 @@
 
 import { useId, type ReactNode } from "react";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
-import { formatPercent, formatNumber, formatDay, formatDayTime } from "@/lib/utils";
+import { formatNumber, formatDay, formatDayTime } from "@/lib/utils";
 import { formatUsd } from "@/lib/dollar-validation";
 import { Term } from "@/components/ui/Term";
 import type { TermContext, TermKey } from "@/lib/glossary";
+import { endedYear } from "@/lib/ended-year";
+import { yearRowLabel } from "@/app/factsheet/[id]/v2/MetricsColumn";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
+import {
+  drawdownTone,
+  formatSignedPercent,
+  formatUnsignedPercent,
+  signTone,
+} from "@/lib/factsheet/display-sign";
 import { annualizedCell } from "@/components/strategy/annualized-cell";
 import type { StrategyRow } from "@/lib/aum-breakdown";
-import {
-  BOOK_FIGURES_SERIES_CAPTION,
-  holdingsReadDay,
-  liveBookFigures,
-} from "../lib/book-figures";
+import { holdingsReadDay } from "../lib/book-figures";
+import type { BookGlanceFigures } from "../lib/book-glance";
+import { noReturnSr } from "./AumByStrategyTable";
 import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
 
 /**
  * Phase 198 plan 01 (D-06, ROUTE-07, SC-2): the Overview's at-a-glance panel. One
  * data panel (square, hairline, flat; DESIGN.md data density), never cards.
  *
- * Every figure comes from `../lib/book-figures`, the module Scenario's live strip
- * also reads, and prints through the same formatters and tone rule as that strip
- * (`valueColorClass` and `isImpossibleDrawdown` are KpiStrip's own exports), so the
- * two surfaces print byte-equal strings for one payload.
+ * Phase 293 plan 05 (PERF-01, G3): Return and Risk are `bookGlanceFigures` of the one
+ * `FactsheetPayload` the factsheet below renders, at the factsheet's precision, so the
+ * two print the same strings for one payload. Scenario's live strip keeps its own engine.
  *
- * Research C7: Return and Risk do not depend on `equityHistoryState`. A figure that
- * does not exist prints a dash. 198-UAT-01 (D-10): a cell that prints a value
- * never points at the Overview's missing-data note, because no line of it
- * explains a printed figure. Only when there is no live series at all (no live
- * figures, and not the all-keys-stale case the staleness banner explains) and
- * the note renders below (`noteBelow`), the dash cells carry an sr-only pointer
- * to it: that note is then the only explanation of the dashes (198-14 SFH-01).
+ * A figure that does not exist prints a dash. 198-UAT-01 (D-10): a cell that prints
+ * a value never points at the Overview's missing-data note, because no line of it
+ * explains a printed figure. Only when there is no series at all and the note renders
+ * below (`noteBelow`), the dash cells carry an sr-only pointer to it: that note is
+ * then the only explanation of the dashes (198-14 SFH-01).
  * A withheld Sharpe carries its own reason through `annualizedCell` and never the
  * pointer. Phase 289 (G1): the Holdings group counts positions and strategies; the
  * holdings rows are never summed here as capital, because AUM is the first row's
@@ -44,9 +47,9 @@ import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
 type Payload = MyAllocationDashboardPayload;
 
 interface GlancePanelProps {
-  liveBaselineMetrics: Payload["liveBaselineMetrics"] | null | undefined;
+  /** Read off the `FactsheetPayload` the factsheet below renders. */
+  figures: BookGlanceFigures;
   holdingsSummary: Payload["holdingsSummary"];
-  allKeysStale: boolean;
   /** True when the Overview renders a note about missing data below this panel. */
   noteBelow: boolean;
   /**
@@ -60,6 +63,10 @@ interface GlancePanelProps {
   /** The strategy rows (`buildStrategyRows`), or null when the stored terminals are not known. */
   strategyRows: StrategyRow[] | null;
 }
+
+/** 288 S4 copy (293 G6). The `Computed` sentence follows it only when there is a stored time. */
+const SERIES_CAPTION =
+  "Return and risk: one series for your allocation, each strategy weighted by its capital the day before.";
 
 const CELL = "px-4 py-3 min-w-0";
 const LABEL =
@@ -203,39 +210,35 @@ function AumRow({
   );
 }
 
+const TONE_CLASS = { positive: "text-positive", negative: "text-negative" } as const;
+
 export function GlancePanel({
-  liveBaselineMetrics,
+  figures,
   holdingsSummary,
-  allKeysStale,
   noteBelow,
   aum,
   derivedCurveComputedAt,
   strategyRows,
 }: GlancePanelProps) {
   const titleId = useId();
-  const figures = liveBookFigures(liveBaselineMetrics);
+  const { ytd, sharpe, sharpeState, sharpeRecord } = figures;
+  const maxDdShown = isImpossibleDrawdown(figures.maxDd12m) ? null : figures.maxDd12m;
+  const ytdTone = signTone(ytd, 1, 100);
+  // Two decimals, as the factsheet prints a tail-risk figure.
+  const maxDdTone = drawdownTone(maxDdShown, 2, 100);
 
-  // Stale collapses the three cells exactly as KpiStrip does.
-  const ytd = allKeysStale ? null : figures.ytdTwr;
-  // The figure is the return of the whole record; its first day comes from that record.
-  const returnSince = ytd === null ? null : (liveBaselineMetrics?.returnSince ?? null);
-  const sharpe = allKeysStale ? null : figures.sharpe;
-  const maxDd = allKeysStale ? null : figures.maxDd;
-  const maxDdShown = isImpossibleDrawdown(maxDd) ? null : maxDd;
-
-  // Only a dash with no live series behind it points at the note below.
-  const noLiveFigures = noteBelow && !allKeysStale && figures.seriesEndDay === null;
+  // Only a dash with no series behind it points at the note below.
+  const noLiveFigures = noteBelow && figures.seriesEndDay === null;
   const noFiguresPointer = (value: number | null, withheld = false) =>
     value === null && noLiveFigures && !withheld ? (
       <span className="sr-only">No live figures yet. See the note below.</span>
     ) : null;
 
-  const sharpeWithheld = !allKeysStale && figures.sharpeState === "withheld";
-  const sharpeContent: ReactNode = sharpeWithheld
-    ? annualizedCell("—", figures.sharpeState, figures.sharpeRecord)
-    : sharpe === null
+  const sharpeWithheld = sharpeState === "withheld";
+  const sharpeContent: ReactNode =
+    sharpeRecord === null || (sharpe === null && !sharpeWithheld)
       ? "—"
-      : annualizedCell(formatNumber(sharpe, 2), figures.sharpeState, figures.sharpeRecord);
+      : annualizedCell(formatNumber(sharpe, 2), sharpeState, sharpeRecord);
 
   // Phase 289 plan 05 (G1): the Strategies cell counts the S2 rows. S2 does not render
   // when AUM is refused, and with no rows to count (the terminals are not known, or
@@ -245,6 +248,8 @@ export function GlancePanel({
       ? strategyRows.length.toLocaleString("en-US")
       : "—";
 
+  // Null while the year of the last return is running; "2026" once it is over.
+  const ytdYear = endedYear(figures.seriesEndDay);
   const throughDay = figures.seriesEndDay
     ? formatCloseDay(figures.seriesEndDay)
     : "—";
@@ -280,25 +285,23 @@ export function GlancePanel({
           strategyRows={strategyRows}
         />
         <div className="grid grid-cols-1 @lg:grid-cols-3">
-          <Group title="Return">
+          <Group title="Return · USD">
             <Cell
-              label="Cumulative Return"
+              // The factsheet's year rule: "Last year (2026)" once the year of the figure is over.
+              label={figures.seriesEndDay && ytdYear ? yearRowLabel(figures.seriesEndDay) : "YTD TWR"}
               term="twr"
               testId="glance-ytd"
               value={
                 <>
-                  {formatPercent(ytd)}
-                  {noFiguresPointer(ytd)}
+                  {formatSignedPercent(ytd, 1)}
+                  {noFiguresPointer(ytd) ??
+                    (ytd === null && <span className="sr-only">{noReturnSr(ytdYear)}</span>)}
                 </>
               }
-              tone={valueColorClass(ytd, 100)}
-            >
-              {returnSince !== null && (
-                <div className="mt-1 text-xs text-text-secondary">since {formatCloseDay(returnSince)}</div>
-              )}
-            </Cell>
+              tone={ytdTone && TONE_CLASS[ytdTone]}
+            />
           </Group>
-          <Group title="Risk">
+          <Group title="Risk · USD">
             <Cell
               label="Sharpe"
               term="sharpe"
@@ -318,11 +321,11 @@ export function GlancePanel({
               testId="glance-maxdd"
               value={
                 <>
-                  {formatPercent(maxDdShown)}
+                  {formatUnsignedPercent(maxDdShown, 2)}
                   {noFiguresPointer(maxDdShown)}
                 </>
               }
-              tone={valueColorClass(maxDdShown, 100, true)}
+              tone={maxDdTone && TONE_CLASS[maxDdTone]}
             />
           </Group>
           <Group title="Holdings">
@@ -336,7 +339,10 @@ export function GlancePanel({
         </div>
       </div>
       <p className="border-t border-border px-4 py-2 text-micro text-text-muted">
-        {BOOK_FIGURES_SERIES_CAPTION}
+        {SERIES_CAPTION}
+        {figures.seriesEndDay !== null &&
+          derivedCurveComputedAt !== null &&
+          ` Computed ${formatDayTime(derivedCurveComputedAt)}.`}
       </p>
     </section>
   );

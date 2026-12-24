@@ -101,10 +101,12 @@ describe("MetricsColumn — Worst Drawdowns 320px reflow regression (F1 follow-u
 // table printed the record's last day as a recovery date for a drawdown that had not recovered.
 describe("MetricsColumn: Worst 10 Drawdowns, a drawdown open at the end of the record", () => {
   /** 40 days: +1% a day, a -10% day at index 30, then `after` on each of the 9 days that follow. */
-  function worstRow(after: number[]) {
-    const dailyReturns = Array.from({ length: 40 }, (_, i) => ({
+  const worstRow = (after: number[]) => worstRowOf([...Array(30).fill(0.01), -0.1, ...after]);
+
+  function worstRowOf(values: number[]) {
+    const dailyReturns = values.map((value, i) => ({
       date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
-      value: i < 30 ? 0.01 : i === 30 ? -0.1 : after[i - 31],
+      value,
     }));
     const payload = buildFactsheetPayload(
       { id: "wd-open", name: "WD Open", types: ["test"], markets: ["crypto"], computedAt: "2026-06-27T00:00:00Z", trustTier: null, ingestSource: "api" },
@@ -134,5 +136,14 @@ describe("MetricsColumn: Worst 10 Drawdowns, a drawdown open at the end of the r
     const { stored, cells } = worstRow([...Array(8).fill(0.001), 0.2]);
     expect(stored.strategyWorst10[0], "premise: closed, on the same last index").toMatchObject({ start: 29, trough: 30, recover: 39 });
     expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), `${isoToMonthDay("2026-01-31")}1 data day`, `${isoToMonthDay("2026-02-09")}9 data days`, "-10.00%", "10"]);
+  });
+
+  // 293 review WR-01: the opening level has no date of its own, so the row names the first day.
+  it("a drawdown that opens on the record's first day names that day as its peak and its trough", () => {
+    const recovered = worstRowOf([-0.1, ...Array(39).fill(0.01)]);
+    // 0.9 * 1.01^11 = 1.0041, the first close back above the opening level.
+    expect(recovered.cells).toEqual(["#1", isoToMonthDay("2026-01-01"), `${isoToMonthDay("2026-01-01")}0 data days`, `${isoToMonthDay("2026-01-12")}11 data days`, "-10.00%", "11"]);
+    const open = worstRowOf([-0.1, ...Array(39).fill(0.001)]);
+    expect(open.cells).toEqual(["#1", isoToMonthDay("2026-01-01"), `${isoToMonthDay("2026-01-01")}0 data days`, "Unrecovered", "-10.00%", "—"]);
   });
 });

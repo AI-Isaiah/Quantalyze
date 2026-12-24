@@ -1202,6 +1202,8 @@ export async function seedAumBreakdownBook(opts: {
           reading_day: lastDay,
           basis: "account_equity",
         })),
+        // 293: a stored list renders S2's Contribution YTD column, the sixth, for the reflow sweep.
+        key_contributions: apiKeyIds.map((id) => ({ api_key_id: id, contribution_ytd: 0.01 })),
       },
     },
     { onConflict: "allocator_id,kind" },

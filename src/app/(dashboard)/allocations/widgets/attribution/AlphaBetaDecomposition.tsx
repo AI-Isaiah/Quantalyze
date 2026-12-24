@@ -10,7 +10,7 @@ import { jointMetrics, MIN_PAIRED_OBSERVATIONS, pairedFloorReason } from "@/lib/
 import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
 import { formatNumber } from "@/lib/utils";
 import { Term } from "@/components/ui/Term";
-import { ALLOCATOR_PORTFOLIO_ASSET_CLASS } from "@/lib/factsheet/allocator-portfolio-payload";
+import { bookAssetClass } from "@/lib/book-asset-class";
 import {
   figureRecord,
   gateAnnualized,
@@ -32,7 +32,7 @@ import { riskWidgetDataSchema } from "../lib/widget-data";
 
 /**
  * Phase 169.4 plan 02 (SC2, D-69). The widget-local contract: the shared risk
- * contract plus the three dashboard fields this widget reads. Kept here, not in
+ * contract plus the four dashboard fields this widget reads. Kept here, not in
  * `widget-data.ts`, so no other widget's contract moves. `dailyPointSchema` is
  * not exported there, so the `{ date, value }` shape is declared locally.
  * `btcBenchmarkPrices` is the dashboard's `BenchmarkPricesOpt` (closes, or the
@@ -53,13 +53,11 @@ export const alphaBetaWidgetDataSchema = riskWidgetDataSchema
     equityHistoryState: z.string().optional(),
     equityDailyReturns: z.array(bookDailyReturnSchema).optional(),
     btcBenchmarkPrices: btcBenchmarkPricesSchema.nullable().optional(),
+    bookAssetClass: z.enum(["crypto", "traditional"]).optional(),
   })
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
 
 export type AlphaBetaWidgetData = z.infer<typeof alphaBetaWidgetDataSchema>;
-
-/** The book's annualization basis: the Overview factsheet's, by construction. */
-const BOOK_PERIODS_PER_YEAR = annualizationPeriods(ALLOCATOR_PORTFOLIO_ASSET_CLASS);
 
 /** The Alpha callout's text colour by the ROUNDED sign (170.6 D-03): a rounded zero is neutral. */
 const ALPHA_TONE_CLASS = {
@@ -100,14 +98,15 @@ export type BookAlphaBeta =
  *     factsheet's own `readFactsheetBenchmark`);
  *   - paired by `alignCoveredReturns` on BTC's calendar: an interval is paired
  *     only with a close at both endpoints (166.4 D-A), never bridged over a gap;
- *   - `jointMetrics` over the paired indices, on the book's basis.
+ *   - `jointMetrics` over the paired indices, on the book's basis: the leg-derived
+ *     `bookAssetClass` the Overview factsheet is built on (293 PERF-02).
  * No figure while the history is not ready, and none when BTC is unavailable.
  * None either below `MIN_PAIRED_OBSERVATIONS` paired intervals (169.4 review
  * SFH MEDIUM-4): the comparator block drops its joint under the same constant,
  * so the widget and the Overview show one number or neither does.
  * 194 D-15 (review V-b): the same holds for the book's TOTAL record. `buildComparatorBlock`
  * withholds alpha with `gateAnnualized(record, overlapSpan)`; so does this, on the record
- * built from the book's own first and last return date (crypto basis, no stored count: the
+ * built from the book's own first and last return date (the book's basis, no stored count: the
  * Overview passes none for the book either). Withheld is no figure and no chart; short
  * (a cleared record whose paired overlap is under a year) keeps the figure with the note.
  */
@@ -140,15 +139,17 @@ export function computeBookAlphaBeta(data: AlphaBetaWidgetData): BookAlphaBeta {
     return { kind: "below_floor", pairedCount: strat.length, floor: MIN_PAIRED_OBSERVATIONS };
   }
 
+  // The Overview factsheet's annualization basis, from the same payload value.
+  const periodsPerYear = annualizationPeriods(data.bookAssetClass ?? bookAssetClass(null, {}));
   const record = figureRecord({
     seriesStart: dates[0],
     seriesEnd: dates[dates.length - 1],
     observations: null,
-    periodsPerYear: BOOK_PERIODS_PER_YEAR,
+    periodsPerYear,
   });
   const overlapSpan = coveredDays(dates[firstPaired], dates[lastPaired]);
   const gate = gateAnnualized(record, overlapSpan);
-  const { alpha, beta } = jointMetrics(strat, bench, 0, BOOK_PERIODS_PER_YEAR);
+  const { alpha, beta } = jointMetrics(strat, bench, 0, periodsPerYear);
   if (gate === "withheld") {
     const betaOk = Number.isFinite(beta);
     return {
