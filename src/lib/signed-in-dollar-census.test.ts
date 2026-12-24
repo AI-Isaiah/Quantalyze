@@ -903,7 +903,18 @@ const INTERNAL_COLUMNS: Record<string, readonly string[]> = {
     "computing_started_at",
   ],
   strategies: ["review_note", "wizard_session_id", "public_contact_email", "tenant_id", "partner_tag", "fingerprint"],
-  contact_requests: ["admin_note"],
+  contact_requests: [
+    "admin_note",
+    "responded_at",
+    "allocation_amount",
+    "tenant_id",
+    "partner_tag",
+    "mandate_context",
+    "portfolio_snapshot",
+    "source",
+    "replacement_for",
+    "snapshot_status",
+  ],
 };
 const INTERNAL_CFG: ScanConfig = { exemptions: [], nonLiteral: NONLITERAL_READS, columns: INTERNAL_COLUMNS };
 

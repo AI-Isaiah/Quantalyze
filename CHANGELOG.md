@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.143] - 2026-12-24 — Phase 305 ACCESSLOCK: intro request columns
+
+**Merging applies one migration to TEST and then to PROD** (`20261224057100_intro_request_columns.sql`). It sets column grants on `contact_requests` only: no function, row policy, stored row or app code changes, and no figure moves (P-12).
+
+### Security
+- **Signed-in roles read seven columns of an intro request**: `id`, `allocator_id`, `strategy_id`, `message`, `status`, `created_at` and `founder_notes`. These are the columns the pages and routes use. The admin pages, the routes and the worker use the server's role for everything else. The table is read with a session only.
+
+### Tests
+- The arm `CR-COLUMNS` in `supabase/tests/test_direct_database_access.sql` compares the exact column list for each role. It replaces `CR-NOTE`, so no floor moves. The lane's stand-in table has every column of the real one, and the source census in `src/lib/signed-in-dollar-census.test.ts` covers the server-only columns.
+
+### Notes
+- A column added to `contact_requests` later needs its own `GRANT SELECT`, and its name in the arm's list.
+
 ## [0.133.162.142] - 2026-12-24 — records: Phase 313 is complete; Phases 302, 309 and 311 stay open
 
 Records only. No code, migration or figure changes. It joins the records of four phases: 313 is complete; 302, 309 and 311 stay open.
