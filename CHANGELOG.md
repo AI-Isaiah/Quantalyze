@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.134] - 2026-12-24 — Three reviewed changes in one run: exchange keys must prove that they are read-only, outside prices are compared before they are used, and a key without capital says since when
+## [0.133.162.124] - 2026-12-24 — Three reviewed changes in one run: exchange keys must prove that they are read-only, outside prices are compared before they are used, and a key without capital says since when
 
 One CI run. Each part was reviewed on its own. No migration, and no shown figure moves.
 
@@ -65,7 +65,75 @@ One CI run. Each part was reviewed on its own. No migration, and no shown figure
 - The refresh now answers up to 10 seconds later, inside the 100-second budget of its caller. BTC is stored at the same moment as before.
 - Whether Coinbase, Kraken, Yahoo and CNBC answer from Railway was not measured before the merge. The first night shows it: a silent venue is named.
 
-## [0.133.162.131] - 2026-12-24 — Five reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
+## [0.133.162.123] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of e5bac138
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51503584832`, after the PROD apply of merge `e5bac138`: sha256 `06fe164e…` → `1680493f…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 168 → 168, distinct function names 166 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056200_blocked_draft_does_not_stop_the_sweep.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.122 → 0.133.162.123.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=381 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51503584832` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51503584832` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.122] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: one user can no longer stop the nightly draft cleanup for everyone
+
+**Merging applies one migration to TEST and then to PROD.** It replaces one function and adds two indexes. No row, policy or grant on a table changes, nothing is deleted by the apply, and no figure moves (P-12).
+
+### Fixed
+- **One draft that cannot be deleted stopped the cleanup for everyone** (`20261224056200_blocked_draft_does_not_stop_the_sweep.sql`). All abandoned drafts went in one DELETE. A row that names a strategy through a foreign key without ON DELETE refuses it, and any signed-in user can write such a row about their own old draft (`allocation_events`). Then no draft and no stored credentials were removed, every night. The cleanup now deletes the drafts one by one and skips only the refused one. Reproduced with two owners; production had no such row.
+- **One user with a very large amount to delete could do the same through the timeout.** The cleanup is one call with 8 seconds, and passing them rolled everything back. On the test lane a draft with 1.2 million key windows takes 3.8 seconds to delete, and a user can insert 50,000 of them in 0.7 seconds. A run now takes at most 50 drafts of one owner, chosen at random, always tries one draft and starts no further one after 4 seconds. A single draft that hits the timeout is kept and named, and what the run did before stays done.
+- **Removing a key no longer reads all of `strategies` and `strategy_keys`.** Neither table had an index on `api_key_id`, so rows of any user made every key removal slower for all. With one user owning nearly all rows the planner still read the whole table, so the cleanup now checks all chosen drafts at once and always uses the index (`enable_seqscan = off` on this function only). With 1.2 million key windows of one user, ten small drafts of another took 5.4 seconds before and take about 0.01 seconds now.
+
+### Added
+- **The cleanup says what it left behind.** `cleanup_abandoned_wizard_drafts()` returns `blocked_drafts` and `stopped_early`. The cron route reports both to Sentry, and also a run that failed completely, which only the server log knew.
+
+### Tests
+- `test_key_lifecycle_tombstone.sql`: `KD-SWEEP-CRON-BLOCKED`, `-BLOCKED-REPORT`, `-OWNER-CAP`, `-CAP-TURN`, `-KEY-INDEX`, `-NO-FULL-READ`, 93 to 99 arms. `test_key_link_race.sql`: `KR10` to `KR13` run the cleanup under a real statement timeout, 9 to 13 arms. New lane fixture `53-fixture-allocation-events.sql`.
+- `scripts/dump-sql-functions.ts`: the ratchet row for `stamp_strategy_review_version` is deleted. The function is in the baseline since the re-dump after 20261224056040.
+- MT5 parity test data: the synthetic `strategies` row carries `review_version` and `figures_inputs_changed_at`, which 20261224056040 added. The real capture reads whole rows and needed no change.
+- Cron route: a blocked draft, an early stop and a failed run are each reported; the old function without the new columns still works.
+
+### Notes
+- An owner with more than 50 old drafts, or very heavy ones, waits more than one night. Nothing limits how many drafts or key windows a user may create; several million old drafts of one account could still make the run fail, and Sentry would then say so.
+- The insert policy of `allocation_events` does not check whose strategy a row names, so a user who knows the id of another user's draft can keep that one draft.
+- The rollback is `supabase/migrations/down/20261224056200-rollback.sql`.
+
+## [0.133.162.121] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 68fd35fc
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51497221696`, after the PROD apply of merge `68fd35fc`: sha256 `205004ed…` → `06fe164e…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 167 → 168, distinct function names 165 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056040_approval_names_the_review_it_saw.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.120 → 0.133.162.121.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=380 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51497221696` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51497221696` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.120] - 2026-12-24 — Phase 305 ACCESSLOCK step 3: a review decision applies to the version and the figures the reviewer saw
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056040_approval_names_the_review_it_saw.sql`). It adds one trigger function, one trigger and two columns. No existing function is replaced and no figure moves (P-12).
+
+### Security
+- **An approval and a rejection name the version of the strategy.** `strategies.review_version` is drawn at random on every submission and on every change while a strategy is in review; only a trigger writes it. The review page sends it back, and the update requires it and that the strategy is still in review. Otherwise the answer is 409, nothing is written or recorded, and the reviewer is asked to reload. Owners can still edit, withdraw or delete a strategy in review.
+- **An approval needs figures that are newer than their inputs.** A change of the key, the asset class, the return basis or the member keys does not recompute by itself. The approval answers 409 until a run that started after the change has finished, and also when the figures were recomputed after the page was opened. For a strategy with figures from a key, that run is the one that builds the returns, also when the key was removed since. For an uploaded file, a run queued before the change counts only if its stored settings are the current ones. A strategy counts as an uploaded file only when its published label says so. For a composite, the figures must be its own computation's.
+- **The refusal names the reason and the next step**, separately for a strategy with a key, one whose key was removed, an uploaded file and a composite.
+
+### Changed
+- **A composite whose finished job was cleaned up is refused again.** The fix of 0.133.162.106 (Phase 294) approved it on figures 30 to 90 days old. This release takes that back: without the job nothing shows which keys and settings the figures use, and an approval has to rest on proof. The way out is to reject with a note: when the owner submits again, a new computation is always queued. No composite was waiting for review on production when this was decided.
+
+### Tests
+- `test_strategy_owner_limits.sql` grows by six arms, 18 → 24, each with a twin. The admin route and the review page have tests for a changed version, a strategy that left review, outdated figures and a missing value.
+- `ARMS_FLOOR` 1478 → 1484; `sql-tests` `ARMS_FLOOR` 925 → 931. One dated `snapshot-only` row waits for the re-dump.
+
+### Notes
+- If the app is deployed before the PROD apply finishes, the admin page shows its error screen and approvals answer 503 until the apply is done. Nothing is published by mistake. If the migration is refused, the merge has to be reverted.
+
+## [0.133.162.119] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
 
 One CI run. Each part was reviewed on its own. No migration.
 
@@ -74,6 +142,9 @@ One CI run. Each part was reviewed on its own. No migration.
 - **Phase 313, Terms panel**: the factsheet no longer calls a missing period a backtest
 - **#1601**: a job that fails for good is reported once, and a real error can be told from a routine log line (Phase 306)
 - **#1658**: an empty second account no longer hides the allocation, and a silent one stays in it (Phase 293)
+- **Phase 305**: a sync request needs a strategy that reads from a connected key
+- **Phase 310, CI**: a red SQL mutation run and a red plan check print their log
+- **SQL function gate**: two entries of its list of known differences are deleted, because the last re-dump made them stale
 
 **#1621.** No migration, no figure moves.
 
@@ -129,6 +200,9 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 - "Snoozed" on the match queue is "No attention needed", which is what the list holds.
 - Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
 
+### Changed (Phase 305)
+- A sync request is accepted only for a strategy that reads its figures from a connected API key. Any other request gets a clear answer and starts no job.
+
 ### Changed (#1601)
 - **Every log line is one-line JSON with `level` and `message`**, in `main.py`, `main_worker.py`, uvicorn, structlog and Python warnings, so Railway tags the real severity. httpx writes from WARNING up.
 
@@ -146,6 +220,10 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 ### Tests (#1658)
 - 27 new tests with figures worked out by hand. One runs an empty wallet whose trades or flows could not be read: no reason is stored for it, so the figures stay withheld. Each rule was taken out in turn: its test failed, and passed again with the rule back.
 - Three existing test files relied on a silent key being replaced; they now say that the key was disconnected.
+
+### Fixed (Phase 310, CI)
+- **A red SQL mutation run and a red plan check print their log.** GitHub runs these steps with `bash -e`, so a failing run ended the step before the log was printed, and #1661 was red without a reason. The three places (the mutation step, its nightly copy and the plan check) now print first and then end with the same status.
+- `sql-mutation-nightly-parity.test.ts` runs the real step with a failing runner and expects its report and its status. It was seen red without the fix.
 
 ### Tests (SQL function gate)
 - Two entries of the list of known differences in `scripts/dump-sql-functions.ts` are deleted (`guard_reviewed_strategy_columns` and `require_approved_caller`). The re-dump of v0.133.162.105 brought both functions into the baseline, and the gate has failed every new migration PR since then.

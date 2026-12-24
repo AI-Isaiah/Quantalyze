@@ -66,6 +66,8 @@ export interface PendingStrategyRow {
   strategy_types: string[];
   created_at: string;
   user_id: string;
+  /** Which content this row shows; the approval sends it back (Phase 305). */
+  review_version: string;
   // 194.1 B12a: optional so a row from before the widened read still types; absent means the
   // asset class is unknown and the record is judged on the non-crypto basis, never a guess.
   asset_class?: string | null;
@@ -466,6 +468,8 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
+  // The version the page showed when the window opened (Phase 305): the list can reload behind it.
+  const [rejectVersion, setRejectVersion] = useState<string | null>(null);
   const [rejectNote, setRejectNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
@@ -478,14 +482,21 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
     );
   }
 
-  async function approve(id: string) {
+  async function approve(row: PendingStrategyRow) {
+    const { id } = row;
     setLoading(id);
     setError(null);
     try {
       const res = await fetch("/api/admin/strategy-review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, action: "approve" }),
+        body: JSON.stringify({
+          id,
+          action: "approve",
+          // What this page shows. The approval is refused when either changed meanwhile (Phase 305).
+          review_version: row.review_version,
+          figures_computed_at: extractAnalytics(row.strategy_analytics)?.computed_at ?? null,
+        }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -509,7 +520,7 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
       const res = await fetch("/api/admin/strategy-review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: rejectId, action: "reject", review_note: rejectNote }),
+        body: JSON.stringify({ id: rejectId, action: "reject", review_note: rejectNote, review_version: rejectVersion }),
       });
       if (!res.ok) {
         // M-0378: surface the server's rejection-specific reason (e.g. a
@@ -648,7 +659,7 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
                   <div className="flex gap-2">
                     <Button
                       size="sm"
-                      onClick={() => approve(s.id)}
+                      onClick={() => approve(s)}
                       disabled={loading === s.id}
                     >
                       Approve
@@ -656,7 +667,7 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => { setError(null); setRejectId(s.id); }}
+                      onClick={() => { setError(null); setRejectId(s.id); setRejectVersion(s.review_version); }}
                     >
                       Reject
                     </Button>

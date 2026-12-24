@@ -78,6 +78,7 @@ const STRAT: PendingStrategyRow = {
   strategy_types: ["Long-Only"],
   created_at: "2025-01-02T00:00:00Z",
   user_id: "u-1",
+  review_version: "version-shown",
   profiles: quantBob,
   strategy_analytics: [
     {
@@ -302,6 +303,46 @@ describe("AdminTabs — Strategy Review reject surfaces the server error (M-0378
     fireEvent.click(screen.getAllByText("Reject")[1]);
     expect(dialogText()).toContain("You are sending back Gamma Strat");
     expect(screen.getByLabelText("Review note")).toHaveValue("");
+  });
+});
+
+describe("AdminTabs — an approval names the content the page showed (Phase 305)", () => {
+  it("sends the row's review_version, and shows the refusal when the strategy changed", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: "Reload the page and review it again." }),
+    } as unknown as Response);
+    renderTabs();
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    await user.click(screen.getAllByRole("button", { name: /^Approve/ })[0]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      id: "st-2",
+      action: "approve",
+      review_version: "version-shown",
+      figures_computed_at: "2025-01-02T00:00:00Z",
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Reload the page and review it again.");
+    fetchMock.mockRestore();
+  });
+
+  it("a rejection sends the version shown when the window opened, and shows the refusal", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: "Reload the page and review it again." }),
+    } as unknown as Response);
+    renderTabs();
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    fireEvent.click(screen.getAllByText("Reject")[0]);
+    const rejects = screen.getAllByText("Reject");
+    fireEvent.click(rejects[rejects.length - 1]);
+    expect(await screen.findByText("Reload the page and review it again.")).toBeInTheDocument();
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      action: "reject",
+      review_version: "version-shown",
+    });
+    fetchMock.mockRestore();
   });
 });
 

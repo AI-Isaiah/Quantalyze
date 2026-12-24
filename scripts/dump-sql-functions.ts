@@ -399,6 +399,9 @@ export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
   // ⭐ 2026-12-23: the two Phase 305 ACCESSLOCK step 2 rows (`guard_reviewed_strategy_columns` and
   // `require_approved_caller`, `snapshot-only`, captured the same day) are DELETED: the re-dump taken after
   // 20261224056010 to 20261224056030 applied to PROD landed as v0.133.162.105.
+  // ⭐ 2026-12-24: the Phase 305 ACCESSLOCK step 3 row (`stamp_strategy_review_version`, `snapshot-only`, captured
+  // 2026-12-23) is DELETED: the re-dump taken after 20261224056040 applied to PROD is on main, so the function is in
+  // supabase/schema/baseline.sql.
   // ⭐ 2026-12-23: the Phase 294 KEYREMOVAL row (`stamp_strategy_draft_edit`, `snapshot-only`, captured
   // the same day) is DELETED: the re-dump taken after 20261224055000 applied to PROD landed as
   // v0.133.162.56, so the function is in supabase/schema/baseline.sql.

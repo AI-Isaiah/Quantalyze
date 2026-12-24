@@ -198,7 +198,7 @@ def _post_duplicate(client: TestClient, *, existing_status: str) -> Any:
     """Drive the REAL duplicate arm. `existing_status` alone selects which one:
     a resumable `draft` reaches the enqueue, a finished status does not."""
     responses: dict[tuple[str, str], Any] = {
-        ("strategies", "select"): {"id": _OWNED_STRATEGY_ID},
+        ("strategies", "select"): {"id": _OWNED_STRATEGY_ID, "api_key_id": "k1"},
         ("strategy_verifications", "select"): {
             "id": "ver-under-test",
             "status": existing_status,

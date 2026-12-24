@@ -743,9 +743,11 @@ describe("POST /api/admin/strategy-review — strategy.approve emission", () => 
               // reject path uses .update().eq("id"). Mock supports both shapes.
               update: () => ({
                 eq: () => ({
-                  // approve path: second .eq() + .select() returns row-array
+                  // approve path: two more .eq() + .select() returns row-array
                   eq: () => ({
-                    select: async () => ({ data: [{ id: "ok" }], error: null }),
+                    eq: () => ({
+                      select: async () => ({ data: [{ id: "ok" }], error: null }),
+                    }),
                   }),
                   // reject path: awaitable directly on the first .eq()
                   then: (resolve: (arg: unknown) => unknown) =>
@@ -846,7 +848,7 @@ describe("POST /api/admin/strategy-review — strategy.approve emission", () => 
           origin: "http://localhost:3000",
           "content-type": "application/json",
         },
-        body: JSON.stringify({ id: STRATEGY_ID, action: "approve" }),
+        body: JSON.stringify({ id: STRATEGY_ID, action: "approve", review_version: STRATEGY_ID }),
       },
     );
     const res = await POST(req);
