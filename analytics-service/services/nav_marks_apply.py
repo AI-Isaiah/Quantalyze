@@ -99,8 +99,8 @@ Further rules
 
 15. TINY BASE (188 TINYBASE, founder 2026-11-03: D-02 "Leave out, show the day flagged", D-03 the
     threshold, D-05 a base at or below zero is never tiny). A mark whose usable ``base`` is tiny
-    by ``services.tiny_base.is_tiny_base`` (positive and under the fraction of the highest level
-    over the previous 30 days) gets NO return row. "Starting NAV" is the ``base`` of rule 5, so a
+    by ``services.tiny_base.is_tiny_base`` (positive, under the unit's floor and under the fraction of the
+    highest level over the previous 30 days) gets NO return row. "Starting NAV" is the ``base`` of rule 5, so a
     gap-day deposit counts in it (T-A1). The day's real P&L ``M_d - base - F_d`` is kept in
     ``writer_day_pnl`` (rule 8), its level is still pinned so the next mark chains from it, and
     it is listed in ``tiny_base_days``. It is neither in ``covered_days`` nor in
@@ -172,6 +172,8 @@ from typing import Final, Literal, NamedTuple
 import pandas as pd
 
 from services.external_flows import FlowInstant
+from services.account_unit import USD_FLOORS
+from services.nav_twr import FLOW_TIMING_LARGE_RATIO
 from services.tiny_base import TINY_BASE_WINDOW_DAYS, is_tiny_base, window_peaks
 
 MARK_APPLY_REFUSAL_TOKENS: Final[frozenset[str]] = frozenset(
@@ -223,6 +225,10 @@ class MarkedSeries(NamedTuple):
     # 188 TINYBASE rule 15: the mark days left out of ``returns`` because their base was a sliver
     # of the 30-day peak. Last, with a default, so every positional constructor still works.
     tiny_base_days: tuple[str, ...] = ()
+    # The measured mark days whose own flow, or the withdrawals on the unmarked days before it, came to
+    # at least its base. A mark's return places a flow at a day's edge on every venue, so it can read
+    # as extreme (nav_twr's D-15 condition).
+    large_flow_days: tuple[str, ...] = ()
 
 
 def _input_days(returns: pd.Series) -> list[tuple[date, float]]:
@@ -408,13 +414,15 @@ def apply_marks(
     day_pnl: Mapping[str, float] | None = None,
     roll_basis: Literal["returns", "day_pnl"] = "returns",
     dust_floor: float = 0.0,
+    tiny_base_floor: float = USD_FLOORS.tiny_base_floor,
     flow_instants: Sequence[FlowInstant] = (),
     writer_terminal: tuple[str, float] | None = None,
 ) -> MarkedSeries:
     """Apply ``marks`` to ``returns``; see the module docstring for the rule.
 
     ``flows_by_day`` is {ISO day: signed amount} (deposit positive). ``dust_floor`` is the
-    smallest base a return is measured against, in the series' unit (rule 4). Raises
+    smallest base a return is measured against, in the series' unit (rule 4), and
+    ``tiny_base_floor`` the base from which rule 15 never applies, in the same unit. Raises
     ``MarkApplyRefusal`` on a malformed input. ``flow_instants`` places a flow made on a mark's
     read day against that mark (rule 10).
 
@@ -533,6 +541,7 @@ def apply_marks(
     prev_day = start - timedelta(days=1)
     rows: list[tuple[date, float]] = []
     tiny: list[date] = []
+    large_flow: list[str] = []
     writer_day_pnl: dict[str, float] = {}
     for md, nav in zip(mark_days, navs):
         gap = _days_between(prev_day, md)
@@ -542,7 +551,7 @@ def apply_marks(
             if usable(base):
                 day_result = nav - base - flows.get(md, 0.0)
                 writer_day_pnl[md.isoformat()] = day_result
-                if is_tiny_base(base, peaks.get(md.isoformat())):
+                if is_tiny_base(base, peaks.get(md.isoformat()), tiny_base_floor):
                     # Rule 15: a measured day with NO return row. Its real P&L is kept above,
                     # its level is pinned below, and it counts as measured for the flow rule.
                     # T-GAP: the gap days this return would have covered leave with it. No
@@ -561,6 +570,10 @@ def apply_marks(
                     tiny.append(md)
                 else:
                     rows.append((md, day_result / base))
+                    # A withdrawal on an unmarked day before it shrinks the base the same way.
+                    gap_out = -sum(min(flows.get(g, 0.0), 0.0) for g in gap)
+                    if max(abs(flows.get(md, 0.0)), gap_out) >= FLOW_TIMING_LARGE_RATIO * base:
+                        large_flow.append(md.isoformat())
                 has_row = True
         # A flow on a day with no return steps the compose's level by the flow (rule 8).
         for g in gap if has_row else [*gap, md]:
@@ -596,6 +609,7 @@ def apply_marks(
         covered_days=covered_days,
         flow_moves_out={d.isoformat(): amount for d, amount in moves_out.items()},
         tiny_base_days=tuple(d.isoformat() for d in tiny),
+        large_flow_days=tuple(large_flow),
     )
 
 

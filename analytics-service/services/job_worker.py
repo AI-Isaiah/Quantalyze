@@ -780,6 +780,7 @@ class _CompositeMarkSummary(NamedTuple):
     marks_since: str | None
     mark_gap_days: tuple[str, ...]
     tiny_base_days: tuple[str, ...] = ()
+    large_flow: bool = False
 
 
 def _composite_mark_summary(
@@ -800,12 +801,14 @@ def _composite_mark_summary(
     restricted the same way. ``tiny_base_days`` (188 D-02, D-09) is the union of the members' own
     marked-era tiny-base days, restricted the same way: they are in neither list above (rule 15
     keeps them out of ``covered_days``), and the composite must leave them out of its scalar input
-    instead of 0.0-filling them. All ascending ISO days.
+    instead of 0.0-filling them. All ascending ISO days. ``large_flow`` says whether any member's
+    large-flow day lies inside its window.
     """
     covered: set[str] = set()
     gaps: set[str] = set()
     tiny: set[str] = set()
     starts: list[str] = []
+    large_flow = False
     for seq, marked in applied.items():
         window_start, window_end = windows[seq]
 
@@ -815,12 +818,14 @@ def _composite_mark_summary(
         covered.update(d for d in marked.covered_days if _inside(d))
         gaps.update(d for d in marked.mark_gap_days if _inside(d))
         tiny.update(d for d in marked.tiny_base_days if _inside(d))
+        large_flow = large_flow or any(_inside(d) for d in marked.large_flow_days)
         starts.extend(d for d in marked.marked_levels if _inside(d))
     return _CompositeMarkSummary(
         covered_days=tuple(sorted(covered)),
         marks_since=min(starts) if starts else None,
         mark_gap_days=tuple(sorted(gaps)),
         tiny_base_days=tuple(sorted(tiny)),
+        large_flow=large_flow,
     )
 
 
@@ -13754,10 +13759,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         _okx_archive_floor_day(_lead_now),
                     )
                 try:
-                    _apply_dust_floor = (
-                        _mt5_unit.floors.dust_nav
+                    _apply_floors = (
+                        _mt5_unit.floors
                         if _series_unit is not None and _mt5_unit is not None
-                        else DUST_NAV_FLOOR
+                        else USD_FLOORS
                     )
                     _applied_marks = apply_marks(
                         returns,
@@ -13765,7 +13770,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         _marks_in,
                         day_pnl=_apply_day_pnl,
                         roll_basis=_apply_roll,
-                        dust_floor=_apply_dust_floor,
+                        dust_floor=_apply_floors.dust_nav,
+                        tiny_base_floor=_apply_floors.tiny_base_floor,
                         flow_instants=_apply_instants,
                         writer_terminal=_apply_writer_terminal,
                     )
@@ -13852,7 +13858,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         day_pnl=_apply_day_pnl,
                         flows=_apply_flows,
                         placed_into_last=_applied_marks.flow_moves_out.get(_tail_from, 0.0),
-                        dust_floor=_apply_dust_floor,
+                        dust_floor=_apply_floors.dust_nav,
                         job="derive_broker_dailies",
                         site="allocated_mandate_tail",
                     )
@@ -15510,7 +15516,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # reads as an extreme return on the end-of-day formula; it is kept and ANNOTATED, same
     # rules as the two annotations above: BOOL only, present-only, `is True`, NEVER a member of
     # NAV_TWR_GUARD_KEYS (an annotation on a kept day is not a warning).
-    if meta.get("flow_timing_day_level_large") is True:
+    # A marked day has the same formula, on MT5 too, whose realized run times its flows and so
+    # never raises the flag itself.
+    if meta.get("flow_timing_day_level_large") is True or (
+        _applied_marks is not None and _applied_marks.large_flow_days
+    ):
         _prestamp_flags["flow_timing_day_level_large"] = True
     # 229 / MT5D-05 - an inception day's P&L the no-timing branch has no return for is counted by
     # name, same rules as the annotations above: BOOL only (never the in-process day count or the
@@ -19390,6 +19400,12 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         merged_flags["mark_gap_days"] = list(_mark_summary.mark_gap_days)
     else:
         merged_flags.pop("mark_gap_days", None)
+    # A member's marked day measured across a flow at least as large as its base can read as
+    # extreme; the factsheet says so, as it does for a single key.
+    if _mark_summary.large_flow and not smoothed_promoted:
+        merged_flags["flow_timing_day_level_large"] = True
+    else:
+        merged_flags.pop("flow_timing_day_level_large", None)
     # 188 D-02, D-09: the days the members' rule left out, named for the factsheet note and for the
     # scenario leg readers. Present-only and popped when current, like the two above. ISO days only
     # (T-73-02). Round 2 (R2-01), round 3 (R3-01): the list is the marked-era days (the scalar

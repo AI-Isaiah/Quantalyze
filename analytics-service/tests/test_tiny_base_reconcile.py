@@ -17,7 +17,7 @@ either.
 Fixture 1, key C's tail (the roundtrip harness' shape, ``MARKS`` / ``TINY_DAYS``): realized
 2026-03-01..2026-03-05, a -99600.0 withdrawal on 03-06, marks 03-06 = 400.0, 03-07 = 588.0,
 03-08 = 278.0, 03-09 = 249.0. Day 03-06 is measured (r = 0.0); 03-07, 03-08 and 03-09 are measured
-against bases of 400, 588 and 278, all under 5% of the 30-day peak 100000, so they are stated and
+against bases of 400, 588 and 278, all under 1% of the 30-day peak 100000, so they are stated and
 have no row. A pre-188 derive stored those three days as 188/400, -310/588 and -29/278; they are
 typed beside the sums below.
 
@@ -25,7 +25,7 @@ Fixture 2, the leading edge (``LEAD_*``): realized returns 2026-03-06..2026-03-1
 is no realized day before the first mark and the first mark has no base; marks (open profit 0.0)
 03-06 = 100000.0, 03-08 = 588.0, 03-10 = 100800.0, 03-11 = 101000.0; flows 03-07 = -99600.0 and
 03-09 = +100000.0; the derive runs at 00:10Z on 03-12 with equity 101000.0. Hand arithmetic:
-03-08's base is 100000 - 99600 = 400, under 5% of the 30-day peak 100000, so 03-08 is tiny, and
+03-08's base is 100000 - 99600 = 400, under 1% of the 30-day peak 100000, so 03-08 is tiny, and
 its gap day 03-07 (no mark) is stated with it; 03-10's base is 588 + 100000 = 100588, measured,
 r = (100800 - 100588 - 0) / 100588 = 212/100588; 03-11's base is 100800, r = 200/100800. The rows
 are exactly those two days. A stale 03-09 (a gap day inside the widened span) goes with them.

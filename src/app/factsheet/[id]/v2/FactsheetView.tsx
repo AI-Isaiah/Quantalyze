@@ -40,7 +40,12 @@ import {
   type UnitSegmentsView,
   type UnitSwitchView,
 } from "@/lib/factsheet/unit-segments";
-import { TINY_BASE_PERCENT, TINY_BASE_WINDOW_DAYS } from "@/lib/tiny-base-flag";
+import {
+  TINY_BASE_FLOOR_BTC,
+  TINY_BASE_FLOOR_USD,
+  TINY_BASE_PERCENT,
+  TINY_BASE_WINDOW_DAYS,
+} from "@/lib/tiny-base-flag";
 // Phase 164 (SHARE-04) — THE ONE SHARE PREDICATE, shared with the other two
 // affordance sites (the strategies page and discovery detail, both of which go
 // through `ShareableLink` in the same module). Importing the decision rather
@@ -2712,7 +2717,7 @@ function KpiStrip({
           {payload.dataQuality?.smallBaseMeasured === true
             ? "⚠ Some days were measured on a very small balance, so their returns can be extreme."
             : payload.dataQuality?.flowTimingDayLevelLarge === true
-              ? "⚠ Some days carried a deposit or withdrawal at least as large as the balance before it, with no time of day, so their returns can be extreme."
+              ? "⚠ Some returns were measured across a deposit or withdrawal at least as large as the balance before or after it, so they can be extreme."
               : "⚠ Some days on a Deribit account were measured against its cash balance, which leaves out open option positions, so their returns can be extreme."}
         </p>
       )}
@@ -2742,8 +2747,8 @@ function KpiStrip({
           border (no new size, so the v2 4-size / 2-weight contract holds), no glyph. The days
           come through `formatUnpricedDays` unchanged (the USD-view note's formatter): every run
           is printed, none truncated, that being the formatter's own pinned contract, and a note
-          whose job is to name the days must not hide some. 5 and 30 are the rule's own
-          constants, never restated here. The same field (`dataQuality.tinyBaseDays`) drives the
+          whose job is to name the days must not hide some. The limits are the rule's own
+          constants, never restated here; both units are named because a book can mix them. The same field (`dataQuality.tinyBaseDays`) drives the
           allocator book's note (plan 08). Days only, never an amount (T-188-13). */}
       {(payload.dataQuality?.tinyBaseDays?.length ?? 0) > 0 && (
         <p
@@ -2757,7 +2762,7 @@ function KpiStrip({
         >
           We leave out {payload.dataQuality!.tinyBaseDays!.length}{" "}
           {payload.dataQuality!.tinyBaseDays!.length === 1 ? "day" : "days"} on which an account was nearly empty (under{" "}
-          {TINY_BASE_PERCENT}% of its highest balance over the previous {TINY_BASE_WINDOW_DAYS} days):{" "}
+          {TINY_BASE_PERCENT}% of its highest balance over the previous {TINY_BASE_WINDOW_DAYS} days, and under ${TINY_BASE_FLOOR_USD.toLocaleString("en-US")}, or {TINY_BASE_FLOOR_BTC} BTC on an account kept in BTC):{" "}
           {formatUnpricedDays(payload.dataQuality!.tinyBaseDays!)}.
         </p>
       )}

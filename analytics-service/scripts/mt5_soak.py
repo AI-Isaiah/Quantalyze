@@ -296,11 +296,14 @@ _WALK_EPOCH0 = datetime(1970, 1, 1, tzinfo=timezone.utc)
 # that pin red on purpose and forces a conscious soak update. The soak never imports the
 # guard it judges: an oracle that imports its own guard agrees with it by construction.
 _WALK_PNL_DOM_RATIO = 10.0
-# SOAK-02 tiny-base reading: a day is tiny when its base is positive and under this fraction of the
-# peak level over the previous ``_WALK_TINY_BASE_WINDOW_DAYS`` calendar days. COPIES of
-# ``services.tiny_base``' constants, pinned equal by a test, for the same reason as the ratio above.
-_WALK_TINY_BASE_FRACTION = 0.05
+# SOAK-02 tiny-base reading: a day is tiny when its base is positive, under the unit's
+# ``tiny_base_floor`` and under this fraction of the peak level over the previous
+# ``_WALK_TINY_BASE_WINDOW_DAYS`` calendar days. COPIES of ``services.tiny_base``' constants, pinned equal by a test, for the same reason as the ratio above.
+_WALK_TINY_BASE_FRACTION = 0.01
 _WALK_TINY_BASE_WINDOW_DAYS = 30
+# A base within this share of the peak of a tiny-base limit is ON it (the reason is at
+# ``_LEVEL_NOISE_REL``).
+_WALK_LEVEL_NOISE_REL = 1e-12
 # Both sides add the same four fields in the same order, so equality is bit-exact in
 # practice: the relative band is float-rounding slack only, and the absolute floor is
 # deliberately tiny because a flat 1e-9 would hide a 10% error on a 1e-8 BTC deal.
@@ -646,11 +649,11 @@ def _walk_timed_return(
 
 
 def _walk_tiny_base_days(
-    levels: Sequence[tuple[str, float]], *, initial: float, days: Iterable[str]
+    levels: Sequence[tuple[str, float]], *, initial: float, days: Iterable[str], floor: float
 ) -> set[str]:
     """The days the soak's OWN reading names tiny-base: ``0 < base < _WALK_TINY_BASE_FRACTION *
-    peak``, where ``base`` is the level before the day and ``peak`` the highest level over the
-    calendar days ``d-30 .. d-1``.
+    peak`` and ``base < floor`` (the unit's), where ``base`` is the level before the day and
+    ``peak`` the highest level over the calendar days ``d-30 .. d-1``.
 
     SPEC ONLY: ``services.tiny_base`` (``window_peaks`` / ``is_tiny_base``), ``broker_dailies``'
     leave-out of quiet gap-filled days and ``nav_twr``'s timed-day test, re-implemented with the
@@ -678,7 +681,9 @@ def _walk_tiny_base_days(
         start = max(bisect.bisect_right(keys, window_first) - 1, 0)
         peak = max(values[start:end])
         base = values[end - 1]
-        if 0.0 < base < _WALK_TINY_BASE_FRACTION * peak:
+        # On a limit up to float noise is not under it: the soak rolls forward, production backward.
+        limit = min(floor, _WALK_TINY_BASE_FRACTION * peak) - _WALK_LEVEL_NOISE_REL * peak
+        if 0.0 < base < limit:
             tiny.add(day)
     return tiny
 
@@ -843,7 +848,9 @@ def _reconcile_published_returns(
         prev = level
     first_union_day = union_days[0] if union_days else None
     published_days = [ts.date().isoformat() for ts in returns.index]
-    tiny = _walk_tiny_base_days(levels, initial=initial, days=published_days)
+    tiny = _walk_tiny_base_days(
+        levels, initial=initial, days=published_days, floor=floors.tiny_base_floor
+    )
 
     counts = {
         "checked": 0,

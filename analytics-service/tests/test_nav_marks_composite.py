@@ -353,16 +353,16 @@ async def test_covered_day_is_not_zero_filled_in_the_headline_scalar_input() -> 
 #: 188 round 1 (HIGH-1, D-02, D-09). Member 1 is the marked one, in a larger book than the module's
 #: 1000.0 one so the 100.0 dust floor does not decide the arm: the equity read puts its realized
 #: terminal at 101000.0 - 1000.0 = 100000.0. Its marks: 03-01 = 105000.0 (r = +0.05), 03-02 =
-#: 4000.0 (r = (4000 - 105000) / 105000), 03-03 = 4100.0 and 03-04 = 4200.0, each measured against
-#: a base that is under 5% of the 105000.0 peak (5250.0): no row, two tiny-base days. Member 2
-#: starts on 03-05, so both days sit INSIDE the stitched span, where a 0.0 fill would reach them.
+#: 400.0 (r = (400 - 105000) / 105000), 03-03 = 410.0 and 03-04 = 420.0, each measured against
+#: a base that is under 1% of the 105000.0 peak (1050.0) and under 1000.0: no row, two tiny-base
+#: days. Member 2 starts on 03-05, so both days sit INSIDE the stitched span, where a 0.0 fill would reach them.
 _TINY_WINDOWS = [("2026-01-01", "2026-03-05"), ("2026-03-05", None)]
 _TINY_M2 = {"2026-03-05": 0.004, "2026-03-06": 0.001, "2026-03-07": 0.002}
 MARKS_KEY1_TINY = [
     stored("2026-03-01", 105000.0, open_pnl=5000.0),
-    stored("2026-03-02", 4000.0),
-    stored("2026-03-03", 4100.0),
-    stored("2026-03-04", 4200.0),
+    stored("2026-03-02", 400.0),
+    stored("2026-03-03", 410.0),
+    stored("2026-03-04", 420.0),
 ]
 
 
@@ -384,6 +384,44 @@ async def test_a_marked_era_tiny_day_is_neither_a_flat_day_nor_unnamed_in_a_comp
         assert tiny not in days, f"{tiny} is a tiny-base day, not a 0.0 observation"
         assert tiny not in run.csv_rows()
     assert run.flags()["tiny_base_days"] == ["2026-03-03", "2026-03-04"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("windows", "named"),
+    [
+        pytest.param(_TINY_WINDOWS, True, id="inside the member's window"),
+        pytest.param([("2026-01-01", "2026-03-03"), ("2026-03-03", None)], False, id="outside it"),
+    ],
+)
+async def test_a_refund_larger_than_the_balance_is_named_on_a_composite(
+    windows: list[tuple[str, str | None]], named: bool
+) -> None:
+    """105000.0 with 103500.0 withdrawn on 03-02 leaves 1500.0; 50000.0 comes back on 03-03 and the
+    mark reads 52500.0. The day is measured (over 1000.0), and the end-of-day formula makes it
+    (52500 - 1500 - 50000) / 1500 = +66.7% for about 2% on the money there. The reader has to be
+    told, and only while that day is one the composite shows. A stale flag clears."""
+    first = windows[1][0]
+    m2 = {d: 0.001 for d in ("2026-03-03", "2026-03-04", "2026-03-05", "2026-03-06", "2026-03-07") if d >= first}
+    run = await run_ccxt_composite(
+        windows=windows,
+        series=[M1_FULL, m2],
+        existing_flags={"flow_timing_day_level_large": True},
+        marks={
+            "key-1": [
+                stored("2026-03-01", 105000.0, open_pnl=5000.0),
+                stored("2026-03-02", 1500.0),
+                stored("2026-03-03", 52500.0),
+                stored("2026-03-04", 52600.0),
+            ]
+        },
+        equity=(101000.0, False, 1000.0, False),
+        flows=[ExternalFlow("2026-03-02", -103500.0), ExternalFlow("2026-03-03", 50000.0)],
+    )
+    assert run.result.outcome == DispatchOutcome.DONE
+    assert (run.flags().get("flow_timing_day_level_large") is True) is named
+    if named:
+        assert run.csv_rows()["2026-03-03"] == pytest.approx(1000.0 / 1500.0, abs=1e-9)
 
 
 @pytest.mark.asyncio

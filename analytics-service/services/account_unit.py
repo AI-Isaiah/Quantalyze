@@ -37,14 +37,19 @@ class UnitFloors:
     # Absolute floor of the DQ-02 construction-residual tolerance
     # ``max(residual_abs_tol, 1e-6 * |terminal|)``; the relative band is unitless.
     residual_abs_tol: float
+    # At or above this a base is always measured, however large the redemption before it
+    # (founder 2026-12-23, "at least 1k in the account left"; ``services.tiny_base``).
+    tiny_base_floor: float
 
 
-# The USD row, and the ONLY place 100.0 / 100.0 / 1.00 are written. ``nav_twr.DUST_NAV_FLOOR``
+# The USD row, and the ONLY place 100.0 / 100.0 / 1.00 / 1000.0 are written. ``nav_twr.DUST_NAV_FLOOR``
 # and the job worker's empty-ledger floor are aliases of this row's fields. 167.1.2 D-27
 # (founder, "$100"): ``dust_nav`` moved from 1000.0 to 100.0, EQUAL to ``material_equity``, so one
 # threshold means "too small to measure" everywhere. A $100-$999 base is real capital, not dust.
 # "One threshold" is one NUMBER: every comparison operator at every dependant is unchanged.
-USD_FLOORS = UnitFloors(dust_nav=100.0, material_equity=100.0, residual_abs_tol=1.00)
+USD_FLOORS = UnitFloors(
+    dust_nav=100.0, material_equity=100.0, residual_abs_tol=1.00, tiny_base_floor=1000.0
+)
 
 # Native-unit rows, keyed by upper-case currency code. Exactly one so far.
 _NATIVE_FLOORS: dict[str, UnitFloors] = {
@@ -57,7 +62,11 @@ _NATIVE_FLOORS: dict[str, UnitFloors] = {
     # after the gap-closure plan measured every consumer: no code compares the three to each
     # other, so the row no longer follows one ratio, and that is deliberate. ``dust_nav`` is
     # BELOW ``material_equity`` here; the USD row has them EQUAL (167.1.2 D-27).
-    "BTC": UnitFloors(dust_nav=1e-7, material_equity=0.0001, residual_abs_tol=1e-6),
+    # ``tiny_base_floor`` 0.02 BTC stands in for $1,000 (about $960 at the 2026-12-22 close). It is
+    # fixed on purpose: a dated conversion would leave the rule undecided on a day with no price.
+    "BTC": UnitFloors(
+        dust_nav=1e-7, material_equity=0.0001, residual_abs_tol=1e-6, tiny_base_floor=0.02
+    ),
 }
 
 

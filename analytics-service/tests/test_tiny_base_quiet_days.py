@@ -21,8 +21,8 @@ What the two halves pin
 * Combiners (``combine_realized_and_funding``, ``combine_native_ledger``'s NAV path,
   ``combine_mt5_deal_ledger``): the days the meta names stay NaN after the gap fill, never 0.0.
 
-The arithmetic is typed beside each expected value. 0.05 and 30 are restated as literals (5% of
-about 100000 is about 5000; the 30-day window), never read from ``services.tiny_base``: the
+The arithmetic is typed beside each expected value. 0.01 and 30 are restated as literals (1% of
+about 100000 is about 1000; the 30-day window), never read from ``services.tiny_base``: the
 oracle must not share the rule's numbers with the code under test.
 """
 from __future__ import annotations
@@ -47,7 +47,7 @@ def _january() -> tuple[list[date], list[int], list[int]]:
 
     The P&L is +100, -100 fifteen times (net 0) then +50 on 2026-01-31. From a pre-history
     capital of 99950 the closing level on 2026-01-31 is 99950 + 0 + 50 = 100000, and no January
-    level exceeds 100050 (so 5% of any January peak is at most 5002.5, far over the 400 left
+    level exceeds 100050 (so 1% of any January peak is at most 1000.5, far over the 400 left
     behind by the withdrawal and far under the 6000 left in the not-tiny shape)."""
     days = [date(2026, 1, 1) + timedelta(days=i) for i in range(31)]
     pnl = [100, -100] * 15 + [50]
@@ -88,7 +88,7 @@ def _days_between(first: date, count: int) -> list[str]:
 
 # The withdrawal day: P&L 0, the flow takes the account from 100000 to 400 (-99600).
 WITHDRAW_TO_400 = (date(2026, 2, 1), 0, -99600)
-# ... or from 100000 to 6000 (-94000), which is NOT under 5% of the ~100000 peak.
+# ... or from 100000 to 6000 (-94000), which is NOT under 1% of the ~100000 peak.
 WITHDRAW_TO_6000 = (date(2026, 2, 1), 0, -94000)
 
 
@@ -98,8 +98,8 @@ WITHDRAW_TO_6000 = (date(2026, 2, 1), 0, -94000)
 def test_quiet_days_after_a_near_total_withdrawal_are_named_with_zero_pnl() -> None:
     """Index: January, the withdrawal on 02-01 (400 left), then NOTHING until 02-05 (+4, 404).
 
-    02-02, 02-03, 02-04 are absent from the index. Each opens on the carried 400, under 5% of
-    the window peak (about 100000, so about 5000): tiny, P&L 0.0 (nothing happened). 02-05 is
+    02-02, 02-03, 02-04 are absent from the index. Each opens on the carried 400, under 1% of
+    the window peak (about 100000, so about 1000): tiny, P&L 0.0 (nothing happened). 02-05 is
     the measured case plan 02 already handles: prev 400, tiny, its P&L is 404 - 400 - 0 = 4."""
     series = _series([WITHDRAW_TO_400, (date(2026, 2, 5), 4, 0)])
     levels = series[3]
@@ -123,7 +123,7 @@ def test_quiet_days_after_a_near_total_withdrawal_are_named_with_zero_pnl() -> N
 
 
 def test_a_quiet_day_on_a_base_that_is_not_tiny_is_not_listed() -> None:
-    """The partner: 6000 left (the 5% line is about 5000), so the quiet days and 02-05 are
+    """The partner: 6000 left (the 1% line is about 1000), so the quiet days and 02-05 are
     ordinary. 02-05's P&L of 4 on 6000 is not P&L-dominated, so it is measured: 4 / 6000."""
     series = _series([WITHDRAW_TO_6000, (date(2026, 2, 5), 4, 0)])
     assert series[3][31] == 6000.0
@@ -140,7 +140,7 @@ def test_the_window_rolls_off_on_a_quiet_stretch() -> None:
     Day d is tiny while the 100000 level of 01-31 is inside d-30..d-1. 2026-03-02 minus 30 days
     is 2026-01-31 (February has 28 days), the last day that level is in force, so 02-02 through
     03-02 are listed: 27 February days + 2 March days = 29. On 03-03 the window starts on 02-01
-    (400), its peak is 400 and 400 is not under 5% of 400: not listed, and neither are
+    (400), its peak is 400 and 400 is not under 1% of 400: not listed, and neither are
     03-04..03-09. The measured 03-10 (start NAV 400, window 02-08..03-09, peak 400) is not tiny."""
     series = _series([WITHDRAW_TO_400, (date(2026, 3, 10), 4, 0)])
 
@@ -294,8 +294,8 @@ def _helper_disabled(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.parametrize("combine", _QUIET_VENUES)
 def test_a_quiet_tiny_day_is_nan_never_zero_on_every_nav_combiner(combine, monkeypatch) -> None:
-    """02-02..02-04 carry no entry, open on the carried 400 (under 5% of the ~100000 peak, so
-    under ~5000): the combiners' gap fill writes 0.0 for them today. They must be NaN (SC-5),
+    """02-02..02-04 carry no entry, open on the carried 400 (under 1% of the ~100000 peak, so
+    under ~1000): the combiners' gap fill writes 0.0 for them today. They must be NaN (SC-5),
     the meta must list them with the measured 02-05, and every day the list does not name must
     equal what the same combiner returns with the helper disabled, as exact floats."""
     returns, meta = combine(99600)
@@ -320,7 +320,7 @@ def test_a_quiet_tiny_day_is_nan_never_zero_on_every_nav_combiner(combine, monke
 def test_a_quiet_day_on_a_base_that_is_not_tiny_stays_zero_on_every_nav_combiner(
     combine, monkeypatch
 ) -> None:
-    """The partner (SC-4: only days the rule names change). 6000 is left, over the ~5000 line,
+    """The partner (SC-4: only days the rule names change). 6000 is left, over the ~1000 line,
     so 02-02..02-04 stay a flat 0.0 exactly as today and the whole series, meta key included,
     equals the helper-disabled run."""
     returns, meta = combine(94000)

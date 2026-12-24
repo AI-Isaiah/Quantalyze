@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { TINY_BASE_DAYS_FLAG, TINY_BASE_PERCENT, TINY_BASE_WINDOW_DAYS } from "@/lib/tiny-base-flag";
+import {
+  TINY_BASE_DAYS_FLAG,
+  TINY_BASE_FLOOR_BTC,
+  TINY_BASE_FLOOR_USD,
+  TINY_BASE_PERCENT,
+  TINY_BASE_WINDOW_DAYS,
+} from "@/lib/tiny-base-flag";
 
 /**
  * Phase 188 (TINYBASE) plan 06, D-02 and D-03 - the stored key and the threshold,
@@ -25,13 +31,16 @@ import { TINY_BASE_DAYS_FLAG, TINY_BASE_PERCENT, TINY_BASE_WINDOW_DAYS } from "@
  */
 
 const PINNED_KEY = "tiny_base_days";
-const PINNED_PERCENT = 5;
+const PINNED_PERCENT = 1;
 const PINNED_WINDOW_DAYS = 30;
+const PINNED_FLOOR_USD = 1000;
+const PINNED_FLOOR_BTC = 0.02;
 
 const root = process.cwd();
 const workerPath = join(root, "analytics-service", "services", "job_worker.py");
 const runnerPath = join(root, "analytics-service", "services", "analytics_runner.py");
 const rulePath = join(root, "analytics-service", "services", "tiny_base.py");
+const unitPath = join(root, "analytics-service", "services", "account_unit.py");
 const readerPath = join(root, "src", "lib", "tiny-base-flag.ts");
 
 function read(path: string): string {
@@ -121,6 +130,20 @@ describe("188 D-03 - the threshold is the same number in the rule's one home and
     expect(window, "no `export const TINY_BASE_WINDOW_DAYS = <number>;` in tiny-base-flag.ts").not.toBeNull();
     expect(Number(percent![1])).toBe(PINNED_PERCENT);
     expect(Number(window![1])).toBe(PINNED_WINDOW_DAYS);
+  });
+
+  it("the USD floor, parsed from the raw Python source, is the pinned amount and the reader's", () => {
+    const match = /^USD_FLOORS\s*=\s*UnitFloors\([^)]*tiny_base_floor=([0-9.]+)/m.exec(read(unitPath));
+    expect(match, "no `USD_FLOORS = UnitFloors(... tiny_base_floor=<number>` in account_unit.py").not.toBeNull();
+    expect(Number(match![1])).toBe(PINNED_FLOOR_USD);
+    expect(TINY_BASE_FLOOR_USD).toBe(PINNED_FLOOR_USD);
+  });
+
+  it("the BTC floor, parsed from the raw Python source, is the pinned amount and the reader's", () => {
+    const match = /^\s*"BTC":\s*UnitFloors\([^)]*tiny_base_floor=([0-9.]+)/m.exec(read(unitPath));
+    expect(match, 'no `"BTC": UnitFloors(... tiny_base_floor=<number>` in account_unit.py').not.toBeNull();
+    expect(Number(match![1])).toBe(PINNED_FLOOR_BTC);
+    expect(TINY_BASE_FLOOR_BTC).toBe(PINNED_FLOOR_BTC);
   });
 
   it("the imported constants equal the independent literals", () => {

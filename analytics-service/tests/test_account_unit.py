@@ -107,7 +107,7 @@ def test_usd_floors_are_todays_constants() -> None:
     hidden in nav_twr / job_worker down to 100, equal to ``material_equity``: ONE threshold means
     "too small to measure" everywhere, and a $100-$999 base is real capital, not dust."""
     assert USD_FLOORS == UnitFloors(
-        dust_nav=100.0, material_equity=100.0, residual_abs_tol=1.00
+        dust_nav=100.0, material_equity=100.0, residual_abs_tol=1.00, tiny_base_floor=1000.0
     )
     # One threshold is one NUMBER (D-27): the two cannot drift apart again unnoticed.
     assert USD_FLOORS.dust_nav == USD_FLOORS.material_equity
@@ -126,7 +126,7 @@ def test_btc_floors_are_the_d24_dust_floor_and_the_unchanged_d20_scaled_pair() -
     """
     btc = classify_account_currency("BTC").floors
     assert btc == UnitFloors(
-        dust_nav=1e-7, material_equity=0.0001, residual_abs_tol=1e-6
+        dust_nav=1e-7, material_equity=0.0001, residual_abs_tol=1e-6, tiny_base_floor=0.02
     )
     # The D-20-scaled pair still derives from the USD row by 1e-6, shown on paper above.
     assert btc.material_equity == pytest.approx(USD_FLOORS.material_equity * 1e-6)

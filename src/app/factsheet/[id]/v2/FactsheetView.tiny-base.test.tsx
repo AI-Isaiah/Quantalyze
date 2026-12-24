@@ -82,17 +82,17 @@ describe("188 D-02, D-06 - the factsheet names the days left out on a nearly emp
     [
       "two consecutive days read as one run",
       ["2026-10-27", "2026-10-28"],
-      "We leave out 2 days on which an account was nearly empty (under 5% of its highest balance over the previous 30 days): Oct\u00a027,\u00a02026 – Oct\u00a028,\u00a02026.",
+      "We leave out 2 days on which an account was nearly empty (under 1% of its highest balance over the previous 30 days, and under $1,000, or 0.02 BTC on an account kept in BTC): Oct\u00a027,\u00a02026 – Oct\u00a028,\u00a02026.",
     ],
     [
       "one day reads singular",
       ["2026-10-27"],
-      "We leave out 1 day on which an account was nearly empty (under 5% of its highest balance over the previous 30 days): Oct\u00a027,\u00a02026.",
+      "We leave out 1 day on which an account was nearly empty (under 1% of its highest balance over the previous 30 days, and under $1,000, or 0.02 BTC on an account kept in BTC): Oct\u00a027,\u00a02026.",
     ],
     [
       "a run and a lone day are joined by a semicolon, every run listed",
       ["2026-10-27", "2026-10-28", "2026-11-02"],
-      "We leave out 3 days on which an account was nearly empty (under 5% of its highest balance over the previous 30 days): Oct\u00a027,\u00a02026 – Oct\u00a028,\u00a02026; Nov\u00a02,\u00a02026.",
+      "We leave out 3 days on which an account was nearly empty (under 1% of its highest balance over the previous 30 days, and under $1,000, or 0.02 BTC on an account kept in BTC): Oct\u00a027,\u00a02026 – Oct\u00a028,\u00a02026; Nov\u00a02,\u00a02026.",
     ],
   ])("%s", (_name, days, expected) => {
     const { container } = renderBody(tinyBasePayload(days));
@@ -125,6 +125,9 @@ describe("188 D-02, D-06 - the factsheet names the days left out on a nearly emp
   it("names days and the fixed threshold only, never an amount", () => {
     const { container } = renderBody(tinyBasePayload(["2026-10-27", "2026-10-28"]));
     const text = container.querySelector<HTMLElement>(NOTE)!.textContent ?? "";
-    expect(text).not.toMatch(/[$€£]|\bBTC\b|\bUSD\b|\d,\d{3}\b/);
+    // The rule's own limit is the one amount the note may print (founder 2026-12-23).
+    const withoutLimit = text.replace(", and under $1,000, or 0.02 BTC on an account kept in BTC)", ")");
+    expect(withoutLimit).not.toBe(text);
+    expect(withoutLimit).not.toMatch(/[$€£]|\bBTC\b|\bUSD\b|\d,\d{3}\b/);
   });
 });

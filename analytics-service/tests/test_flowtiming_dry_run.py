@@ -132,7 +132,7 @@ def test_mt5_after_explicit_pre_d27_floors_dust_guard_the_500_base() -> None:
 
 def test_pre_d27_row_is_the_historical_usd_row_only() -> None:
     assert dr.PRE_D27_USD_FLOORS == UnitFloors(
-        dust_nav=1000.0, material_equity=100.0, residual_abs_tol=1.00
+        dust_nav=1000.0, material_equity=100.0, residual_abs_tol=1.00, tiny_base_floor=1000.0
     )
     assert USD_FLOORS.dust_nav == 100.0  # the branch moved; the harness row did not
 

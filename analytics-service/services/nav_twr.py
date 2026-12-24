@@ -278,7 +278,7 @@ class NavTWRMeta(ReturnsComputationMeta, total=False):
     # returned no verdict. Do not claim the type checker enforces presence.
     series_completeness: str
     # Phase 188 TINYBASE (D-02, D-03) — the FOURTH member of the "this day has no return" family:
-    # at least one day's starting NAV was positive and under 5% of the previous 30 calendar days'
+    # at least one day's starting NAV was positive and tiny against the previous 30 calendar days'
     # peak (``services.tiny_base``), so one ordinary move on what was left would read as +47%.
     # The day is NaN (never substituted), the chain breaks there exactly like a dust or
     # P&L-dominated day (D-04: before a key's first stored mark a left-out day restarts the
@@ -633,7 +633,7 @@ def _judged_cohorts(
     day keeps its zero return on a healthy base and its base guard on an emptied one).
     Phase 188's tiny-base test is not decided here: it runs afterwards at the
     ``chain_linked_twr`` call site on the day's starting NAV, so a re-fund into a sliver
-    under 5% of the 30-day peak is still left out.
+    (``services.tiny_base``) is still left out.
 
     Accepted cost (D-17, recorded not hidden): an earlier cohort's P&L that is realized
     only AFTER a later cohort's open still counts as capital in that later base. That is an
@@ -796,7 +796,7 @@ def chain_linked_twr(
 
     Phase 188 D-02/D-03 (``tiny_base_guard``, the fourth member of the "this day has no
     return" family): a day whose starting NAV ``prev`` (the base the return divides by) is
-    positive and under 5% of the highest NAV over the previous 30 calendar days
+    positive and tiny against the highest NAV over the previous 30 calendar days
     (``services.tiny_base``, the one definition) has no return: NaN, never substituted, the
     chain breaks there like every guard day (D-04, founder 2026-11-03 "Split by era": in the
     realized era the headline restarts the day after the last tiny day). The flags then carry
@@ -923,7 +923,7 @@ def chain_linked_twr(
             # 188 D-02/D-03 on a timed day: judged on ``prev``, the day's STARTING NAV (T-A1),
             # never on a cohort base. A cohort may legitimately be small (a withdrawal then a
             # trade); only a day that OPENED on a sliver of the 30-day peak has no return.
-            if is_tiny_base(prev, peaks.get(day_isos[t])):
+            if is_tiny_base(prev, peaks.get(day_isos[t]), floors.tiny_base_floor):
                 flags["tiny_base_guard"] = True
                 tiny_day_pnl[day_isos[t]] = float(cur - prev - flow_t)
                 continue
@@ -969,10 +969,10 @@ def chain_linked_twr(
             continue
 
         # 188 D-02/D-03 — the fourth guard, checked LAST (negative and dust, then P&L-dominated,
-        # then this): a day whose starting NAV is positive and under 5% of the previous 30
-        # calendar days' peak has no return. NaN, never substituted, and the day's real P&L is
+        # then this): a day whose starting NAV is tiny (``services.tiny_base``, judged
+        # against the previous 30 calendar days' peak and the unit's floor) has no return. NaN, never substituted, and the day's real P&L is
         # kept (it is already inside NAV_t). D-05: a non-positive base never reaches here.
-        if is_tiny_base(prev, peaks.get(day_isos[t])):
+        if is_tiny_base(prev, peaks.get(day_isos[t]), floors.tiny_base_floor):
             flags["tiny_base_guard"] = True
             tiny_day_pnl[day_isos[t]] = float(pnl_t)
             continue
@@ -1013,7 +1013,7 @@ def chain_linked_twr(
     # would otherwise write it as a flat r = 0.0 (plan 04 Task 2 leaves it NaN there). It has no
     # computation of its own, so it is never also a guard day.
     for quiet_iso, carried in quiet_carried.items():
-        if is_tiny_base(carried, peaks.get(quiet_iso)):
+        if is_tiny_base(carried, peaks.get(quiet_iso), floors.tiny_base_floor):
             flags["tiny_base_guard"] = True
             tiny_day_pnl[quiet_iso] = 0.0
     if tiny_day_pnl:

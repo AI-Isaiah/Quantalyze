@@ -28,7 +28,7 @@ Everything else is imported, not copied. ``_mt5_quiet_deals`` copies the deal sh
 assertion, which exists precisely so that file builds no quiet day.
 
 Every expected amount is typed beside the sum it comes from (a hand-integer account), never
-computed by the code under test. 0.05 and 30 do not appear: the days are named from the books.
+computed by the code under test. 0.01 and 30 do not appear: the days are named from the books.
 """
 from __future__ import annotations
 

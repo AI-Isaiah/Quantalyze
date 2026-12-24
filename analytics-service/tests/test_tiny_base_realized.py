@@ -5,14 +5,14 @@ What this pins
 --------------
 ``chain_linked_twr`` is the one place the realized era turns a NAV series into returns. The rule
 (``services.tiny_base``, plan 01) says a day is tiny-base when its starting NAV is positive and
-strictly under 5% of the highest end-of-day level over the previous 30 calendar days. Such a day
+strictly under 1% of the highest end-of-day level over the previous 30 calendar days. Such a day
 is the fourth member of the "this day has no return" family: NaN (never a substituted number),
 the guard flag ``tiny_base_guard``, and the day's real P&L kept in ``tiny_base_day_pnl``.
 
 Key C's shape, synthetic: 31 days at about 100000 (ordinary P&L), then a withdrawal day that
 leaves a NAV of 400. The withdrawal day's own start NAV is normal (about 100000), so it is
 measured (P&L 0, so a return of exactly 0.0). The three days after it open on 400, 588 and 278:
-all under 5% of the 30-day peak, so all tiny. Their P&L is nav - prev - flow = 588 - 400 = +188,
+all under 1% of the 30-day peak, so all tiny. Their P&L is nav - prev - flow = 588 - 400 = +188,
 278 - 588 = -310, 249 - 278 = -29. Without the rule the three returns are +0.47, -310/588 and
 -29/278, which is the +47% / -53% the founder saw.
 
@@ -21,7 +21,7 @@ the chain like every guard day, so the headline restarts the day after the last 
 break itself is the existing ``cumulative_twr_segmented`` machinery; the test here is that the
 day is NaN, never 0.0 (SC-5).
 
-Every constant below is typed as a literal (400, 100000, 5000 = 5% of 100000), never read from
+Every constant below is typed as a literal (400, 100000, 1000 = 1% of 100000), never read from
 ``services.tiny_base``: the oracle must not share the rule's number with the code under test.
 """
 from __future__ import annotations
@@ -116,26 +116,29 @@ def test_the_same_account_without_the_withdrawal_is_measured_every_day() -> None
 
 
 @pytest.mark.parametrize(
-    ("left", "tiny"),
+    ("peak", "left", "tiny"),
     [
-        (5000, False),  # exactly 5% of a 100000 peak: not under it, so measured
-        (4999, True),  # one dollar under
+        (50000, 500, False),  # exactly 1% of the peak: not under it, so measured
+        (50000, 499, True),  # one dollar under
+        (1000000, 1000, False),  # 0.1% of the peak, exactly the floor: measured
+        (1000000, 999, True),  # one dollar under the floor
     ],
-    ids=["exactly-5pct-measured", "just-under-5pct-tiny"],
+    ids=["exactly-1pct-measured", "just-under-1pct-tiny", "at-floor-measured", "under-floor-tiny"],
 )
-def test_the_boundary_is_strictly_under_five_percent(left: int, tiny: bool) -> None:
-    """A constant 100000 for 31 days makes the 30-day peak exactly 100000, so 5% is exactly
-    5000. A base of 5000 is NOT tiny; 4999 is. Flipping the comparison to <= turns the first
-    case red (the boundary drill)."""
+def test_the_boundary_is_strictly_under_one_percent_and_the_floor(
+    peak: int, left: int, tiny: bool
+) -> None:
+    """A constant level for 31 days makes the 30-day peak exactly ``peak``. Flipping either
+    comparison to <= turns a measured case red (the boundary drill)."""
     pnl = [0] * 31 + [0, 100]
-    flow = [0] * 31 + [left - 100000, 0]
-    series = _build(100000, pnl, flow)
+    flow = [0] * 31 + [left - peak, 0]
+    series = _build(peak, pnl, flow)
     returns, flags = _run(series)
 
     assert math.isnan(returns.iloc[32]) is tiny
     assert flags.get("tiny_base_guard") is (True if tiny else None)
     if not tiny:
-        assert returns.iloc[32] == pytest.approx(100 / 5000, rel=1e-12)  # 0.02, a real day
+        assert returns.iloc[32] == pytest.approx(100 / left, rel=1e-12)  # a real day
 
 
 def test_a_normal_start_nav_is_measured_even_when_the_day_withdraws_almost_everything() -> None:
@@ -150,7 +153,7 @@ def test_a_normal_start_nav_is_measured_even_when_the_day_withdraws_almost_every
 
 
 def test_a_day_that_is_both_pnl_dominated_and_tiny_raises_only_pnl_dominated() -> None:
-    """Base 400 (under 5% of the peak, above the 100 dust floor) and a P&L of 5000, at least
+    """Base 400 (under 1% of the peak, above the 100 dust floor) and a P&L of 5000, at least
     ten times the base (4000): the existing guard owns the day and the new one never fires."""
     series = _key_c(tail=(5000, 0, 0))
     returns, flags = _run(series)
@@ -163,7 +166,7 @@ def test_a_day_that_is_both_pnl_dominated_and_tiny_raises_only_pnl_dominated() -
 
 
 def test_a_day_that_is_both_dust_and_tiny_raises_only_dust() -> None:
-    """Base 50 is under the 100 dust floor and under 5% of the peak: dust owns the day."""
+    """Base 50 is under the 100 dust floor and under 1% of the peak: dust owns the day."""
     series = _key_c(left=50, tail=(10, 0, 0))
     returns, flags = _run(series)
 
@@ -231,9 +234,9 @@ def test_a_peak_that_sits_before_a_gap_in_the_nav_index_still_counts() -> None:
     """The NAV index is sparse (a no-activity day is absent). Entries on day 0 and day 1
     (100000), a withdrawal on day 31 to 400, then day 33. Day 33's window is days 3..32, which
     holds only the day-31 entry (400); the 100000 sits on day 1, before the window, and is the
-    level in force at its first day, so it counts: 400 is under 5% of 100000, tiny.
+    level in force at its first day, so it counts: 400 is under 1% of 100000, tiny.
 
-    Day 32 (2026-03-05) is a quiet day, absent from the sparse index and carried at 400, under 5%
+    Day 32 (2026-03-05) is a quiet day, absent from the sparse index and carried at 400, under 1%
     of the 100000 peak: plan 04 lists it under 188 D-08 ("quiet days are left out too") with a
     0.0 P&L, beside the measured day 33. The peak-across-the-gap intent is unchanged."""
     from services.nav_twr import chain_linked_twr
@@ -255,7 +258,7 @@ def test_a_peak_that_sits_before_a_gap_in_the_nav_index_still_counts() -> None:
 def test_a_day_zero_withdrawal_makes_day_one_tiny_and_day_zero_never_is(prev0) -> None:
     """Day 0 closes on 400 after withdrawing 99600 (pre-history capital 100000, either supplied
     or reconstructed as cur - pnl - flow = 400 - 0 + 99600). Day 0's start is the 100000 itself:
-    never tiny. Day 1 opens on 400, under 5% of the day-before level 100000: tiny."""
+    never tiny. Day 1 opens on 400, under 1% of the day-before level 100000: tiny."""
     series = _build(100000, [0, 188, -310], [-99600, 0, 0])
     returns, flags = _run(series, prev0=prev0)
 

@@ -1,5 +1,36 @@
 # Changelog
 
+## [0.133.162.152] - 2026-12-24 — A small account keeps its returns: a day is left out only after a 99% redemption and with less than $1,000 left
+
+It moves MT5 and Deribit figures. No migration. Phase 155.2 stays open for one last check of the MT5 figures after this change.
+
+The founder replaced the Phase 188 threshold (under 5% of the 30-day peak, D-03) on 2026-12-23: "Let's do 99% redemption as the threshold, or at least 1k in the account", then "or in general, at least 1k in the account left".
+
+### Changed
+- **A day is left out of the returns only when its starting balance is under 1% of the account's 30-day peak AND under $1,000.** Both must hold. An account with $1,000 or more always has returns, and an account that was always small keeps the returns it has today. The rule stays in one function (`is_tiny_base`, `services/tiny_base.py`); the 30-day window, quiet days, the zero-balance exclusion and the split by era are unchanged.
+- **The $1,000 is read in the account's own unit** (`UnitFloors.tiny_base_floor`, `services/account_unit.py`). Deribit accounts are valued in USD before the rule sees them, so BTC and ETH balances there are judged in USD. A BTC account on MT5 uses a fixed 0.02 BTC, about $960 at the 2026-12-22 close. No daily conversion is made, so the rule never waits for a price. The field is required, so a new unit cannot be added without deciding it.
+- **The factsheet note names the new limits:** "under 1% of its highest balance over the previous 30 days, and under $1,000, or 0.02 BTC on an account kept in BTC".
+- **A refund at least as large as the balance before it is named on MT5 accounts too.** More small accounts are measured now, and a daily mark counts a flow at the end of its day, so such a day can read far too high (a probe: +67% for about +2%). The existing "returns can be extreme" caveat now covers marked days, and a withdrawal on a day whose mark was missed. Its wording is new, so that it is true for each case. A composite factsheet now shows the same caveat when a member's marked day of this kind lies inside that member's window. The return itself is unchanged.
+- **Exactly $1,000 left counts as $1,000.** Balances are rolled back in floats and can arrive as 999.9999999999999; the comparison allows for that noise, in the rule and in the soak.
+
+### Root cause
+- Two accounts trading alike sat at 4.99% and 5.02% of their 30-day peak after a 95% redemption. One lost its returns from 2026-12-19 on and the other kept them, and the first one's strategy figures then looked out of date.
+
+### Tests
+- The Phase 164.6.6.2.3 test that a composite never carries the large-flow caveat is replaced. It was a convention from when nothing measured that flag for a composite; the stitch now sets or clears it on every run.
+- The boundary is pinned on both limits, on each side, in the realized history, the marked history, the refund day and the soak's own reading. A test in TypeScript parses both numbers from the Python source, so the note cannot state another threshold.
+- Each half of the rule was removed in turn and turned tests red: no floor, either condition alone, the old 5%, `<=` for `<`, and the USD floor on a BTC account in each of its four places. The last one first passed unnoticed in the realized history, so a test covering a plain, a timed and a quiet day was added.
+
+### Notes
+- **What comes back** (production, read-only, measured again on 2026-12-24; 12 keys with left-out days; the reconstruction reproduces every stored list): 12 days on each of two USD MT5 keys, 8 on a third, 29 on each of two BTC MT5 keys, 1 on each of two Deribit keys. Nothing comes back on the other five. The largest returning day is +12.7%, from trading on the balance that was left.
+- One returning Deribit day (2025-09-05, +8.2%) is also the day the account was withdrawn. Checked on 2026-12-24: the gain came before the withdrawal, on the opening balance, so the day stays in.
+- My Allocation has no large-flow caveat, and a composite does not name such a day from before its members' marks began. Both are recorded here and not built.
+- On the two BTC MT5 keys the left-out days broke the history, so their headline record starts earlier once they return.
+- Until an account's next nightly derive, its stored list still follows the old rule while the note already names the new one. All 12 keys are connected and derive nightly. Two private composites were last computed on 2026-11-28 and need one recompute after the deploy; each names one day the new rule measures.
+- A Binance key would lose a returning day older than its 85-day write floor. There is no Binance key in production, so this is recorded and not built.
+- Reading the rule as "leave out every day under $1,000" was measured and not built: it would remove 28 to 423 days of returns that seven small accounts show today.
+- The EUR unit of Phase 291 PR-B (#1576) needs a `tiny_base_floor` when the two meet.
+
 ## [0.133.162.151] - 2026-12-24 — a healthy small account stays in AUM, and MT5 accounts in USDT or USDC reach the holdings poll
 
 No migration. **AUM moves for an allocation that holds a healthy small MT5 account whose last holdings poll failed**: it counts again.
