@@ -12,7 +12,7 @@
  */
 export const VENUE_COVERAGE = {
   binance:
-    "From your trade history we count USDⓈ-M futures, not spot, COIN-M futures or options. After you connect, we also read your spot wallet and the open profit of your USDⓈ-M positions once a day.",
+    "From your trade history we count USDⓈ-M futures, not spot, margin, COIN-M futures or options. After you connect, we also read your spot wallet and the open profit of your USDⓈ-M positions once a day.",
   okx: "Perpetuals and futures settled in USDT or USDC. An account with results or fees in another coin usually cannot be read. Options are not supported. Passphrase required.",
   bybit:
     "From your trade history we count USDT and USDC perpetuals and futures, not spot, inverse contracts or options. After you connect, we also read the account's value once a day.",
