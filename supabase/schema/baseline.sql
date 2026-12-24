@@ -3927,6 +3927,8 @@ DECLARE
   v_updated INT := 0;
   v_failed  INT := 0;
   v_started TIMESTAMPTZ := NOW();
+  v_allocators UUID[];
+  v_allocator  UUID;
 BEGIN
   WITH
   -- ---------------- strategy branch (migration 073; fix round 1 adds the allocated_at window conjunct) ----------------
@@ -3941,11 +3943,18 @@ BEGIN
     WHERE bo.kind = 'allocated'
       AND bo.allocated_at IS NOT NULL
       AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)
-      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
+      -- Phase 309: a row whose +30d landed is picked again while its +90d or +180d is NULL
+      -- and old enough, as the holding branch does.
+      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE
+           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))
+           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval)))
       AND (
         bo.match_decision_id IS NULL
         OR (md.original_strategy_id IS NOT NULL AND md.original_holding_ref IS NULL)
       )
+      -- An outcome whose decision was deleted lands in this branch, and nothing on the row says
+      -- whether its stored +30d is the strategy's return or the account's. Its later windows stay NULL.
+      AND (bo.former_match_decision_id IS NULL OR bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
   ),
   strategy_computed AS (
     SELECT
@@ -3961,9 +3970,10 @@ BEGIN
   strategy_updated AS (
     UPDATE public.bridge_outcomes AS bo
     SET
-      delta_30d           = COALESCE(c.d30,      bo.delta_30d),
-      delta_90d           = COALESCE(c.d90,      bo.delta_90d),
-      delta_180d          = COALESCE(c.d180,     bo.delta_180d),
+      -- A stored delta is kept unless needs_recompute asks for a new measurement.
+      delta_30d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d30,  bo.delta_30d)  ELSE COALESCE(bo.delta_30d,  c.d30)  END,
+      delta_90d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d90,  bo.delta_90d)  ELSE COALESCE(bo.delta_90d,  c.d90)  END,
+      delta_180d          = CASE WHEN bo.needs_recompute THEN COALESCE(c.d180, bo.delta_180d) ELSE COALESCE(bo.delta_180d, c.d180) END,
       estimated_delta_bps = COALESCE(c.est_bps,  bo.estimated_delta_bps),
       estimated_days      = COALESCE(c.est_days, bo.estimated_days),
       needs_recompute     = FALSE,
@@ -3971,8 +3981,11 @@ BEGIN
     FROM strategy_computed c
     WHERE bo.id = c.id
       AND bo.kind = 'allocated'
-      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
-    RETURNING bo.id
+      -- A row picked again is written only when a window that was NULL fills.
+      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE
+           OR (bo.delta_90d IS NULL AND c.d90 IS NOT NULL)
+           OR (bo.delta_180d IS NULL AND c.d180 IS NOT NULL))
+    RETURNING bo.id, bo.allocator_id, bo.delta_30d, bo.delta_90d, bo.delta_180d
   ),
   -- ---------------- holding branch (Phase 176 LEGACYRETIRE, D-03 / D-05) ----------------
   -- Measured PER ACCOUNT, not per symbol: the +30, +90 and +180 day outcome compounds
@@ -4001,10 +4014,8 @@ BEGIN
       AND md.original_strategy_id IS NULL
       AND md.original_holding_ref IS NOT NULL
       AND hp.symbol IS NOT NULL
-      -- bridge_outcomes_allocated_at_check admits only allocated_at inside
-      -- [CURRENT_DATE - 365 days, CURRENT_DATE] and PostgreSQL re-checks it on EVERY
-      -- UPDATE of a row, so touching a row aged past the window raises 23514 and
-      -- aborts this whole statement for every allocator. Such a row is not a candidate.
+      -- The batch stops at 365 days, in all three branches: +180d is long measured by then.
+      -- (Until 20261224056000 the table's own check also raised 23514 on touching an older row.)
       AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)
   ),
   holding_computed AS (
@@ -4043,7 +4054,7 @@ BEGIN
         OR (bo.delta_90d  IS NULL AND hc.d90  IS NOT NULL)
         OR (bo.delta_180d IS NULL AND hc.d180 IS NOT NULL)
       )
-    RETURNING bo.id
+    RETURNING bo.id, bo.allocator_id, bo.delta_30d, bo.delta_90d, bo.delta_180d
   ),
   -- ---------------- voluntary_add branch (NEW — Phase 10 / H2) ----------------
   -- voluntary_add rows: md.kind='voluntary_add', original_* both NULL,
@@ -4063,7 +4074,11 @@ BEGIN
     WHERE bo.kind = 'allocated'
       AND bo.allocated_at IS NOT NULL
       AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)
-      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
+      -- Phase 309: a row whose +30d landed is picked again while its +90d or +180d is NULL
+      -- and old enough, as the holding branch does.
+      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE
+           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))
+           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval)))
       AND md.kind = 'voluntary_add'
       AND md.strategy_id IS NOT NULL
       AND md.original_holding_ref IS NULL
@@ -4083,9 +4098,10 @@ BEGIN
   voluntary_add_updated AS (
     UPDATE public.bridge_outcomes AS bo
     SET
-      delta_30d           = COALESCE(c.d30,      bo.delta_30d),
-      delta_90d           = COALESCE(c.d90,      bo.delta_90d),
-      delta_180d          = COALESCE(c.d180,     bo.delta_180d),
+      -- A stored delta is kept unless needs_recompute asks for a new measurement.
+      delta_30d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d30,  bo.delta_30d)  ELSE COALESCE(bo.delta_30d,  c.d30)  END,
+      delta_90d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d90,  bo.delta_90d)  ELSE COALESCE(bo.delta_90d,  c.d90)  END,
+      delta_180d          = CASE WHEN bo.needs_recompute THEN COALESCE(c.d180, bo.delta_180d) ELSE COALESCE(bo.delta_180d, c.d180) END,
       estimated_delta_bps = COALESCE(c.est_bps,  bo.estimated_delta_bps),
       estimated_days      = COALESCE(c.est_days, bo.estimated_days),
       needs_recompute     = FALSE,
@@ -4093,16 +4109,48 @@ BEGIN
     FROM voluntary_add_computed c
     WHERE bo.id = c.id
       AND bo.kind = 'allocated'
-      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
-    RETURNING bo.id
+      -- A row picked again is written only when a window that was NULL fills.
+      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE
+           OR (bo.delta_90d IS NULL AND c.d90 IS NOT NULL)
+           OR (bo.delta_180d IS NULL AND c.d180 IS NOT NULL))
+    RETURNING bo.id, bo.allocator_id, bo.delta_30d, bo.delta_90d, bo.delta_180d
+  ),
+  -- ---------------- whose match scores to refresh (Phase 309) ----------------
+  -- An allocator with at least one window that went from NULL to a value in this run. `before_run`
+  -- is the table as this statement found it: a data-modifying CTE's changes are not visible
+  -- to the rest of its own statement.
+  landed AS (
+    SELECT u.allocator_id
+    FROM (SELECT * FROM strategy_updated
+          UNION ALL SELECT * FROM holding_updated
+          UNION ALL SELECT * FROM voluntary_add_updated) AS u
+    JOIN public.bridge_outcomes AS before_run ON before_run.id = u.id
+    WHERE (before_run.delta_30d  IS NULL AND u.delta_30d  IS NOT NULL)
+       OR (before_run.delta_90d  IS NULL AND u.delta_90d  IS NOT NULL)
+       OR (before_run.delta_180d IS NULL AND u.delta_180d IS NOT NULL)
   )
   SELECT
     (SELECT COUNT(*)::INT FROM strategy_updated) +
     (SELECT COUNT(*)::INT FROM holding_updated) +
     (SELECT COUNT(*)::INT FROM voluntary_add_updated),
     (SELECT COUNT(*)::INT FROM holding_computed hc
-      WHERE hc.d30 IS NULL AND hc.d90 IS NULL AND hc.d180 IS NULL)
-  INTO v_updated, v_failed;
+      WHERE hc.d30 IS NULL AND hc.d90 IS NULL AND hc.d180 IS NULL),
+    (SELECT array_agg(DISTINCT allocator_id) FROM landed)
+  INTO v_updated, v_failed, v_allocators;
+
+  -- One rescore per allocator. Through the INTERNAL function on purpose: the public
+  -- enqueue_compute_job admits an allocator job only from that allocator or service_role,
+  -- and pg_cron runs this as postgres with no JWT, so it would refuse every one (42501).
+  -- A failed enqueue must not undo the measured outcomes, so it is reported and passed over.
+  FOREACH v_allocator IN ARRAY COALESCE(v_allocators, '{}'::uuid[]) LOOP
+    BEGIN
+      PERFORM public._enqueue_compute_job_internal(
+        NULL::uuid, NULL::uuid, 'rescore_allocator', NULL::text, '{}'::uuid[], NULL::text,
+        NULL::jsonb, v_allocator, NULL::uuid, NULL::timestamptz);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'compute_bridge_outcome_deltas: a rescore_allocator enqueue failed (SQLSTATE %); the outcomes are stored, that allocator''s match scores are not refreshed', SQLSTATE;
+    END;
+  END LOOP;
 
   RETURN QUERY SELECT v_updated, v_failed, v_started;
 END;
@@ -4112,7 +4160,7 @@ $$;
 ALTER FUNCTION "public"."compute_bridge_outcome_deltas"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."compute_bridge_outcome_deltas"() IS 'Daily batch: realized 30/90/180-day deltas for bridge_outcomes where kind=''allocated'' AND (delta_30d IS NULL OR needs_recompute=TRUE). Strategy and voluntary_add rows read strategy_analytics.returns_series through extract_delta; holding rows (Phase 176, D-03/D-05) compound the account''s flow-neutral derived returns through derived_account_return_over and take only allocated_at inside the bridge_outcomes_allocated_at_check window; all three branches take only that window. A holding row stays a candidate while its +90d or +180d is NULL and old enough, and is written only when a NULL window fills or needs_recompute is set: a stored delta is kept. Idempotent - re-run produces no changes once windows populate. A holding row whose three new deltas are all NULL is not written and is counted in failed_count.';
+COMMENT ON FUNCTION "public"."compute_bridge_outcome_deltas"() IS 'Daily batch: realized 30/90/180-day deltas for bridge_outcomes where kind = ''allocated'' and allocated_at is within 365 days. Strategy and voluntary_add rows read strategy_analytics.returns_series through extract_delta; holding rows compound the account''s flow-neutral derived returns through derived_account_return_over (Phase 176). A row stays a candidate while its +30d is NULL, needs_recompute is set, or a matured +90d or +180d is NULL; a stored delta is kept unless needs_recompute is set. A holding row whose three new deltas are all NULL is not written and is counted in failed_count. Each allocator with a window that landed in the run gets one rescore_allocator job (Phase 309).';
 
 
 

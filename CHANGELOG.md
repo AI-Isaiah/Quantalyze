@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.127] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 4dfb11e7
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51511854505`, after the PROD apply of merge `4dfb11e7`: sha256 `1680493f…` → `f9a78971…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 168 → 168, distinct function names 166 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056500_outcome_batch_rescores_and_fills_windows.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.126 → 0.133.162.127.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=382 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51511854505` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51511854505` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.126] - 2026-12-24 — Phase 309 FLOWCARRY: measured outcomes refresh match scores again, and the 90- and 180-day results fill
 
 ⚠️ **Merging applies one migration to TEST and then to PROD, with no human stop**, and redeploys the analytics worker.
