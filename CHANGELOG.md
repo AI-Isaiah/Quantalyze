@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.136] - 2026-12-23 — Phase 309 FLOWCARRY PR B: a Binance account is read whole, and a composite keeps its aged-out days
+## [0.133.162.124] - 2026-12-23 — Phase 309 FLOWCARRY PR B: a Binance account is read whole, and a composite keeps its aged-out days
 
 Needed before the first Binance key is connected. PROD held no Binance key on 2026-12-22, and its composites are all Deribit, so no stored figure changes. No MT5 figure moves.
 
@@ -20,7 +20,7 @@ Needed before the first Binance key is connected. PROD held no Binance key on 20
 - Booked: `309-BINANCE-OTHER-WALLETS-UNREAD` (COIN-M, funding, margin and Earn wallets, and a key that can never read futures), `309-COMPOSITE-ANCHOR-WITHOUT-BTC`, `309-COMPOSITE-REMOVED-MEMBER-ROWS` and `309-NEGATIVE-BALANCE-DROPPED`.
 - Not measured: whether Binance lets a key without the futures-trading permission read the futures balance. If it does not, such a key fails loudly on its first poll. Check it on the first key.
 
-## [0.133.162.131] - 2026-12-24 — Five reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
+## [0.133.162.119] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
 
 One CI run. Each part was reviewed on its own. No migration.
 
@@ -29,6 +29,9 @@ One CI run. Each part was reviewed on its own. No migration.
 - **Phase 313, Terms panel**: the factsheet no longer calls a missing period a backtest
 - **#1601**: a job that fails for good is reported once, and a real error can be told from a routine log line (Phase 306)
 - **#1658**: an empty second account no longer hides the allocation, and a silent one stays in it (Phase 293)
+- **Phase 305**: a sync request needs a strategy that reads from a connected key
+- **Phase 310, CI**: a red SQL mutation run and a red plan check print their log
+- **SQL function gate**: two entries of its list of known differences are deleted, because the last re-dump made them stale
 
 **#1621.** No migration, no figure moves.
 
@@ -84,6 +87,9 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 - "Snoozed" on the match queue is "No attention needed", which is what the list holds.
 - Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
 
+### Changed (Phase 305)
+- A sync request is accepted only for a strategy that reads its figures from a connected API key. Any other request gets a clear answer and starts no job.
+
 ### Changed (#1601)
 - **Every log line is one-line JSON with `level` and `message`**, in `main.py`, `main_worker.py`, uvicorn, structlog and Python warnings, so Railway tags the real severity. httpx writes from WARNING up.
 
@@ -101,6 +107,10 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 ### Tests (#1658)
 - 27 new tests with figures worked out by hand. One runs an empty wallet whose trades or flows could not be read: no reason is stored for it, so the figures stay withheld. Each rule was taken out in turn: its test failed, and passed again with the rule back.
 - Three existing test files relied on a silent key being replaced; they now say that the key was disconnected.
+
+### Fixed (Phase 310, CI)
+- **A red SQL mutation run and a red plan check print their log.** GitHub runs these steps with `bash -e`, so a failing run ended the step before the log was printed, and #1661 was red without a reason. The three places (the mutation step, its nightly copy and the plan check) now print first and then end with the same status.
+- `sql-mutation-nightly-parity.test.ts` runs the real step with a failing runner and expects its report and its status. It was seen red without the fix.
 
 ### Tests (SQL function gate)
 - Two entries of the list of known differences in `scripts/dump-sql-functions.ts` are deleted (`guard_reviewed_strategy_columns` and `require_approved_caller`). The re-dump of v0.133.162.105 brought both functions into the baseline, and the gate has failed every new migration PR since then.
