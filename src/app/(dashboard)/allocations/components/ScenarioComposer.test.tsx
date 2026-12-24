@@ -10910,9 +10910,12 @@ describe("ScenarioComposer — P61-BUG-1: added strategies join the per-key book
       strategy_types: ["momentum"],
     });
 
-    // The keys-only window is sticky (WINDOW-01: seeded once from the keys'
-    // intersection = the full 14 days); the short added series ends early, so
-    // it must land in the auto-excluded group WITH accounting — never vanish.
+    // The default window is the common period of all three, so the short one is in.
+    await waitFor(() => expect(lastScenarioMetrics()?.member_count).toBe(3));
+
+    // Over the full range the short series ends early, so it must land in the
+    // auto-excluded group WITH accounting — never vanish.
+    fireEvent.click(screen.getByRole("button", { name: "Full range (some drop out)" }));
     await waitFor(() => {
       expect(lastScenarioMetrics()?.member_count).toBe(2);
       const group = screen.getByTestId("scenario-auto-excluded-group");
@@ -20698,5 +20701,117 @@ describe("ScenarioComposer — blank slate (COPY-01)", () => {
     expect(screen.getByRole("checkbox", { name: /BTC Benchmark/ })).toBeInTheDocument();
     // AUM is still 0 here, so the note returns: the gate reads the blank-slate predicate, not AUM alone.
     expect(screen.getByText(/Illustrative shape only/)).toBeInTheDocument();
+  });
+});
+
+// The default window is the common period of what is selected NOW. A window the user set stays.
+describe("ScenarioComposer — a changed set of strategies gets its own common period", () => {
+  const KEY = "win-set-key";
+  const LONG = "win-set-long";
+  const SHORT = "win-set-short";
+  const ENDED = "win-set-ended";
+  const windowText = () => screen.getByTestId("scenario-coverage-window-value").textContent;
+  const jan = (from: number, to: number) => `Jan\u00a0${from},\u00a02026 – Jan\u00a0${to},\u00a02026`;
+  const add = (id: string) => addStrategy({ id, name: id, markets: [], strategy_types: [] });
+
+  beforeEach(() => {
+    lsStore.clear();
+    vi.clearAllMocks();
+    browseOnAdd = null;
+    pickerOnApply = null;
+    vi.mocked(StrategyBrowseDrawer).mockImplementation(((props: { onAdd: (s: unknown) => void }) => {
+      browseOnAdd = props.onAdd;
+      return null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    }) as any);
+    cleanup();
+  });
+
+  // The book's key covers 4 to 9 January, LONG 1 to 12, SHORT 6 to 12, ENDED 1 to 3.
+  function mount(test: string) {
+    let open: ((row: { id: string; name: string; draft: unknown }) => void) | null = null;
+    render(
+      <ScenarioComposer
+        payload={makePayload({
+          ...winUnits([{ id: KEY, dates: WIN_DATES.slice(3, 9) }]),
+          apiKeys: [winApiKey(KEY)],
+          strategies: [
+            catalogStrategy(LONG, LONG, mkWinStrat(LONG, WIN_DATES).daily_returns),
+            catalogStrategy(SHORT, SHORT, mkWinStrat(SHORT, WIN_DATES.slice(5)).daily_returns),
+            catalogStrategy(ENDED, ENDED, mkWinStrat(ENDED, WIN_DATES.slice(0, 3)).daily_returns),
+          ],
+        })}
+        allocatorId={`${ALLOCATOR_A}-winset-${test}`}
+        allocatorMandate={null}
+        onRegisterOpen={(fn) => {
+          open = fn;
+        }}
+      />,
+    );
+    expect(windowText()).toContain(jan(4, 9));
+    return (row: { id: string; name: string; draft: unknown }) => act(() => open!(row));
+  }
+
+  it("Blank slate, then one strategy: its full record, not the period of the book shown before", () => {
+    mount("blank");
+    fireEvent.click(screen.getByTestId("scenario-entry-mode-blank"));
+    add(LONG);
+    expect(windowText()).toContain(jan(1, 12));
+  });
+
+  it("adding a strategy narrows the period to what all share, removing it widens it again", () => {
+    mount("add-remove");
+    fireEvent.click(screen.getByTestId("scenario-entry-mode-blank"));
+    add(LONG);
+    add(SHORT);
+    expect(windowText()).toContain(jan(6, 12));
+    expect(lastScenarioMetrics()?.member_count).toBe(2);
+    fireEvent.click(screen.getAllByRole("button", { name: /Remove from scenario/i })[1]);
+    expect(windowText()).toContain(jan(1, 12));
+  });
+
+  // Without a common period the engine blends over all history, where an ended strategy
+  // keeps its weight and adds 0. The reader must be told what the figures count.
+  it("without a common period the page says what the figures cover", () => {
+    mount("no-overlap");
+    fireEvent.click(screen.getByTestId("scenario-entry-mode-blank"));
+    add(ENDED);
+    add(SHORT);
+    expect(lastScenarioMetrics()?.member_count).toBe(2);
+    expect(screen.getByTestId("scenario-empty-intersection-banner")).toHaveTextContent(
+      "The figures below cover all history and count a strategy as 0% after its record ends",
+    );
+  });
+
+  it("switching a key off gives the period of the rest", () => {
+    mount("key-off");
+    add(LONG);
+    expect(windowText()).toContain(jan(4, 9));
+    fireEvent.click(screen.getByRole("switch", { name: /^Include .* in projection$/ }));
+    expect(windowText()).toContain(jan(1, 12));
+  });
+
+  it("opening a saved scenario without a window of its own gives that scenario's common period", () => {
+    const openSaved = mount("saved");
+    fireEvent.click(screen.getByTestId("scenario-entry-mode-blank"));
+    add(SHORT);
+    expect(windowText()).toContain(jan(6, 12));
+    openSaved({
+      id: "winset-saved",
+      name: "Saved",
+      draft: defaultDraftFromHoldings(
+        winUnits([{ id: KEY, dates: WIN_DATES.slice(3, 9) }]).holdingsSummary as Parameters<typeof defaultDraftFromHoldings>[0],
+      ),
+    });
+    expect(windowText()).toContain(jan(4, 9));
+  });
+
+  it("a window the user set stays when the set changes", () => {
+    mount("own-window");
+    add(LONG);
+    fireEvent.click(screen.getByRole("button", { name: /set coverage window/i }));
+    act(() => pickerOnApply!({ start: "2026-01-05", end: "2026-01-08" }));
+    fireEvent.click(screen.getByRole("switch", { name: /^Include .* in projection$/ }));
+    expect(windowText()).toContain(jan(5, 8));
   });
 });
