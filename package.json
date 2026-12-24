@@ -39,7 +39,7 @@
     "lightweight-charts": "^5.4.0",
     "next": "^16.5.3",
     "posthog-js": "^1.467.0",
-    "posthog-node": "^5.57.0",
+    "posthog-node": "^6.13.1",
     "puppeteer-core": "^25.16.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
