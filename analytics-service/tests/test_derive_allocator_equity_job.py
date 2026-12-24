@@ -5519,6 +5519,197 @@ async def test_sc2_marked_key_that_reaches_the_books_last_day_stays_in_and_is_na
     assert _sc2_book_returns(payload)[_SC2_DAYS[3]] < 0.0099
 
 
+def _tiny_tail_book(
+    a_status: str, *, last_a_day: int, marked: bool = False, sole_b_days: int = 5
+) -> _FakeSupabase:
+    """The PROD shape. A is an MT5 key funded with 100000.0 that paid out 96000.0 on day 2, so days 3
+    onward are measured on 4000.0, under 5% of the peak: the writer states them in
+    ``tiny_base_days`` and stores their P&L (+10.0 a day) but no return row. ``last_a_day`` is the
+    1-based day of A's last successful derive. Its levels, by hand: 100000, 4000, 4010, 4020, 4030.
+    B is working, 60000.0 at the end, +1% a day over its first ``sole_b_days`` days."""
+    fake = _sc2_book(
+        a_status=a_status, a_days=_SC2_DAYS[:2], b_return=_SC2_B_RETURN, a_marked=marked,
+        b_days=_SC2_DAYS[:sole_b_days],
+    )
+    tiny = _SC2_DAYS[2:last_a_day]
+    terminal = 4_000.0 + 10.0 * len(tiny)
+    flows = {_SC2_DAYS[0]: 100_000.0, _SC2_DAYS[1]: -96_000.0}
+    pnl = {**{d: 0.0 for d in _SC2_DAYS[:2]}, **{d: 10.0 for d in tiny}}
+    for row in fake.rows["api_keys"]:
+        if row["id"] == "key-A":
+            row["exchange"] = "mt5"
+    for row in fake.rows[DERIVED_TABLE]:
+        if row["kind"] == "key_inputs:key-A":
+            row["payload"] = {
+                "flows": [{"utc_day_iso": d, "usd_signed": v} for d, v in flows.items()],
+                "anchor_usd": terminal, "venue": "mt5",
+                "realized_terminal_usd": terminal,
+                "realized_terminal_day": _SC2_DAYS[last_a_day - 1],
+                "composed_flows": [{"utc_day_iso": d, "flow_usd": v} for d, v in flows.items()],
+                "composed_day_pnl": [{"utc_day_iso": d, "pnl_usd": v} for d, v in pnl.items()],
+                "dropped_day_pnl": [{"utc_day_iso": d, "pnl_usd": 10.0} for d in tiny],
+                "tiny_base_days": tiny,
+            }
+    return fake
+
+
+async def _tiny_tail_payload(*args: Any, **kwargs: Any) -> dict:
+    fake = _tiny_tail_book(*args, **kwargs)
+    assert (await _run_gate(fake, _SC2_ALLOC)).outcome.name == "DONE"
+    return _composed_payload(fake)
+
+
+@pytest.mark.asyncio
+async def test_a_healthy_small_account_stays_in_aum_when_one_poll_fails() -> None:
+    """302 plan 03. A was derived every night through the book's last day; only its holdings poll
+    failed (``error``). Its last days have no return row BY RULE (188 D-02), which is not "stopped
+    returning": taking its 4030.0 out of AUM and telling the owner to reconnect a key that works is
+    wrong. The book is the one a working status composes, to the byte."""
+    failed_poll = await _tiny_tail_payload("error", last_a_day=5)
+
+    assert "failing_key_exits" not in failed_poll
+    assert "failing_key_exited" not in failed_poll["flags"]
+    assert {t["api_key_id"]: t["level_usd"] for t in failed_poll["key_terminals"]} == {
+        "key-A": pytest.approx(4_030.0, abs=1e-6), "key-B": pytest.approx(60_000.0, abs=1e-6)
+    }
+    working = await _tiny_tail_payload("connected", last_a_day=5)
+    for payload in (failed_poll, working):
+        payload["inputs"].pop("composed_at")
+    assert failed_poll == working
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("status", "marked", "reason"),
+    [("error", False, "sync_failing"), ("connected", True, "read_incomplete")],
+)
+@pytest.mark.parametrize("last_a_day", [2, 3, 4])
+async def test_a_key_that_stopped_leaves_after_its_last_measured_day(
+    last_a_day: int, status: str, marked: bool, reason: str
+) -> None:
+    """302 plan 03. A really stopped: nothing was derived after ``last_a_day``. It leaves after that
+    day, whether the day has a return row (day 2) or is a stated small-balance day (days 3 and 4).
+    Oracle: A's own levels by hand through that day and nothing after it; B alone from then on; and
+    its leaving is a flow, so the book's return on the next day is B's +1%, not a loss."""
+    payload = await _tiny_tail_payload(status, last_a_day=last_a_day, marked=marked)
+
+    assert payload["failing_key_exits"] == [
+        {"api_key_id": "key-A", "reason": reason, "day": _SC2_DAYS[last_a_day - 1]}
+    ]
+    assert payload["is_trustworthy"] is True, payload["degrade_reasons"]
+    b_level = [60_000.0 / 1.01 ** (4 - i) for i in range(5)]
+    a_level = [100_000.0, 4_000.0, 4_010.0, 4_020.0, 0.0]
+    a_level = [v if i < last_a_day else 0.0 for i, v in enumerate(a_level)]
+    assert [p["equity_usd"] for p in payload["curve"]] == [
+        pytest.approx(a + b, abs=1e-6) for a, b in zip(a_level, b_level)
+    ]
+    assert [t["api_key_id"] for t in payload["key_terminals"]] == ["key-B"]
+    for day in _SC2_DAYS[last_a_day:]:
+        assert _sc2_book_returns(payload)[day] == pytest.approx(0.01, abs=1e-12)
+
+
+@pytest.mark.asyncio
+async def test_a_drained_key_that_left_does_not_push_the_books_last_day() -> None:
+    """302 plan 03. A was drained and leaves on day 2 as a no-capital exit; its row still states days
+    3 to 5. B, failing, ends on day 3, the curve's last day, and its 60000.0 IS the AUM shown, so B
+    is not named as a key whose capital "is no longer counted"."""
+    fake = _sc2_book(a_status="connected", a_days=_SC2_DAYS[:2], b_days=_SC2_DAYS[:3])
+    for row in fake.rows["api_keys"]:
+        if row["id"] == "key-B":
+            row["sync_status"] = "error"
+    for row in fake.rows[DERIVED_TABLE]:
+        if row["kind"] == "key_inputs:key-A":
+            row["payload"].update({
+                "anchor_usd": None, "anchor_null_reason": "dust",
+                "realized_terminal_usd": 0.5, "realized_terminal_day": _SC2_DAYS[4],
+                "dropped_day_pnl": [{"utc_day_iso": d, "pnl_usd": 0.0} for d in _SC2_DAYS[2:]],
+                "tiny_base_days": _SC2_DAYS[2:],
+            })
+    assert (await _run_gate(fake, _SC2_ALLOC)).outcome.name == "DONE"
+    payload = _composed_payload(fake)
+
+    assert [e["api_key_id"] for e in payload["no_capital_exited_keys"]] == ["key-A"]
+    assert payload["curve"][-1]["date"] == _SC2_DAYS[2]
+    assert [t["api_key_id"] for t in payload["key_terminals"]] == ["key-B"]
+    assert "failing_key_exits" not in payload
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("a_days", [2, 5], ids=["stated_to_day_5", "returns_to_day_5"])
+async def test_a_key_left_out_whole_does_not_push_the_books_last_day(a_days: int) -> None:
+    """302 plan 03. A has no price for its latest close, so it is left out of the book whole and adds
+    no day to the curve. B, failing, ends on the curve's last day and its 60000.0 IS the AUM shown,
+    so B is not named as a key whose capital "is no longer counted"."""
+    fake = _sc2_book(a_status="connected", a_days=_SC2_DAYS[:a_days], b_days=_SC2_DAYS[:3])
+    for row in fake.rows["api_keys"]:
+        if row["id"] == "key-B":
+            row["sync_status"] = "error"
+    for row in fake.rows[DERIVED_TABLE]:
+        if row["kind"] == "key_inputs:key-A":
+            row["payload"].update({
+                "anchor_usd": None, "anchor_null_reason": "native_unpriced",
+                "tiny_base_days": _SC2_DAYS[a_days:],
+            })
+    assert (await _run_gate(fake, _SC2_ALLOC)).outcome.name == "DONE"
+    payload = _composed_payload(fake)
+
+    assert [e["api_key_id"] for e in payload["unpriced_native_keys"]] == ["key-A"]
+    assert payload["curve"][-1]["date"] == _SC2_DAYS[2]
+    assert [t["api_key_id"] for t in payload["key_terminals"]] == ["key-B"]
+    assert "failing_key_exits" not in payload
+
+
+@pytest.mark.asyncio
+async def test_a_book_where_no_key_has_an_anchor_still_ends_in_its_refusal() -> None:
+    """302 plan 03. Every balance read failed and A is marked: no key sets the book's last day from
+    the curve, which is empty. The job records the empty-curve refusal, it does not crash on a day."""
+    fake = _sc2_book(a_status="connected", a_days=_SC2_DAYS, a_marked=True)
+    for row in fake.rows[DERIVED_TABLE]:
+        if row["kind"].startswith("key_inputs:"):
+            row["payload"].update({"anchor_usd": None, "anchor_null_reason": "balance_error"})
+    result = await _run_gate(fake, _SC2_ALLOC)
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    _assert_refusal_recorded(fake, _SC2_ALLOC, "compose_empty_blocked")
+
+
+@pytest.mark.asyncio
+async def test_a_return_after_a_stated_small_balance_day_is_the_last_good_day() -> None:
+    """302 plan 03. Day 2 is a stated small-balance day and A returned normally on day 3, its last
+    day before it stopped: it leaves after day 3, the later of the two."""
+    fake = _sc2_book(
+        a_status="error", a_days=[_SC2_DAYS[0], _SC2_DAYS[2]], b_return=_SC2_B_RETURN
+    )
+    for row in fake.rows[DERIVED_TABLE]:
+        if row["kind"] == "key_inputs:key-A":
+            row["payload"]["tiny_base_days"] = [_SC2_DAYS[1]]
+            row["payload"]["dropped_day_pnl"] = [{"utc_day_iso": _SC2_DAYS[1], "pnl_usd": 0.0}]
+    assert (await _run_gate(fake, _SC2_ALLOC)).outcome.name == "DONE"
+    assert _composed_payload(fake)["failing_key_exits"] == [
+        {"api_key_id": "key-A", "reason": "sync_failing", "day": _SC2_DAYS[2]}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_stated_small_balance_day_also_moves_the_books_last_day() -> None:
+    """302 plan 03. B is the failing key now and ends on day 3; A, working, is measured through day 5
+    but has no return row after day 2. The book runs to day 5, so B leaves after day 3 instead of
+    being carried flat to the end."""
+    fake = _tiny_tail_book("connected", last_a_day=5, sole_b_days=3)
+    for row in fake.rows["api_keys"]:
+        if row["id"] == "key-B":
+            row["sync_status"] = "error"
+    assert (await _run_gate(fake, _SC2_ALLOC)).outcome.name == "DONE"
+    payload = _composed_payload(fake)
+
+    assert payload["failing_key_exits"] == [
+        {"api_key_id": "key-B", "reason": "sync_failing", "day": _SC2_DAYS[2]}
+    ]
+    assert [p["equity_usd"] for p in payload["curve"]][3:] == [
+        pytest.approx(4_020.0, abs=1e-6), pytest.approx(4_030.0, abs=1e-6)
+    ]
+
+
 def _wr04_shared_book(
     *,
     counted_marked: bool,

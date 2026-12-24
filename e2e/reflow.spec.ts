@@ -325,7 +325,7 @@ test.describe("geometry helper self-test (SFH-170-02 ancestor clip)", () => {
 // The shell's own classes, on the built stylesheet; this job has no session to open a real page with.
 test("a signed-in page prints whole, and no bar covers it", async ({ page }) => {
   const chrome = readFileSync("src/components/layout/DashboardChrome.tsx", "utf8");
-  const main = /aria-label="Dashboard content"\s+className="([^"]+)"/.exec(chrome)![1];
+  const main = /aria-label="Dashboard content"[^>]*?className="([^"]+)"/.exec(chrome)![1];
   expect(main).toContain("overflow-y-auto");
   await page.goto("/security");
   await page.evaluate((mainClass) => {
