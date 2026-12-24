@@ -771,7 +771,7 @@ class TestValidateKeyPermissionsProbeError:
         # probe of SCOPES is what failed, not the credentials.
         assert result["valid"] is True
         # The mislabel copy must be gone.
-        assert "withdrawal permissions" not in result["error"]
+        assert "withdrawal" not in result["error"]
         assert "trading permissions" not in result["error"]
 
     @pytest.mark.asyncio
@@ -797,7 +797,7 @@ class TestValidateKeyPermissionsProbeError:
             result = await validate_key_permissions(exchange)
 
         assert result["error_code"] == "WITHDRAW_SCOPE"
-        assert "withdrawal permissions" in result["error"]
+        assert "withdrawal or transfer permissions" in result["error"]
         assert result["read_only"] is False
 
     @pytest.mark.asyncio

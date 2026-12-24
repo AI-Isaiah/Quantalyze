@@ -479,6 +479,8 @@ export const LivePermissionsSchema = z.object({
   trade: z.boolean(),
   withdraw: z.boolean(),
   probe_error: z.boolean().optional(),
+  // Beside `probe_error`: the venue answered, but not clearly. Copy only.
+  unreadable: z.boolean().optional(),
 });
 export type LivePermissions = z.infer<typeof LivePermissionsSchema>;
 

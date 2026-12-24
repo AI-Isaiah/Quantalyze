@@ -438,14 +438,15 @@ def _with_nulls(
 
 def test_key_omissions_names_each_anchor_reason() -> None:
     """One live key and one null-anchor key per reason. ``flow_drop`` and ``native_unit`` also
-    carry a return series (the compose accepts both shapes). The list is the six pairs, sorted by
-    id, and an entry holds no field but those two."""
+    carry a return series (the compose accepts both shapes). The list is sorted by id. An entry
+    holds no field but those two, except ``nonpositive``, which also carries its ``day`` (302),
+    ``None`` here because no day was handed in."""
     nulls = {f"n{i}-{reason}": reason for i, reason in enumerate(_OMISSION_REASONS)}
     payload = _with_nulls(nulls, with_returns={"n4-flow_drop", "n5-native_unit"})
 
     assert payload["key_omissions"] == [
         {"api_key_id": "n0-dust", "reason": "dust"},
-        {"api_key_id": "n1-nonpositive", "reason": "nonpositive"},
+        {"api_key_id": "n1-nonpositive", "reason": "nonpositive", "day": None},
         {"api_key_id": "n2-balance_error", "reason": "balance_error"},
         {"api_key_id": "n3-nonfinite", "reason": "nonfinite"},
         {"api_key_id": "n4-flow_drop", "reason": "flow_drop"},
@@ -462,7 +463,26 @@ def test_every_reason_is_listed_once_with_or_without_a_return_series(
     reason: str, with_returns: bool
 ) -> None:
     payload = _with_nulls({"N": reason}, with_returns={"N"} if with_returns else set())
-    assert payload["key_omissions"] == [{"api_key_id": "N", "reason": reason}]
+    day = {"day": None} if reason == "nonpositive" else {}
+    assert payload["key_omissions"] == [{"api_key_id": "N", "reason": reason, **day}]
+
+
+def test_a_no_capital_day_reaches_the_nonpositive_entry_and_moves_nothing_else() -> None:
+    """302 NOCAPDAY. The day is a name on one entry, never a book input. A day is handed in for a
+    key of EVERY reason: only the ``nonpositive`` entry takes it, and with ``day`` set aside the
+    whole payload (curve, terminals, returns, flags, every other reason) equals the payload
+    composed without the map."""
+    nulls = {f"n{i}-{reason}": reason for i, reason in enumerate(_OMISSION_REASONS)}
+    without = _with_nulls(nulls)
+    with_days = _with_nulls(nulls, no_capital_since_by_key={k: DAYS[1] for k in nulls})
+
+    assert [e for e in with_days["key_omissions"] if "day" in e] == [
+        {"api_key_id": "n1-nonpositive", "reason": "nonpositive", "day": DAYS[1]}
+    ]
+    for payload in (without, with_days):
+        payload["inputs"].pop("composed_at")
+        payload["key_omissions"][1].pop("day")
+    assert with_days == without
 
 
 def test_key_omissions_never_repeats_a_named_list() -> None:

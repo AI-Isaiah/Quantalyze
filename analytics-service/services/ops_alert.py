@@ -100,6 +100,8 @@ OPS_ALERT_SOURCES: Final = frozenset(
         "prod_prober",
         # Phase 310: the nightly npm audit found a new advisory.
         "nightly_probe",
+        # Outside price sources disagree, or a daily close could not be confirmed.
+        "daily_prices",
         "drill",
         "unrecognised",
     }

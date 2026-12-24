@@ -21396,6 +21396,54 @@ def _no_capital_ledger_level(
     return total if math.isfinite(total) else None
 
 
+# 302 NOCAPDAY: a level under one cent is not capital (float residue of the roll-back).
+_NO_CAPITAL_LEVEL_USD = 0.01
+
+
+def _no_capital_since(
+    terminal: tuple[str, float] | None,
+    basis: tuple[Mapping[str, float], Mapping[str, float]] | None,
+    later_days: Iterable[str],
+    terminal_is_live_read: bool,
+) -> str | None:
+    """302 NOCAPDAY: the ISO day a ``nonpositive`` key's account first had no capital, or None when
+    its own stored row does not prove one. The founder reads it as "no capital since", so it is
+    never the terminal day, the last return day or a clock standing in for the answer.
+
+    The levels are the writer's: the stored realized ``terminal`` rolled back over the days of its
+    ``basis`` (``(flows_by_day, pnl_by_day)``, P&L_t = NAV_t - NAV_{t-1} - F_t per NAV day). The day
+    is the first of the run of levels at or below zero that ends on the terminal day.
+
+    None when there is no terminal or no basis; the terminal still shows capital (the writer never
+    saw the account empty); something is dated after the terminal (``later_days``: the row's own
+    event flows, dropped-day P&L and last return day); the terminal day or a flow day has no stored
+    P&L (the roll-back is not the writer's); a later day of the run booked a withdrawal or a
+    P&L (the levels are realized balances at the end of a day, so the account still held something;
+    a deposit that leaves the level at or below zero, a broker clearing a debit, does not); no stored day shows capital before the run; or
+    ``terminal_is_live_read`` (``LEDGER_PROOF_VENUES``) and the key's own ledger does not sum to
+    the terminal, which is then no evidence. Pure over values the readers already validated."""
+    if terminal is None or basis is None or terminal[1] >= _NO_CAPITAL_LEVEL_USD:
+        return None
+    terminal_day, level = terminal
+    flows, pnl = basis
+    if not pnl or max(pnl) != terminal_day or not flows.keys() <= pnl.keys():
+        return None
+    if any(day > terminal_day for day in later_days):
+        return None
+    if terminal_is_live_read:
+        ledger_level = _no_capital_ledger_level(basis)
+        if ledger_level is None or abs(ledger_level - level) >= _NO_CAPITAL_LEVEL_USD:
+            return None
+    for day in sorted(pnl, reverse=True):
+        flow = flows.get(day, 0.0)
+        level = level - flow - pnl[day]
+        if level >= _NO_CAPITAL_LEVEL_USD:
+            return day
+        if -flow >= _NO_CAPITAL_LEVEL_USD or abs(pnl[day]) >= _NO_CAPITAL_LEVEL_USD:
+            return None
+    return None
+
+
 async def run_derive_allocator_equity_job(
     job: dict[str, Any], *, _markers_rechecked: bool = False
 ) -> DispatchResult:
@@ -22161,6 +22209,9 @@ async def run_derive_allocator_equity_job(
     # but which has real stored history, mapped to ``(token, ISO day)``. It is composed at its
     # writer's own levels through that day and leaves the book after it (see the rule below).
     no_capital_exit_by_key: dict[str, tuple[str, str]] = {}
+    # 302 NOCAPDAY: the day a ``nonpositive`` key's account first had no capital, where its own row
+    # proves one. Read-only context for the name in ``key_omissions``; no input is built from it.
+    no_capital_since_by_key: dict[str, str] = {}
     # 166.3.1 plan 09: the keys that qualify for that rule, mapped to ``(token, (terminal day,
     # terminal level))`` as stored. Filled in the loop below, applied after the stitch.
     no_capital_candidates: dict[str, tuple[str, tuple[str, float]]] = {}
@@ -22432,6 +22483,20 @@ async def run_derive_allocator_equity_job(
             # compose today's inputs untouched if the candidate is refused, stitched keys included.
             _nc_reason = null_anchor_reasons.get(api_key_id)
             _nc_terminal = realized_terminal_by_key.get(api_key_id)
+            if _nc_reason == "nonpositive":
+                _nc_since = _no_capital_since(
+                    _nc_terminal,
+                    _basis,
+                    [
+                        *(_f.utc_day_iso for _f in flows_by_key[api_key_id]),
+                        *dropped_pnl_by_key[api_key_id],
+                        last_return_day.get(api_key_id, ""),
+                    ],
+                    str(rows_by_id[api_key_id].get("exchange") or "").strip().lower()
+                    in LEDGER_PROOF_VENUES,
+                )
+                if _nc_since is not None:
+                    no_capital_since_by_key[api_key_id] = _nc_since
             if (
                 anchors_by_key.get(api_key_id) is None
                 and _nc_reason in _NO_CAPITAL_ANCHOR_REASONS
@@ -23269,6 +23334,9 @@ async def run_derive_allocator_equity_job(
             # 289 BAUM-05: each key's named AUM basis and its reading day, copied onto its
             # terminal. Read-only context, so it rides this closure and not the per-key inputs.
             aum_basis_by_key=aum_basis_by_key or None,
+            # 302 NOCAPDAY: the day each ``nonpositive`` key first had no capital, copied onto its
+            # name. The same on the reverted compose, so it rides this closure too.
+            no_capital_since_by_key=no_capital_since_by_key or None,
         )
 
     async def _compose_refused(exc: NavReconstructionError) -> DispatchResult:
