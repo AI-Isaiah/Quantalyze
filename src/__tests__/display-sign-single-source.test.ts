@@ -757,8 +757,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/ScenarioComposer.tsx": {
     R5: {
-      count: 12,
-      reason: "Error and destructive-action styling only, each read: the name-error line; the save-error and commit-error banners (text plus `border-negative`, lines 5211 and 6453); hover-to-danger text and `hover:border-negative` on Reset (5396) and Remove-from-scenario (8054); the Discard-draft button fill (`bg-negative` and `hover:bg-negative/90`, 8410). None is chosen by, or prints, a figure's sign.",
+      count: 10,
+      reason: "Error and destructive-action styling only, each read: the name-error line; the save-error banner (text plus `border-negative`); hover-to-danger text and `hover:border-negative` on Reset and Remove-from-scenario; the Discard-draft button fill (`bg-negative`, `hover:bg-negative/90` and the inline background). None is chosen by, or prints, a figure's sign.",
     },
     R6: {
       count: 8,
@@ -767,8 +767,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/ScenarioFooter.tsx": {
     R5: {
-      count: 2,
-      reason: "The Reset button's hover-to-danger text colour and `hover:border-negative`, an action affordance, not a figure.",
+      count: 4,
+      reason: "The Reset button's hover-to-danger text colour and `hover:border-negative`, an action affordance, not a figure. The refusal box above the bar (role=\"alert\", text plus `border-negative`) is an error state, not a figure.",
     },
   },
   "src/app/(dashboard)/allocations/components/StrategyBrowseDrawer.tsx": {

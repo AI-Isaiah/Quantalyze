@@ -79,6 +79,11 @@ export interface ScenarioFooterProps {
   pending?: boolean;
   /** A selected strategy has no returns (a failed load, or none yet), so the result leaves it out. */
   legMissing?: boolean;
+  /**
+   * Why the last action was refused. It belongs in this bar: the bar stays in view while the page
+   * is many screens long, so a message in the page flow was never seen after a click on Commit.
+   */
+  error?: string | null;
   onResetRequested: () => void;
   onCommitRequested: () => void;
   /**
@@ -95,6 +100,7 @@ export function ScenarioFooter({
   deltaSummary,
   pending = false,
   legMissing = false,
+  error,
   onResetRequested,
   onCommitRequested,
   commitBlocked = false,
@@ -142,6 +148,16 @@ export function ScenarioFooter({
       aria-label="Scenario draft summary and actions"
       className="sticky bottom-0 z-10 min-h-[56px] flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 bg-surface border-t border-border"
     >
+      {error && (
+        <div
+          role="alert"
+          aria-live="polite"
+          data-testid="scenario-commit-error"
+          className="w-full rounded-md border border-negative bg-[rgba(220,38,38,0.05)] p-3 text-sm text-negative"
+        >
+          {error}
+        </div>
+      )}
       {/* Phase 201.1 (D-06, U-10): a real basis. At `flex-1` alone (`flex: 1 1 0%`) the line-breaker
           counts this group as 0px, so the action group always shares line one and at 390px the
           sentence is left about 100px and wraps one word per line. 14rem makes the actions drop to a

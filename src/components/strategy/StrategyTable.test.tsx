@@ -1416,6 +1416,30 @@ describe("StrategyTable — container-gated pinning (170.2 D-05, 170.6.1 D-09)",
     }
   });
 
+  it("a row note ends before the scroll fade, so its text and links are never washed out", () => {
+    const src = readFileSync(
+      join(process.cwd(), "src/components/strategy/StrategyTable.tsx"),
+      "utf8",
+    );
+    const note = src.split("\n").find((l) => l.includes("sticky left-0 w-[100cqw]"))!;
+    const fade = src.split("\n").find((l) => l.includes("bg-gradient-to-l"))!;
+    expect(Number(/ pr-(\d+)/.exec(note)![1])).toBeGreaterThanOrEqual(
+      Number(/ w-(\d+)/.exec(fade)![1]),
+    );
+  });
+
+  it("the manager's Actions are pinned only where the figures still have room beside them", () => {
+    // Measured live at 1440: name, status, health and created take about 700px and the pinned
+    // Actions 360px of the 1116px table, so not one figure was in view.
+    const src = readFileSync(
+      join(process.cwd(), "src/components/strategy/StrategyTable.tsx"),
+      "utf8",
+    );
+    const widths = [...src.matchAll(/min-\[(\d+)px\]:/g)].map((m) => Number(m[1]));
+    expect(widths.length).toBeGreaterThan(0);
+    expect(Math.min(...widths)).toBeGreaterThanOrEqual(1760);
+  });
+
   it("the one un-gated left-0 in the source is the note row's region-wide block (170.7-02)", () => {
     const src = readFileSync(
       join(process.cwd(), "src/components/strategy/StrategyTable.tsx"),

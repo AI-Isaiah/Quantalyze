@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.137] - 2026-12-24 — Phase 315 APPPAGES: faults found on the live pages, first of all the hidden figures in a manager's Strategies table
+
+No migration, no figure changes.
+
+### Fixed
+- **A manager sees the figures in the Strategies table again at 1440 px.** Since 0.133.162.132 the pinned Actions column covered every figure there. It is pinned from 1760 px on.
+- **"Commit scenario" says why it refused where the button is**, in the bar at the bottom, and the message goes once its cause is gone. It stood far down the page, so the button looked dead.
+- A long page no longer scrolls a second time into empty space.
+- On a phone, the buttons of an introduction request stand below its text, the notes in the Strategies rows are not faded, and an excluded strategy in a scenario stays inside its card.
+
+### Tests
+- The browser check for the scroll fade finds it again. Two stored table markups are renewed for the new column rule.
+
 ## [0.133.162.136] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 42f9e10c
 
 ### Changed

@@ -260,7 +260,7 @@ function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[
     <div className="space-y-4">
       {/* Summary counts */}
       <div className="flex gap-4 text-caption">
-        <span className={`font-medium ${counts.pending > 0 ? "text-badge-market-neutral" : "text-text-muted"}`}>{counts.pending} pending</span>
+        <span className={`font-medium ${counts.pending > 0 ? "text-warning" : "text-text-muted"}`}>{counts.pending} pending</span>
         <span className="text-accent font-medium">{counts.intro_made} intro made</span>
         <span className="text-positive font-medium">{counts.completed} completed</span>
         {counts.declined > 0 && <span className="text-negative font-medium">{counts.declined} declined</span>}
