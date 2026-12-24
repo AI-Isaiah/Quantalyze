@@ -208,6 +208,11 @@ flipping `SMOOTHED_MTM_ENABLED` ON can never sink a healthy book's cash+MTM fact
 
 ---
 
+- [ ] **[188-D14-COMPOSITE-RECOMPUTE] Recompute the two private composites that still name left-out days from the 5% rule.** Logged 2026-12-23. **Owner:** the agent of the D-14 PR (`fix/tiny-base-one-percent`), as its post-deploy step.
+  - **Trigger:** that PR is deployed to the analytics service. It is held until Phase 155.2 plan 14 is done and the founder has confirmed the reading.
+  - Measured 2026-12-23 in production, read-only: both were last computed on 2026-11-28 and each names 15 days. No nightly run recomputes them. Until then their factsheet note states the new limits beside a list made under the old one, and 2025-09-05, which the new rule measures, has no return.
+  - **Done when:** both read `computed_at` later than the deploy and neither names 2025-09-05. Use the product's own recompute path, never a hand-written row.
+
 ## 👤 FOUNDER OPS — founder actions, not phase work
 
 Moved here from FIX NOW on 2026-11-14 (founder: "Yes, do all three"). Each is an action only the

@@ -2948,17 +2948,28 @@ COMMENT ON FUNCTION "public"."claim_compute_jobs_with_priority"("p_batch_size" i
 
 
 
-CREATE OR REPLACE FUNCTION "public"."cleanup_abandoned_wizard_drafts"() RETURNS TABLE("deleted_drafts" integer, "swept_keys" integer)
+CREATE OR REPLACE FUNCTION "public"."cleanup_abandoned_wizard_drafts"() RETURNS TABLE("deleted_drafts" integer, "swept_keys" integer, "blocked_drafts" "uuid"[], "stopped_early" boolean)
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
     SET "lock_timeout" TO '3s'
+    SET "enable_seqscan" TO 'off'
     AS $$
 DECLARE v_candidate_keys uuid[];
   v_key uuid;
+  v_drafts uuid[];
+  v_edited uuid[];
+  v_draft record;
+  v_started timestamptz := clock_timestamp();
 BEGIN
-  -- 0. Lock the abandoned drafts first. A save that holds one is waited for, and steps 1 and 2, new statements with a
-  --    fresh snapshot, then see what it wrote.
-  PERFORM 1 FROM strategies s WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days' ORDER BY s.id FOR UPDATE;
+  -- 0. Choose the drafts of this run, at most 50 per owner, at random: the first of every owner, then the second ones, each round in
+  --    random order. Then lock them. A save that holds one is waited for, and steps 1 and 2, new statements with a fresh
+  --    snapshot, then see what it wrote.
+  SELECT array_agg(c.id ORDER BY c.nth_of_owner, random()) INTO v_drafts FROM (
+    SELECT s.id, row_number() OVER (PARTITION BY s.user_id ORDER BY random()) AS nth_of_owner FROM strategies s
+     WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days'
+    ) c
+     WHERE c.nth_of_owner <= 50;
+  PERFORM 1 FROM strategies s WHERE s.id = ANY(v_drafts) ORDER BY s.id FOR UPDATE;
 
   -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys. In both steps a key is a candidate only
   --    when it is NOT OLDER than the draft: a key that was connected before the draft is the owner's account, not a
@@ -2969,26 +2980,51 @@ BEGIN
     FROM strategy_keys sk
     JOIN strategies s ON s.id = sk.strategy_id
     JOIN api_keys k ON k.id = sk.api_key_id AND k.created_at >= s.created_at
-   WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
+   WHERE sk.strategy_id = ANY(v_drafts) AND s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
      AND s.draft_edited_at < now() - interval '30 days';
 
-  -- 2. Atomic single DELETE of the drafts; RETURNING adds single-key api_key_ids. A draft is abandoned when nothing in it
-  --    changed for 30 days: not the row (draft_edited_at, NULL for a strategy that was ever submitted), not its key windows
-  --    (set_wizard_composite_members writes new strategy_keys rows on every save), and, for a composite draft, no new key
-  --    of its owner (add_wizard_composite_key leaves no other trace).
-  WITH doomed AS (
-    DELETE FROM strategies s
+  -- 2. Delete the drafts one by one, each on its own savepoint, and add their single keys. A draft is abandoned when nothing
+  --    in it changed for 30 days: not the row (draft_edited_at, NULL for a strategy that was ever submitted), not its key
+  --    windows (set_wizard_composite_members writes new strategy_keys rows on every save), and, for a composite draft, no
+  --    new key of its owner (add_wizard_composite_key leaves no other trace).
+  --    A row that still names the draft through a foreign key without ON DELETE refuses the delete. That draft is kept and
+  --    named in blocked_drafts, and the others go on. Step 3 finds its key in use. An error of another class ends the run.
+  --    The call has a statement timeout, and passing it would roll back the drafts of all owners. Hence the 4 seconds, and
+  --    query_canceled: a draft that is too heavy to delete is kept and named too.
+  --    The drafts with new key windows are read once, into a list. Asked per draft, the same question read all of strategy_keys
+  --    for each of them.
+  SELECT array_agg(DISTINCT m.strategy_id) INTO v_edited FROM strategy_keys m
+   WHERE m.strategy_id = ANY(v_drafts) AND m.created_at >= now() - interval '30 days';
+  deleted_drafts := 0;
+  blocked_drafts := '{}';
+  stopped_early := false;
+  FOR v_draft IN
+    SELECT s.id, s.api_key_id, s.created_at
+      FROM unnest(v_drafts) WITH ORDINALITY AS c(id, turn)
+      JOIN strategies s ON s.id = c.id
      WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
        AND s.draft_edited_at < now() - interval '30 days'
-       AND NOT EXISTS (SELECT 1 FROM strategy_keys m WHERE m.strategy_id = s.id AND m.created_at >= now() - interval '30 days')
+       AND s.id <> ALL(COALESCE(v_edited, '{}'))
        AND (s.api_key_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM api_keys n WHERE n.user_id = s.user_id AND n.created_at >= now() - interval '30 days'))
-     RETURNING s.id, s.api_key_id, s.created_at
-  )
-  SELECT count(*)::int,
-         COALESCE(v_candidate_keys, '{}') || COALESCE(array_remove(array_agg(k.id), NULL), '{}')
-    INTO deleted_drafts, v_candidate_keys
-    FROM doomed d
-    LEFT JOIN api_keys k ON k.id = d.api_key_id AND k.created_at >= d.created_at;
+     ORDER BY c.turn
+  LOOP
+    IF deleted_drafts + cardinality(blocked_drafts) > 0 AND clock_timestamp() > v_started + interval '4 seconds' THEN
+      stopped_early := true;
+      EXIT;
+    END IF;
+    BEGIN
+      DELETE FROM strategies WHERE id = v_draft.id;
+      v_candidate_keys := COALESCE(v_candidate_keys, '{}') || ARRAY(
+        SELECT k.id FROM api_keys k WHERE k.id = v_draft.api_key_id AND k.created_at >= v_draft.created_at);
+      deleted_drafts := deleted_drafts + 1;
+    EXCEPTION WHEN integrity_constraint_violation THEN
+      blocked_drafts := blocked_drafts || v_draft.id;
+    WHEN query_canceled THEN
+      blocked_drafts := blocked_drafts || v_draft.id;
+      stopped_early := true;
+      EXIT;
+    END;
+  END LOOP;
 
   -- 3. Sweep the candidate keys one by one, in id order: skip a key that is in use, LOCK the row of any other, check it
   --    AGAIN, then remove it. A link (strategies.api_key_id or a strategy_keys row) and a holdings row each take a share
@@ -3021,7 +3057,7 @@ END $$;
 ALTER FUNCTION "public"."cleanup_abandoned_wizard_drafts"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() IS 'Nightly, service_role only: deletes wizard drafts that were never submitted and that nobody changed for 30 days (strategies.draft_edited_at, the key windows and, for a composite draft, a newly connected key), and removes the keys that came with them in the same transaction. A key is kept when it is older than the draft, feeds another strategy or has holdings. A removed key with a book history is tombstoned, one without is deleted; swept_keys counts both.';
+COMMENT ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() IS 'Nightly, service_role only: deletes wizard drafts that were never submitted and that nobody changed for 30 days (strategies.draft_edited_at, the key windows and, for a composite draft, a newly connected key), and removes the keys that came with them in the same transaction. A key is kept when it is older than the draft, feeds another strategy or has holdings. A removed key with a book history is tombstoned, one without is deleted; swept_keys counts both. blocked_drafts names the drafts that another row refused to let go, or that hit the statement timeout; they are kept and tried again the next night. One run takes at most 50 drafts of one owner and starts no further one after 4 seconds; stopped_early says that it ran out of time.';
 
 
 
@@ -3891,6 +3927,8 @@ DECLARE
   v_updated INT := 0;
   v_failed  INT := 0;
   v_started TIMESTAMPTZ := NOW();
+  v_allocators UUID[];
+  v_allocator  UUID;
 BEGIN
   WITH
   -- ---------------- strategy branch (migration 073; fix round 1 adds the allocated_at window conjunct) ----------------
@@ -3905,11 +3943,18 @@ BEGIN
     WHERE bo.kind = 'allocated'
       AND bo.allocated_at IS NOT NULL
       AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)
-      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
+      -- Phase 309: a row whose +30d landed is picked again while its +90d or +180d is NULL
+      -- and old enough, as the holding branch does.
+      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE
+           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))
+           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval)))
       AND (
         bo.match_decision_id IS NULL
         OR (md.original_strategy_id IS NOT NULL AND md.original_holding_ref IS NULL)
       )
+      -- An outcome whose decision was deleted lands in this branch, and nothing on the row says
+      -- whether its stored +30d is the strategy's return or the account's. Its later windows stay NULL.
+      AND (bo.former_match_decision_id IS NULL OR bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
   ),
   strategy_computed AS (
     SELECT
@@ -3925,9 +3970,10 @@ BEGIN
   strategy_updated AS (
     UPDATE public.bridge_outcomes AS bo
     SET
-      delta_30d           = COALESCE(c.d30,      bo.delta_30d),
-      delta_90d           = COALESCE(c.d90,      bo.delta_90d),
-      delta_180d          = COALESCE(c.d180,     bo.delta_180d),
+      -- A stored delta is kept unless needs_recompute asks for a new measurement.
+      delta_30d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d30,  bo.delta_30d)  ELSE COALESCE(bo.delta_30d,  c.d30)  END,
+      delta_90d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d90,  bo.delta_90d)  ELSE COALESCE(bo.delta_90d,  c.d90)  END,
+      delta_180d          = CASE WHEN bo.needs_recompute THEN COALESCE(c.d180, bo.delta_180d) ELSE COALESCE(bo.delta_180d, c.d180) END,
       estimated_delta_bps = COALESCE(c.est_bps,  bo.estimated_delta_bps),
       estimated_days      = COALESCE(c.est_days, bo.estimated_days),
       needs_recompute     = FALSE,
@@ -3935,8 +3981,11 @@ BEGIN
     FROM strategy_computed c
     WHERE bo.id = c.id
       AND bo.kind = 'allocated'
-      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
-    RETURNING bo.id
+      -- A row picked again is written only when a window that was NULL fills.
+      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE
+           OR (bo.delta_90d IS NULL AND c.d90 IS NOT NULL)
+           OR (bo.delta_180d IS NULL AND c.d180 IS NOT NULL))
+    RETURNING bo.id, bo.allocator_id, bo.delta_30d, bo.delta_90d, bo.delta_180d
   ),
   -- ---------------- holding branch (Phase 176 LEGACYRETIRE, D-03 / D-05) ----------------
   -- Measured PER ACCOUNT, not per symbol: the +30, +90 and +180 day outcome compounds
@@ -3965,10 +4014,8 @@ BEGIN
       AND md.original_strategy_id IS NULL
       AND md.original_holding_ref IS NOT NULL
       AND hp.symbol IS NOT NULL
-      -- bridge_outcomes_allocated_at_check admits only allocated_at inside
-      -- [CURRENT_DATE - 365 days, CURRENT_DATE] and PostgreSQL re-checks it on EVERY
-      -- UPDATE of a row, so touching a row aged past the window raises 23514 and
-      -- aborts this whole statement for every allocator. Such a row is not a candidate.
+      -- The batch stops at 365 days, in all three branches: +180d is long measured by then.
+      -- (Until 20261224056000 the table's own check also raised 23514 on touching an older row.)
       AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)
   ),
   holding_computed AS (
@@ -4007,7 +4054,7 @@ BEGIN
         OR (bo.delta_90d  IS NULL AND hc.d90  IS NOT NULL)
         OR (bo.delta_180d IS NULL AND hc.d180 IS NOT NULL)
       )
-    RETURNING bo.id
+    RETURNING bo.id, bo.allocator_id, bo.delta_30d, bo.delta_90d, bo.delta_180d
   ),
   -- ---------------- voluntary_add branch (NEW — Phase 10 / H2) ----------------
   -- voluntary_add rows: md.kind='voluntary_add', original_* both NULL,
@@ -4027,7 +4074,11 @@ BEGIN
     WHERE bo.kind = 'allocated'
       AND bo.allocated_at IS NOT NULL
       AND bo.allocated_at >= (CURRENT_DATE - '365 days'::interval)
-      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
+      -- Phase 309: a row whose +30d landed is picked again while its +90d or +180d is NULL
+      -- and old enough, as the holding branch does.
+      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE
+           OR (bo.delta_90d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '91 days'::interval))
+           OR (bo.delta_180d IS NULL AND bo.allocated_at <= (CURRENT_DATE - '181 days'::interval)))
       AND md.kind = 'voluntary_add'
       AND md.strategy_id IS NOT NULL
       AND md.original_holding_ref IS NULL
@@ -4047,9 +4098,10 @@ BEGIN
   voluntary_add_updated AS (
     UPDATE public.bridge_outcomes AS bo
     SET
-      delta_30d           = COALESCE(c.d30,      bo.delta_30d),
-      delta_90d           = COALESCE(c.d90,      bo.delta_90d),
-      delta_180d          = COALESCE(c.d180,     bo.delta_180d),
+      -- A stored delta is kept unless needs_recompute asks for a new measurement.
+      delta_30d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d30,  bo.delta_30d)  ELSE COALESCE(bo.delta_30d,  c.d30)  END,
+      delta_90d           = CASE WHEN bo.needs_recompute THEN COALESCE(c.d90,  bo.delta_90d)  ELSE COALESCE(bo.delta_90d,  c.d90)  END,
+      delta_180d          = CASE WHEN bo.needs_recompute THEN COALESCE(c.d180, bo.delta_180d) ELSE COALESCE(bo.delta_180d, c.d180) END,
       estimated_delta_bps = COALESCE(c.est_bps,  bo.estimated_delta_bps),
       estimated_days      = COALESCE(c.est_days, bo.estimated_days),
       needs_recompute     = FALSE,
@@ -4057,16 +4109,48 @@ BEGIN
     FROM voluntary_add_computed c
     WHERE bo.id = c.id
       AND bo.kind = 'allocated'
-      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE)
-    RETURNING bo.id
+      -- A row picked again is written only when a window that was NULL fills.
+      AND (bo.delta_30d IS NULL OR bo.needs_recompute = TRUE
+           OR (bo.delta_90d IS NULL AND c.d90 IS NOT NULL)
+           OR (bo.delta_180d IS NULL AND c.d180 IS NOT NULL))
+    RETURNING bo.id, bo.allocator_id, bo.delta_30d, bo.delta_90d, bo.delta_180d
+  ),
+  -- ---------------- whose match scores to refresh (Phase 309) ----------------
+  -- An allocator with at least one window that went from NULL to a value in this run. `before_run`
+  -- is the table as this statement found it: a data-modifying CTE's changes are not visible
+  -- to the rest of its own statement.
+  landed AS (
+    SELECT u.allocator_id
+    FROM (SELECT * FROM strategy_updated
+          UNION ALL SELECT * FROM holding_updated
+          UNION ALL SELECT * FROM voluntary_add_updated) AS u
+    JOIN public.bridge_outcomes AS before_run ON before_run.id = u.id
+    WHERE (before_run.delta_30d  IS NULL AND u.delta_30d  IS NOT NULL)
+       OR (before_run.delta_90d  IS NULL AND u.delta_90d  IS NOT NULL)
+       OR (before_run.delta_180d IS NULL AND u.delta_180d IS NOT NULL)
   )
   SELECT
     (SELECT COUNT(*)::INT FROM strategy_updated) +
     (SELECT COUNT(*)::INT FROM holding_updated) +
     (SELECT COUNT(*)::INT FROM voluntary_add_updated),
     (SELECT COUNT(*)::INT FROM holding_computed hc
-      WHERE hc.d30 IS NULL AND hc.d90 IS NULL AND hc.d180 IS NULL)
-  INTO v_updated, v_failed;
+      WHERE hc.d30 IS NULL AND hc.d90 IS NULL AND hc.d180 IS NULL),
+    (SELECT array_agg(DISTINCT allocator_id) FROM landed)
+  INTO v_updated, v_failed, v_allocators;
+
+  -- One rescore per allocator. Through the INTERNAL function on purpose: the public
+  -- enqueue_compute_job admits an allocator job only from that allocator or service_role,
+  -- and pg_cron runs this as postgres with no JWT, so it would refuse every one (42501).
+  -- A failed enqueue must not undo the measured outcomes, so it is reported and passed over.
+  FOREACH v_allocator IN ARRAY COALESCE(v_allocators, '{}'::uuid[]) LOOP
+    BEGIN
+      PERFORM public._enqueue_compute_job_internal(
+        NULL::uuid, NULL::uuid, 'rescore_allocator', NULL::text, '{}'::uuid[], NULL::text,
+        NULL::jsonb, v_allocator, NULL::uuid, NULL::timestamptz);
+    EXCEPTION WHEN OTHERS THEN
+      RAISE WARNING 'compute_bridge_outcome_deltas: a rescore_allocator enqueue failed (SQLSTATE %); the outcomes are stored, that allocator''s match scores are not refreshed', SQLSTATE;
+    END;
+  END LOOP;
 
   RETURN QUERY SELECT v_updated, v_failed, v_started;
 END;
@@ -4076,7 +4160,7 @@ $$;
 ALTER FUNCTION "public"."compute_bridge_outcome_deltas"() OWNER TO "postgres";
 
 
-COMMENT ON FUNCTION "public"."compute_bridge_outcome_deltas"() IS 'Daily batch: realized 30/90/180-day deltas for bridge_outcomes where kind=''allocated'' AND (delta_30d IS NULL OR needs_recompute=TRUE). Strategy and voluntary_add rows read strategy_analytics.returns_series through extract_delta; holding rows (Phase 176, D-03/D-05) compound the account''s flow-neutral derived returns through derived_account_return_over and take only allocated_at inside the bridge_outcomes_allocated_at_check window; all three branches take only that window. A holding row stays a candidate while its +90d or +180d is NULL and old enough, and is written only when a NULL window fills or needs_recompute is set: a stored delta is kept. Idempotent - re-run produces no changes once windows populate. A holding row whose three new deltas are all NULL is not written and is counted in failed_count.';
+COMMENT ON FUNCTION "public"."compute_bridge_outcome_deltas"() IS 'Daily batch: realized 30/90/180-day deltas for bridge_outcomes where kind = ''allocated'' and allocated_at is within 365 days. Strategy and voluntary_add rows read strategy_analytics.returns_series through extract_delta; holding rows compound the account''s flow-neutral derived returns through derived_account_return_over (Phase 176). A row stays a candidate while its +30d is NULL, needs_recompute is set, or a matured +90d or +180d is NULL; a stored delta is kept unless needs_recompute is set. A holding row whose three new deltas are all NULL is not written and is counted in failed_count. Each allocator with a window that landed in the run gets one rescore_allocator job (Phase 309).';
 
 
 
@@ -13216,6 +13300,43 @@ $$;
 ALTER FUNCTION "public"."stamp_strategy_draft_edit"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."stamp_strategy_review_version"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  c_not_reviewed CONSTANT text[] := ARRAY[
+    'review_version', 'figures_inputs_changed_at', 'review_note', 'fingerprint', 'draft_edited_at'];
+  v_new jsonb := to_jsonb(NEW);
+  v_old jsonb := to_jsonb(OLD);
+BEGIN
+  IF TG_OP = 'UPDATE' AND NOT (
+       NEW.status = 'pending_review'
+       AND v_new - c_not_reviewed IS DISTINCT FROM v_old - c_not_reviewed) THEN
+    NEW.review_version := OLD.review_version;
+  ELSE
+    NEW.review_version := gen_random_uuid();
+  END IF;
+  NEW.figures_inputs_changed_at := CASE
+    WHEN TG_OP = 'INSERT' THEN NULL
+    WHEN v_new -> 'asset_class' IS DISTINCT FROM v_old -> 'asset_class'
+      OR v_new -> 'returns_denominator_config' IS DISTINCT FROM v_old -> 'returns_denominator_config'
+      OR (v_new ->> 'api_key_id' IS NOT NULL AND v_new ->> 'api_key_id' IS DISTINCT FROM v_old ->> 'api_key_id')
+      THEN clock_timestamp()
+    ELSE OLD.figures_inputs_changed_at
+  END;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."stamp_strategy_review_version"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."stamp_strategy_review_version"() IS 'Draws strategies.review_version anew on insert, on entering review and on any change while in review, and stamps figures_inputs_changed_at. Phase 305.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."strategy_analytics_drop_stale_error_provenance"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO 'public', 'pg_catalog'
@@ -15955,6 +16076,8 @@ CREATE TABLE IF NOT EXISTS "public"."strategies" (
     "asset_class" "text" DEFAULT 'traditional'::"text" NOT NULL,
     "capital_ownership" "text",
     "draft_edited_at" timestamp with time zone,
+    "review_version" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "figures_inputs_changed_at" timestamp with time zone,
     CONSTRAINT "strategies_asset_class_check" CHECK (("asset_class" = ANY (ARRAY['crypto'::"text", 'traditional'::"text"]))),
     CONSTRAINT "strategies_capital_ownership_check" CHECK (("capital_ownership" = ANY (ARRAY['own_capital'::"text", 'team_review'::"text"]))),
     CONSTRAINT "strategies_disclosure_tier_check" CHECK (("disclosure_tier" = ANY (ARRAY['institutional'::"text", 'exploratory'::"text"]))),
@@ -16009,6 +16132,14 @@ COMMENT ON COLUMN "public"."strategies"."capital_ownership" IS 'OWN-03 capital-o
 
 
 COMMENT ON COLUMN "public"."strategies"."draft_edited_at" IS 'When the owner last changed this strategy while it was a draft that had never been submitted. NULL for good once it has left status draft. Written only by stamp_strategy_draft_edit(); read by cleanup_abandoned_wizard_drafts(), which never takes a NULL.';
+
+
+
+COMMENT ON COLUMN "public"."strategies"."review_version" IS 'Which content a review saw. Written by stamp_strategy_review_version() alone; required by the approving UPDATE. Phase 305.';
+
+
+
+COMMENT ON COLUMN "public"."strategies"."figures_inputs_changed_at" IS 'When the linked key, asset class or return basis last changed. Written by stamp_strategy_review_version() alone; an approval needs figures computed later. Phase 305.';
 
 
 
@@ -18725,6 +18856,10 @@ CREATE INDEX "scenarios_allocator_updated_idx" ON "public"."scenarios" USING "bt
 
 
 
+CREATE INDEX "strategies_api_key_idx" ON "public"."strategies" USING "btree" ("api_key_id");
+
+
+
 CREATE INDEX "strategies_fingerprint_gin_idx" ON "public"."strategies" USING "gin" ("fingerprint") WHERE ("fingerprint" IS NOT NULL);
 
 
@@ -18738,6 +18873,10 @@ CREATE UNIQUE INDEX "strategies_user_wizard_session_source_uniq" ON "public"."st
 
 
 COMMENT ON INDEX "public"."strategies_user_wizard_session_source_uniq" IS 'Phase 140.4 / SEAMRIM-03 (review finding C-2). At most one strategies row per (user, wizard_session_id, source) — the double-submit fence for BOTH wizard paths. GUARANTEES: a repeat POST /api/strategies/csv-finalize for the same wizard session raises 23505 and rolls back both the strategies row and the strategy_verifications row (finalize_csv_strategy has no EXCEPTION block), and the pre-existing API-path guarantee is preserved EXACTLY because every API writer sets source=''wizard'' (create_wizard_strategy, add_wizard_composite_key). WHY `source` IS IN THE KEY: src/lib/wizard/localStorage.ts:379-381 restores wizardSessionId UNCONDITIONALLY on source from ONE shared storage key (STORAGE_KEY quantalyze_wizard_state_v1, :51), so an ABANDONED API draft carrying session S is later replayed into the CSV wizard; a two-column (user_id, wizard_session_id) key would make that user''s FIRST legitimate CSV submit collide and — because every retry reuses S — fail PERMANENTLY. Scoping by source removes the cross-source collision at zero cost to the API guarantee. Do NOT "simplify" this back to two columns; strategies.source is NOT NULL so there is no NULL-distinctness hole. user_id LEADS deliberately: wizard_session_id is caller-supplied and a non-tenant-leading unique index is the C-08 cross-tenant leak (see 20260726000225). SUPERSEDES strategies_user_wizard_session_uniq (20260602190000:52-54). Gate: supabase/tests/test_csv_finalize_double_submit.sql.';
+
+
+
+CREATE INDEX "strategy_keys_api_key_idx" ON "public"."strategy_keys" USING "btree" ("api_key_id");
 
 
 
@@ -18998,6 +19137,10 @@ CREATE OR REPLACE TRIGGER "scenarios_drop_erased" BEFORE INSERT ON "public"."sce
 
 
 CREATE OR REPLACE TRIGGER "stamp_strategy_draft_edit_trigger" BEFORE INSERT OR UPDATE ON "public"."strategies" FOR EACH ROW EXECUTE FUNCTION "public"."stamp_strategy_draft_edit"();
+
+
+
+CREATE OR REPLACE TRIGGER "stamp_strategy_review_version_trigger" BEFORE INSERT OR UPDATE ON "public"."strategies" FOR EACH ROW EXECUTE FUNCTION "public"."stamp_strategy_review_version"();
 
 
 
@@ -21627,6 +21770,11 @@ GRANT ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") TO
 
 REVOKE ALL ON FUNCTION "public"."stamp_strategy_draft_edit"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."stamp_strategy_draft_edit"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."stamp_strategy_review_version"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."stamp_strategy_review_version"() TO "service_role";
 
 
 

@@ -217,6 +217,10 @@ async def test_worker_reads_latest_allocator_preferences(monkeypatch):
         "routers.match.score_candidates",
         _capture_score_candidates,
     )
+    async def _engine_on() -> str:
+        return "enabled"
+
+    monkeypatch.setattr("routers.match._engine_is_enabled", _engine_on)
     # Also stub out the empty-universe short-circuit so _score_one_allocator
     # runs. The handler calls _load_candidate_universe() first; we want it
     # to return at least one strategy so the handler proceeds to score.

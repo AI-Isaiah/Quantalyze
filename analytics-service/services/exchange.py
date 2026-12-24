@@ -1631,7 +1631,9 @@ PERMANENT_VALIDATION_ERROR_CODES = frozenset(
 # read it for this code. Do not "fix" this omission.
 
 
-async def validate_key_permissions(exchange: ccxt.Exchange) -> dict[str, Any]:
+async def validate_key_permissions(
+    exchange: ccxt.Exchange, *, stored_key: bool = False
+) -> dict[str, Any]:
     """Validate that the API key is functional using safe read-only operations.
 
     Public shape: ``{valid, read_only, error, error_code, markets_loaded,
@@ -1642,6 +1644,12 @@ async def validate_key_permissions(exchange: ccxt.Exchange) -> dict[str, Any]:
     ``error`` string. Sprint 5 Task 5.8 moved the per-exchange permission
     probes into ``services.key_permissions``; ``read_only`` here is derived
     from the triple as ``read and not trade and not withdraw``.
+
+    ``stored_key=True`` is the re-check of a key that is already stored. An
+    UNREADABLE answer (the venue replied, but not clearly) then leaves
+    ``read_only=None``, "not verified", with no error: such a key was accepted
+    once and an odd answer is no evidence against it. A write right the venue
+    names, and a probe that failed, are treated the same for both.
     """
     from services.key_permissions import detect_permissions
 
@@ -1863,7 +1871,15 @@ async def validate_key_permissions(exchange: ccxt.Exchange) -> dict[str, Any]:
     # fail-CLOSED default as if it were a real probe result.
     result["probe_error"] = bool(probe_error)
 
-    if probe_error:
+    if stored_key and perms.get("unreadable"):
+        logger.warning(
+            "validate_key_permissions: %s gave no readable permission answer for a "
+            "stored key; keeping the key, its rights are NOT verified",
+            exchange.id,
+        )
+        result["read_only"] = None
+        result["probe_error"] = False
+    elif probe_error:
         # DOGFOOD-3: probe_error=True means detect_permissions caught a
         # transient exception and returned the fail-CLOSED default
         # {read:T, trade:T, withdraw:T} (key_permissions.py:60-65). Those
@@ -1879,7 +1895,7 @@ async def validate_key_permissions(exchange: ccxt.Exchange) -> dict[str, Any]:
         )
         result["error_code"] = "PROBE_FAILED"
     elif has_withdraw:
-        result["error"] = "Key has withdrawal permissions. Please use a read-only key."
+        result["error"] = "Key has withdrawal or transfer permissions. Please use a read-only key."
         result["error_code"] = "WITHDRAW_SCOPE"
     elif has_trade:
         result["error"] = "Key has trading permissions. Please use a read-only key."

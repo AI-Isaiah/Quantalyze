@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.124] - 2026-12-23 — Phase 309 FLOWCARRY PR B: a Binance account is read whole, and a composite keeps its aged-out days
+## [0.133.162.129] - 2026-12-23 — Phase 309 FLOWCARRY PR B: a Binance account is read whole, and a composite keeps its aged-out days
 
 Needed before the first Binance key is connected. PROD held no Binance key on 2026-12-22, and its composites are all Deribit, so no stored figure changes. No MT5 figure moves.
 
@@ -19,6 +19,208 @@ Needed before the first Binance key is connected. PROD held no Binance key on 20
 - Closed in `TODOS.md`: `[291-BINANCE-ANCHOR-USDT-ONLY]`, `[274-COMPOSITE-BINANCE-FLOOR]` and `167.2.1.1-BINANCE-FUTURES-WALLET-UNREAD`.
 - Booked: `309-BINANCE-OTHER-WALLETS-UNREAD` (COIN-M, funding, margin and Earn wallets, and a key that can never read futures), `309-COMPOSITE-ANCHOR-WITHOUT-BTC`, `309-COMPOSITE-REMOVED-MEMBER-ROWS` and `309-NEGATIVE-BALANCE-DROPPED`.
 - Not measured: whether Binance lets a key without the futures-trading permission read the futures balance. If it does not, such a key fails loudly on its first poll. Check it on the first key.
+
+## [0.133.162.128] - 2026-12-24 — records: Phase 155.2 LIVEPARITY plans 12 and 13: the three MT5 accounts pass the parity check, and the live pages show the same figures
+
+Records only. No code, no migration, and no shown figure moves.
+
+### Added
+- **The final parity verdict on fresh production data (`155.2-VERDICT.md`).** MM2, MM3 and FX-AI_V each pass Gate A, Gate B and the terminal reading of 2026-11-19. The largest gap is 0.017 of the allowed one. The 31 earlier findings are cleared.
+- **The page check (`155.2-SURFACE-CHECKLIST.md`).** Every page that can be read per account shows the captured figures. The overview page shows the whole book only, so it is recorded as not read.
+- The founder's short steps for plan 14 (`155.2-FOUNDER-STEPS.md`).
+
+### Changed
+- `188-CONTEXT.md` D-14 records the founder's new threshold for nearly empty accounts: a day is left out only when under 1% of the 30-day peak and under 1,000 USD is left. It is a decision record; the change itself ships later.
+- ROADMAP and STATE: Phase 155.2 stands at 16 of 17 plans.
+
+### Notes
+- **Three founder rulings, each with a narrow scope.** FX-AI_V is judged although its open trades set a warning status, so plan 12's binding check still fails for it (deviation D-155.2-CAPTURE-1). Its one day without a stored value, 2026-12-17, is accepted. The pages were read by an agent in a hidden browser and not in the founder's own Chrome.
+- **Still open:** plan 14, the founder's own confirmation. MT5 stays unadvertised and the P-12 freeze stays until it is done.
+- **Two findings from the page check are open.** F-155.2-05: the comparison test marked two scenario figures as withheld that the page rightly shows; its fix follows separately and found no mismatch. F-155.2-06: after "Blank slate" a scenario keeps the coverage window of the draft before it.
+- `TODOS.md` gains `[188-D14-COMPOSITE-RECOMPUTE]`, two private composites to recompute after the new threshold is live.
+
+## [0.133.162.127] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 4dfb11e7
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51511854505`, after the PROD apply of merge `4dfb11e7`: sha256 `1680493f…` → `f9a78971…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 168 → 168, distinct function names 166 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056500_outcome_batch_rescores_and_fills_windows.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.126 → 0.133.162.127.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=382 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51511854505` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51511854505` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.126] - 2026-12-24 — Phase 309 FLOWCARRY: measured outcomes refresh match scores again, and the 90- and 180-day results fill
+
+⚠️ **Merging applies one migration to TEST and then to PROD, with no human stop**, and redeploys the analytics worker.
+
+### Fixed
+
+- **The 90- and 180-day results of strategy and voluntary-add outcomes fill.** The nightly batch took such an outcome only while its 30-day result was empty, so the run that filled it also closed the row. A row is now taken again while a matured window is empty, and a stored result is kept (`20261224056500_outcome_batch_rescores_and_fills_windows.sql`).
+- **A measured outcome refreshes the allocator's match scores again.** `20260419061003` queued one `rescore_allocator` job per allocator; `20260421154030` re-defined the function without that step. It is back for all three branches. It could not be copied: `20260515210300` has since closed `enqueue_compute_job`'s allocator branch to pg_cron, so the batch calls the internal function. A failed enqueue keeps the outcomes and leaves a WARNING in the Postgres log.
+- **A queued rescore stops at the match-engine switch.** `run_rescore_allocator_job` never read it, so a mandate edit was scored while the engine was off. It now ends without scoring when the engine is off, and is retried when the switch cannot be read.
+
+### Tests
+
+- `test_bridge_outcome_deltas_derived.sql` gains the arms `W2` and `Q1` with eleven mutation twins (33 -> 44).
+
+### Notes
+
+- **Not refilled:** an outcome whose decision was deleted. Nothing on the row says whether its 30-day result is the strategy's return or the account's, so its later windows stay empty, as they do today.
+- Outcomes measured before this migration need no backfill; the next nightly run picks them.
+
+## [0.133.162.125] - 2026-12-23 — Phase 308 TRUEPANELS: a loss on the first day counts in match, bridge, simulator and optimiser drawdowns
+
+### Fixed
+- **The maximum drawdown behind the match, bridge, simulator and optimiser scores ignored a loss on the first day.** A record that falls 10%, gains 5% and loses 2% read a worst loss of 2% instead of 10%, because the peak started at the close of the first day. It now starts at the opening wealth, the rule the strategy headline has always used. `_max_drawdown` in `portfolio_optimizer.py` calls the headline's own `_max_drawdown_from_wealth`.
+- The same mistake sat in a second copy in `routers/portfolio.py`, which writes `portfolio_analytics.portfolio_max_drawdown` and feeds the portfolio drawdown alert. That copy is gone and calls the shared function.
+
+### Changed
+- `ENGINE_VERSION` goes from v2.5.0 to v2.6.0, so every allocator is scored again on the first run after the deploy.
+
+### Notes
+- **No stored figure moves because of this today.** Measured on PROD on 2026-12-23: the 21 stored match rows with a drawdown figure give the same drawdown under both rules, the three stored portfolio drawdowns are 7% to 12% while their curves never fell more than 2% below the start, and no optimiser suggestion is stored. The re-score still picks up newer data.
+- **No MT5 figure moves.** A strategy's own drawdown comes from `metrics.py`, which already counted the first day, and no stored match row has an MT5 strategy as candidate or an MT5 balance in its return series.
+- From now on, a portfolio whose record opens with a large loss can get a drawdown alert it did not get before.
+- The three TypeScript places are fixed separately in #1618.
+
+### Tests
+- Two hand-computed cases: the function itself, and the row the portfolio route stores. Each goes red without its fix.
+
+## [0.133.162.124] - 2026-12-24 — Three reviewed changes in one run: exchange keys must prove that they are read-only, outside prices are compared before they are used, and a key without capital says since when
+
+One CI run. Each part was reviewed on its own. No migration, and no shown figure moves.
+
+- **Exchange keys**: a key is accepted only when every right it holds is known to be read-only
+- **#1585**: a key left out for having no capital says since which day (Phase 302, first half)
+- **Price check**: outside prices are compared before they are used, and a difference pages the founder
+
+**Exchange keys.** **No migration. No figure moves (P-12). Stored keys are neither disabled nor removed.** The security page promises that a key which can trade or withdraw is refused, "no exceptions". Running the check showed exceptions (VEN-01, VEN-02).
+
+**#1585.** First half of the founder ruling of 2026-12-21 ("q2-backend"). When the compose leaves a key out of AUM because its account equity is zero or below, the stored entry now says which day that started. Nothing displays the day yet: the line on My allocation ships in PR-B, which waits for #1564 and Phase 155.2.
+
+**Price check.** No migration. No stored close is rewritten and no displayed figure moves.
+
+### Security (Exchange keys)
+- **Binance:** six more write rights refuse the key: margin, options, portfolio margin, FIX trading, internal transfer and universal transfer. Only withdrawals, spot/margin trading and futures were checked. Each of the nine documented switches must be present and off, reading must be on, and a right we do not know refuses the key when it is on.
+- **Bybit:** a read-write key is always refused, whichever rights it lists. One with only Options, Derivatives, Earn, copy trading, fiat or card rights passed as read-only.
+- **OKX, Bybit, Binance:** an empty, missing or unreadable permission answer no longer counts as read-only. OKX must answer exactly `read_only`.
+- **Deribit:** write scopes were refused already. A scope we do not know now refuses the key too.
+
+### Added (#1585)
+- **`day` on every `nonpositive` entry of `payload.key_omissions`** (`allocator_equity_compose.py`, `job_worker.py`). An ISO day, the field and format a `no_capital_exited_keys` entry uses, or `null` when the day is not known. The job works it out from the key's own stored row: it rolls the stored closing balance back through the stored flows and daily P&L to the first day of the last stretch at zero or below.
+- **A day that is not proven is `null`.** The run day, the read time and the last return day are never used in its place. The day is `null` when the row has no closing balance or no daily P&L, still shows capital, holds something dated after the closing balance, never shows capital at all, books a P&L or a withdrawal after the balance was gone, or, for MT5, does not add up to its closing balance.
+
+### Added (Price check)
+- **The nightly benchmark refresh now compares daily closes from several sources** (`services/daily_prices.py`, run after the BTC refresh inside `POST /api/benchmark-refresh`). BTC and ETH: Binance, OKX, Bybit, Coinbase and Kraken, all for the 00:00 UTC close. Gold (GLD), US 10Y (IEF) and the S&P 500: Yahoo and CNBC, for the New York close.
+  - A price counts only when at least two sources agree and they are more than half of those that answered. The agreed price is the median, because one wrong venue moves a mean by its share of the error and does not move a median.
+  - **Limits, set from real history.** Crypto 0.5%: over the 1,000 days to 2026-12-22 no venue was more than 0.28% from the middle price, and the three USDT venues are usually within 0.01% of each other. Listed 0.1%: Yahoo and CNBC gave the same close on all 918 days since April 2023.
+- **ETH, gold, US 10Y and S&P 500 closes are stored every night** in `benchmark_prices`, insert-only. A day that could not be confirmed stays empty and is tried again for 30 nights. No page reads these rows yet.
+- **The founder is paged through Sentry** (source `daily_prices`) when sources disagree, a close cannot be confirmed, a stored close is off, an old day is missing, or fewer than three crypto venues answer. The page names the source. The table is in `docs/runbooks/sentry-triage.md`.
+
+### Changed (Exchange keys)
+- **An answer we cannot read is not called "your key can trade".** Connecting answers `PROBE_FAILED` with a retry, and the text says that the key is not necessarily wrong. At Submit it no longer reads "We could not reach the exchange".
+- **A key that is already stored is not refused because of an odd answer.** The worker marks a key it loaded from the database (`KeySubmissionRequest.stored_key`). An unreadable answer then leaves the rights "not verified" and logs that. A write right the exchange names still refuses a sync the owner starts; Binance and Bybit now name more of them.
+- **The nightly trade sync no longer passes over a stored key that can write in silence.** It read only whether the login works, so a key that gained trading or withdrawal rights passed without a word (SEC-15). It is now logged, and the sync goes on.
+- **Every night the rights of all active, connected OKX, Bybit, Binance and Deribit keys are looked at and counted** (`services/key_rights_sweep.py`), also of keys used only in an allocator's book, which the trade sync never opens. One log line gives the counts per exchange, the rights seen and how many keys could not be verified. It changes no key and alerts nobody. The founder decided that a stored key that can write will no longer be used; that stop is a later change and is switched on only after this count has been zero. A hit is treated as a fault in our check until the exchange's raw answer proves it. MT5 and sFOX keys are counted as not checked.
+- Texts: transfer rights are named beside withdrawal, the Submit refusal no longer claims that the key was read-only earlier, and the Binance steps on /security say to leave every trading, options and transfer box off.
+
+### Tests (Exchange keys)
+- One made-up answer per right and exchange, each switched on alone, plus the unreadable answers and today's truly read-only ones. Both worker flows, the nightly sync and Submit are pinned for a stored key.
+
+### Tests (#1585)
+- `test_derive_allocator_equity_job.py`: the day through the real job and compose for MT5 and Deribit, with and without a return series, after a second emptying, after a broker clears a debit, and on the reverted compose; fourteen shapes that must read `null`; four other reasons that must carry no day. `test_allocator_equity_terminals.py`: the day changes one entry and nothing else. Each rule was removed in turn and its own test went red.
+
+### Tests (Price check)
+- `tests/test_daily_prices.py` runs every source's own answer format with made-up prices: one wrong venue, two against two, one or no answer, a hole, a frozen series, a wrong stored close, a failed database, a deadline.
+
+### Notes (Exchange keys)
+- Sources, all read 2026-12-23: Binance "Get API Key Permission", OKX "Get account configuration", Bybit "Get API Key Information", Deribit "Access scope", sFOX "Authentication".
+- sFOX and MT5 are unchanged. sFOX has no way to ask what a key may do, and its documentation says that a key has the rights of the user who made it.
+- Not proven without a real key: that Binance sends all documented switches for every account type. If it leaves one out, a good key is refused with "try again".
+
+### Notes (#1585)
+- **No figure moves.** AUM, the per-key amounts and their checked sum, returns, flags and every other omission reason are unchanged: 529 payloads composed by 454 existing tests are identical before and after, apart from `day` on the 13 `nonpositive` entries. No MT5 figure can change, so Phase 155.2's freeze does not hold this PR.
+- **Known limit: most accounts emptied from now on will read `null`.** Once a daily NAV mark is stored for a key, its row ends on the last mark, and a mark is never zero. OKX, Bybit, Binance and sFOX rows carry no daily P&L basis either. A day therefore appears only for an MT5 or Deribit key that was never marked. Naming the day for the others needs the per-key derive to store it, which is not in this PR.
+- **Known limit:** on such a key, a position still open when the balance reached zero leaves no trace if nothing was booked afterwards, so the day is the day the balance reached zero.
+- An existing row gets the field at its next compose. No migration.
+
+### Notes (Price check)
+- **BTC is compared, not changed.** It is still written by the first source that answers. Storing the agreed price moves MT5 figures, so it is a separate PR that waits for Phase 155.2, with the factsheet half that reads the new rows.
+- Measured on the 1,000 BTC closes stored since 2024-03-28: 979 equal Binance's close exactly, 21 came from CoinGecko and differ by 0.00% to 0.28%. None is over the limit, so none is reported and none is rewritten.
+- Positions held on a venue keep that venue's own price, because they must match its statement. The ECB euro fixing is an official number and is not averaged.
+- The refresh now answers up to 10 seconds later, inside the 100-second budget of its caller. BTC is stored at the same moment as before.
+- Whether Coinbase, Kraken, Yahoo and CNBC answer from Railway was not measured before the merge. The first night shows it: a silent venue is named.
+
+## [0.133.162.123] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of e5bac138
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51503584832`, after the PROD apply of merge `e5bac138`: sha256 `06fe164e…` → `1680493f…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 168 → 168, distinct function names 166 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056200_blocked_draft_does_not_stop_the_sweep.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.122 → 0.133.162.123.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=381 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51503584832` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51503584832` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.122] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: one user can no longer stop the nightly draft cleanup for everyone
+
+**Merging applies one migration to TEST and then to PROD.** It replaces one function and adds two indexes. No row, policy or grant on a table changes, nothing is deleted by the apply, and no figure moves (P-12).
+
+### Fixed
+- **One draft that cannot be deleted stopped the cleanup for everyone** (`20261224056200_blocked_draft_does_not_stop_the_sweep.sql`). All abandoned drafts went in one DELETE. A row that names a strategy through a foreign key without ON DELETE refuses it, and any signed-in user can write such a row about their own old draft (`allocation_events`). Then no draft and no stored credentials were removed, every night. The cleanup now deletes the drafts one by one and skips only the refused one. Reproduced with two owners; production had no such row.
+- **One user with a very large amount to delete could do the same through the timeout.** The cleanup is one call with 8 seconds, and passing them rolled everything back. On the test lane a draft with 1.2 million key windows takes 3.8 seconds to delete, and a user can insert 50,000 of them in 0.7 seconds. A run now takes at most 50 drafts of one owner, chosen at random, always tries one draft and starts no further one after 4 seconds. A single draft that hits the timeout is kept and named, and what the run did before stays done.
+- **Removing a key no longer reads all of `strategies` and `strategy_keys`.** Neither table had an index on `api_key_id`, so rows of any user made every key removal slower for all. With one user owning nearly all rows the planner still read the whole table, so the cleanup now checks all chosen drafts at once and always uses the index (`enable_seqscan = off` on this function only). With 1.2 million key windows of one user, ten small drafts of another took 5.4 seconds before and take about 0.01 seconds now.
+
+### Added
+- **The cleanup says what it left behind.** `cleanup_abandoned_wizard_drafts()` returns `blocked_drafts` and `stopped_early`. The cron route reports both to Sentry, and also a run that failed completely, which only the server log knew.
+
+### Tests
+- `test_key_lifecycle_tombstone.sql`: `KD-SWEEP-CRON-BLOCKED`, `-BLOCKED-REPORT`, `-OWNER-CAP`, `-CAP-TURN`, `-KEY-INDEX`, `-NO-FULL-READ`, 93 to 99 arms. `test_key_link_race.sql`: `KR10` to `KR13` run the cleanup under a real statement timeout, 9 to 13 arms. New lane fixture `53-fixture-allocation-events.sql`.
+- `scripts/dump-sql-functions.ts`: the ratchet row for `stamp_strategy_review_version` is deleted. The function is in the baseline since the re-dump after 20261224056040.
+- MT5 parity test data: the synthetic `strategies` row carries `review_version` and `figures_inputs_changed_at`, which 20261224056040 added. The real capture reads whole rows and needed no change.
+- Cron route: a blocked draft, an early stop and a failed run are each reported; the old function without the new columns still works.
+
+### Notes
+- An owner with more than 50 old drafts, or very heavy ones, waits more than one night. Nothing limits how many drafts or key windows a user may create; several million old drafts of one account could still make the run fail, and Sentry would then say so.
+- The insert policy of `allocation_events` does not check whose strategy a row names, so a user who knows the id of another user's draft can keep that one draft.
+- The rollback is `supabase/migrations/down/20261224056200-rollback.sql`.
+
+## [0.133.162.121] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 68fd35fc
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51497221696`, after the PROD apply of merge `68fd35fc`: sha256 `205004ed…` → `06fe164e…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 167 → 168, distinct function names 165 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056040_approval_names_the_review_it_saw.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.120 → 0.133.162.121.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=380 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51497221696` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51497221696` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.120] - 2026-12-24 — Phase 305 ACCESSLOCK step 3: a review decision applies to the version and the figures the reviewer saw
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056040_approval_names_the_review_it_saw.sql`). It adds one trigger function, one trigger and two columns. No existing function is replaced and no figure moves (P-12).
+
+### Security
+- **An approval and a rejection name the version of the strategy.** `strategies.review_version` is drawn at random on every submission and on every change while a strategy is in review; only a trigger writes it. The review page sends it back, and the update requires it and that the strategy is still in review. Otherwise the answer is 409, nothing is written or recorded, and the reviewer is asked to reload. Owners can still edit, withdraw or delete a strategy in review.
+- **An approval needs figures that are newer than their inputs.** A change of the key, the asset class, the return basis or the member keys does not recompute by itself. The approval answers 409 until a run that started after the change has finished, and also when the figures were recomputed after the page was opened. For a strategy with figures from a key, that run is the one that builds the returns, also when the key was removed since. For an uploaded file, a run queued before the change counts only if its stored settings are the current ones. A strategy counts as an uploaded file only when its published label says so. For a composite, the figures must be its own computation's.
+- **The refusal names the reason and the next step**, separately for a strategy with a key, one whose key was removed, an uploaded file and a composite.
+
+### Changed
+- **A composite whose finished job was cleaned up is refused again.** The fix of 0.133.162.106 (Phase 294) approved it on figures 30 to 90 days old. This release takes that back: without the job nothing shows which keys and settings the figures use, and an approval has to rest on proof. The way out is to reject with a note: when the owner submits again, a new computation is always queued. No composite was waiting for review on production when this was decided.
+
+### Tests
+- `test_strategy_owner_limits.sql` grows by six arms, 18 → 24, each with a twin. The admin route and the review page have tests for a changed version, a strategy that left review, outdated figures and a missing value.
+- `ARMS_FLOOR` 1478 → 1484; `sql-tests` `ARMS_FLOOR` 925 → 931. One dated `snapshot-only` row waits for the re-dump.
+
+### Notes
+- If the app is deployed before the PROD apply finishes, the admin page shows its error screen and approvals answer 503 until the apply is done. Nothing is published by mistake. If the migration is refused, the merge has to be reverted.
 
 ## [0.133.162.119] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
 

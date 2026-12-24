@@ -4057,7 +4057,7 @@ jobs:
           #   test_api_key_flow_prices.sql                     8
           #   test_api_key_nav_marks.sql                      11
           #   test_api_keys_user_id_immutable.sql              6
-          #   test_bridge_outcome_deltas_derived.sql          14
+          #   test_bridge_outcome_deltas_derived.sql          16
           #   test_bridge_outcomes_decision_delete_cascade.sql   12
           #   test_client_role_timeouts.sql                    6
           #   test_compute_job_attempt_failures.sql            22
@@ -4551,10 +4551,13 @@ jobs:
           #   test_key_lifecycle_tombstone.sql 83 -> 93 (`ALL 93 ARMS EXECUTED`: KD-SWEEP-CRON-OLDER-KEY, -OLDER-MEMBER, -SAME-TIME-KEY,
           #   -SAME-TIME-MEMBER, -SUBMITTED, -EDITED, -WINDOW, -EDITED-WINDOWS, -NEW-KEY, -WORKER-WRITE) and test_key_link_race.sql
           #   8 -> 9 (KR9), so ARMS_FLOOR 888 -> 899.
+          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224056200), no file joined:
+          #   test_key_lifecycle_tombstone.sql 93 -> 99 (`ALL 99 ARMS EXECUTED`: KD-SWEEP-CRON-BLOCKED, -BLOCKED-REPORT, -OWNER-CAP, -CAP-TURN, -KEY-INDEX, -NO-FULL-READ)
+          #   and test_key_link_race.sql 9 -> 13 (`ALL 13 ARMS EXECUTED`: KR10 to KR13, the statement timeout), so ARMS_FLOOR 925 -> 935, counted after the merge lines below.
           # Read off each file's own sentinel, never off this table.
-          #   test_key_lifecycle_tombstone.sql                93
-          #   test_key_link_race.sql                           9
-          #   test_strategy_owner_limits.sql                  18
+          #   test_key_lifecycle_tombstone.sql                99
+          #   test_key_link_race.sql                          13
+          #   test_strategy_owner_limits.sql                  24
           #   test_key_lifecycle_recompute.sql                45
           #   test_authenticated_dollar_columns_revoke.sql    19
           #   test_read_strategy_dollar_figures.sql           25
@@ -4585,8 +4588,12 @@ jobs:
           # Re-measured 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql),
           #   no file joined: test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (OD9 to OD12). ARMS_FLOOR 902 -> 906 (+4).
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030), one file joined: test_strategy_owner_limits.sql, NEW, 18 arms, and test_direct_database_access.sql 14 -> 15, so SENTINEL_FLOOR 50 -> 51 and ARMS_FLOOR 906 -> 925.
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261224056040_approval_names_the_review_it_saw.sql): no file joined; test_strategy_owner_limits.sql 18 -> 24. ARMS_FLOOR 925 -> 931 (+6).
+          # Merged on top of 20261224056040 (test_strategy_owner_limits.sql 18 -> 24): 931 -> 941.
+          # Re-measured 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql),
+          #   no file joined: test_bridge_outcome_deltas_derived.sql grew 14 -> 16 (W2, Q1). ARMS_FLOOR 941 -> 943 (+2).
           SENTINEL_FLOOR=51  # files declaring a sentinel
-          ARMS_FLOOR=925     # 16 + 8 + 11 + 6 + 14 + 12 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 93 + 45 + 15 + 14 + 9 + 18
+          ARMS_FLOOR=943     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 99 + 45 + 15 + 14 + 13 + 24
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
