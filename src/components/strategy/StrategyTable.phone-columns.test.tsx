@@ -325,3 +325,30 @@ describe("StrategyTable — every column on a phone (170.6.1 SC-1)", () => {
     expect(headers[actionsIdx - 1].className).not.toContain("pr-8");
   });
 });
+
+/**
+ * Phase 315: a word cannot break in this table, so an 80-character name without a
+ * space widened the pinned name column to the whole table and hid every figure.
+ * jsdom has no layout: this pins the definite width and the permission to break.
+ */
+describe("StrategyTable: a name without spaces does not take the whole table", () => {
+  it("caps and breaks only the name that has an overlong word", () => {
+    const long = "W".repeat(80);
+    render(
+      <StrategyTable
+        strategies={[
+          makeStrategy("11111111-1111-4111-8111-111111111111", long),
+          makeStrategy("22222222-2222-4222-8222-222222222222", "Alpha Long-Short"),
+        ]}
+        categorySlug="crypto-sma"
+      />,
+    );
+    const capped = screen.getByRole("link", { name: long });
+    expect(capped.className).toContain("@3xl:w-80");
+    expect(capped.querySelector("span")!.className).toContain("[overflow-wrap:anywhere]");
+
+    const ordinary = screen.getByRole("link", { name: "Alpha Long-Short" });
+    expect(ordinary.className).not.toContain("w-80");
+    expect(ordinary.querySelector("span")!.className).toBe("whitespace-nowrap");
+  });
+});

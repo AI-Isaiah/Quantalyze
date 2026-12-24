@@ -170,20 +170,20 @@ describe("CR-02 — the Terms panel describes the strategy, not the unit", () =>
     expect(live).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 
-  it("the Live since row still reports a real backtest gap in BOTH views (the clause is not removed)", async () => {
-    // Declared live date two days BEFORE the native record starts: genuinely backtest.
+  it("a strategy live before its record starts names the day the record starts, in BOTH views", async () => {
+    // Live a week before the native record starts. No day before the live date is in the record, so
+    // "portion before live date is backtest" was wrong here. It is no warning either: plain text.
     const base = pageShapedPayload("api_verified");
     const p = { ...base, startDate: "2022-12-25" } as FactsheetPayload;
     const { container } = render(<FactsheetView payload={p} />);
     await openAdvanced(container);
-    expect(termValue(termsPanel(container), "Live since")).toContain("portion before live date is backtest");
+    const said = "Dec\u00a025,\u00a02022; the record starts Jan\u00a01,\u00a02023";
+    expect(termValue(termsPanel(container), "Live since")).toBe(said);
+    expect(termsPanel(container).querySelector('[style*="warning"]'), "no warning colour").toBeNull();
     toggleUsd(container);
     const usd = termValue(termsPanel(container), "Live since");
-    expect(usd).toContain("portion before live date is backtest");
-    // ...and it names the NATIVE record's start, not the USD series' later one.
-    expect(usd).toContain("observation window starts Jan\u00a01,\u00a02023");
-    // F-11: one day format, no ISO day anywhere in the row (declared start included).
-    expect(usd).toContain("Dec\u00a025,\u00a02022");
+    // It names the NATIVE record's start, not the USD series' later one, and no ISO day (F-11).
+    expect(usd).toBe(said);
     expect(usd).not.toMatch(/\d{4}-\d{2}-\d{2}/);
   });
 });

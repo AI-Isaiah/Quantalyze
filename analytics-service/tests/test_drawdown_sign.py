@@ -43,8 +43,7 @@ def _s(vals: list[float]) -> pd.Series:
     )
 
 
-# The shock sits on day 10 / 20, never day 0: _max_drawdown starts its running
-# max at the first cumulative value, so a day-0 loss is not a drawdown.
+# The shock sits on day 10 / 20; a loss on day 0 has its own test below.
 BOOK_A = [0.0] * 10 + [-0.464] + [0.0] * 29  # book max DD = -0.464
 CAND_A = [0.0] * 10 + [-0.008] + [0.0] * 29  # at add_weight 0.5 the blend day = -0.236
 BOOK_B = [0.001] * 40  # constant yield, max DD 0.0
@@ -62,6 +61,15 @@ def test_fixture_drawdowns_are_the_measured_cases():
     """
     assert _max_drawdown(_s(BOOK_A)) == pytest.approx(-0.464)
     assert _max_drawdown(_s(BOOK_B)) == pytest.approx(0.0)
+
+
+def test_a_loss_on_the_first_day_is_a_drawdown():
+    """By hand: 100 falls to 90, rises to 94.5, falls to 92.61. The money started at 100,
+    so the worst loss is 10%. Measured from the first day's close it read 2% (NUM-01).
+    """
+    assert _max_drawdown(_s([-0.10, 0.05, -0.02])) == pytest.approx(-0.10)
+    # A fall that starts later is measured from its own peak, as before: 110 to 88.
+    assert _max_drawdown(_s([0.10, -0.20, 0.05])) == pytest.approx(-0.20)
 
 
 def test_simulator_shallower_is_positive():

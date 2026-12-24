@@ -46,6 +46,33 @@ describe("WizardChrome — savedAt rendering (hydration safety)", () => {
     expect(screen.queryByText("Not saved yet")).toBeNull();
   });
 
+  it("the CSV wizard claims only the name and asks for the file again after a reload", () => {
+    render(
+      <WizardChrome {...baseProps} source="csv" savedAt={Date.now()}>
+        <div />
+      </WizardChrome>,
+    );
+    expect(screen.queryByText(/Draft saved/)).toBeNull();
+    expect(screen.getByTestId("wizard-saved-at")).toHaveTextContent(
+      /^Name saved · .*after a reload, choose the file again\.$/,
+    );
+  });
+
+  it.each(["metadata", "review", "submit"] as const)(
+    "on the %s step it does not claim that the typed details are saved",
+    (currentStep) => {
+      render(
+        <WizardChrome {...baseProps} currentStep={currentStep} savedAt={Date.now()}>
+          <div />
+        </WizardChrome>,
+      );
+      expect(screen.queryByText(/Draft saved/)).toBeNull();
+      expect(screen.getByTestId("wizard-saved-at")).toHaveTextContent(
+        /^Key saved · .*The strategy details are saved when you submit\.$/,
+      );
+    },
+  );
+
   it("SSR string with savedAt=null matches the markup the client first renders", () => {
     // Pin the regression: if a future patch re-introduces Date.now() into
     // the synchronous-first-render path, the SSR-emitted HTML will encode

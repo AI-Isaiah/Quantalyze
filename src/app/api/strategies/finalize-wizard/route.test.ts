@@ -1306,6 +1306,28 @@ describe("[140.3-03 / SEAMUX-07] the scope probe fails CLOSED on an unreadable 2
     fetchSpy.mockRestore();
   });
 
+  it("an answer the EXCHANGE gave but we could not read does not claim it was out of reach", async () => {
+    const fetchSpy = mockProbeBody({
+      read: true,
+      trade: true,
+      withdraw: true,
+      probe_error: true,
+      unreadable: true,
+      detected_at: "2026-12-23T00:00:00Z",
+    });
+
+    const POST = await importPost();
+    const res = await POST(makeReq(VALID_BODY));
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual(PARSE_MISS_ENVELOPE);
+    // Still fails closed: nothing is submitted on an unverified key.
+    expect(
+      STATE.rpcCalls.find((c) => c.name === "finalize_wizard_strategy"),
+    ).toBeUndefined();
+    fetchSpy.mockRestore();
+  });
+
   it("[153.2-04 / D-14b] a SERVICE-REPORTED probe_error keeps the transient code — it is NOT the parse miss", async () => {
     // ⚠️ RE-CUT, not deleted. This row used to assert the parse miss and this
     // arm were BYTE-IDENTICAL. It now asserts the DISTINCTION, which is the same

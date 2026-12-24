@@ -728,18 +728,11 @@ class TestDaysTheArchiveDoesNotServeAreNeitherWrittenNorDeleted:
         assert band_written == [], f"days the archive does not serve were written: {band_written}"
 
     @pytest.mark.asyncio
-    async def test_a_day_the_stored_marks_own_is_still_written_from_the_marks_not_from_funding(
-        self,
-    ) -> None:
-        """The carve-out, measured (decision for the orchestrator; see 264-REVIEW-FIX.md). Stored
-        marks run daily from today-100, so the marks own every day from the first one and 262's span
-        rule deletes a stale row anywhere in that stretch whatever its age
-        (``test_okx_reach_guard`` ``test_a_stale_gap_row_after_an_old_first_mark_is_deleted``). The
-        write bound therefore does not reach back past the first covered day. The band days are then
-        written, and the value is the MARK step, not the funding-only value: each mark is an
-        observed NAV, so no base is rolled back through the unserved transfer. Expected here is
-        (nav[t] - nav[t-1]) / nav[t-1] from the marks alone, which the funding rows (-1.0 a day)
-        cannot produce."""
+    async def test_a_day_the_stored_marks_own_is_not_written_either(self) -> None:
+        """Phase 309 D-02 reverses the marks carve-out this arm used to pin. Stored marks run daily
+        from today-100. A mark step needs the transfer of its day netted out, and the venue holds one
+        on today-91 that it no longer serves: rewritten, the 5,000 outflow would read as a loss. The
+        band days keep the rows of the last night that read them."""
         cal = Calendar.now()
         marks = [stored_mark(cal, back, 100_000.0 + 10.0 * (100 - back)) for back in range(100, 0, -1)]
         with patch(
@@ -749,11 +742,10 @@ class TestDaysTheArchiveDoesNotServeAreNeitherWrittenNorDeleted:
         assert run.result is not None and run.result.outcome == DispatchOutcome.DONE, run.result
         assert run.marks_reads >= 1, "the derive read the stored marks, so the arm is not vacuous"
         written = {str(r["date"]): float(r["daily_return"]) for r in run.csv_rows}
-        for back in (92, 91):
-            day = day_of(cal, back)
-            assert day in written, f"{day} (a mark-owned band day) was not written"
-            prev_nav = 100_000.0 + 10.0 * (100 - (back + 1))
-            assert written[day] == pytest.approx(10.0 / prev_nav, rel=1e-9), (day, written[day])
+        assert [day_of(cal, back) for back in self.BAND if day_of(cal, back) in written] == []
+        # Non-vacuity: a served marked day is the MARK step, which funding (-1.0 a day) cannot give.
+        served = written[day_of(cal, 60)]
+        assert served == pytest.approx(10.0 / (100_000.0 + 10.0 * 39), rel=1e-9)
 
     @pytest.mark.asyncio
     async def test_a_nan_day_older_than_the_archive_floor_is_not_deleted(self) -> None:

@@ -6,9 +6,10 @@
 -- creates one. The pages and routes keep both rules. The database API answers the same user on its own
 -- terms, so both rules have to hold there too. The KEEP arms hold every legitimate writer open.
 --
--- THE EIGHTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
---   LOCK-PUBLISHED, LOCK-PENDING, KEEP-FORM, LOCK-CATEGORY, KEEP-RENEWAL, LOCK-ACCOUNT, KEEP-ARCHIVE, KEEP-DRAFT, KEEP-SERVER, MEMBERS,
---   APPROVE-CREATE, APPROVE-RPC, APPROVE-SHARE, APPROVE-RESTORE, KEEP-REVOKE,
+-- THE TWENTY-FOUR ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
+--   LOCK-PUBLISHED, LOCK-PENDING, KEEP-FORM, LOCK-CATEGORY, KEEP-RENEWAL, LOCK-ACCOUNT, KEEP-ARCHIVE, VERSION-REINSERT,
+--   VERSION-RESUBMIT, VERSION-EDIT, KEEP-VERSION, INPUTS-CHANGED, KEEP-INPUTS, KEEP-DRAFT,
+--   KEEP-SERVER, MEMBERS, APPROVE-CREATE, APPROVE-RPC, APPROVE-SHARE, APPROVE-RESTORE, KEEP-REVOKE,
 --   APPROVE-BOTH, KEEP-APPROVED, KEEP-NO-USER. Each arm's heading says what it holds.
 --
 -- pgTAP is NOT installed (CLAUDE.md): plain PL/pgSQL with RAISE. One transaction, ending in ROLLBACK,
@@ -17,7 +18,7 @@
 -- Usage: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_strategy_owner_limits.sql
 --
 -- Twin schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/55-fixture-strategy-reviewed-columns.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","supabase/migrations/20261224056020_approval_before_strategy_and_share.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/55-fixture-strategy-reviewed-columns.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20261224056010_reviewed_strategy_columns_locked.sql","supabase/migrations/20261224056020_approval_before_strategy_and_share.sql","supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql"]}
 
 BEGIN;
 
@@ -86,6 +87,12 @@ LANGUAGE sql AS $f$ SELECT pg_temp.ol_run(p_sub, CASE WHEN p_sub IS NULL THEN NU
 CREATE FUNCTION pg_temp.ol_try_as_owner(p_sub uuid, p_sql text) RETURNS text
 LANGUAGE sql AS $f$ SELECT pg_temp.ol_run(p_sub, NULL, p_sql) $f$;
 
+-- The approving UPDATE of /api/admin/strategy-review, with the version the reviewer saw.
+CREATE FUNCTION pg_temp.ol_approve(p_strategy uuid, p_seen uuid) RETURNS text
+LANGUAGE sql AS $f$
+  SELECT pg_temp.ol_run(NULL, NULL, format('UPDATE public.strategies SET status = ''published'', review_note = NULL WHERE id = %L AND status = ''pending_review'' AND review_version = %L', p_strategy, p_seen))
+$f$;
+
 -- The reviewed columns the owner could change after all. NULL when every one was refused by the lock.
 CREATE FUNCTION pg_temp.ol_unlocked(p_owner uuid, p_strategy uuid) RETURNS text
 LANGUAGE sql AS $f$
@@ -108,6 +115,8 @@ DECLARE
   u_waiting   uuid := pg_temp.ol_user('manager', 'newbie', 'newbie', false);
   s_pub    uuid := pg_temp.ol_strategy(u_manager, 'published');
   s_pend   uuid := pg_temp.ol_strategy(u_manager, 'pending_review');
+  s_ver    uuid := pg_temp.ol_strategy(u_manager, 'pending_review');
+  s_arch   uuid := pg_temp.ol_strategy(u_manager, 'archived');
   s_draft  uuid := pg_temp.ol_strategy(u_manager, 'draft');
   s_wait_a uuid := pg_temp.ol_strategy(u_waiting, 'draft');
   s_wait_b uuid := pg_temp.ol_strategy(u_waiting, 'draft');
@@ -118,6 +127,9 @@ DECLARE
   k_shared uuid;
   k_mt5    uuid;
   v_key    uuid;
+  v_seen   uuid;
+  v_at     timestamptz;
+  v_next   timestamptz;
   c_one    uuid;
   c_two    uuid;
   v_bad text;
@@ -208,6 +220,77 @@ BEGIN
         || ' ' || pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET status = ''pending_review'' WHERE id = %L', s_pub));
   IF v_res <> 'ok:1 ok:1 ok:1' THEN
     RAISE EXCEPTION 'TEST FAILED (KEEP-ARCHIVE): archive, change and submit again answered %, expected one row each', v_res;
+  END IF;
+
+  -- ===== ARM VERSION-REINSERT - an approval never meets another strategy that took the same id =====
+  -- RED-UNDER: keep the version the caller inserts.
+  -- RED-UNDER-M: {"arm":"VERSION-REINSERT","apply":[{"kind":"edit","file":"supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","find":"  ELSE\n    NEW.review_version := gen_random_uuid();","replace":"  ELSIF TG_OP = 'UPDATE' THEN\n    NEW.review_version := gen_random_uuid();","occurrences":1}]}
+  -- The owner may choose the id and send the old version along (only this test can know it).
+  SELECT review_version INTO v_seen FROM public.strategies WHERE id = s_ver;
+  v_res := pg_temp.ol_try(u_manager, format('DELETE FROM public.strategies WHERE id = %L', s_ver))
+        || ' ' || pg_temp.ol_try(u_manager, format('INSERT INTO public.strategies (id, user_id, name, status, strategy_types, subtypes, markets, supported_exchanges, source, review_version) VALUES (%L, %L, ''ownerlimits other'', ''pending_review'', ''{}'', ''{}'', ''{}'', ''{binance}'', ''csv'', %L)', s_ver, u_manager, v_seen))
+        || ' ' || pg_temp.ol_approve(s_ver, v_seen);
+  IF v_res <> 'ok:1 ok:1 ok:0' THEN
+    RAISE EXCEPTION 'TEST FAILED (VERSION-REINSERT): delete, insert with the same id and approve with the version of the old one answered %, expected the approval to find no row', v_res;
+  END IF;
+
+  -- ===== ARM VERSION-RESUBMIT - nor one that was withdrawn, changed and submitted again =====
+  -- RED-UNDER: draw no new version when a strategy enters review.
+  -- RED-UNDER-M: {"arm":"VERSION-RESUBMIT","apply":[{"kind":"edit","file":"supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","find":"NEW.status = 'pending_review'\n","replace":"FALSE\n","occurrences":1}]}
+  SELECT review_version INTO v_seen FROM public.strategies WHERE id = s_ver;
+  v_res := pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET status = ''archived'' WHERE id = %L', s_ver))
+        || ' ' || pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET asset_class = ''crypto'' WHERE id = %L', s_ver))
+        || ' ' || pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET status = ''pending_review'', review_version = %L WHERE id = %L', v_seen, s_ver))
+        || ' ' || pg_temp.ol_approve(s_ver, v_seen);
+  IF v_res <> 'ok:1 ok:1 ok:1 ok:0' THEN
+    RAISE EXCEPTION 'TEST FAILED (VERSION-RESUBMIT): withdraw, change, submit again and approve with the old version answered %, expected the approval to find no row', v_res;
+  END IF;
+
+  -- ===== ARM VERSION-EDIT - nor one that was edited while it was in review =====
+  -- RED-UNDER: draw a new version only when the status changes.
+  -- RED-UNDER-M: {"arm":"VERSION-EDIT","apply":[{"kind":"edit","file":"supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","find":"v_new - c_not_reviewed IS DISTINCT FROM v_old - c_not_reviewed","replace":"NEW.status IS DISTINCT FROM OLD.status","occurrences":1}]}
+  SELECT review_version INTO v_seen FROM public.strategies WHERE id = s_ver;
+  v_res := pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET description = ''another text'' WHERE id = %L', s_ver))
+        || ' ' || pg_temp.ol_approve(s_ver, v_seen);
+  IF v_res <> 'ok:1 ok:0' THEN
+    RAISE EXCEPTION 'TEST FAILED (VERSION-EDIT): edit the text and approve with the version from before answered %, expected the approval to find no row', v_res;
+  END IF;
+
+  -- ===== ARM KEEP-VERSION - the bookkeeping of a job is no change: the approval goes through =====
+  -- RED-UNDER: count the fingerprint as content.
+  -- RED-UNDER-M: {"arm":"KEEP-VERSION","apply":[{"kind":"edit","file":"supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","find":"'fingerprint', ","replace":"","occurrences":1}]}
+  SELECT review_version INTO v_seen FROM public.strategies WHERE id = s_ver;
+  v_res := pg_temp.ol_try(NULL, format('UPDATE public.strategies SET fingerprint = ''{"version":1}'' WHERE id = %L', s_ver))
+        || ' ' || pg_temp.ol_approve(s_ver, v_seen);
+  IF v_res <> 'ok:1 ok:1' THEN
+    RAISE EXCEPTION 'TEST FAILED (KEEP-VERSION): a job stored the fingerprint and the approval with the version from before answered %, expected one row each', v_res;
+  END IF;
+
+  -- ===== ARM INPUTS-CHANGED - a change of what the figures are computed from is stamped, whatever the owner sends =====
+  -- RED-UNDER: forget the return basis.
+  -- RED-UNDER-M: {"arm":"INPUTS-CHANGED","apply":[{"kind":"edit","file":"supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","find":"      OR v_new -> 'returns_denominator_config' IS DISTINCT FROM v_old -> 'returns_denominator_config'\n","replace":"","occurrences":1}]}
+  v_bad := NULL;
+  v_at := '2001-01-01';
+  FOREACH v_res IN ARRAY ARRAY['asset_class = ''crypto''', 'returns_denominator_config = ''{"a":1}''', format('api_key_id = %L', k_linked)] LOOP
+    PERFORM pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET %s, figures_inputs_changed_at = ''2000-01-01'' WHERE id = %L', v_res, s_arch));
+    SELECT figures_inputs_changed_at INTO v_next FROM public.strategies WHERE id = s_arch;
+    IF v_next IS NULL OR v_next <= v_at THEN
+      v_bad := concat_ws(', ', v_bad, v_res);
+    END IF;
+    v_at := COALESCE(v_next, v_at);
+  END LOOP;
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (INPUTS-CHANGED): no new figures_inputs_changed_at after: %', v_bad;
+  END IF;
+
+  -- ===== ARM KEEP-INPUTS - a text edit and the removal of a key change no figure =====
+  -- RED-UNDER: count the removal of the key.
+  -- RED-UNDER-M: {"arm":"KEEP-INPUTS","apply":[{"kind":"edit","file":"supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","find":"v_new ->> 'api_key_id' IS NOT NULL AND ","replace":"","occurrences":1}]}
+  v_res := pg_temp.ol_try(u_manager, format('UPDATE public.strategies SET description = ''x'' WHERE id = %L', s_arch))
+        || ' ' || pg_temp.ol_try(NULL, format('UPDATE public.strategies SET api_key_id = NULL WHERE id = %L', s_arch));
+  SELECT figures_inputs_changed_at INTO v_next FROM public.strategies WHERE id = s_arch;
+  IF v_res <> 'ok:1 ok:1' OR v_next IS DISTINCT FROM v_at THEN
+    RAISE EXCEPTION 'TEST FAILED (KEEP-INPUTS): a text edit and a key removal answered % and moved figures_inputs_changed_at from % to %', v_res, v_at, v_next;
   END IF;
 
   -- ===== ARM KEEP-DRAFT - a draft stays open: the wizard and the key card write it as the owner =====
@@ -303,7 +386,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (KEEP-NO-USER): a server insert for an account that waits for approval answered %, expected one row', v_res;
   END IF;
 
-  RAISE NOTICE 'ALL 18 ARMS EXECUTED (LOCK-PUBLISHED, LOCK-PENDING, KEEP-FORM, LOCK-CATEGORY, KEEP-RENEWAL, LOCK-ACCOUNT, KEEP-ARCHIVE, KEEP-DRAFT, KEEP-SERVER, MEMBERS, APPROVE-CREATE, APPROVE-RPC, APPROVE-SHARE, APPROVE-RESTORE, KEEP-REVOKE, APPROVE-BOTH, KEEP-APPROVED, KEEP-NO-USER)';
+  RAISE NOTICE 'ALL 24 ARMS EXECUTED (LOCK-PUBLISHED, LOCK-PENDING, KEEP-FORM, LOCK-CATEGORY, KEEP-RENEWAL, LOCK-ACCOUNT, KEEP-ARCHIVE, VERSION-REINSERT, VERSION-RESUBMIT, VERSION-EDIT, KEEP-VERSION, INPUTS-CHANGED, KEEP-INPUTS, KEEP-DRAFT, KEEP-SERVER, MEMBERS, APPROVE-CREATE, APPROVE-RPC, APPROVE-SHARE, APPROVE-RESTORE, KEEP-REVOKE, APPROVE-BOTH, KEEP-APPROVED, KEEP-NO-USER)';
 END $$;
 
 ROLLBACK;

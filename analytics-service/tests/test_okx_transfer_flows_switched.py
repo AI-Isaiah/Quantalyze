@@ -488,13 +488,11 @@ class TestSwitchedSegmentsHonourTheArchiveFloor:
         band_now = sorted(day for day in points if day in band_days)
         assert band_now == [cal.day(self.STORED_BAND_BACK)], band_now
 
-    async def test_a_band_day_the_stored_marks_own_stays_in_the_segment_as_the_csv_keeps_it(
-        self,
-    ) -> None:
-        """The marks carve-out is shared with the csv seam (``_okx_write_floor``): marks run daily
-        from today-100, so they own every day from the first, and a band day is then written to the
-        csv from the mark step and carried by the segment from the same series. Without this the
-        bound would cut the segment short of the csv rows the marks own."""
+    async def test_a_band_day_the_stored_marks_own_is_bound_like_any_other(self) -> None:
+        """Phase 309 D-02 drops the marks carve-out, in the csv seam and in the segment alike: marks
+        run daily from today-100, and a band day is still neither written nor added to the segment.
+        Both were stored on the nights the archive served the day, and the transfer such a day may
+        hold is no longer readable."""
         cal = Calendar.now()
         marks = [
             StoredMark(
@@ -511,10 +509,11 @@ class TestSwitchedSegmentsHonourTheArchiveFloor:
         run = await self._run(cal, True, marks=marks)
         band_days = {cal.day(back) for back in self.BAND}
         written = _returns(run)
-        assert band_days <= set(written), "the marks own the band days, so the csv writes them"
+        assert cal.day(self.BACK_FLOOR) in written, "the served marked days are written"
+        assert band_days.isdisjoint(written), sorted(written)[:5]
         usd = _unit_segments_of(run, True)["segments"][0]
         in_segment = {p["date"] for p in usd["returns"]}
-        assert band_days <= in_segment, sorted(in_segment)[:5]
+        assert band_days.isdisjoint(in_segment), sorted(in_segment)[:5]
 
 
 class TestSwitchedCoinSegmentHonoursTheArchiveFloor:
@@ -597,7 +596,7 @@ class TestSwitchedCoinSegmentHonoursTheArchiveFloor:
         self, key_mode: bool
     ) -> None:
         """Review 264 round 2, R2-WR-02: the marked twin of the arm above. Daily marks from about
-        today-100 lower the marks carve-out (``_okx_write_floor``) below the band, but the coin
+        today-100 cover the band, but the coin
         returns are native-unit returns the builder computes from the bills walk, never from the
         marks, so the coin bound is the archive floor alone. The founder's keys have a first mark
         older than the bills reach, so without this a band coin point is rewritten every night."""

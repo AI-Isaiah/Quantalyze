@@ -255,6 +255,7 @@ jobs:
           SQL_GATE_REASON: "nightly full corpus (${{ github.event_name }} event, sql-mutation-nightly.yml): the scheduled run that enforces every floor (D-05/D-07)"
         run: |
           set -uo pipefail
+          set +e  # GitHub runs this with `bash -e`: a red run ended before its log was printed (#1661)
           node scripts/mutation-runner/run.mjs > "$RUNNER_LOG" 2>&1
           status=$?
           cat "$RUNNER_LOG"

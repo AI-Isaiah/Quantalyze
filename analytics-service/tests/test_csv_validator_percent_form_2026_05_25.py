@@ -215,3 +215,37 @@ def test_leveraged_decimal_does_not_auto_normalize_or_reject() -> None:
     assert any(abs(v + 1.5) < 1e-9 for v in series_values), (
         "Original -1.5 leverage day must survive untouched in the series"
     )
+
+
+# ---------------------------------------------------------------------------
+# Phase 315: the wizard's preview step can only say what reaches it, and the one
+# object that does is `preview`. The top-level `info_flags` stops at the adapter.
+# ---------------------------------------------------------------------------
+
+def _preview_rules(returns: list[float]) -> list[str]:
+    dates = pd.date_range("2024-01-01", periods=len(returns), freq="D").strftime("%Y-%m-%d")
+    result = validate_csv(
+        _csv_bytes(pd.DataFrame({"date": list(dates), "daily_return": returns})),
+        "daily_returns",
+    )
+    assert result["ok"] is True, result.get("errors")
+    rules: list[str] = result["preview"]["info_rules"]
+    return rules
+
+
+def test_the_preview_says_that_percent_figures_were_divided() -> None:
+    assert _preview_rules([-3.0, 2.0, -1.0, 1.5]) == ["auto_normalized_percent_form"]
+
+
+def test_the_preview_says_that_a_day_lost_everything_and_the_file_still_passes() -> None:
+    # Accepted on purpose (leveraged accounts); see the bound in SCHEMAS.
+    assert _preview_rules([0.01, -0.02, -1.5, 0.03, 0.01]) == ["daily_return_total_loss"]
+
+
+def test_an_ordinary_file_gets_no_note() -> None:
+    assert _preview_rules([0.01, -0.02, 0.015, 0.03, 0.01]) == []
+
+
+def test_a_percent_file_never_reads_as_a_total_loss() -> None:
+    # -99 is -99%, not a day past -100%.
+    assert _preview_rules([-99.0, 2.0, -1.0, 1.5]) == ["auto_normalized_percent_form"]

@@ -47,7 +47,7 @@ from services.metrics import (
     total_return_from_equity,
 )
 from services.portfolio_metrics import compute_mwr, compute_period_returns
-from services.portfolio_optimizer import find_improvement_candidates, generate_narrative
+from services.portfolio_optimizer import _max_drawdown, find_improvement_candidates, generate_narrative
 from services.portfolio_risk import (
     compute_attribution,
     compute_avg_pairwise_correlation_with_pairs,
@@ -1139,9 +1139,7 @@ async def _compute_portfolio_analytics(portfolio_id: str) -> dict[str, Any]:
         )
         vol_status = "insufficient_history" if sharpe_status == "insufficient_history" else "ok"
 
-        running_max = cumulative.cummax()
-        drawdown = (cumulative - running_max) / running_max
-        max_drawdown = _safe_float(float(drawdown.min()))
+        max_drawdown = _max_drawdown(portfolio_returns_series)
 
         # Narrative — pass enriched payload for monthly breakdown + optimizer sentence
         analytics_payload: dict[str, Any] = {

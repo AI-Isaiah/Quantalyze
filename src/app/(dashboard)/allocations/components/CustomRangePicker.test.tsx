@@ -866,3 +866,31 @@ describe("CustomRangePicker", () => {
     expect(liveRegion!.textContent ?? "").toBe("");
   });
 });
+
+// Phase 315: at 390px a 520px column sat in a panel that hid its overflow, so the second month,
+// the end date and Apply were off the screen. jsdom has no layout, so this pins the two causes:
+// no width floor below 640px, and the only visible month carries both month buttons.
+describe("CustomRangePicker on a phone", () => {
+  it("sets no width floor below 640px and lets the one visible month page both ways", () => {
+    const { getByRole, getAllByLabelText } = render(
+      <CustomRangePicker
+        isOpen
+        onClose={() => {}}
+        onApply={() => {}}
+        min={new Date(2024, 0, 1)}
+        max={new Date(2024, 5, 30)}
+      />,
+    );
+    const dialog = getByRole("dialog", { name: "Custom date range" });
+    const floors = [dialog, ...dialog.querySelectorAll<HTMLElement>("*")].filter(
+      (el) => el.style.minWidth !== "" || /(^|\s)min-w-\[/.test(el.className),
+    );
+    expect(floors).toEqual([]);
+
+    const first = getAllByLabelText("Previous month")[0].parentElement?.parentElement;
+    expect(first?.className).not.toMatch(/(^|\s)hidden(\s|$)/);
+    expect(first?.querySelector('[aria-label="Next month"]')).not.toBeNull();
+    const second = getAllByLabelText("Next month")[1].parentElement?.parentElement;
+    expect(second?.className).toMatch(/(^|\s)hidden(\s|$)/);
+  });
+});

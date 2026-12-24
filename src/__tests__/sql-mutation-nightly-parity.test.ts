@@ -27,7 +27,9 @@
  * Text-only on purpose: no child process, no environment read.
  */
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -181,8 +183,9 @@ function parityViolations(ciText: string, nightlyText: string): string[] {
       continue;
     }
     if (c.key === MUTATE_STEP_NAME) {
-      const want = `set -uo pipefail\n${fullTail(c.run)}`;
-      if (n.run !== want) out.push(`step "${c.key}": run: is not "set -uo pipefail" plus ci.yml's FULL tail, byte for byte`);
+      // ci.yml's two `set` lines, then its FULL tail.
+      const want = `${c.run.split("\n").slice(0, 2).join("\n")}\n${fullTail(c.run)}`;
+      if (n.run !== want) out.push(`step "${c.key}": run: is not ci.yml's two "set" lines plus its FULL tail, byte for byte`);
       if ((n.run ?? "").includes("--subset-from")) out.push(`step "${c.key}": the nightly mutate block carries --subset-from; it must run FULL only`);
     } else if (n.run !== c.run) {
       out.push(`step "${c.key}": run: differs from ci.yml ${CI_JOB}'s step of the same name`);
@@ -326,6 +329,27 @@ describe("sql-mutation-nightly.yml: copied steps stay byte-equal to ci.yml sql-m
       if (s.name && s.uses === null) expect(s.run, s.key).toBeTruthy();
     }
     expect(stepByKey(nightly, ASSERT_STEP_NAME)?.run).toContain("scope-reason:");
+  });
+
+  // GitHub runs a step with `bash -e`. #1661 was red without a reason: the step ended before `cat`.
+  it.each(["full", "subset"])("a red runner's report is printed, and the step keeps its status (%s)", (mode) => {
+    const step = stepByKey(parseSteps(jobSlice(CI_TEXT, CI_JOB)), MUTATE_STEP_NAME);
+    const dir = mkdtempSync(join(tmpdir(), "mutate-step-"));
+    try {
+      writeFileSync(join(dir, "node"), "#!/bin/sh\necho THE-REPORT\nexit 3\n");
+      chmodSync(join(dir, "node"), 0o755);
+      const r = spawnSync("bash", ["-e", "-c", step!.run!], {
+        encoding: "utf8",
+        env: {
+          ...process.env, PATH: `${dir}:${process.env.PATH}`, RUNNER_LOG: join(dir, "log"), RUNNER_TEMP: dir,
+          SQL_GATE_MODE: mode, SQL_GATE_FILES: "supabase/tests/a.sql", GITHUB_EVENT_NAME: "pull_request",
+        },
+      });
+      expect(r.stdout).toContain("THE-REPORT");
+      expect(r.status).toBe(3);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("is in step on the real files", () => {

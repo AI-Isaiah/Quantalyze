@@ -569,6 +569,9 @@ async def get_key_permissions(
         # "key actually revoked / read missing". Defaults to False so a
         # successful probe stays explicit. See key_permissions._FAIL_CLOSED.
         "probe_error": bool(perms.get("probe_error", False)),
+        # Set only when the venue DID answer, but not clearly: the finalize route
+        # then does not claim the exchange was out of reach.
+        **({"unreadable": True} if perms.get("unreadable") else {}),
         "detected_at": datetime.now(timezone.utc).isoformat(),
     }
 

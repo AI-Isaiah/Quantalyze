@@ -97,3 +97,8 @@ describe("/admin/usage session heatmap", () => {
     ]);
   });
 });
+
+it("names events and panels in words, never by their internal ids (Phase 315)", async () => {
+  const { container } = render(await AdminUsagePage());
+  expect(container.textContent).not.toMatch(/[a-z]+_[a-z]+/);
+});

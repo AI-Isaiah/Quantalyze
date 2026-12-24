@@ -141,6 +141,7 @@ from services.exchange import (
     daily_pnl_read_verdict,
     get_and_clear_last_dq_flags,
     get_and_clear_last_okx_ccy_price,
+    get_and_clear_last_account_empty,
     get_and_clear_last_okx_ccy_share,
     get_and_clear_last_okx_transfer_read,
     get_and_clear_last_unit_switch_read,
@@ -6834,7 +6835,7 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
     - the OKX write floor and the coin floor in ``run_derive_broker_dailies_job``
       (``_okx_archive_floor``, then ``_okx_write_floor`` and ``coin_floor=``);
     - the covered-from check in the same function, through ``_okx_write_floor`` (not a direct call
-      since Phase 274; ``min(floor, covered_from)`` gives the same verdict on OKX);
+      since Phase 274, and since 309 with no marks carve-out: a marks-owned day is bound by it too);
     - the archive job seam: ``okx_archive_job`` imports this name and ``_live_reference`` sets
       ``flow_window_first_day`` from it. Patching ``services.job_worker._okx_archive_floor_day``
       does not reach that binding."""
@@ -6846,8 +6847,8 @@ def _binance_write_floor_day(now_utc: datetime) -> str:
     """274 review CR-01 / R2-H1: the first UTC day a Binance derive may write or name, as an ISO day.
 
     The income walk's first UTC day (``binance_income_walk_start_ms`` with ``since_ms`` None, read
-    at call time). It is Binance's counterpart of ``_okx_archive_floor_day``, with NO marks
-    carve-out. Its reason is the founder's rule that stored older rows survive: the realized read
+    at call time). It is Binance's counterpart of ``_okx_archive_floor_day``.
+    Its reason is the founder's rule that stored older rows survive: the realized read
     cannot see a day older than the 85-day income reach, so the derive never rewrites or names a
     stored row older than it, and a Binance key's older stored rows stay independent of whether
     the venue serves deposit history that far back (unverified, no key can measure it).
@@ -6863,6 +6864,103 @@ def _binance_write_floor_day(now_utc: datetime) -> str:
     walk_day = datetime.fromtimestamp(start_ms // 1000, tz=timezone.utc).date().isoformat()
     flow_floor = flow_retention_floor("binance", now_utc)
     return walk_day if flow_floor is None else max(walk_day, flow_floor.date().isoformat())
+
+
+def _bybit_write_floor_day(now_utc: datetime) -> str:
+    """309 FLOWCARRY D-01: the first UTC day a Bybit derive reads WHOLE, as an ISO day.
+
+    The closed-P&L walk and the funding walk both start at the wall clock minus their lookback, so
+    the day they start in is read only from that time on. Written, its row would be recomputed from
+    part of the day, and the next night it is out of reach and stays wrong. So the floor is the day
+    after. ``now_utc`` is a clock taken after the fetch, so it errs late, which only keeps a stored
+    row. The transfers are read from midnight (``flow_retention_floor``), and are never the bound
+    unless that retention is made shorter than the walk."""
+    from services.funding_fetch import BYBIT_FUNDING_DEFAULT_LOOKBACK_DAYS
+    from services.nav_twr import flow_retention_floor
+
+    lookback = min(
+        exchange_module.BYBIT_DAILY_PNL_LOOKBACK_DAYS, BYBIT_FUNDING_DEFAULT_LOOKBACK_DAYS
+    )
+    walk_day = (now_utc - timedelta(days=lookback)).date() + timedelta(days=1)
+    flow_floor = flow_retention_floor("bybit", now_utc)
+    return (walk_day if flow_floor is None else max(walk_day, flow_floor.date())).isoformat()
+
+
+class _StoredFlow(NamedTuple):
+    """One entry of a key's stored ``key_inputs.flows``. ``own_day`` is the day the venue dates the
+    flow: ``placed_from`` when ``apply_marks`` rule 10 moved the entry into a mark's day, and the
+    entry's own ``utc_day_iso`` otherwise."""
+
+    flow: ExternalFlow
+    own_day: str
+
+
+def _parse_stored_flows(payload: object) -> list[_StoredFlow]:
+    """The stored flows of a ``key_inputs`` payload, the ones held out after the last mark included;
+    ``[]`` when there is no row. An entry that
+    cannot be read raises ``NavReconstructionError``: dropping it would lose the flow for good."""
+    from services.external_flows import ExternalFlow, validate_flow_shape
+    from services.nav_twr import NavReconstructionError
+
+    if not isinstance(payload, dict):
+        return []
+    try:
+        return [
+            _StoredFlow(
+                validate_flow_shape(
+                    ExternalFlow(
+                        utc_day_iso=str(entry["utc_day_iso"]),
+                        usd_signed=float(entry["usd_signed"]),
+                    )
+                ),
+                date.fromisoformat(
+                    str(entry.get("placed_from") or entry["utc_day_iso"])
+                ).isoformat(),
+            )
+            for entry in [*(payload.get("flows") or []), *(payload.get("held_out_flows") or [])]
+        ]
+    except (KeyError, TypeError, ValueError, AttributeError):
+        raise NavReconstructionError("a stored key_inputs flow is unreadable") from None
+
+
+def _flows_to_carry(
+    stored: Sequence[_StoredFlow],
+    floor_day: str,
+    first_row_day: str | None,
+    first_mark_day: str | None,
+) -> tuple[list[_StoredFlow], list[_StoredFlow]]:
+    """309 FLOWCARRY D-03, D-07: the stored flows the next ``key_inputs`` row must keep, because
+    the venue no longer serves their day in full while the returns derived with them stay stored.
+
+    Keyed on ``own_day``. A flow made on the floor day before a mark's read is stored on the day
+    BEFORE the floor, and the venue still serves it: carried by its stored day it would count twice.
+    Entries that share an own day are kept or left together.
+
+    The first list is stated in ``flows``. A flow before the key's first stored return day is not in
+    it, as it drops out today when it ages: the compose blocks a book on it (``out_of_window_flow``),
+    and stated it would block for ever. The exception is the compose's own: a net deposit on the day
+    before that first day.
+
+    The second list is what that rule leaves out from the first mark on. The base of a later mark
+    still needs it (a key that opened on its first mark day has no return until its second mark), so
+    the marks get it and the row keeps it apart, in ``held_out_flows``."""
+    below = [s for s in stored if s.own_day < floor_day]
+    outside = {s.own_day for s in below}
+    if first_row_day is not None:
+        net: dict[str, float] = {}
+        for s in below:
+            net[s.flow.utc_day_iso] = net.get(s.flow.utc_day_iso, 0.0) + s.flow.usd_signed
+        eve = (date.fromisoformat(first_row_day) - timedelta(days=1)).isoformat()
+        outside = {
+            s.own_day
+            for s in below
+            if s.flow.utc_day_iso < eve or (s.flow.utc_day_iso == eve and net[eve] <= 0.0)
+        }
+    apart = {d for d in outside if first_mark_day is not None and d >= first_mark_day}
+    return (
+        [s for s in below if s.own_day not in outside],
+        [s for s in below if s.own_day in apart],
+    )
 
 
 def _binance_series_clip_day(
@@ -7457,13 +7555,12 @@ def _unit_segments_payload(
     ``unpriced_days`` names the coin days that formed a native return but have no priced headline
     day. The two segments are never chained; each carries its own unit.
 
-    ``write_floor`` (review 264 round 2, R2-WR-01): the OKX write floor, marks carve-out included, the
-    bound ``final_returns`` already arrives under. The stored mixed-day labels are carried up to it,
+    ``write_floor`` (review 264 round 2, R2-WR-01): the OKX write floor, the bound
+    ``final_returns`` already arrives under. The stored mixed-day labels are carried up to it,
     so an estimated day in the band, which ``final_days`` no longer holds, keeps its label.
 
-    ``coin_floor`` (review 264 round 1 topic D, round 2 R2-WR-02): the archive floor WITHOUT the marks
-    carve-out. The coin returns come straight from the builder, which reads the same bills window and
-    so never sees a day between its reach and the archive floor, whatever marks cover; those fresh
+    ``coin_floor`` (review 264 round 1 topic D, round 2 R2-WR-02): the archive floor. The coin
+    returns come straight from the builder, which reads the same bills window and so never sees a day between its reach and the archive floor, whatever marks cover; those fresh
     coin points are dropped, so a stored point in that band carries (``_carry_older_points``) instead
     of being rebuilt each night from a read that cannot see it.
 
@@ -8012,6 +8109,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # SAME balance response the equity anchor was read from (drained right after that read); it
     # stands in for holdings history a key does not have.
     _okx_ccy_share: dict[str, float] | None = None
+    # 293 (D1): this derive's own read PROVED that the account holds nothing. Set per venue.
+    _account_empty = False
     # WR-01: the live USD price per coin from the same response, the price the coin anchor is
     # converted at (the live equity is a live-price figure; yesterday's close is not its price).
     _okx_ccy_price: dict[str, float] | None = None
@@ -9254,6 +9353,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
 
             equity = account_state.collapsed_equity_usd
             balance_error = account_state.balance_error
+            # The balance map carries only what the venue sent, so a missing field is no proof.
+            _account_empty = (
+                equity == 0.0
+                and account_state.native_balance.keys() == account_state.native_equity.keys()
+                and not any(account_state.native_balance.values())
+            )
             open_unrealized_usd = account_state.collapsed_upnl_usd
             upnl_unreadable = account_state.upnl_unreadable
             # Phase 263 SC-4: store the summaries read's mark NOW, before the empty-ledger, crawl,
@@ -11466,6 +11571,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             equity = _mt5_equity
             balance_error = False
             open_unrealized_usd = _mt5_equity - _mt5_balance
+            _account_empty = _mt5_equity == 0.0 and _mt5_balance == 0.0
             upnl_unreadable = False
             _stored_nav_mark, _nav_mark_refusal = await _write_nav_mark_for_this_derive()
             _nav_mark_written_early = True
@@ -11791,6 +11897,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         timeout=_BROKER_CRAWL_TIMEOUT_S,
                     )
                 )
+                _account_empty = get_and_clear_last_account_empty()
                 # 167.2.1.1.1 D-03: the instant this equity read finished is the mark's read time.
                 _mark_read_at = _utc_now()
                 if _eur_rate_source is not None and _eur_rate_source.state == "unreadable":
@@ -13040,6 +13147,92 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # Every other strategy, a configured ccxt, MT5 or sFOX one included, returns NAV changes and
     # takes the returns roll. Nothing is excluded and no exclusion flag exists.
     _applied_marks: MarkedSeries | None = None
+
+    # ── 309 FLOWCARRY — ONE FLOOR FOR ROWS AND FLOWS. ────────────────────────────────────────
+    # The write floor is the first UTC day this derive read whole. A day at or after it is the
+    # venue's. A day before it is the stored book's: no row dated there is written or deleted, and
+    # its flows come from the key's stored row, because every derive replaces that row and the
+    # returns the flows belong to stay. None for a venue whose whole history is read every time.
+    # Review 264 WR-02 / 263 WR-01: OKX's floor is the bills archive's floor, not the 93-day reach:
+    # the 1-3 days between are never served, so written they would come from funding alone.
+    # 309 D-02: a day the marks own is bound by it too. The marks carve-out that was here
+    # (``min(floor, covered_from)``) rewrote such a day for ever, and once a transfer on it aged out
+    # of the bills the deposit became that day's return.
+    _okx_archive_floor: str | None = (
+        _okx_archive_floor_day(_utc_now()) if venue == "okx" else None
+    )
+    _okx_write_floor: str | None = _okx_archive_floor
+    if venue == "binance":
+        _okx_write_floor = _binance_write_floor_day(_utc_now())
+    elif venue == "bybit":
+        _okx_write_floor = _bybit_write_floor_day(_utc_now())
+    # Entries ``apply_marks`` rule 10 moved, with the venue's own day of the flow they moved.
+    _placed_moves: list[_StoredFlow] = []
+    _carried_flows: list[_StoredFlow] = []
+    # Flows the row keeps apart from ``flows``: those dated after the last mark, which no level holds
+    # until a later mark, when the venue may no longer serve them, and those before the first return.
+    _held_out_flows: list[_StoredFlow] = []
+    _apart_flows: list[_StoredFlow] = []
+    if _okx_write_floor is not None:
+        _flow_key_id = str(ctx.key_row["id"])
+
+        def _read_stored_key_inputs() -> object:
+            res = (
+                ctx.supabase.table("allocator_equity_derived")
+                .select("payload")
+                .eq("allocator_id", ctx.key_row["user_id"])
+                .eq("kind", "key_inputs:" + _flow_key_id)
+                .maybe_single()
+                .execute()
+            )
+            row = getattr(res, "data", None)
+            return row.get("payload") if isinstance(row, dict) else None
+
+        def _read_first_row_day(axis: str, axis_id: str) -> str | None:
+            res = (
+                ctx.supabase.table("csv_daily_returns")
+                .select("date")
+                .eq(axis, axis_id)
+                .order("date")
+                .limit(1)
+                .execute()
+            )
+            rows = cast("list[dict[str, Any]]", res.data or [])
+            return str(rows[0]["date"]) if rows else None
+
+        # A failed read propagates and the job retries: writing the row without its older flows
+        # would lose them for good.
+        try:
+            _stored_inputs = await db_read_with_retry(_read_stored_key_inputs)
+            _stored_flows = _parse_stored_flows(_stored_inputs)
+        except NavReconstructionError as exc:
+            return await _dispose_broker_nav_error(
+                exc,
+                stamp_detail="This account's stored deposits and withdrawals could not be read.",
+                result_detail="derive_broker_dailies: stored flows unreadable — ",
+            )
+        if any(_s.own_day < _okx_write_floor for _s in _stored_flows):
+            _carried_flows, _apart_flows = _flows_to_carry(
+                _stored_flows,
+                _okx_write_floor,
+                await db_read_with_retry(lambda: _read_first_row_day("api_key_id", _flow_key_id)),
+                _stored_inputs.get("marks_since") if isinstance(_stored_inputs, dict) else None,
+            )
+            _held_out_flows = _apart_flows
+        if _carried_flows or _apart_flows:
+            # One day has one source: the venue may still serve part of the day before the floor.
+            _carried_days = {_s.own_day for _s in [*_carried_flows, *_apart_flows]}
+            external_flows = [
+                _f for _f in (external_flows or []) if _f.utc_day_iso not in _carried_days
+            ]
+            _event_flow_instants = [
+                _fi for _fi in _event_flow_instants if _fi.day not in _carried_days
+            ]
+            logger.info(
+                "derive_broker_dailies: stored flows older than the read window carried "
+                "(flows=%d apart=%d floor=%s mode=%s)",
+                len(_carried_flows), len(_apart_flows), _okx_write_floor, "key" if is_key_mode else "strategy",
+            )
     # CR-03: the first day after the last applied mark when the series stops before the day this
     # derive labels (a refusal streak, a venue state no mark can be taken in). None while current.
     _marks_trailing_since: str | None = None
@@ -13314,7 +13507,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     _apply_flows = _iso_day_amounts(_flows_series)
                     _apply_instants = _event_flow_instants
                 else:
-                    for _xf in external_flows or []:
+                    # A carried flow already sits on the day it counts on, so it has no instant.
+                    for _xf in [
+                        *(external_flows or []),
+                        *(_s.flow for _s in [*_carried_flows, *_apart_flows]),
+                    ]:
                         _apply_flows[_xf.utc_day_iso] = _apply_flows.get(
                             _xf.utc_day_iso, 0.0
                         ) + float(_xf.usd_signed)
@@ -13494,29 +13691,43 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                             fill_value=0.0,
                         )
                 else:
-                    _moved_flows = list(external_flows or [])
                     for _mv_day, _mv_amount in _applied_marks.flow_moves.items():
-                        _moved_flows.append(_ExternalFlowMv(_mv_day, _mv_amount))
+                        _mv_own_day = (date.fromisoformat(_mv_day) + timedelta(days=1)).isoformat()
+                        _placed_moves.append(
+                            _StoredFlow(_ExternalFlowMv(_mv_day, _mv_amount), _mv_own_day)
+                        )
                         # What leaves the read day is the amount the day aggregate stored there;
                         # nothing leaves when no stored flow carries the moved one (its own-day
                         # close was not stored yet).
                         _mv_out = _applied_marks.flow_moves_out[_mv_day]
                         if _mv_out != 0.0:
-                            _moved_flows.append(
-                                _ExternalFlowMv(
-                                    (date.fromisoformat(_mv_day) + timedelta(days=1)).isoformat(),
-                                    -_mv_out,
-                                )
+                            _placed_moves.append(
+                                _StoredFlow(_ExternalFlowMv(_mv_own_day, -_mv_out), _mv_own_day)
                             )
-                    external_flows = _moved_flows
             if _applied_marks.held_out_flow_days:
                 # A flow dated after the last mark day is in no base and no numerator, so it
                 # is left out of this derive's stored flows and enters the next derive's
                 # (plan 03 rule 9). Stored, it would sit past the terminal day and read as
                 # ``out_of_window_flow``.
                 _held_out = frozenset(_applied_marks.held_out_flow_days)
+                if _okx_write_floor is not None:
+                    _held_out_flows = _apart_flows + [
+                        _s
+                        for _s in [
+                            *(_StoredFlow(_f, _f.utc_day_iso) for _f in (external_flows or [])),
+                            *_placed_moves,
+                            *_carried_flows,
+                        ]
+                        if _s.flow.utc_day_iso in _held_out
+                    ]
+                    _carried_flows = [
+                        _s for _s in _carried_flows if _s.flow.utc_day_iso not in _held_out
+                    ]
                 external_flows = [
                     _f for _f in (external_flows or []) if _f.utc_day_iso not in _held_out
+                ]
+                _placed_moves = [
+                    _s for _s in _placed_moves if _s.flow.utc_day_iso not in _held_out
                 ]
             if _key_writer_basis_pnl is not None and _composed_flows_usd is not None:
                 # The writer basis after the start is NOT the realized day P&L (the realized
@@ -13570,32 +13781,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _moved_counts.on_last_mark, "key" if is_key_mode else "strategy",
             )
 
-    # Review 264 WR-02 and round 1 topic C: for OKX nothing older than the bills archive's floor is
-    # written to the csv (see the write bound below) and none of it enters the switched
-    # ``unit_segments`` record as a NEW point. The marks carve-out is the same for both: the marks
-    # own every day from their first covered day (D-05), those rows come from the stored marks, not
-    # from the bills walk, and the span block below deletes a stale row in that stretch whatever its
-    # age, so the bound never reaches back past the first covered day. A band day a mark wrote to
-    # the csv may therefore be in the segment too (the mark step, an observed NAV). A band point the
-    # stored record already holds is not touched either way: ``_carry_older_points`` keeps every
-    # stored point dated before the first fresh one. Round 2 R2-WR-02: the COIN points are the
-    # exception, bounded by the archive floor alone (``_okx_archive_floor``): the builder computes
-    # them from the bills walk, never from the marks, so a carve-out that lowers the floor does not
-    # make the band's coin days observable.
-    _okx_archive_floor: str | None = (
-        _okx_archive_floor_day(_utc_now()) if venue == "okx" else None
-    )
-    _okx_write_floor = _okx_archive_floor
-    if _okx_write_floor is not None and _applied_marks is not None and (
-        _applied_marks.covered_from is not None
-    ):
-        _okx_write_floor = min(_okx_write_floor, _applied_marks.covered_from)
-    if venue == "binance":
-        # 274 review R2-H1: Binance's floor is the income walk's first day, and the marks carve-out
-        # above (OKX only) does NOT apply, so a marks-owned day older than it keeps its stored row.
-        # CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10]): the floor used to be
-        # the flow-floor date; flows are fetched from history again, so it is the walk's first day.
-        _okx_write_floor = _binance_write_floor_day(_utc_now())
+    # The write floor (above the marks apply seam) also bounds the switched ``unit_segments``
+    # record: no day older than it enters the record as a NEW point, and a point the stored record
+    # already holds is not touched (``_carry_older_points``).
     _segment_returns = (
         returns
         if _okx_write_floor is None
@@ -13642,16 +13830,24 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # flows already passed the honest core, so a non-finite here is corruption:
         # SKIP it honestly (the drop is visible via the count log below), never
         # persist poison.
-        _flows_payload = []
+        _flows_payload: list[dict[str, Any]] = []
+        _held_out_payload: list[dict[str, Any]] = []
         _skipped_nonfinite_flows = 0
-        for _f in (external_flows or []):
+        for _entries, (_f, _own_day) in [
+            *((_flows_payload, _StoredFlow(_f, _f.utc_day_iso)) for _f in (external_flows or [])),
+            *((_flows_payload, _s) for _s in [*_placed_moves, *_carried_flows]),
+            *((_held_out_payload, _s) for _s in _held_out_flows),
+        ]:
             _usd = float(_f.usd_signed)
             if not math.isfinite(_usd):
                 _skipped_nonfinite_flows += 1
                 continue
-            _flows_payload.append(
-                {"utc_day_iso": _f.utc_day_iso, "usd_signed": _usd}
-            )
+            _flow_entry: dict[str, Any] = {"utc_day_iso": _f.utc_day_iso, "usd_signed": _usd}
+            if _own_day != _f.utc_day_iso:
+                # 309 D-03: the venue's own day of a flow a mark moved, so the carry can tell a
+                # flow the venue still serves from one it does not. Readers sum by ``utc_day_iso``.
+                _flow_entry["placed_from"] = _own_day
+            _entries.append(_flow_entry)
         # DERIVATIVE-NOTIONAL TRAP (T-115.1-16): the anchor is the venue's own
         # LIVE total-equity read (`equity` above) — deribit's collapsed native
         # equity or the ccxt fetch_account_equity_and_upnl_usd NAV — NOT an
@@ -13681,7 +13877,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # idle key) falls into NONE of compose's B3 buckets → invisible → a
         # trustworthy partial curve. Order matters: nonpositive is checked BEFORE
         # dust so a small NEGATIVE equity (|equity| <= DUST but a real-capital
-        # problem) degrades rather than being silently omitted as dust.
+        # problem) degrades rather than being silently omitted as dust. Ahead of them all, an
+        # account this read PROVED empty and that never held anything is dust too (293 D1).
         _anchor_null_reason: str | None = None
         # ── 167.2.1.1.1 NAVMTM plan 12 (SC-2, W7, Info 2, Pitfall 1) — THE STORED MARK IS THE
         # ANCHOR OF A DAY IT COVERS. ─────────────────────────────────────────────────────────
@@ -13771,6 +13968,16 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # ``DROPPED_KEY``), and the key_inputs row carries no native fields, so the dashboard
             # names the account as out of the total (``day_unknown``). Never ``balance_error``.
             _anchor_null_reason = "native_unpriced"
+        elif (
+            _account_empty
+            and _anchor_mark is None
+            and not external_flows
+            and not returns.notna().any()
+        ):
+            # 293 (D1): a new account nobody has funded: it holds nothing, no money ever moved
+            # and it has no return day. It is left out by name, like dust, and does not hide the
+            # book. An account that was funded and emptied keeps the reasons below.
+            _anchor_null_reason = "dust"
         elif _anchor_basis is None or (_anchor_mark is None and balance_error):
             # (A stored-mark anchor skips the read-failure arms: ``balance_error`` and
             # ``native_unpriced`` describe THIS derive's own read, which is not the anchor. The
@@ -14081,6 +14288,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # span skipped (``mark_gap_days``, each covered by the next mark's single return, D-05) and,
         # when the last applied mark is older than the day this derive labels,
         # ``marks_trailing_since``. No amount; ISO days only.
+        if _held_out_payload:
+            _key_inputs_payload["held_out_flows"] = _held_out_payload
         if _applied_marks is not None:
             _key_inputs_payload["marks_since"] = _applied_marks.marks_since
             if _applied_marks.mark_gap_days:
@@ -14175,6 +14384,36 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _skipped_nonfinite_flows, _anchor_usd is not None,
         )
 
+    # The first day the reconcile deletes below may reach because the marks own it, or None when they
+    # own none. 309 FLOWCARRY: the first mark day has no return when nothing the derive read precedes
+    # it. On a true leading edge a row stored there is stale and goes (GC1-01). But when the axis
+    # holds a row on or before the floor (the opening day itself has none), the days before the first
+    # mark have only aged out of the venue's window, and its row was written while they were read. It stays, and the marks are named
+    # from the day after.
+    # The same for a first mark day on or before the floor (262 WR-01 / 263 WR-01 / 274 CR-01).
+    _marks_own_from: str | None = None
+    if _applied_marks is not None and _applied_marks.covered_from is not None:
+        assert _applied_marks.terminal is not None  # marks exist, so a last mark does
+        _marks_own_from = _applied_marks.covered_from
+        if _okx_write_floor is not None:
+            _base_aged_out = _marks_own_from <= _okx_write_floor
+            if not _base_aged_out and not any(
+                ts.date().isoformat() < _marks_own_from for ts in returns.index
+            ):
+                _axis, _axis_id = (
+                    ("api_key_id", api_key_id) if is_key_mode else ("strategy_id", strategy_id)
+                )
+                _first_stored = await db_read_with_retry(
+                    lambda: _read_first_row_day(_axis, str(_axis_id))
+                )
+                _base_aged_out = _first_stored is not None and _first_stored <= _okx_write_floor
+            if _base_aged_out:
+                _marks_own_from = (
+                    date.fromisoformat(_marks_own_from) + timedelta(days=1)
+                ).isoformat()
+        if _marks_own_from > _applied_marks.terminal[0]:
+            _marks_own_from = None
+
     if int(returns.notna().sum()) < 2:
         # Brand-new / inactive account: not enough history to compile a
         # factsheet (compute_all_metrics needs >=2 days). MEDIUM-2: gate on the
@@ -14223,6 +14462,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         "daily_return": float(val),
                     }
                     for ts, val in returns.dropna().items()
+                    if _okx_write_floor is None or ts.date().isoformat() >= _okx_write_floor
                 ]
                 if _measured:
                     await db_execute(
@@ -14234,12 +14474,21 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     _short_exit_stamp = {
                         str(r["date"]): float(r["daily_return"]) for r in _measured
                     }
-                _stale_start, _stale_end = _reconcile_hull(
-                    [], [*_stale_days, _applied_marks.covered_from, _applied_marks.terminal[0]]
-                )
-                _stale_days = _calendar_days_absent_from(
-                    _stale_start, _stale_end, (str(r["date"]) for r in _measured)
-                )
+                _stale_named = [
+                    *_stale_days,
+                    *([_marks_own_from, _applied_marks.terminal[0]] if _marks_own_from else []),
+                ]
+                _stale_days = [
+                    d
+                    for d in (
+                        _calendar_days_absent_from(
+                            *_reconcile_hull([], _stale_named), (str(r["date"]) for r in _measured)
+                        )
+                        if _stale_named else []
+                    )
+                    # 309: as on the main path, no row older than the floor is written or deleted.
+                    if _okx_write_floor is None or d >= _okx_write_floor
+                ]
             for _dstart in range(0, len(_stale_days), _RECONCILE_DELETE_IN_BATCH):
                 _days = _stale_days[_dstart:_dstart + _RECONCILE_DELETE_IN_BATCH]
 
@@ -14578,28 +14827,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # day with no usable base included (no row, not stated), so a row an earlier derive stored
     # on the first or the last mark day must fall inside the span too.
     _span_named = _tiny_base_days_stored(meta, returns, _applied_marks, key_mode=is_key_mode)
-    if _applied_marks is not None and _applied_marks.covered_from is not None:
-        assert _applied_marks.terminal is not None  # marks exist, so a last mark does
-        # 262 OKXREACHGUARD WR-01 / R2-01 / R2-02: on OKX, a `covered_from` on or before the bills
-        # reach is the first mark day, which has no return row once the reach starts the input at or
-        # after it. Naming it would delete the row an earlier derive stored there, so the span is
-        # named from the day after it (still covering the gap days the next mark's return owns,
-        # D-05). The clock is the derive's own seam (`_utc_now`, the one the marks apply reads).
-        _covered_from = _applied_marks.covered_from
-        # 263 WR-01 / SC-3: the bound is the bills archive's floor, not the 93-day reach. Between the
-        # two no day is served, so `okx_zero_lead` writes no lead there and a first mark in that
-        # window has no base either; naming it would delete its stored row for good.
-        # 274 review CR-01 / R2-H1: Binance's bound is the same write floor (the income walk's first
-        # day, CORRECTED 2026-12-10 (274 gap closure, CONTEXT [Gap closure, 2026-12-10])),
-        # and the span block below drops every day older than it, so a marks-owned day older than the
-        # floor keeps its stored row. This shift covers the first mark day ON the floor.
-        _reach_floor = _okx_write_floor
-        if _reach_floor is not None and _covered_from <= _reach_floor:
-            _covered_from = min(
-                (date.fromisoformat(_covered_from) + timedelta(days=1)).isoformat(),
-                _applied_marks.terminal[0],
-            )
-        _span_named = [*_span_named, _covered_from, _applied_marks.terminal[0]]
+    if _marks_own_from is not None:
+        assert _applied_marks is not None and _applied_marks.terminal is not None
+        _span_named = [*_span_named, _marks_own_from, _applied_marks.terminal[0]]
     # WR-02: the span names no day older than the OKX archive floor, so the delete below cannot
     # reach a row the archive no longer serves. Every day the derive judged can be older than it
     # only on a series that ended there; the span is then empty and nothing is deleted.
@@ -21150,6 +21380,54 @@ def _no_capital_ledger_level(
     return total if math.isfinite(total) else None
 
 
+# 302 NOCAPDAY: a level under one cent is not capital (float residue of the roll-back).
+_NO_CAPITAL_LEVEL_USD = 0.01
+
+
+def _no_capital_since(
+    terminal: tuple[str, float] | None,
+    basis: tuple[Mapping[str, float], Mapping[str, float]] | None,
+    later_days: Iterable[str],
+    terminal_is_live_read: bool,
+) -> str | None:
+    """302 NOCAPDAY: the ISO day a ``nonpositive`` key's account first had no capital, or None when
+    its own stored row does not prove one. The founder reads it as "no capital since", so it is
+    never the terminal day, the last return day or a clock standing in for the answer.
+
+    The levels are the writer's: the stored realized ``terminal`` rolled back over the days of its
+    ``basis`` (``(flows_by_day, pnl_by_day)``, P&L_t = NAV_t - NAV_{t-1} - F_t per NAV day). The day
+    is the first of the run of levels at or below zero that ends on the terminal day.
+
+    None when there is no terminal or no basis; the terminal still shows capital (the writer never
+    saw the account empty); something is dated after the terminal (``later_days``: the row's own
+    event flows, dropped-day P&L and last return day); the terminal day or a flow day has no stored
+    P&L (the roll-back is not the writer's); a later day of the run booked a withdrawal or a
+    P&L (the levels are realized balances at the end of a day, so the account still held something;
+    a deposit that leaves the level at or below zero, a broker clearing a debit, does not); no stored day shows capital before the run; or
+    ``terminal_is_live_read`` (``LEDGER_PROOF_VENUES``) and the key's own ledger does not sum to
+    the terminal, which is then no evidence. Pure over values the readers already validated."""
+    if terminal is None or basis is None or terminal[1] >= _NO_CAPITAL_LEVEL_USD:
+        return None
+    terminal_day, level = terminal
+    flows, pnl = basis
+    if not pnl or max(pnl) != terminal_day or not flows.keys() <= pnl.keys():
+        return None
+    if any(day > terminal_day for day in later_days):
+        return None
+    if terminal_is_live_read:
+        ledger_level = _no_capital_ledger_level(basis)
+        if ledger_level is None or abs(ledger_level - level) >= _NO_CAPITAL_LEVEL_USD:
+            return None
+    for day in sorted(pnl, reverse=True):
+        flow = flows.get(day, 0.0)
+        level = level - flow - pnl[day]
+        if level >= _NO_CAPITAL_LEVEL_USD:
+            return day
+        if -flow >= _NO_CAPITAL_LEVEL_USD or abs(pnl[day]) >= _NO_CAPITAL_LEVEL_USD:
+            return None
+    return None
+
+
 async def run_derive_allocator_equity_job(
     job: dict[str, Any], *, _markers_rechecked: bool = False
 ) -> DispatchResult:
@@ -21915,6 +22193,9 @@ async def run_derive_allocator_equity_job(
     # but which has real stored history, mapped to ``(token, ISO day)``. It is composed at its
     # writer's own levels through that day and leaves the book after it (see the rule below).
     no_capital_exit_by_key: dict[str, tuple[str, str]] = {}
+    # 302 NOCAPDAY: the day a ``nonpositive`` key's account first had no capital, where its own row
+    # proves one. Read-only context for the name in ``key_omissions``; no input is built from it.
+    no_capital_since_by_key: dict[str, str] = {}
     # 166.3.1 plan 09: the keys that qualify for that rule, mapped to ``(token, (terminal day,
     # terminal level))`` as stored. Filled in the loop below, applied after the stitch.
     no_capital_candidates: dict[str, tuple[str, tuple[str, float]]] = {}
@@ -22186,6 +22467,20 @@ async def run_derive_allocator_equity_job(
             # compose today's inputs untouched if the candidate is refused, stitched keys included.
             _nc_reason = null_anchor_reasons.get(api_key_id)
             _nc_terminal = realized_terminal_by_key.get(api_key_id)
+            if _nc_reason == "nonpositive":
+                _nc_since = _no_capital_since(
+                    _nc_terminal,
+                    _basis,
+                    [
+                        *(_f.utc_day_iso for _f in flows_by_key[api_key_id]),
+                        *dropped_pnl_by_key[api_key_id],
+                        last_return_day.get(api_key_id, ""),
+                    ],
+                    str(rows_by_id[api_key_id].get("exchange") or "").strip().lower()
+                    in LEDGER_PROOF_VENUES,
+                )
+                if _nc_since is not None:
+                    no_capital_since_by_key[api_key_id] = _nc_since
             if (
                 anchors_by_key.get(api_key_id) is None
                 and _nc_reason in _NO_CAPITAL_ANCHOR_REASONS
@@ -23023,6 +23318,9 @@ async def run_derive_allocator_equity_job(
             # 289 BAUM-05: each key's named AUM basis and its reading day, copied onto its
             # terminal. Read-only context, so it rides this closure and not the per-key inputs.
             aum_basis_by_key=aum_basis_by_key or None,
+            # 302 NOCAPDAY: the day each ``nonpositive`` key first had no capital, copied onto its
+            # name. The same on the reverted compose, so it rides this closure too.
+            no_capital_since_by_key=no_capital_since_by_key or None,
         )
 
     async def _compose_refused(exc: NavReconstructionError) -> DispatchResult:

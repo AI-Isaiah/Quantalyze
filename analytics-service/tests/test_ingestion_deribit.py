@@ -139,7 +139,7 @@ def test_deribit_validate_rejects_write_key(
     async def _fake_aclose(ex):  # type: ignore[no-untyped-def]
         return None
 
-    async def _fake_validate(ex):  # type: ignore[no-untyped-def]
+    async def _fake_validate(ex, **_kwargs):  # type: ignore[no-untyped-def]
         return {
             "valid": False,
             "read_only": False,
