@@ -67,7 +67,7 @@ const OWNER_READ_SITES: OwnerReadSite[] = [
   {
     name: "strategy edit page",
     file: "src/app/(dashboard)/strategies/[id]/edit/page.tsx",
-    anchor: "const { data: strategy } = await supabase",
+    anchor: "const { data: strategy, error: strategyError } = await supabase",
   },
 ];
 
@@ -82,10 +82,10 @@ const CAST_CENSUS: Record<string, number> = {
 };
 
 const OWNER_TYPES = "Strategy|OwnerStrategy|OwnerListRow|RankedStrategyRow";
-// `as Strategy`, `as unknown as Strategy`, `as unknown as OwnerListRow[]`, `.single<Strategy…>`.
+// `as Strategy`, `as unknown as Strategy`, `as unknown as OwnerListRow[]`, `.single<Strategy…>`, `.maybeSingle<Strategy…>`.
 // `as Strategy["trust_tier"]` is an indexed-access cast of a field, not a row cast.
 const CAST_RE = new RegExp(
-  `\\bas (?:unknown as )?(?:${OWNER_TYPES})(?:\\[\\])?(?![\\w\\["'])|\\.single<\\s*(?:${OWNER_TYPES})\\b`,
+  `\\bas (?:unknown as )?(?:${OWNER_TYPES})(?:\\[\\])?(?![\\w\\["'])|\\.(?:maybeS|s)ingle<\\s*(?:${OWNER_TYPES})\\b`,
   "g",
 );
 

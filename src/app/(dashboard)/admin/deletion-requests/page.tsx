@@ -117,7 +117,7 @@ export default async function AdminDeletionRequestsPage() {
     <>
       <PageHeader
         title="Deletion requests"
-        description={`${pending.length} pending · ${terminal.length} terminal (last 200)`}
+        description={`${pending.length} pending · ${terminal.length} closed, newest 200 shown`}
       />
 
       <Card padding="sm">

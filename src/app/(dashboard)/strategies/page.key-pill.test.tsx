@@ -424,7 +424,14 @@ vi.mock("@/lib/supabase/server", () => ({
         eq: record("eq"),
         or: record("or"),
         in: record("in"),
-        limit: record("limit"),
+        limit: () =>
+          // Phase 315: the draft banner reads a list, and it is the one bounded read of strategies.
+          table === "strategies"
+            ? {
+                then: (onF: (v: { data: unknown; error: unknown }) => unknown) =>
+                  Promise.resolve({ data: [], error: null }).then(onF),
+              }
+            : builder,
         order: record("order"),
         maybeSingle: async () => ({ data: null, error: null }),
         then: (

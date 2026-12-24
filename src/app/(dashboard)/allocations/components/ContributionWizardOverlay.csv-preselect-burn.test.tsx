@@ -299,6 +299,12 @@ async function openOverlayOnCsvUnderPreselectB() {
   });
 }
 
+it("the CSV switch shows the upload step when a key was preselected and nothing is stored", async () => {
+  render(<ContributionWizardOverlay isOpen onClose={vi.fn()} preselectKey={KEY_B} />);
+  fireEvent.click(await screen.findByTestId("overlay-source-csv"));
+  expect(await screen.findByTestId("mock-csv-upload")).toBeInTheDocument();
+});
+
 describe("[164.2.1 / WR-02] a key preselect must not strip the CSV branch's RT-3 burn", () => {
   it("keeps the burn armed: a CORRECTED file re-mints and retires the SEEDED session id", async () => {
     await seedBurnedCsvSession();

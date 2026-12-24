@@ -1,5 +1,6 @@
 import { Sparkline } from "@/components/charts/Sparkline";
 import { formatDay } from "@/lib/utils";
+import { Eyebrow } from "@/components/ui/Eyebrow";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
 
@@ -112,41 +113,42 @@ export function FactsheetPreview({
   const badge = resolveBadge(verificationState, computedAt);
 
   return (
-    <div className="rounded-lg border border-border bg-white">
-      {/* Header: name + subtitle + state badge */}
-      <div className="flex items-start justify-between border-b border-border px-6 py-4">
+    <div className="border border-border bg-surface">
+      {/* Header: name + subtitle + verified badge */}
+      <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
         <div>
-          <h3 className="font-display text-lg text-text-primary">{strategyName}</h3>
+          <h3 className="font-display text-lg text-text-primary [overflow-wrap:anywhere]">{strategyName}</h3>
           {subtitle && (
-            <p className="mt-0.5 text-xs text-text-muted">{subtitle}</p>
+            <p className="mt-0.5 text-caption text-text-muted">{subtitle}</p>
           )}
         </div>
-        <div className="text-right">
+        <div className="sm:shrink-0 sm:text-right">
           <p
-            className={`text-fixed-11 font-semibold ${badge.className}`}
+            className={`text-caption font-semibold ${badge.className}`}
             data-testid="factsheet-verification-badge"
             data-verification-state={verificationState}
           >
             {badge.headline}
           </p>
           {badge.caption && (
-            <p className="text-fixed-10 text-text-muted">{badge.caption}</p>
+            <p className="text-caption text-text-muted">{badge.caption}</p>
           )}
         </div>
       </div>
 
       {/* Metrics: single shared-axis row, hairline column dividers */}
-      <div className="grid grid-cols-2 divide-x divide-border md:grid-cols-6">
+      {/* gap-px over the border colour draws the lines between cells in both directions. */}
+      <div className="grid grid-cols-2 gap-px bg-border md:grid-cols-6">
         {metrics.map((m) => (
-          <div key={m.label} className="px-4 py-4">
-            <p className="text-fixed-10 uppercase tracking-wide text-text-muted">
+          <div key={m.label} className="bg-surface px-4 py-4">
+            <Eyebrow track="tight">
               {m.term ? <Term k={m.term}>{m.label}</Term> : m.label}
-            </p>
+            </Eyebrow>
             <p className="mt-1 font-metric text-lg font-semibold text-text-primary">
               {m.value}
             </p>
             {m.qualifier && (
-              <p className="mt-0.5 text-fixed-10 text-text-muted">{m.qualifier}</p>
+              <p className="mt-0.5 text-caption text-text-muted">{m.qualifier}</p>
             )}
           </div>
         ))}
@@ -156,7 +158,7 @@ export function FactsheetPreview({
       {figureNote && (
         <p
           data-testid="factsheet-preview-figure-note"
-          className="mt-2 px-6 pb-3 text-fixed-10 text-text-muted"
+          className="border-t border-border px-4 py-2 text-caption text-text-muted sm:px-6"
         >
           {figureNote}
         </p>
@@ -164,10 +166,10 @@ export function FactsheetPreview({
 
       {/* Equity sparkline — full-width under the metric row */}
       {sparklineReturns && sparklineReturns.length > 1 && (
-        <div className="border-t border-border px-6 py-4">
-          <p className="mb-2 text-fixed-10 uppercase tracking-wide text-text-muted">
-            Equity Curve
-          </p>
+        <div className="border-t border-border px-4 py-4 sm:px-6">
+          <Eyebrow track="tight" className="mb-2">
+            Equity curve
+          </Eyebrow>
           <Sparkline
             data={sparklineReturns}
             width={720}
@@ -180,8 +182,8 @@ export function FactsheetPreview({
 
       {/* Sample-data caption */}
       {sampleLabel && (
-        <div className="border-t border-border bg-page px-6 py-3">
-          <p className="text-xs text-text-muted">{sampleLabel}</p>
+        <div className="border-t border-border bg-page px-4 py-3 sm:px-6">
+          <p className="text-caption text-text-muted">{sampleLabel}</p>
         </div>
       )}
     </div>

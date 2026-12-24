@@ -75,6 +75,15 @@ describe("/admin/users labels", () => {
     expect(text).not.toContain("quant_manager");
     expect(text).not.toContain("legacy admin");
   });
+
+  // The "Manage" link was the last column, off the screen at 768 and 390 (Phase 315).
+  it("the first cell opens the user", async () => {
+    const { container } = render(await AdminUsersPage());
+    for (const row of container.querySelectorAll("tbody tr")) {
+      expect(row.querySelector("td a")?.getAttribute("href")).toMatch(/^\/admin\/users\/.+/);
+      expect(row.firstElementChild?.querySelector("a")).not.toBeNull();
+    }
+  });
 });
 
 // Phase 315: a failed read used to render "No users found." or every user without a role.

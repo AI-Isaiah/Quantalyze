@@ -70,7 +70,7 @@ describe("FactsheetPreview", () => {
         verificationState="draft"
       />,
     );
-    expect(screen.queryByText("Equity Curve")).not.toBeInTheDocument();
+    expect(screen.queryByText("Equity curve")).not.toBeInTheDocument();
   });
 
   it("omits the sparkline when sparklineReturns has fewer than 2 points", () => {
@@ -82,7 +82,7 @@ describe("FactsheetPreview", () => {
         verificationState="draft"
       />,
     );
-    expect(screen.queryByText("Equity Curve")).not.toBeInTheDocument();
+    expect(screen.queryByText("Equity curve")).not.toBeInTheDocument();
   });
 
   it("renders the sparkline label when sparklineReturns has 2+ points", () => {
@@ -94,7 +94,7 @@ describe("FactsheetPreview", () => {
         verificationState="draft"
       />,
     );
-    expect(screen.getByText("Equity Curve")).toBeInTheDocument();
+    expect(screen.getByText("Equity curve")).toBeInTheDocument();
   });
 
   it("only renders the sample label when explicitly passed", () => {

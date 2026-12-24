@@ -229,6 +229,15 @@ function usePinnedStackOffsets(showStarColumn: boolean, showSelectColumn: boolea
 const GHOST_ROW_ACTION =
   "text-caption font-medium text-text-muted hover:text-text-primary transition-colors rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent";
 
+/**
+ * The owner's own list keeps its row actions in view on a wide screen: they are the reason to
+ * open the page, and the last column is off to the right at 1440. Below that, or beside the
+ * allocator controls (which double the column), a second pinned column leaves no room for the
+ * figures, so there they scroll.
+ */
+const PINNED_ACTIONS =
+  " min-[1440px]:sticky min-[1440px]:right-0 min-[1440px]:z-10 min-[1440px]:border-l min-[1440px]:border-border";
+
 // Maps a sortable column to its getPercentiles() metric key. Columns absent
 // from this map (Strategy name, 6 Month, AUM) have no peer-percentile and never
 // render a suffix — honest absence rather than a fabricated rank.
@@ -1379,6 +1388,7 @@ export function StrategyTable({
   // Phase 285.1 D-05: one fewer column when the AUM column is absent (`showAum` false).
   const emptyRowColSpan =
     (showStarColumn ? 14 : 13) + (managerRows ? 3 : 0) + (selectable ? 1 : 0) - (showAum ? 0 : 1);
+  const pinActions = !!managerRows && !allocatorFurniture;
 
   const showEmptyWatchlist = scope === "watchlist" && watchedSet.size === 0;
 
@@ -1521,7 +1531,8 @@ export function StrategyTable({
                 the visible cue measure the real scroll box. */}
             <ResponsiveTable
               label="Strategies"
-              className="@container"
+              // The right scroll padding keeps a focused header or link out from under the pinned Actions.
+              className={`@container${pinActions ? " min-[1440px]:scroll-pr-100" : ""}`}
               scrollRef={scrollContainerRef}
             >
               <table className="w-full text-body">
@@ -1708,7 +1719,7 @@ export function StrategyTable({
                         {renderQualifier(col)}
                       </th>
                     ))}
-                    <th className={`sticky top-0 z-20 bg-surface pl-4 pr-8 py-3 text-right ${HEADER_LABEL} text-text-muted`}>Actions</th>
+                    <th className={`sticky top-0 z-20 bg-surface pl-4 pr-8 py-3 text-right ${HEADER_LABEL} text-text-muted${pinActions ? " min-[1440px]:right-0 min-[1440px]:z-30 min-[1440px]:border-l min-[1440px]:border-border" : ""}`}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2239,7 +2250,7 @@ export function StrategyTable({
                             Behavior-invariant on /discovery and /browse, where
                             the visibility default already guarantees every row
                             is published. */}
-                        <td className="pl-4 pr-8 py-3 text-right group-hover:bg-page/50 transition-colors">
+                        <td className={`pl-4 pr-8 py-3 text-right group-hover:bg-page/50 transition-colors${pinActions ? `${PINNED_ACTIONS} min-[1440px]:bg-surface min-[1440px]:group-hover:bg-surface` : ""}`}>
                           {/* Phase 170.7 / D-01, 199 / D-02 — owner-list mode: Edit,
                               this row's server-built slot, Mark ownership or
                               Change mark, then Simulate Impact, on ONE
@@ -2315,7 +2326,9 @@ export function StrategyTable({
                     (strategies.length > 0 || placeholders.length === 0) && (
                     <tr>
                       <td colSpan={emptyRowColSpan} className="px-4 py-8 text-center text-text-muted">
-                        No strategies match your filters.
+                        {strategies.length > 0
+                          ? "No strategies match your filters."
+                          : "No strategies here yet."}
                         {notShownStatus}
                       </td>
                     </tr>
@@ -2441,7 +2454,7 @@ export function StrategyTable({
                         </td>
                         <td className="px-4 py-3" />
                         <td className="px-4 py-3" />
-                        <td className="pl-4 pr-8 py-3 text-right">
+                        <td className={`pl-4 pr-8 py-3 text-right${pinActions ? `${PINNED_ACTIONS} min-[1440px]:bg-surface-subtle` : ""}`}>
                           {(() => {
                             // Phase 213 (b): `Finish setup →` only where a draft over the
                             // key could sync. Absent `finishSetupEligible` is eligible, so
@@ -2499,7 +2512,8 @@ export function StrategyTable({
               <div
                 aria-hidden="true"
                 data-testid="strategy-table-scroll-cue"
-                className="pointer-events-none absolute inset-y-0 right-0 flex items-end justify-end rounded-r-sm bg-gradient-to-l from-surface to-transparent pb-3 pr-3 pl-12"
+                // With the actions pinned to this edge the fade would cover them.
+                className={`pointer-events-none absolute inset-y-0 right-0 flex items-end justify-end rounded-r-sm bg-gradient-to-l from-surface to-transparent pb-3 pr-3 pl-12${pinActions ? " min-[1440px]:hidden" : ""}`}
               >
                 <span className="whitespace-nowrap text-caption text-text-muted">
                   Scroll for more columns &rarr;

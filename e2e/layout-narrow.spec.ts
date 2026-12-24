@@ -121,7 +121,7 @@ async function openComposedScenario(
 
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
@@ -198,7 +198,7 @@ test.describe("composed scenario — N-FOOT", () => {
 // Phase 201.1 D-06 / U-10 (POLISHRESIDUALS). The sticky bar's summary group was `flex-1`
 // (`flex: 1 1 0%`) inside a `flex-wrap` row, so the line-breaker counted it as 0px wide, the action
 // group (about 210px) always shared line one with it, and at 390px the summary was left about
-// 100px: "No material change yet." wrapped one word per line. A real basis (14rem) on the summary
+// 100px: the sentence wrapped one word per line. A real basis (14rem) on the summary
 // group makes the actions wrap to a second row at narrow widths and share the line at 768 and up.
 // The widths are spec-local: `VIEWPORTS` is shared with the authed reflow sweep (founder decision,
 // "390px floor") and is not edited here.
@@ -208,7 +208,8 @@ const FOOT_WRAP_VIEWPORTS: { id: string; width: number; height: number }[] = [
   { id: "V768", width: 768, height: 1024 },
   { id: "V1280", width: 1280, height: 800 },
 ];
-const FOOT_SENTENCE = "No material change yet.";
+// The composed book has no live allocation beside it (Phase 315 wording).
+const FOOT_SENTENCE = "No comparison yet.";
 // The bar sits inside the page's own gutters, and from md the sidebar takes its column too: at a
 // 768px viewport the bar is 396px wide, short of the ~482px a one-row bar needs (14rem summary +
 // gap + ~214px of actions + 32px padding). So 768 is a TWO-row width, not a one-row one. The
@@ -486,7 +487,7 @@ async function openComposedBookScenario(page: Page): Promise<void> {
 
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
@@ -661,7 +662,7 @@ test.describe("constituent rows — N-SCN", () => {
   );
 
   for (const vp of VIEWPORTS.filter((v) => v.width < MD_PX)) {
-    test(`${vp.id}: Strategies and weights scrolls inside itself and the page does not`, async ({
+    test(`${vp.id}: every weight field is in view and nothing scrolls sideways`, async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -672,7 +673,16 @@ test.describe("constituent rows — N-SCN", () => {
         region,
         `${vp.id}: Strategies and weights region missing`,
       ).toBeVisible({ timeout: 10_000 });
-      await assertScrollsInside(region, `${vp.id} Strategies and weights`);
+      // Phase 315: the rows wrap. They used to scroll, which hid the weight fields.
+      const box = await boxOf(region, `${vp.id} Strategies and weights`);
+      const fields = region.locator('input[type="number"]');
+      const count = await fields.count();
+      expect(count, `${vp.id}: no weight fields found`).toBeGreaterThan(0);
+      for (let i = 0; i < count; i++) {
+        const b = await boxOf(fields.nth(i), `${vp.id} weight field ${i}`);
+        expect(b.x, `${vp.id}: field ${i} starts left of the card`).toBeGreaterThanOrEqual(box.x - 1);
+        expect(b.x + b.width, `${vp.id}: field ${i} is cut`).toBeLessThanOrEqual(box.x + box.width + 1);
+      }
       await assertNoReflow(page, ALLOC_ANCHOR);
     });
   }
@@ -3295,7 +3305,7 @@ async function openNarrowComposer(
   });
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
@@ -3553,9 +3563,10 @@ test.describe("/allocations charts — NARROWCHARTS", () => {
       const stacked = await chartWidth();
       console.log(`NARROWCHARTS V1024 ${surface} first chart ${stacked} px wide`);
       expect(stacked, "px of the first chart, metrics below it").toBeGreaterThanOrEqual(480);
-      // 1280 px minus a Windows scrollbar: still two columns, with a usable chart.
+      // 1280 px minus a Windows scrollbar: still two columns, with a usable chart. Stacked, the
+      // chart would take the whole content width there (about 940 px), so 480 tells them apart.
       await page.setViewportSize({ width: 1263, height: 800 });
-      await expect.poll(chartWidth, { message: "px of the first chart, metrics beside it" }).toBeLessThan(420);
+      await expect.poll(chartWidth, { message: "px of the first chart, metrics beside it" }).toBeLessThan(480);
       console.log(`NARROWCHARTS V1263 ${surface} first chart ${await chartWidth()} px wide`);
       expect(await chartWidth()).toBeGreaterThanOrEqual(340);
     });

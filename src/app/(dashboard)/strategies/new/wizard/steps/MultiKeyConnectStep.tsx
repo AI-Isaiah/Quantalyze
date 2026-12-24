@@ -5,6 +5,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import Link from "next/link";
 import { Input } from "@/components/ui/Input";
 import { Button } from "@/components/ui/Button";
+import { CsvEscapeHatchCard } from "./CsvEscapeHatchCard";
 import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
 import { buildEnvelope } from "@/lib/envelope";
 import { WizardErrorEnvelope } from "../WizardErrorEnvelope";
@@ -198,7 +199,7 @@ const EXCHANGES: ExchangeOption[] = [
 // per-key scope endpoint, so the unqualified ccxt scope-rejection claim would be
 // false for it. See ConnectKeyStep SFOX_REJECT_ATOM_BODY.
 const SFOX_REJECT_ATOM_NOTE =
-  " sFOX exposes no per-key scope endpoint — sFOX keys are used read-only by our adapter (no order or withdraw path exists), so mint a READ-ONLY token.";
+  " We only read from sFOX: there is no way to trade or withdraw through us. sFOX does not tell us what a key may do, so create a read-only token.";
 
 // Replicated verbatim from ConnectKeyStep (step-level permission block).
 const TRUST_ATOMS: {
@@ -559,6 +560,8 @@ function computeValidation(panels: PanelState[]): {
 
 export interface MultiKeyConnectStepProps {
   wizardSessionId: string;
+  /** False in the add-a-strategy drawer: it has its own CSV switch, and the card's link leaves it. */
+  csvCard?: boolean;
   onSuccess: (result: ConnectKeySuccess) => void;
   /**
    * WIZ-02: the composite draft's strategy id, threaded from WizardClient so a
@@ -644,6 +647,7 @@ export function MultiKeyConnectStep({
   onDirtyChange,
   preselectKey = null,
   onUseDifferentKey,
+  csvCard = true,
 }: MultiKeyConnectStepProps) {
   const [mode, setMode] = useState<"single" | "multi">("single");
   const [panels, setPanels] = useState<PanelState[]>([]);
@@ -1809,6 +1813,7 @@ export function MultiKeyConnectStep({
         )}
         <ConnectKeyStep
           wizardSessionId={wizardSessionId}
+          csvCard={csvCard}
           onSuccess={onSuccess}
           onDraftChange={onSingleDraftChange}
           preselectKey={preselectKey}
@@ -1939,7 +1944,7 @@ export function MultiKeyConnectStep({
           <WizardErrorEnvelope
             envelope={continueErrorEnvelope}
             contactDraftId={contactDraftId}
-            onRetry={() => setContinueError(null)}
+            onRetry={() => void handleContinue()}
           />
         </div>
       )}
@@ -1966,16 +1971,7 @@ export function MultiKeyConnectStep({
         </Button>
       </div>
 
-      <p className="pt-2 text-caption text-text-muted">
-        Don&apos;t have an API key yet?{" "}
-        <Link
-          href="/strategies/new/wizard?source=csv"
-          className="font-medium text-accent underline-offset-4 hover:underline"
-          data-testid="wizard-csv-branch-link"
-        >
-          Upload a CSV track record instead →
-        </Link>
-      </p>
+      {csvCard && <CsvEscapeHatchCard />}
 
       <div
         role="status"
@@ -2244,7 +2240,7 @@ function KeyPanel({
                       onClick={() =>
                         onUpdate(index, { exchange: ex.id, errorCode: null })
                       }
-                      className={`rounded-md border px-4 py-3 text-left transition-colors ${
+                      className={`rounded-lg border px-4 py-3 text-left transition-colors ${
                         isActive
                           ? "border-accent bg-accent/5"
                           : "border-border bg-white hover:border-accent/50"
@@ -2255,7 +2251,7 @@ function KeyPanel({
                       <p className="text-body font-semibold text-text-primary">
                         {ex.name}
                       </p>
-                      <p className="mt-1 text-micro text-text-secondary">
+                      <p className="mt-1 text-caption text-text-secondary">
                         {ex.caption}
                       </p>
                     </button>

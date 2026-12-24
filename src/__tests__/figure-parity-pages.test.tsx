@@ -430,10 +430,10 @@ function renderCompareTable(analytics: Row, series: { date: string }[]) {
  */
 function compareCell(label: string): string {
   const row = Array.from(document.querySelectorAll("tbody tr")).find(
-    (tr) => tr.querySelector("td")?.textContent === label,
+    (tr) => tr.querySelector("th[scope='row']")?.textContent === label,
   );
   if (!row) throw new Error(`CompareTable has no row named ${label}`);
-  return row.querySelectorAll("td")[1].querySelector("span.font-metric")?.textContent ?? "";
+  return row.querySelectorAll("td")[0].querySelector("span.font-metric")?.textContent ?? "";
 }
 
 /**

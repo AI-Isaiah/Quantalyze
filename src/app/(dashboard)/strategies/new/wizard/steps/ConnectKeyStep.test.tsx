@@ -497,10 +497,10 @@ describe("Phase 122 — sFOX wizard card (flag ON, SFOX-08)", () => {
   it("renders the F3-honest read-only claim for sFOX — never a scope-verification claim", async () => {
     await renderWithFlagOn();
     fireEvent.click(screen.getByTestId("wizard-exchange-sfox"));
-    // Honest structural facts: read-only by our adapter + no per-key scope endpoint.
-    expect(screen.getByText(/read-only by our adapter/i)).toBeInTheDocument();
+    // Honest structural facts: we only read, and sFOX does not say what a key may do.
+    expect(screen.getByText(/we only read from sFOX/i)).toBeInTheDocument();
     expect(
-      screen.getByText(/no per-key scope endpoint/i),
+      screen.getByText(/sFOX does not tell us what a key may do/i),
     ).toBeInTheDocument();
     // The scope-rejection claim (true for ccxt, FALSE for sfox) must NOT render.
     expect(
@@ -818,8 +818,8 @@ describe("Phase 138 — MT5 wizard card (MT5UI-01+02)", () => {
     const { ConnectKeyStep: Fresh } = await import("./ConnectKeyStep");
     render(<Fresh wizardSessionId={SESSION} onSuccess={vi.fn()} />);
     fireEvent.click(screen.getByTestId("wizard-exchange-sfox"));
-    expect(screen.getByText(/read-only by our adapter/i)).toBeInTheDocument();
-    expect(screen.getByText(/no per-key scope endpoint/i)).toBeInTheDocument();
+    expect(screen.getByText(/we only read from sFOX/i)).toBeInTheDocument();
+    expect(screen.getByText(/sFOX does not tell us what a key may do/i)).toBeInTheDocument();
     // The MT5 atom must NOT bleed into the sfox selection.
     expect(screen.queryByText(MT5_REJECT_ATOM)).toBeNull();
   });

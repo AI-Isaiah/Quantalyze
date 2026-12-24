@@ -58,7 +58,7 @@ vi.mock("@/lib/admin/usage-metrics", () => ({
 }));
 
 import AdminUsagePage from "./page";
-import { sessionHeatmap } from "@/lib/admin/usage-metrics";
+import { dailyFunnel, sessionHeatmap, widgetViews } from "@/lib/admin/usage-metrics";
 
 describe("/admin/usage daily funnel", () => {
   it("prints the Day column as a formatted day, not the raw ISO string", async () => {
@@ -101,4 +101,24 @@ describe("/admin/usage session heatmap", () => {
 it("names events and panels in words, never by their internal ids (Phase 315)", async () => {
   const { container } = render(await AdminUsagePage());
   expect(container.textContent).not.toMatch(/[a-z]+_[a-z]+/);
+});
+
+describe("/admin/usage when PostHog does not answer", () => {
+  it("says it once, not in three empty boxes", async () => {
+    const error = "PostHog API key not configured";
+    vi.mocked(dailyFunnel).mockResolvedValueOnce({ rows: [], error });
+    vi.mocked(widgetViews).mockResolvedValueOnce({ rows: [], error });
+    vi.mocked(sessionHeatmap).mockResolvedValueOnce({ rows: [], days: [], error });
+    const { container } = render(await AdminUsagePage());
+    expect(container.textContent?.split(error)).toHaveLength(2);
+    expect(container.querySelectorAll("section")).toHaveLength(1);
+  });
+
+  it("keeps the last good rows on screen beside the reason they are old", async () => {
+    const answer = await vi.mocked(dailyFunnel)(30);
+    vi.mocked(dailyFunnel).mockResolvedValueOnce({ ...answer, error: "Showing figures from 10:00 UTC" });
+    const { container } = render(await AdminUsagePage());
+    expect(container.textContent).toContain("Showing figures from 10:00 UTC");
+    expect(container.textContent).toContain("Apr\u00a016,\u00a02026");
+  });
 });

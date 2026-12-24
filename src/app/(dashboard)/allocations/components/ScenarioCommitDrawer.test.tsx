@@ -2,21 +2,20 @@
  * Phase 10 / Plan 07 — RED tests for ScenarioCommitDrawer.
  *
  *   T_D1  isOpen=false → returns null
- *   T_D2  isOpen=true  → backdrop + 720px panel + role=dialog + aria-label="Commit scenario" + aria-modal=true
+ *   T_D2  isOpen=true  → a modal dialog named and described by its header
  *   T_D3  Header copy "Commit scenario" + subtitle "{N} decisions to record · each is saved as an outcome" (201-30, F-04, U-26)
  *   T_D4  Mixed diffs → 3 grouped sections (Holdings removed · 1 / Strategies added · 1 / Weight changes · 1)
  *   T_D5  Empty group hidden — single voluntary_remove → no "Strategies added" section
  *   T_D6  Each voluntary_remove row embeds RejectedForm
  *   T_D7  Each voluntary_add / voluntary_modify row embeds AllocatedForm
  *   T_D8  "Submit {N} decisions" button visible at footer
- *   T_D9  M11 — pre-flight modal a11y: clicking Submit opens pre-flight; only ONE
- *         role="dialog"+aria-modal="true" element in the DOM at preflight time
- *         (NOT 2). Pre-flight rendered via portal to document.body.
+ *   T_D9  M11 — pre-flight a11y: clicking Submit opens a second modal dialog on
+ *         top of the drawer, outside it, so the browser makes the drawer inert
  *   T_D10 Pre-flight Submit → fetch called once with POST /api/allocator/scenario/commit + body { diffs }
  *   T_D11 H4 full success: {recorded:N, errors:[]} → drawer collapses to green
  *         confirmation card + onSubmitSuccess fires (after 1.5s timer)
  *   T_D12 H4 full failure: {recorded:0, errors:[{index:1, error:"…"}]} → drawer
- *         stays open, row[1] error rendered inline (role="alert"); onSubmitSuccess
+ *         stays open, row[1] says so in a written sentence (role="alert"); onSubmitSuccess
  *         NOT called
  *   T_D13 onSubmitSuccess called only on full-success
  *   T_D14 Backdrop click → onClose
@@ -88,6 +87,16 @@ function fillRequiredInputs(diffs: ScenarioCommitDiff[]) {
   });
 }
 
+/** What the browser does on Esc: `cancel` first, then, unless refused, it closes and fires `close`. */
+function pressEsc(dialog: HTMLElement) {
+  if (!fireEvent(dialog, new Event("cancel", { cancelable: true }))) return;
+  (dialog as HTMLDialogElement).open = false;
+  fireEvent(dialog, new Event("close"));
+}
+
+const drawer = () => screen.getByRole("dialog", { name: "Commit scenario" });
+const confirmation = () => screen.getByRole("dialog", { name: /^Submit \d+ decisions?\?$/ });
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers();
@@ -120,7 +129,8 @@ describe("T_D1 isOpen=false", () => {
 // ===========================================================================
 
 describe("T_D2-T_D8 — drawer shell + grouped sections + form embedding + footer", () => {
-  it("T_D2: drawer shell carries role='dialog', aria-label='Commit scenario', aria-modal='true', width=720", () => {
+  it("T_D2: opens as a modal dialog named 'Commit scenario' and described by the decision count", () => {
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     render(
       <ScenarioCommitDrawer
         isOpen
@@ -129,11 +139,9 @@ describe("T_D2-T_D8 — drawer shell + grouped sections + form embedding + foote
         onSubmitSuccess={NOOP}
       />,
     );
-    const dialog = screen.getByRole("dialog", { name: /Commit scenario/i });
-    expect(dialog).toBeInTheDocument();
-    expect(dialog.getAttribute("aria-modal")).toBe("true");
-    // Inline width style — UI-SPEC pins 720px
-    expect((dialog as HTMLElement).style.width).toMatch(/720/);
+    expect(drawer()).toHaveAccessibleDescription(/^1 decision to record/);
+    expect(showModal).toHaveBeenCalledTimes(1);
+    showModal.mockRestore();
   });
 
   it("T_D3: Header copy + subtitle render with diff count", () => {
@@ -268,8 +276,9 @@ describe("T_D2-T_D8 — drawer shell + grouped sections + form embedding + foote
 // T_D9 — M11 pre-flight modal a11y
 // ===========================================================================
 
-describe("T_D9 — M11 pre-flight modal a11y (portal'd, only ONE role=dialog at preflight time)", () => {
-  it("clicking Submit opens pre-flight; DOM has exactly ONE role='dialog' aria-modal='true' element", () => {
+describe("T_D9 — M11 pre-flight modal a11y (a second modal, on top of the drawer)", () => {
+  it("clicking Submit opens the pre-flight as its own modal, outside the drawer", () => {
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     render(
       <ScenarioCommitDrawer
         isOpen
@@ -280,13 +289,11 @@ describe("T_D9 — M11 pre-flight modal a11y (portal'd, only ONE role=dialog at 
     );
     fillRequiredInputs([VR_DIFF]);
     fireEvent.click(screen.getByTestId("commit-drawer-submit"));
-    // Pre-flight modal title visible
-    expect(screen.getByText(/Submit 1 decision\?/i)).toBeInTheDocument();
-    // CRITICAL: only ONE role="dialog" + aria-modal="true" in the DOM
-    const modals = document.querySelectorAll(
-      '[role="dialog"][aria-modal="true"]',
-    );
-    expect(modals.length).toBe(1);
+    // The last dialog shown modally is the only one the browser leaves usable, so the
+    // confirmation must be opened that way, and must not sit inside the inert drawer.
+    expect(showModal.mock.contexts).toEqual([drawer(), confirmation()]);
+    expect(drawer()).not.toContainElement(confirmation());
+    showModal.mockRestore();
   });
 
   // Plan 201-30 (T-201-39, F-04, U-26): the confirmation keeps the outcome count,
@@ -306,9 +313,7 @@ describe("T_D9 — M11 pre-flight modal a11y (portal'd, only ONE role=dialog at 
     );
     fillRequiredInputs([...diffs]);
     fireEvent.click(screen.getByTestId("commit-drawer-submit"));
-    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
-    expect(dialogs.length).toBe(1);
-    const text = (dialogs[0].textContent ?? "").replace(/\s+/g, " ");
+    const text = (confirmation().textContent ?? "").replace(/\s+/g, " ");
     expect(text).toContain(expected);
     expect(text).not.toMatch(/\bBridge\b/);
   });
@@ -634,7 +639,7 @@ describe("T_D11 — H4 full success → green confirmation card visible", () => 
     fireEvent.click(preflightBtns[preflightBtns.length - 1]);
 
     await waitFor(() => {
-      expect(screen.getByText(/1 decisions recorded/i)).toBeInTheDocument();
+      expect(screen.getByText(/1 decision recorded/i)).toBeInTheDocument();
     });
 
     // T_D16 — after 1.5s, onClose + onSubmitSuccess fire
@@ -692,9 +697,19 @@ describe("T_D12 / T_D13 — H4 full failure (no partial state)", () => {
     // Inline error visible
     const alerts = screen.getAllByRole("alert");
     expect(alerts.length).toBeGreaterThan(0);
+    // A written sentence that says what to do; the server's own words go to Sentry.
     expect(
-      alerts.some((a) => /Holding not owned/i.test(a.textContent ?? "")),
+      alerts.some((a) => a.textContent === "This decision was not recorded. Check its details, then submit again."),
     ).toBe(true);
+    expect(document.body.textContent).not.toContain("Holding not owned");
+    expect(drawerSentryCalls).toContainEqual(
+      expect.objectContaining({
+        options: expect.objectContaining({
+          tags: { component: "ScenarioCommitDrawer", check: "row-errors" },
+          extra: { status: 200, errors: [{ index: 0, error: "Holding not owned by user" }] },
+        }),
+      }),
+    );
     // onSubmitSuccess NOT called
     await act(async () => {
       vi.advanceTimersByTime(2000);
@@ -710,7 +725,7 @@ describe("T_D12 / T_D13 — H4 full failure (no partial state)", () => {
 // ===========================================================================
 
 describe("T_D14 / T_D15 — close paths", () => {
-  it("T_D14: backdrop click → onClose", () => {
+  it("T_D14: a press on the backdrop → onClose", () => {
     const onClose = vi.fn();
     render(
       <ScenarioCommitDrawer
@@ -720,8 +735,8 @@ describe("T_D14 / T_D15 — close paths", () => {
         onSubmitSuccess={NOOP}
       />,
     );
-    fireEvent.click(screen.getByTestId("commit-drawer-backdrop"));
-    expect(onClose).toHaveBeenCalled();
+    fireEvent.mouseDown(drawer());
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("T_D15: Esc key → onClose", () => {
@@ -734,8 +749,29 @@ describe("T_D14 / T_D15 — close paths", () => {
         onSubmitSuccess={NOOP}
       />,
     );
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(onClose).toHaveBeenCalled();
+    pressEsc(drawer());
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("Esc on the confirmation closes only the confirmation and keeps what was typed", () => {
+    const onClose = vi.fn();
+    render(
+      <ScenarioCommitDrawer
+        isOpen
+        onClose={onClose}
+        diffs={[VR_DIFF]}
+        onSubmitSuccess={NOOP}
+      />,
+    );
+    fillRequiredInputs([VR_DIFF]);
+    const submit = screen.getByTestId("commit-drawer-submit");
+    submit.focus();
+    fireEvent.click(submit);
+    pressEsc(confirmation());
+    expect(screen.queryByRole("dialog", { name: /^Submit/ })).toBeNull();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId("commit-rejection-0")).toHaveValue("underperforming_peers");
+    expect(submit).toHaveFocus();
   });
 });
 
@@ -747,7 +783,7 @@ describe("T_D14 / T_D15 — close paths", () => {
 // ===========================================================================
 
 describe("P1934 — Esc during submit must NOT close the drawer", () => {
-  it("Esc keydown while state==='submitting' is ignored (onClose not called)", async () => {
+  it("Esc while state==='submitting' is ignored (onClose not called)", async () => {
     vi.useRealTimers();
     // Stall the fetch so the drawer sits in state==='submitting'.
     const fetchSpy = vi.fn(
@@ -778,8 +814,11 @@ describe("P1934 — Esc during submit must NOT close the drawer", () => {
     await Promise.resolve();
 
     // Esc must be a no-op while submitting (P1934).
-    fireEvent.keyDown(document, { key: "Escape" });
+    pressEsc(confirmation());
+    pressEsc(drawer());
     expect(onClose).not.toHaveBeenCalled();
+    // Still up: a failure needs somewhere to show.
+    expect(confirmation()).toBeInTheDocument();
 
     vi.unstubAllGlobals();
   });
@@ -921,7 +960,7 @@ describe("P1935 — pre-flight Submit disabled during in-flight submit", () => {
 
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     // Button text should reflect the in-flight state per the C.3 contract.
-    // (The portal stays mounted during 'submitting' so the button is still
+    // (The confirmation stays mounted during 'submitting' so the button is still
     // queryable — assert that the captured node text flipped.)
     expect(preflight.textContent).toMatch(/Submitting…/);
     expect(preflight.disabled).toBe(true);
@@ -1027,7 +1066,7 @@ describe("Idempotency-Key reuse on retry within one batch", () => {
     });
 
     // Retry from the still-open pre-flight (state flipped to failure but
-    // the portal stays mounted for "submitting"). The drawer's pre-flight
+    // the confirmation stays mounted for "submitting"). The drawer's pre-flight
     // disappears on failure; re-open by clicking Submit-all then Submit
     // again.
     await waitFor(() => {
@@ -1099,7 +1138,7 @@ describe("Idempotency-Key reuse on retry within one batch", () => {
 // ===========================================================================
 
 describe("close paths during submit", () => {
-  it("backdrop click while state==='submitting' is ignored (onClose not called)", async () => {
+  it("a press on the backdrop while state==='submitting' is ignored (onClose not called)", async () => {
     vi.useRealTimers();
     const fetchSpy = vi.fn(
       () =>
@@ -1124,7 +1163,7 @@ describe("close paths during submit", () => {
     fireEvent.click(preflightBtns[preflightBtns.length - 1]);
     await Promise.resolve();
 
-    fireEvent.click(screen.getByTestId("commit-drawer-backdrop"));
+    fireEvent.mouseDown(drawer());
     expect(onClose).not.toHaveBeenCalled();
 
     vi.unstubAllGlobals();
@@ -1281,43 +1320,7 @@ describe("response body is not valid JSON", () => {
 // copy so the user doesn't double-commit the rows that landed.
 // ===========================================================================
 
-describe("focus management — pre-flight portal + failure transition", () => {
-  it("pre-flight portal traps Tab inside the modal (no escape to drawer beneath)", () => {
-    vi.useRealTimers();
-    render(
-      <ScenarioCommitDrawer
-        isOpen
-        onClose={NOOP}
-        diffs={[VR_DIFF]}
-        onSubmitSuccess={NOOP}
-      />,
-    );
-    fillRequiredInputs([VR_DIFF]);
-    fireEvent.click(screen.getByTestId("commit-drawer-submit"));
-
-    // The pre-flight portal mounts with Cancel and Submit. Find them in
-    // order — `getAllByRole` returns drawer Submit first, portal buttons
-    // last because the portal is appended to document.body.
-    const cancelBtn = screen.getByRole("button", { name: /^Cancel$/i });
-    const submitBtns = screen.getAllByRole("button", { name: /^Submit$/i });
-    const submitBtn = submitBtns[submitBtns.length - 1];
-
-    // Initial focus lands on the first focusable inside the portal (Cancel).
-    expect(document.activeElement).toBe(cancelBtn);
-
-    // Tab from Cancel → Submit
-    submitBtn.focus();
-    expect(document.activeElement).toBe(submitBtn);
-
-    // Tab from Submit (the last focusable) wraps to Cancel.
-    fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement).toBe(cancelBtn);
-
-    // Shift+Tab from Cancel (the first focusable) wraps to Submit.
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(submitBtn);
-  });
-
+describe("focus management — failure transition", () => {
   // Real-timers + async focus chain occasionally exceeds the 5s default under
   // concurrent vitest worker load; passes in isolation. Bump for robustness.
   it("submitting → failure transition moves focus to the error banner", { timeout: 15_000 }, async () => {
@@ -1760,7 +1763,7 @@ describe("AbortError swallow leaves the drawer alive (does not transition to fai
     expect(screen.queryByTestId("commit-drawer-error")).toBeNull();
     expect(onSubmitSuccess).not.toHaveBeenCalled();
     // Pin the documented invariant: with no successor submit, the swallow
-    // path leaves the drawer in `submitting` state. The pre-flight portal
+    // path leaves the drawer in `submitting` state. The confirmation
     // stays mounted with the "Submitting…" button label. A future caller
     // that aborts via any path OTHER than a new submit / unmount would
     // strand the drawer, so this test guards that contract — if it ever
@@ -1951,6 +1954,37 @@ describe("M-5 (red-team) — non-ok response with structural mismatch fires Sent
 // NEW-C18-06 (B1, audit-2026-05-07) — percent_allocated and
 // size_at_decision_usd cannot disagree on the wire
 // ===========================================================================
+
+describe("Phase 315 — an added row shows what the allocator already decided", () => {
+  const drawerFor = (props: Partial<Parameters<typeof ScenarioCommitDrawer>[0]> = {}) =>
+    render(
+      <ScenarioCommitDrawer isOpen onClose={NOOP} diffs={[VA_DIFF]} onSubmitSuccess={NOOP} {...props} />,
+    );
+  const percent = () => screen.getByTestId("commit-percent-0") as HTMLInputElement;
+  const submit = () => screen.getByTestId("commit-drawer-submit") as HTMLButtonElement;
+
+  it("names the strategy and opens with its share of the scenario, ready to submit", () => {
+    // VA_DIFF is 2,000 of 10,000.
+    drawerFor({ scenarioAum: 10_000, strategyNames: { [VA_DIFF.strategy_id]: "Quiet Harbour" } });
+    expect(screen.getByText("Quiet Harbour")).toBeInTheDocument();
+    expect(screen.queryByText(VA_DIFF.strategy_id)).toBeNull();
+    expect(percent().value).toBe("20");
+    expect(submit()).toBeEnabled();
+  });
+
+  it("an emptied field stays empty and blocks the submit", () => {
+    drawerFor({ scenarioAum: 10_000 });
+    fireEvent.change(percent(), { target: { value: "" } });
+    expect(percent().value).toBe("");
+    expect(submit()).toBeDisabled();
+  });
+
+  it("asks for the percent when the scenario has no size", () => {
+    drawerFor();
+    expect(percent().value).toBe("");
+    expect(submit()).toBeDisabled();
+  });
+});
 
 describe("NEW-C18-06 — drawer recomputes size_at_decision_usd from edited percent_allocated", () => {
   // The composer emits voluntary_add diffs with size = composer-time

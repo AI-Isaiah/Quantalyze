@@ -5,7 +5,16 @@ import { redirect } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Card } from "@/components/ui/Card";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { DataPanel } from "@/components/ui/DataPanel";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from "@/components/ui/Table";
 import { Badge } from "@/components/ui/Badge";
 import { appRoleLabel, profileRoleLabel } from "@/lib/display-labels";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
@@ -81,49 +90,48 @@ export default async function AdminUsersPage() {
         description="Grant or revoke app roles. Changes are audited."
       />
 
-      <Card padding="sm">
+      <DataPanel flush>
         {rows.length === 0 ? (
           <p className="p-6 text-center text-text-muted text-small">
             No users found.
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-small">
-              <thead>
-                <tr className="border-b border-border text-left text-micro uppercase tracking-wider text-text-muted">
-                  <th className="px-4 py-3 font-medium">Name</th>
-                  <th className="px-4 py-3 font-medium">Email</th>
-                  <th className="px-4 py-3 font-medium">Profile role</th>
-                  <th className="px-4 py-3 font-medium">App roles</th>
-                  <th className="px-4 py-3 font-medium"></th>
+          <ResponsiveTable label="Users">
+            <Table aria-label="Users and their roles">
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>User</TableHeaderCell>
+                  <TableHeaderCell>Profile role</TableHeaderCell>
+                  <TableHeaderCell>App roles</TableHeaderCell>
                 </tr>
-              </thead>
-              <tbody>
+              </TableHead>
+              <TableBody>
                 {rows.map((p) => {
                   const appRoles = rolesByUser.get(p.id) ?? [];
                   return (
-                    <tr
-                      key={p.id}
-                      className="border-b border-border last:border-0 hover:bg-page transition-colors"
-                    >
-                      <td className="px-4 py-3 text-text-primary font-medium">
-                        {p.display_name}
+                    <TableRow key={p.id}>
+                      {/* The name opens the user, so the way in is never off the screen. */}
+                      <TableCell className="min-w-44 [overflow-wrap:anywhere]">
+                        <Link
+                          href={`/admin/users/${p.id}`}
+                          className="font-medium text-accent hover:underline underline-offset-4"
+                        >
+                          {p.display_name || p.email || "Unnamed user"}
+                        </Link>
                         {p.company && (
                           <span className="ml-2 text-text-muted text-caption">
                             ({p.company})
                           </span>
                         )}
-                      </td>
-                      <td className="px-4 py-3 text-text-secondary text-caption font-mono">
-                        {p.email ?? "—"}
-                      </td>
-                      <td className="px-4 py-3 text-text-secondary text-caption">
+                        <p className="mt-0.5 text-caption text-text-muted">{p.email ?? "—"}</p>
+                      </TableCell>
+                      <TableCell className="text-text-secondary">
                         {profileRoleLabel(p.role)}
                         {p.is_admin && (
                           <Badge label="Legacy admin" className="ml-2" />
                         )}
-                      </td>
-                      <td className="px-4 py-3">
+                      </TableCell>
+                      <TableCell>
                         {appRoles.length === 0 ? (
                           <span className="text-text-muted text-caption italic">
                             none
@@ -135,21 +143,13 @@ export default async function AdminUsersPage() {
                             ))}
                           </div>
                         )}
-                      </td>
-                      <td className="px-4 py-3 text-right">
-                        <Link
-                          href={`/admin/users/${p.id}`}
-                          className="text-caption text-accent hover:underline underline-offset-4"
-                        >
-                          Manage →
-                        </Link>
-                      </td>
-                    </tr>
+                      </TableCell>
+                    </TableRow>
                   );
                 })}
-              </tbody>
-            </table>
-          </div>
+              </TableBody>
+            </Table>
+          </ResponsiveTable>
         )}
         {atRoleLimit && (
           <p
@@ -159,7 +159,7 @@ export default async function AdminUsersPage() {
             Showing 500 most recent role assignments — refine search to narrow.
           </p>
         )}
-      </Card>
+      </DataPanel>
     </div>
   );
 }

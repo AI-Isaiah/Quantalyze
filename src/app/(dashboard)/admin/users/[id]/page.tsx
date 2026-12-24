@@ -163,7 +163,7 @@ export default async function AdminUserDetailPage({
         }
       />
 
-      <div className="grid gap-6 md:grid-cols-[2fr_3fr]">
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <Card>
           <h2 className="font-display text-h3 text-text-primary mb-4">
             Profile

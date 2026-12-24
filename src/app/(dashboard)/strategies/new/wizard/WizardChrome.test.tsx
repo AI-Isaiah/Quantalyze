@@ -268,3 +268,47 @@ describe("[WIZ-04] WizardChrome — clickable stepper", () => {
     expect(screen.queryByTestId(/^wizard-step-/)).toBeNull();
   });
 });
+
+/** Phase 315. On a phone five stacked steps pushed the first field off the first screen. */
+describe("WizardChrome: the phone's one line, and focus on a new step", () => {
+  const at = (currentStep: WizardStepKey, body: React.ReactNode) => (
+    <WizardChrome {...baseProps} savedAt={null} currentStep={currentStep}>
+      {body}
+    </WizardChrome>
+  );
+
+  it("says the step and its name in one line on a phone, the rail from 640 px up", () => {
+    render(at("metadata", <div />));
+    const line = screen.getByText("Step 3 of 5: Strategy profile");
+    expect(line.parentElement!.className).toContain("sm:hidden");
+    const rail = screen.getByText("Connect key").closest(".grid, [class*='sm:grid']")!;
+    expect(rail.className).toContain("hidden sm:grid");
+  });
+
+  it("moves the focus to the first field of a new step, and not on the first paint", () => {
+    const { rerender } = render(at("connect_key", <input aria-label="Key" />));
+    expect(document.body).toHaveFocus();
+    rerender(at("metadata", <section><h2>Describe</h2><input aria-label="Name" /></section>));
+    expect(screen.getByLabelText("Name")).toHaveFocus();
+  });
+
+  it("leaves the focus where the new step put it, e.g. on a refused field", () => {
+    const { rerender } = render(at("submit", <button>Submit</button>));
+    rerender(
+      at(
+        "metadata",
+        <section>
+          <input aria-label="Name" />
+          <input aria-label="AUM" ref={(el) => el?.focus()} />
+        </section>,
+      ),
+    );
+    expect(screen.getByLabelText("AUM")).toHaveFocus();
+  });
+
+  it("moves it to the heading of a step that only shows something", () => {
+    const { rerender } = render(at("metadata", <input aria-label="Name" />));
+    rerender(at("review", <section><h2>Review</h2><button>Continue</button></section>));
+    expect(screen.getByRole("heading", { name: "Review" })).toHaveFocus();
+  });
+});

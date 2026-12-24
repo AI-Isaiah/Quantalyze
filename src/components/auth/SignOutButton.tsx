@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { purgeAppNamespacedStorage } from "@/lib/storage-namespaces";
 
 export function SignOutButton() {
@@ -36,15 +37,11 @@ export function SignOutButton() {
   }
 
   return (
-    <div>
+    <div className="space-y-2">
       <Button variant="secondary" onClick={handleSignOut}>
         Sign out
       </Button>
-      {failed && (
-        <p role="alert" className="mt-2 text-caption text-negative">
-          You are still signed in. Try again.
-        </p>
-      )}
+      {failed && <FormError>You are still signed in. Try again.</FormError>}
     </div>
   );
 }

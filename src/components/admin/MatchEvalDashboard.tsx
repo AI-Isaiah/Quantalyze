@@ -142,6 +142,15 @@ export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {})
 
   return (
     <div className="space-y-6">
+      {/* Nav breadcrumb */}
+      <nav className="flex items-center gap-2 text-small text-text-muted">
+        <Link href="/admin/match" className="hover:text-text-primary">
+          Match queue
+        </Link>
+        <span>/</span>
+        <span className="text-text-primary">Eval</span>
+      </nav>
+
       {/* Filter banner — always rendered so the founder can never confuse a
           filtered and an unfiltered view. When scoped to a partner pilot we
           use the accent-teal left border; otherwise we render an equally
@@ -188,15 +197,6 @@ export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {})
           />
         )}
       </div>
-
-      {/* Nav breadcrumb */}
-      <nav className="flex items-center gap-2 text-small text-text-muted">
-        <Link href="/admin/match" className="hover:text-text-primary">
-          Match queue
-        </Link>
-        <span>/</span>
-        <span className="text-text-primary">Eval</span>
-      </nav>
 
       {/* Lookback selector */}
       <div className="flex items-center gap-2">

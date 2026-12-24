@@ -614,3 +614,18 @@ describe("Phase 201.1 D-02: the compare chart speaks the one date format", () =>
     expect(captured.formatter).not.toBeNull();
   });
 });
+
+describe("CompareEquityOverlay: titled panel (315)", () => {
+  it("names the chart and stamps the first and last day it draws", () => {
+    render(<CompareEquityOverlay items={[item({ id: "a", levels: [1, 1.1, 1.2], cumulativeReturn: 0.2 })]} />);
+    const panel = screen.getByRole("region", { name: "Cumulative return" });
+    expect(panel.textContent).toMatch(/Jan\s1,\s2025 to Jan\s3,\s2025/);
+    expect(panel.textContent).toContain("Percent.");
+  });
+
+  it("keeps its title and prints no period when there is nothing to draw", () => {
+    render(<CompareEquityOverlay items={[]} />);
+    const panel = screen.getByRole("region", { name: "Cumulative return" });
+    expect(panel.textContent).toBe("Cumulative returnNo return series data available for overlay.");
+  });
+});
