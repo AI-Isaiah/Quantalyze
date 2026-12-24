@@ -3173,8 +3173,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       "test_guard_wizard_draft_updates_auth_uid.sql",
       // ⭐ ADDED 2026-11-27 (Phase 243 DBBACKSTOP, plan 05): the audited api_keys writer insert_api_key (8 twinned arms), migration 20261127120100.
       "test_insert_api_key_rpc.sql",
-      // ⭐ ADDED 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): the key-lifecycle recompute gate (38 twinned arms) and the tombstone delete gate (56 twinned arms) for migration 20261221120000. PR1 review fixes: 44 and 59, round 2: 45 and 63.
       "test_internal_columns_and_unused_rules.sql",
+      // ⭐ ADDED 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): the key-lifecycle recompute gate (38 twinned arms) and the tombstone delete gate (56 twinned arms) for migration 20261221120000. PR1 review fixes: 44 and 59, round 2: 45 and 63.
       "test_key_lifecycle_recompute.sql",
       "test_key_lifecycle_tombstone.sql",
       // ⭐ ADDED 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql): the LANE-ONLY two-backend gate over a key removal racing a strategy link (8 arms).
