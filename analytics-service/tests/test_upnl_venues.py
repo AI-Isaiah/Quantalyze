@@ -674,9 +674,9 @@ async def test_a_non_positive_total_is_no_anchor_but_not_an_error() -> None:
     assert result == (None, False, 0.0, False)
 
 
-async def test_okx_and_binance_never_await_the_close_reader() -> None:
-    """P-13: the keyword is read on the Bybit arm only. OKX and Binance return what they return
-    with no reader, and the reader is never awaited for either."""
+async def test_okx_never_awaits_the_close_reader_and_binance_prices_btc_with_it() -> None:
+    """The keyword is read on the Bybit and Binance arm (309 FLOWCARRY). OKX returns what it returns
+    with no reader, and the reader is never awaited for it. Binance: 1000 + 0.1 x 60000 = 7000."""
     from services.exchange import fetch_account_equity_and_upnl_usd
 
     def okx() -> MagicMock:
@@ -692,16 +692,15 @@ async def test_okx_and_binance_never_await_the_close_reader() -> None:
         return ex
 
     reader = AsyncMock(return_value=60000.0)
-    for make, venue in ((okx, "okx"), (binance, "binance")):
-        without = await fetch_account_equity_and_upnl_usd(make(), venue)
-        with_reader = await fetch_account_equity_and_upnl_usd(
-            make(), venue, btc_close_reader=reader
-        )
-        assert with_reader == without, venue
+    without = await fetch_account_equity_and_upnl_usd(okx(), "okx")
+    assert await fetch_account_equity_and_upnl_usd(okx(), "okx", btc_close_reader=reader) == without
+    reader.assert_not_awaited()
     assert await fetch_account_equity_and_upnl_usd(binance(), "binance") == (
         1000.0, False, 0.0, False,
     )
-    reader.assert_not_awaited()
+    assert await fetch_account_equity_and_upnl_usd(
+        binance(), "binance", btc_close_reader=reader
+    ) == (7000.0, False, 0.0, False)
 
 
 # ---------------------------------------------------------------------------

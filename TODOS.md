@@ -208,6 +208,11 @@ flipping `SMOOTHED_MTM_ENABLED` ON can never sink a healthy book's cash+MTM fact
 
 ---
 
+- [ ] **[188-D14-COMPOSITE-RECOMPUTE] Recompute the two private composites that still name left-out days from the 5% rule.** Logged 2026-12-23. **Owner:** the agent of the D-14 PR (`fix/tiny-base-one-percent`), as its post-deploy step.
+  - **Trigger:** that PR is deployed to the analytics service. It is held until Phase 155.2 plan 14 is done and the founder has confirmed the reading.
+  - Measured 2026-12-23 in production, read-only: both were last computed on 2026-11-28 and each names 15 days. No nightly run recomputes them. Until then their factsheet note states the new limits beside a list made under the old one, and 2025-09-05, which the new rule measures, has no return.
+  - **Done when:** both read `computed_at` later than the deploy and neither names 2025-09-05. Use the product's own recompute path, never a hand-written row.
+
 ## 👤 FOUNDER OPS — founder actions, not phase work
 
 Moved here from FIX NOW on 2026-11-14 (founder: "Yes, do all three"). Each is an action only the
@@ -247,11 +252,6 @@ founder can take.
   - **What:** `test_bybit_stable_wallet_arms` in `analytics-service/tests/test_exchange.py` asserts `caplog.records == []` for a clean read. `caplog.at_level` sets the level on the `quantalyze.analytics` logger, but the capture still collects every logger that propagates. In run `50888553924` (PR #1566, records only, head `3cd7dc3e2`) the case `[net-negative-stable-sum-is-none]` failed on a ccxt `WARNING` from `ccxt.base.exchange`: "binance requires to release all resources with an explicit call to the .close() coroutine", left by an unclosed Binance instance on the same xdist worker.
   - **Fix direction:** assert only on records from the logger the code under test writes to (`quantalyze.analytics`), and separately find the test that leaves a Binance ccxt instance unclosed.
   - **Gate:** the clean-read arm stays green with a foreign-logger WARNING injected into the capture, and still goes RED on a `quantalyze.analytics` WARNING.
-
-- [ ] **`[291-BINANCE-ANCHOR-USDT-ONLY]` A Binance key books a non-USDT deposit as a flow but leaves the balance out of its anchor, so its returns before the first stored mark are inflated** (logged 2026-12-22, Phase 291 FXCONVERT PR-A review round 2; MEDIUM, data-integrity and user-facing; already on `main` before Phase 291; owner: unowned; trigger: the first Binance key with a non-USDT balance, PROD holds no Binance key per 291-CONTEXT)
-  - **What:** `fetch_account_equity_and_upnl_usd` (`analytics-service/services/exchange.py`) reads the Binance anchor through `fetch_usdt_balance_with_status`, which is the USDT coin alone, in the single-key derive and in the composite member. `_resolve_ccxt_flow_price_index` prices a deposit in any coin the venue lists (USDC, BTC, EURI). The flow is counted and the balance is not. In the review's worked EURI example the return reads 7.77% against a correct 3.97%.
-  - **Fix direction:** give the Binance anchor the multi-coin treatment the Bybit anchor has (Phase 301 for BTC, Phase 291 for euro coins). See also `167.2.1.1-BINANCE-FUTURES-WALLET-UNREAD`, the other half of the Binance wallet read.
-  - **Gate:** a Binance key with a non-USDT deposit and the same balance still held: the anchor handed to the combine includes the coin, and the cumulative return equals a hand-computed figure.
 
 - [ ] **`[270-BENCHMARK-REFRESH-HALF-FAILS]` The nightly BTC benchmark refresh fails on about half the nights, and the stored closes then mix two sources whose same-day gap is up to about 0.30%** (logged 2026-12-09, Phase 270 SWITCHEDKEYS measurement, MEDIUM, not user-facing since Phase 270's derive-side fix; owner: unowned, route at next booking; trigger: any `POST /api/benchmark-refresh` 500, or a stored close written by a compute's cache miss)
   - **What:** over 30 nights (2026-11-08..12-07) `/api/cron/refresh-benchmark` (00:05Z) answered 500 on 15. Binance klines answered HTTP 418 (its IP auto-ban), and the CoinGecko fallback either lacked the newest daily point shortly after 00:00Z or answered 429. The close was then written by a later analytics compute's cache miss (00:10-00:28Z on 13 nights, 01:49Z on 2). On those nights the stored close can come from CoinGecko: measured against Binance, 11-30 -0.10%, 12-04 -0.30%, 12-05 -0.08%, 1.7x to 5.9x the 0.05% the `services/benchmark.py` comment states.
@@ -2269,7 +2269,6 @@ or the first new credential field added to any `/process-key` body.
 
 ## Phase 274 (BINANCEINCOME) — routed items (logged 2026-12-10)
 
-- [ ] **[274-COMPOSITE-BINANCE-FLOOR] — MEDIUM, data integrity. The composite persist's `_okx_floor` (`run_stitch_composite_job`, `_okx_bills_reach_day`) keeps stored composite rows older than the venue reach only when an OKX member exists, so a composite with a Binance member gets the wholesale reconcile and may delete older stored composite rows.** Logged 2026-12-10 (Phase 274 CONTEXT, settled [Composite floor]). 0 Binance strategies exist on PROD, so no row moves today. Owner: the phase that lets the first Binance key join a composite. Done when a Binance member keeps the composite's stored rows older than its reach, as an OKX member does, with a pin.
 - [ ] **[309-TINY-BASE-AT-THE-READ-EDGE] — MEDIUM, data integrity, no PROD key has the shape. A day left out as measured on a near-empty account can come back as a return once the peak before it leaves the venue's read window.** Logged 2026-12-23 (Phase 309 FLOWCARRY). The tiny-base rule judges a day against the highest level of the 30 days before it (`services/tiny_base.py`). A Bybit, OKX or Binance derive rebuilds the realized days inside its window only, so for the first 30 days of the window that peak may not be read. The day is then measured and written as a return, and its stated P&L (`key_inputs.dropped_day_pnl`, `tiny_base_days`) leaves the row because every derive replaces it. Marked days are not affected, their levels are all stored. Measured on PROD 2026-12-22: no OKX or Bybit key states a tiny-base day, and there is no Binance key. Owner: the first such key that states one. Done when a day the stored row states as left out stays left out after its peak ages out, with a replay test across the edge.
 - [ ] **[274-CLUSTERED-FILLS-DEADLINE] — MEDIUM, named limit (Phase 274 R3-M1, booked rather than fixed by the coordinator's gap-closure decision).** Logged 2026-12-10. A Binance account whose fills cluster at about 950 or more a day makes the bisecting income walk reach its 397 s deadline, so the night is refused as transient `read_deadline` and recurs while the density lasts. Nothing is mis-booked, but no Binance day refreshes on such an account. Named in `tests/test_binance_income_walk.py`. Owner: the first Binance key on PROD with that density. Done when such an account derives inside the deadline, or the limit is surfaced to its owner by name.
 
@@ -3180,9 +3179,31 @@ It runs the marker query first and reports counts only.
 
 ## Phase 167.2.1.1 (UPNLVENUES) — routed items (logged 2026-10-22)
 
-### 167.2.1.1-BINANCE-FUTURES-WALLET-UNREAD — Binance is read with ccxt's default spot type, so a futures account's collateral never reaches any path (booked 2026-10-22, 167.2.1.1 plan 02 decision PD-D, DATA INTEGRITY)
+### 309-BINANCE-OTHER-WALLETS-UNREAD — a Binance account's money outside the spot and USDⓈ-M futures wallets is in no figure (booked 2026-12-23, Phase 309 FLOWCARRY, replaces the futures-wallet entry of plan 02 decision PD-D, DATA INTEGRITY)
 
-**Still open (narrowed 2026-11-02 by Phase 176).** Binance is read with ccxt's default spot type, so a futures account's collateral never reaches the derive anchor or the holdings spot rows, while `fetch_positions()` returns USD-M futures positions. If Binance is ever read with a futures type, `total` already includes uPnL. No Binance key existed at the 2026-10-22 census. **Trigger:** the first active Binance key, or `test_binance_tripwire_repo_reads_the_spot_wallet_only` going red. **Closed when:** the futures wallet is read and the skip set and the derive wedge change together, with real-parser tests.
+**Reading.** Since Phase 309 the derive anchor, the NAV mark and the holdings rows all read a Binance account as spot plus USDⓈ-M futures (`read_wallet_balance` in `analytics-service/services/exchange.py`). The COIN-M futures, funding, margin and Earn wallets are not read. A transfer between two wallets of one account is not a flow, so money moved into one of them leaves the account's level and reads as a loss. A key that cannot read the futures wallet (portfolio margin mode, or an account that never opened futures) is a read error everywhere: no anchor, no mark and no holdings rows, and the derive refuses it on its income read. The user connects such a key without an error, because `validate_key_permissions` reads the spot wallet alone, and then reads a promise that the sync will retry, which no retry can keep. A held coin other than a stable coin, BTC or a euro coin stays out of the single-key anchor, on Binance as on Bybit, and the mark refuses `wallet_basis_mismatch` when it is material. No Binance key is stored on PROD (2026-12-22).
+
+**Page wording, for the wording follow-up (coordinator, 2026-12-23).** A Bybit or Binance account with a small balance whose other money sits in a wallet we do not read is named as not counted. Its line in `src/lib/degrade-warnings.ts` says that it "cannot be priced in USD right now". It is right that the total leaves the account out, but the cause is a wallet we do not read, not a missing price. A truer sentence needs its own reason beside `native_unpriced`.
+
+**Owner / Trigger:** the first Binance key whose account holds money in one of those wallets, or whose futures read fails on every poll. **Closed when:** each wallet a connected key can hold money in is read, or the key is refused by name, and a key whose futures wallet cannot be read is refused at connect.
+
+### 309-COMPOSITE-ANCHOR-WITHOUT-BTC — a composite's Bybit or Binance member books a BTC deposit as a flow but leaves the coin out of its anchor (booked 2026-12-23, Phase 309 PR B review, DATA INTEGRITY, MEDIUM)
+
+**Reading.** `run_stitch_composite_job` hands a member's anchor the ECB rate and no BTC close, so BTC stays out of it, while `_resolve_ccxt_flow_price_index` prices a BTC deposit and books it. Days before the member's first mark are then divided by too small a base, with no flag. The single-key derive counts the coin (Phase 301 for Bybit, Phase 309 for Binance), except that a Bybit key with no usable stored mark still combines without it while the day's close is missing. PROD's composites are all Deribit (2026-12-22).
+
+**Owner / Trigger:** the first composite with a Bybit or Binance member that holds BTC. **Closed when:** the member's anchor reads the stored close as the single-key derive does and a missing one stops the stitch.
+
+### 309-COMPOSITE-REMOVED-MEMBER-ROWS — rows of a member that left a composite can stay in its series (booked 2026-12-23, Phase 309 PR B review, DATA INTEGRITY, MEDIUM)
+
+**Reading.** A stored composite row (`csv_daily_returns`) does not say which key made it. `run_stitch_composite_job` keeps the rows a floored venue can no longer read, so a removed or replaced member's rows stay when their days fall below the floor and inside a Binance or Bybit member's current window, or anywhere below the bills reach when an OKX member is present (Phase 263). The chart then draws a departed key's returns while the headline leaves them out, and nothing is logged. PROD's composites are all Deribit, which has no floor (2026-12-22).
+
+**Owner / Trigger:** the first change to the member list or windows of a composite that was already stitched and has an OKX, Binance or Bybit member. **Closed when:** `set_wizard_composite_members` clears the strategy's rows when the members or their windows change.
+
+### 309-NEGATIVE-BALANCE-DROPPED — a negative balance is left out of the holdings and of the priced wallet, so the holdings read too high (booked 2026-12-23, Phase 309 PR B review, DATA INTEGRITY, MEDIUM)
+
+**Reading.** `_fetch_spot_rows` (`allocator_positions.py`) and `_price_wallet_totals` (`equity_reconstruction.py`) skip every balance at or below 0. A Bybit account that borrowed USDT, or a Binance futures account in Multi-Assets Mode whose USDT went negative against BTC collateral, shows the full collateral and not the debt, and the poll reports success. The derive anchor counts the debt with its sign, so the Binance mark refuses `wallet_basis_mismatch` every night: loud, under a name that points elsewhere. Every reader of `allocator_holdings` assumes a positive spot value, so a signed row needs a look at each of them.
+
+**Owner / Trigger:** the first key with a negative coin balance. **Closed when:** the holdings and the mark count a debt with its sign, or name it.
 
 ## Phase 167.2.1.1.1 (NAVMTM) — routed items (logged 2026-10-26)
 

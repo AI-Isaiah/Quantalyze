@@ -11,6 +11,45 @@
 - Ten SQL arms are retired because the policy they tested is gone: nine net in `test_contact_requests_insert_intro_authz.sql` (18 → 9; `POL-GONE` joins) and one in `test_profiles_and_strategy_references.sql` (14 → 13). `CR-INSERT` in `test_direct_database_access.sql` now holds the stricter rule. `/api/intro` decides who may ask, and its route tests cover that.
 - `ARMS_FLOOR` 1505 → 1495; `sql-tests` `ARMS_FLOOR` 943 → 933.
 
+## [0.133.162.129] - 2026-12-23 — Phase 309 FLOWCARRY PR B: a Binance account is read whole, and a composite keeps its aged-out days
+
+Needed before the first Binance key is connected. PROD held no Binance key on 2026-12-22, and its composites are all Deribit, so no stored figure changes. No MT5 figure moves.
+
+### Fixed
+- **A Binance account is its spot wallet plus its USDⓈ-M futures wallet**, coin by coin and without open profit, in the derive's anchor, the nightly mark, the holdings rows and the key card (`read_wallet_balance`). Before, collateral in the futures wallet was in no figure. A futures read that fails for any reason is an error everywhere: a spot-only total never stands for the whole account.
+- **The Binance anchor counts every stable coin, BTC and euro**, with the stored daily prices Bybit already uses. It counted USDT alone, while a BTC or USDC deposit was booked as a flow. The nightly mark is restated at the same BTC close.
+- **A Binance key whose BTC close or euro rate is not stored yet writes no returns.** The job retries, and the key is named (`btc_close_missing`, `eur_rate_missing`), so the book leaves it out by name instead of waiting for it or carrying it flat. Bybit is unchanged.
+- **A composite keeps the days its Binance or Bybit member can no longer read.** Each stitch deleted them, because only OKX had a floor there. The kept range is the member's own window up to its venue's floor. A part-read day before the floor fills a missing row and never replaces a stored one.
+- **An account that holds money no longer leaves a normal-looking book without a word.** An account stored as empty (`dust`) is left out, and no page says so. That row also survived a night whose derive failed or waited: a price not stored yet, a deposit nobody can price, a venue error. The account is now named (`empty_unconfirmed`), on every venue.
+- **A small Bybit or Binance balance is `dust` only when nothing says that the account holds more**: a coin without a price, a wallet the mark cannot read or values above the floor, or more money paid in than is left. Such an account is named as not counted. One with stored returns still holds the book, as before.
+
+### Tests
+- New `test_binance_wallets.py`, and new arms for the composite floors, the missing price and the four readers of one Binance account that must agree. Thirteen reversions of the fix each turn a named test red.
+
+### Notes
+- Closed in `TODOS.md`: `[291-BINANCE-ANCHOR-USDT-ONLY]`, `[274-COMPOSITE-BINANCE-FLOOR]` and `167.2.1.1-BINANCE-FUTURES-WALLET-UNREAD`.
+- Booked: `309-BINANCE-OTHER-WALLETS-UNREAD` (COIN-M, funding, margin and Earn wallets, and a key that can never read futures), `309-COMPOSITE-ANCHOR-WITHOUT-BTC`, `309-COMPOSITE-REMOVED-MEMBER-ROWS` and `309-NEGATIVE-BALANCE-DROPPED`.
+- Not measured: whether Binance lets a key without the futures-trading permission read the futures balance. If it does not, such a key fails loudly on its first poll. Check it on the first key.
+
+## [0.133.162.128] - 2026-12-24 — records: Phase 155.2 LIVEPARITY plans 12 and 13: the three MT5 accounts pass the parity check, and the live pages show the same figures
+
+Records only. No code, no migration, and no shown figure moves.
+
+### Added
+- **The final parity verdict on fresh production data (`155.2-VERDICT.md`).** MM2, MM3 and FX-AI_V each pass Gate A, Gate B and the terminal reading of 2026-11-19. The largest gap is 0.017 of the allowed one. The 31 earlier findings are cleared.
+- **The page check (`155.2-SURFACE-CHECKLIST.md`).** Every page that can be read per account shows the captured figures. The overview page shows the whole book only, so it is recorded as not read.
+- The founder's short steps for plan 14 (`155.2-FOUNDER-STEPS.md`).
+
+### Changed
+- `188-CONTEXT.md` D-14 records the founder's new threshold for nearly empty accounts: a day is left out only when under 1% of the 30-day peak and under 1,000 USD is left. It is a decision record; the change itself ships later.
+- ROADMAP and STATE: Phase 155.2 stands at 16 of 17 plans.
+
+### Notes
+- **Three founder rulings, each with a narrow scope.** FX-AI_V is judged although its open trades set a warning status, so plan 12's binding check still fails for it (deviation D-155.2-CAPTURE-1). Its one day without a stored value, 2026-12-17, is accepted. The pages were read by an agent in a hidden browser and not in the founder's own Chrome.
+- **Still open:** plan 14, the founder's own confirmation. MT5 stays unadvertised and the P-12 freeze stays until it is done.
+- **Two findings from the page check are open.** F-155.2-05: the comparison test marked two scenario figures as withheld that the page rightly shows; its fix follows separately and found no mismatch. F-155.2-06: after "Blank slate" a scenario keeps the coverage window of the draft before it.
+- `TODOS.md` gains `[188-D14-COMPOSITE-RECOMPUTE]`, two private composites to recompute after the new threshold is live.
+
 ## [0.133.162.127] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 4dfb11e7
 
 ### Changed

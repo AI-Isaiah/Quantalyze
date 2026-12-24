@@ -4311,7 +4311,7 @@ async def fetch_usdt_balance_with_status(
     """
     _LAST_ACCOUNT_EMPTY.set(False)
     try:
-        balance = await exchange.fetch_balance()
+        balance = await read_wallet_balance(exchange)
     except Exception as e:
         # NEW-C13-10: ccxt NetworkError/AuthError for signed requests embed
         # &signature=<HMAC-SHA256> in str(e). Use scrub_freeform_string and
@@ -4340,10 +4340,42 @@ async def fetch_usdt_balance_with_status(
     return None, False
 
 
+async def read_wallet_balance(exchange: ccxt.Exchange) -> Any:
+    """309 FLOWCARRY: one ``fetch_balance`` whose ``total`` covers every wallet the venue's flows and
+    P&L reach. The derive anchor, the NAV mark and the holdings poll all read this, so they cannot
+    disagree on what the account holds.
+
+    Every venue but Binance: ``exchange.fetch_balance()`` as it is. Binance's default type is spot,
+    while a futures account's collateral sits in the separate USDⓈ-M wallet, so that wallet's
+    per-coin ``balance`` ("Wallet balance", ``GET /fapi/v3/balance``) is added to ``total``. It
+    carries no open profit (``crossUnPnl`` is a field of its own), so ``total`` stays the
+    realized-basis figure and a reader that adds the positions' profit counts it once.
+
+    A failed or malformed futures read raises, whatever its code: a spot-only figure must never pass
+    for the whole account. ``-2015`` ("Invalid API-key, IP, or permissions") is no exception: it also
+    answers a temporary ban, and the key's ``enableFutures`` flag cannot tell the two apart. That is
+    the permission to trade, which every key we accept lacks. Not read: the COIN-M futures wallet, whose P&L no
+    path reads either."""
+    balance = await exchange.fetch_balance()
+    if getattr(exchange, "id", None) != "binance":
+        return balance
+    rows = await exchange.fapiPrivateV3GetBalance()
+    if not isinstance(rows, list):
+        raise ValueError("binance futures balance is not a list")
+    totals = dict(balance.get("total") or {})
+    for row in rows:
+        futures_qty = float(row["balance"])
+        if not math.isfinite(futures_qty):
+            raise ValueError("binance futures balance is not finite")
+        if futures_qty != 0.0:
+            totals[row["asset"]] = float(totals.get(row["asset"]) or 0.0) + futures_qty
+    return {**balance, "total": totals}
+
+
 async def _fetch_bybit_stable_sum(
     exchange: ccxt.Exchange,
 ) -> tuple[float, Mapping[Any, Any]] | None:
-    """One ``fetch_balance`` and the signed sum of every stable coin's quantity,
+    """One ``read_wallet_balance`` and the signed sum of every stable coin's quantity,
     shared by ``fetch_bybit_stable_wallet_with_status`` and
     ``fetch_bybit_anchor_with_btc`` so the two readers cannot disagree on which
     coins count or on how a malformed stable quantity reads.
@@ -4356,7 +4388,7 @@ async def _fetch_bybit_stable_sum(
     """
     _LAST_ACCOUNT_EMPTY.set(False)
     try:
-        balance = await exchange.fetch_balance()
+        balance = await read_wallet_balance(exchange)
     except Exception as e:
         # Same scrub as fetch_usdt_balance_with_status (NEW-C13-10): a signed
         # request error can embed the HMAC signature in str(e).
@@ -4763,8 +4795,8 @@ async def fetch_account_equity_and_upnl_usd(
       (``fetch_bybit_stable_wallet_with_status``, VREAD-01); when the derive passes a
       ``btc_close_reader`` (Phase 301 UTAMARK, CONTEXT Q2) it also counts the BTC
       quantity at that stored close (``fetch_bybit_anchor_with_btc``) and another
-      non-stable coin still stays out. Binance's is the USDT coin alone and never
-      reads the reader (P-13). The wedge is
+      non-stable coin still stays out. Binance takes the same readers over its spot and
+      USDⓈ-M futures wallets together (309 FLOWCARRY, ``read_wallet_balance``). The wedge is
       STRUCTURALLY 0.0 by construction, so a downstream subtract can never
       double-count (Q2 / Pitfall 2). Returning a non-zero wedge here is the
       double-count bug — it is hard-coded 0.0, NOT a read field, so it is never
@@ -4777,7 +4809,7 @@ async def fetch_account_equity_and_upnl_usd(
     ``fetch_account_equity_usd`` (the 2-tuple) is left intact for allocator /
     other callers. ``btc_close_reader`` defaults to ``None``, which is exactly the
     stable-only Bybit anchor every other caller reads. ``eur_rate_reader`` (Phase 291
-    FX-03) is read on the same Bybit arm only, with or without the close reader.
+    FX-03) is read on the same arm, with or without the close reader.
     """
     if venue == "okx":
         eq, upl, upl_unreadable = await fetch_okx_total_equity_and_upl_usd(exchange)
@@ -4787,7 +4819,7 @@ async def fetch_account_equity_and_upnl_usd(
             (upl if eq is not None else 0.0),
             (upl_unreadable if eq is not None else False),
         )
-    if venue == "bybit":
+    if venue in ("bybit", "binance"):
         if btc_close_reader is not None or eur_rate_reader is not None:
             equity, balance_error = await fetch_bybit_anchor_with_btc(
                 exchange, btc_close_reader, eur_rate_reader=eur_rate_reader,
