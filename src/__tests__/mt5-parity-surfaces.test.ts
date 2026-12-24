@@ -703,9 +703,9 @@ async function buildAccount(capture: CaptureData, ordinal: string): Promise<Acco
         if (set.strategies.length === 0) return { state: "withheld", reason: "no_per_key_series" };
         const basis = blendPeriodsPerYear(set.strategies);
         const m = computeScenario(set.strategies, set.state, buildDateMapCache(set.strategies), basis);
-        const curve = m.equity_curve;
+        // The page's own record (`blendRecord` in ScenarioComposer): `m.n` days, never the thinned `equity_curve`.
         const bookState = gateAnnualized(
-          figureRecord({ seriesStart: curve[0]?.date ?? null, seriesEnd: curve[curve.length - 1]?.date ?? null, observations: Math.max(curve.length - 1, 0), periodsPerYear: basis }),
+          figureRecord({ seriesStart: m.effective_start, seriesEnd: m.effective_end, headlineSince: null, observations: m.n, periodsPerYear: basis }),
         );
         const r = fromMetrics(m, bookState);
         return figured(r.figures, r.states, "book_engine");
@@ -935,6 +935,28 @@ describe("MT5-09 surface matrix: synthetic capture", () => {
       expect(["withheld", null], `${c.surface} cagr`).toContain(c.figure_states.cagr);
       expect(["withheld", null], `${c.surface} sharpe`).toContain(c.figure_states.sharpe);
     }
+  });
+
+  it("F-155.2-05: the live-book column is gated on the days of record, as the page gates it, not on the thinned chart points", async () => {
+    // `computeScenario` keeps every fifth day in `equity_curve`. Counted there, a record of up to about 300 days
+    // reads as withheld, and `_compare_account` then skips a CAGR and Sharpe the page shows.
+    const bookCell = async (days: number) => {
+      const parsed = JSON.parse(BUNDLE_BYTES.toString("utf8")) as { raw: Record<string, { key_ordinal: string; slice_rows: Row[] }[]>; labels: Record<string, string> };
+      const ordinal = Object.keys(parsed.labels).find((o) => parsed.labels[o] === "SYN-A")!;
+      const returns = parsed.raw["capture-returns.json"].find((w) => w.key_ordinal === ordinal)!;
+      const template = returns.slice_rows.find((r) => r.api_key_id != null)!;
+      returns.slice_rows = Array.from({ length: days }, (_, i) => ({
+        ...template,
+        date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
+        daily_return: i % 2 === 0 ? 0.01 : -0.005,
+      }));
+      return cellOf(accountA(await buildMatrix(loadSyntheticFromBytes(Buffer.from(JSON.stringify(parsed), "utf8")))), "scenario_composer_book");
+    };
+    const enough = await bookCell(MIN_ANNUALIZATION_OBS);
+    expect(enough.state, enough.reason).toBe("value");
+    expect(enough.figure_states).toMatchObject({ cagr: "short", sharpe: "short" });
+    const oneShort = await bookCell(MIN_ANNUALIZATION_OBS - 1);
+    expect(oneShort.figure_states).toMatchObject({ cagr: "withheld", sharpe: "withheld" });
   });
 
   it("the allocations strategies panel reads a value through the real own-capital loader when the strategy is own capital", async () => {

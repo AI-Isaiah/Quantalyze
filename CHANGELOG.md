@@ -11,6 +11,7 @@
 ### Tests
 - New gate `test_internal_columns_and_unused_rules.sql` with five arms, each red when its rule is undone. The three grant gates list the eleven columns with the reason.
 - `FILES_FLOOR` 115 → 116, `ARMS_FLOOR` 1495 → 1500; `sql-tests` `SENTINEL_FLOOR` 51 → 52 and `ARMS_FLOOR` 933 → 938.
+- **The MT5 comparison test no longer skips two scenario figures (F-155.2-05).** For the scenario's live-book column it counted the points of the thinned chart line, every fifth day, as days of record. A record under about 300 days therefore read as too short, and its CAGR and Sharpe were not compared. It now counts the days of record, as the page does. A new test checks the limit: 60 days are shown, 59 are withheld. Compared in full, MM2, MM3 and FX-AI_V show no new difference. No shown figure moves.
 
 ## [0.133.162.132] - 2026-12-24 — Phase 315 APPPAGES PR-2: My allocation, Compare, the wizard and Strategies look finished and work on a phone; an admin sees when an exchange account is shared
 
