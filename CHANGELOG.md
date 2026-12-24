@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.128] - 2026-12-24 — records: Phase 155.2 LIVEPARITY plans 12 and 13: the three MT5 accounts pass the parity check, and the live pages show the same figures
+
+Records only. No code, no migration, and no shown figure moves.
+
+### Added
+- **The final parity verdict on fresh production data (`155.2-VERDICT.md`).** MM2, MM3 and FX-AI_V each pass Gate A, Gate B and the terminal reading of 2026-11-19. The largest gap is 0.017 of the allowed one. The 31 earlier findings are cleared.
+- **The page check (`155.2-SURFACE-CHECKLIST.md`).** Every page that can be read per account shows the captured figures. The overview page shows the whole book only, so it is recorded as not read.
+- The founder's short steps for plan 14 (`155.2-FOUNDER-STEPS.md`).
+
+### Changed
+- `188-CONTEXT.md` D-14 records the founder's new threshold for nearly empty accounts: a day is left out only when under 1% of the 30-day peak and under 1,000 USD is left. It is a decision record; the change itself ships later.
+- ROADMAP and STATE: Phase 155.2 stands at 16 of 17 plans.
+
+### Notes
+- **Three founder rulings, each with a narrow scope.** FX-AI_V is judged although its open trades set a warning status, so plan 12's binding check still fails for it (deviation D-155.2-CAPTURE-1). Its one day without a stored value, 2026-12-17, is accepted. The pages were read by an agent in a hidden browser and not in the founder's own Chrome.
+- **Still open:** plan 14, the founder's own confirmation. MT5 stays unadvertised and the P-12 freeze stays until it is done.
+- **Two findings from the page check are open.** F-155.2-05: the comparison test marked two scenario figures as withheld that the page rightly shows; its fix follows separately and found no mismatch. F-155.2-06: after "Blank slate" a scenario keeps the coverage window of the draft before it.
+- `TODOS.md` gains `[188-D14-COMPOSITE-RECOMPUTE]`, two private composites to recompute after the new threshold is live.
+
 ## [0.133.162.127] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 4dfb11e7
 
 ### Changed
