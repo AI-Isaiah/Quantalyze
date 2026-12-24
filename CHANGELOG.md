@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.133.162.122] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: one user can no longer stop the nightly draft cleanup for everyone
+
+**Merging applies one migration to TEST and then to PROD.** It replaces one function and adds two indexes. No row, policy or grant on a table changes, nothing is deleted by the apply, and no figure moves (P-12).
+
+### Fixed
+- **One draft that cannot be deleted stopped the cleanup for everyone** (`20261224056200_blocked_draft_does_not_stop_the_sweep.sql`). All abandoned drafts went in one DELETE. A row that names a strategy through a foreign key without ON DELETE refuses it, and any signed-in user can write such a row about their own old draft (`allocation_events`). Then no draft and no stored credentials were removed, every night. The cleanup now deletes the drafts one by one and skips only the refused one. Reproduced with two owners; production had no such row.
+- **One user with a very large amount to delete could do the same through the timeout.** The cleanup is one call with 8 seconds, and passing them rolled everything back. On the test lane a draft with 1.2 million key windows takes 3.8 seconds to delete, and a user can insert 50,000 of them in 0.7 seconds. A run now takes at most 50 drafts of one owner, chosen at random, always tries one draft and starts no further one after 4 seconds. A single draft that hits the timeout is kept and named, and what the run did before stays done.
+- **Removing a key no longer reads all of `strategies` and `strategy_keys`.** Neither table had an index on `api_key_id`, so rows of any user made every key removal slower for all. With one user owning nearly all rows the planner still read the whole table, so the cleanup now checks all chosen drafts at once and always uses the index (`enable_seqscan = off` on this function only). With 1.2 million key windows of one user, ten small drafts of another took 5.4 seconds before and take about 0.01 seconds now.
+
+### Added
+- **The cleanup says what it left behind.** `cleanup_abandoned_wizard_drafts()` returns `blocked_drafts` and `stopped_early`. The cron route reports both to Sentry, and also a run that failed completely, which only the server log knew.
+
+### Tests
+- `test_key_lifecycle_tombstone.sql`: `KD-SWEEP-CRON-BLOCKED`, `-BLOCKED-REPORT`, `-OWNER-CAP`, `-CAP-TURN`, `-KEY-INDEX`, `-NO-FULL-READ`, 93 to 99 arms. `test_key_link_race.sql`: `KR10` to `KR13` run the cleanup under a real statement timeout, 9 to 13 arms. New lane fixture `53-fixture-allocation-events.sql`.
+- `scripts/dump-sql-functions.ts`: the ratchet row for `stamp_strategy_review_version` is deleted. The function is in the baseline since the re-dump after 20261224056040.
+- MT5 parity test data: the synthetic `strategies` row carries `review_version` and `figures_inputs_changed_at`, which 20261224056040 added. The real capture reads whole rows and needed no change.
+- Cron route: a blocked draft, an early stop and a failed run are each reported; the old function without the new columns still works.
+
+### Notes
+- An owner with more than 50 old drafts, or very heavy ones, waits more than one night. Nothing limits how many drafts or key windows a user may create; several million old drafts of one account could still make the run fail, and Sentry would then say so.
+- The insert policy of `allocation_events` does not check whose strategy a row names, so a user who knows the id of another user's draft can keep that one draft.
+- The rollback is `supabase/migrations/down/20261224056200-rollback.sql`.
+
 ## [0.133.162.121] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 68fd35fc
 
 ### Changed

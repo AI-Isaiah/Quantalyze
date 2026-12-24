@@ -3926,7 +3926,9 @@ export type Database = {
       cleanup_abandoned_wizard_drafts: {
         Args: never
         Returns: {
+          blocked_drafts: string[]
           deleted_drafts: number
+          stopped_early: boolean
           swept_keys: number
         }[]
       }
