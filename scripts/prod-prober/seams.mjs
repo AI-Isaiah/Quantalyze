@@ -263,7 +263,9 @@ export function realSqlRunner(env) {
  *      TIMEOUT are `measureFail` — states in which nothing was measured at all.
  *   5. STDERR IS REDACTED AND TRUNCATED TO ITS FIRST LINE. The CLI echoes its
  *      own token in some Unauthorized messages; this repository and its Actions
- *      logs are public (T-164.1-18/19).
+ *      logs are public (T-164.1-18/19). STDOUT is redacted too but kept whole:
+ *      the arm scans it for the PROBE line, and prints a line of it when stderr
+ *      is empty.
  *
  * @param {Record<string,string|undefined>} env  needs `RAILWAY_API_TOKEN`, `PATH`,
  *        and `HOME`. Read ONCE, at factory time.
@@ -272,12 +274,9 @@ export function realSqlRunner(env) {
 export function realSshRunner(env) {
   const token = env.RAILWAY_API_TOKEN;
 
-  /** The CLI's stderr is the ONE channel that can echo the token. One line, redacted. */
-  const redact = (text) => {
-    const firstLine = String(text || "").split("\n")[0].trim();
-    if (!token) return firstLine;
-    return firstLine.split(token).join("<redacted>");
-  };
+  const redactAll = (text) => (token ? String(text || "").split(token).join("<redacted>") : String(text || ""));
+  /** The first non-blank line, redacted. */
+  const redact = (text) => redactAll(text).trim().split("\n")[0].trim();
 
   // Built once, and only from names that exist — an `undefined` value in a
   // spawn env object becomes the literal string "undefined" in the child.
@@ -317,7 +316,7 @@ export function realSshRunner(env) {
     // exited 0 without a PROBE line is a finding the ARM must classify.
     return {
       status: child.status,
-      stdout: child.stdout || "",
+      stdout: redactAll(child.stdout),
       stderr: redact(child.stderr),
       timedOut: false,
       measureFail: null,
