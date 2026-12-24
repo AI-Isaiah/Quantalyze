@@ -83,8 +83,7 @@ function TailRiskInner({ data }: { data: RiskWidgetData } & BaseWidgetProps) {
   if (histogram.length === 0) {
     return (
       <div
-        className="flex h-full items-center justify-center text-sm"
-        style={{ color: "#64748B" }}
+        className="flex h-full items-center justify-center text-small text-text-muted"
       >
         No extreme loss events detected (below -2%)
       </div>
@@ -93,40 +92,23 @@ function TailRiskInner({ data }: { data: RiskWidgetData } & BaseWidgetProps) {
 
   return (
     <div className="flex h-full flex-col gap-2" data-testid="tail-risk">
-      <div className="flex items-center justify-between px-1">
-        <span
-          className="font-sans text-fixed-11 font-medium"
-          style={{ color: "#4A5568" }}
-        >
-          Extreme losses (below -2%)
+      {/* M-0218: P5/P1 percentile thresholds. Previously drawn as
+          <ReferenceLine x={…}> on a CATEGORY axis, where recharts maps a
+          continuous percentile string to `undefined` and discards the line —
+          so the guides never rendered. Surface them as honest header text. */}
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+        <span className="text-caption text-text-secondary">
+          {tailCount} days lost more than 2%
         </span>
-        {/* M-0218: P5/P1 percentile thresholds. Previously drawn as
-            <ReferenceLine x={…}> on a CATEGORY axis, where recharts maps a
-            continuous percentile string to `undefined` and discards the line —
-            so the guides never rendered. Surface them as honest header text. */}
-        <div className="flex items-center gap-2">
-          <span
-            className="font-metric text-fixed-10 tabular-nums"
-            style={{ color: "#CA8A04" }}
-          >
-            <Term k="percentile">P5</Term> {formatUnsignedPercent(p5, 1)}
+        <span className="flex gap-4 text-caption text-text-primary">
+          <span className="font-metric tabular-nums">
+            <Term k="percentile">P5</Term> {formatUnsignedPercent(p5, 2)}
           </span>
-          <span
-            className="font-metric text-fixed-10 tabular-nums"
-            style={{ color: "#DC2626" }}
-          >
-            P1 {formatUnsignedPercent(p1, 1)}
-          </span>
-          <span
-            className="rounded bg-red-50 px-1.5 py-0.5 font-metric text-fixed-10 tabular-nums"
-            style={{ color: "#DC2626" }}
-          >
-            {tailCount} events
-          </span>
-        </div>
+          <span className="font-metric tabular-nums">P1 {formatUnsignedPercent(p1, 2)}</span>
+        </span>
       </div>
 
-      <div className="flex-1">
+      <div className="min-h-0 flex-1">
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 100, height: 100 }}>
           <BarChart
             accessibilityLayer={false}

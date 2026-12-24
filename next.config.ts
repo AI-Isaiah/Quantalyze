@@ -333,8 +333,9 @@ const nextConfig: NextConfig = {
         destination: "/portfolio-pdf/:id",
         permanent: true,
       },
-      // Phase 195 TRIM (D-04), 2026-11-07: Decks is hidden until it works. NOT
-      // permanent (307): removing this rule restores the page.
+      // Phase 195 TRIM (D-04), 2026-11-07; page deleted in Phase 315: an old
+      // Decks link lands on Discovery. Lockstep with the manifest redirectFrom.
+      // 307, so no browser caches it if the path is ever used again.
       {
         source: "/decks",
         destination: "/discovery/crypto-sma",

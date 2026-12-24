@@ -145,6 +145,19 @@ describe("[ONB-01] MultiKeyConnectStep — State-A neutrality pin (A1)", () => {
   });
 });
 
+describe("MultiKeyConnectStep — the CSV card", () => {
+  // Phase 315: its link leads to a manager page, so in the drawer it threw an allocator out.
+  it.each([
+    [undefined, 1],
+    [false, 0],
+  ])("csvCard=%s shows it %i times, with one key and with two", (csvCard, times) => {
+    render(<MultiKeyConnectStep wizardSessionId={SESSION} onSuccess={vi.fn()} csvCard={csvCard} />);
+    expect(screen.queryAllByTestId("wizard-csv-branch-link")).toHaveLength(times);
+    fireEvent.click(screen.getByTestId("multi-add-key"));
+    expect(screen.queryAllByTestId("wizard-csv-branch-link")).toHaveLength(times);
+  });
+});
+
 describe("[ONB-01] MultiKeyConnectStep — Add converts to State B", () => {
   it("reveals ordered KeyPanels, appends an empty Key 2, announces + focuses it", () => {
     render(<MultiKeyConnectStep wizardSessionId={SESSION} onSuccess={vi.fn()} />);

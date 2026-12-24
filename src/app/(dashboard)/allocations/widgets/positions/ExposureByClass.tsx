@@ -91,7 +91,7 @@ export function ExposureByClass({ snapshot }: { snapshot: ExposureSnapshot | nul
 
   return (
     <Card padding="sm">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h4 className="text-small font-semibold text-text-primary">Exposure by asset class</h4>
         {stamp !== null && (
           <span className="text-caption font-metric text-text-muted">{stamp}</span>
@@ -100,7 +100,7 @@ export function ExposureByClass({ snapshot }: { snapshot: ExposureSnapshot | nul
 
       {/* KPI strip — GROSS / NET / LONG / SHORT / CASH. No color on direction.
           Five cells wrap onto a second row in a narrow container (no sideways scroll). */}
-      <div className="mt-4 grid grid-cols-2 gap-4 sm:grid-cols-5">
+      <div className="mt-4 grid grid-cols-[repeat(auto-fit,minmax(7rem,1fr))] gap-4">
         <KpiCell testid="kpi-gross" label="Gross exposure" value={gross} />
         <div>
           <p className="text-micro uppercase tracking-wider text-text-muted">Net exposure</p>

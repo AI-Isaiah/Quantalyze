@@ -660,6 +660,21 @@ describe("ScenarioComposer — Save/Update toolbar + codec Open (Phase 23 Plan 0
     ).toBeInTheDocument();
   });
 
+  it("a save without a session says so and does not blame the connection (Phase 315)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: false, status: 401, json: async () => ({}) })) as unknown as typeof fetch,
+    );
+    renderComposer();
+    fireEvent.click(screen.getByRole("button", { name: /^Save scenario$/i }));
+    fireEvent.change(screen.getByPlaceholderText(/Name this scenario/i), {
+      target: { value: "Signed out" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /^Save$/i }));
+    expect(await screen.findByText(/You are signed out/)).toBeInTheDocument();
+    expect(screen.queryByText(/Check your connection/)).toBeNull();
+  });
+
   // -------------------------------------------------------------------------
   // T_SAVE9b (CF-02) — an OVER-CAP save (400 with a memberKeyIds/too_big issue)
   //                    renders the HONEST ceiling copy naming MAX_MEMBER_KEY_IDS,

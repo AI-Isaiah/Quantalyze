@@ -121,6 +121,19 @@ describe("MonteCarloBandChart", () => {
     }
   });
 
+  it("on a phone the longest axis label starts inside the drawing, not left of it", () => {
+    // Phase 315: "+2166234.44%" began 114 units left of the drawing and was cut off at 390 px.
+    setBreakpoint("mobile");
+    const wide = bands(60).map((b) => ({ ...b, q: { ...b.q, p95: b.q.p95 * 180_000 } }));
+    const { container } = render(<MonteCarloBandChart bands={wide} />);
+    const ends = [...container.querySelectorAll('text[text-anchor="end"]')].slice(0, 3);
+    expect(ends.map((t) => t.textContent?.length)).toContain(12);
+    for (const t of ends) {
+      const width = (t.textContent ?? "").length * Number(t.getAttribute("font-size")) * 0.6;
+      expect(Number(t.getAttribute("x")) - width).toBeGreaterThanOrEqual(0);
+    }
+  });
+
   it("Phase 47: the isMobile viewBox branch is LIVE — mobile viewBox differs from desktop", () => {
     setBreakpoint("desktop");
     const { container: desktop } = render(<MonteCarloBandChart bands={bands(60)} />);

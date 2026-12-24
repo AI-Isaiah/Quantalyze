@@ -334,7 +334,17 @@ vi.mock("@/lib/supabase/server", () => ({
           return builder;
         },
         in: () => builder,
-        limit: () => builder,
+        limit: () =>
+          // Phase 315: the draft banner reads a list, and it is the one bounded read of strategies.
+          table === "strategies"
+            ? {
+                then: (onF: (v: { data: unknown; error: unknown }) => unknown) =>
+                  Promise.resolve({
+                    data: state.wizardDraft ? [state.wizardDraft] : [],
+                    error: null,
+                  }).then(onF),
+              }
+            : builder,
         order: () => builder,
         maybeSingle: async () => ({
           data: table === "strategies" ? state.wizardDraft : null,
@@ -941,7 +951,7 @@ describe("empty and unreadable branches by role (199-10 task 2, UI-SPEC States)"
     expect(controls).toHaveLength(1);
     expect(controls[0].getAttribute("href")).toBe("/strategies/new/wizard");
     expect(screen.getByRole("link", { name: "Resume draft" }).getAttribute("href")).toBe(
-      "/strategies/new/wizard",
+      "/strategies/new/wizard?draft=s-wd",
     );
     expect(screen.queryByRole("link", { name: "Create your first strategy" })).toBeNull();
   });
@@ -1143,6 +1153,8 @@ describe("the legend mount (199-14 task 1, D-03)", () => {
       const { container, unmount } = render(await renderToElement());
       const legend = container.querySelector("section#strategies-legend");
       expect(legend, `${role}: the legend`).toBeTruthy();
+      // Folded: open, it was longer than the table it explains (Phase 315).
+      expect(legend?.querySelector("details")?.open, `${role}: folded`).toBe(false);
       const table = container.querySelector("table") as HTMLElement;
       expect(
         table.compareDocumentPosition(legend as Node) & Node.DOCUMENT_POSITION_FOLLOWING,

@@ -489,20 +489,24 @@ describe("SavedScenariosList (Plan 23-05 Task 1)", () => {
   //          honest ERROR state, NOT the "No saved scenarios yet" empty card.
   //          An unloaded list must never masquerade as an empty list (#509).
   // -------------------------------------------------------------------------
-  it("T_SL12 listLoadError with empty rows shows an honest error alert, NOT the empty card", () => {
+  it("T_SL12 listLoadError with empty rows shows an honest error alert with a retry, NOT the empty card", () => {
+    const onMutated = vi.fn();
     render(
       <SavedScenariosList
         rows={[]}
         listLoadError
         onOpen={vi.fn()}
         onCompare={vi.fn()}
+        onMutated={onMutated}
       />,
     );
     // Distinct error copy via the canonical role="alert" path.
     const alert = screen.getByRole("alert");
     expect(alert).toHaveTextContent(
-      "Couldn't load your saved scenarios. Try again.",
+      "Couldn't load your saved scenarios.",
     );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(onMutated).toHaveBeenCalledTimes(1);
     // The fabricated "no scenarios" empty state must NOT appear.
     expect(screen.queryByText("No saved scenarios yet")).toBeNull();
     expect(
@@ -535,7 +539,7 @@ describe("SavedScenariosList (Plan 23-05 Task 1)", () => {
 //
 // State machine (UI-SPEC Interaction State Matrix, allocator side):
 //   none → Share (accent primary) → generating ("Generating…") → on success
-//   mint+copy the returned URL → copied ("Link copied!", role=status) →
+//   mint+copy the returned URL → copied ("Link copied", role=status) →
 //   settle to active (Copy link secondary + Revoke danger).
 //   Revoke → inline confirm ("Revoke this share link? …") → on success → none.
 //
@@ -544,7 +548,7 @@ describe("SavedScenariosList (Plan 23-05 Task 1)", () => {
 //     NOT fired.
 //   - revoke failure → role=alert "Couldn't revoke this link…"; share stays
 //     active; onMutated NOT fired.
-//   - the "Link copied!" badge fires ONLY on a real clipboard success.
+//   - the "Link copied" badge fires ONLY on a real clipboard success.
 // ===========================================================================
 
 describe("SavedScenariosList — Share affordance (Plan 25-03)", () => {
@@ -598,7 +602,7 @@ describe("SavedScenariosList — Share affordance (Plan 25-03)", () => {
   //            copied!" (role=status) fires on a real clipboard success, then
   //            settles to active controls.
   // -------------------------------------------------------------------------
-  it("T_SH_UI3 Share posts to /share, copies the URL, shows 'Link copied!', settles to active", async () => {
+  it("T_SH_UI3 Share posts to /share, copies the URL, shows 'Link copied', settles to active", async () => {
     const shareUrl = "https://share.example.com/scenario-share/tok123";
     mockFetch.mockResolvedValueOnce(okJson({ url: shareUrl }));
     const onMutated = vi.fn();
@@ -622,9 +626,9 @@ describe("SavedScenariosList — Share affordance (Plan 25-03)", () => {
 
     // The returned URL is copied to the clipboard.
     await waitFor(() => expect(clipboardWrite).toHaveBeenCalledWith(shareUrl));
-    // "Link copied!" is announced via role=status (only on real clipboard success).
+    // "Link copied" is announced via role=status (only on real clipboard success).
     const status = await screen.findByRole("status");
-    expect(status.textContent).toContain("Link copied!");
+    expect(status.textContent).toContain("Link copied");
     // After the transient copied state, the active controls are present.
     expect(
       screen.getByRole("button", { name: /^Revoke$/ }),
@@ -666,7 +670,7 @@ describe("SavedScenariosList — Share affordance (Plan 25-03)", () => {
   //            generated but a role=alert "Copy failed…" is shown (audit-#43:
   //            the success badge never fires on a silent failure).
   // -------------------------------------------------------------------------
-  it("T_SH_UI5 a clipboard failure shows 'Copy failed' (never a false 'Link copied!')", async () => {
+  it("T_SH_UI5 a clipboard failure shows 'Copy failed' (never a false 'Link copied')", async () => {
     const shareUrl = "https://share.example.com/scenario-share/tok456";
     mockFetch.mockResolvedValueOnce(okJson({ url: shareUrl }));
     clipboardWrite.mockRejectedValueOnce(new Error("denied"));
@@ -681,7 +685,7 @@ describe("SavedScenariosList — Share affordance (Plan 25-03)", () => {
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain("Copy failed");
     // The false-success badge must NOT appear.
-    expect(screen.queryByText("Link copied!")).toBeNull();
+    expect(screen.queryByText("Link copied")).toBeNull();
     // The link WAS generated — active controls are present so the user can
     // still Copy link manually.
     expect(

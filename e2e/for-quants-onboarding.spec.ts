@@ -86,7 +86,7 @@ test.describe("/strategies/new/wizard", () => {
   }) => {
     await login(page);
     await page.goto("/strategies/new/wizard");
-    await expect(page.locator("h1")).toContainText("Connect Your Strategy");
+    await expect(page.locator("h1")).toContainText("Connect your strategy");
     // The progress rail has a 01 / 04 counter in the first column.
     await expect(page.locator("text=01 / 04")).toBeVisible();
     // Persistent Request-a-Call footer link is present on every step.

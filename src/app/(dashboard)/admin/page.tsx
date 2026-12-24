@@ -11,9 +11,14 @@ import {
   type PendingProfileRow,
   type PendingManagerRow,
 } from "@/components/admin/AdminTabs";
+import { accountNote, type AccountKeyRow } from "@/lib/admin/shared-account";
 import { RECORD_SCALAR_ALIASES } from "@/lib/figure-record-scalars";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { readAllRanges, type ReadAllResult } from "@/lib/read-all-pages";
+import { captureToSentry } from "@/lib/sentry-capture";
+
+/** The linked keys, used here to look up who else holds the account and never handed to the client. */
+type QueuedStrategy = PendingStrategyRow & { api_key_id: string | null; strategy_keys: Array<{ api_key_id: string }> | null };
 
 export const metadata: Metadata = { title: "Admin dashboard" };
 
@@ -46,7 +51,7 @@ export default async function AdminPage() {
 
   const admin = createAdminClient();
 
-  const [introRequests, pendingStrategies, pendingAllocators, pendingManagers] = await Promise.all([
+  const [introRequests, pendingStrategies, pendingAllocators, pendingManagers, accountKeys] = await Promise.all([
     admin
       .from("contact_requests")
       .select("id, status, message, admin_note, created_at, allocator_id, strategy_id, profiles!contact_requests_allocator_id_fkey(display_name, company), strategies!contact_requests_strategy_id_fkey(id, name, codename, disclosure_tier, status)")
@@ -57,7 +62,7 @@ export default async function AdminPage() {
       // single object for these many-to-one joins. .returns<> asserts the real
       // runtime shape so the typed AdminTabs props hold (H-0353).
       .returns<IntroRequestRow[]>(),
-    readAllRanges<PendingStrategyRow>({
+    readAllRanges<QueuedStrategy>({
       label: "admin pendingStrategies",
       fetchRange: (from, to) =>
         admin
@@ -67,6 +72,7 @@ export default async function AdminPage() {
             // review card judge its CAGR and Sharpe on that strategy's total record. The aliases
             // are scalar JSON paths, never `returns_series` or `metrics_json` whole.
             `id, name, status, source, strategy_types, created_at, user_id, asset_class, review_version,
+         api_key_id, strategy_keys(api_key_id),
          profiles!strategies_user_id_fkey(display_name, email),
          strategy_analytics (cagr, sharpe, max_drawdown, computation_status, computed_at, ${RECORD_SCALAR_ALIASES})`,
           )
@@ -74,7 +80,7 @@ export default async function AdminPage() {
           .order("created_at", { ascending: false })
           .order("id", { ascending: false })
           .range(from, to)
-          .returns<PendingStrategyRow[]>(),
+          .returns<QueuedStrategy[]>(),
     }).then(asQueueResult),
     readAllRanges<PendingProfileRow>({
       label: "admin pendingAllocators",
@@ -108,6 +114,20 @@ export default async function AdminPage() {
           .range(from, to)
           .returns<PendingManagerRow[]>(),
     }).then(asQueueResult),
+    // D-54: who else has connected the account behind a strategy in review.
+    // ponytail: reads every key; filter by the queue's accounts when that list gets long.
+    readAllRanges<AccountKeyRow>({
+      label: "admin accountKeys",
+      fetchRange: (from, to) =>
+        admin
+          .from("api_keys")
+          .select(
+            "id, user_id, exchange, venue_account_id, venue_server, account_shared_with_api_key_id, deleted_at, profiles!api_keys_user_id_fkey(display_name)",
+          )
+          .order("id")
+          .range(from, to)
+          .returns<AccountKeyRow[]>(),
+    }).then(asQueueResult),
   ]);
 
   // SFH-170-03: read every query's error. `data ?? []` alone turned a failed
@@ -131,12 +151,24 @@ export default async function AdminPage() {
     }
   }
 
+  // The note is an extra: without it the queue still works, and each card says the check is missing.
+  if (accountKeys.error) {
+    console.error("[admin] accountKeys query failed:", accountKeys.error.message);
+    captureToSentry(new Error(`admin accountKeys query failed: ${accountKeys.error.message}`), { tags: { surface: "admin-page", query: "accountKeys" } });
+  }
+  const reviewQueue = (pendingStrategies.data ?? []).map(({ api_key_id, strategy_keys, ...row }) => {
+    const keyIds = [api_key_id, ...(strategy_keys ?? []).map((m) => m.api_key_id)].filter((id): id is string => !!id);
+    // An uploaded file has no key, so there is no account to compare. Any other strategy without a key lost it.
+    if (keyIds.length === 0) return row.source === "csv" ? row : { ...row, account_note: { others: [], unknown: true } };
+    return { ...row, account_note: accountKeys.error ? null : accountNote(row.user_id, keyIds, accountKeys.data ?? []) };
+  });
+
   return (
     <>
       <PageHeader title="Admin dashboard" />
       <AdminTabs
         introRequests={introRequests.data ?? []}
-        pendingStrategies={pendingStrategies.data ?? []}
+        pendingStrategies={reviewQueue}
         pendingAllocators={pendingAllocators.data ?? []}
         pendingManagers={pendingManagers.data ?? []}
       />

@@ -218,4 +218,12 @@ describe("<ExposureByClass> — DESIGN.md no-red/green on direction", () => {
     expect(html).not.toContain("#15803D");
     expect(html).not.toContain("#DC2626");
   });
+
+  it("the figures wrap by the card's own width, not the screen's", () => {
+    render(<ExposureByClass snapshot={HEDGED} />);
+    const grid = screen.getByTestId("kpi-gross").closest(".grid")!;
+    // A viewport breakpoint put five columns into a 330 px card beside the sidebar.
+    expect(grid.className).toContain("auto-fit");
+    expect(grid.className).not.toMatch(/(sm|md|lg):grid-cols/);
+  });
 });

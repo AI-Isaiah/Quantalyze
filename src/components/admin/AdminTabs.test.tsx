@@ -824,3 +824,47 @@ describe("AdminTabs - an action that sent no mail says so (311 D-09)", () => {
     expect(screen.queryByRole("status")).toBeNull();
   });
 });
+
+describe("AdminTabs — the same exchange account under another user (D-54)", () => {
+  async function openReview(account_note?: PendingStrategyRow["account_note"]) {
+    const user = userEvent.setup();
+    render(
+      <AdminTabs
+        introRequests={[]}
+        pendingStrategies={[{ ...STRAT, account_note }]}
+        pendingAllocators={[]}
+        pendingManagers={[]}
+      />,
+    );
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+  }
+
+  it("names the other users, neutrally, and leaves Approve open", async () => {
+    await openReview({
+      others: ["Second Login", null],
+      unknown: false,
+    });
+    expect(
+      screen.getByText(
+        /The same exchange account is also connected by Second Login, a user without a name\s*\. One person can have several logins\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("says when the check failed, and leaves Approve open", async () => {
+    await openReview(null);
+    expect(screen.getByText(/We could not check whether another user has connected this exchange account/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("says when the account is not on record", async () => {
+    await openReview({ others: [], unknown: true });
+    expect(screen.getByText(/The exchange account of a key is not on record/)).toBeInTheDocument();
+  });
+
+  it("says nothing when nobody else has the account", async () => {
+    await openReview({ others: [], unknown: false });
+    expect(screen.queryByText(/exchange account/)).not.toBeInTheDocument();
+  });
+});

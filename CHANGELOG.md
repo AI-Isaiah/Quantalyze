@@ -1,5 +1,56 @@
 # Changelog
 
+## [0.133.162.132] - 2026-12-24 — Phase 315 APPPAGES PR-2: My allocation, Compare, the wizard and Strategies look finished and work on a phone; an admin sees when an exchange account is shared
+
+No migration, no figure moves.
+
+### Added
+- **The admin's strategy review shows a neutral note** when the same exchange account is also connected by another user, when the account is not on record, or when the check was not possible. Nothing is refused because of it, and only admins see it (Phase 305).
+
+### Fixed
+- **Every unfinished or returned draft is in the banner, not only the newest.** A manager with two returned strategies saw the feedback for one. Each has its own way back into the wizard (`?draft=<id>`), and the ones with feedback come first.
+- **"Retry" in the wizard retries** on the CSV upload, both submit steps and the multi-key Continue. It only closed the message.
+- **A draft delete that could not be confirmed says so.** The dialog closed as if it had worked. So does a draft that cannot be read or opened.
+- **One draft never takes another draft's session.** With a link to every draft, a key added to one multi-key draft could have been filed under another. The stored session is used only for the draft it belongs to, and signing in again returns to the same draft.
+- The edit page tells a failed read from a strategy that does not exist, and both have a way back. A failed category list says so. A save says that it saved.
+- A new wizard step takes the keyboard focus. Text typed on the profile form survives a look at another tab.
+- **"Send intro" in the bridge drawer never sent anything.** It stores the allocator's interest. The button now says "Record interest", and the next screen says that it is recorded and that no message was sent.
+- The mandate quick-set accepted 0 to 100% while the server accepts 5 to 50, so a save outside that range could never succeed. The field has the same limits now and says so.
+- A scenario row the server refused showed its raw text. It says what to do, and the raw text goes to Sentry.
+- **A comparison no longer drops strategies in silence.** A link to four could show three. The page says how many are no longer available. An id that is not a uuid counts as one of those and is not sent to the database.
+- The correlation grid uses the colour scale of the scenario heatmap, so the same number means the same in both. Hover is CSS.
+- **An introduction asked for from a replacement suggestion reads like a sentence.** The manager got an internal strategy id and a bare score.
+- **A sign-out that failed says so.** The button did nothing visible, and the session stayed open.
+- **Scenario, "Strategies & weights": the weight, dollar and leverage fields are in view on a phone and a tablet.** They lay outside the card to the right, with no sign of it. Below 48rem of card width they wrap under the name, each with its own label.
+- **Opening a saved scenario shows it.** The page stayed at the list, up to 10,000 px below the result on a phone. The scenario bar names the figures it compared, and says when a strategy is still loading, has no figures, or when there is nothing to compare with.
+- **Switching to "CSV upload" from "Finish setup" shows the upload step.** With nothing stored, the wizard body was empty.
+- The exposure figures no longer run into each other beside the sidebar at 768 and 1024 px, and their card titles no longer touch the date.
+- The scenario's correlation table shows the row names; they were cut at 80 px. Holdings and Open positions say when more columns follow to the right.
+
+### Changed
+- **Users, Intro requests, CSV submissions and Usage share one table look and fit a phone.** The two columns that matter come first: who and what, then state and date. A user's name opens the user; the "Manage" link was off the screen at 768 and 390.
+- **Usage says once that PostHog does not answer**, not in three empty boxes. When it has an older answer, the rows stay on screen beside the reason; the notice used to replace them.
+- **One user's roles are below the profile until there is room for both.** At 768 the Grant buttons were cut off.
+- **Strategies: the legend is folded, and the row actions of a manager's own list stay in view from 1440 px.** The legend was longer than the table, and Edit and Submit were off to the right at 1440.
+- Edit strategy uses the full column. In the admin pages a zero count is grey, a deletion request is "closed" and not "terminal", and the match page says "Ticket to AUM" for the figure it called concentration.
+- **The wizard on a phone starts with its form.** Five stacked steps filled the first screen; there is one line, "Step 2 of 5: Verify data", and a bar.
+- **CSV has its card** under the exchange choice, as DESIGN.md describes. It was a small link under the last button.
+- **One review step by name:** Continue to review, Review, Continue to submit, Submit for review. "Review and submit" appeared three times.
+- The verified preview card uses 12 px text and has lines between its rows on a phone.
+- Labels and pressed states for the search fields, the view switch, the choice chips and the introduction form. Sentence case, and plain words instead of `pending_review` and "adapter".
+- **The risk section reads as one set of panels.** Each of the six tiles has a title, says what it counts and, where the book's own series feeds it, its last day. Loading keeps the same frame. The value-at-risk zones read Low, Medium and High, and the trend tile Uptrend, Downtrend or No crossover.
+- **The bridge, browse, commit and add-a-strategy panels are the shared `Drawer`**: one backdrop, one title size, a 44 px close button, and focus that stays inside and returns. Esc in the commit confirmation closes only the confirmation; it used to close the whole drawer and lose what was typed.
+- **My allocation has one side margin, not two**, at every width, like the other pages. At 1280 px its charts are 48 px wider. The forward-bands chart keeps its long axis labels inside the drawing on a phone. Watchlist, Saved scenarios and Open positions stack or scroll inside their panel at 390 px. Long and short positions are no longer green and red: a direction is not a gain.
+- Saved scenarios has a real "Try again" button, and "Link copied" without an exclamation mark.
+- **Compare has three titled panels** with a unit and, where the data gives one, a date. Each strategy has one colour swatch in the legend, the table header and the correlation labels.
+- The table has row and column headers, the best value is also said to a screen reader, and on a phone the metric column stays in place.
+- The commit panel names the strategy and its share. Outcomes and the API keys tab use plain words, and the API keys tab names every venue it offers. Strategies, admin and the profile have loading screens that fill the page.
+- A multi-key draft's own token is read on the server only, for the draft's owner, before a coming migration takes the column away from signed-in users.
+- The breadcrumb leads back to My allocation, the page's own workspace.
+
+### Removed
+- **The unfinished `/decks` page.** Its cards linked to a page that does not exist and a failed read looked empty. Nothing linked to it. An old link lands on Discovery. The table stays.
+
 ## [0.133.162.131] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 680d9a23
 
 ### Changed

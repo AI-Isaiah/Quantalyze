@@ -871,13 +871,27 @@ export function deriveWizardResumeOverrides(
     typeof loaded.apiKeyId === "string" &&
     !sameDraftOnScreen;
 
+  // Phase 315: a pointer to ANOTHER draft never lends its token. /strategies links
+  // to every draft, so a person can leave draft B and open draft A. Two multi-key
+  // drafts both have a null key, so nothing above told them apart: A took B's
+  // token, and the next key added on A's screen was filed under B, whose own keys
+  // were then replaced (`add_wizard_composite_key` finds the draft by the token).
+  // The same holds with NO draft on screen and no key named: the page asked for a draft
+  // it could not open, and "start again" must not mean "replace the keys of draft B".
+  const pointsAtAnotherDraft =
+    source === "api" &&
+    Boolean(loaded.strategyId) &&
+    !sameDraftOnScreen &&
+    (initialDraftId !== null || incomingApiKeyId === null);
+
   // ANDed into the SAME `if` on purpose: `failedCsvSubmitSig` is emitted inside
   // it, and the burn must decline together with the id it retired.
   if (
     loaded.wizardSessionId &&
     (loaded.source ?? "api") === source &&
     sessionKeyMatches(loaded.apiKeyId, incomingApiKeyId) &&
-    !unknownMeetsStoredKey
+    !unknownMeetsStoredKey &&
+    !pointsAtAnotherDraft
   ) {
     out.wizardSessionId = loaded.wizardSessionId;
 

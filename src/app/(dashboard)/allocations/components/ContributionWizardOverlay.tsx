@@ -11,14 +11,8 @@
  * Why an overlay and not a route: `/strategies/new/wizard` lives under the
  * manager-guarded `strategies/` subtree (locked manager-only in Phase 109).
  * Routing an allocator there would `redirect()`-bounce them off. Mounting the
- * wizard inline via `createPortal` carves allocator wizard access WITHOUT
+ * wizard inline in the shared `Drawer` carves allocator wizard access WITHOUT
  * weakening the 109 guard or re-opening the route (CONTEXT lock).
- *
- * Layered analogs (all sibling `allocations/components/` overlays, so the
- * a11y + visual treatment is already DESIGN.md-conformant):
- * - StrategyBrowseDrawer — isOpen/onClose contract, Esc handler, hooks-above-
- *   null-gate discipline.
- * - ScenarioCommitDrawer — createPortal-to-document.body fixed-inset shell.
  *
  * Source toggle: the manager page keys its CSV↔API branch off `?source=csv`
  * (wizard/page.tsx:120). The overlay has NO route searchParams (Pitfall 3), so
@@ -26,8 +20,8 @@
  * same keying discipline, minus the URL.
  */
 
-import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
+import { useEffect, useState } from "react";
+import { Drawer } from "@/components/ui/Drawer";
 import { WizardClient } from "@/app/(dashboard)/strategies/new/wizard/WizardClient";
 import {
   draftMatchesSource,
@@ -113,8 +107,6 @@ export function ContributionWizardOverlay({
   // deferral above already had to fix once.
   const [preselectDismissed, setPreselectDismissed] = useState(false);
   const activePreselect = preselectDismissed ? null : preselectKey;
-  // Panel node so we can pull focus INTO the dialog on open (see below).
-  const panelRef = useRef<HTMLDivElement>(null);
 
   // Close-reset, adjusted DURING RENDER on the open→closed transition
   // (react-hooks/set-state-in-effect: a previous-value state, not an effect,
@@ -143,29 +135,9 @@ export function ContributionWizardOverlay({
     }
   }
 
-  // Esc-to-dismiss. Hooks MUST run unconditionally, so this
-  // sits ABOVE the `!isOpen` early return (StrategyBrowseDrawer discipline).
-  useEffect(() => {
-    if (!isOpen) return;
-    // Move focus INTO the dialog on open. Without this, opening from the mobile
-    // drawer leaves focus on the hamburger BEHIND the portalled overlay (the
-    // drawer's close transition calls triggerRef.focus()), so a Tab would walk
-    // background content — WCAG 2.4.3. Focusing the tabIndex=-1 panel parks
-    // focus inside the modal; the first Tab then lands on a real control. This
-    // mirrors MobileSidebarDrawer's initial-focus pattern (minus the full Tab
-    // trap, which matches the sibling ScenarioCommitDrawer precedent).
-    panelRef.current?.focus();
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
-
   // Phase 154 / WIZCONT-01 — read the caller's own latest draft on open.
   //
-  // Same hooks-above-the-null-gate discipline as the Esc effect: this MUST run
-  // unconditionally, so it sits above `if (!isOpen) return null`.
+  // Hooks MUST run unconditionally, so this sits above `if (!isOpen) return null`.
   useEffect(() => {
     // The close-reset of the draft read lives in the render-time transition
     // block above.
@@ -226,113 +198,80 @@ export function ContributionWizardOverlay({
       : null;
 
   if (!isOpen) return null;
-  if (typeof document === "undefined") return null;
 
-  return createPortal(
-    <div
-      role="dialog"
-      aria-modal="true"
-      aria-label="Add a strategy"
-      className="fixed inset-0 z-[200] flex items-start justify-center overflow-y-auto bg-[rgba(15,23,42,0.5)] p-6"
-      // Backdrop click dismisses; clicks inside the panel are stopped below.
-      onClick={onClose}
-    >
+  return (
+    <Drawer open onClose={onClose} title="Add a strategy" width="xl">
+      {/* Source selector — the overlay's stand-in for the manager page's
+          ?source=csv URL switch. Toggling remounts WizardClient via the
+          key below (keyed CSV↔API remount). */}
       <div
-        ref={panelRef}
-        tabIndex={-1}
-        className="my-8 w-[760px] max-w-[92vw] rounded-lg border border-border bg-surface shadow-[0_1px_3px_rgba(0,0,0,0.04)] outline-none"
-        onClick={(e) => e.stopPropagation()}
+        className="mb-5 flex w-fit items-center gap-1 rounded-md border border-border p-0.5"
+        role="group"
+        aria-label="Track record source"
       >
-        <div className="flex items-center justify-between border-b border-border px-6 py-4">
-          <div className="text-lg font-semibold text-text-primary">
-            Add a strategy
-          </div>
-          <div className="flex items-center gap-3">
-            {/* Source selector — the overlay's stand-in for the manager page's
-                ?source=csv URL switch. Toggling remounts WizardClient via the
-                key below (keyed CSV↔API remount). */}
-            <div
-              className="flex items-center gap-1 rounded-md border border-border p-0.5"
-              role="group"
-              aria-label="Track record source"
-            >
-              <SourcePill
-                label="API key"
-                active={source === "api"}
-                onClick={() => setSource("api")}
-                testId="overlay-source-api"
-              />
-              <SourcePill
-                label="CSV upload"
-                active={source === "csv"}
-                onClick={() => setSource("csv")}
-                testId="overlay-source-csv"
-              />
-            </div>
-            <button
-              type="button"
-              onClick={onClose}
-              aria-label="Close"
-              className="text-text-muted hover:text-text-primary"
-            >
-              ×
-            </button>
-          </div>
-        </div>
-
-        <div className="px-6 py-5">
-          {/*
-            Phase 154 / WIZCONT-01. The overlay reads the caller's own latest
-            draft (the 154-02 route, above) and DEFERS this mount until that
-            read settles. The deferral IS the fix: WizardClient's useState
-            initializers read `initialDraft` once at mount, so threading a
-            late-arriving draft into an already-mounted wizard is a change that
-            reads correct in a diff and does nothing in the browser.
-
-            The key carries the offered draft's id as well as the source, so a
-            Start-fresh delete or a branch toggle forces a clean remount rather
-            than leaving initializers holding a draft that no longer applies
-            (the `key={source}` precedent, extended — Pitfall 3, no URL keying).
-          */}
-          {draftRead === undefined ? (
-            <p
-              className="text-caption text-text-muted"
-              data-testid="overlay-draft-pending"
-            >
-              Checking for a saved draft…
-            </p>
-          ) : (
-            <>
-              {draftRead.failed ? (
-                <p
-                  className="mb-3 text-caption text-text-muted"
-                  data-testid="overlay-draft-read-failed"
-                >
-                  We couldn&apos;t load your saved draft. Reload to try again.
-                </p>
-              ) : null}
-              <WizardClient
-                // 162-06 — the preselected key id JOINS the key. Choosing a
-                // different key changes this string, which is what tears the
-                // wizard down: the same `useState`-initializers-read-once
-                // property that forced the draft deferral above would otherwise
-                // leave the step holding the key the user just rejected.
-                key={`${source}:${offeredRead?.draft?.id ?? "new"}:${activePreselect?.id ?? "none"}`}
-                entryContext="contribution"
-                sourceOverride={source}
-                initialDraft={offeredRead?.draft ?? null}
-                initialDraftKind={offeredRead?.kind ?? null}
-                preselectKey={activePreselect}
-                onUseDifferentKey={() => setPreselectDismissed(true)}
-                onSuccess={(id) => onSuccess?.(id)}
-                onClose={onClose}
-              />
-            </>
-          )}
-        </div>
+        <SourcePill
+          label="API key"
+          active={source === "api"}
+          onClick={() => setSource("api")}
+          testId="overlay-source-api"
+        />
+        <SourcePill
+          label="CSV upload"
+          active={source === "csv"}
+          onClick={() => setSource("csv")}
+          testId="overlay-source-csv"
+        />
       </div>
-    </div>,
-    document.body,
+
+      {/*
+        Phase 154 / WIZCONT-01. The overlay reads the caller's own latest
+        draft (the 154-02 route, above) and DEFERS this mount until that
+        read settles. The deferral IS the fix: WizardClient's useState
+        initializers read `initialDraft` once at mount, so threading a
+        late-arriving draft into an already-mounted wizard is a change that
+        reads correct in a diff and does nothing in the browser.
+
+        The key carries the offered draft's id as well as the source, so a
+        Start-fresh delete or a branch toggle forces a clean remount rather
+        than leaving initializers holding a draft that no longer applies
+        (the `key={source}` precedent, extended — Pitfall 3, no URL keying).
+      */}
+      {draftRead === undefined ? (
+        <p
+          className="text-caption text-text-muted"
+          data-testid="overlay-draft-pending"
+        >
+          Checking for a saved draft…
+        </p>
+      ) : (
+        <>
+          {draftRead.failed ? (
+            <p
+              className="mb-3 text-caption text-text-muted"
+              data-testid="overlay-draft-read-failed"
+            >
+              We couldn&apos;t load your saved draft. Reload to try again.
+            </p>
+          ) : null}
+          <WizardClient
+            // 162-06 — the preselected key id JOINS the key. Choosing a
+            // different key changes this string, which is what tears the
+            // wizard down: the same `useState`-initializers-read-once
+            // property that forced the draft deferral above would otherwise
+            // leave the step holding the key the user just rejected.
+            key={`${source}:${offeredRead?.draft?.id ?? "new"}:${activePreselect?.id ?? "none"}`}
+            entryContext="contribution"
+            sourceOverride={source}
+            initialDraft={offeredRead?.draft ?? null}
+            initialDraftKind={offeredRead?.kind ?? null}
+            preselectKey={activePreselect}
+            onUseDifferentKey={() => setPreselectDismissed(true)}
+            onSuccess={(id) => onSuccess?.(id)}
+            onClose={onClose}
+          />
+        </>
+      )}
+    </Drawer>
   );
 }
 

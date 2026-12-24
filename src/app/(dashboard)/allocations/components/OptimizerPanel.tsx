@@ -98,7 +98,7 @@ export function OptimizerPanel({
   const heading = (
     <div className="mb-1">
       <h3 className="text-h3 font-semibold text-text-primary">
-        Diversification Optimizer
+        Diversification optimizer
       </h3>
       <p className="mt-0.5 text-caption text-text-muted">
         Strategies modeled to improve your allocation&apos;s risk-adjusted return.
@@ -140,7 +140,7 @@ export function OptimizerPanel({
           href="/profile?tab=exchanges"
           className="mt-4 inline-flex items-center justify-center rounded-lg border border-border bg-white px-3 py-1.5 text-caption font-medium text-text-primary transition-colors hover:bg-page"
         >
-          Connect Exchange →
+          Connect exchange →
         </Link>
       </Card>
     );
@@ -164,7 +164,7 @@ export function OptimizerPanel({
             aria-label="Select allocation"
             value={portfolioId}
             onChange={(e) => setPortfolioId(e.target.value)}
-            className="rounded-md border border-border bg-white px-2 py-1.5 text-caption text-text-primary focus-visible:border-accent focus-visible:outline-none"
+            className="rounded-md border border-border bg-white px-2 py-1.5 text-caption text-text-primary focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             {prefetch.portfolios.map((p) => (
               <option key={p.id} value={p.id}>
