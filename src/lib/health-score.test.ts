@@ -17,11 +17,12 @@
 
 import { describe, it, expect } from "vitest";
 import {
+  computeHealthScore,
   computePortfolioHealthScore,
   HEALTH_THRESHOLD_HEALTHY,
   HEALTH_THRESHOLD_MODERATE,
 } from "./health-score";
-import type { PortfolioAnalytics } from "./types";
+import type { PortfolioAnalytics, StrategyAnalytics } from "./types";
 
 function makeAnalytics(
   over: Partial<PortfolioAnalytics> = {},
@@ -219,5 +220,24 @@ describe("computePortfolioHealthScore", () => {
     )!;
     expect(result.total).toBe(HEALTH_THRESHOLD_HEALTHY);
     expect(result.label).toBe("Healthy");
+  });
+});
+
+// 311: a quarter of the score came from `start_date`, which nothing fills, so it was 0 for
+// every strategy. It now reads the length of the strategy's own record.
+describe("computeHealthScore — track record (311)", () => {
+  const analytics = {
+    computed_at: null, sharpe: null, max_drawdown: null, trade_metrics: null,
+  } as unknown as StrategyAnalytics;
+  const base = computeHealthScore(analytics, null);
+
+  it.each([
+    [30, 5],
+    [90, 10],
+    [180, 15],
+    [365, 20],
+    [730, 25],
+  ])("a record of %i days adds %i of 100 points", (days, points) => {
+    expect(computeHealthScore(analytics, days) - base).toBe(points);
   });
 });

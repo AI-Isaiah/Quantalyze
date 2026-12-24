@@ -51,7 +51,7 @@ import { withAllocatorAuth, type AllocatorUser } from "@/lib/api/withAllocatorAu
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { captureToSentry } from "@/lib/sentry-capture";
 import {
-  userActionLimiter,
+  strategyReturnsLimiter,
   checkLimit,
   isRateLimitMisconfigured,
 } from "@/lib/ratelimit";
@@ -280,7 +280,7 @@ export async function GET(
       // caller cannot dodge the limit by enumerating ids). B15: runs after the
       // uuid validation above. 503 on a misconfigured limiter so canary/health
       // checks see the outage rather than a throttle.
-      const rl = await checkLimit(userActionLimiter, `returns:${user.id}`);
+      const rl = await checkLimit(strategyReturnsLimiter, `returns:${user.id}`);
       if (!rl.success) {
         if (isRateLimitMisconfigured(rl)) {
           return NextResponse.json(
@@ -350,14 +350,17 @@ export async function GET(
         user.id,
       ).maybeSingle();
       if (probeError) {
-        // error-absent ≠ legit-absent: a PostgREST error (e.g. asset_class column
-        // schema drift) returns {data:null,error} and would 404 a REAL published
-        // strategy with no signal. The 404 stays (never an oracle), but log the
-        // breadcrumb server-side so a schema fault is debuggable (Rule 12).
+        // error-absent ≠ legit-absent: a PostgREST error returns {data:null,error}. A 404
+        // would tell the caller that a REAL strategy is gone, and the compare table would
+        // print figures without it. A failed read is a 500, and says nothing about the id.
         console.error("[api/strategies/returns] probe error:", probeError);
         captureToSentry(probeError, {
           tags: { route: "api/strategies/returns", stage: "probe" },
         });
+        return NextResponse.json(
+          { error: "Failed to load returns" },
+          { status: 500, headers: NO_STORE_HEADERS },
+        );
       }
       if (!strat) {
         return NextResponse.json(

@@ -1,15 +1,16 @@
 import { useId } from "react";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
-import { returnYtd, type StrategyRow } from "@/lib/aum-breakdown";
+import { returnYtd, type KeyNative, type StrategyRow } from "@/lib/aum-breakdown";
 import { degradePlainText, degradeSegments } from "@/lib/degrade-warnings";
 import { venueLabel } from "@/lib/display-labels";
-import { formatUsd } from "@/lib/dollar-validation";
+import { formatEur, formatEurUsdRate, formatUsd, formatUsdPrice } from "@/lib/dollar-validation";
 import { endedYear } from "@/lib/ended-year";
 import type { KeyContribution } from "@/lib/book-performance";
 import type { KeyFeed } from "@/lib/key-feeds";
 import type { FailingKeyExit } from "@/lib/queries";
 import { formatFixedSigned, roundForDisplay, signTone } from "@/lib/factsheet/display-sign";
+import { formatCloseDay, nativeAmount } from "@/lib/factsheet/returns-unit";
 import { formatDay, formatPercent } from "@/lib/utils";
 
 /**
@@ -80,15 +81,26 @@ function feedName(feed: KeyFeed): string {
   return feed.kind === "composite" ? "a composite strategy" : "Unnamed strategy";
 }
 
+/** 291 S2: a non-USD key's own amount and the dated rate behind its Capital (DESIGN.md Numbers Contract). */
+function nativeSegment({ unit, level, rateUsd, rateDay }: KeyNative): string {
+  const day = formatCloseDay(rateDay);
+  return unit === "EUR"
+    ? `${formatEur(level)} at ${formatEurUsdRate(rateUsd)}, ECB fixing of ${day}`
+    : `${nativeAmount(level, unit)} at ${formatUsdPrice(rateUsd)}, daily BTC close of ${day}`;
+}
+
 export type KeyLineSource = { id: string; exchange: string; account_currency?: string | null };
 
 function keyLine2(
   key: KeyLineSource,
   feeds: ReadonlyArray<KeyFeed> | undefined,
+  native: KeyNative | undefined,
 ): string {
   const parts = [venueLabel(key.exchange)];
   const unit = key.account_currency?.trim();
   if (unit) parts.push(unit);
+  // An account whose currency changed since the last compose keeps the plain line.
+  if (native !== undefined && native.unit === unit) parts.push(nativeSegment(native));
   if (feeds !== undefined && feeds.length > 0) {
     parts.push(`feeds ${feeds.map(feedName).join(", ")}`);
   }
@@ -287,6 +299,7 @@ export function AumByStrategyTable({
                           {keyLine2(
                             keyById.get(r.apiKeyId) as KeyLineSource,
                             keyFeedsByApiKeyId[r.apiKeyId],
+                            r.native,
                           )}
                         </div>
                       )}

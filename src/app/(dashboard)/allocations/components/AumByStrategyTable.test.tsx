@@ -662,3 +662,76 @@ describe("289-07 S2: the Strategy cell's second line (BAUM-03)", () => {
     expect(line2Of("key-bin")?.textContent).toBe("Binance");
   });
 });
+
+// ---------------------------------------------------------------------------
+// Phase 291 plan 14 (FX-02, FX-06; UI-SPEC S2). A non-USD key's second line states the amount
+// in its own unit and the dated rate that converted it. Capital stays in USD.
+// ---------------------------------------------------------------------------
+
+describe("291-14 S2: the native amount and its rate on the second line", () => {
+  afterEach(() => cleanup());
+
+  const EUR_NATIVE = { unit: "EUR", level: 400_000, rateUsd: 1.1, rateDay: "2027-03-15" } as const;
+  const BTC_NATIVE = { unit: "BTC", level: 0.5, rateUsd: 100_000, rateDay: "2027-03-15" } as const;
+  const DAY = formatDay("2027-03-15");
+
+  function renderKey(unit: string, over: Partial<StrategyRow>) {
+    return render(
+      <AumByStrategyTable
+        aum={AUM}
+        rows={[row({ apiKeyId: "k1", label: "Key", ...over })]}
+        perKeyReturnsByApiKeyId={{}}
+        totalYtdTwr={null}
+        apiKeys={[{ id: "k1", exchange: "mt5", account_currency: unit }]}
+        keyFeedsByApiKeyId={{ k1: [feed("Alpha Fund")] }}
+      />,
+    );
+  }
+  const capital = () => cellsOf(screen.getByTestId("aum-strategy-row"))[1];
+
+  it("BTC: the amount at the daily close and its day, after the unit and before the feeds", () => {
+    renderKey("BTC", { capitalUsd: 50_000, native: BTC_NATIVE });
+    expect(line2Of("k1")?.textContent).toBe(
+      `MT5 · BTC · 0.5 BTC at $100,000.00, daily BTC close of ${DAY} · feeds Alpha Fund`,
+    );
+    expect(capital().textContent).toBe("$50,000");
+  });
+
+  it("EUR: the amount at the ECB rate and its fixing day", () => {
+    renderKey("EUR", { capitalUsd: 440_000, native: EUR_NATIVE });
+    expect(line2Of("k1")?.textContent).toBe(
+      `MT5 · EUR · €400,000 at 1 EUR = 1.1000 USD, ECB fixing of ${DAY} · feeds Alpha Fund`,
+    );
+    expect(capital().textContent).toBe("$440,000");
+  });
+
+  it("a native part in another unit than the account's prints nothing: the line never contradicts itself", () => {
+    renderKey("USDT", { capitalUsd: 440_000, native: EUR_NATIVE });
+    expect(line2Of("k1")?.textContent).toBe("MT5 · USDT · feeds Alpha Fund");
+  });
+
+  it("without the native part the line keeps its 289 form, and no rate is derived", () => {
+    renderKey("EUR", { capitalUsd: 440_000 });
+    expect(line2Of("k1")?.textContent).toBe("MT5 · EUR · feeds Alpha Fund");
+  });
+
+  it("the mount: a euro key left out of the latest day keeps its row, not priced, with no amount and no rate", () => {
+    render(
+      <AllocationDashboardV2
+        {...mountPayload({
+          apiKeys: [
+            { id: "key-okx", exchange: "okx", label: "Main", is_active: true, account_currency: "USDT" },
+            { id: "key-eur", exchange: "mt5", label: "Euro", is_active: true, account_currency: "EUR" },
+          ] as never,
+          unpricedNativeAccounts: [
+            { apiKeyId: "key-eur", label: "MT5 — Euro", kind: "dated", day: "2027-03-15", input: "eur_rate" },
+          ],
+        })}
+      />,
+    );
+    const r = document.querySelector('[data-testid="aum-strategy-row"][data-api-key-id="key-eur"]') as HTMLElement;
+    expect(line2Of("key-eur")?.textContent).toBe("MT5 · EUR");
+    expect(cellsOf(r)[1].textContent).toBe(`—not priced for ${DAY}`);
+    expect(r.querySelector(".text-warning")?.textContent).toBe(`not priced for ${DAY}`);
+  });
+});

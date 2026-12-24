@@ -16,10 +16,12 @@ from __future__ import annotations
 
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
+from unittest.mock import MagicMock
 
 import pandas as pd
 import pytest
 
+from services import unit_switch_series
 from services.account_unit import USD_FLOORS
 from services.broker_dailies import combine_realized_and_funding
 from services.external_flows import ExternalFlow
@@ -339,6 +341,18 @@ def test_a_coin_with_no_floors_row_refuses_before_any_arithmetic() -> None:
     eth = UnitSwitch(coin="ETH", last_usd_day=S, first_coin_return_day=FIRST_COIN_DAY)
     # The closes are empty: reaching the anchor lookup would return switch_anchor_unpriced instead.
     assert _build(switch=eth, closes=_closes({})) == "coin_without_price_source"
+
+
+def test_a_eur_switch_coin_refuses_before_any_close_is_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """291 A-2 (R-8): EUR has a floors row for the allocator book, but a switched account is
+    priced at the coin's stored closes, which exist for BTC only."""
+    read = MagicMock(side_effect=AssertionError("a close was read for a EUR switch coin"))
+    monkeypatch.setattr(unit_switch_series, "_usable_closes", read)
+    eur = UnitSwitch(coin="EUR", last_usd_day=S, first_coin_return_day=FIRST_COIN_DAY)
+    assert _build(switch=eur) == "coin_without_price_source"
+    read.assert_not_called()
 
 
 def test_every_refusal_is_a_token_of_the_closed_set() -> None:

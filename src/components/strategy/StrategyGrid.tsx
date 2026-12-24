@@ -155,7 +155,11 @@ export function StrategyGrid({
                   >
                     {s.name}
                   </h3>
-                  <HealthScore analytics={s.analytics} startDate={s.start_date} className="shrink-0 mt-0.5" />
+                  <HealthScore
+                    analytics={s.analytics}
+                    recordDays={record.unreadable ? null : record.spanDays}
+                    className="shrink-0 mt-0.5"
+                  />
                   {/* Phase 170.6.1.1 (census G): the badge follows the public
                       trust signal, not api_key_id. Public rows no longer carry
                       the key id (anon cannot read it); VerifiedBadge renders

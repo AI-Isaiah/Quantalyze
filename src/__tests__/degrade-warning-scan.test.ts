@@ -99,12 +99,11 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "allocation.holdings-unpriced-check-failed",
       "allocation.staleness",
       "allocation.staleness-never",
-      "allocation.unpriced-dated",
       "allocation.unpriced-history",
       "allocation.unpriced-history-eur",
     ],
     reason:
-      "My allocation notes: the key/day notes render registry text through DegradeLine (the history note with one registry line per price input, the euro one being 291's EUR history line; the failing-key and whole-unpriced lines moved to NotInAumList, Phase 289 plan 08), and the unpriced-check note (read_failure) renders through DegradeLine inside its role=status paragraph (Phase 235 HOLD-04); the hit count also covers the Risk loading line and the factsheet warm-up note, which are in_progress and empty states, not degrade warnings",
+      "My allocation notes: the key/day notes render registry text through DegradeLine (the history note with one registry line per price input, the euro one being 291's EUR history line; the failing-key and whole-unpriced lines moved to NotInAumList, Phase 289 plan 08, and the latest-day line to GlancePanel, 291 G8), and the unpriced-check note (read_failure) renders through DegradeLine inside its role=status paragraph (Phase 235 HOLD-04); the hit count also covers the Risk loading line and the factsheet warm-up note, which are in_progress and empty states, not degrade warnings",
   },
   [HOLDINGS_PANEL]: {
     tripHits: 1,
@@ -141,6 +140,13 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     ],
     reason:
       "the Phase 198 missing-data message: every line it prints renders registry text through DegradeLine inside its own <p>, so the file has no warning styling of its own",
+  },
+  // Phase 291 plan 13 (FX-06, G8; 288 S1): the AUM headline's incomplete-day line.
+  [`${A}/components/GlancePanel.tsx`]: {
+    tripHits: 1,
+    ids: ["allocation.aum.incomplete", "allocation.aum.incomplete-btc"],
+    reason:
+      "degrade: the S1 line that names each key missing on the latest day, one registry sentence per missing price and day through DegradeLine; the one hit is its amber `text-warning` class name. It took the place of the dated note in AllocationDashboardV2 (G8)",
   },
   // Phase 289 plan 06 (BAUM-03, BAUM-05; 288 S2): the "AUM by strategy" table prints two registry
   // captions under a key's label, each through DegradeLine in an amber (`text-warning`) <p>.

@@ -179,7 +179,9 @@ export function compute(
   } else if (arithmetic) {
     cagr = basisN > 0 ? (sumOf(basisReturns) / basisN) * periodsPerYear : NaN;
   } else {
-    cagr = years > 0 && eq[n - 1] > 0 ? Math.pow(eq[n - 1], 1 / years) - 1 : 0;
+    // D-51: a day of exactly -100% leaves nothing, and nothing compounds to -100% a year, as the
+    // engine stores it. A day below -100% is no return a record can have: NaN, never a measured 0.
+    cagr = rets.some((r) => r < -1) ? NaN : Math.pow(eq[n - 1], 1 / years) - 1;
   }
   // A basis series of 0 or 1 return carries no deviation: the engine's
   // `stat_returns.std()` of it is NaN, stored as None (metrics.py `_safe_float`).

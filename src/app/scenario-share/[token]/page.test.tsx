@@ -189,14 +189,16 @@ vi.mock(
   () => ({
     ScenarioBenchmarkSection: ({
       btc,
+      tinyBaseDays,
       periodsPerYear,
     }: {
       btc: { prices: unknown[] } | null;
+      tinyBaseDays?: readonly string[];
       periodsPerYear?: number;
     }) => (
       <div data-testid="benchmark-section">
         benchmark:{String(btc !== null)} closes:{btc === null ? 0 : btc.prices.length}{" "}
-        basis:{String(periodsPerYear)}
+        basis:{String(periodsPerYear)} left-out:{(tinyBaseDays ?? []).join("|")}
       </div>
     ),
   }),
@@ -684,6 +686,50 @@ describe("ScenarioSharePage (SHARE-02 / SHARE-03)", () => {
     expect(preV4Html).not.toContain("scenario-mixed-caption");
   });
 
+  // 311 D-04: a selected strategy missing from the figures is said on the page. The one
+  // the RPC withheld (no longer published) is counted; its name is never printed.
+  it("311: names a strategy left out of the figures, counts an unpublished one, says nothing when all are in", async () => {
+    const SHORT = "31100000-0000-4000-8000-00000000000c";
+    const GONE = "31100000-0000-4000-8000-00000000000d";
+    const row = okRow();
+    const extra = (id: string, name: string) => ({
+      ...row.draft.addedStrategies[0],
+      id: id as never,
+      name,
+    });
+    rpcMock.mockResolvedValueOnce({
+      data: [
+        {
+          ...row,
+          draft: {
+            ...row.draft,
+            addedStrategies: [
+              ...row.draft.addedStrategies,
+              extra(SHORT, "Short Track"),
+              extra(GONE, "Withdrawn Name"),
+            ],
+            weightOverrides: { [STRAT_A]: 0.4, [SHORT]: 0.3, [GONE]: 0.3 },
+            window: { start: "2023-01-01", end: "2023-02-09" },
+          },
+          series: [
+            ...row.series,
+            { strategy_id: SHORT, daily_returns: makeSeries().slice(0, 20) },
+          ],
+        },
+      ],
+      error: null,
+    });
+    const html = await renderPage("left-out-token");
+    const caption = html.match(/<p data-testid="scenario-left-out-caption"[^>]*>(.*?)<\/p>/)?.[1] ?? "";
+    expect(caption.replace(/<!-- -->/g, "")).toBe(
+      "Not included in these figures: Short Track, 1 strategy with no published returns",
+    );
+    expect(html).not.toContain("Withdrawn Name");
+
+    rpcMock.mockResolvedValueOnce({ data: [okRow()], error: null });
+    expect(await renderPage("all-in-token")).not.toContain("scenario-left-out-caption");
+  });
+
   it("RPC error → notFound() (no schema leak to the recipient)", async () => {
     rpcMock.mockResolvedValueOnce({
       data: null,
@@ -1024,6 +1070,8 @@ describe("ScenarioSharePage — BTC leg shares blend in USD (164.6.6.2 D-22)", (
     const malformed = await render({ tiny_base_days: [named[0], "not-a-day"] }, "tiny-malformed");
 
     expect(named_).not.toBe(plain);
+    // Phase 308: the "vs BTC" section is handed the same days.
+    expect(named_).toContain(`left-out:${named.join("|")}`);
     expect(malformed).toBe(plain);
   });
 

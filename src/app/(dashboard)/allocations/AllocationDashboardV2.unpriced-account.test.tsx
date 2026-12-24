@@ -2,6 +2,7 @@ import { describe, it, expect } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
+import { DEGRADE_WARNINGS } from "@/lib/degrade-warnings";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 // ---------------------------------------------------------------------------
@@ -11,8 +12,9 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // is the one the writer recorded, the labels are the owner's own.
 //
 // Phase 289 plan 08 (G7): the WHOLE kind (the writer could not date the account) moved into
-// S3 "Not in AUM", one line per key; this note keeps the dated and history kinds, so a fact
-// prints once. The whole-kind arms below assert it in S3 and nowhere else.
+// S3 "Not in AUM", one line per key, so a fact prints once. The whole-kind arms below assert
+// it in S3 and nowhere else. Phase 291 plan 13 (G8) moved the DATED kind into the AUM headline
+// (S1), so this note keeps the history kind alone.
 // ---------------------------------------------------------------------------
 
 import { vi } from "vitest";
@@ -85,7 +87,11 @@ const baseProps = {
     },
   ] as never,
   flaggedHoldings: [],
-  equityDailyPoints: [],
+  // An accepted curve, so the AUM is a figure and its headline can say what it leaves out.
+  equityDailyPoints: [
+    { date: "2026-10-07", value: 99_000 },
+    { date: "2026-10-08", value: 100_000 },
+  ],
   activeVenues: [],
   snapshotCount: 0,
   allocator_id: "alloc-1",
@@ -117,11 +123,9 @@ const inputAs = (account: Account, input: "eur_rate" | null): Account =>
 const E = (account: Account): Account => inputAs(account, "eur_rate");
 
 const TID = "dashboard-unpriced-account-note";
-// Phase 199 plan 03 (CD-05): dated and history sentences end with A-WAIT-CLOSE, whole ones with A-CONTACT-CHECK.
+// Phase 199 plan 03 (CD-05): BTC history and latest-day sentences end with A-WAIT-CLOSE, whole ones with A-CONTACT-CHECK.
 const WAIT_CLOSE = " It is priced once that day's BTC close is stored.";
 const CONTACT_CHECK = " Use the contact form to have it checked.";
-const TAIL_ONE = `no BTC close is stored for that day yet, so it cannot be priced in USD.${WAIT_CLOSE}`;
-const TAIL_MANY = `no BTC close is stored for that day yet, so they cannot be priced in USD.${WAIT_CLOSE}`;
 
 function renderWith(
   accounts: Account[] | undefined,
@@ -138,42 +142,40 @@ function renderWith(
   );
 }
 
+/** 291 G8: the latest-day fact is the AUM headline's S1 line; this note keeps the history kind. */
+const S1 = "glance-aum-incomplete";
+const s1 = (labels: string, day = "Oct\u00a08,\u00a02026") =>
+  `${day} is incomplete: the AUM leaves out ${labels} for that day, because no BTC close is stored for that day.${WAIT_CLOSE}`;
+
 describe("AllocationDashboardV2: the account left out of the total is named (164.6.6.2.1 D-20)", () => {
-  it("one account: names it and the day", () => {
+  it("G8: an account left out of the latest day is named once, in the AUM headline, and the old note is gone", () => {
     renderWith([A("BTC desk")]);
-    const note = screen.getByTestId(TID);
-    expect(note.textContent).toBe(`The total leaves out BTC desk for Oct\u00a08,\u00a02026: ${TAIL_ONE}`);
-    expect(note.getAttribute("role")).toBe("status");
-    expect(note.tagName).toBe("P");
-    expect(note.className).toBe("mb-3 px-1 text-sm text-text-secondary");
+    expect(screen.getByTestId(S1).textContent).toBe(`\u26a0 ${s1("BTC desk")}`);
+    expect(document.body.textContent!.split("BTC desk")).toHaveLength(2);
+    expect(document.body.textContent).not.toContain("The total leaves out");
+    expect(screen.queryByTestId(TID)).toBeNull();
+    expect(DEGRADE_WARNINGS.map((e) => e.id)).not.toContain("allocation.unpriced-dated");
   });
 
-  it("two accounts: joined by ' and ', plural tail", () => {
+  it("two accounts: joined by ' and '", () => {
     renderWith([A("Alpha"), A("BTC desk")]);
-    expect(screen.getByTestId(TID).textContent).toBe(
-      `The total leaves out Alpha and BTC desk for Oct\u00a08,\u00a02026: ${TAIL_MANY}`,
-    );
+    expect(screen.getByTestId(S1).textContent).toBe(`\u26a0 ${s1("Alpha and BTC desk")}`);
   });
 
   it("three or more: commas with ' and ' before the last, no serial comma", () => {
     renderWith([A("A"), A("B"), A("C"), A("D")]);
-    expect(screen.getByTestId(TID).textContent).toBe(
-      `The total leaves out A, B, C and D for Oct\u00a08,\u00a02026: ${TAIL_MANY}`,
-    );
+    expect(screen.getByTestId(S1).textContent).toBe(`\u26a0 ${s1("A, B, C and D")}`);
   });
 
   it("sorts ascending by label whatever order the payload carries", () => {
     renderWith([A("Zed"), A("Alpha"), A("Mid")]);
-    expect(screen.getByTestId(TID).textContent).toBe(
-      `The total leaves out Alpha, Mid and Zed for Oct\u00a08,\u00a02026: ${TAIL_MANY}`,
-    );
+    expect(screen.getByTestId(S1).textContent).toBe(`\u26a0 ${s1("Alpha, Mid and Zed")}`);
   });
 
-  it("accounts on different days are grouped by day in the one note, each day stated", () => {
+  it("accounts on different days get one sentence per day, each day stated", () => {
     renderWith([A("Alpha", "2026-10-06"), A("Mid", "2026-10-08"), A("Zed", "2026-10-08")]);
-    expect(screen.getByTestId(TID).textContent).toBe(
-      "The total leaves out Alpha for Oct\u00a06,\u00a02026; Mid and Zed for Oct\u00a08,\u00a02026: " +
-        "no BTC close is stored for those days yet, so they cannot be priced in USD." + WAIT_CLOSE,
+    expect(screen.getByTestId(S1).textContent).toBe(
+      `\u26a0 ${s1("Alpha", "Oct\u00a06,\u00a02026")} ${s1("Mid and Zed")}`,
     );
   });
 
@@ -198,11 +200,9 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
       expect(s3Lines()).toEqual([WHOLE("Alpha"), WHOLE("Mid"), WHOLE("Zed")]);
     });
 
-    it("beside a dated account: the note prints the dated sentence only, S3 prints the whole line without 'also'", () => {
+    it("beside a dated account: S1 names the dated ones only, S3 prints the whole line without 'also'", () => {
       renderWith([W("Alpha"), A("Mid"), A("Zed")]);
-      expect(screen.getByTestId(TID).textContent).toBe(
-        `The total leaves out Mid and Zed for Oct\u00a08,\u00a02026: ${TAIL_MANY}`,
-      );
+      expect(screen.getByTestId(S1).textContent).toBe(`\u26a0 ${s1("Mid and Zed")}`);
       expect(s3Lines()).toEqual([WHOLE("Alpha")]);
     });
 
@@ -219,7 +219,11 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
   describe("a history account (interior gaps only): the note is about the curve, never the total", () => {
     it("one account, several days: names the count against the equity history", () => {
       renderWith([H("BTC desk", 2)]);
-      const text = screen.getByTestId(TID).textContent;
+      const note = screen.getByTestId(TID);
+      expect(note.getAttribute("role")).toBe("status");
+      expect(note.tagName).toBe("P");
+      expect(note.className).toBe("mb-3 px-1 text-sm text-text-secondary");
+      const text = note.textContent;
       expect(text).toBe(
         "The equity history leaves out BTC desk on 2 days: no BTC close is stored for those days, so it could not be priced in USD." + WAIT_CLOSE,
       );
@@ -242,11 +246,11 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
       );
     });
 
-    it("follows the total's dated sentence when both are present, and never merges into it", () => {
+    it("prints alone when a dated account is present too, which S1 names", () => {
       renderWith([H("Alpha", 2), A("Mid"), W("Zed")]);
+      expect(screen.getByTestId(S1).textContent).toBe(`\u26a0 ${s1("Mid")}`);
       expect(screen.getByTestId(TID).textContent).toBe(
-        `The total leaves out Mid for Oct\u00a08,\u00a02026: ${TAIL_ONE} ` +
-          "The equity history leaves out Alpha on 2 days: no BTC close is stored for those days, so it could not be priced in USD." + WAIT_CLOSE,
+        "The equity history leaves out Alpha on 2 days: no BTC close is stored for those days, so it could not be priced in USD." + WAIT_CLOSE,
       );
     });
   });
@@ -281,19 +285,18 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
       expect(ids()).toEqual(["allocation.unpriced-history-eur"]);
     });
 
-    it("a euro dated entry renders no dated sentence, so nothing says 'no BTC close' about it", () => {
-      // UI-SPEC OI-10: the shipped dated sentence says "no BTC close"; the euro day is the S1 line's.
+    it("a euro dated entry is named in S1 with the ECB fixing, and nothing says 'BTC close' about it", () => {
       renderWith([E(A("MT5 EUR"))]);
+      expect(screen.getByTestId(S1).textContent).toContain("the AUM leaves out MT5 EUR for that day, because no ECB fixing");
       expect(screen.queryByTestId(TID)).toBeNull();
-      expect(document.body.textContent).not.toContain("no BTC close");
-      expect(document.querySelector('[data-degrade-id="allocation.unpriced-dated"]')).toBeNull();
+      expect(document.body.textContent).not.toContain("BTC close");
     });
 
-    it("beside a euro dated entry the bitcoin dated sentence is unchanged and never names the euro account", () => {
+    it("beside a euro dated entry the bitcoin sentence never names the euro account", () => {
       renderWith([E(A("Alpha EUR")), A("BTC desk")]);
-      expect(screen.getByTestId(TID).textContent).toBe(
-        `The total leaves out BTC desk for Oct\u00a08,\u00a02026: ${TAIL_ONE}`,
-      );
+      expect(
+        document.querySelector('[data-degrade-id="allocation.aum.incomplete-btc"]')?.textContent,
+      ).toBe(s1("BTC desk"));
     });
 
     it("a whole account beside only a euro dated entry prints in S3 alone, and the note stays absent", () => {
@@ -307,6 +310,7 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
     it("an unknown input prints no cause: no history sentence and no dated sentence, in either unit's words", () => {
       renderWith([inputAs(H("Alpha", 2), null), inputAs(A("Mid"), null)]);
       expect(screen.queryByTestId(TID)).toBeNull();
+      expect(screen.queryByTestId(S1)).toBeNull();
       cleanup();
       renderWith([inputAs(H("Alpha", 2), null), H("BTC desk", 1)]);
       expect(screen.getByTestId(TID).textContent).toBe(
@@ -317,10 +321,12 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
 
   it("each sentence kind carries its own registry id; the whole line (in S3) links the contact form", () => {
     renderWith([H("Alpha", 2), A("Mid"), W("Zed")]);
-    const note = screen.getByTestId(TID);
-    expect(
-      Array.from(note.querySelectorAll("[data-degrade-id]")).map((n) => n.getAttribute("data-degrade-id")),
-    ).toEqual(["allocation.unpriced-dated", "allocation.unpriced-history"]);
+    const idsIn = (testId: string) =>
+      Array.from(screen.getByTestId(testId).querySelectorAll("[data-degrade-id]")).map((n) =>
+        n.getAttribute("data-degrade-id"),
+      );
+    expect(idsIn(S1)).toEqual(["allocation.aum.incomplete-btc"]);
+    expect(idsIn(TID)).toEqual(["allocation.unpriced-history"]);
     const whole = screen.getByTestId("aum-not-in-aum").querySelector('[data-degrade-id="allocation.unpriced-whole"]');
     const link = whole?.querySelector("a");
     expect(link?.textContent).toBe("contact form");
@@ -340,12 +346,13 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
     renderWith(undefined);
     expect(screen.queryByTestId(TID)).toBeNull();
     cleanup();
-    renderWith([A("BTC desk")], "rebuilding");
+    renderWith([A("Alpha"), H("BTC desk", 1)], "rebuilding");
     expect(screen.queryByTestId(TID)).toBeNull();
+    expect(screen.queryByTestId(S1)).toBeNull();
   });
 
   it("sits directly after the departed-history note and before the InsightStrip", () => {
-    renderWith([A("BTC desk")], "ready", { departedHistoryUnavailable: true });
+    renderWith([H("BTC desk", 1)], "ready", { departedHistoryUnavailable: true });
     const departed = screen.getByTestId("dashboard-departed-history-note");
     const note = screen.getByTestId(TID);
     const strip = screen.getByTestId("mock-insight-strip");
@@ -354,13 +361,13 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
   });
 
   it("sits before the InsightStrip when there is no departed-history note", () => {
-    renderWith([A("BTC desk")]);
+    renderWith([H("BTC desk", 1)]);
     expect(screen.getByTestId(TID).nextElementSibling).toBe(screen.getByTestId("mock-insight-strip"));
   });
 
   it("prints a label as text, never as markup", () => {
     renderWith([A("<img src=x onerror=alert(1)>")]);
-    const note = screen.getByTestId(TID);
+    const note = screen.getByTestId(S1);
     expect(note.querySelector("img")).toBeNull();
     expect(note.textContent).toContain("<img src=x onerror=alert(1)>");
   });

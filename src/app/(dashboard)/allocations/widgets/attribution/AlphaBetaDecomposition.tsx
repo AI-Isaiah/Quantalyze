@@ -8,6 +8,7 @@ import { annualizationPeriods } from "@/lib/closed-sets";
 import { alignCoveredReturns, COMPARATOR_CALENDARS } from "@/lib/factsheet/align";
 import { jointMetrics, MIN_PAIRED_OBSERVATIONS, pairedFloorReason } from "@/lib/factsheet/joint";
 import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
+import { readTinyBaseDays } from "@/lib/tiny-base-flag";
 import { formatNumber } from "@/lib/utils";
 import { Term } from "@/components/ui/Term";
 import { bookAssetClass } from "@/lib/book-asset-class";
@@ -53,6 +54,7 @@ export const alphaBetaWidgetDataSchema = riskWidgetDataSchema
     equityHistoryState: z.string().optional(),
     equityDailyReturns: z.array(bookDailyReturnSchema).optional(),
     btcBenchmarkPrices: btcBenchmarkPricesSchema.nullable().optional(),
+    tinyBaseDays: z.array(z.string()).optional(),
     bookAssetClass: z.enum(["crypto", "traditional"]).optional(),
   })
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
@@ -97,7 +99,8 @@ export type BookAlphaBeta =
  *   - the dashboard's database BTC closes (`btcBenchmarkPrices`, read by the
  *     factsheet's own `readFactsheetBenchmark`);
  *   - paired by `alignCoveredReturns` on BTC's calendar: an interval is paired
- *     only with a close at both endpoints (166.4 D-A), never bridged over a gap;
+ *     only with a close at both endpoints (166.4 D-A), never bridged over a gap, and
+ *     never over a day the tiny-base rule left out (`tinyBaseDays`, Phase 308);
  *   - `jointMetrics` over the paired indices, on the book's basis: the leg-derived
  *     `bookAssetClass` the Overview factsheet is built on (293 PERF-02).
  * No figure while the history is not ready, and none when BTC is unavailable.
@@ -121,7 +124,13 @@ export function computeBookAlphaBeta(data: AlphaBetaWidgetData): BookAlphaBeta {
   if (btc == null || "unavailable" in btc) return { kind: "btc_unavailable" };
 
   const dates = book.map((d) => d.date);
-  const aligned = alignCoveredReturns(btc.prices, btc.dropped, dates, COMPARATOR_CALENDARS.btc);
+  const aligned = alignCoveredReturns(
+    btc.prices,
+    btc.dropped,
+    dates,
+    COMPARATOR_CALENDARS.btc,
+    readTinyBaseDays(data.tinyBaseDays),
+  );
   const strat: number[] = [];
   const bench: number[] = [];
   let firstPaired = -1;

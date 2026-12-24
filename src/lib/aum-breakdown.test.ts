@@ -153,6 +153,64 @@ describe("readKeyTerminals", () => {
 });
 
 // ---------------------------------------------------------------------------
+// Phase 291 plan 14 (FX-02; UI-SPEC S2 Reads). The four native fields plan 291-11 writes on a
+// terminal. They are kept only when they reproduce the dollar level, so the caption built on
+// them can never disagree with the Capital beside it; a bad part is dropped alone.
+// ---------------------------------------------------------------------------
+
+describe("readKeyTerminals: the native part of a terminal (291-14)", () => {
+  let errorSpy: ReturnType<typeof vi.spyOn>;
+  beforeEach(() => {
+    captureToSentry.mockClear();
+    errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+  });
+  afterEach(() => errorSpy.mockRestore());
+
+  const EUR = { level_usd: 440_000, native_unit: "EUR", native_level: 400_000, rate_usd: 1.1, rate_day: "2027-03-15" };
+
+  it.each([
+    [
+      "BTC",
+      { level_usd: 50_000, native_unit: "BTC", native_level: 0.5, rate_usd: 100_000, rate_day: "2027-03-14" },
+      { unit: "BTC", level: 0.5, rateUsd: 100_000, rateDay: "2027-03-14" },
+    ],
+    ["EUR", EUR, { unit: "EUR", level: 400_000, rateUsd: 1.1, rateDay: "2027-03-15" }],
+  ])("reads a valid %s part", (_unit, over, native) => {
+    expect(readKeyTerminals(payload([entry(over)]), KEYS)![0].native).toEqual(native);
+    expect(captureToSentry).not.toHaveBeenCalled();
+  });
+
+  it("a terminal without the four fields has no native key at all, and nothing is reported", () => {
+    expect(readKeyTerminals(payload([entry()]), KEYS)![0]).not.toHaveProperty("native");
+    expect(captureToSentry).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ["does not reproduce the dollar level", { rate_usd: 1.09 }],
+    ["lacks the rate", { rate_usd: undefined }],
+    ["names a unit outside the closed set", { native_unit: "GBP" }],
+    ["has a rate of zero", { level_usd: 0, rate_usd: 0 }],
+    ["has a string level", { native_level: "400000" }],
+    ["has a rate day that is no calendar day", { rate_day: "2027-02-31" }],
+  ])("a part that %s is dropped alone: the list stays whole and one counts-only line is logged", (_name, over) => {
+    const out = readKeyTerminals(
+      payload([entry({ ...EUR, ...over }), entry({ api_key_id: "key-b", ...EUR })]),
+      KEYS,
+    )!;
+    expect(out.map((t) => t.apiKeyId)).toEqual(["key-a", "key-b"]);
+    expect(out[0]).not.toHaveProperty("native");
+    expect(out[1].native?.level).toBe(400_000);
+    expect(errorSpy).toHaveBeenCalledTimes(1);
+    expect(captureToSentry).toHaveBeenCalledTimes(1);
+    const [err, opts] = captureToSentry.mock.calls[0];
+    expect(opts).toEqual({ tags: { op: "readKeyTerminals" }, level: "warning" });
+    // T-291-49: counts only, no id, unit, day or amount.
+    expect((err as Error).message).toContain("dropped 1 of 2");
+    expect((err as Error).message).not.toMatch(/key-|EUR|GBP|2027|400|440|1\.\d/);
+  });
+});
+
+// ---------------------------------------------------------------------------
 // Phase 289 plan 06 (BAUM-03; 288 S2 Return YTD). A key's own time-weighted return from
 // Jan 1 of the As-of day's UTC year, compounded from its daily returns.
 // ---------------------------------------------------------------------------
@@ -297,6 +355,18 @@ describe("buildStrategyRows", () => {
     )!;
     expect(rows).toHaveLength(1);
     expect(rows[0].incompleteDay).toBeNull();
+  });
+
+  it("copies a terminal's native part onto its row, and a dated euro key keeps its row with none (291-14)", () => {
+    const native = { unit: "BTC", level: 0.5, rateUsd: 100_000, rateDay: "2027-03-15" } as const;
+    const rows = buildStrategyRows(
+      [{ ...t("key-a", 50_000), native }],
+      [{ apiKeyId: "key-b", kind: "dated", day: "2027-03-15" }],
+      labels,
+    )!;
+    expect(rows[0].native).toEqual(native);
+    expect(rows[1]).toMatchObject({ apiKeyId: "key-b", capitalUsd: null, incompleteDay: "2027-03-15" });
+    expect(rows[1].native).toBeUndefined();
   });
 
   it("never names a key by its raw id when the label map does not hold it", () => {

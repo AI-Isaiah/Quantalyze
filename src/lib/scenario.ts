@@ -287,7 +287,11 @@ export function computeScenario(
     };
   }
 
-  const activeStrategies = strategies.filter((s) => state.selected[s.id]);
+  // A strategy without returns has nothing to blend. Without a window it used to stay in
+  // the divisor and dilute every day towards 0.
+  const activeStrategies = strategies.filter(
+    (s) => state.selected[s.id] && s.daily_returns.length > 0,
+  );
 
   // v1.5 COVERAGE-WINDOW (ADR-001). When `state.window` is PRESENT, the blend
   // is over the CLOSED window `[winStart, winEnd]` with a constant divisor =

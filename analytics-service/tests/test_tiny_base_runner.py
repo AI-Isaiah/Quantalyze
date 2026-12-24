@@ -32,6 +32,7 @@ import logging
 import math
 import statistics
 
+import pandas as pd
 import pytest
 
 from tests.test_nav_marks_runner import _PRE_RETURNS, _PRESTAMP, _rows, _run
@@ -73,6 +74,26 @@ async def test_a_marked_era_tiny_day_is_a_flagged_gap_and_breaks_no_chain() -> N
     assert payload["volatility"] == pytest.approx(
         statistics.stdev(present) * math.sqrt(365), rel=1e-6
     )
+
+
+@pytest.mark.asyncio
+async def test_the_return_after_a_tiny_day_is_not_paired_with_the_benchmark() -> None:
+    """Phase 308. The benchmark is half the strategy's return on every stored row's own day, so
+    beta is 2 by construction. On 03-07 to 03-09 it falls 10% a day; the 03-09 return (+0.020) is
+    one day's return, so pairing it with that three-day fall gives another beta. Without the
+    list 03-07 reads as covered, the pair is kept, and beta is not 2."""
+    rows = _rows(drop=(_TINY,))
+    bench = pd.Series(
+        {pd.Timestamp(r["date"]): float(r["daily_return"]) / 2 for r in rows}
+        | {pd.Timestamp(f"2026-03-0{d}"): -0.10 for d in (7, 8, 9)}
+    ).sort_index()
+
+    payload, _series = await _run(rows, dict(_STAMP), benchmark=bench)
+    assert payload["metrics_json"]["beta"] == pytest.approx(2.0, abs=1e-9)
+    assert payload["metrics_json"]["r_squared"] == pytest.approx(1.0, abs=1e-9)
+
+    contrast, _series = await _run(rows, dict(_PRESTAMP), benchmark=bench)
+    assert contrast["metrics_json"]["beta"] < 1.0
 
 
 @pytest.mark.asyncio

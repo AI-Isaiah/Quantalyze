@@ -102,6 +102,18 @@ describe("benchmarkJointState", () => {
     expect(rng?.reason).toBe(pairedFloorReason("BTC", 6, "range", 10, null));
   });
 
+  it("a Dated row's block names the measured span, not the record (Phase 308)", () => {
+    const flat = block({ joint: JOINT, flatLeg: true, summarySince: null });
+    expect(benchmarkJointState({ ...base, block: flat })?.reason).toBe(
+      "Alpha, beta, information ratio and capture need daily returns that vary; the measured span's do not.",
+    );
+    const few = block({ joint: null, jointWithheld: { paired: 6, floor: 10 }, summarySince: null });
+    expect(benchmarkJointState({ ...base, block: few })?.reason).toBe(
+      "Alpha and beta need at least 10 days paired with BTC; the measured span has 6.",
+    );
+    expect(benchmarkJointState({ ...base, block: few, selected: true })?.reason).toBe(pairedFloorReason("BTC", 6, "range", 10, null));
+  });
+
   it("none arm: no joint, no withheld marker, no native unit: no section", () => {
     expect(benchmarkJointState({ ...base, block: block({ joint: null }), returnsUnit: null })).toBeNull();
     expect(benchmarkJointState({ ...base, cmpKey: "none", shortName: undefined, block: block({ joint: null }) })).toBeNull();

@@ -87,6 +87,7 @@ if TYPE_CHECKING:
     # the outer-scope default needs the type name — imported type-only to avoid a
     # runtime import (the value is still parsed function-locally in the deribit arm).
     from services.allocated_capital import ReturnsDenominatorConfig
+    from services.native_to_usd import PricedBalance, UnitPrices
 
     # SFOX-05: pandas is imported lazily inside functions at runtime; the
     # `-> "pd.Series"` return annotation needs the name resolvable under mypy.
@@ -558,11 +559,10 @@ _MT5_CURRENCY_REFUSED_MESSAGE: Final[str] = (
 # PostgREST's answer to a write naming a column its schema cache does not hold yet.
 _PGRST_SCHEMA_CACHE_MISS: Final[str] = "PGRST204"
 
-# 164.6.6.2.1 / D-06, D-17 — the only unit a live balance can be priced in: BTC is the one
-# native unit this phase holds a price source (the stored BTC closes) for. A key-mode
-# ``AccountUnit`` can also be ``native`` for a code with no floors (EUR, ETH), whose amount a
-# BTC close would turn into a confident-looking wrong dollar figure, so the USD balance of
-# any other native code stays NULL.
+# 164.6.6.2.1 / D-06 - the BTC code. Which units a derive can price is the price registry's
+# answer (``native_price_sources``, Phase 291), never a comparison with this name; here it
+# picks BTC's own text for a failed price read, and it is the one native unit a STRATEGY may
+# be in (291 A-2).
 _BTC_PRICED_UNIT: Final[str] = "BTC"
 
 # 167.2.1.1.1 NAVMTM plan 07 (L3) - the derive-level refusal token for a stored mark that is in
@@ -9084,22 +9084,23 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # the PRE ``account_info`` the read returns. ``None`` for every other venue (their
         # pre-stamp and thresholds are untouched), and for MT5 until the classification below.
         _mt5_unit: AccountUnit | None = None
-        # 164.6.6.2.1 / D-17 — the stored BTC daily closes, loaded AT MOST ONCE per derive and
-        # only for a native MT5 account (a USD-family key never reads them). ``None`` is "no
-        # price source" and is never replaced by a guess. Plan 08 reads it for the key-mode
-        # inputs; ``_persist_account_unit`` reads it to price the live balance.
-        _btc_closes: "pd.Series | None" = None
+        # 164.6.6.2.1 / D-17, Phase 291 FX-02 — the account unit's own daily USD prices (BTC
+        # closes or ECB fixings), loaded AT MOST ONCE per derive and only for a native MT5
+        # account whose unit has floors and a price source (a USD-family key never reads any).
+        # ``None`` is "no price source" and is never replaced by a guess. Every MT5 site below
+        # that prices a native amount reads this.
+        _unit_prices: "UnitPrices | None" = None
         # Phase 164.6.6.2 / D-13, D-14 — set by the MT5 branch ONLY in key-mode, for an account
-        # whose unit is not USD-family AND not one this derive can price (a code with no floors
-        # and no price source: EUR, ETH). Such a key runs no combine and writes no per-key
+        # whose unit is not USD-family AND not one this derive can price (a code with no floors:
+        # ETH, GBP). Such a key runs no combine and writes no per-key
         # series; ``_run_key_mode_compose_epilogue`` reads this to persist
         # ``anchor_null_reason: "native_unit"`` and no flows. A BTC key is NOT skipped any more
         # (164.6.6.2.1 / plan 08): it takes the USD conversion below.
         _native_unit_key_skip: bool = False
         # 164.6.6.2.1 / D-03, D-09, D-17 — set ONLY by the MT5 key-mode branch for a native unit
-        # this derive can price (BTC). The native series stays the source of truth; the per-key
-        # series, flows, realized terminal and anchor are DERIVED from it in USD at the stored
-        # daily closes. ``_native_usd_inputs`` carries what the epilogue must name beside them:
+        # this derive can price (Phase 291: floors and a price source). The native series stays
+        # the source of truth; the per-key series, flows, realized terminal and anchor are
+        # DERIVED from it in USD at the unit's stored daily prices. ``_native_usd_inputs`` carries what the epilogue must name beside them:
         # the unit, the last USD return day (``priced_through``) and the days a missing close
         # left out (``unpriced_days``). ``None`` for every other account.
         _native_key_usd: bool = False
@@ -9284,8 +9285,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 return None, None
             # Per venue (RESEARCH 2): OKX nav = totalEq and open = upl; Deribit nav = the collapsed
             # USD equity and open = NAV minus wallet (D-21, + the native detail); MT5 nav = equity and open =
-            # equity - balance, in the account's own unit (a BTC account is priced by
-            # ``build_mark_read`` at the closed day's close); sFOX nav = the last observed usd_value
+            # equity - balance, in the account's own unit (a native account is priced by
+            # ``build_mark_read`` at the closed day's price); sFOX nav = the last observed usd_value
             # and open = 0.0. All four are the variables the branch above already assigned.
             _mark_native_unit: str | None = None
             if venue == "mt5" and _mt5_unit is not None and _mt5_unit.native:
@@ -9317,7 +9318,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 refusal=_okx_option_refusal if venue == "okx" else None,
                 usdt_wallet_usd=equity if _marked else None,
                 native_unit=_mark_native_unit,
-                btc_closes=_btc_closes if _mark_native_unit is not None else None,
+                # Phase 291: the series of the unit this derive read; ``build_mark_read`` never
+                # prices a unit with another unit's series.
+                unit_prices=_unit_prices,
                 # D-07 / OQ-4: Deribit's per-currency native equity, session uPnL and (D-21) open
                 # profit from the SAME ``account_state`` read the collapsed USD figures came from (no
                 # second read).
@@ -10928,26 +10931,25 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             async def _persist_account_unit(unit: AccountUnit, equity: float) -> None:
                 _unit_payload: dict[str, Any] = {"account_currency": unit.code}
                 if unit.native:
-                    from services.native_to_usd import price_live_balance
+                    from services.native_to_usd import price_live_balance_stamped
 
                     # ⭐ 164.6.6.2.1 / D-17, D-02 — the derive is the ONLY writer of a native
-                    # key's USD balance. It is priced at the stored close of the latest
-                    # COMPLETED UTC day, and that day is stored beside it so the key card
-                    # names it; with that one close missing BOTH are NULL, never an older
-                    # close. ``_fetch_mt5_account_balance`` returns None for a native unit,
-                    # so the sync RPC's COALESCE on ``account_balance_usdt`` never
-                    # overwrites this.
-                    _priced = (
-                        price_live_balance(equity, unit.code, _btc_closes, _utc_now())
-                        if unit.code == _BTC_PRICED_UNIT
-                        else None
+                    # key's USD balance. It is priced at the price of the latest COMPLETED
+                    # UTC day, and that price's own day is stored beside it so the key card
+                    # names it (BTC: the close day; EUR: the ECB fixing's date, which the
+                    # carry can put days earlier, R-6); with no price for that one day BOTH
+                    # are NULL, never an older one. ``_fetch_mt5_account_balance`` returns
+                    # None for a native unit, so the sync RPC's COALESCE on
+                    # ``account_balance_usdt`` never overwrites this.
+                    _priced = price_live_balance_stamped(
+                        equity, unit.code, _unit_prices, _utc_now()
                     )
                     _unit_payload["account_balance_native"] = equity
                     _unit_payload["account_balance_usdt"] = (
-                        _priced[0] if _priced is not None else None
+                        _priced.usd if _priced is not None else None
                     )
                     _unit_payload["account_balance_usdt_close_date"] = (
-                        _priced[1].date().isoformat() if _priced is not None else None
+                        _priced.rate_day.isoformat() if _priced is not None else None
                     )
                     # The unit code and a flag only, never an amount (T-164.6.6.2.1-20).
                     logger.info(
@@ -11569,8 +11571,20 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # ⭐ 164.6.6.2 / D-01, D-04 — the account's unit, from the PRE ``account_info`` the
             # read already returned (no second ``account_info()``: the session rosters must not
             # move). Decided BEFORE step (c) so every threshold below reads ONE unit.
+            from services.native_price_sources import (
+                PRICE_READ_ERRORS,
+                load_unit_prices,
+                price_input_for,
+            )
+
+            # Phase 291 FX-02: the unit this derive prices, set only for a unit classification
+            # ADMITTED (it has floors) that also has a price source. A code the arm below
+            # skips is never priced, even where the registry knows a source for it.
+            _mt5_priced_unit: str | None = None
             try:
                 _mt5_unit = classify_account_currency(_mt5_info.get("currency"))
+                if _mt5_unit.native and price_input_for(_mt5_unit.code) is not None:
+                    _mt5_priced_unit = _mt5_unit.code
             except AccountCurrencyBlank:
                 # D-01: the terminal has not reported a currency. That is a fault of the
                 # read, not a verdict on the account: TRANSIENT, no stamp, nothing written.
@@ -11622,7 +11636,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         code=_unsupported.code, native=True, floors=USD_FLOORS
                     )
                 else:
-                    # D-06: a well-formed code we hold no floors for (EUR, ETH). Refused by
+                    # D-06: a well-formed code we hold no floors for (ETH, GBP). Refused by
                     # name: a failed row with curated copy, never a success row with null
                     # metrics. The code passed the shape check, so it is safe to echo.
                     logger.warning(
@@ -11640,6 +11654,27 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         error_message=_MT5_CURRENCY_REFUSED_MESSAGE,
                         error_kind="permanent",
                     )
+
+            # 291 A-2 (RESEARCH C-3): a STRATEGY in a native unit other than BTC stays refused
+            # by name. EUR has floors for the allocator book, so the arm above no longer refuses
+            # it, and every blend and USD view prices a strategy's ``native_unit`` at BTC closes.
+            # Before every write of this derive.
+            if not is_key_mode and _mt5_unit.native and _mt5_unit.code != _BTC_PRICED_UNIT:
+                logger.warning(
+                    "derive_broker_dailies: mt5 account currency %s is not supported for a "
+                    "strategy (label=%s) — classified permanent, nothing written (A-2)",
+                    _mt5_unit.code,
+                    funding_label,
+                )
+                await _stamp_strategy_analytics_failed(
+                    f"Returns in {_mt5_unit.code} are not supported yet, so no metric is "
+                    "computed."
+                )
+                return DispatchResult(
+                    outcome=DispatchOutcome.FAILED,
+                    error_message=_MT5_CURRENCY_REFUSED_MESSAGE,
+                    error_kind="permanent",
+                )
 
             # ⭐ 164.6.6.2 / D-03 — a currency that differs from the one stored for this key
             # means the broker re-denominated the account. Nothing below may run: a series
@@ -11699,60 +11734,75 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     error_kind="permanent",
                 )
 
-            # ⭐ 164.6.6.2.1 / D-03, D-09, D-17 — a BTC KEY is converted, not skipped. The allocator
-            # curve is a USD sum, so the key's native series is never added as dollars: the
-            # derive keeps the native series as the source of truth (D-03) and writes the USD
-            # series, flows, realized terminal and anchor DERIVED from it at the stored daily
-            # closes. A day with no close is omitted BY NAME (``unpriced_days``) and never priced
-            # at a neighbour's close or written as r = 0 (D-09); a live anchor with no close of
-            # the latest completed day is NULL with reason ``native_unpriced`` (D-17), never
-            # priced at an older one. (This replaces the 164.6.6.2 D-13 "skipped honestly" block.)
+            # ⭐ 164.6.6.2.1 / D-03, D-09, D-17 — a priced native KEY is converted, not skipped. The
+            # allocator curve is a USD sum, so the key's native series is never added as dollars:
+            # the derive keeps the native series as the source of truth (D-03) and writes the USD
+            # series, flows, realized terminal and anchor DERIVED from it at the unit's stored
+            # daily prices. A day with no price is omitted BY NAME (``unpriced_days``) and never
+            # priced at a neighbour's price or written as r = 0 (D-09); a live anchor with no
+            # price for the latest completed day is NULL with reason ``native_unpriced`` (D-17),
+            # never priced at an older one. (This replaces the 164.6.6.2 D-13 "skipped honestly"
+            # block.)
             #
             # The ONLY native unit still skipped is one this derive cannot price (a code with no
-            # floors: EUR, ETH). It stores its code, runs NO combine and writes NO per-key
+            # floors: ETH, GBP). It stores its code, runs NO combine and writes NO per-key
             # series; control falls to the existing <2-day key-mode short-circuit, which calls
             # the epilogue and returns DONE with ``anchor_null_reason: "native_unit"`` and no
             # flows. Every name that short-circuit and the epilogue read is set HERE, explicitly,
             # so none is undefined or inherited from another venue's branch: ``returns`` (empty),
             # ``meta``, ``funding`` / ``realized``, ``external_flows`` (empty), ``equity``,
             # ``balance_error``, ``upnl_unreadable`` and ``open_unrealized_usd``.
-            if _mt5_unit.native and _mt5_unit.code == _BTC_PRICED_UNIT:
-                # 164.6.6.2.1 / D-17 — the ONE closes read of this derive, before either
+            if _mt5_priced_unit is not None:
+                # 164.6.6.2.1 / D-17 — the ONE price read of this derive, before either
                 # ``_persist_account_unit`` call. Key mode reads this same series for the USD
                 # conversion below (no second read).
                 #
-                # SFH-01: ``read_btc_closes`` tells a FAILED read (BtcClosesReadError) from
-                # "no usable close stored" (None). A key's inputs ARE the conversion, so a
-                # key-mode derive that cannot read the closes retries (TRANSIENT, nothing
-                # written, the last good inputs stand) instead of persisting
-                # ``native_unpriced`` with a day that was never checked, which the compose
-                # would turn into the key leaving the book by name. The strategy path needs
-                # no close for its native returns (the closes only price the displayed USD
-                # balance), so it stays best-effort: the pair is NULL, and the warning names
-                # the read.
-                from services.benchmark import BtcClosesReadError, read_btc_closes
+                # SFH-01: the loader tells a FAILED read (``PRICE_READ_ERRORS``) from "no usable
+                # price stored" (None). A key's inputs ARE the conversion, so a key-mode derive
+                # that cannot read the prices retries (TRANSIENT, nothing written, the last good
+                # inputs stand) instead of persisting ``native_unpriced`` with a day that was
+                # never checked, which the compose would turn into the key leaving the book by
+                # name. The strategy path needs no price for its native returns (the prices only
+                # price the displayed USD balance), so it stays best-effort: the pair is NULL,
+                # and the warning names the read.
+                from services.native_to_usd import latest_completed_close_day
 
+                _price_last_day = latest_completed_close_day(_utc_now()).date()
+                _deal_days: list[date] = []
+                for _deal in _mt5_deals:
+                    try:
+                        _deal_days.append(
+                            date.fromisoformat(deal_utc_day(_deal.get("time"), _mt5_clock))
+                        )
+                    except Mt5DealClassificationError:
+                        continue  # the combine below refuses an undatable deal by name
+                # From the day before the first deal (a first-day flow instant reads it) to
+                # the latest completed day. BTC reads every stored close and ignores both.
+                _price_first_day = min(_deal_days, default=_price_last_day) - timedelta(days=1)
                 try:
-                    _btc_closes = await read_btc_closes()
-                except BtcClosesReadError as _closes_exc:
+                    _unit_prices = await load_unit_prices(
+                        _mt5_priced_unit, _price_first_day, _price_last_day
+                    )
+                except PRICE_READ_ERRORS as _prices_exc:
                     logger.warning(
                         "derive_broker_dailies: stored %s closes unreadable (label=%s, "
                         "key_mode=%s): %s",
-                        _mt5_unit.code,
+                        _mt5_priced_unit,
                         funding_label,
                         is_key_mode,
-                        _closes_exc,
+                        _prices_exc,
                     )
                     if is_key_mode:
                         return DispatchResult(
                             outcome=DispatchOutcome.FAILED,
-                            error_message=_MT5_BTC_CLOSES_UNREADABLE_MESSAGE,
+                            error_message=(
+                                _MT5_BTC_CLOSES_UNREADABLE_MESSAGE
+                                if _mt5_priced_unit == _BTC_PRICED_UNIT
+                                else _EUR_RATES_UNREADABLE_MESSAGE
+                            ),
                             error_kind="transient",
                         )
-                    _btc_closes = None
-            _native_key_usd = (
-                is_key_mode and _mt5_unit.native and _mt5_unit.code == _BTC_PRICED_UNIT
-            )
+            _native_key_usd = is_key_mode and _mt5_priced_unit is not None
             if is_key_mode and _mt5_unit.native and not _native_key_usd:
                 await _persist_account_unit(_mt5_unit, _mt5_equity)
                 _native_unit_key_skip = True
@@ -11985,7 +12035,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 assert _day_pnl_usd is not None and _native_nav_levels is not None
                 _usd_key = _convert_native_key_to_usd(
                     unit=_mt5_unit.code,
-                    closes=_btc_closes,
+                    closes=_unit_prices.series if _unit_prices is not None else None,
                     native_returns=returns,
                     native_day_pnl=_day_pnl_usd,
                     native_nav_levels=_native_nav_levels,
@@ -12004,7 +12054,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
 
                 from services.native_to_usd import _usable_closes
 
-                _close_by_day = _usable_closes(_btc_closes) if _btc_closes is not None else {}
+                _close_by_day = (
+                    _usable_closes(_unit_prices.series) if _unit_prices is not None else {}
+                )
                 _priced_instants: list[FlowInstant] = []
                 for _fi in _event_flow_instants:
                     _fi_day = _pandas_px.Timestamp(_fi.day)
@@ -14170,14 +14222,18 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             and _eur_rate_source.state == "missing"
             and _anchor_mark is None
         )
+        _live_priced: "PricedBalance | None" = None
         if _anchor_mark is None and _native_key_usd and equity is not None:
-            from services.native_to_usd import latest_completed_close_day, price_live_balance
+            from services.native_to_usd import (
+                latest_completed_close_day,
+                price_live_balance_stamped,
+            )
 
-            _live_priced = price_live_balance(
-                float(equity), _mt5_unit.code if _mt5_unit else None, _btc_closes, _utc_now()
+            _live_priced = price_live_balance_stamped(
+                float(equity), _mt5_unit.code if _mt5_unit else None, _unit_prices, _utc_now()
             )
             if _live_priced is not None:
-                _anchor_basis = _live_priced[0]
+                _anchor_basis = _live_priced.usd
             else:
                 _unpriced_close_day = latest_completed_close_day(_utc_now()).date().isoformat()
         if _native_unit_key_skip:
@@ -14403,6 +14459,38 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # its own); ``unpriced_close_day`` (only when the live anchor is NULL
             # ``native_unpriced``) the one close the anchor lacks.
             _key_inputs_payload.update(_native_usd_inputs)
+            # 291 FX-02 (R-2): the anchor in the key's own unit, with the rate that priced it
+            # and that rate's day. Present-only; the compose copies it onto the terminal. The
+            # arm is read off the FINAL ``_anchor_mark``, as ``aum_basis`` below is: a stored
+            # mark carries its own price and ``price_day``, else it is this derive's live read.
+            # A key that switched from USDT into a coin has these inputs too, with no
+            # ``native_unit`` and a USD anchor, so it is not a native key and gets none.
+            if _native_key_usd and _anchor_usd is not None:
+                _native_at: tuple[float, float, str] | None = None
+                if _anchor_mark is None:
+                    if _live_priced is not None and equity is not None:
+                        _native_at = (
+                            float(equity),
+                            _live_priced.rate,
+                            _live_priced.rate_day.isoformat(),
+                        )
+                elif (
+                    _anchor_mark.native_unit == _native_usd_inputs["native_unit"]
+                    and _anchor_mark.nav_native
+                    and _anchor_mark.price_day is not None
+                ):
+                    _native_at = (
+                        _anchor_mark.nav_native,
+                        _anchor_mark.nav_usd / _anchor_mark.nav_native,
+                        _anchor_mark.price_day,
+                    )
+                if _native_at is not None:
+                    _key_inputs_payload["native_terminal"] = {
+                        "unit": _native_usd_inputs["native_unit"],
+                        "level_native": _native_at[0],
+                        "rate_usd": _native_at[1],
+                        "rate_day": _native_at[2],
+                    }
             if _unpriced_close_day is not None:
                 _key_inputs_payload["unpriced_close_day"] = _unpriced_close_day
         if _unit_switch is not None and _switched is not None:
@@ -18557,6 +18645,9 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             densify_policy="zero_fill",
             # NAVMTM plan 09: None (byte-invisible) unless a member's marks applied.
             covered_days=_covered if member_marked else None,
+            # Phase 308: the left-out days are absent from the scalar input above, so the
+            # return after them is not paired with the benchmark's move over them.
+            tiny_base_days=_mark_summary.tiny_base_days,
         )
     except ValueError as exc:
         # F-5 (convergence red team), re-homed onto derive_basis_series's ValueError:
@@ -21816,10 +21907,13 @@ async def run_derive_allocator_equity_job(
     import pandas as pd
 
     from services.allocator_equity_compose import (
+        NativeKeyInputs,
+        NativeTerminal,
         compose_allocator_equity,
         hole_segment_ends,
         read_aum_basis,
         read_native_key_inputs,
+        read_native_terminal,
     )
     from services.allocator_equity_derive import (
         FULL_HISTORY_VENUES,
@@ -21854,6 +21948,7 @@ async def run_derive_allocator_equity_job(
     from services.equity_reconstruction import _NO_CAPITAL_ANCHOR_REASONS
     from services.external_flows import ExternalFlow, validate_flow_shape
     from services.nav_twr import DUST_NAV_FLOOR, NavReconstructionError
+    from services.native_price_sources import price_input_for
     from services.redact import scrub_freeform_string
 
     allocator_id = job["allocator_id"]
@@ -22549,6 +22644,28 @@ async def run_derive_allocator_equity_job(
     # 164.6.6.2.1 D-09 / D-20: a BTC key whose live close is missing, mapped to that day. Its
     # series is priced through ``priced_through`` and it leaves the book after it (T1).
     unpriced_close_day_by_key: dict[str, str] = {}
+    # 291 FX-06: the price input a key's unit needs, for the keys whose unit is not BTC
+    # (the compose writes it on that key's unpriced entry; an entry without it reads BTC).
+    unpriced_input_by_key: dict[str, str] = {}
+
+    def _note_price_input(key_id: str, native: NativeKeyInputs | None) -> None:
+        token = None if native is None else price_input_for(native.native_unit)
+        if token is not None and token != "btc_close":
+            unpriced_input_by_key[key_id] = token
+
+    # 291 FX-02: a native key's anchor in its own unit, copied onto its terminal by the
+    # compose. Read where a key can hold one (a stitch source never does).
+    native_terminal_by_key: dict[str, NativeTerminal] = {}
+    native_terminal_malformed = 0
+
+    def _note_native_terminal(key_id: str, payload: Mapping[str, Any]) -> None:
+        nonlocal native_terminal_malformed
+        native = read_native_terminal(payload)
+        if native is not None:
+            native_terminal_by_key[key_id] = native
+        elif payload.get("native_terminal") is not None:
+            native_terminal_malformed += 1
+
     # 166.3.1 D-08: a key whose live read found no capital (NULL anchor, ``dust`` or ``nonpositive``)
     # but which has real stored history, mapped to ``(token, ISO day)``. It is composed at its
     # writer's own levels through that day and leaves the book after it (see the rule below).
@@ -22612,6 +22729,7 @@ async def run_derive_allocator_equity_job(
                     _departed_terminal = read_realized_terminal(departed_payload)
                     if _departed_terminal is not None:
                         realized_terminal_by_key[api_key_id] = _departed_terminal
+                    _note_native_terminal(api_key_id, departed_payload)
                     # 289 BAUM-05 (WR-02): the same never-raising read as the counted branch. A
                     # departed key whose end day is the curve's last day holds a terminal, and its
                     # stored pair describes the anchor that terminal carries.
@@ -22649,6 +22767,7 @@ async def run_derive_allocator_equity_job(
                     # ``departed_anchored`` (268 WR-01), so a key that reaches this read cannot raise.
                     # A row written before the I2 mechanism carries neither field and reads None.
                     _departed_native = read_native_key_inputs(departed_payload)
+                    _note_price_input(api_key_id, _departed_native)
                     if _departed_native is not None and _departed_native.unpriced_days:
                         unpriced_days_by_key[api_key_id] = _departed_native.unpriced_days
                         segment_terminals_by_key[api_key_id] = dict(
@@ -22697,6 +22816,7 @@ async def run_derive_allocator_equity_job(
                         )
                         source_native_unreadable.add(api_key_id)
                         _source_native = None
+                    _note_price_input(api_key_id, _source_native)
                     if _source_native is not None and _source_native.unpriced_days:
                         source_unpriced_days[api_key_id] = _source_native.unpriced_days
                     _source_basis = read_writer_basis(source_payload)
@@ -22727,6 +22847,7 @@ async def run_derive_allocator_equity_job(
             _terminal = read_realized_terminal(payload)
             if _terminal is not None:
                 realized_terminal_by_key[api_key_id] = _terminal
+            _note_native_terminal(api_key_id, payload)
             # 289 BAUM-05: never raises. An unreadable pair is "not recorded" and counted.
             _aum_basis = read_aum_basis(payload)
             if _aum_basis is not None:
@@ -22776,6 +22897,7 @@ async def run_derive_allocator_equity_job(
                 dropped_pnl_by_key[api_key_id] = {}
                 flows_by_key[api_key_id] = []
             else:
+                _note_price_input(api_key_id, _native_inputs)
                 if _native_inputs is not None:
                     if _native_inputs.unpriced_close_day is not None:
                         unpriced_close_day_by_key[api_key_id] = _native_inputs.unpriced_close_day
@@ -22878,6 +23000,13 @@ async def run_derive_allocator_equity_job(
             "AUM basis pair; their terminals read as not recorded",
             aum_basis_malformed,
             allocator_id,
+        )
+    if native_terminal_malformed:
+        # 291 T-291-39: the count only, never a key id or a figure.
+        logger.warning(
+            "derive_allocator_equity: %d key_inputs row(s) carried an unreadable native "
+            "terminal; their terminals carry no native fields",
+            native_terminal_malformed,
         )
 
     # R2-WR-01 (167.1.2.2 round 2): a counted key whose stored returns run PAST the day its
@@ -23346,16 +23475,24 @@ async def run_derive_allocator_equity_job(
                     continue
                 _member = _marked_counted[0]
             _member_id = _member["id"]
-            if _member_id not in counted_ids or _member_id in departed_end_by_key:
-                continue
-            _member_marked = _member_id in marked_ids
-            if working_holder_predicate(_member) and not _member_marked:
+            if _member_id not in counted_ids:
                 continue
             _member_last = _last_good_day.get(_member_id)
             if _member_last is None:
                 continue
+            _unpriced_day = unpriced_close_day_by_key.get(_member_id)
+            if _member_id in departed_end_by_key and (
+                _unpriced_day is None or _unpriced_day >= _book_last_day > _member_last
+            ):
+                continue
+            _member_marked = _member_id in marked_ids
+            if working_holder_predicate(_member) and not _member_marked:
+                continue
             _member_reason = "read_incomplete" if _member_marked else "sync_failing"
             if _member_last < _book_last_day:
+                # 291: a key that missed a price on an earlier day and then stopped answering is
+                # out because it fails, not for that price, which may be stored by now. One cause.
+                unpriced_close_day_by_key.pop(_member_id, None)
                 departed_end_by_key[_member_id] = _member_last
                 if no_capital_stored is not None:
                     no_capital_stored.departed_end[_member_id] = _member_last
@@ -23691,6 +23828,10 @@ async def run_derive_allocator_equity_job(
             # 289 BAUM-05: each key's named AUM basis and its reading day, copied onto its
             # terminal. Read-only context, so it rides this closure and not the per-key inputs.
             aum_basis_by_key=aum_basis_by_key or None,
+            # 291 FX-06: a non-BTC key's unpriced entry names its missing input.
+            unpriced_input_by_key=unpriced_input_by_key or None,
+            # 291 FX-02: a native key's level, rate and rate day, for its terminal.
+            native_terminal_by_key=native_terminal_by_key or None,
             # 302 NOCAPDAY: the day each ``nonpositive`` key first had no capital, copied onto its
             # name. The same on the reverted compose, so it rides this closure too.
             no_capital_since_by_key=no_capital_since_by_key or None,

@@ -151,6 +151,7 @@ export type ComparatorBlock = {
    * (leverage, selected range), where the strategy's figures are whole-record too.
    */
   summarySince?: ComparatorSummary | null;
+  /** Over the paired days; on a block with `summarySince`, that span's own (Phase 308). */
   joint: JointMetrics | null;
   /**
    * 194 D-15 (2026-11-07): set by the comparator gate (plan 21) on a block whose joint
@@ -161,6 +162,11 @@ export type ComparatorBlock = {
    * names unreadable dates, not the record's length.
    */
   jointAnnualization?: { state: "withheld" | "short"; days: number; unreadable?: true };
+  /**
+   * Phase 308: present with a `joint` measured per trading session (SPX): how many sessions, and
+   * the first and last of them.
+   */
+  jointSessions?: { count: number; from: string; through: string };
   /**
    * 194 D-16 (2026-11-07, round 2 WR-01): the calendar days the comparator's OWN summary
    * covers (first to last covered date), set ONLY when that span is under one year. The
@@ -195,7 +201,7 @@ export type ComparatorBlock = {
   rollingSortino1y?: Array<number | null>;
   /**
    * 169.4 review round 2 (SFH-R2 MEDIUM-2): set when `joint` is null ONLY
-   * because the record pairs fewer than `MIN_PAIRED_OBSERVATIONS` intervals with
+   * because the days `joint` covers pair fewer than `MIN_PAIRED_OBSERVATIONS` intervals with
    * this comparator (`paired` is that count). The KPI strip's alpha/IR cells and
    * §IV then read "—" beside `pairedFloorReason`, never a silent drop. Null on a
    * block whose joint was computed. `buildComparatorBlock` always sets it; the
@@ -369,12 +375,11 @@ export type OwnBookDeltaPayload = {
   max_dd: number | null;
   /**
    * Observation count of the BLEND leg (the engine's overlap-window n). Disclosed
-   * alongside `book_n` so the reader sees the two legs cover DIFFERENT windows —
-   * the delta shares the sample/252 FORMULA but NOT necessarily the same calendar
-   * window (WR-02 honesty fix). A larger gap = a coarser like-for-like.
+   * alongside `book_n`: both legs cover the scenario's window, but a weekday record
+   * holds fewer observations in it than a daily one (WR-02).
    */
   blend_n: number;
-  /** Observation count of the live book (for the basis note). */
+  /** Observation count of the current allocation over the scenario's window. */
   book_n: number;
   /**
    * 194 D-15 (2026-11-07): calendar days spanned by the SHORTER of the blend and book
@@ -408,9 +413,9 @@ export type DailyHeatmapYear = {
  * Cross-asset correlation strip — one row per benchmark (ρ vs strategy daily returns).
  * Phase 308: `paired` is the number of days ρ rests on (ρ is NaN below
  * `MIN_PAIRED_OBSERVATIONS`); `through` is the benchmark's last close on or before the
- * strategy's last day, null when it has none.
+ * strategy's last day, null when it has none. `sessions`: `paired` counts trading sessions.
  */
-export type CorrelationRow = { name: string; rho: number; paired?: number; through?: string | null };
+export type CorrelationRow = { name: string; rho: number; paired?: number; through?: string | null; sessions?: true };
 
 /** One named market-stress window — strategy + benchmark behavior during it. */
 export type StressWindow = {
@@ -1139,6 +1144,12 @@ export type FactsheetCommon = {
      * muted note under the chart and the chart line is unchanged.
      */
     tinyBaseDays?: string[];
+    /**
+     * Phase 308 — single-key only: `data_quality_flags.marks_covered_from`, the first day whose
+     * absence a later mark covers. The build reads it to tell a headline span's first return that
+     * covers several days from one that follows guard days. Never shown.
+     */
+    marksCoveredFrom?: string;
     /**
      * Phase 164.6.6.2.3 (D-15, founder 2026-10-12, silent-failure hunt F1) —
      * present only when true (on a composite: for a member's marked day): `data_quality_flags.flow_timing_day_level_large`. At

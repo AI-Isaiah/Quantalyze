@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, screen, fireEvent, act } from "@testing-library/react";
 import { KpiStrip } from "./KpiStrip";
 import { termDefinition } from "@/lib/glossary";
-import type { ComputedMetrics } from "@/lib/scenario";
+import type { KpiStripMetrics } from "./KpiStrip";
 import { captureToSentry } from "@/lib/sentry-capture";
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
@@ -15,7 +15,7 @@ vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
  * Sister suite to `KpiStrip.warmup.test.tsx` (Phase 07 invariants), which
  * is preserved verbatim and must continue passing in parallel. This file
  * locks the designer shape:
- *   1. 4 cells in order: Cumulative Return / Sharpe / Max DD 12m / Avg |ρ|
+ *   1. 4 cells in order: YTD TWR / Sharpe / Max DD 12m / Avg |ρ|
  *   2. Numeric formatting via formatPercent / formatNumber / formatCurrency
  *   3. R4 honest Avg |ρ| null-path: "Requires per-holding correlation data
  *      (pending)" when analytics.avg_correlation is null
@@ -25,16 +25,18 @@ vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
  * Fixture builder mirrors the warmup test for consistency.
  */
 
-// Empty ComputedMetrics skeleton — all numerics null so cells default to
+// Empty KpiStripMetrics skeleton — all numerics null so cells default to
 // the analytics-derived path or fall through to em-dash.
-const EMPTY_METRICS: ComputedMetrics = {
+const EMPTY_METRICS: KpiStripMetrics = {
   n: 0,
   twr: null,
+  ytd_twr: null,
   cagr: null,
   volatility: null,
   sharpe: null,
   sortino: null,
   max_drawdown: null,
+  max_drawdown_12m: null,
   max_dd_days: null,
   correlation_matrix: null,
   avg_pairwise_correlation: null,
@@ -47,7 +49,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
   // Phase 64 / PRESENT-01: the AUM cell left the strip (a position-space dollar
   // figure removed from presentation — the scenario-tab analog of the share
   // page's existing "No USD, no AUM" contract). The strip is now return-form
-  // only: Cumulative Return / Sharpe / Max DD 12m / Avg |ρ|, in that order.
+  // only: YTD TWR / Sharpe / Max DD 12m / Avg |ρ|, in that order.
   it("renders exactly 4 cells with the labels in canonical order (no AUM)", () => {
     render(
       <KpiStrip
@@ -58,7 +60,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
       />,
     );
 
-    const labels = ["Cumulative Return", "Sharpe", "Max DD 12m", "Avg |ρ|"];
+    const labels = ["YTD TWR", "Sharpe", "Max DD 12m", "Avg |ρ|"];
     const group = screen.getByRole("group", { name: "Allocation KPIs" });
     // The grid maps exactly one wrapper <div> per cell; count them directly so
     // the 4-cell contract fails loud against a 5-cell strip (the RED anchor).
@@ -93,7 +95,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
     }
   });
 
-  it("formats Cumulative Return via formatPercent (0.12 → '+12.00%')", () => {
+  it("formats YTD TWR via formatPercent (0.12 → '+12.00%')", () => {
     render(
       <KpiStrip
         analytics={{ ytd_twr: 0.12 }}
@@ -237,7 +239,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
   // ---------------------------------------------------------------------------
   // M-0085 — non-finite (NaN / Infinity) inputs to the per-cell formatters.
   // The Sharpe + Avg |ρ| cells route through formatNumber, which guards with
-  // `!Number.isFinite` → renders "—" (safe). The Cumulative Return + Max DD cells route
+  // `!Number.isFinite` → renders "—" (safe). The YTD TWR + Max DD cells route
   // through formatPercent, and AUM through formatCurrency — NEITHER guards
   // non-finite, so a NaN leaks as "NaN%" / "$NaN" into the allocator's KPI
   // strip. The correct behaviour is the em-dash degrade used everywhere else;
@@ -269,7 +271,7 @@ describe("KpiStrip — designer 4-cell return-form shape (D-09 · Phase 64/PRESE
   });
 
   it(
-    "M-0085: Cumulative Return / Max DD with NaN SHOULD degrade to em-dash but formatPercent leaks 'NaN%' — fix in follow-up (guard formatPercent for non-finite in src/lib/utils.ts)",
+    "M-0085: YTD TWR / Max DD with NaN SHOULD degrade to em-dash but formatPercent leaks 'NaN%' — fix in follow-up (guard formatPercent for non-finite in src/lib/utils.ts)",
     () => {
       render(
         <KpiStrip
@@ -472,7 +474,7 @@ describe("KpiStrip — an impossible drawdown on either scenario operand (170.6 
     vi.mocked(captureToSentry).mockClear();
   });
 
-  const GOOD: ComputedMetrics = { ...EMPTY_METRICS, n: 252, twr: 0.15, max_drawdown: -0.08 };
+  const GOOD: KpiStripMetrics = { ...EMPTY_METRICS, n: 252, ytd_twr: 0.15, max_drawdown_12m: -0.08 };
 
   function scenarioStrip(scenarioMaxDd: number, liveMaxDd: number) {
     return (
@@ -482,8 +484,8 @@ describe("KpiStrip — an impossible drawdown on either scenario operand (170.6 
         timeframe="ALL"
         snapshotCount={30}
         mode="scenario"
-        scenarioMetrics={{ ...GOOD, max_drawdown: scenarioMaxDd }}
-        liveMetrics={{ ...GOOD, max_drawdown: liveMaxDd }}
+        scenarioMetrics={{ ...GOOD, max_drawdown_12m: scenarioMaxDd }}
+        liveMetrics={{ ...GOOD, max_drawdown_12m: liveMaxDd }}
       />
     );
   }
@@ -503,7 +505,7 @@ describe("KpiStrip — an impossible drawdown on either scenario operand (170.6 
     // Typed by hand. Before R3-SFH-1 this pill read "+12.0%" (0.04 - -0.08), improved, green.
     expect(figure.textContent?.trim()).toBe("—");
     expect(pill.children[1].textContent).toBe("vs current allocation");
-    expect(pill.getAttribute("aria-label")).toBe("Max DD 12m delta vs current allocation: — (no change)");
+    expect(pill.getAttribute("aria-label")).toBe("Max DD 12m delta vs current allocation: — (not available)");
     expect(figure.className).not.toMatch(/text-(positive|negative)/);
     expect(pill.getAttribute("title")).toBe("Current allocation: -8.00%");
     expect(captureToSentry).toHaveBeenCalledTimes(1);
@@ -590,7 +592,7 @@ describe("KpiStrip — labels are terms (201-12 D-03, U-22)", () => {
     strip();
     const group = screen.getByRole("group", { name: "Allocation KPIs" });
     const keyed = [
-      ["Cumulative Return", "twr"],
+      ["YTD TWR", "twr"],
       ["Sharpe", "sharpe"],
       ["Max DD 12m", "max_drawdown"],
       ["Avg |ρ|", "avg_abs_correlation"],

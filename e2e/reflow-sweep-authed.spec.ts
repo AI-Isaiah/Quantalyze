@@ -275,6 +275,48 @@ for (const fixture of AUM_BREAKDOWN_FIXTURES) {
   });
 }
 
+// Phase 291 plan 13 (FX-06; UI-SPEC S1): the AUM headline naming a EUR and a BTC key that the
+// latest day leaves out, two long sentences in the panel's own container. Its own describe and
+// allocator, as above. The line renders only when the payload names the keys, so a fixture that
+// stopped producing it fails loud on the anchor.
+test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — /allocations AUM incomplete latest day", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "reflow-sweep-authed (AUM incomplete latest day): seed-helper env vars not wired " +
+      "(set TEST_SUPABASE_URL / TEST_SUPABASE_SERVICE_ROLE_KEY) — " +
+      "skipping prevents a false-green on an empty/404/login page (W-02).",
+  );
+
+  let owner: Awaited<ReturnType<typeof seedTestAllocator>>;
+
+  test.beforeAll(async () => {
+    owner = await seedTestAllocator();
+    await seedAumBreakdownBook({ allocatorUserId: owner.userId, keyCount: 3, incomplete: true });
+  });
+
+  test.beforeEach(async ({ page }) => {
+    await loginViaForm(page, owner.email, owner.password);
+  });
+
+  for (const v of VIEWPORTS) {
+    test(`${v.id} /allocations AUM incomplete latest day — no horizontal overflow`, async ({ page }) => {
+      await page.setViewportSize({ width: v.width, height: v.height });
+      const res = await page.goto("/allocations?tab=overview");
+      if (res && res.status() >= 400) {
+        throw new Error(`/allocations returned HTTP ${res.status()} — cannot run the incomplete-day reflow row`);
+      }
+      const anchor = '[data-testid="glance-aum-incomplete"]';
+      await assertNoReflow(page, anchor);
+      // The euro key's sentence first, then the BTC key's, behind one glyph.
+      await expect(page.locator(anchor)).toHaveText(
+        /^⚠ [^⚠]*e2e-aum-incomplete-eur-[^⚠]*ECB fixing[^⚠]*e2e-aum-incomplete-btc-[^⚠]*BTC close is stored\.$/,
+      );
+      // Three priced keys and the two that are not: each keeps its row.
+      await expect(page.locator('[data-testid="aum-strategy-row"]')).toHaveCount(5);
+    });
+  }
+});
+
 // Phase 199 (LEAN-01, ROUTE-11) — the merged /strategies list and its legend at the
 // supported widths. A separate describe, with its own seeded `both` account, so the
 // strategy and key it owns cannot change what the sweep above sees on the wizard and

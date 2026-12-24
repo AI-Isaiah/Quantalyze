@@ -25,6 +25,7 @@
 
 import { formatCloseDay, formatUnpricedDays } from "./factsheet/returns-unit";
 import { formatUsd } from "./dollar-validation";
+import { FX_MAX_CARRY_DAYS } from "./native-price-inputs";
 import type { StrategyShape } from "./strategy-shape";
 import type { UntrustedKeySyncStatus } from "./closed-sets";
 import type { ComputeState } from "./compute-state";
@@ -539,34 +540,39 @@ export const DEGRADE_WARNINGS = [
       { action: "A-RECONNECT-OR-WAIT" },
     ],
   },
-  // Phase 164.6.6.2.1 plan 17 (D-09, D-20, D-21) sentences, kept word for word. The
-  // writer records three different facts, so there are three entries and each
-  // claims only its own (R2-WR-02): dated (the total leaves the account out for a
-  // day), whole (the total leaves it out entirely, right now) and history (only the
-  // equity history skips it, on a count of days).
+  // 291 UI-SPEC S1 and G8: the latest-day fact belongs to the AUM headline (P-9). One entry per
+  // price input, so each names its own missing figure and action; the caller prints one sentence
+  // per (input, day), the euro ones first (CONTEXT R-1). `day` is the day the writer recorded.
   {
-    id: "allocation.unpriced-dated",
+    id: "allocation.aum.incomplete",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key_day",
+    action: "A-WAIT-FIXING",
+    text: (a: { day: string; labels: readonly string[] }): DegradeSegment[] => [
+      `${formatCloseDay(a.day)} is incomplete: the AUM leaves out `,
+      ...labelSegments(a.labels),
+      ` for that day, because no ECB fixing from that day or the ${FX_MAX_CARRY_DAYS} days before it is stored. `,
+      { action: "A-WAIT-FIXING" },
+    ],
+  },
+  {
+    id: "allocation.aum.incomplete-btc",
     surface: "my-allocation",
     class: "degrade",
     scope: "key_day",
     action: "A-WAIT-CLOSE",
-    /** `groups`: one per day, in the order the caller states them; `day` is an ISO day. */
-    text: (a: {
-      groups: ReadonlyArray<{ day: string; labels: readonly string[] }>;
-    }): DegradeSegment[] => {
-      const accounts = a.groups.reduce((n, g) => n + g.labels.length, 0);
-      const out: DegradeSegment[] = ["The total leaves out "];
-      a.groups.forEach((g, i) => {
-        if (i > 0) out.push("; ");
-        out.push(...labelSegments(g.labels), ` for ${formatCloseDay(g.day)}`);
-      });
-      out.push(
-        `: no BTC close is stored for ${a.groups.length > 1 ? "those days" : "that day"} yet, so ${accounts > 1 ? "they" : "it"} cannot be priced in USD. `,
-        { action: "A-WAIT-CLOSE" },
-      );
-      return out;
-    },
+    text: (a: { day: string; labels: readonly string[] }): DegradeSegment[] => [
+      `${formatCloseDay(a.day)} is incomplete: the AUM leaves out `,
+      ...labelSegments(a.labels),
+      " for that day, because no BTC close is stored for that day. ",
+      { action: "A-WAIT-CLOSE" },
+    ],
   },
+  // Phase 164.6.6.2.1 plan 17 (D-09, D-20, D-21) sentences, kept word for word. Besides the
+  // latest day (above), the writer records two facts, and each entry claims only its own
+  // (R2-WR-02): whole (the total leaves the account out entirely, right now) and history (only
+  // the equity history skips it, on a count of days).
   {
     id: "allocation.unpriced-whole",
     surface: "my-allocation",

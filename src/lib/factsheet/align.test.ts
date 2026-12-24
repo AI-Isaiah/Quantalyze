@@ -159,6 +159,33 @@ describe("alignCoveredReturns", () => {
   });
 });
 
+describe("tinyBaseDays: the return after a left-out stretch is unpaired (Phase 308)", () => {
+  // Closes 100, 102, 90, 80, 70, 77 on 01-01 to 01-06; the strategy has rows on 01-02 and 01-05 on.
+  const prices = [100, 102, 90, 80, 70, 77].map((close, i) => ({ date: `2025-01-0${i + 1}`, close }));
+  const dates = ["2025-01-02", "2025-01-05", "2025-01-06"];
+
+  it("one listed day inside the interval unpairs it; the series, the one-day flag and the next interval keep", () => {
+    for (const tiny of [["2025-01-03", "2025-01-04"], ["2025-01-03"], ["2025-01-04"]]) {
+      const a = alignCoveredReturns(prices, [], dates, CALENDAR_7D, tiny);
+      expect(a.paired).toEqual([true, false, true]);
+      expect(a.returns[1]).toBeCloseTo(70 / 102 - 1, 12);
+      expect(a.returns[2]).toBeCloseTo(0.1, 12);
+      expect(a.oneDay).toEqual([true, true, true]);
+    }
+  });
+
+  it("a covered day (absent, not listed) keeps its pairing over the whole interval", () => {
+    const a = alignCoveredReturns(prices, [], dates, CALENDAR_7D);
+    expect(a.paired).toEqual([true, true, true]);
+    expect(a.returns[1]).toBeCloseTo(70 / 102 - 1, 12);
+  });
+
+  it("a listed day that has a row of its own, or lies outside the interval, unpairs nothing", () => {
+    const listed = ["2025-01-01", "2025-01-02", "2025-01-05", "2025-01-06"];
+    expect(alignCoveredReturns(prices, [], dates, CALENDAR_7D, listed).paired).toEqual([true, true, true]);
+  });
+});
+
 describe("isPastCoverage (169.5 review WR-01)", () => {
   it("reads the gap on the benchmark's own calendar, not by raw date", async () => {
     const { isPastCoverage, CALENDAR_7D, CALENDAR_WEEKDAY } = await import("./align");
@@ -275,7 +302,8 @@ describe("oneDay: the benchmark's own per-day flag (VROB-03, 283)", () => {
     expect(a.returns[0]).toBeCloseTo(101 / 100 - 1, 12);
     expect(a.oneDay[0]).toBe(true);
     expect(a.returns[4]).toBeCloseTo(103 / 101 - 1, 12);
-    expect(a.paired[4]).toBe(false); // unchanged pairing rule
+    expect(a.paired[4]).toBe(true); // one session since Friday (Phase 308)
+    expect(a.obsFrom![4]).toBe(1); // it holds the strategy's returns from Saturday on
     expect(a.oneDay[4]).toBe(true); // no holiday list on a weekday calendar
   });
 
@@ -297,5 +325,24 @@ describe("oneDay: the benchmark's own per-day flag (VROB-03, 283)", () => {
     expect(a.paired[0]).toBe(true);
     expect(a.oneDay[0]).toBe(true);
     expect(a.returns[1]).toBeCloseTo(104 / 103 - 1, 12);
+  });
+
+  it("a strategy that skips a trading day and resumes on a day without a close loses no move of the comparator (Phase 308)", () => {
+    // Closes Wed 2024-01-10 to Tue 2024-01-16 (Monday was a holiday). The strategy has no Friday row, and
+    // its next rows are Saturday to Monday. Friday's move belongs to Tuesday, the next day with a close.
+    const stored = [
+      { date: "2024-01-10", close: 100 },
+      { date: "2024-01-11", close: 101 },
+      { date: "2024-01-12", close: 110 },
+      { date: "2024-01-16", close: 112 },
+      { date: "2024-01-17", close: 113 },
+    ];
+    const dates = ["2024-01-11", "2024-01-13", "2024-01-14", "2024-01-15", "2024-01-16", "2024-01-17"];
+    const a = alignCoveredReturns(stored, [], dates, COMPARATOR_CALENDARS.spx);
+    expect(a.returns.slice(1, 4)).toEqual([null, null, null]);
+    expect(a.returns[4]).toBeCloseTo(112 / 101 - 1, 12);
+    expect(a.paired).toEqual([true, false, false, false, true, true]);
+    const level = a.returns.reduce<number>((g, r) => g * (1 + (r ?? 0)), 1);
+    expect(level).toBeCloseTo(113 / 100, 12); // the level is the last close over the first base close
   });
 });
