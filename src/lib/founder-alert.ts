@@ -19,6 +19,7 @@ const ALERT = z.discriminatedUnion("kind", [
       "deletion_request",
       "strategy_submitted",
       "intro_request",
+      "intro_accepted",
     ]),
     id: uuid,
   }),
@@ -29,8 +30,10 @@ const ALERT = z.discriminatedUnion("kind", [
     total: z.number(),
   }),
   z.object({
-    kind: z.literal("process_key_no_attempts"),
-    last_attempt_at: z.iso.datetime().nullable(),
+    kind: z.literal("process_key_failed"),
+    flow_type: z.enum(["teaser", "onboard", "resync", "csv"]),
+    status: z.number().int(),
+    code: z.string().regex(/^[A-Z0-9_]{1,64}$/),
   }),
   z.object({
     kind: z.literal("lp_report_failed"),
@@ -82,6 +85,11 @@ const KINDS: Record<
     message: "Introduction requested",
     adminPath: "/admin/intros",
   },
+  intro_accepted: {
+    level: "warning",
+    message: "A manager accepted an introduction",
+    adminPath: "/admin",
+  },
   process_key_error_rate: {
     level: "error",
     message: "process-key error rate above the alert threshold",
@@ -90,9 +98,9 @@ const KINDS: Record<
     level: "warning",
     message: "process-key error rate above the warning threshold",
   },
-  process_key_no_attempts: {
-    level: "warning",
-    message: "No process-key attempt for more than two windows",
+  process_key_failed: {
+    level: "error",
+    message: "A process-key attempt failed",
   },
   lp_report_failed: {
     level: "error",
@@ -155,8 +163,8 @@ function alertKey(alert: FounderAlert): string {
     case "process_key_error_rate":
     case "process_key_error_rate_warn":
       return new Date().toISOString().slice(0, 13); // the UTC hour
-    case "process_key_no_attempts":
-      return alert.last_attempt_at ?? "never";
+    case "process_key_failed":
+      return `${alert.flow_type}:${alert.code}:${new Date().toISOString().slice(0, 13)}`;
     case "lp_report_failed":
       return `${new Date().toISOString().slice(0, 7)}:${alert.correlation_id}`;
     case "strategy_submitted":
@@ -343,7 +351,7 @@ export async function sendFounderAlert(alert: FounderAlert): Promise<boolean> {
     }
     const key = fields ? alertKey(fields) : crypto.randomUUID();
     const subject = `${tag}:${key}`;
-    // These kinds are re-read every 15 minutes: one alert per key.
+    // These kinds repeat while their cause lasts: one alert per key.
     if (
       fields?.kind.startsWith("process_key_") ||
       fields?.kind === "factsheet_prices_stale"

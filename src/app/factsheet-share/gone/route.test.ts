@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+
 import { describe, it, expect } from "vitest";
 
 import { GET } from "./route";
@@ -6,8 +8,9 @@ import { GET } from "./route";
  * Phase 164 / SHARE-03 (ruling D-08) — the 410 emitter.
  *
  * This handler is where EVERY miss on the token lane lands: unknown token,
- * malformed token, revoked token, DB error. Two independent properties are
- * pinned, and they fail in opposite directions:
+ * malformed token, revoked token. (A failed read is not a miss: since Phase 314
+ * D-06 it throws to the error page.) Two independent properties are pinned, and
+ * they fail in opposite directions:
  *
  *   1. THE STATUS IS HONEST. A dead link must not answer 200. Rendering a
  *      "this link is off" page under a success status is the same dishonesty
@@ -26,10 +29,9 @@ import { GET } from "./route";
 
 const HEADING = "This link is no longer active";
 // Phase 164 / SHARE-04 (class-honesty sweep): the body no longer asserts a
-// CAUSE it cannot know. This handler serves unknown tokens, malformed tokens
-// and share-read errors as well as genuine revokes, so "the person who shared
-// it turned it off" was false in three of its four reachable states. The
-// replacement covers all of them and still refuses to distinguish them, which
+// CAUSE it cannot know. This handler serves unknown and malformed tokens as
+// well as genuine revokes, so "the person who shared it turned it off" was
+// false in most of its reachable states. The replacement covers all of them and still refuses to distinguish them, which
 // is what keeps the response free of an existence oracle.
 const BODY =
   "It may have been turned off by the person who shared it, or it may never " +
@@ -92,8 +94,10 @@ describe("GET /factsheet-share/gone — the body is content-free", () => {
     expect(text).not.toMatch(
       /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
     );
+    // The style is cut out first: `@font-face` is not an email address.
+    const words = text.replace(/<style>[\s\S]*?<\/style>/, "");
     for (const forbidden of ["strategy", "Strategy", "owner", "@"]) {
-      expect(text).not.toContain(forbidden);
+      expect(words).not.toContain(forbidden);
     }
   });
 
@@ -119,11 +123,47 @@ describe("GET /factsheet-share/gone — the body is content-free", () => {
     expect(prose).toContain(BODY);
   });
 
-  it("is small — a content-free page has no room for a payload", async () => {
+  it("is small: a content-free page has no room for a payload", async () => {
     const text = await (await GET()).text();
     // Not a style preference: the 410 body is the one surface a revoked-link
     // holder can still fetch, so its size is a proxy for how much could be
-    // hidden in it. ~600 bytes is the shipped shell plus the two sentences.
-    expect(text.length).toBeLessThan(800);
+    // hidden in it. The words and the whole response are bounded separately,
+    // because since Phase 314 most of the response is the page's style.
+    const main = /<main>([\s\S]*?)<\/main>/.exec(text)![1];
+    expect(main.replace(/<[^>]*>/g, "").length).toBeLessThan(300);
+    expect(text.length).toBeLessThan(3500);
+  });
+});
+
+describe("GET /factsheet-share/gone: a finished page of the product (Phase 314)", () => {
+  it("has the wordmark, one h1 inside main, one way on, and the legal links", async () => {
+    const text = await (await GET()).text();
+    expect(text).toContain('<header><a href="/">Quantalyze</a></header>');
+    expect(text.match(/<h1/g)).toHaveLength(1);
+    const main = /<main>([\s\S]*?)<\/main>/.exec(text)![1];
+    expect(main).toContain(`<h1>${HEADING}</h1>`);
+    expect(main.match(/<a /g)).toHaveLength(1);
+    expect(main).toContain('<a href="/">Go to Quantalyze</a>');
+    for (const href of ["/legal/privacy", "/legal/terms", "/legal/disclaimer", "/contact"]) {
+      expect(text).toContain(`<a href="${href}">`);
+    }
+  });
+
+  it("requests nothing from another host: no address of one, no script, no stylesheet, no image", async () => {
+    // A dead-link page must not tell a third party that someone opened it.
+    const text = await (await GET()).text();
+    // Another host is named by `//` or by a scheme.
+    expect(text).not.toMatch(/\/\/|https?:|@import|<script|<link|<img/);
+  });
+
+  it("serves its two fonts from this site, with a system face behind each", async () => {
+    const text = await (await GET()).text();
+    const fonts = [...text.matchAll(/url\((\/factsheet-share\/fonts\/[^)]+)\)/g)].map((m) => m[1]);
+    expect(fonts).toHaveLength(2);
+    for (const font of fonts) {
+      expect(readFileSync(`public${font}`).subarray(0, 4).toString()).toBe("wOFF");
+    }
+    expect(text).toContain('"Instrument Serif",Georgia,serif');
+    expect(text).toContain('"DM Sans",system-ui,sans-serif');
   });
 });

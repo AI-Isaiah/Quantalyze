@@ -130,6 +130,14 @@ describe("[140.5-05] CsvUploadStep — branch 3: the §4a founder copy", () => {
     cleanup();
   });
 
+  // Phase 315: Retry only closed the message; the file had to be sent by hand.
+  it("Retry sends the same file again", async () => {
+    fetchSpy.mockResolvedValue(jsonResponse({ error: "Unauthorized" }, 401));
+    mountAndSubmit();
+    fireEvent.click(await screen.findByLabelText("Retry"));
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+  });
+
   it("a forwarded withAuth 401 renders the §4a copy with a correlation id, ONCE", async () => {
     // The exact body `withAuth` answers with. No top-level `code`, no `detail`
     // — the population RESEARCH §12.1 measured, and the one that used to render

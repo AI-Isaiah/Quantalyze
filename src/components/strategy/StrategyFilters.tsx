@@ -381,6 +381,7 @@ export function StrategyFilters({
           value={search}
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search strategies..."
+          aria-label="Search strategies"
           className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted w-64"
         />
 
@@ -464,6 +465,7 @@ export function StrategyFilters({
               onClick={() => onViewModeChange("table")}
               className={`p-1.5 rounded transition-colors ${viewMode === "table" ? "bg-accent/10" : "hover:bg-page"}`}
               aria-label="Table view"
+              aria-pressed={viewMode === "table"}
             >
               <TableIcon active={viewMode === "table"} />
             </button>
@@ -471,6 +473,7 @@ export function StrategyFilters({
               onClick={() => onViewModeChange("grid")}
               className={`p-1.5 rounded transition-colors ${viewMode === "grid" ? "bg-accent/10" : "hover:bg-page"}`}
               aria-label="Grid view"
+              aria-pressed={viewMode === "grid"}
             >
               <GridIcon active={viewMode === "grid"} />
             </button>

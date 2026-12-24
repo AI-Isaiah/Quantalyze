@@ -324,3 +324,15 @@ if (typeof window !== "undefined" && typeof window.matchMedia !== "function") {
     },
   })) as unknown as typeof window.matchMedia;
 }
+
+// jsdom has no `showModal()` / `close()` on `<dialog>`, and `ui/Modal` and `ui/Drawer` are
+// native dialogs. These set only the open state. Esc is a browser behaviour: a test plays it
+// by dispatching `close` (or `cancel`) on the dialog.
+if (typeof HTMLDialogElement !== "undefined") {
+  HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+    this.open = true;
+  };
+  HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+    this.open = false;
+  };
+}

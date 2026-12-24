@@ -25,6 +25,8 @@ const STATUS_MESSAGES: Record<RequestStatus, string> = {
 
 const SEND_FAILED_MESSAGE =
   "Your request was not sent. Check your connection and try again.";
+const ALREADY_REQUESTED_MESSAGE =
+  "You already asked for this introduction. Reload the page to see where it stands.";
 const ATTESTATION_CHECK_FAILED_MESSAGE =
   "We could not check your attestation. Try again in a minute.";
 
@@ -168,8 +170,15 @@ export function RequestIntroButton({
       });
 
       if (res.status === 409) {
-        setUiState("sent");
-        setRequestStatus("pending");
+        // Every 409 read as "Pending review", a declined request included.
+        const data = (await res.json().catch(() => ({}))) as { status?: string | null };
+        if (data.status && data.status in STATUS_MESSAGES) {
+          setUiState("sent");
+          setRequestStatus(data.status as RequestStatus);
+        } else {
+          setUiState("error");
+          setError(ALREADY_REQUESTED_MESSAGE);
+        }
         return;
       }
 
@@ -263,10 +272,11 @@ export function RequestIntroButton({
             </p>
             <Textarea
               ref={messageRef}
+              label="Message (optional)"
               value={message}
               onChange={(e) => setMessage(e.target.value)}
               rows={3}
-              placeholder="What are you looking for? (optional)"
+              placeholder="What are you looking for?"
               className="mb-4"
             />
 
@@ -279,12 +289,13 @@ export function RequestIntroButton({
                 aria-expanded={mandateOpen}
               >
                 <span
+                  aria-hidden="true"
                   className={cn(
                     "inline-block text-xs transition-transform",
                     mandateOpen ? "rotate-90" : "rotate-0",
                   )}
                 >
-                  ▶
+                  →
                 </span>
                 Add mandate context (optional)
               </button>
@@ -292,10 +303,11 @@ export function RequestIntroButton({
               {mandateOpen && (
                 <div className="mt-3 space-y-3">
                   <Textarea
+                    label="Horizon and constraints"
                     value={mandateFreeform}
                     onChange={(e) => setMandateFreeform(e.target.value)}
                     rows={2}
-                    placeholder="Mandate details: horizon, constraints, preferred styles..."
+                    placeholder="Horizon, constraints, preferred styles"
                     maxLength={2000}
                   />
 
@@ -369,7 +381,7 @@ export function RequestIntroButton({
               )}
             </div>
 
-            {error && <p className="text-sm text-negative mb-4">{error}</p>}
+            {error && <p role="alert" className="text-sm text-negative mb-4">{error}</p>}
             <div className="flex justify-end gap-3">
               <Button variant="secondary" onClick={() => setOpen(false)}>
                 Close without sending

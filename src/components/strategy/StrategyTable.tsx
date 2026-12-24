@@ -695,6 +695,15 @@ function getSortValue(s: StrategyWithAnalytics, key: TableSortKey): number | str
   }
 }
 
+/**
+ * A word this long cannot stay on one line: the pinned name column would take the
+ * whole table width and hide every figure. Only such a name gets a fixed width and
+ * may break; every other name keeps its column width.
+ */
+function hasOverlongWord(name: string): boolean {
+  return name.split(" ").some((word) => word.length > 28);
+}
+
 export function StrategyTable({
   strategies,
   categorySlug,
@@ -1503,7 +1512,7 @@ export function StrategyTable({
             data-strategy-table=""
             ref={setFrame}
             style={frameStyle}
-            className="relative isolate border border-border bg-surface"
+            className="relative isolate mb-7 border border-border bg-surface"
           >
             {/* ResponsiveTable is the SINGLE scroll region \u2014 it owns the
                 role=region + unique aria-label landmark (the SR scroll-affordance
@@ -1915,9 +1924,9 @@ export function StrategyTable({
                           <div className="flex items-center gap-1.5">
                             <Link
                               href={buildFactsheetHref(s.id, linkOrigin)}
-                              className="font-medium text-text-primary hover:text-accent transition-colors"
+                              className={`font-medium text-text-primary hover:text-accent transition-colors${hasOverlongWord(s.name) ? " block w-[calc(60cqw-2rem)] @3xl:w-80" : ""}`}
                             >
-                              <NowrapWords text={s.name} />
+                              <NowrapWords text={s.name} breakOverlong={hasOverlongWord(s.name)} />
                             </Link>
                             {/* Phase 170.6.1.1 (census G): public rows
                                 (getStrategiesByCategory) no longer carry
@@ -2281,7 +2290,7 @@ export function StrategyTable({
                           <td colSpan={emptyRowColSpan} className="p-0">
                             <div
                               data-testid="strategy-row-footer"
-                              className="sticky left-0 w-[100cqw] space-y-2 pb-3 pl-4 pr-4 @3xl:pl-[calc(var(--pin-strategy-left)+1rem)] overflow-visible text-caption"
+                              className="sticky left-0 w-[100cqw] space-y-2 pb-3 pl-4 pr-12 @3xl:pl-[calc(var(--pin-strategy-left)+1rem)] overflow-visible text-caption"
                             >
                               {rowNote}
                             </div>
@@ -2306,7 +2315,9 @@ export function StrategyTable({
                     (strategies.length > 0 || placeholders.length === 0) && (
                     <tr>
                       <td colSpan={emptyRowColSpan} className="px-4 py-8 text-center text-text-muted">
-                        No strategies match your filters.
+                        {strategies.length > 0
+                          ? "No strategies match your filters."
+                          : "No strategies here yet."}
                         {notShownStatus}
                       </td>
                     </tr>
@@ -2482,7 +2493,7 @@ export function StrategyTable({
               </table>
             </ResponsiveTable>
 
-            {/* Visible scroll cue \u2014 a right-edge gradient fade + hint, shown ONLY
+            {/* Visible scroll cue \u2014 a right-edge gradient fade and a hint below, shown ONLY
                 while the table has more to scroll to the right. aria-hidden: it
                 pairs with (never replaces) the ResponsiveTable region aria-label,
                 so SR users are not double-announced (STATE-03 / 50-UI-SPEC). */}
@@ -2490,12 +2501,19 @@ export function StrategyTable({
               <div
                 aria-hidden="true"
                 data-testid="strategy-table-scroll-cue"
-                className="pointer-events-none absolute inset-y-0 right-0 flex items-end justify-end rounded-r-sm bg-gradient-to-l from-surface to-transparent pb-3 pr-3 pl-12"
+                // No wider than the right padding of a row note, so it never washes out a note.
+                className="pointer-events-none absolute inset-y-0 right-0 w-12 rounded-r-sm bg-gradient-to-l from-surface to-transparent"
+              />
+            )}
+            {hasMoreToScroll && (
+              <p
+                aria-hidden="true"
+                // Below the frame, in the room its bottom margin keeps free: no row note can meet
+                // it, and nothing moves when it goes at the scroll end.
+                className="pointer-events-none absolute right-0 top-full mt-1 whitespace-nowrap text-caption text-text-muted"
               >
-                <span className="whitespace-nowrap text-caption text-text-muted">
-                  Scroll for more columns &rarr;
-                </span>
-              </div>
+                Scroll for more columns &rarr;
+              </p>
             )}
           </div>
         ) : (

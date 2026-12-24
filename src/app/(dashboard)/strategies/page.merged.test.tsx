@@ -50,8 +50,11 @@ vi.mock("@/components/layout/PageHeader", () => ({
 
 // Probes, not null stubs: each case reads whether the probe rendered.
 vi.mock("@/components/strategy/StrategyActions", () => ({
-  StrategyActions: (props: { strategyId: string }) =>
-    React.createElement("span", { "data-testid": `actions-${props.strategyId}` }),
+  StrategyActions: (props: { strategyId: string; hasApiKey?: boolean; hasData?: boolean }) =>
+    React.createElement("span", {
+      "data-testid": `actions-${props.strategyId}`,
+      "data-can-submit": String(Boolean(props.hasApiKey || props.hasData)),
+    }),
 }));
 vi.mock("@/components/strategy/PendingIntros", () => ({
   // 277-12: expose what the page handed over (count, first and last id) so a
@@ -115,6 +118,11 @@ vi.mock("@/lib/supabase/admin", () => ({
         if (column === "id") id = value;
         return b;
       };
+      // Phase 305: the review notes (`.select().eq("user_id").not(...)`), from the same fixtures.
+      b.not = async () => ({
+        data: ([...((state.strategies as unknown[] | null) ?? []), state.wizardDraft] as Array<{ review_note?: string | null } | null>).filter((r) => r?.review_note),
+        error: null,
+      });
       b.maybeSingle = async () =>
         table === "strategies"
           ? {
@@ -326,7 +334,17 @@ vi.mock("@/lib/supabase/server", () => ({
           return builder;
         },
         in: () => builder,
-        limit: () => builder,
+        limit: () =>
+          // Phase 315: the draft banner reads a list, and it is the one bounded read of strategies.
+          table === "strategies"
+            ? {
+                then: (onF: (v: { data: unknown; error: unknown }) => unknown) =>
+                  Promise.resolve({
+                    data: state.wizardDraft ? [state.wizardDraft] : [],
+                    error: null,
+                  }).then(onF),
+              }
+            : builder,
         order: () => builder,
         maybeSingle: async () => ({
           data: table === "strategies" ? state.wizardDraft : null,
@@ -933,7 +951,7 @@ describe("empty and unreadable branches by role (199-10 task 2, UI-SPEC States)"
     expect(controls).toHaveLength(1);
     expect(controls[0].getAttribute("href")).toBe("/strategies/new/wizard");
     expect(screen.getByRole("link", { name: "Resume draft" }).getAttribute("href")).toBe(
-      "/strategies/new/wizard",
+      "/strategies/new/wizard?draft=s-wd",
     );
     expect(screen.queryByRole("link", { name: "Create your first strategy" })).toBeNull();
   });
@@ -1135,6 +1153,8 @@ describe("the legend mount (199-14 task 1, D-03)", () => {
       const { container, unmount } = render(await renderToElement());
       const legend = container.querySelector("section#strategies-legend");
       expect(legend, `${role}: the legend`).toBeTruthy();
+      // Folded: open, it was longer than the table it explains (Phase 315).
+      expect(legend?.querySelector("details")?.open, `${role}: folded`).toBe(false);
       const table = container.querySelector("table") as HTMLElement;
       expect(
         table.compareDocumentPosition(legend as Node) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -2105,5 +2125,35 @@ describe("/strategies introductions read past the 1000-row cap (277-12)", () => 
       tags: { route: "strategies/page", stage: "intros" },
     });
     logged.mockRestore();
+  });
+});
+
+// Phase 315: only a key on the row itself counted as data, so a CSV or multi-key strategy sent back
+// with feedback was told to "connect your data" and could never be submitted again.
+describe("/strategies - what may be submitted for review", () => {
+  const canSubmit = (id: string) =>
+    screen.getByTestId(`actions-${id}`).getAttribute("data-can-submit");
+
+  it("a CSV strategy and a multi-key strategy may; one with no data at all may not", async () => {
+    asRole("manager");
+    state.strategies = [
+      { ...row("s-csv", "draft"), source: "csv" },
+      row("s-multi", "draft"),
+      row("s-none", "draft"),
+    ];
+    state.members = [{ strategy_id: "s-multi", api_key_id: "k-1", seq: 1 }];
+    await renderPage();
+    expect(canSubmit("s-csv")).toBe("true");
+    expect(canSubmit("s-multi")).toBe("true");
+    expect(canSubmit("s-none")).toBe("false");
+  });
+
+  it("a member read that failed is not proof that there is no data", async () => {
+    asRole("manager");
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state.strategies = [row("s-multi", "draft")];
+    state.membersError = true;
+    await renderPage();
+    expect(canSubmit("s-multi")).toBe("true");
   });
 });

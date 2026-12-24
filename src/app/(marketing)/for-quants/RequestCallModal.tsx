@@ -6,6 +6,7 @@ import { Input } from "@/components/ui/Input";
 import { Modal } from "@/components/ui/Modal";
 import { Textarea } from "@/components/ui/Textarea";
 import { trackForQuantsEventClient } from "@/lib/for-quants-analytics";
+import { CREDENTIAL_KEY_INPUT_PROPS } from "@/lib/credential-input";
 import type { CtaLocation } from "@/lib/analytics";
 import type { WizardStepKey } from "@/lib/wizard/localStorage";
 
@@ -141,8 +142,8 @@ function RequestCallForm({
   const [notes, setNotes] = useState("");
   // H-0270 honeypot. A real (sighted or screen-reader) user never sees
   // this field, so it stays "" and the server proceeds normally. A naive
-  // bot that fills every input populates it; the server then drops the
-  // lead silently (success-shaped 200, no insert, no founder alert).
+  // bot that fills every input populates it; the server then stores the
+  // request marked as possible spam.
   const [website, setWebsite] = useState("");
   const [submitting, setSubmitting] = useState(false);
   // What the server confirmed: `stored` (a row was written) or `duplicate` (an
@@ -194,7 +195,7 @@ function RequestCallForm({
           preferred_time: preferredTime,
           notes,
           // H-0270 honeypot — always sent so the server can evaluate it.
-          // "" for humans; bots fill it and get silently dropped.
+          // "" for humans; bots fill it and are stored marked as possible spam.
           website,
           wizard_context: wizardContext ?? null,
         }),
@@ -297,9 +298,9 @@ function RequestCallForm({
         H-0270 honeypot. Hidden from humans — off-screen (not
         `display:none`, which some bots skip), `aria-hidden` so screen
         readers ignore it, `tabIndex={-1}` so it is unreachable by
-        keyboard, and `autoComplete="off"` so password managers don't
-        fill it. Naive bots that populate every input trip it; the server
-        then drops the lead silently. Kept in the layout tree (where bots
+        keyboard, and the attributes that tell browsers and password
+        managers to leave it alone. Naive bots that populate every input
+        trip it; the server then marks the request. Kept in the layout tree (where bots
         scrape) rather than removed so the bait actually works.
       */}
       <div
@@ -312,7 +313,7 @@ function RequestCallForm({
           name="website"
           type="text"
           tabIndex={-1}
-          autoComplete="off"
+          {...CREDENTIAL_KEY_INPUT_PROPS}
           value={website}
           onChange={(e) => setWebsite(e.target.value)}
         />

@@ -177,7 +177,11 @@ max_drawdown = _max_drawdown
 # changed: track_record_days is the span of the strategy's own return record instead of the never
 # filled strategies.start_date, so it is no longer 0 for every candidate. Trigger #2 re-scores
 # cached v2.4.0 batches on the first post-deploy cron tick; WEIGHTS_VERSION stays v2.0.0.
-ENGINE_VERSION = "v2.5.0"
+# Phase 308 (NUM-01, 2026-12-23) bumps ENGINE_VERSION to v2.6.0 because the drawdown axis of
+# portfolio_fit changed: a loss on the first shared day now counts (_max_drawdown in
+# services/portfolio_optimizer.py). Trigger #2 re-scores cached v2.5.0 batches on the first
+# post-deploy cron tick; WEIGHTS_VERSION stays v2.0.0.
+ENGINE_VERSION = "v2.6.0"
 WEIGHTS_VERSION = "v2.0.0"
 
 # The fewest days a candidate must share with the book for the portfolio-fit axis to compute.

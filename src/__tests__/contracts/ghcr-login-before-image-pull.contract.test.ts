@@ -42,6 +42,7 @@ const PULLING_JOBS: Record<string, string> = {
   "ci.yml:sql-tests": "`run.sh up` runs `supabase start` (pulls the stack images)",
   "ci.yml:python": "`run.sh up` runs `supabase start` (pulls the stack images)",
   "ci.yml:e2e-seeded": "`run.sh up` runs `supabase start` (pulls the stack images)",
+  "ux-pictures.yml:pictures": "`run.sh up` runs `supabase start` (pulls the stack images)",
   "migration-drift-check.yml:check":
     "VAC-04 runs `supabase db dump`, which pulls supabase/postgres (measured: run 35911761546)",
   "test-restore-from-baseline.yml:restore":

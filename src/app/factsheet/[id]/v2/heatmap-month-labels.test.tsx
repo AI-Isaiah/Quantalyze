@@ -3,11 +3,9 @@
  * Phase 170.1.3 NARROWCHARTS (D-02, D-03c): the daily calendar's month labels are drawn whole.
  *
  * Why: the SVG overlay drew each month name at baseline y = 10 inside a 14-unit label band.
- * Mobile bumps the font to 13, and a 13 px mono text reaches about 13 above its baseline, so
- * its box started 3 px above the overlay (the composer's and Overview's phone readings showed
- * all 13 labels cut at the top). The baseline now follows the font (`fitBaselineY`) and the
- * band grows with it, so the first cell row never moves under a descender; desktop (font 9,
- * baseline 10, band 14) is unchanged. Every expected number is typed by hand.
+ * A 13 px phone font once started 3 px above the overlay, so all labels were cut at the top. The
+ * baseline follows the font (`fitBaselineY`) and the band grows with it. Phase 313: one 10 px font at
+ * every width, because the calendar never draws below its natural size.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { render, fireEvent, act } from "@testing-library/react";
@@ -76,36 +74,22 @@ function monthTexts(container: HTMLElement): SVGTextElement[] {
 }
 
 describe("daily calendar month labels stay inside the overlay svg (D-03c)", () => {
-  it("mobile: font 13 sits on baseline 14 and the label band is 18, so the box starts at 0", () => {
-    vi.mocked(useBreakpoint).mockReturnValue("mobile");
+  it("font 10 sits on baseline 11 and the label band is 15, so the box starts inside the svg", () => {
     const { container } = mount();
     const months = monthTexts(container);
     expect(months.length).toBeGreaterThanOrEqual(12);
     for (const t of months) {
-      expect(t.getAttribute("font-size")).toBe("13");
-      // ceil(13 * 1.05) = 14: the baseline is lowered from 10, the text itself is unchanged.
-      expect(t.getAttribute("y")).toBe("14");
+      expect(t.getAttribute("font-size")).toBe("10");
+      // ceil(10 * 1.05) = 11.
+      expect(t.getAttribute("y")).toBe("11");
     }
-    // Band 18 + 7 rows of 14 = 116 (desktop is 14 + 98 = 112).
+    // Band 15 + 7 rows of 14 = 113.
     const svg = months[0].closest("svg")!;
-    expect(svg.getAttribute("viewBox")?.split(" ")[3]).toBe("116");
-    // Weekday labels follow the band: row 2 ("W") baseline = 18 + 2 * 14 + 8 = 54.
+    expect(svg.getAttribute("viewBox")?.split(" ")[3]).toBe("113");
+    // Weekday labels follow the band: row 2 ("W") baseline = 15 + 2 * 14 + 8 = 51.
     const wed = Array.from(svg.querySelectorAll("text")).find((t) => t.textContent === "W");
-    expect(wed?.getAttribute("y")).toBe("54");
-  });
-
-  it("desktop: font 9 stays on baseline 10 in a 14 band (nothing was cut, nothing moves)", () => {
-    const { container } = mount();
-    const months = monthTexts(container);
-    expect(months.length).toBeGreaterThanOrEqual(12);
-    for (const t of months) {
-      expect(t.getAttribute("font-size")).toBe("9");
-      expect(t.getAttribute("y")).toBe("10");
-    }
-    const svg = months[0].closest("svg")!;
-    expect(svg.getAttribute("viewBox")?.split(" ")[3]).toBe("112");
-    const wed = Array.from(svg.querySelectorAll("text")).find((t) => t.textContent === "W");
-    expect(wed?.getAttribute("y")).toBe("50");
+    expect(wed?.getAttribute("y")).toBe("51");
+    expect(wed?.getAttribute("font-size")).toBe("10");
   });
 });
 
@@ -174,9 +158,9 @@ describe("each year's calendar draws only that year's days (D-05, founder 2026-1
     }
   });
 
-  // Hover pins. jsdom has no layout, so the wrapper is given a 770 x 112 box (the viewBox), which
+  // Hover pins. jsdom has no layout, so the wrapper is given a 770 x 113 box (the viewBox), which
   // makes a client coordinate equal its viewBox coordinate (scale 1). Week 53 starts at x 756 and
-  // weekday 0 (Monday) at y 14 + 0 * 14 = 14.
+  // weekday 0 (Monday) at y 15 + 0 * 14 = 15.
   function mountYearWithCells(year: string, firstWeekOffset: number, filled: Array<[number, number]>) {
     const cells = Array.from({ length: 54 }, () => new Array<number | null>(7).fill(null));
     for (const [wk, d] of filled) cells[wk][d] = 0.012;
@@ -190,11 +174,11 @@ describe("each year's calendar draws only that year's days (D-05, founder 2026-1
   }
   async function hoverCell(container: HTMLElement, year: string, wk: number, d: number) {
     vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({
-      left: 0, top: 0, right: 770, bottom: 112, width: 770, height: 112, x: 0, y: 0, toJSON: () => ({}),
+      left: 0, top: 0, right: 770, bottom: 113, width: 770, height: 113, x: 0, y: 0, toJSON: () => ({}),
     } as DOMRect);
     const wrap = calendar(container, year);
     await act(async () => {
-      fireEvent.pointerMove(wrap, { pointerId: 1, pointerType: "mouse", clientX: 15 + wk * 14, clientY: 15 + d * 14 });
+      fireEvent.pointerMove(wrap, { pointerId: 1, pointerType: "mouse", clientX: 15 + wk * 14, clientY: 16 + d * 14 });
     });
     return container.querySelector('[role="status"]');
   }
@@ -218,7 +202,7 @@ describe("each year's calendar draws only that year's days (D-05, founder 2026-1
   // Canvas pins. jsdom's getContext("2d") is null, so the draw effect used to return early and no
   // pin observed a pixel. This stub records every fillRect / strokeRect (x, y) the effect issues.
   // 2023: offset 6, so week 0 Mon..Sat (weekday 0..5) are 26..31 Dec 2022 and week 53 is 1..7 Jan
-  // 2024. Cell x = 14 + wk * 14, cell y = 14 + weekday * 14 (label band 14 on desktop).
+  // 2024. Cell x = 14 + wk * 14, cell y = 15 + weekday * 14 (label band 15).
   function recordCanvasRects() {
     const fills: Array<[number, number]> = [];
     const strokes: Array<[number, number]> = [];
@@ -243,16 +227,16 @@ describe("each year's calendar draws only that year's days (D-05, founder 2026-1
       const hits = (x: number, y: number) =>
         rects.some(([rx, ry]) => Math.abs(rx - x) < 1 && Math.abs(ry - y) < 1);
       // The 2023 last column (x 756) is 1..7 Jan 2024: nothing at any weekday.
-      for (let d = 0; d < 7; d++) expect(hits(756, 14 + d * 14), `x 756 weekday ${d}`).toBe(false);
-      // Week 0 weekday 0..5 are 26..31 Dec 2022: nothing at x 14, y 14..84.
-      for (let d = 0; d < 6; d++) expect(hits(14, 14 + d * 14), `week 0 weekday ${d}`).toBe(false);
-      // Week 0 Sunday (y 98) is 1 Jan 2023, an in-year day with no data: it keeps its missing box.
-      expect(hits(14, 98), "1 Jan 2023").toBe(true);
-      // Week 52 Sunday (x 742, y 98) is 31 Dec 2023, in-year with no data: box kept.
-      expect(hits(742, 98), "31 Dec 2023").toBe(true);
+      for (let d = 0; d < 7; d++) expect(hits(756, 15 + d * 14), `x 756 weekday ${d}`).toBe(false);
+      // Week 0 weekday 0..5 are 26..31 Dec 2022: nothing at x 14, y 15..85.
+      for (let d = 0; d < 6; d++) expect(hits(14, 15 + d * 14), `week 0 weekday ${d}`).toBe(false);
+      // Week 0 Sunday (y 99) is 1 Jan 2023, an in-year day with no data: it keeps its missing box.
+      expect(hits(14, 99), "1 Jan 2023").toBe(true);
+      // Week 52 Sunday (x 742, y 99) is 31 Dec 2023, in-year with no data: box kept.
+      expect(hits(742, 99), "31 Dec 2023").toBe(true);
     }
     // The real value still paints (fill only).
-    expect(fills.some(([x, y]) => x === 14 + 10 * 14 && y === 14)).toBe(true);
+    expect(fills.some(([x, y]) => x === 14 + 10 * 14 && y === 15)).toBe(true);
   });
 });
 

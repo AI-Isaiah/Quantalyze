@@ -239,7 +239,7 @@ export type PublicStrategy = Omit<
 >;
 
 /**
- * Row type for the owner's own reads (`STRATEGY_OWNER_COLUMNS` plus `api_key_id`).
+ * Row type for the owner's own reads (`STRATEGY_PUBLIC_COLUMNS` plus `api_key_id`).
  * The key is required. The other internal columns are not selected, so they are
  * not declared; `review_note` is declared by the page that shows it.
  */
@@ -1530,18 +1530,6 @@ export interface Portfolio {
 }
 
 export interface PortfolioWithCount extends Portfolio {
-  strategy_count: number;
-}
-
-export interface Deck {
-  id: string;
-  name: string;
-  description: string | null;
-  slug: string;
-  created_at: string;
-}
-
-export interface DeckWithCount extends Deck {
   strategy_count: number;
 }
 

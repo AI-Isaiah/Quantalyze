@@ -126,8 +126,8 @@ describe("Phase 122 — ApiKeyForm sfox token-only (SFOX-08)", () => {
     expect(
       screen.queryByRole("button", { name: /API secret/i }),
     ).toBeNull();
-    // F3 honest footer: read-only by our adapter + no per-key scope check.
-    expect(screen.getByText(/read-only by our adapter/i)).toBeInTheDocument();
+    // F3 honest footer: we only read, and sFOX does not say what a key may do.
+    expect(screen.getByText(/we only read from sFOX/i)).toBeInTheDocument();
     expect(
       screen.queryByText(/trading or withdrawal permissions will be rejected/i),
     ).toBeNull();

@@ -11,6 +11,7 @@ import { Card } from "@/components/ui/Card";
 import { Modal } from "@/components/ui/Modal";
 import { STRATEGY_NAMES, STRATEGY_TYPES, SUBTYPES, MARKETS, EXCHANGES } from "@/lib/constants";
 import type { OwnerStrategy } from "@/lib/types";
+import { strategyDetailErrors, type StrategyDetailField } from "@/lib/strategy-details";
 import { venueLabel } from "@/lib/display-labels";
 import { ErrorEnvelope } from "@/components/error/ErrorEnvelope";
 import { buildEnvelope, type ErrorEnvelope as ErrorEnvelopeShape } from "@/lib/envelope";
@@ -50,6 +51,16 @@ function toUserFacingStrategyError(error: { code?: string; message?: string }): 
   return "Couldn't save your strategy. Please try again.";
 }
 
+/** What the edit form says when `PATCH /api/strategies/[id]` did not answer 200. */
+function saveRefusal(status: number): string {
+  if (status === 401) return "Your session has ended. Sign in again in another tab, then save here.";
+  if (status === 404) return "This strategy was not found in your account. Nothing was changed.";
+  if (status === 429) return "Too many saves in a short time. Wait a minute, then save again.";
+  if (status === 503) return "Saving is not available right now. Nothing was changed. Try again in a few minutes.";
+  if (status === 400) return "Some values were refused. Nothing was changed.";
+  return "We could not confirm the save. Reload the page to see what is stored.";
+}
+
 /** Sentinel: the response body was not JSON (distinct from a JSON `null`). */
 const PARSE_FAILED = Symbol("parse-failed");
 
@@ -67,6 +78,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
   const [description, setDescription] = useState(strategy?.description ?? "");
   const [categoryId, setCategoryId] = useState<string>(strategy?.category_id ?? "");
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   // Load the category list once on mount. We intentionally DON'T auto-pick
   // the first category inside this effect — doing so required referencing
@@ -78,11 +90,15 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
     let cancelled = false;
     (async () => {
       const supabase = createClient();
-      const { data } = await supabase
+      const { data, error: categoriesError } = await supabase
         .from("discovery_categories")
         .select("id, name")
         .order("sort_order");
-      if (!cancelled && data) setCategories(data);
+      if (cancelled) return;
+      if (data) setCategories(data);
+      if (categoriesError) {
+        setError("The list of categories could not be loaded. Reload the page before you save.");
+      }
     })();
     return () => {
       cancelled = true;
@@ -100,7 +116,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
   const [leverageRange, setLeverageRange] = useState(strategy?.leverage_range ?? "");
   const [aum, setAum] = useState(strategy?.aum?.toString() ?? "");
   const [maxCapacity, setMaxCapacity] = useState(strategy?.max_capacity?.toString() ?? "");
-  const [error, setError] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Partial<Record<StrategyDetailField, string>>>({});
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState<"none" | "api" | "csv">(strategy?.api_key_id ? "api" : "none");
   const [showApiModal, setShowApiModal] = useState(false);
@@ -269,19 +285,8 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
     }
 
     setError(null);
-    setLoading(true);
-
-    const supabase = createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) { setError("Not authenticated"); setLoading(false); return; }
-
-    const payload = {
-      user_id: user.id,
-      // D-09 (200-12): create names the strategy; an edit NEVER sends `name`,
-      // changed or not. This browser `.update(...)` reaches PostgREST behind no
-      // status gate, so sending it would rename a published or pending strategy
-      // around the name route's D-17 admin-review gate.
-      ...(mode === "create" ? { name } : {}),
+    setFieldErrors({});
+    const details = {
       description: description || null,
       category_id: effectiveCategoryId || null,
       strategy_types: selectedTypes,
@@ -291,21 +296,57 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
       leverage_range: leverageRange || null,
       aum: aum ? parseFloat(aum) : null,
       max_capacity: maxCapacity ? parseFloat(maxCapacity) : null,
+    };
+    const refused = strategyDetailErrors(details);
+    if (refused) {
+      setFieldErrors(refused);
+      setError("Nothing was saved. Correct the marked fields and save again.");
+      return;
+    }
+    setLoading(true);
+
+    if (mode === "edit" && strategy) {
+      // D-09 (200-12): an edit NEVER sends `name`; the name route is the only rename writer.
+      try {
+        const res = await fetch(`/api/strategies/${strategy.id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(details),
+        });
+        if (!res.ok) {
+          const body = (await res.json().catch(() => null)) as {
+            fields?: Partial<Record<StrategyDetailField, string>>;
+          } | null;
+          setFieldErrors(body?.fields ?? {});
+          setError(saveRefusal(res.status));
+          setLoading(false);
+          return;
+        }
+      } catch {
+        setError("We could not confirm the save. Your text is still here. Check your connection, then save again.");
+        setLoading(false);
+        return;
+      }
+      router.push("/strategies?strategy_saved=1");
+      router.refresh();
+      return;
+    }
+
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+    if (!user) { setError("Not authenticated"); setLoading(false); return; }
+
+    const payload = {
+      user_id: user.id,
+      name,
+      ...details,
       // KEYLINK-01: create mode has no `strategies` row at connect time, so the
-      // id the server minted can only reach the database here. Edit mode is
-      // deliberately EXCLUDED — handleApiKeySubmit already wrote that link and
-      // threw if it could not, and a second writer for the same column is a
-      // second place the two writes can silently disagree.
-      ...(mode === "create" && connectedKeyId ? { api_key_id: connectedKeyId } : {}),
+      // id the server minted can only reach the database here.
+      ...(connectedKeyId ? { api_key_id: connectedKeyId } : {}),
     };
 
-    if (mode === "create") {
-      const { error } = await supabase.from("strategies").insert(payload);
-      if (error) { setError(toUserFacingStrategyError(error)); setLoading(false); return; }
-    } else if (strategy) {
-      const { error } = await supabase.from("strategies").update(payload).eq("id", strategy.id);
-      if (error) { setError(toUserFacingStrategyError(error)); setLoading(false); return; }
-    }
+    const { error } = await supabase.from("strategies").insert(payload);
+    if (error) { setError(toUserFacingStrategyError(error)); setLoading(false); return; }
 
     router.push("/strategies");
     router.refresh();
@@ -320,9 +361,9 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
   }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6 max-w-2xl">
+    <form onSubmit={handleSubmit} className="space-y-6">
       <Card>
-        <h2 className="text-lg font-semibold text-text-primary mb-4">Strategy Details</h2>
+        <h2 className="text-lg font-semibold text-text-primary mb-4">Strategy details</h2>
         <div className="space-y-4">
           {mode === "create" && (
             <Select
@@ -338,6 +379,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
             onChange={(e) => setDescription(e.target.value)}
             rows={3}
             placeholder="Describe your strategy..."
+            error={fieldErrors.description}
           />
           <Select
             label="Category"
@@ -351,7 +393,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
       <Card>
         <h2 className="text-lg font-semibold text-text-primary mb-4">Classification</h2>
         <div className="space-y-4">
-          <ChipGroup label="Strategy Types" items={[...STRATEGY_TYPES]} selected={selectedTypes} onToggle={(t) => toggleItem(selectedTypes, t, setSelectedTypes)} />
+          <ChipGroup label="Strategy types" items={[...STRATEGY_TYPES]} selected={selectedTypes} onToggle={(t) => toggleItem(selectedTypes, t, setSelectedTypes)} />
           <ChipGroup label="Subtypes" items={[...SUBTYPES]} selected={selectedSubtypes} onToggle={(t) => toggleItem(selectedSubtypes, t, setSelectedSubtypes)} />
           <ChipGroup label="Markets" items={[...MARKETS]} selected={selectedMarkets} onToggle={(t) => toggleItem(selectedMarkets, t, setSelectedMarkets)} />
           <ChipGroup label="Exchanges" items={[...EXCHANGES]} selected={selectedExchanges} onToggle={(t) => toggleItem(selectedExchanges, t, setSelectedExchanges)} />
@@ -360,26 +402,21 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
 
       <Card>
         <h2 className="text-lg font-semibold text-text-primary mb-4">Parameters</h2>
-        <div className="grid grid-cols-2 gap-4">
-          <Input label="Leverage Range" value={leverageRange} onChange={(e) => setLeverageRange(e.target.value)} placeholder="e.g. 1x - 5x" />
-          <Input label="AUM ($)" value={aum} onChange={(e) => setAum(e.target.value)} type="number" placeholder="0" />
-          <Input label="Max Capacity ($)" value={maxCapacity} onChange={(e) => setMaxCapacity(e.target.value)} type="number" placeholder="0" />
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          <Input label="Leverage range" value={leverageRange} onChange={(e) => setLeverageRange(e.target.value)} placeholder="e.g. 1x - 5x" error={fieldErrors.leverage_range} />
+          <Input label="AUM ($)" value={aum} onChange={(e) => setAum(e.target.value)} type="number" placeholder="0" error={fieldErrors.aum} />
+          <Input label="Max capacity ($)" value={maxCapacity} onChange={(e) => setMaxCapacity(e.target.value)} type="number" placeholder="0" error={fieldErrors.max_capacity} />
         </div>
       </Card>
 
       {/* D-03 / D-07 (200-12): create only. Edit mode has no unconfirmed key writer. */}
       {mode === "create" && (
         <Card>
-          <h2 className="text-lg font-semibold text-text-primary mb-4">Data Source</h2>
-          <div className="rounded-lg border border-accent/30 bg-accent/5 p-4 mb-4">
-            <p className="text-sm font-medium text-text-primary mb-1">
-              Teams with verified API data get 3x more allocator interviews
-            </p>
-            <p className="text-xs text-text-muted">
-              Connecting a read-only exchange API key proves your track record is real.
-              Allocators trust verified data significantly more than self-reported PnL.
-            </p>
-          </div>
+          <h2 className="text-lg font-semibold text-text-primary mb-4">Data source</h2>
+          <p className="mb-4 text-sm text-text-secondary">
+            A read-only key lets us compute your track record from the exchange. A CSV upload is
+            labelled &ldquo;CSV uploaded&rdquo; on your factsheet.
+          </p>
           <div className="flex gap-3">
             <Button
               type="button"
@@ -406,14 +443,14 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
         </Card>
       )}
 
-      {error && <p className="text-sm text-negative">{error}</p>}
+      {error && <p role="alert" className="text-sm text-negative">{error}</p>}
 
       <div className="flex gap-3">
         <Button variant="secondary" type="button" onClick={() => router.back()}>
           Cancel
         </Button>
         <Button type="submit" disabled={loading}>
-          {loading ? "Saving..." : mode === "create" ? "Create Strategy" : "Save Changes"}
+          {loading ? "Saving..." : mode === "create" ? "Create strategy" : "Save changes"}
         </Button>
       </div>
 
@@ -475,16 +512,8 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
       <Modal open={showNoApiWarning} onClose={() => setShowNoApiWarning(false)} title="Connect Your Data">
         <div className="space-y-4">
           <p className="text-sm text-text-secondary">
-            You haven&apos;t connected an API key. Strategies with verified exchange data get significantly more attention from allocators.
+            You haven&apos;t connected an API key. A read-only key lets us compute your track record from the exchange.
           </p>
-          <div className="rounded-lg border border-accent/30 bg-accent/5 p-4">
-            <p className="text-sm font-medium text-text-primary mb-1">
-              Teams with verified API data get 3x more allocator interviews
-            </p>
-            <p className="text-xs text-text-muted">
-              Connecting a read-only exchange API key proves your track record is real.
-            </p>
-          </div>
           <div className="flex flex-col gap-2">
             <Button type="button" onClick={() => { setShowNoApiWarning(false); setShowApiModal(true); }}>
               Connect API Key (recommended)
@@ -510,6 +539,7 @@ function ChipGroup({ label, items, selected, onToggle }: {
           <button
             key={item}
             type="button"
+            aria-pressed={selected.includes(item)}
             onClick={() => onToggle(item)}
             className={`rounded-md px-3 py-1.5 text-xs font-medium border transition-colors ${
               selected.includes(item)

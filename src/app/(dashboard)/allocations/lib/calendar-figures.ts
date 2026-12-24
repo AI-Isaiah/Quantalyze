@@ -1,4 +1,12 @@
-import type { DailyPoint } from "@/lib/scenario";
+import {
+  buildDateMapCache,
+  computeScenario,
+  type ComputedMetrics,
+  type DailyPoint,
+  type ScenarioState,
+  type StrategyForBuilder,
+} from "@/lib/scenario";
+import { blendPeriodsPerYear } from "@/lib/closed-sets";
 import { compute, recordCoversWindow } from "@/lib/factsheet/compute";
 import { trailingYearStart } from "./book-glance";
 
@@ -41,39 +49,38 @@ export function calendarFigures(daily: readonly DailyPoint[]): CalendarFigures {
   };
 }
 
-/** Two records of one period may differ by a weekend, a holiday or a night's derive. */
-const SAME_DAY_SLACK_MS = 4 * 86_400_000;
-
 /**
- * The book's two figures over the SAME period as the scenario's, for the "vs current
- * allocation" deltas: up to the scenario's last day, and for the drawdown from the first
- * day of the scenario's trailing year (or of its record, when that is shorter). A book
- * whose record does not reach either end has no figure to subtract.
+ * The current allocation over the scenario's OWN period, for the "vs current allocation"
+ * comparisons: the book's keys at their current weights, through the same engine and the same
+ * `calendarFigures` as the scenario, so an unchanged scenario differs from it by nothing.
+ *
+ * Null when a key that carries weight does not cover the period: a blend of the remaining
+ * keys would be another allocation. The average correlation also needs the keys without
+ * weight, because the engine counts their pairs.
  */
-export function calendarFiguresAlongside(
-  book: readonly DailyPoint[],
-  scenario: readonly DailyPoint[],
-): CalendarFigures {
-  const none: CalendarFigures = { ytd_twr: null, max_drawdown_12m: null };
-  const lastDay = scenario.at(-1)?.date;
-  if (lastDay === undefined) return none;
-  const upTo = book.filter((d) => d.date <= lastDay);
-  const near = (from: string, to: string) =>
-    Date.parse(to) - Date.parse(from) <= SAME_DAY_SLACK_MS;
-  const bookLast = upTo.at(-1)?.date;
-  if (
-    bookLast === undefined ||
-    !near(bookLast, lastDay) ||
-    bookLast.slice(0, 4) !== lastDay.slice(0, 4)
-  ) {
-    return none;
+export function currentAllocationOver(
+  book: { strategies: StrategyForBuilder[]; state: ScenarioState },
+  period: { start: string | null; end: string | null; last_day?: string },
+): (ComputedMetrics & CalendarFigures) | null {
+  if (book.strategies.length === 0 || period.start === null || period.end === null) return null;
+  const metrics = computeScenario(
+    book.strategies,
+    { ...book.state, window: { start: period.start, end: period.end } },
+    buildDateMapCache(book.strategies),
+    blendPeriodsPerYear(book.strategies),
+  );
+  const covering = new Set(metrics.member_ids ?? []);
+  if (!book.strategies.every((s) => covering.has(s.id) || !(book.state.weights[s.id] > 0))) {
+    return null;
   }
-  const dates = scenario.map((d) => d.date);
-  const firstDay = dates[trailingYearStart(dates, lastDay) ?? 0];
+  const calendar = calendarFigures(metrics.portfolio_daily_returns ?? []);
   return {
-    ytd_twr: calendarFigures(upTo).ytd_twr,
-    max_drawdown_12m: near(firstDay, upTo[0].date)
-      ? calendarFigures(upTo.filter((d) => d.date >= firstDay)).max_drawdown_12m
-      : null,
+    ...metrics,
+    ...calendar,
+    // Weekday and calendar-day records can end on either side of 31 December.
+    ytd_twr:
+      calendar.last_day?.slice(0, 4) === period.last_day?.slice(0, 4) ? calendar.ytd_twr : null,
+    avg_pairwise_correlation:
+      covering.size === book.strategies.length ? metrics.avg_pairwise_correlation : null,
   };
 }

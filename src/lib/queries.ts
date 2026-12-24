@@ -47,7 +47,6 @@ import { parseUnitSwitch } from "@/lib/factsheet/unit-segments";
 import type { BenchmarkPricesOpt } from "@/lib/factsheet/types";
 import {
   API_KEY_USER_COLUMNS,
-  STRATEGY_OWNER_COLUMNS,
   STRATEGY_PUBLIC_COLUMNS,
   type ApiKeyUserColumn,
 } from "./constants";
@@ -77,7 +76,6 @@ import type {
   PublicStrategy,
   StrategyAnalytics,
   PortfolioWithCount,
-  DeckWithCount,
   Portfolio,
   PortfolioAnalytics,
   PortfolioAlert,
@@ -1332,12 +1330,12 @@ export async function getMyStrategies(
     // kept `strategy_analytics (*)` here (scoped by `.eq("user_id", userId)` below) is
     // gone: PR-3 refuses `authenticated` the four dollar-valued columns, so even an
     // owner-scoped wildcard read would fail whole with 42501. The strategies half is the
-    // owner projection plus `api_key_id` (the owner-read pin's literal) and the analytics
+    // public projection plus `api_key_id` (the owner-read pin's literal) and the analytics
     // half is the projection the live owner list uses, with no blob. The read has no
     // caller today and is kept narrowed, not deleted: the owner-read pin, the anon census's
     // calibration sample and the compile guard's `OwnerRow` type all reference it.
     .select(
-      `${STRATEGY_OWNER_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
+      `${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`,
     )
     .eq("user_id", userId)
     .neq("status", "archived");
@@ -2140,39 +2138,6 @@ export async function getUserPortfolios(): Promise<PortfolioWithCount[]> {
   }));
 }
 
-export async function getDecks(): Promise<DeckWithCount[]> {
-  const supabase = await createClient();
-
-  const { data: decks, error } = await supabase
-    .from("decks")
-    .select("*, deck_strategies(strategy_id)")
-    .order("created_at", { ascending: false });
-
-  // NEW-C03-08: split error vs empty so a transient DB failure is logged
-  // rather than silently appearing as "no decks exist."
-  // captureToSentry ensures ops alerting fires so an outage on the decks
-  // table doesn't silently look like "no decks exist" indefinitely.
-  if (error) {
-    console.error("[queries.getDecks] supabase error:", error.message ?? error);
-    captureToSentry(error, { tags: { op: "getDecks" }, level: "error" });
-    return [];
-  }
-  if (!decks) return [];
-
-  return decks.map((d) => ({
-    id: d.id,
-    name: d.name,
-    description: d.description,
-    slug: d.slug,
-    // Generated DB types declare decks.created_at as nullable, but the column
-    // is filled by `DEFAULT now()` on insert — the Deck interface tightens to
-    // non-null. Coerce to epoch so older rows that somehow have null don't
-    // crash the consumer.
-    created_at: d.created_at ?? new Date(0).toISOString(),
-    strategy_count: Array.isArray(d.deck_strategies) ? d.deck_strategies.length : 0,
-  }));
-}
-
 /**
  * audit-2026-05-07 M-0557 + L-0028: log non-PGRST116 errors so transient
  * RLS/network failures are distinguishable from "not found" in server logs.
@@ -2197,7 +2162,7 @@ export async function getPortfolioDetail(portfolioId: string) {
         { portfolioId, code: error.code, message: error.message ?? error },
       );
       // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-      // captureToSentry ensures ops alerting fires (matches getDecks convention).
+      // captureToSentry ensures ops alerting fires.
       captureToSentry(error, {
         tags: { op: "getPortfolioDetail" },
         level: "error",
@@ -2256,7 +2221,7 @@ export async function getPortfolioStrategies(portfolioId: string) {
       { portfolioId, message: error.message ?? error },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     captureToSentry(error, {
       tags: { op: "getPortfolioStrategies" },
       level: "error",
@@ -2719,7 +2684,7 @@ export async function getPortfolioAlerts(portfolioId: string) {
       { portfolioId, message: error.message },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     // A failed PAGE takes this same path and returns []: a prefix of the list is never shown.
     captureToSentry(error, {
       tags: { op: "getPortfolioAlerts" },
@@ -2771,7 +2736,7 @@ export async function getAllocationEvents(portfolioId: string) {
       { portfolioId, message: error.message },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     // A failed PAGE takes this same path and returns []: a prefix of the history is never shown.
     captureToSentry(error, {
       tags: { op: "getAllocationEvents" },
@@ -2918,8 +2883,11 @@ export type OutcomeRow = BridgeOutcome & {
    * (D-03 convention).
    */
   match_decision_id: string | null;
-  /** Derived from bridge_outcomes.strategy_id via strategies!fk embed. */
-  replacement_strategy: { id: string; name: string } | null;
+  /**
+   * Derived from bridge_outcomes.strategy_id via strategies!fk embed. `closed` marks a
+   * strategy this viewer cannot open (archived, not published): its factsheet is a 404.
+   */
+  replacement_strategy: { id: string; name: string; closed?: true } | null;
   /**
    * Resolved from bridge_outcomes.match_decision_id ->
    * match_decisions.original_strategy_id -> strategies(id, name) via
@@ -2927,7 +2895,7 @@ export type OutcomeRow = BridgeOutcome & {
    * case; should not occur for outcomes created by the current POST route).
    */
   match_decision: {
-    original_strategy: { id: string; name: string };
+    original_strategy: { id: string; name: string; closed?: true };
   } | null;
 };
 
@@ -2971,6 +2939,8 @@ export interface MyAllocationDashboardPayload {
        * `displayStrategyName`) and tolerate `null`.
        */
       name: string | null;
+      /** This viewer cannot open the strategy (archived, not published): its factsheet is a 404. */
+      closed?: true;
       codename: string | null;
       disclosure_tier: DisclosureTier;
       strategy_types: string[];
@@ -3538,6 +3508,8 @@ export interface MyAllocationDashboardPayload {
   liveBaselineMetrics: {
     aum: number;
     ytdTwr: number | null;
+    /** U29: the first day `ytdTwr` is compounded from (it covers the whole record); null = unknown. */
+    returnSince?: string | null;
     sharpe: number | null;
     maxDd: number | null;
     avgRho: number | null;
@@ -3833,6 +3805,7 @@ export function emptyLiveBaselineMetrics(
   return {
     aum: totalAum,
     ytdTwr: null,
+    returnSince: null,
     sharpe: null,
     maxDd: null,
     avgRho: null,
@@ -3901,6 +3874,7 @@ export function liveBaselineMetricsFromPerKeyDailies(
   const emptyDefault: MyAllocationDashboardPayload["liveBaselineMetrics"] = {
     aum: totalAum,
     ytdTwr: null,
+    returnSince: null,
     sharpe: null,
     maxDd: null,
     avgRho: null,
@@ -4008,9 +3982,17 @@ export function liveBaselineMetricsFromPerKeyDailies(
       )
     : [];
 
+  // U29: a key with weight 0 adds nothing to the return, so its older days are not the start.
+  const returnSince =
+    strategies
+      .filter((s) => weights[s.id] > 0)
+      .flatMap((s) => s.daily_returns.find((p) => !s.undefined_return_days?.includes(p.date))?.date ?? [])
+      .sort()[0] ?? null;
+
   return {
     aum: totalAum,
     ytdTwr: liveCM.twr,
+    returnSince,
     sharpe: liveCM.sharpe,
     maxDd: liveCM.max_drawdown,
     avgRho: liveCM.avg_pairwise_correlation,
@@ -5720,7 +5702,7 @@ export const getMyAllocationDashboard = cache(
     // with that string. The leaf type stays `{id, name}` so downstream consumers
     // don't have to learn a new contract, and `status` / `user_id` never leave
     // this function; the server-side resolver is the gate.
-    type EmbeddedStrategy = { id: string; name: string };
+    type EmbeddedStrategy = { id: string; name: string; closed?: true };
     type RawRow = Record<string, unknown>;
     const normalizeEmbed = (v: unknown): EmbeddedStrategy | null => {
       if (v == null) return null;
@@ -5738,8 +5720,16 @@ export const getMyAllocationDashboard = cache(
         typeof raw.disclosure_tier === "string"
           ? (raw.disclosure_tier as DisclosureTier)
           : null;
+      const visible = isDiscoveryVisible(
+        {
+          status: typeof raw.status === "string" ? raw.status : null,
+          user_id: typeof raw.user_id === "string" ? raw.user_id : null,
+        },
+        userId,
+      );
       return {
         id: raw.id,
+        ...(visible ? {} : { closed: true as const }),
         name: displayStrategyName(
           {
             id: raw.id,
@@ -5747,15 +5737,7 @@ export const getMyAllocationDashboard = cache(
             codename: rawCodename,
             disclosure_tier: rawTier,
           },
-          {
-            visible: isDiscoveryVisible(
-              {
-                status: typeof raw.status === "string" ? raw.status : null,
-                user_id: typeof raw.user_id === "string" ? raw.user_id : null,
-              },
-              userId,
-            ),
-          },
+          { visible },
         ),
       };
     };
@@ -6832,6 +6814,7 @@ export const getMyAllocationDashboard = cache(
           strategy: {
             ...strategyRest,
             name: redactedName,
+            ...(visibleInDiscovery ? {} : { closed: true as const }),
             organization_name: redactedOrgName,
             // CONSTIT-02: derived provenance metadata (boolean/string only —
             // the raw verification + flags embeds are stripped above).

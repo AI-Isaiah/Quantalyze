@@ -13,8 +13,8 @@ import { isPostLoginPath } from "./helpers/login";
  *   2. Wizard shell renders with the hairline progress rail, persistent
  *      Request-a-Call link, and NOT the legacy StrategyForm.
  *   3. **FactsheetPreview badge regression** — the shared preview
- *      component must NEVER show "Verified by Quantalyze" inside the
- *      wizard. This is the pre-ship blocking test from Phase 3.
+ *      component must never claim a verification: the sample says it is a
+ *      sample.
  *   4. Desktop-only gate at `<640px` viewport shows the save-my-progress
  *      email form instead of the wizard.
  *   5. Security page exposes the per-exchange setup anchors that the
@@ -86,7 +86,7 @@ test.describe("/strategies/new/wizard", () => {
   }) => {
     await login(page);
     await page.goto("/strategies/new/wizard");
-    await expect(page.locator("h1")).toContainText("Connect Your Strategy");
+    await expect(page.locator("h1")).toContainText("Connect your strategy");
     // The progress rail has a 01 / 04 counter in the first column.
     await expect(page.locator("text=01 / 04")).toBeVisible();
     // Persistent Request-a-Call footer link is present on every step.
@@ -187,43 +187,15 @@ test.describe("/strategies/new/wizard", () => {
   });
 });
 
-test.describe("FactsheetPreview verification badge regression (CRITICAL)", () => {
-  test("/for-quants shows 'Verified by Quantalyze' on the sample factsheet", async ({
-    page,
-  }) => {
+test.describe("FactsheetPreview state badge", () => {
+  // Phase 314 D-04: the sample carried "Verified by Quantalyze" over invented figures. The
+  // wizard's 'draft' badge is pinned in FactsheetPreview.test.tsx: the full sync preview needs
+  // live analytics, so it is not drivable here.
+  test("/for-quants labels its sample factsheet a sample, not verified", async ({ page }) => {
     await page.goto("/for-quants");
-    // The sample factsheet uses verificationState default ("verified").
-    // This is the canonical anchor — breaking it means the default
-    // shifted under the wizard.
-    const badge = page.locator(
-      '[data-testid="factsheet-verification-badge"]',
-    );
-    await expect(badge).toHaveAttribute("data-verification-state", "verified");
-    await expect(badge).toContainText("Verified by Quantalyze");
-  });
-
-  // M-0873: this test's old title claimed it covered the wizard's 'draft'
-  // SyncPreview, but it navigates to /for-quants (the VERIFIED page) and only
-  // asserts the badge exposes a data-verification-state attribute — it never
-  // drives the wizard nor proves a 'draft' value. Renamed to describe what it
-  // actually pins. The genuine 'draft'-state fences live where they can run in
-  // CI (the full wizard SyncPreview render is gated on live Railway analytics,
-  // so it is not e2e-drivable here):
-  //   - FactsheetPreview.test.tsx — the badge renders data-verification-state=
-  //     "draft" and NEVER "Verified by Quantalyze" for verificationState="draft"
-  //     (the "hard-codes verified" regression fence).
-  //   - SyncPreviewStep.tsx:633 passes verificationState="draft"; TS narrows the
-  //     prop to 'draft'|'pending'|'verified' so a typo cannot compile.
-  test("/for-quants factsheet badge exposes a data-verification-state attribute", async ({
-    page,
-  }) => {
-    await page.goto("/for-quants");
-    const badge = page.locator(
-      '[data-testid="factsheet-verification-badge"]',
-    );
-    // The badge always surfaces its state via the data attr (the wizard reads
-    // the same component with verificationState="draft").
-    await expect(badge).toHaveAttribute("data-verification-state");
+    const badge = page.locator('[data-testid="factsheet-verification-badge"]');
+    await expect(badge).toHaveAttribute("data-verification-state", "sample");
+    await expect(badge).toHaveText("Sample, not a real strategy");
   });
 });
 

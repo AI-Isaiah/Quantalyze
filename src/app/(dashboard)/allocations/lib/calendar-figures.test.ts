@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { calendarFigures, calendarFiguresAlongside } from "./calendar-figures";
+import { buildPerKeyStrategyForBuilderSet } from "./scenario-adapter";
+import { calendarFigures, currentAllocationOver } from "./calendar-figures";
 
 /** `days` consecutive days from `from`, each returning `value(date)`. */
 function series(from: string, days: number, value: (date: string) => number) {
@@ -48,48 +49,51 @@ describe("calendarFigures (311 D-02)", () => {
   });
 });
 
-// The "vs current allocation" side: a delta is only a delta over one period.
-describe("calendarFiguresAlongside (311 review)", () => {
-  // The book loses 15 % in February 2026, 3 % in October 2026, gains 10 % in November.
-  const book = (from: string, days: number) =>
+// The "vs current allocation" side: a difference is only one over a single period.
+describe("currentAllocationOver", () => {
+  // Loses 15 % in February 2026 and 3 % in October 2026.
+  const wave = (from: string, days: number) =>
     series(from, days, (d) =>
-      d === "2026-02-10" ? -0.15 : d === "2026-10-10" ? -0.03 : d === "2026-11-10" ? 0.1 : 0,
+      d === "2026-02-10" ? -0.15 : d === "2026-10-10" ? -0.03 : Number(d.slice(8)) % 2 ? 0.001 : 0.0005,
     );
-  const flat = (from: string, days: number) => series(from, days, () => 0.001);
-  const wholeBook = book("2025-01-01", 720); // to 2026-12-21
+  const flat = (from: string, days: number) =>
+    series(from, days, (d) => (Number(d.slice(8)) % 3 ? 0.001 : -0.0005));
+  const book = (keys: Record<string, ReturnType<typeof series>>, equity: Record<string, number>) =>
+    buildPerKeyStrategyForBuilderSet(keys, equity, new Map());
+  const over = (start: string, end: string, last_day = end) => ({ start, end, last_day });
+  const one = book({ a: wave("2025-01-01", 720) }, { a: 100 });
 
-  it("ends on the scenario's last day, not on the book's", () => {
-    // Scenario to 2026-06-30: the book's October and November days are not in it.
-    const f = calendarFiguresAlongside(wholeBook, flat("2025-01-01", 546));
-    expect(f.ytd_twr).toBeCloseTo(-0.15, 12);
-    expect(f.max_drawdown_12m).toBeCloseTo(-0.15, 12);
+  it("measures only the scenario's period, not the whole record", () => {
+    const f = currentAllocationOver(one, over("2026-09-01", "2026-12-21"))!;
+    expect(f.max_drawdown).toBeCloseTo(-0.03, 4);
+    expect(f.max_drawdown_12m).toBeCloseTo(-0.03, 4);
+    expect(f.n).toBe(112);
   });
 
-  it("measures the drawdown over the scenario's own months, not over the book's year", () => {
-    // Scenario from 2026-09-01: February's -15 % is before it.
-    const f = calendarFiguresAlongside(wholeBook, flat("2026-09-01", 112));
-    expect(f.max_drawdown_12m).toBeCloseTo(-0.03, 12);
+  it("a key with weight that misses part of the period leaves no figure at all", () => {
+    const two = book({ a: wave("2025-01-01", 720), b: flat("2026-10-01", 82) }, { a: 100, b: 50 });
+    expect(currentAllocationOver(two, over("2026-09-01", "2026-12-21"))).toBeNull();
+    expect(currentAllocationOver(two, over("2026-10-01", "2026-12-21"))).not.toBeNull();
   });
 
-  it("a book that ended months before the scenario has no figure to compare", () => {
-    expect(calendarFiguresAlongside(book("2025-01-01", 526), flat("2025-01-01", 720))).toEqual({
-      ytd_twr: null,
-      max_drawdown_12m: null,
-    });
+  it("a key without weight changes no return, so only the correlation needs it", () => {
+    const two = book({ a: wave("2025-01-01", 720), b: flat("2026-10-01", 82) }, { a: 100, b: 0 });
+    const f = currentAllocationOver(two, over("2026-09-01", "2026-12-21"))!;
+    expect(f.twr).toBe(currentAllocationOver(one, over("2026-09-01", "2026-12-21"))!.twr);
+    expect(f.avg_pairwise_correlation).toBeNull();
+    expect(
+      currentAllocationOver(two, over("2026-10-01", "2026-12-21"))!.avg_pairwise_correlation,
+    ).not.toBeNull();
   });
 
-  it("a book one day behind still compares", () => {
-    const f = calendarFiguresAlongside(book("2025-01-01", 719), flat("2025-01-01", 720));
-    expect(f.ytd_twr).not.toBeNull();
+  it("does not compare the year-to-date of two different years", () => {
+    const f = currentAllocationOver(one, over("2025-01-01", "2026-01-02", "2025-12-31"))!;
+    expect(f.ytd_twr).toBeNull();
     expect(f.max_drawdown_12m).not.toBeNull();
   });
 
-  it("a book that starts after the scenario has no drawdown over the same period", () => {
-    const f = calendarFiguresAlongside(book("2026-07-01", 174), flat("2026-01-01", 355));
-    expect(f).toEqual({ ytd_twr: null, max_drawdown_12m: null });
-  });
-
-  it("no scenario series, no figure", () => {
-    expect(calendarFiguresAlongside(wholeBook, []).ytd_twr).toBeNull();
+  it("no scenario period or no book, no figure", () => {
+    expect(currentAllocationOver(one, { start: null, end: null })).toBeNull();
+    expect(currentAllocationOver(book({}, {}), over("2026-09-01", "2026-12-21"))).toBeNull();
   });
 });

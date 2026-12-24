@@ -65,7 +65,7 @@
 # .limit(1). First commit carrying HOLDINGS_ROW_CAP: a953d5b5b (Phase 167.1.2). The other five
 # named candidates were defects, fixed by plans 277-08, 277-09 and 277-15: fixed, never ledgered.
 #
-# ENTRY_COUNT: 83
+# ENTRY_COUNT: 84
 ts	src/app/(dashboard)/admin/deletion-requests/page.tsx	profiles	AdminDeletionRequestsPage	1	IN	# id list = user_id of the rows of a .limit(200) read of data_deletion_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	profiles	AdminIntrosPage	1	IN	# id list = allocator ids of the rows of a .limit(200) read of contact_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	strategies	AdminIntrosPage	1	IN	# id list = strategy_id and replacement_for of the same .limit(200) read; strategies.id is the primary key
@@ -77,12 +77,14 @@ ts	src/app/(dashboard)/admin/users/[id]/page.tsx	user_app_roles	AdminUserDetailP
 ts	src/app/(dashboard)/admin/users/[id]/page.tsx	profiles	AdminUserDetailPage	2	IN	# id list = granted_by of one user's role rows (at most the closed role set); profiles.id is the primary key
 ts	src/app/(dashboard)/allocations/lib/watchlist-read.ts	user_favorites	getFavoritesWithStrategies	1	PS	# one allocator's own favourites, each an explicit user action; no time-driven writer
 ts	src/app/(dashboard)/allocations/lib/watchlist-read.ts	portfolios	getOptimizerPrefetch	1	PS	# one user's own portfolios, created by that user; no time-driven writer
+ts	src/app/(dashboard)/allocations/lib/watchlist-read.ts	strategies	getOptimizerPrefetch	1	IN	# id list = the stored optimizer suggestions, at most 5 (find_improvement_candidates returns [:5]); strategies.id is the primary key
 ts	src/app/(dashboard)/compare/page.tsx	strategies	ComparePage	1	IN	# id list sliced to COMPARE_MAX_ITEMS = 4; strategies.id is the primary key
 ts	src/app/(dashboard)/recommendations/page.tsx	strategy_analytics	RecommendationsPage	1	IN	# strategy_id list = the rows of the match RPC, one batch of TOP_N_CANDIDATES = 30; strategy_analytics_strategy_id_key is unique
 ts	src/app/(dashboard)/recommendations/page.tsx	strategies	RecommendationsPage	1	IN	# id list = the same RPC rows (at most 30); strategies.id is the primary key
 ts	src/app/(dashboard)/strategies/new/wizard/steps/MetadataStep.tsx	discovery_categories	MetadataStep	1	REF	# closed reference table of discovery categories, curated by the platform
 ts	src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx	strategy_keys	SyncPreviewStep	1	PS	# the members of one composite strategy; the composite routes cap members at MAX_COMPOSITE_MEMBERS = 10
 ts	src/app/(dashboard)/strategies/page.tsx	strategies	StrategiesPage	1	PS	# one manager's own strategies, created by that manager; no time-driven writer
+ts	src/app/(dashboard)/strategies/page.tsx	strategies	StrategiesPage	2	PS	# the same manager's rows as the row above, only those holding a review note (Phase 305)
 ts	src/app/(dashboard)/strategies/page.tsx	strategy_shares	StrategiesPage	1	IN	# strategy_id list = the owner's unpublished strategies; strategy_shares_strategy_id_key is unique
 ts	src/app/(dashboard)/strategies/page.tsx	strategy_keys	StrategiesPage	1	PS	# links between one manager's strategies and keys, each an explicit user action
 ts	src/app/(dashboard)/strategies/page.tsx	api_keys	StrategiesPage	1	IN	# id list = the key ids of the owner's strategies; api_keys.id is the primary key
@@ -133,7 +135,6 @@ ts	src/lib/queries.ts	strategy_keys	getStrategylessActiveKeys	1	PS	# the links o
 ts	src/lib/queries.ts	api_keys	getStrategylessActiveKeys	1	PS	# one user's own keys, created by the user's own connect action
 ts	src/lib/queries.ts	strategies	getStrategylessActiveKeys	1	PS	# the strategies of one user, created by that user
 ts	src/lib/queries.ts	portfolios	getUserPortfolios	1	PS	# one user's own portfolios, created by that user
-ts	src/lib/queries.ts	decks	getDecks	1	REF	# READ IN 277-04: decks_read is USING (true) and the only policy on decks (no INSERT, UPDATE or DELETE policy), decks_slug_key is unique, and no file under src/ or supabase/migrations writes decks, so rows arrive only through the service role: a founder-curated list
 ts	src/lib/queries.ts	portfolio_strategies	getPortfolioStrategies	1	PS	# membership of one portfolio; the portfolio cap MAX_PORTFOLIO_STRATEGIES = 100 applies on write
 ts	src/lib/queries.ts	strategies	getOwnCapitalStrategies	1	PS	# one manager's own strategies, created by that manager
 ts	src/lib/queries.ts	portfolios	getAllocatorAggregates	1	PS	# one allocator's own portfolios, created by that allocator

@@ -1416,6 +1416,18 @@ describe("StrategyTable — container-gated pinning (170.2 D-05, 170.6.1 D-09)",
     }
   });
 
+  it("a row note ends before the scroll fade, so its text and links are never washed out", () => {
+    const src = readFileSync(
+      join(process.cwd(), "src/components/strategy/StrategyTable.tsx"),
+      "utf8",
+    );
+    const note = src.split("\n").find((l) => l.includes("sticky left-0 w-[100cqw]"))!;
+    const fade = src.split("\n").find((l) => l.includes("bg-gradient-to-l"))!;
+    expect(Number(/ pr-(\d+)/.exec(note)![1])).toBeGreaterThanOrEqual(
+      Number(/ w-(\d+)/.exec(fade)![1]),
+    );
+  });
+
   it("the one un-gated left-0 in the source is the note row's region-wide block (170.7-02)", () => {
     const src = readFileSync(
       join(process.cwd(), "src/components/strategy/StrategyTable.tsx"),
@@ -1543,7 +1555,7 @@ describe("StrategyTable — native-unit chip (164.6.6.2.1 D-05)", () => {
       '<div class="flex items-center gap-1.5"><a class="font-medium text-text-primary hover:text-accent transition-colors" href="/factsheet/11111111-0000-4000-8000-000000000001?from=discovery&amp;cat=crypto-sma"><div class="contents"><span class="whitespace-nowrap">Alpha</span> <span class="whitespace-nowrap">Stellar</span></div></a></div>',
     );
     expect(badgeRow.outerHTML).toBe(
-      '<div class="flex flex-wrap gap-1"><span class="inline-flex items-center rounded-md px-2 py-0.5 text-caption font-medium bg-badge-directional/10 text-badge-directional whitespace-nowrap">Long-Only</span></div>',
+      '<div class="flex flex-wrap gap-1"><span class="inline-flex items-center rounded-sm px-2 py-0.5 text-fixed-11 font-medium uppercase tracking-wide bg-badge-directional/10 text-badge-directional whitespace-nowrap">Long-Only</span></div>',
     );
   });
 });

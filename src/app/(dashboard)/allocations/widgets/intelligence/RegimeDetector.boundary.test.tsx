@@ -16,6 +16,6 @@ describe("RegimeDetector — withWidgetBoundary wiring", () => {
   it("renders (insufficient-data state, not an error) for a valid empty payload", () => {
     render(<RegimeDetector data={{ strategies: [], analytics: null }} {...base} />);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByText(/Insufficient data for regime detection/i)).toBeTruthy();
+    expect(screen.getByText(/Needs at least 200 days/i)).toBeTruthy();
   });
 });

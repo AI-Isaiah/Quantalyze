@@ -625,12 +625,17 @@ describe("KpiStrip — 311 a cell that names a period never prints another perio
     expect(text).not.toContain("27.97");
   });
 
-  it("a window shorter than 12 months does not claim to cover the last 12 months", () => {
-    const short =
-      strip({ max_drawdown_12m: -0.03, max_drawdown_since: "2026-09-01" }).textContent ?? "";
-    expect(short).toContain("worst peak-to-trough since 2026-09-01, less than 12 months");
-    expect(short).not.toContain("in last 12 months");
-    expect(strip({ max_drawdown_12m: -0.03 }).textContent).toContain("in last 12 months");
+  it("the drawdown's label and caption state the period it covers", () => {
+    const short = strip({
+      max_drawdown_12m: -0.03,
+      max_drawdown_since: "2026-09-01",
+      last_day: "2026-12-21",
+    });
+    expect(short.textContent).toContain("worst peak-to-trough, Sep\u00a01,\u00a02026 to Dec\u00a021,\u00a02026");
+    expect(short.textContent).not.toMatch(/12m|12 months/);
+    const full = strip({ max_drawdown_12m: -0.03, last_day: "2026-06-30" }).textContent;
+    expect(full).toContain("Max DD 12m");
+    expect(full).toContain("worst peak-to-trough in the 12 months to Jun\u00a030,\u00a02026");
   });
 
   it("without a year-to-date it prints a dash and the reason, never the whole-period return", () => {

@@ -67,6 +67,7 @@ describe("[164 SHARE-01] recipient lane fires no product analytics", () => {
     `/factsheet-share/${TOKEN}`,
     "/factsheet-share/gone",
     "/factsheet-share",
+    `/scenario-share/${TOKEN}`,
   ])("no-ops on %j — posthog-js is never even imported", async (pathname) => {
     setPathname(pathname);
 
@@ -102,6 +103,39 @@ describe("[164 SHARE-01] every other lane still tracks", () => {
     trackFactsheetEvent("factsheet_v2_view");
     await flush();
 
+    expect(captureMock).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("Phase 314: a visit that began on a share link never starts PostHog", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    sessionStorage.clear();
+  });
+
+  /** A tab opened at `landing`, now on a public factsheet. */
+  async function trackOnPublicFactsheetAfter(landing: string) {
+    vi.stubGlobal("performance", {
+      now: () => 0,
+      getEntriesByType: () => [{ name: `https://quantalyze.xyz${landing}` }],
+    });
+    setPathname("/factsheet/44444444-4444-4444-8444-444444444444/v2");
+    // A fresh module: the start is remembered per document.
+    const { trackFactsheetEvent: track } = await import("./factsheet-analytics");
+    track("factsheet_v2_view");
+    await flush();
+  }
+
+  it.each(["factsheet-share", "scenario-share"])("landed on /%s, then a public factsheet: init is never called", async (lane) => {
+    await trackOnPublicFactsheetAfter(`/${lane}/${TOKEN}`);
+    expect(moduleLoadMock).not.toHaveBeenCalled();
+    expect(initMock).not.toHaveBeenCalled();
+    expect(captureMock).not.toHaveBeenCalled();
+  });
+
+  it("landed on Browse, then the same factsheet: PostHog starts as before", async () => {
+    await trackOnPublicFactsheetAfter("/browse/crypto-sma");
+    expect(initMock).toHaveBeenCalledTimes(1);
     expect(captureMock).toHaveBeenCalledTimes(1);
   });
 });

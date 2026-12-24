@@ -11,6 +11,8 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
   ({ label, error, className, wrapperClassName, id, ...props }, ref) => {
     const generatedId = useId();
     const inputId = id ?? generatedId;
+    const errorId = error ? `${inputId}-error` : undefined;
+    const describedBy = cn(props["aria-describedby"], errorId) || undefined;
     return (
       <div className={cn("flex flex-col gap-1.5", wrapperClassName)}>
         {label && (
@@ -24,10 +26,16 @@ export const Input = forwardRef<HTMLInputElement, InputProps>(
         <input
           ref={ref}
           id={inputId}
-          className={cn("min-h-[44px] rounded-lg border border-border bg-surface px-3 py-2.5 text-body text-text-primary placeholder:text-text-muted transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20 disabled:bg-page disabled:text-text-muted", error && "border-negative", className)}
+          className={cn("min-h-[44px] rounded-md border border-border bg-surface px-3 py-2.5 text-body text-text-primary placeholder:text-text-muted transition-colors focus-visible:border-border-focus focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent disabled:bg-page disabled:text-text-muted", error && "border-negative", className)}
           {...props}
+          aria-invalid={error ? true : props["aria-invalid"]}
+          aria-describedby={describedBy}
         />
-        {error && <p className="text-caption text-negative">{error}</p>}
+        {error && (
+          <p id={errorId} className="text-caption text-negative">
+            {error}
+          </p>
+        )}
       </div>
     );
   }

@@ -98,12 +98,12 @@ describe("ScenarioFactsheetChart — equity + drawdown share ONE window (38-03 Q
     );
 
     // The MasterBrush — its section affordance is the canonical factsheet brush.
-    const brush = getByLabelText("Master timeline brush");
+    const brush = getByLabelText("Timeline");
     expect(brush).toBeTruthy();
     // The brush draws a sparkline SVG with the documented role/aria-label.
     expect(
       within(brush as HTMLElement).getByLabelText(
-        "Master brush — full timeline equity overview",
+        "Timeline: choose the days the page shows",
       ),
     ).toBeTruthy();
 
@@ -130,7 +130,7 @@ describe("ScenarioFactsheetChart — equity + drawdown share ONE window (38-03 Q
       />,
     );
 
-    const brushSection = getByLabelText("Master timeline brush") as HTMLElement;
+    const brushSection = getByLabelText("Timeline") as HTMLElement;
     // The brush window edges are rendered as date labels driven by xRange. At
     // full range the right edge is the LAST scenario date.
     const fullRangeLabel = brushSection.textContent ?? "";
@@ -174,7 +174,7 @@ describe("ScenarioFactsheetChart — equity + drawdown share ONE window (38-03 Q
       />,
     );
 
-    const brushSection = getByLabelText("Master timeline brush") as HTMLElement;
+    const brushSection = getByLabelText("Timeline") as HTMLElement;
     const fullLabel = brushSection.textContent ?? "";
 
     // Click "3M" — selects the last three calendar months ending on the latest

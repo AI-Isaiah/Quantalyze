@@ -762,12 +762,12 @@ export function SubmitStep({
         id="wizard-submit-heading"
         className="font-sans text-h3 font-semibold text-text-primary"
       >
-        {isContribution ? "Review and add" : "Review and submit"}
+        {isContribution ? "Add to your strategies" : "Submit for review"}
       </h2>
       <p className="mt-2 text-body text-text-secondary">
         {isContribution
           ? "This strategy is added privately to your account. Only you can see it — it is never published or submitted for review."
-          : "The founder reviews pending strategies within 48 hours. You will receive an email when your listing is approved."}
+          : "The founder reviews pending strategies within 48 hours. When your listing is approved, its status on your Strategies page changes from Pending review to Published."}
       </p>
 
       {/* Factsheet summary in DRAFT variant — never "Verified" pre-review */}
@@ -841,7 +841,7 @@ export function SubmitStep({
           <WizardErrorEnvelope
             envelope={errorEnvelope}
             contactDraftId={strategyId}
-            onRetry={() => setErrorCode(null)}
+            onRetry={() => void handleSubmit()}
           />
         </div>
       )}

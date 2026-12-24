@@ -35,7 +35,7 @@ if (typeof HTMLDialogElement !== "undefined") {
   }
 }
 
-const { mockUpdate, mockSelect, mockFrom, mockRouterRefresh, mockRouterPush } =
+const { mockUpdate, mockSelect, mockFrom, mockGetSession, mockRouterRefresh, mockRouterPush } =
   vi.hoisted(() => {
     const select = vi.fn();
     // The answer is read either on .eq() (thenable) or on .eq().select().
@@ -44,6 +44,7 @@ const { mockUpdate, mockSelect, mockFrom, mockRouterRefresh, mockRouterPush } =
     }));
     return {
       mockSelect: select,
+      mockGetSession: vi.fn(),
       mockUpdate: update,
       mockFrom: vi.fn(() => ({ update })),
       mockRouterRefresh: vi.fn(),
@@ -52,12 +53,14 @@ const { mockUpdate, mockSelect, mockFrom, mockRouterRefresh, mockRouterPush } =
   });
 
 vi.mock("@/lib/supabase/client", () => ({
-  createClient: () => ({ from: mockFrom }),
+  createClient: () => ({ from: mockFrom, auth: { getSession: mockGetSession } }),
 }));
 
 vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: mockRouterRefresh, push: mockRouterPush }),
 }));
+
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
 
 import { StrategyActions } from "./StrategyActions";
 
@@ -67,6 +70,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   // Default: the supabase update resolves with no error.
   mockSelect.mockResolvedValue({ data: [{ id: STRATEGY_ID }], error: null });
+  mockGetSession.mockResolvedValue({ data: { session: {} } });
 });
 
 afterEach(() => {
@@ -89,7 +93,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     // The status update fires first…
     await waitFor(() =>
@@ -133,7 +137,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     await waitFor(() => expect(mockRouterRefresh).toHaveBeenCalled());
 
@@ -157,7 +161,7 @@ describe("<StrategyActions> — M-1152", () => {
       />,
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "Submit for Review" }));
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
 
     // Gate copy appears; no status update and no notify POST fire.
     expect(
@@ -196,7 +200,7 @@ describe("<StrategyActions> — M-1152", () => {
         expect.objectContaining({ method: "POST" }),
       ),
     );
-    expect(screen.queryByText("Connect Your Data")).not.toBeInTheDocument();
+    expect(screen.queryByText("Connect your data")).not.toBeInTheDocument();
   });
 
   // A save that did not happen looked like one that did: the button went back to idle, and the founder was told to review.
@@ -214,6 +218,28 @@ describe("<StrategyActions> — M-1152", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Not saved. Please try again.");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(mockRouterRefresh).not.toHaveBeenCalled();
+  });
+
+  it("says that the person is signed out when the write failed without a session", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSelect.mockResolvedValue({ data: [], error: null });
+    mockGetSession.mockResolvedValue({ data: { session: null } });
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
+
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("you are signed out. Sign in again");
+  });
+
+  it("does not call someone signed out when the session could not be checked", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    mockSelect.mockResolvedValue({ data: null, error: { message: "Failed to fetch" } });
+    mockGetSession.mockResolvedValue({ data: { session: null }, error: { message: "Failed to fetch" } });
+    render(<StrategyActions strategyId={STRATEGY_ID} status="archived" />);
+
+    fireEvent.click(screen.getByRole("button"));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Not saved. Please try again.");
   });
 
   it("keeps the archive dialog open and says so when archiving fails", async () => {
@@ -236,5 +262,33 @@ describe("<StrategyActions> — M-1152", () => {
         "This removes the strategy from discovery. It stays in your list, and you can submit it for review again.",
       ),
     ).toBeInTheDocument();
+  });
+});
+
+describe("<StrategyActions> — an unanswered founder notice is reported", () => {
+  it("an HTTP error from the notify route is logged, not taken for success", async () => {
+    const errorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.spyOn(global, "fetch").mockResolvedValue(new Response(null, { status: 429 }));
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" hasData />);
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    await waitFor(() =>
+      expect(errorSpy).toHaveBeenCalledWith(
+        "[StrategyActions] founder-submission notify failed:",
+        "HTTP 429",
+      ),
+    );
+  });
+});
+
+describe("<StrategyActions> — the data gate states only what the product does", () => {
+  it("makes no claim about interviews and sends a CSV to the page that can take one", () => {
+    render(<StrategyActions strategyId={STRATEGY_ID} status="draft" />);
+    fireEvent.click(screen.getByRole("button", { name: "Submit for review" }));
+    const dialog = screen.getByRole("dialog");
+    expect(dialog.textContent).not.toMatch(/3x|interviews|significantly/i);
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Start a new strategy from a CSV" }),
+    );
+    expect(mockRouterPush).toHaveBeenCalledWith("/strategies/new/wizard?source=csv");
   });
 });

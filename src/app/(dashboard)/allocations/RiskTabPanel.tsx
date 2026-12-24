@@ -4,6 +4,9 @@ import { Suspense } from "react";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { WIDGET_COMPONENTS, type WidgetId } from "./widgets";
 import { bookRiskInput } from "./widgets/lib/book-risk-input";
+import { DataPanel } from "@/components/ui/DataPanel";
+import { Skeleton } from "@/components/ui/Skeleton";
+import { formatDay } from "@/lib/utils";
 
 /**
  * Phase 198 plan 06 (D-02) — the Overview Risk section's widget grid.
@@ -25,60 +28,69 @@ import { bookRiskInput } from "./widgets/lib/book-risk-input";
  * analytics for these widgets too.
  */
 
-// H-0157 / M-1096: typed against WidgetId, so the panel can only list ids that
-// exist in WIDGET_COMPONENTS — a typo or a registry/panel divergence is a
-// compile error, not a silent runtime "Widget unavailable" tile.
-const RISK_WIDGETS: readonly WidgetId[] = [
-  "var-expected-shortfall",
-  "tail-risk",
-  "risk-decomposition",
-  "alpha-beta-decomposition",
-  "regime-detector",
-  "correlation-matrix",
-] as const;
+interface RiskTile {
+  // H-0157 / M-1096: typed against WidgetId, so the panel can only list ids that
+  // exist in WIDGET_COMPONENTS: a typo is a compile error, not a runtime tile.
+  id: WidgetId;
+  title: string;
+  /** What the figures count, in one short line. */
+  unit: string;
+  /**
+   * The chart is drawn with `height="100%"`, which is zero unless an ancestor
+   * has a height. The tile body owns it.
+   */
+  chart?: true;
+  /** Reads the book's own return series, so its last day dates the tile. */
+  dated?: true;
+}
+
+const RISK_TILES: readonly RiskTile[] = [
+  { id: "var-expected-shortfall", title: "Value at risk", unit: "One-day return", dated: true },
+  { id: "tail-risk", title: "Tail risk", unit: "Days by size of loss", chart: true, dated: true },
+  { id: "risk-decomposition", title: "Risk by strategy", unit: "Share of total risk", chart: true },
+  { id: "alpha-beta-decomposition", title: "Alpha and beta", unit: "Against BTC", chart: true },
+  { id: "regime-detector", title: "Return trend", unit: "50-day against 200-day average", dated: true },
+  { id: "correlation-matrix", title: "How the returns move together", unit: "Correlation, pair by pair" },
+];
 
 export function RiskTabPanel(props: MyAllocationDashboardPayload) {
   // Every widget reads the book the Overview charts, through the one adapter.
   const data = bookRiskInput(props);
+  const lastDay = data.compositeReturns.at(-1)?.date;
   return (
     <div
       data-tab-panel="risk"
       className="grid grid-cols-1 gap-4 lg:grid-cols-2"
     >
-      {RISK_WIDGETS.map((id) => {
+      {RISK_TILES.map(({ id, title, unit, chart, dated }) => {
         const Component = WIDGET_COMPONENTS[id];
-        if (!Component) {
-          return (
-            <div
-              key={id}
-              data-widget-id={id}
-              className="rounded-lg border border-border bg-surface p-4 text-xs text-text-muted"
-            >
-              Widget unavailable: {id}
-            </div>
-          );
-        }
         return (
-          <div
+          <DataPanel
             key={id}
             data-widget-id={id}
-            className="rounded-lg border border-border bg-surface p-4"
+            eyebrow={title}
+            stamp={`${unit}${dated && lastDay ? ` · to ${formatDay(lastDay)}` : ""}`}
           >
-            <Suspense
-              fallback={
-                <div className="text-xs text-text-muted">Loading {id}…</div>
-              }
-            >
-              <Component
-                // B21: `data` is `unknown` on WidgetProps; each widget validates
-                // it through its own schema, so the adapted payload passes as-is
-                // (no `as any` escape hatch).
-                // H-0076: width/height omitted — widgets size via ResponsiveContainer.
-                data={data}
-                timeframe="1YTD"
-              />
-            </Suspense>
-          </div>
+            <div className={chart ? "h-56" : "min-h-32"}>
+              <Suspense
+                fallback={
+                  <div className="h-full" role="status">
+                    <span className="sr-only">Loading {title}</span>
+                    <Skeleton className="h-32 w-full" />
+                  </div>
+                }
+              >
+                <Component
+                  // B21: `data` is `unknown` on WidgetProps; each widget validates
+                  // it through its own schema, so the adapted payload passes as-is
+                  // (no `as any` escape hatch).
+                  // H-0076: width/height omitted — widgets size via ResponsiveContainer.
+                  data={data}
+                  timeframe="1YTD"
+                />
+              </Suspense>
+            </div>
+          </DataPanel>
         );
       })}
     </div>

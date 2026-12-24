@@ -10,7 +10,7 @@
  * keep `tabular-nums`.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, act, cleanup } from "@testing-library/react";
+import { render, act, cleanup, fireEvent, screen } from "@testing-library/react";
 
 import { MatchQueueIndex } from "./MatchQueueIndex";
 
@@ -121,5 +121,33 @@ describe("MatchQueueIndex — 170.1.2 D-01: a row with no name reads 'Unknown al
     });
     expect(container!.textContent).toContain("Unknown allocator");
     expect(container!.textContent).not.toContain("(unknown)");
+  });
+});
+
+// Phase 315: the switch ignored its response, so a refused request looked like it had worked.
+describe("MatchQueueIndex — the engine switch", () => {
+  it("an unconfirmed switch says so and reads the state again", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    vi.stubGlobal("confirm", () => true);
+    await act(async () => {
+      render(<MatchQueueIndex />);
+    });
+    const before = vi.mocked(fetch).mock.calls.length;
+    vi.mocked(fetch).mockResolvedValueOnce({ ok: false, status: 500 } as Response);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /Engine: ON/ }));
+    });
+    expect(screen.getByRole("alert").textContent).toContain("We could not confirm that the engine was turned off.");
+    expect(vi.mocked(fetch).mock.calls.length).toBe(before + 3); // the switch, then both reads
+  });
+
+  it("names its search field and its mandate filter, and calls no one snoozed", async () => {
+    await act(async () => {
+      render(<MatchQueueIndex />);
+    });
+    expect(screen.getByRole("searchbox", { name: "Search allocators" })).toBeTruthy();
+    expect(screen.getByRole("combobox", { name: "Mandate" })).toBeTruthy();
+    expect(screen.queryByText("Snoozed")).toBeNull();
+    expect(screen.getByRole("button", { name: "No attention needed" })).toBeTruthy();
   });
 });

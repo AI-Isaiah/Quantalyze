@@ -43,9 +43,9 @@
  * derives the drawdown series internally from that wealth curve (the prior
  * USD-scale-for-DrawdownChart step was dropped in Phase 38-03).
  *
- * M4 — live baseline read from `payload.liveBaselineMetrics` (SSR-lifted
- * in Plan 03). The composer does NOT re-derive the live baseline by
- * calling computeScenario a second time per render.
+ * M4 — the live strip's figures come from `payload.liveBaselineMetrics` (SSR-lifted
+ * in Plan 03) and cover the whole record. The "vs current allocation" comparisons do not
+ * read it: `currentAllocationOver` reads the keys over the scenario's own period.
  *
  * M3 — when `holdingsSummary.length === 0` AND no strategies have been
  * added yet, render the EmptyState dual-CTA layout. Once the user adds
@@ -70,6 +70,7 @@ import {
   useMemo,
   useRef,
   useState,
+  type ReactNode,
 } from "react";
 import Link from "next/link";
 import {
@@ -215,7 +216,7 @@ import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
 import type { ProvenanceTier } from "@/lib/design-tokens/trust-tier";
 import { deriveProvenance } from "../lib/provenance";
 import { liveBookFigures } from "../lib/book-figures";
-import { calendarFigures, calendarFiguresAlongside } from "../lib/calendar-figures";
+import { calendarFigures, currentAllocationOver } from "../lib/calendar-figures";
 import { constituentCell, constituentFigure, parseConstituentRecord, UNKNOWN_CONSTITUENT_FIGURE, type ConstituentFigure, type SettledMetrics } from "../lib/constituent-figure";
 import { CoverageTimeline } from "./CoverageTimeline";
 import { DefaultChangeNote } from "./DefaultChangeNote";
@@ -517,6 +518,13 @@ function liveBaselineToComputedMetrics(
   };
 }
 
+/** The live side of a comparison that cannot be made: every figure empty. */
+const NO_CURRENT_ALLOCATION: KpiStripMetrics = {
+  ...liveBaselineToComputedMetrics(null),
+  ytd_twr: null,
+  max_drawdown_12m: null,
+};
+
 /**
  * Phase 57 Plan 03 (POLISH-02) — the minimal honest reason a SELECTED strategy
  * is coverage-auto-excluded from the current window. Derived from its span vs
@@ -813,6 +821,7 @@ type SaveIssue = { code?: string; path?: (string | number)[] };
  * whose issues do not touch `memberKeyIds` still gets the generic copy.
  */
 function saveErrorMessage(status: number, issues?: SaveIssue[]): string {
+  if (status === 401) return "You are signed out. Sign in again in another tab, then save.";
   if (status === 400 && Array.isArray(issues)) {
     const overCap = issues.some(
       (iss) =>
@@ -1267,11 +1276,15 @@ export function ScenarioComposer({
     setLeverageByRef(dropRef);
     setTargetModeByRef(dropRef);
     setSolveResultByRef(dropRef);
+    // The bar at the bottom shows this until it is cleared, and it may name the removed row.
+    setCommitError(null);
   }, []);
   const resetAllTransientState = useCallback(() => {
     setLeverageByRef({});
     setTargetModeByRef({});
     setSolveResultByRef({});
+    // A refusal speaks of the draft that is being replaced.
+    setCommitError(null);
     // 151 UAT / specialist SP-C1 — the AUM seed gate is a FOURTH per-open twin
     // and belongs on this one seam, not at each call site. It was released only
     // in `handleReset`, so `openSavedScenario` (which re-seeds every other twin:
@@ -4581,21 +4594,34 @@ export function ScenarioComposer({
     : deltaRecords !== undefined
       ? gateAnnualized(deltaRecords.book)
       : "null";
-  // The deltas compare one period on both sides; see `calendarFiguresAlongside`.
-  const liveCalendarFiguresAlongside = useMemo(
-    () => calendarFiguresAlongside(baselineEquityDailyReturns, portfolioDaily),
-    [baselineEquityDailyReturns, portfolioDaily],
+  // Every "vs current allocation" comparison (this strip and the footer) reads the current
+  // allocation over the scenario's own period, never its whole record. Null (a key does not
+  // cover the period, or no book) leaves every live figure empty, so the strip prints a dash.
+  const { effective_start: periodStart, effective_end: periodEnd } = scenarioMetrics;
+  const periodLastDay = blendCalendarFigures.last_day;
+  const currentAllocation = useMemo(
+    () =>
+      payload.bookEntryGateSatisfied
+        ? currentAllocationOver(perKeyAdapterOutput, {
+            start: periodStart,
+            end: periodEnd,
+            last_day: periodLastDay,
+          })
+        : null,
+    [payload.bookEntryGateSatisfied, perKeyAdapterOutput, periodStart, periodEnd, periodLastDay],
   );
   const gatedLiveMetrics = useMemo<KpiStripMetrics>(
     () => ({
-      ...liveMetricsForKpi,
-      ...liveCalendarFiguresAlongside,
+      ...(currentAllocation ?? NO_CURRENT_ALLOCATION),
       // Phase 213 decision (d), UI-SPEC 4.3: the "Current allocation" tooltip's book
       // Sharpe reads the dash while a leg's probe is open (the delta it sits beside
       // is held).
-      sharpe: legsPending ? null : gatedValue(liveFigures.sharpe, liveSharpeState),
+      sharpe:
+        legsPending || liveFigures.sharpe === null
+          ? null
+          : gatedValue(currentAllocation?.sharpe ?? null, liveSharpeState),
     }),
-    [liveMetricsForKpi, liveCalendarFiguresAlongside, liveFigures, liveSharpeState, legsPending],
+    [currentAllocation, liveFigures, liveSharpeState, legsPending],
   );
 
   // -------------------------------------------------------------------------
@@ -4968,6 +4994,9 @@ export function ScenarioComposer({
    */
   function setBottomUpAum(value: number) {
     aumTouchedRef.current = false;
+    // Like the AUM field: the size is set now, so "AUM is not set" must go. The caller writes the
+    // weight after this, so a refusal of the weight still shows.
+    setCommitError(null);
     scenario.setManualAum(value);
   }
 
@@ -4983,7 +5012,7 @@ export function ScenarioComposer({
       value: string;
       tier: "positive" | "negative" | "muted";
     }> = [];
-    const live = liveMetricsForKpi;
+    const live = currentAllocation ?? NO_CURRENT_ALLOCATION;
     const sc = scenarioMetrics;
     // The Sharpe chip reads the one `sharpeDeltaState` above (the strip reads it too).
     function pushDelta(
@@ -5038,7 +5067,7 @@ export function ScenarioComposer({
       sc.twr,
     );
     return items;
-  }, [liveMetricsForKpi, scenarioMetrics, sharpeDeltaState, legsPending]);
+  }, [currentAllocation, scenarioMetrics, sharpeDeltaState, legsPending]);
 
   // -------------------------------------------------------------------------
   // Build commit diffs and route to the ScenarioCommitDrawer (Plan 07).
@@ -5868,6 +5897,7 @@ export function ScenarioComposer({
             {emptyIntersectionOutliers.length === 1
               ? `${emptyIntersectionOutliers[0].name} does not overlap the rest — deselect it to restore a common coverage window.`
               : "Some selected strategies do not overlap — deselect an outlier to restore a common coverage window."}
+            {" The figures below cover all history and count a strategy as 0% after its record ends or while its returns are missing."}
           </p>
           <div className="mt-3 flex flex-wrap gap-2">
             {emptyIntersectionOutliers.map((outlier) => (
@@ -6941,18 +6971,8 @@ export function ScenarioComposer({
         </button>
       </div>
 
-      {commitError && (
-        <div
-          role="alert"
-          aria-live="polite"
-          data-testid="scenario-commit-error"
-          className="mt-4 rounded-md border border-negative bg-[rgba(220,38,38,0.05)] p-3 text-sm text-negative"
-        >
-          {commitError}
-        </div>
-      )}
-
       <ScenarioFooter
+        error={commitError}
         diffCount={scenario.diffCount}
         // 111-05 (red-team HIGH fix): Commit gates on COMMITTABLE diffs, not the
         // raw dirty count. `handleCommit` emits a diff ONLY per added strategy
@@ -6963,6 +6983,10 @@ export function ScenarioComposer({
         // (the F-01 "Nothing to commit" error remains as the backstop guard).
         committableCount={scenario.draft.addedStrategies.length}
         deltaSummary={deltaSummary}
+        pending={legsPending}
+        legMissing={engineSet.strategies.some(
+          (s) => engineState.selected[s.id] && s.daily_returns.length === 0,
+        )}
         onResetRequested={() => setResetModalOpen(true)}
         onCommitRequested={handleCommit}
         // NEW-C18-10: block commit while a fingerprint mismatch is unresolved.
@@ -7068,6 +7092,9 @@ export function ScenarioComposer({
         onClose={() => setCommitDrawerOpen(false)}
         diffs={commitDiffs}
         scenarioAum={scenarioAum}
+        strategyNames={Object.fromEntries(
+          scenario.draft.addedStrategies.map((s) => [s.id, s.name]),
+        )}
         // Phase 151 AUM-01 — the MANUAL value only, never `scenarioAum`. A
         // book-mode commit that never touched the AUM field passes undefined,
         // so the drawer omits the key and the audit row stays on the
@@ -7139,13 +7166,13 @@ function AutoExcludedRow({
   return (
     <li
       data-testid={`auto-excluded-row-${id}`}
-      className={`flex items-start justify-between gap-3 rounded-md border border-warning-border bg-surface p-3 transition-all duration-300 ease-out motion-reduce:transition-none ${
+      className={`flex flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-md border border-warning-border bg-surface p-3 transition-all duration-300 ease-out motion-reduce:transition-none ${
         entered ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"
       }`}
     >
-      <span className="mt-0.5 truncate text-sm text-text-primary">{name}</span>
-      <div className="flex shrink-0 flex-col items-end gap-1">
-        <div className="flex items-center gap-2">
+      <span className="mt-0.5 max-w-full truncate text-sm text-text-primary">{name}</span>
+      <div className="flex max-w-full flex-col items-start gap-1 sm:items-end">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {/* COVERAGE-02 — the amber "Outside window" chip (the third state),
               alongside the existing honest reason text (never color-only). */}
           <CoverageStateChip state="auto-excluded" />
@@ -7258,6 +7285,18 @@ const NOTIONAL_NOTE_BY_CAUSE = {
 } as const;
 
 type NotionalCause = keyof typeof NOTIONAL_NOTE_BY_CAUSE;
+
+/** Names a row's field while the row wraps; from 48rem the column header does. */
+function RowField({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <span className="flex items-center gap-2">
+      <span aria-hidden="true" className="text-caption text-text-muted @3xl:hidden">
+        {label}
+      </span>
+      {children}
+    </span>
+  );
+}
 
 interface CompositionListProps {
   draft: ReturnType<typeof useScenarioState>["draft"];
@@ -8013,8 +8052,8 @@ function CompositionList({
           here double-labels the same content. No top margin on the card either:
           the list is the sole child inside the collapsible's <details> body, so
           spacing comes from the summary's border + mb-4, not a sibling-era mt-8. */}
-      <ResponsiveTable label="Strategies and weights">
-      <ul className="grid gap-2 min-w-max" data-testid="scenario-constituent-list">
+      <ResponsiveTable label="Strategies and weights" className="@container">
+      <ul className="grid grid-cols-1 gap-2 @3xl:min-w-max @3xl:grid-cols-none" data-testid="scenario-constituent-list">
         {/* CONSTIT-01/02/03 — per-key exchange sources as uniform constituent
             rows, interleaved ABOVE the added strategies in the ONE list. Same row
             anatomy as an added row: an include/exclude toggle (the shared
@@ -8053,7 +8092,7 @@ function CompositionList({
           <li
             aria-hidden="true"
             data-testid="scenario-perkey-header"
-            className="mb-1 border border-transparent px-3"
+            className="mb-1 hidden border border-transparent px-3 @3xl:block"
           >
             <div className="flex w-full items-center justify-between gap-3">
               {/* Spacer over the name cluster — the labels describe the numeric
@@ -8114,8 +8153,8 @@ function CompositionList({
                 included ? "" : "opacity-50 line-through"
               }`}
             >
-              <div className="flex w-full items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex w-full flex-wrap @3xl:flex-nowrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap @3xl:flex-nowrap items-center gap-3">
                 <button
                   type="button"
                   role="switch"
@@ -8159,48 +8198,52 @@ function CompositionList({
                   VERBATIM (locked decision 4 — no new leverage map, no new
                   handler, no zod refine). Both disabled when excluded — no
                   onChange fires, so an excluded row never routes an edit. */}
-              <div className="flex items-center gap-2">
-                <label className="sr-only" htmlFor={`weight-${k.id}`}>
-                  {labelText} weight
-                </label>
-                <input
-                  id={`weight-${k.id}`}
-                  type="number"
-                  step="0.001"
-                  min="0"
-                  max="1"
-                  value={(
-                    blendShareByRef[k.id] ??
-                    draft.weightOverrides[k.id] ??
-                    0
-                  ).toFixed(3)}
-                  disabled={!included}
-                  onChange={(e) => onSetWeight(k.id, Number(e.target.value))}
-                  className="w-20 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50"
-                />
+              <div className="flex flex-wrap @3xl:flex-nowrap items-center gap-x-4 gap-y-2 @3xl:gap-2">
+                <RowField label="Weight">
+                  <label className="sr-only" htmlFor={`weight-${k.id}`}>
+                    {labelText} weight
+                  </label>
+                  <input
+                    id={`weight-${k.id}`}
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    max="1"
+                    value={(
+                      blendShareByRef[k.id] ??
+                      draft.weightOverrides[k.id] ??
+                      0
+                    ).toFixed(3)}
+                    disabled={!included}
+                    onChange={(e) => onSetWeight(k.id, Number(e.target.value))}
+                    className="w-20 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50"
+                  />
+                </RowField>
                 {/* WEIGHTS-03 — per-row mode toggle + (Target mode) drawdown
                     input. In Target mode the leverage input below is READ-ONLY
                     (never disabled — the derived L stays visible). */}
                 {renderModeToggle(k.id, labelText, !included)}
                 {targetModeByRef[k.id] === true &&
                   renderTargetInput(k.id, labelText, !included)}
-                <label className="sr-only" htmlFor={`leverage-${k.id}`}>
-                  {labelText} leverage
-                </label>
-                <input
-                  id={`leverage-${k.id}`}
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max={MAX_LEVERAGE}
-                  value={(leverageByRef[k.id] ?? 1).toString()}
-                  disabled={!included}
-                  readOnly={targetModeByRef[k.id] === true}
-                  title="Leverage multiplier (1× = unlevered; excludes borrow cost)"
-                  aria-label={`${labelText} leverage multiplier`}
-                  onChange={(e) => onSetLeverage(k.id, Number(e.target.value))}
-                  className="w-16 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50 read-only:bg-surface-muted read-only:text-text-muted"
-                />
+                <RowField label="Leverage ×">
+                  <label className="sr-only" htmlFor={`leverage-${k.id}`}>
+                    {labelText} leverage
+                  </label>
+                  <input
+                    id={`leverage-${k.id}`}
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max={MAX_LEVERAGE}
+                    value={(leverageByRef[k.id] ?? 1).toString()}
+                    disabled={!included}
+                    readOnly={targetModeByRef[k.id] === true}
+                    title="Leverage multiplier (1× = unlevered; excludes borrow cost)"
+                    aria-label={`${labelText} leverage multiplier`}
+                    onChange={(e) => onSetLeverage(k.id, Number(e.target.value))}
+                    className="w-16 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50 read-only:bg-surface-muted read-only:text-text-muted"
+                  />
+                </RowField>
                 {/* WEIGHTS-00 notional — DERIVED read-only text (equity × L),
                     never a weight input. Em-dash when non-derivable.
                     Phase 152 review WR-06 — the per-key half of the list now
@@ -8209,7 +8252,9 @@ function CompositionList({
                     reads "not in the blend", not "needs live book equity").
                     Before this, SCEN-04's explanation stopped halfway down the
                     list. */}
-                {renderNotional(k.id, labelText)}
+                <RowField label="Notional">
+                  {renderNotional(k.id, labelText)}
+                </RowField>
               </div>
               </div>
               {renderSolveState(k.id)}
@@ -8245,7 +8290,7 @@ function CompositionList({
               // Reproduces the row's horizontal inset (rows are `p-3 border`, so
               // 12px padding + 1px border) without drawing a rule — vertical
               // spacing comes from the ul's gap-2 plus mb-1.
-              className="mb-1 border border-transparent px-3"
+              className="mb-1 hidden border border-transparent px-3 @3xl:block"
             >
               <div className="flex w-full items-center justify-between gap-3">
                 {/* Spacer over the name cluster — the labels describe the
@@ -8407,8 +8452,8 @@ function CompositionList({
                 enabled ? "" : "opacity-50 line-through"
               }`}
             >
-              <div className="flex w-full items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-3">
+              <div className="flex w-full flex-wrap @3xl:flex-nowrap items-center justify-between gap-3">
+              <div className="flex min-w-0 flex-wrap @3xl:flex-nowrap items-center gap-3">
                 <button
                   type="button"
                   role="switch"
@@ -8512,57 +8557,65 @@ function CompositionList({
                   handlers — a per-control list is a set someone forgets to
                   extend when a seventh control lands. */}
               <div
-                className="flex items-center gap-2"
+                className="flex flex-wrap @3xl:flex-nowrap items-center gap-x-4 gap-y-2 @3xl:gap-2"
                 onClick={(e) => e.stopPropagation()}
               >
-                <label className="sr-only" htmlFor={`weight-${a.id}`}>
-                  {a.name} weight
-                </label>
-                <input
-                  id={`weight-${a.id}`}
-                  type="number"
-                  step="0.001"
-                  min="0"
-                  max="1"
-                  value={weight.toFixed(3)}
-                  disabled={!enabled}
-                  onChange={(e) => onSetWeight(a.id, Number(e.target.value))}
-                  className="w-20 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50"
-                />
+                <RowField label="Weight">
+                  <label className="sr-only" htmlFor={`weight-${a.id}`}>
+                    {a.name} weight
+                  </label>
+                  <input
+                    id={`weight-${a.id}`}
+                    type="number"
+                    step="0.001"
+                    min="0"
+                    max="1"
+                    value={weight.toFixed(3)}
+                    disabled={!enabled}
+                    onChange={(e) => onSetWeight(a.id, Number(e.target.value))}
+                    className="w-20 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50"
+                  />
+                </RowField>
                 {/* AUM-01 — the same weight, expressed in dollars. Routes back
                     through onSetWeight (handleWeightChange), so every guard is
                     inherited; em-dash when AUM is unset. */}
-                {renderDollarInput(a.id, a.name, weight, !enabled)}
+                <RowField label="USD">
+                  {renderDollarInput(a.id, a.name, weight, !enabled)}
+                </RowField>
                 {/* WEIGHTS-03 — per-row mode toggle + (Target mode) drawdown
                     input; the leverage input below goes READ-ONLY in Target mode
                     (never disabled — the derived L stays visible). */}
                 {renderModeToggle(a.id, a.name, !enabled)}
                 {targetModeByRef[a.id] === true &&
                   renderTargetInput(a.id, a.name, !enabled)}
-                <label className="sr-only" htmlFor={`leverage-${a.id}`}>
-                  {a.name} leverage
-                </label>
-                <input
-                  id={`leverage-${a.id}`}
-                  type="number"
-                  step="0.1"
-                  min="0"
-                  max={MAX_LEVERAGE}
-                  value={(leverageByRef[a.id] ?? 1).toString()}
-                  disabled={!enabled}
-                  readOnly={targetModeByRef[a.id] === true}
-                  title="Leverage multiplier (1× = unlevered; excludes borrow cost)"
-                  aria-label={`${a.name} leverage multiplier`}
-                  onChange={(e) => onSetLeverage(a.id, Number(e.target.value))}
-                  className="w-16 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50 read-only:bg-surface-muted read-only:text-text-muted"
-                />
+                <RowField label="Leverage ×">
+                  <label className="sr-only" htmlFor={`leverage-${a.id}`}>
+                    {a.name} leverage
+                  </label>
+                  <input
+                    id={`leverage-${a.id}`}
+                    type="number"
+                    step="0.1"
+                    min="0"
+                    max={MAX_LEVERAGE}
+                    value={(leverageByRef[a.id] ?? 1).toString()}
+                    disabled={!enabled}
+                    readOnly={targetModeByRef[a.id] === true}
+                    title="Leverage multiplier (1× = unlevered; excludes borrow cost)"
+                    aria-label={`${a.name} leverage multiplier`}
+                    onChange={(e) => onSetLeverage(a.id, Number(e.target.value))}
+                    className="w-16 rounded border border-border bg-surface px-2 py-1 text-right font-mono text-xs disabled:opacity-50 read-only:bg-surface-muted read-only:text-text-muted"
+                  />
+                </RowField>
                 {/* WEIGHTS-00 notional — DERIVED read-only text (equity × L),
                     never a weight input. Em-dash when non-derivable.
                     Phase 152 SCEN-04 — the em-dash branch explains itself: the
                     title names the ACTUAL cause (review CR-01: one sentence per
                     cause, not one sentence for all three) and is duplicated into
                     an sr-only span. Same renderer as the per-key rows above. */}
-                {renderNotional(a.id, a.name)}
+                <RowField label="Notional">
+                  {renderNotional(a.id, a.name)}
+                </RowField>
                 <button
                   type="button"
                   aria-label="Remove from scenario"

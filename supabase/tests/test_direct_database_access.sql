@@ -1,12 +1,13 @@
 -- Test: the client roles reach only the rows and functions they need when they talk to the database
 -- directly (Phase 305 ACCESSLOCK, PR-1).
--- Guards migration 20261223010000_tighten_direct_database_access.sql.
+-- Guards migrations 20261223010000_tighten_direct_database_access.sql and
+-- 20261224056600_intro_requests_written_by_the_server.sql (arm CR-INSERT).
 --
 -- WHY THIS FILE EXISTS. The pages and routes check who is asking, but the database API answers anon
 -- and authenticated on its own terms: row-level security and grants are the only control there. This
 -- gate re-reads that state on every run, so a later migration that widens it goes RED here.
 --
--- THE FOURTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
+-- THE SIXTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
 --   FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC   four server-only functions are not callable by
 --                 anon or authenticated.
 --   FN-SVC        service_role still calls all four.
@@ -20,22 +21,28 @@
 --                 published or not.
 --   PS-OWNER      the owner still reads them.
 --   CR-UPDATE     the strategy's owner cannot UPDATE an intro request directly.
---   CR-INSERT     a signed-in INSERT of an intro request names only the columns /api/intro writes.
+--   CR-INSERT     no client role can INSERT an intro request directly.
 --   CR-KEEP       the owner still reads that request, and service_role still updates it.
+--   CR-COLUMNS    authenticated reads exactly the listed columns of it, anon none (migration 20261224057100).
+--   STORAGE-WRITE no policy lets a client write a file to any storage bucket (migration 20261224056030).
 --
 -- pgTAP is NOT installed (CLAUDE.md): plain PL/pgSQL with RAISE. One transaction, ending in ROLLBACK,
 -- so nothing is left behind.
 --
 -- Usage: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_direct_database_access.sql
 --
--- Every twin is a post-apply `sql` step: an edit of the migration would trip its own verification
+-- Every twin but STORAGE-WRITE's is a post-apply `sql` step: an edit of the migration would trip its own verification
 -- block during the apply and the gate would never run. Schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql","scripts/pg-lane/fixtures/56-fixture-storage-upload-policy.sql","supabase/migrations/20261224056030_no_client_upload_to_storage.sql","supabase/migrations/20261224056600_intro_requests_written_by_the_server.sql","supabase/migrations/20261224056900_intro_request_reads.sql","supabase/migrations/20261224057100_intro_request_columns.sql"]}
 
 BEGIN;
 
 DO $$
 DECLARE
+  -- The columns of an intro request that signed-in code reads. Both parties get the same list.
+  c_request_columns CONSTANT text[] := ARRAY[
+    'id', 'allocator_id', 'strategy_id', 'message', 'status', 'created_at', 'founder_notes'
+  ];
   -- SECURITY DEFINER functions anon may call. Adding a name here is a decision that a signed-out
   -- visitor may run it with the owner's rights.
   c_anon CONSTANT text[] := ARRAY[
@@ -255,17 +262,19 @@ BEGIN
       COALESCE(v_state, 'unknown'), COALESCE(v_sqlstate, 'none'), COALESCE(v_msg, 'none');
   END IF;
 
-  -- ===== ARM CR-INSERT - a signed-in INSERT names only the columns the intro route writes =====
-  -- WHY: status and the server-side columns are decided by the server, so a new request always
-  -- starts at their defaults. If /api/intro starts to write another column, grant it and list it.
-  -- RED-UNDER: GRANT INSERT on the status column TO authenticated.
-  -- RED-UNDER-M: {"arm":"CR-INSERT","apply":[{"kind":"sql","stmt":"GRANT INSERT (status) ON TABLE public.contact_requests TO authenticated"}]}
-  SELECT string_agg(a.attname::text, ', ' ORDER BY a.attname::text COLLATE "C") INTO v_bad
+  -- ===== ARM CR-INSERT - no client role can INSERT an intro request directly =====
+  -- WHY: /api/intro applies the limits, writes the audit entry and sends the notices, so it is the
+  -- only way to create a request. One granted column would be enough to go around it.
+  -- RED-UNDER: GRANT INSERT on two columns TO authenticated, as before 20261224056600.
+  -- RED-UNDER-M: {"arm":"CR-INSERT","apply":[{"kind":"sql","stmt":"GRANT INSERT (allocator_id, strategy_id) ON TABLE public.contact_requests TO authenticated"}]}
+  SELECT string_agg(r.role || '.' || a.attname, ', ' ORDER BY r.role, a.attname) INTO v_bad
     FROM pg_attribute a
+    CROSS JOIN unnest(ARRAY['anon', 'authenticated']) AS r(role)
    WHERE a.attrelid = 'public.contact_requests'::regclass AND a.attnum > 0 AND NOT a.attisdropped
-     AND has_column_privilege('authenticated', a.attrelid, a.attnum, 'INSERT');
-  IF v_bad IS DISTINCT FROM 'allocator_id, mandate_context, message, portfolio_snapshot, replacement_for, snapshot_status, source, strategy_id' THEN
-    RAISE EXCEPTION 'TEST FAILED (CR-INSERT): authenticated can INSERT these contact_requests columns: %, expected exactly the eight /api/intro writes', v_bad;
+     AND has_column_privilege(r.role, a.attrelid, a.attnum, 'INSERT');
+  IF v_bad IS NOT NULL OR NOT has_table_privilege('service_role', 'public.contact_requests', 'INSERT') THEN
+    RAISE EXCEPTION 'TEST FAILED (CR-INSERT): only service_role may INSERT an intro request; client roles can write: % (service_role INSERT: %)',
+      COALESCE(v_bad, 'nothing'), has_table_privilege('service_role', 'public.contact_requests', 'INSERT');
   END IF;
 
   -- ===== ARM CR-KEEP - the owner still reads the request and the server still updates it =====
@@ -280,7 +289,35 @@ BEGIN
       v_n, has_table_privilege('service_role', 'public.contact_requests', 'UPDATE');
   END IF;
 
-  RAISE NOTICE 'ALL 14 ARMS EXECUTED (FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC, FN-SVC, DEFAULT-FN, CENSUS-ANON, CENSUS-AUTH, PS-ANON, PS-OTHER, PS-OWNER, CR-UPDATE, CR-INSERT, CR-KEEP)';
+  -- ===== ARM CR-COLUMNS - the client roles read exactly the listed columns of an intro request =====
+  -- WHY: both parties of a request pass the row policy, so the column list is all that keeps the rest
+  -- on the server. The comparison is exact: one column granted back, or a new column that became
+  -- readable, is RED until someone adds it here and has checked who sees it.
+  -- RED-UNDER: GRANT SELECT on one more column TO authenticated.
+  -- RED-UNDER-M: {"arm":"CR-COLUMNS","apply":[{"kind":"sql","stmt":"GRANT SELECT (snapshot_status) ON TABLE public.contact_requests TO authenticated"}]}
+  SELECT string_agg(r.role || '.' || a.attname, ', ' ORDER BY r.role, a.attname) INTO v_bad
+    FROM pg_attribute a
+    CROSS JOIN unnest(ARRAY['anon', 'authenticated']) AS r(role)
+   WHERE a.attrelid = 'public.contact_requests'::regclass AND a.attnum > 0 AND NOT a.attisdropped
+     AND has_column_privilege(r.role, a.attrelid, a.attnum, 'SELECT')
+         IS DISTINCT FROM (r.role = 'authenticated' AND a.attname = ANY (c_request_columns));
+  IF v_bad IS NOT NULL OR NOT has_table_privilege('service_role', 'public.contact_requests', 'SELECT') THEN
+    RAISE EXCEPTION 'TEST FAILED (CR-COLUMNS): SELECT on public.contact_requests differs from the list for: % (service_role SELECT: %)',
+      COALESCE(v_bad, 'nothing'), has_table_privilege('service_role', 'public.contact_requests', 'SELECT');
+  END IF;
+
+  -- ===== ARM STORAGE-WRITE - no client writes a file to storage; the server's role needs no policy =====
+  -- WHY: a bucket without limits takes any file of any size. A new upload feature sets its bucket's limits first.
+  -- RED-UNDER: leave the unused upload policy in place.
+  -- RED-UNDER-M: {"arm":"STORAGE-WRITE","apply":[{"kind":"edit","file":"supabase/migrations/20261224056030_no_client_upload_to_storage.sql","find":"DROP POLICY IF EXISTS portfolio_docs_owner_upload ON storage.objects;","replace":"","occurrences":1}]}
+  SELECT string_agg(policyname::text, ', ' ORDER BY policyname) INTO v_bad
+    FROM pg_policies
+   WHERE schemaname = 'storage' AND tablename = 'objects' AND cmd IN ('INSERT', 'UPDATE', 'ALL') AND permissive = 'PERMISSIVE';
+  IF v_bad IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (STORAGE-WRITE): these policies let a client write to storage: %', v_bad;
+  END IF;
+
+  RAISE NOTICE 'ALL 16 ARMS EXECUTED (FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC, FN-SVC, DEFAULT-FN, CENSUS-ANON, CENSUS-AUTH, PS-ANON, PS-OTHER, PS-OWNER, CR-UPDATE, CR-INSERT, CR-KEEP, CR-COLUMNS, STORAGE-WRITE)';
 END $$;
 
 ROLLBACK;

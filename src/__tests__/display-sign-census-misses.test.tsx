@@ -197,31 +197,19 @@ function candidate(partial: Partial<BridgeCandidate> = {}): BridgeCandidate {
   };
 }
 
-// Phase 201 / F-04, U-26, A-14: the intro message a manager reads no longer
-// opens with the retired "[Bridge]" prefix. The census scanner skips a string
-// that starts with "[", so these three pins are the only enforcement of this
-// copy. Requests already stored keep their old prefix (no migration); no
-// consumer keys on it (A-14).
-describe("ReplacementCard intro message prints the composite score on the rounded sign (D-02)", () => {
-  async function sentMessage(composite: number): Promise<string> {
+// Phase 315: a manager reads this message. It is one plain sentence, so it carries neither the
+// allocator's internal strategy id nor the bare composite score, which has no meaning to a manager.
+// The id still travels in `replacement_for`.
+describe("ReplacementCard intro message is written for the manager who reads it", () => {
+  it("names no internal id and no composite score", async () => {
     const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
     vi.stubGlobal("fetch", fetchSpy as unknown as typeof fetch);
-    render(<ReplacementCard candidate={candidate({ composite_score: composite })} replacementFor="old" />);
+    render(<ReplacementCard candidate={candidate({ composite_score: -0.41 })} replacementFor="old-id" />);
     fireEvent.click(screen.getByRole("button", { name: "Request Intro" }));
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
     const init = (fetchSpy.mock.calls[0] as unknown as [string, RequestInit])[1];
-    return (JSON.parse(String(init.body)) as { message: string }).message;
-  }
-
-  it("a composite score of -0.003 is sent as 0.00, not -0.00", async () => {
-    expect(await sentMessage(-0.003)).toBe(
-      "Suggested replacement for strategy old. Composite score: 0.00.",
-    );
-  });
-
-  it("an ordinary composite score keeps its digits: 0.82 and -0.41", async () => {
-    expect(await sentMessage(0.82)).toBe("Suggested replacement for strategy old. Composite score: 0.82.");
-    cleanup();
-    expect(await sentMessage(-0.41)).toBe("Suggested replacement for strategy old. Composite score: -0.41.");
+    const body = JSON.parse(String(init.body)) as { message: string; replacement_for: string };
+    expect(body.message).toBe("I am looking at your strategy as a replacement for one I hold today.");
+    expect(body.replacement_for).toBe("old-id");
   });
 });

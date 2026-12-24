@@ -116,7 +116,7 @@ def test_okx_archive_floor_day_docstring_names_every_reader() -> None:
 _DOCUMENTED_CENSUS: Counter[tuple[str, str]] = Counter(
     {
         # 3 -> 2 (2026-12-10, Phase 274 review CR-01 / R2-H1): the covered-from check reads the
-        # floor through ``_okx_write_floor`` (``min(archive floor, covered_from)`` on OKX, the
+        # floor through ``_okx_write_floor`` (on OKX the archive floor itself since Phase 309, the
         # same verdict), so it is no longer a direct call.
         ("services/job_worker.py", "run_derive_broker_dailies_job"): 2,
         ("services/okx_archive_job.py", "_live_reference"): 1,

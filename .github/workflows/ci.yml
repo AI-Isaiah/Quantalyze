@@ -2035,6 +2035,7 @@ jobs:
           SQL_GATE_REASON: ${{ needs.changed-paths.outputs.sql_gate_reason }}
         run: |
           set -uo pipefail
+          set +e  # GitHub runs this with `bash -e`: a red run ended before its log was printed (#1661)
           if [ "${SQL_GATE_MODE:-}" = "subset" ]; then
             if [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ] || { [ "${GITHUB_EVENT_NAME:-}" = "push" ] && [ "${GITHUB_REF:-}" = "refs/heads/main" ]; }; then
               subset_list="$RUNNER_TEMP/sql-gate-subset.txt"
@@ -2656,6 +2657,7 @@ jobs:
           ANCHOR_LOG: ${{ runner.temp }}/plan-anchor-verify.log
         run: |
           set -uo pipefail
+          set +e  # GitHub runs this with `bash -e`: a red run ended before its log was printed (#1661)
           node scripts/verify-plan-anchors.mjs --pending > "$ANCHOR_LOG" 2>&1
           status=$?
           cat "$ANCHOR_LOG"
@@ -4055,14 +4057,14 @@ jobs:
           #   test_api_key_flow_prices.sql                     8
           #   test_api_key_nav_marks.sql                      11
           #   test_api_keys_user_id_immutable.sql              6
-          #   test_bridge_outcome_deltas_derived.sql          14
-          #   test_bridge_outcomes_decision_delete_cascade.sql    8
+          #   test_bridge_outcome_deltas_derived.sql          16
+          #   test_bridge_outcomes_decision_delete_cascade.sql   12
           #   test_client_role_timeouts.sql                    6
           #   test_compute_job_attempt_failures.sql            22
           #   test_compute_job_claim_renewal.sql               5
           #   test_compute_job_fence_errcode.sql              8
           #   test_compute_job_metadata_merge.sql            13
-          #   test_contact_requests_insert_intro_authz.sql   18
+          #   test_contact_requests_insert_intro_authz.sql    9
           #   test_create_wizard_strategy_for_key.sql         9
           #   test_cron_sync_tick.sql                         11
           #   test_enqueue_dedup_record_retract.sql          18
@@ -4549,9 +4551,13 @@ jobs:
           #   test_key_lifecycle_tombstone.sql 83 -> 93 (`ALL 93 ARMS EXECUTED`: KD-SWEEP-CRON-OLDER-KEY, -OLDER-MEMBER, -SAME-TIME-KEY,
           #   -SAME-TIME-MEMBER, -SUBMITTED, -EDITED, -WINDOW, -EDITED-WINDOWS, -NEW-KEY, -WORKER-WRITE) and test_key_link_race.sql
           #   8 -> 9 (KR9), so ARMS_FLOOR 888 -> 899.
+          # Re-measured 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224056200), no file joined:
+          #   test_key_lifecycle_tombstone.sql 93 -> 99 (`ALL 99 ARMS EXECUTED`: KD-SWEEP-CRON-BLOCKED, -BLOCKED-REPORT, -OWNER-CAP, -CAP-TURN, -KEY-INDEX, -NO-FULL-READ)
+          #   and test_key_link_race.sql 9 -> 13 (`ALL 13 ARMS EXECUTED`: KR10 to KR13, the statement timeout), so ARMS_FLOOR 925 -> 935, counted after the merge lines below.
           # Read off each file's own sentinel, never off this table.
-          #   test_key_lifecycle_tombstone.sql                93
-          #   test_key_link_race.sql                           9
+          #   test_key_lifecycle_tombstone.sql                99
+          #   test_key_link_race.sql                          13
+          #   test_strategy_owner_limits.sql                  24
           #   test_key_lifecycle_recompute.sql                45
           #   test_authenticated_dollar_columns_revoke.sql    19
           #   test_read_strategy_dollar_figures.sql           25
@@ -4571,16 +4577,32 @@ jobs:
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql),
           #   ONE file joined: test_direct_database_access.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`): the client roles reach only the
           #   rows and functions they need. SENTINEL_FLOOR 47 -> 48, ARMS_FLOOR 846 -> 860 (+14).
-          #   test_direct_database_access.sql                 14
+          #   test_direct_database_access.sql                 16
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000),
           #   ONE file joined: test_profiles_and_strategy_references.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`), and
           #   test_key_lifecycle_tombstone.sql grew 77 -> 82 (KD-CREDS-*). SENTINEL_FLOOR 48 -> 49, ARMS_FLOOR 860 -> 879 (+19).
-          #   test_profiles_and_strategy_references.sql        14
+          #   test_profiles_and_strategy_references.sql        13
           # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223050000_founder_intro_names_its_kind.sql): no file
           #   joined; test_contact_requests_insert_intro_authz.sql 15 -> 18. ARMS_FLOOR 879 -> 882 (+3).
           # Merged on top of 20261223050000 (+3 INTRO arms): 899 -> 902.
-          SENTINEL_FLOOR=50  # files declaring a sentinel
-          ARMS_FLOOR=902     # 16 + 8 + 11 + 6 + 14 + 8 + 6 + 22 + 5 + 8 + 13 + 18 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 93 + 45 + 14 + 14 + 9
+          # Re-measured 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql),
+          #   no file joined: test_bridge_outcomes_decision_delete_cascade.sql grew 8 -> 12 (OD9 to OD12). ARMS_FLOOR 902 -> 906 (+4).
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030), one file joined: test_strategy_owner_limits.sql, NEW, 18 arms, and test_direct_database_access.sql 14 -> 15, so SENTINEL_FLOOR 50 -> 51 and ARMS_FLOOR 906 -> 925.
+          # Re-measured 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261224056040_approval_names_the_review_it_saw.sql): no file joined; test_strategy_owner_limits.sql 18 -> 24. ARMS_FLOOR 925 -> 931 (+6).
+          # Merged on top of 20261224056040 (test_strategy_owner_limits.sql 18 -> 24): 931 -> 941.
+          # Re-measured 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql),
+          #   no file joined: test_bridge_outcome_deltas_derived.sql grew 14 -> 16 (W2, Q1). ARMS_FLOOR 941 -> 943 (+2).
+          # Re-measured 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056600_intro_requests_written_by_the_server.sql),
+          #   no file joined: test_contact_requests_insert_intro_authz.sql 18 -> 9 and test_profiles_and_strategy_references.sql 14 -> 13,
+          #   because the policy they tested is gone. ARMS_FLOOR 943 -> 933 (-10).
+          # Re-measured 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql),
+          #   ONE file joined: test_internal_columns_and_unused_rules.sql, NEW, 5 arms (`ALL 5 ARMS EXECUTED`): the client roles do not
+          #   read eleven internal columns, and two unused access rules stay gone. SENTINEL_FLOOR 51 -> 52, ARMS_FLOOR 933 -> 938 (+5).
+          #   test_internal_columns_and_unused_rules.sql       5
+          # Re-measured 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql): no file
+          #   joined; test_direct_database_access.sql 15 -> 16 (CR-NOTE). ARMS_FLOOR 938 -> 939 (+1).
+          SENTINEL_FLOOR=52  # files declaring a sentinel
+          ARMS_FLOOR=939     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 35 + 10 + 25 + 19 + 99 + 45 + 16 + 13 + 13 + 24 + 5
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
@@ -5881,6 +5903,7 @@ jobs:
               e2e/reflow-sweep-authed.spec.ts \
               e2e/layout-narrow.spec.ts \
               e2e/svg-chart-parity.spec.ts \
+              e2e/factsheet-charts-width.spec.ts \
               e2e/target-size.spec.ts \
               e2e/no-clip-sweep.spec.ts \
               e2e/axe-app-wide.spec.ts \

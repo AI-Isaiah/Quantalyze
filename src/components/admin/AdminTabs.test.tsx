@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen, fireEvent, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import {
   AdminTabs,
@@ -24,8 +24,9 @@ import {
  * job (AdminTabs.tsx + admin/page.tsx with the new interfaces + .returns<>).
  */
 
+const refresh = vi.hoisted(() => vi.fn());
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({ refresh: vi.fn(), push: vi.fn() }),
+  useRouter: () => ({ refresh, push: vi.fn() }),
 }));
 
 // jsdom does not implement HTMLDialogElement.showModal()/close(); the reject
@@ -77,6 +78,7 @@ const STRAT: PendingStrategyRow = {
   strategy_types: ["Long-Only"],
   created_at: "2025-01-02T00:00:00Z",
   user_id: "u-1",
+  review_version: "version-shown",
   profiles: quantBob,
   strategy_analytics: [
     {
@@ -277,6 +279,83 @@ describe("AdminTabs — Strategy Review reject surfaces the server error (M-0378
     expect(screen.queryByText("Rejection failed.")).toBeNull();
     fetchMock.mockRestore();
   });
+
+  // Phase 315: a cancelled note stayed in the window and could be sent to the
+  // manager of the next strategy, and the window did not say which one it was about.
+  it.each([
+    ["Cancel", () => fireEvent.click(screen.getAllByText("Cancel").at(-1)!)],
+    ["the X", () => fireEvent.click(within(document.querySelector<HTMLElement>("dialog[open]")!).getByLabelText("Close"))],
+    // The browser closes the dialog on Escape and fires `close`.
+    ["Escape", () => fireEvent(document.querySelector("dialog[open]")!, new Event("close"))],
+  ])("names the strategy and its manager, and drops the note when the window closes with %s", async (_label, leave) => {
+    const user = userEvent.setup();
+    render(
+      <AdminTabs
+        introRequests={[]}
+        pendingStrategies={[
+          { ...STRAT, profiles: quantBob },
+          { ...STRAT, id: "st-3", name: "Gamma Strat", profiles: { display_name: "Quant Eve", email: "owner-eve@example.test" } },
+        ]}
+        pendingAllocators={[]}
+        pendingManagers={[]}
+      />,
+    );
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    const dialogText = () => document.querySelector("dialog[open]")!.textContent;
+
+    fireEvent.click(screen.getAllByText("Reject")[0]);
+    expect(dialogText()).toContain(
+      "You are sending back Beta Strat. Quant Bob (owner-bob@example.test) will see this note",
+    );
+    fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "About Beta" } });
+    leave();
+
+    fireEvent.click(screen.getAllByText("Reject")[1]);
+    expect(dialogText()).toContain(
+      "You are sending back Gamma Strat. Quant Eve (owner-eve@example.test) will see this note",
+    );
+    expect(screen.getByLabelText("Review note")).toHaveValue("");
+  });
+});
+
+describe("AdminTabs — an approval names the content the page showed (Phase 305)", () => {
+  it("sends the row's review_version, and shows the refusal when the strategy changed", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: "Reload the page and review it again." }),
+    } as unknown as Response);
+    renderTabs();
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    await user.click(screen.getAllByRole("button", { name: /^Approve/ })[0]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      id: "st-2",
+      action: "approve",
+      review_version: "version-shown",
+      figures_computed_at: "2025-01-02T00:00:00Z",
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Reload the page and review it again.");
+    fetchMock.mockRestore();
+  });
+
+  it("a rejection sends the version shown when the window opened, and shows the refusal", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: "Reload the page and review it again." }),
+    } as unknown as Response);
+    renderTabs();
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    fireEvent.click(screen.getAllByText("Reject")[0]);
+    const rejects = screen.getAllByText("Reject");
+    fireEvent.click(rejects[rejects.length - 1]);
+    expect(await screen.findByText("Reload the page and review it again.")).toBeInTheDocument();
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      action: "reject",
+      review_version: "version-shown",
+    });
+    fetchMock.mockRestore();
+  });
 });
 
 /**
@@ -342,6 +421,20 @@ describe("AdminTabs — owner line and intro-made count (170-06)", () => {
       expect(line?.textContent).not.toMatch(/Synced/);
       expect(line?.textContent).not.toMatch(/\b[0-9a-f]{8}\b/i);
     }
+  });
+
+  it("311: a note refused because the request changed says so in the dialog and loads the new state", async () => {
+    refresh.mockClear();
+    const message = "Request already resolved elsewhere. Refresh to see the latest status.";
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ error: message }, { status: 409 })));
+    render(
+      <AdminTabs introRequests={[INTRO]} pendingStrategies={[]} pendingAllocators={[]} pendingManagers={[]} />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: /note/i }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
+    expect((await screen.findByText(message)).closest("dialog")).not.toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
   });
 
   it("counts intro_made rows as intro made, not in progress", () => {
@@ -654,5 +747,136 @@ describe("AdminTabs - intro request date (D-11)", () => {
   it("prints the request date as 'Jan 1, 2025', not a locale string", () => {
     renderTabs();
     expect(screen.getByText("Jan 1, 2025")).toBeTruthy();
+  });
+});
+
+// Phase 311 D-09: no mail goes out, so the admin is the only one who can tell
+// the person. The refresh removes the row, so the note must outlive it.
+describe("AdminTabs - an action that sent no mail says so (311 D-09)", () => {
+  function mountAndAnswer(body: Record<string, unknown>) {
+    vi.spyOn(globalThis, "fetch").mockImplementation(
+      async () => new Response(JSON.stringify(body), { status: 200 }),
+    );
+    return renderTabs();
+  }
+
+  /** What router.refresh() leaves once the last pending row is gone. */
+  const EMPTY = (
+    <AdminTabs introRequests={[]} pendingStrategies={[]} pendingAllocators={[]} pendingManagers={[]} />
+  );
+
+  it.each([
+    ["Allocators", "Account approved. No email went out, so tell Carol Allocator (carol@example.test) yourself."],
+    ["Managers", "Account approved. No email went out, so tell Dave Manager (dave@example.test) yourself."],
+    ["Strategy Review", "Beta Strat approved. No email went out, so tell Quant Bob (owner-bob@example.test) yourself."],
+  ])("%s: approving names who to tell, and the note stays when the row goes", async (tab, note) => {
+    const user = userEvent.setup();
+    const { rerender } = mountAndAnswer({ success: true, email_warning: "x" });
+    await user.click(screen.getByRole("tab", { name: new RegExp(tab) }));
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    expect((await screen.findByRole("status")).textContent).toBe(note);
+    rerender(EMPTY);
+    expect(screen.getByText(/All caught up/)).toBeTruthy();
+    expect(screen.getByRole("status").textContent).toBe(note);
+  });
+
+  it("the note survives switching tab while the approval is in flight", async () => {
+    const user = userEvent.setup();
+    let answer: (res: Response) => void = () => {};
+    vi.spyOn(globalThis, "fetch").mockReturnValue(
+      new Promise<Response>((resolve) => {
+        answer = resolve;
+      }),
+    );
+    renderTabs();
+    await user.click(screen.getByRole("tab", { name: /Allocators/ }));
+    await user.click(screen.getByRole("button", { name: "Approve" }));
+    await user.click(screen.getByRole("tab", { name: /Managers/ }));
+    answer(new Response(JSON.stringify({ success: true, email_warning: "x" }), { status: 200 }));
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "Account approved. No email went out, so tell Carol Allocator (carol@example.test) yourself.",
+    );
+  });
+
+  it("a rejected strategy names the manager to tell", async () => {
+    const user = userEvent.setup();
+    mountAndAnswer({ success: true, email_warning: "x" });
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    fireEvent.click(screen.getAllByText("Reject")[0]);
+    const rejects = screen.getAllByText("Reject");
+    fireEvent.click(rejects[rejects.length - 1]);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "Beta Strat sent back. No email went out, so tell Quant Bob (owner-bob@example.test) yourself.",
+    );
+  });
+
+  it.each([
+    ["Intro made", "Intro made"],
+    ["Decline", "Intro declined"],
+  ])("intro action %s names the allocator to tell", async (button, done) => {
+    const user = userEvent.setup();
+    mountAndAnswer({ success: true, email_warning: "x" });
+    const action = screen
+      .getAllByRole("button", { name: button })
+      .at(-1) as HTMLElement;
+    await user.click(action);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      `${done}. No email went out, so tell Acme Capital yourself.`,
+    );
+  });
+
+  it("CONTROL: no note when the answer carries no warning", async () => {
+    const user = userEvent.setup();
+    mountAndAnswer({ success: true });
+    await user.click(screen.getByRole("tab", { name: /Allocators/ }));
+    const approve = screen.getByRole("button", { name: "Approve" });
+    await user.click(approve);
+    await vi.waitFor(() => expect((approve as HTMLButtonElement).disabled).toBe(false));
+    expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole("status")).toBeNull();
+  });
+});
+
+describe("AdminTabs — the same exchange account under another user (D-54)", () => {
+  async function openReview(account_note?: PendingStrategyRow["account_note"]) {
+    const user = userEvent.setup();
+    render(
+      <AdminTabs
+        introRequests={[]}
+        pendingStrategies={[{ ...STRAT, account_note }]}
+        pendingAllocators={[]}
+        pendingManagers={[]}
+      />,
+    );
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+  }
+
+  it("names the other users, neutrally, and leaves Approve open", async () => {
+    await openReview({
+      others: ["Second Login", null],
+      unknown: false,
+    });
+    expect(
+      screen.getByText(
+        /The same exchange account is also connected by Second Login, a user without a name\s*\. One person can have several logins\./,
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("says when the check failed, and leaves Approve open", async () => {
+    await openReview(null);
+    expect(screen.getByText(/We could not check whether another user has connected this exchange account/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("says when the account is not on record", async () => {
+    await openReview({ others: [], unknown: true });
+    expect(screen.getByText(/The exchange account of a key is not on record/)).toBeInTheDocument();
+  });
+
+  it("says nothing when nobody else has the account", async () => {
+    await openReview({ others: [], unknown: false });
+    expect(screen.queryByText(/exchange account/)).not.toBeInTheDocument();
   });
 });

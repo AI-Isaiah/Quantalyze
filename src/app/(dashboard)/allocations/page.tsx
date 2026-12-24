@@ -171,7 +171,7 @@ export default async function MyAllocationPage() {
     // `<main aria-label="Dashboard content">`, so a second <main> here is a
     // duplicate landmark (axe `landmark-no-duplicate-main`, WCAG best-practice).
     // Use a plain <div>; the chrome owns the single main landmark.
-    <div className="p-6 pb-20">
+    <div className="pb-20">
       <Suspense fallback={<div />}>
         {/* PR1 QA — page-level PageHeader removed in favor of the
             AllocationsTabs inline header (title + entity name + tabs +

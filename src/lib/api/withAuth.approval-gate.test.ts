@@ -167,6 +167,21 @@ describe("assertProfileApproved — direct unit test against the real helper", (
     expect(res).toBeNull();
   });
 
+  it("311: a failed read is a 503, never a 403 that says the account is not approved", async () => {
+    profileSelectMock.mockResolvedValue({
+      data: null,
+      error: { code: "57014", message: "canceling statement due to statement timeout" },
+    });
+    const actual = await vi.importActual<typeof import("./approval-gate")>(
+      "./approval-gate",
+    );
+    const { createClient } = await import("@/lib/supabase/server");
+    const supabase = await createClient();
+    const res = await actual.assertProfileApproved(supabase, TEST_USER.id);
+    expect(res?.status).toBe(503);
+    expect(await res?.json()).toEqual({ error: "Profile lookup failed" });
+  });
+
   it("returns 403 when the profile row is missing", async () => {
     profileSelectMock.mockResolvedValue({ data: null });
     const actual = await vi.importActual<typeof import("./approval-gate")>(

@@ -233,14 +233,15 @@ describe("FactsheetView - TradeFetchLine (D-06, D-10, F2)", () => {
     expect(tradeFetchLine(container)).toBeNull();
   });
 
-  it("placement: the next sibling after the series line, not inside the chip", () => {
+  it("placement: a data note after the series line, not in the date column", () => {
     const { container } = renderFactsheet(withFacts("2026-10-09T07:00:00Z", "okx"));
     const series = recencyLine(container);
     const line = tradeFetchLine(container);
     expect(series, "series line did not render").not.toBeNull();
     expect(line).not.toBeNull();
-    expect(series!.nextElementSibling).toBe(line);
-    expect(line!.parentElement).toBe(series!.parentElement);
+    expect(line!.closest('[data-testid="data-notes"]')).not.toBeNull();
+    expect(series!.compareDocumentPosition(line!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(series!.parentElement!.contains(line!)).toBe(false);
   });
 
   it("not hidden in print: neither the line nor an ancestor carries the no-print class", () => {

@@ -121,7 +121,7 @@ async function openComposedScenario(
 
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
@@ -198,7 +198,7 @@ test.describe("composed scenario — N-FOOT", () => {
 // Phase 201.1 D-06 / U-10 (POLISHRESIDUALS). The sticky bar's summary group was `flex-1`
 // (`flex: 1 1 0%`) inside a `flex-wrap` row, so the line-breaker counted it as 0px wide, the action
 // group (about 210px) always shared line one with it, and at 390px the summary was left about
-// 100px: "No material change yet." wrapped one word per line. A real basis (14rem) on the summary
+// 100px: the sentence wrapped one word per line. A real basis (14rem) on the summary
 // group makes the actions wrap to a second row at narrow widths and share the line at 768 and up.
 // The widths are spec-local: `VIEWPORTS` is shared with the authed reflow sweep (founder decision,
 // "390px floor") and is not edited here.
@@ -208,7 +208,8 @@ const FOOT_WRAP_VIEWPORTS: { id: string; width: number; height: number }[] = [
   { id: "V768", width: 768, height: 1024 },
   { id: "V1280", width: 1280, height: 800 },
 ];
-const FOOT_SENTENCE = "No material change yet.";
+// The composed book has no live allocation beside it (Phase 315 wording).
+const FOOT_SENTENCE = "No comparison yet.";
 // The bar sits inside the page's own gutters, and from md the sidebar takes its column too: at a
 // 768px viewport the bar is 396px wide, short of the ~482px a one-row bar needs (14rem summary +
 // gap + ~214px of actions + 32px padding). So 768 is a TWO-row width, not a one-row one. The
@@ -486,7 +487,7 @@ async function openComposedBookScenario(page: Page): Promise<void> {
 
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
@@ -661,7 +662,7 @@ test.describe("constituent rows — N-SCN", () => {
   );
 
   for (const vp of VIEWPORTS.filter((v) => v.width < MD_PX)) {
-    test(`${vp.id}: Strategies and weights scrolls inside itself and the page does not`, async ({
+    test(`${vp.id}: every weight field is in view and nothing scrolls sideways`, async ({
       page,
     }) => {
       test.setTimeout(120_000);
@@ -672,7 +673,16 @@ test.describe("constituent rows — N-SCN", () => {
         region,
         `${vp.id}: Strategies and weights region missing`,
       ).toBeVisible({ timeout: 10_000 });
-      await assertScrollsInside(region, `${vp.id} Strategies and weights`);
+      // Phase 315: the rows wrap. They used to scroll, which hid the weight fields.
+      const box = await boxOf(region, `${vp.id} Strategies and weights`);
+      const fields = region.locator('input[type="number"]');
+      const count = await fields.count();
+      expect(count, `${vp.id}: no weight fields found`).toBeGreaterThan(0);
+      for (let i = 0; i < count; i++) {
+        const b = await boxOf(fields.nth(i), `${vp.id} weight field ${i}`);
+        expect(b.x, `${vp.id}: field ${i} starts left of the card`).toBeGreaterThanOrEqual(box.x - 1);
+        expect(b.x + b.width, `${vp.id}: field ${i} is cut`).toBeLessThanOrEqual(box.x + box.width + 1);
+      }
       await assertNoReflow(page, ALLOC_ANCHOR);
     });
   }
@@ -757,8 +767,8 @@ const WRITE_CONTROLS = [
   "Recompute now",
   "Edit mandate",
   "Send intro",
-  "KEEP",
-  "SKIP",
+  "Keep",
+  "Skip",
 ] as const;
 
 // 2026-10-09 Phase 170.7: /strategies is the shared StrategyTable now; the card geometry these measured (CR-01 name over controls, GC-02 stacking, WR-02 overlong names) is replaced by "/strategies — MYSTRATTABLE phones" and "/strategies — MYSTRATTABLE wide"
@@ -2610,9 +2620,8 @@ test.describe("/discovery — SC6-DISCOVERY unpinned", () => {
 
         // ... and absent at the scroll end, where Simulate Impact must be
         // inside the region, the element at its own centre, and not under the
-        // fade. The fade is located STRUCTURALLY (the aria-hidden ancestor div
-        // of the hint text), so this can fail on markup that predates any
-        // test id.
+        // fade. The fade is found by its test id: the hint text stands below the
+        // table, outside it.
         await collect("hint absent at the scroll end (D-02)", async () => {
           await region.evaluate((el) => {
             el.scrollLeft = el.scrollWidth;
@@ -2648,20 +2657,9 @@ test.describe("/discovery — SC6-DISCOVERY unpinned", () => {
               r.left + r.width / 2,
               r.top + r.height / 2,
             );
-            // The fade: the closest aria-hidden div around the hint text.
-            let fade: HTMLElement | null = null;
-            const walker = document.createTreeWalker(
-              document.body,
-              NodeFilter.SHOW_TEXT,
+            const fade = document.querySelector<HTMLElement>(
+              '[data-testid="strategy-table-scroll-cue"]',
             );
-            for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-              if ((n.textContent ?? "").includes("Scroll for more columns")) {
-                fade = n.parentElement!.closest<HTMLElement>(
-                  'div[aria-hidden="true"]',
-                );
-                break;
-              }
-            }
             let fadeHit = false;
             if (fade) {
               const f = fade.getBoundingClientRect();
@@ -3100,7 +3098,7 @@ const SHARED_EMITTERS: SvgTextEmitterDef[] = [
 ];
 
 const COMPOSER_EMITTERS: SvgTextEmitterDef[] = [
-  { key: "brush", selector: '[aria-label="Master timeline brush"] svg' },
+  { key: "brush", selector: '[aria-label="Timeline"] svg' },
   {
     key: "quantile-box",
     selector: `svg[aria-label="Quantile box plot for the strategy's daily return distribution"]`,
@@ -3145,11 +3143,13 @@ const COMPOSER_LONG_EMITTERS: SvgTextEmitterDef[] = [
 
 // Floors are the counts measured on the local-stack lane at V390, V640 and V1280 (the minimum over
 // the three; they differ only for return-quantiles, which draws fewer y ticks on the mobile arm).
-// The Overview does not mount ReturnQuantiles.
+// The Overview does not mount ReturnQuantiles. Phase 313: the end-of-year legend is page text now, so
+// its names no longer count here, and the time-series floors are lower (102 -> 90, long book 129 -> 113):
+// a chart drawn at its real width thins its dates by room and leaves out a label that would touch another or does not fit its band.
 const OVERVIEW_REQUIRED: RequiredEmitter[] = [
-  { key: "eoy-legend", minTexts: 3 },
+  { key: "eoy-legend", minTexts: 2 },
   { key: "heatmap-months", minTexts: 15 },
-  { key: "timeseries-y", minTexts: 102 },
+  { key: "timeseries-y", minTexts: 90 },
 ];
 
 const COMPOSER_REQUIRED: RequiredEmitter[] = [
@@ -3158,7 +3158,7 @@ const COMPOSER_REQUIRED: RequiredEmitter[] = [
   { key: "rolling-sharpe", minTexts: 2, minXAxisTexts: 2 },
   { key: "rolling-volatility", minTexts: 2, minXAxisTexts: 2 },
   { key: "rolling-sortino", minTexts: 2, minXAxisTexts: 2 },
-  { key: "eoy-legend", minTexts: 5 },
+  { key: "eoy-legend", minTexts: 3 },
   { key: "heatmap-months", minTexts: 30 },
   { key: "return-quantiles", minTexts: 4 },
   { key: "timeseries-y", minTexts: 41 },
@@ -3173,10 +3173,10 @@ const COMPOSER_REQUIRED: RequiredEmitter[] = [
 // rolling charts (fewer x ticks), where the V390 count is the minimum. The Overview does not mount
 // the brush, the quantile box, the rolling charts nor ReturnQuantiles.
 const OVERVIEW_LONG_REQUIRED: RequiredEmitter[] = [
-  { key: "eoy-values", minTexts: 8, textPattern: EOY_SIX_DIGIT_PATTERN },
+  { key: "eoy-values", minTexts: 6, textPattern: EOY_SIX_DIGIT_PATTERN },
   { key: "heatmap-2023", minTexts: 15, textPattern: JAN_PATTERN },
   { key: "heatmap-months", minTexts: 15 },
-  { key: "timeseries-y", minTexts: 129 },
+  { key: "timeseries-y", minTexts: 113 },
 ];
 
 const COMPOSER_LONG_REQUIRED: RequiredEmitter[] = [
@@ -3185,7 +3185,7 @@ const COMPOSER_LONG_REQUIRED: RequiredEmitter[] = [
   { key: "rolling-sharpe", minTexts: 9, minXAxisTexts: 4 },
   { key: "rolling-volatility", minTexts: 9, minXAxisTexts: 4 },
   { key: "rolling-sortino", minTexts: 9, minXAxisTexts: 4 },
-  { key: "eoy-values", minTexts: 5, textPattern: EOY_SIX_DIGIT_PATTERN },
+  { key: "eoy-values", minTexts: 3, textPattern: EOY_SIX_DIGIT_PATTERN },
   { key: "heatmap-2023", minTexts: 15, textPattern: JAN_PATTERN },
   { key: "heatmap-months", minTexts: 15 },
   { key: "return-quantiles", minTexts: 4 },
@@ -3293,7 +3293,7 @@ async function openNarrowComposer(
   });
   await page.click('button:has-text("Browse strategies")');
   await expect(
-    page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+    page.getByRole("dialog", { name: "Browse strategies" }),
   ).toBeVisible({ timeout: 5_000 });
   await page.fill('input[placeholder="Search by name or codename"]', fixtureName);
   const fixtureAdd = page.locator(`[data-testid="browse-add-${fixtureId}"]`);
@@ -3305,7 +3305,7 @@ async function openNarrowComposer(
     timeout: 10_000,
   });
   await expect(
-    page.locator('[aria-label="Master timeline brush"]'),
+    page.locator('[aria-label="Timeline"]'),
     "composed factsheet charts did not mount",
   ).toBeVisible({ timeout: 20_000 });
 }
@@ -3331,7 +3331,7 @@ async function expandAll(page: Page, surface: Surface): Promise<void> {
         })
         .toBeGreaterThanOrEqual(2);
     }
-    await waitForStableWidth(page, '[aria-label="Master timeline brush"] svg');
+    await waitForStableWidth(page, '[aria-label="Timeline"] svg');
   } else {
     await waitForStableWidth(page, `${EQUITY_ROOT} ${EQUITY_SVG}`);
   }
@@ -3537,6 +3537,26 @@ test.describe("/allocations charts — NARROWCHARTS", () => {
         emitters: COMPOSER_EMITTERS,
         required: COMPOSER_REQUIRED,
       });
+    });
+  }
+
+  // Beside the 260 px sidebar a 1024 px screen has no room for a chart column and the metrics rail.
+  // The split was decided by the screen's width, which left the charts 135 px.
+  for (const surface of ["overview", "composer"] as const) {
+    test(`V1024 ${surface}: charts keep a readable width beside the sidebar`, async ({ page }) => {
+      test.setTimeout(150_000);
+      await openSurface(page, surface, { width: 1024, height: 800 });
+      await expect(page.locator('nav[aria-label="Primary"]'), "the sidebar is shown at this width").toBeVisible();
+      const chartWidth = async () => (await page.locator("#factsheet-main figure").first().boundingBox())?.width ?? 0;
+      const stacked = await chartWidth();
+      console.log(`NARROWCHARTS V1024 ${surface} first chart ${stacked} px wide`);
+      expect(stacked, "px of the first chart, metrics below it").toBeGreaterThanOrEqual(480);
+      // 1280 px minus a Windows scrollbar: still two columns, with a usable chart. Stacked, the
+      // chart would take the whole content width there (about 940 px), so 480 tells them apart.
+      await page.setViewportSize({ width: 1263, height: 800 });
+      await expect.poll(chartWidth, { message: "px of the first chart, metrics beside it" }).toBeLessThan(480);
+      console.log(`NARROWCHARTS V1263 ${surface} first chart ${await chartWidth()} px wide`);
+      expect(await chartWidth()).toBeGreaterThanOrEqual(340);
     });
   }
 

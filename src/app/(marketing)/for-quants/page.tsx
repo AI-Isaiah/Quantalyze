@@ -1,17 +1,14 @@
 import Link from "next/link";
 import type { Metadata } from "next";
-import {
-  FactsheetPreview,
-  type FactsheetPreviewMetric,
-} from "@/components/strategy/FactsheetPreview";
+import { FactsheetPreview } from "@/components/strategy/FactsheetPreview";
 import {
   EXCHANGE_LIST,
   KEY_STORAGE_LINK,
   KEY_STORAGE_SENTENCE,
   LISTING_COST_SENTENCE,
 } from "@/lib/status-surface-copy";
-import type { TermKey } from "@/lib/glossary";
 import { ForQuantsCtas } from "./ForQuantsCtas";
+import { SAMPLE_CAPTION, SAMPLE_CURVE, SAMPLE_METRICS } from "./sample-factsheet";
 
 /**
  * `/for-quants` — public landing page targeting institutional crypto
@@ -53,37 +50,13 @@ export const metadata: Metadata = {
   },
   robots: { index: true, follow: true },
   openGraph: {
-    title: "For Crypto Quant Teams | Quantalyze",
+    title: "For Crypto Quant Teams — Quantalyze",
     description:
       "List a verified track record without exposing trading permissions.",
     url: "/for-quants",
     type: "website",
   },
 };
-
-// Seeded demo data for the Factsheet Sample block. Synthetic equity
-// path: ~68% total return over 30 buckets with one shallow drawdown —
-// keep the shape recognizable if a future editor tunes it.
-//
-// Phase 201 plan 22 (D-02): each registered label carries its glossary key in `term`. This page
-// is a static marketing sample outside the covered-surface list, and `FactsheetPreview` (another
-// plan's file) does not read `term` yet, so the key is carried for it and nothing renders it:
-// the sample's labels do not explain themselves today.
-type SampleMetric = FactsheetPreviewMetric & { term?: TermKey };
-const SAMPLE_METRICS: SampleMetric[] = [
-  { label: "CAGR", term: "cagr", value: "+24.3%", qualifier: "Strong" },
-  { label: "Sharpe", term: "sharpe", value: "1.82", qualifier: "Strong" },
-  { label: "Sortino", term: "sortino", value: "2.46", qualifier: "Strong" },
-  { label: "Max Drawdown", term: "max_drawdown", value: "-14.2%", qualifier: "Moderate" },
-  { label: "Volatility", term: "volatility", value: "12.8%" },
-  { label: "Cumulative Return", value: "+158.4%" },
-];
-
-const SAMPLE_SPARKLINE = [
-  1.0, 1.02, 1.01, 1.04, 1.07, 1.05, 1.09, 1.12, 1.11, 1.16, 1.19, 1.22, 1.18,
-  1.24, 1.28, 1.31, 1.27, 1.33, 1.38, 1.42, 1.39, 1.45, 1.49, 1.53, 1.5, 1.56,
-  1.61, 1.58, 1.63, 1.68,
-];
 
 export default function ForQuantsPage() {
   // Static page — no server-side auth round-trip. <ForQuantsCtas>
@@ -224,7 +197,7 @@ export default function ForQuantsPage() {
           </h2>
           <p className="mt-3 max-w-2xl text-text-secondary">
             From read-only key to verified listing in one session. Founder
-            reviews within 24 hours.
+            reviews within 48 hours.
           </p>
 
           {/* A11Y-01 (Phase 48): a <dl> may directly contain only <dt>/<dd>
@@ -270,12 +243,12 @@ export default function ForQuantsPage() {
 
           <div className="mt-10">
             <FactsheetPreview
-              strategyName="Alpha Codename"
+              strategyName="Sample strategy"
               subtitle="SMA crossover · BTC, ETH"
               metrics={SAMPLE_METRICS}
-              sparklineReturns={SAMPLE_SPARKLINE}
-              computedAt={null}
-              sampleLabel="Sample Strategy (Demo Data) — yours replaces this when you connect your API key."
+              sparklineReturns={SAMPLE_CURVE}
+              verificationState="sample"
+              sampleLabel={SAMPLE_CAPTION}
             />
           </div>
         </div>

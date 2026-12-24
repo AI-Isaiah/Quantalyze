@@ -85,6 +85,7 @@ function humanizeIntroError(status: number | null, code: string | null = null): 
   if (status === 401) return "You are signed out. Sign in again to request this intro.";
   if (status === 403) return "You don't have permission to request this intro.";
   if (status === 400) return "Couldn't request intro — please reload and retry.";
+  if (status === 404) return "This strategy is not available for an introduction.";
   return "Couldn't reach the server — retry shortly.";
 }
 
@@ -108,7 +109,7 @@ export function ReplacementCard({ candidate, replacementFor }: ReplacementCardPr
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           strategy_id: candidate.strategy_id,
-          message: `Suggested replacement for strategy ${replacementFor}. Composite score: ${formatFixedSigned(candidate.composite_score, { dp: 2 })}.`,
+          message: "I am looking at your strategy as a replacement for one I hold today.",
           source: "bridge",
           replacement_for: replacementFor,
         }),

@@ -141,6 +141,10 @@
  * rows), each now reading `?from=strategies`. The fixture was NOT regenerated and the test still has
  * no write or update path. `strategy-table-default-mounts.json` did not move.
  *
+ * NEXT SURGICAL EDIT 2026-12-23 (Phase 312 UIKIT): class strings of three shared parts in BOTH
+ * fixtures, and nothing else moved: `Badge` (4px caps form, one amber tint), `Term` and `Button`
+ * (solid focus ring; the small button's 44px touch height). Substituted by hand, not regenerated.
+ *
  * NEXT SURGICAL EDIT 2026-11-11 (Phase 201 plan 16, D-01, U-06): ONE class of hunk in BOTH fixtures,
  * the two plain headers, and nothing else moved. "Return curve" and "Underwater" were a hover-only
  * Tooltip around the label (`<span class="relative inline-flex"><span>LABEL</span></span>`) and are
@@ -176,6 +180,12 @@
  * nothing else moved. The tab list still sets `outline: none`; jsdom 31 writes that declaration back
  * out as `outline: medium` (both are the initial value, style `none`). Edited BY HAND, 1 occurrence.
  * The fixture was NOT regenerated.
+ *
+ * NEXT SURGICAL EDIT 2026-12-23 (Phase 315): two classes of hunk, by hand, nothing else moved and
+ * the fixture was NOT regenerated: the search input gains `aria-label="Search strategies"` (3, one
+ * per mount), and the two view buttons gain `aria-pressed` (2 + 2, the mounts with a view switch).
+ * In the owner-list fixture only, a third class: the Actions header (3) and cells (9) gain the `xl:`
+ * classes that pin them to the right edge. The default mounts pass no `managerRows` and do not move.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

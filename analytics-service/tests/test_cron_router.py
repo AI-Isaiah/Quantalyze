@@ -2675,6 +2675,50 @@ class TestC0193ValidationCache:
             )
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("answer", "code"),
+        [
+            ({"readOnly": "1", "permissions": {"Spot": ["SpotTrade"]}}, None),
+            ({"readOnly": "0", "permissions": {"Spot": ["SpotTrade"]}}, "TRADE_SCOPE"),
+            ({"readOnly": "0", "permissions": {"Options": ["OptionsTrade"]}}, "TRADE_SCOPE"),
+            ({"readOnly": "0", "permissions": {"Wallet": ["Withdraw"]}}, "WITHDRAW_SCOPE"),
+            ({}, "PROBE_FAILED"),
+        ],
+    )
+    async def test_a_stored_key_that_can_write_is_logged_and_keeps_syncing(
+        self,
+        answer: dict[str, Any],
+        code: str | None,
+        caplog: pytest.LogCaptureFixture,
+    ):
+        """Runs the REAL `validate_key_permissions` on a made-up Bybit answer. It
+        returns valid=True for a key that can write, which the older tests here
+        never hand in, so the nightly re-check looked covered and was not."""
+        mock_supabase = MagicMock()
+        mock_supabase.rpc.return_value.execute.return_value = MagicMock(data=1)
+        fetch = AsyncMock(return_value=[{"id": "t1"}])
+        ex = AsyncMock()
+        ex.id = "bybit"
+        ex.fetch_balance = AsyncMock(return_value={"info": {}})
+        ex.private_get_v5_user_query_api = AsyncMock(return_value={"retCode": 0, "result": answer})
+        key_row = {**_make_key_row(strategy_ids=["strat-A"]), "exchange": "bybit"}
+
+        with patch.object(cron_mod, "get_supabase", return_value=mock_supabase), \
+             patch.object(cron_mod, "decrypt_credentials", return_value=("k", "s", None)), \
+             patch.object(cron_mod, "create_exchange", return_value=ex), \
+             patch.object(cron_mod, "fetch_all_trades", fetch), \
+             patch.object(cron_mod, "fetch_usdt_balance", AsyncMock(return_value=None)), \
+             patch.object(cron_mod, "parse_since_ms", return_value=None), \
+             caplog.at_level("WARNING"):
+            await cron_mod._sync_single_key(key_row, kek=b"x" * 32)
+
+        # The key still syncs and is never switched off.
+        fetch.assert_awaited_once()
+        updates = mock_supabase.table.return_value.update.call_args_list
+        assert not any(c.args[0].get("is_active") is False for c in updates)
+        assert ("not confirmed read-only" in caplog.text.replace("\n", " ")) is (code is not None)
+
+    @pytest.mark.asyncio
     async def test_C0193_expired_entry_revalidates(self, monkeypatch):
         """Once the TTL elapses, the next sync MUST re-validate. We
         shrink the TTL to 0 so any positive monotonic delta evicts the

@@ -2,6 +2,7 @@ import { type NextRequest, NextResponse } from "next/server";
 import { createServerClient } from "@supabase/ssr";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { safeRedirectPath } from "@/lib/routing/role-home";
+import { ROUTE_CONTRACT_MANIFEST } from "@/lib/routing/route-contract-manifest";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 // audit-2026-05-07 C-0144 + C-0150: `isAdmin(email)` is no longer used by
 // the proxy gate (see admin-route block below). Page-level `isAdminUser` is
@@ -17,7 +18,7 @@ import { NO_STORE_HEADERS } from "@/lib/api/headers";
 // would be bounced to the dashboard mid-reset. /forgot-password is NOT
 // bounce-exempt: an already-authed user landing there bounces to the dashboard,
 // matching /login + /signup.
-const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password", "/reset-password", "/api/health", "/strategy", "/factsheet", "/api/factsheet", "/api/og/factsheet", "/browse", "/api/keys", "/api/trades", "/api/verify-strategy", "/api/alert-digest", "/portfolio-pdf", "/scenario-share", "/factsheet-share", "/api/benchmark/btc", "/legal", "/for-quants", "/api/for-quants-lead", "/security", "/contact", "/home"];
+const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password", "/reset-password", "/api/health", "/strategy", "/factsheet", "/api/factsheet", "/api/og/factsheet", "/browse", "/api/keys", "/api/verify-strategy", "/api/alert-digest", "/portfolio-pdf", "/scenario-share", "/factsheet-share", "/api/benchmark/btc", "/legal", "/for-quants", "/api/for-quants-lead", "/security", "/contact", "/home"];
 // 51-REVIEW (red-team): /api/health is a documented public liveness probe, but
 // it was NOT in PUBLIC_ROUTES — the proxy session gate runs BEFORE the route
 // handler, so an unauthenticated uptime/ops probe got 307→login instead of
@@ -32,6 +33,21 @@ const PUBLIC_ROUTES = ["/login", "/signup", "/forgot-password", "/reset-password
 // data reaches an anonymous caller; an unpublished or unknown id renders the
 // generic card.
 const ADMIN_ROUTES = ["/admin", "/api/admin"];
+
+// The first path segment of every page, moved page and handler. It only decides
+// which message a signed-out visitor gets, never whether an address opens.
+const KNOWN_ROOTS = new Set(
+  ROUTE_CONTRACT_MANIFEST.flatMap((e) => [e.route, e.redirectFrom ?? e.route]).map(
+    (route) => route.split("/")[1],
+  ),
+);
+
+/**
+ * Where a signed-out request for a wrong address is sent: nothing answers it, so
+ * Next shows the not-found page. A folder that starts with an underscore is never
+ * a route (Next's private folders).
+ */
+export const NO_SUCH_PAGE = "/_no-such-page";
 
 export async function proxy(request: NextRequest) {
   // Vercel Cron orchestrator + manual ops POSTs to /api/cron/* arrive without
@@ -90,6 +106,12 @@ export async function proxy(request: NextRequest) {
 
   const isApiRoute = path.startsWith("/api/");
   if (!session && !isPublicRoute && !isAuthCallbackRoute) {
+    // A wrong address: a sign-in form would promise a page that does not exist.
+    // The requested address is never passed on, so a real route that is missing
+    // from the manifest says "not found" here and does not open.
+    if (!KNOWN_ROOTS.has(path.split("/")[1])) {
+      return NextResponse.rewrite(new URL(NO_SUCH_PAGE, request.url));
+    }
     // A fetch follows a redirect and reads the login page as a 200, so a screen
     // says "saved" when nothing was. An API call gets a 401 it can recognise. A
     // browser that opens an API URL as a page (the alert email's link) sends
@@ -101,8 +123,12 @@ export async function proxy(request: NextRequest) {
         { status: 401, headers: NO_STORE_HEADERS },
       );
     }
-    const url = request.nextUrl.clone();
-    url.pathname = "/login";
+    const url = new URL("/login", request.url);
+    // The sign-in page sends the reader on to this address and says why it is
+    // asking. An API address is a machine's: nobody is sent back to it.
+    if (!isApiRoute) {
+      url.searchParams.set("redirect", path + request.nextUrl.search);
+    }
     return NextResponse.redirect(url);
   }
 
@@ -203,10 +229,10 @@ export async function proxy(request: NextRequest) {
       const safePath =
         safeRedirectPath(request.nextUrl.searchParams.get("redirect")) ??
         ROLE_HOME_ROUTE;
-      const url = request.nextUrl.clone();
-      url.pathname = safePath;
-      url.searchParams.delete("redirect");
-      return NextResponse.redirect(url);
+      // `safePath` can carry a query (`/compare?ids=...`), so it is resolved as
+      // an address, the way `safeRedirectPath` judged it. Written into
+      // `pathname`, its `?` would be escaped.
+      return NextResponse.redirect(new URL(safePath, request.url));
     }
   }
 
@@ -236,8 +262,9 @@ export const config = {
     // security.txt + the downloadable security packet PDF). The .txt bypass is
     // intentionally scoped to (security.txt|robots.txt) — a broad `.*\.txt$`
     // pattern would let any unknown .txt path bypass auth. /unknown.txt stays
-    // guarded after this change. Next.js 16 rejects capturing groups in the
+    // guarded after this change. /sitemap.xml is skipped the same way (Phase 314): without
+    // it a crawler was sent to /login. Next.js 16 rejects capturing groups in the
     // matcher source, so the alternation uses the non-capturing `(?:…)` form.
-    "/((?!_next/static|_next/image|favicon.ico|\\.well-known/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|pdf)$|(?:security|robots)\\.txt$).*)",
+    "/((?!_next/static|_next/image|favicon.ico|\\.well-known/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|pdf)$|(?:security|robots)\\.txt$|sitemap\\.xml$).*)",
   ],
 };

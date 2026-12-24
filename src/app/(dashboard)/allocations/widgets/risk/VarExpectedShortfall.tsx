@@ -16,7 +16,7 @@ import { CVAR_MIN_OBS } from "@/lib/figure-conventions";
 //
 // Computes Value at Risk (95%, 99%) and Expected Shortfall (CVaR 95%)
 // from portfolio composite weighted daily returns. Renders three large
-// numbers with labels and a horizontal bar with green/yellow/red risk zones.
+// numbers with labels and names the risk zone the VaR falls in.
 // ---------------------------------------------------------------------------
 
 /** Map a VaR value to a zone for the bar indicator. */
@@ -27,11 +27,11 @@ function riskZone(var95: number): "green" | "yellow" | "red" {
   return "red";
 }
 
-const ZONE_COLORS = {
-  green: "#15803D",
-  yellow: "#CA8A04",
-  red: "#DC2626",
-} as const;
+const ZONES = [
+  { zone: "green", label: "Low", bar: "bg-positive", text: "text-positive" },
+  { zone: "yellow", label: "Medium", bar: "bg-warning", text: "text-warning" },
+  { zone: "red", label: "High", bar: "bg-negative", text: "text-negative" },
+] as const;
 
 /**
  * Phase 170.6 (D-03, W-B): a VaR / CVaR figure is red only when the value it PRINTS (`formatPercent`,
@@ -39,7 +39,7 @@ const ZONE_COLORS = {
  * (DESIGN.md `--color-text-primary`), not green: a positive VaR is not a gain to celebrate.
  */
 function figureColor(v: number | null): string {
-  return signTone(v, 2, 100) === "negative" ? ZONE_COLORS.red : "var(--color-text-primary)";
+  return signTone(v, 2, 100) === "negative" ? "var(--color-negative)" : "var(--color-text-primary)";
 }
 
 function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidgetProps) {
@@ -66,8 +66,7 @@ function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidg
   if (var95 === 0 && var99 === 0 && (es95 === null || es95 === 0)) {
     return (
       <div
-        className="flex h-full items-center justify-center text-sm"
-        style={{ color: "#64748B" }}
+        className="flex h-full items-center justify-center text-small text-text-muted"
       >
         Insufficient return data for VaR calculation
       </div>
@@ -89,8 +88,7 @@ function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidg
             {formatPercent(var95)}
           </div>
           <div
-            className="mt-1 font-sans text-fixed-11 font-medium uppercase tracking-wider"
-            style={{ color: "#64748B" }}
+            className="mt-1 text-micro font-mono uppercase tracking-[0.14em] text-text-muted"
           >
             <Term k="var_95">VaR 95%</Term>
           </div>
@@ -103,8 +101,7 @@ function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidg
             {formatPercent(var99)}
           </div>
           <div
-            className="mt-1 font-sans text-fixed-11 font-medium uppercase tracking-wider"
-            style={{ color: "#64748B" }}
+            className="mt-1 text-micro font-mono uppercase tracking-[0.14em] text-text-muted"
           >
             VaR 99%
           </div>
@@ -117,16 +114,14 @@ function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidg
             {formatPercent(es95)}
           </div>
           <div
-            className="mt-1 font-sans text-fixed-11 font-medium uppercase tracking-wider"
-            style={{ color: "#64748B" }}
+            className="mt-1 text-micro font-mono uppercase tracking-[0.14em] text-text-muted"
           >
             <Term k="cvar_95">CVaR 95%</Term>
           </div>
           {/* SFH #8: a null ES95 here is the CVaR floor alone (the n<10 state returned above), so name it. */}
           {es95 === null && (
             <div
-              className="mt-0.5 font-sans text-fixed-10 italic"
-              style={{ color: "#64748B" }}
+              className="mt-0.5 text-caption text-text-muted"
               data-testid="cvar-floor-note"
             >
               Needs {CVAR_MIN_OBS} observations
@@ -135,30 +130,22 @@ function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidg
         </div>
       </div>
 
-      {/* Risk zone bar */}
-      <div className="px-1">
-        <div className="flex gap-0.5 overflow-hidden rounded" style={{ height: 8 }}>
-          <div className="flex-1" style={{ backgroundColor: "#15803D" }} />
-          <div className="flex-1" style={{ backgroundColor: "#CA8A04" }} />
-          <div className="flex-1" style={{ backgroundColor: "#DC2626" }} />
-        </div>
-        <div className="mt-1.5 flex items-center justify-between">
-          <span className="font-sans text-fixed-10" style={{ color: "#64748B" }}>
-            Low risk
-          </span>
-          <span
-            className="rounded px-2 py-0.5 font-sans text-fixed-10 font-semibold uppercase"
-            style={{
-              color: ZONE_COLORS[zone],
-              backgroundColor: `${ZONE_COLORS[zone]}14`,
-            }}
-          >
-            {zone}
-          </span>
-          <span className="font-sans text-fixed-10" style={{ color: "#64748B" }}>
-            High risk
-          </span>
-        </div>
+      {/* The zone the 95% VaR falls in is filled; the others stay on the track. */}
+      <div className="grid grid-cols-3 gap-0.5 text-center text-caption">
+        {ZONES.map((z) => {
+          const current = z.zone === zone;
+          return (
+            <div key={z.zone}>
+              <div className={`h-2 ${current ? z.bar : "bg-track"}`} />
+              <p
+                aria-current={current ? "true" : undefined}
+                className={`mt-1.5 ${current ? `font-medium ${z.text}` : "text-text-muted"}`}
+              >
+                {z.label}
+              </p>
+            </div>
+          );
+        })}
       </div>
     </div>
   );

@@ -426,6 +426,9 @@ export type AuditAction =
   // the union-s first semicolon.)
   | "strategy.ownership_mark"
   | "strategy.rename"
+  // Phase 315: details_update = the owner saved the edit form. An owner can restate the AUM of a
+  // published strategy with no new review, so the stated figures are attributed here.
+  | "strategy.details_update"
   // --- Phase 164 / SHARE-01 + SHARE-03: the strategy share capability ------
   // share.mint = the owner minted OR REUSED the share link for one of their
   // own strategies. share.revoke = the owner killed every previously-copied
@@ -470,7 +473,6 @@ export type AuditAction =
   // entity_id = the marked api_keys.id, metadata = venue and the holder key
   // id, never the account id. Emitted once per transition into duplicate.
   | "api_key.account_duplicate_detected"
-  | "trades.upload"
   | "admin.partner_import"
   // --- /review follow-up (T4-C1 + T4-M6) ------------------------------
   | "lead.process"
@@ -682,6 +684,7 @@ export const AUDIT_ACTION_ENTITY_TYPE_MAP = {
   // Phase 150 / OWN-03 — entity_id is the strategies id for both.
   "strategy.ownership_mark": "strategy",
   "strategy.rename": "strategy",
+  "strategy.details_update": "strategy",
   // Phase 164 / SHARE-01 + SHARE-03 — entity_id is the strategies id for both.
   // `strategy` and not a `strategy_share` entity_type on purpose: the share row
   // is an attribute of the strategy from the audit trail's point of view, its
@@ -690,8 +693,7 @@ export const AUDIT_ACTION_ENTITY_TYPE_MAP = {
   "strategy.share.mint": "strategy",
   "strategy.share.revoke": "strategy",
   // Phase 146.2 / T-146.2-12 — entity_id is the newly committed strategies id.
-  // `strategy` is the internally-consistent entity_type for the same reason
-  // `trades.upload` anchors there: the fold writes a strategy, a verification
+  // `strategy` is the internally-consistent entity_type: the fold writes a strategy, a verification
   // row and N dailies in one transaction, and the strategy is the ownership
   // anchor the other two hang off.
   "strategy.csv_finalize": "strategy",
@@ -701,12 +703,6 @@ export const AUDIT_ACTION_ENTITY_TYPE_MAP = {
   "api_key.rotate_secret": "api_key",
   // Phase 167.1.2 D-01 / D-11 — anchors on the marked key row.
   "api_key.account_duplicate_detected": "api_key",
-  // B4c reconciliation: ADR-0023 L149 + the call site both anchor on
-  // strategy (entity_id = strategies.id; "trades.upload is a bulk insert,
-  // strategy is the ownership anchor"). The prior map value "trades_upload"
-  // was definition-site drift — nothing derived from the map at runtime, so
-  // it was never validated against the (correct) emission.
-  "trades.upload": "strategy",
   "admin.partner_import": "partner_import",
   // /review follow-up (T4-C1 + T4-M6)
   "lead.process": "for_quants_lead",

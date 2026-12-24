@@ -94,6 +94,13 @@ describe("PendingIntros — Audit C-0135/C-0136 server-route refactor", () => {
     expect(body).toEqual({ id: REQUEST.id, action: "accept" });
   });
 
+  it("puts the buttons below the text on a phone instead of squeezing it into a 95px column", () => {
+    render(<PendingIntros requests={[REQUEST]} />);
+    const text = screen.getByText("Hi, would like an intro.").parentElement!;
+    expect(text).toHaveClass("basis-60");
+    expect(text.parentElement).toHaveClass("flex-wrap");
+  });
+
   it("prints the request date through formatDay (D-11)", () => {
     render(<PendingIntros requests={[REQUEST]} />);
     expect(screen.getByText("Apr 1, 2026")).toBeDefined();

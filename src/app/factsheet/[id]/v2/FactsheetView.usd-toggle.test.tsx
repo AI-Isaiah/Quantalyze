@@ -292,6 +292,8 @@ describe("D-21 / D-22 — the USD disclosure block", () => {
     const { container } = renderView(nativeWithUsd());
     switchToUsd(container);
     const d = disclosure(container)!;
+    // The marker a saved chart image reads this sentence by (Phase 313).
+    expect(d.hasAttribute("data-image-note")).toBe(true);
     expect(d).not.toBeNull();
     expect(header(container).lastElementChild).toBe(d);
     expect(d.className).toContain("mt-4");

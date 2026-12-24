@@ -3,7 +3,7 @@
 import Script from "next/script";
 import { usePathname } from "next/navigation";
 
-import { isScenarioSharePath, isSharePath } from "@/lib/scrub-share-path";
+import { isScenarioSharePath, isSharePath, landedOnShareLane } from "@/lib/scrub-share-path";
 
 /**
  * Phase 164 / SHARE-01 — the site-wide Plausible tag, WITHDRAWN on the
@@ -62,12 +62,19 @@ import { isScenarioSharePath, isSharePath } from "@/lib/scrub-share-path";
  * cannot un-run a script already on the page. A client-side navigation from a
  * normal page INTO `/factsheet-share/<token>` would leave the loaded tracker
  * running, and its own history hook would post `location.href` — the token.
- * Nothing in `src/` links into the lane (recipients paste an external URL,
- * which is a full load; Copy Link writes to the clipboard rather than
- * navigating), and by the same standard applied to `data-exclude` above that
- * accident is not a mitigation — so it is enforced as an invariant by the
- * WR-02 arms in `PlausibleScript.test.tsx`, which scan every tracked and
- * untracked file under `src/` for an `href=`/`router.push()` into the lane.
+ * There are two ways to make that navigation, and each has its own control:
+ *
+ *   1. A LINK INTO THE LANE. Nothing in `src/` has one (recipients paste an
+ *      external URL, which is a full load; Copy Link writes to the clipboard
+ *      rather than navigating), and by the same standard applied to
+ *      `data-exclude` above that accident is not a mitigation — so it is
+ *      enforced as an invariant by the WR-02 arms in `PlausibleScript.test.tsx`,
+ *      which scan every tracked and untracked file under `src/` for an
+ *      `href=`/`router.push()` into the lane.
+ *   2. BACK (Phase 314). The share pages link OUT, to the home page and the
+ *      legal pages. A reader who follows one and presses Back returns to the
+ *      token URL inside the same document. `landedOnShareLane()` keeps the
+ *      tracker out of every tab that opened a share link, also after a reload.
  *
  * ⚠️ `usePathname` needs a `Suspense` boundary only when `cacheComponents` is
  * enabled (same doc). It is not enabled here — and `src/app/layout.tsx` already
@@ -80,13 +87,21 @@ import { isScenarioSharePath, isSharePath } from "@/lib/scrub-share-path";
 export const PLAUSIBLE_SCRIPT_SRC =
   "https://plausible.io/js/script.tagged-events.js";
 
-export function PlausibleScript({ domain }: { domain: string }) {
+export function PlausibleScript({ domain }: { domain: string | undefined }) {
   const pathname = usePathname();
   // Fail-closed on an unknown pathname: `usePathname` is typed non-null, but a
   // null here would otherwise sail through `isSharePath` and load the tracker.
   // Both capability lanes (factsheet-share, scenario-share): the token is the
   // pathname on each, and Plausible posts the pathname (WR-09).
-  if (!pathname || isSharePath(pathname) || isScenarioSharePath(pathname)) {
+  // Asked first, and also without a domain: this component is on every page, so it
+  // is what remembers a share visit for the PostHog clients too.
+  if (
+    landedOnShareLane() ||
+    !domain ||
+    !pathname ||
+    isSharePath(pathname) ||
+    isScenarioSharePath(pathname)
+  ) {
     return null;
   }
 

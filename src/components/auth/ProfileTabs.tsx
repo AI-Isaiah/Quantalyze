@@ -6,6 +6,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { termDefinition, type TermKey } from "@/lib/glossary";
 import { ProfileForm } from "./ProfileForm";
 import { DeleteAccountButton } from "./DeleteAccountButton";
+import { ExportAccountButton } from "./ExportAccountButton";
 import { AccountEmailSection } from "./AccountEmailSection";
 import { OrganizationTab } from "@/components/org/OrganizationTab";
 import { MandateForm } from "@/components/mandate/MandateForm";
@@ -153,7 +154,8 @@ export function ProfileTabs({
           for every role, like its trigger (Phase 200 D-06), and is null-safe
           inside, so the trigger never points at a missing panel when
           `exchanges` is absent. */}
-      <TabsContent value="personal">
+      {/* Kept mounted, only hidden, so text typed here survives a look at another tab. */}
+      <TabsContent value="personal" forceMount hidden={activeTab !== "personal"}>
         <ProfileForm profile={profile} />
       </TabsContent>
       {isAllocator && (
@@ -191,6 +193,9 @@ export function ProfileTabs({
             emailChangeConfirmed={searchParams.get("email_change") === "confirmed"}
             passwordSet={searchParams.get("password_set") === "1"}
           />
+          <div className="border-t border-border pt-8">
+            <ExportAccountButton />
+          </div>
           <div className="border-t border-border pt-8">
             <DeleteAccountButton />
           </div>

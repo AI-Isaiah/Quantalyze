@@ -15,7 +15,7 @@
 #
 # ⚠️ What this list vouches for: the founder's record of which migrations had applied to
 #    PRODUCTION when the dump was taken. It does NOT re-derive the dump's catalogue.
-baseline-sha256: ee4d5008f82f600e8c98714a23a63154146b7ad5d258b473f3d79879595e2665
+baseline-sha256: ed85b0fb08e8203167dd710f4068d2ad5938f554ce03febf7b92ea5bcc6ca691
 20260405061911_initial_schema.sql
 20260405061912_rls_policies.sql
 20260405093623_indexes_and_benchmark.sql
@@ -391,3 +391,15 @@ baseline-sha256: ee4d5008f82f600e8c98714a23a63154146b7ad5d258b473f3d79879595e266
 20261223050000_founder_intro_names_its_kind.sql
 20261224052000_cron_sweep_locks_key_first.sql
 20261224055000_draft_sweep_spares_submitted_and_older_key.sql
+20261224056000_bridge_outcomes_stay_valid_and_owned.sql
+20261224056010_reviewed_strategy_columns_locked.sql
+20261224056020_approval_before_strategy_and_share.sql
+20261224056030_no_client_upload_to_storage.sql
+20261224056040_approval_names_the_review_it_saw.sql
+20261224056200_blocked_draft_does_not_stop_the_sweep.sql
+20261224056500_outcome_batch_rescores_and_fills_windows.sql
+20261224056600_intro_requests_written_by_the_server.sql
+20261224056700_internal_columns_and_unused_rules.sql
+20261224056800_upload_keeps_its_label.sql
+20261224056900_intro_request_reads.sql
+20261224057100_intro_request_columns.sql

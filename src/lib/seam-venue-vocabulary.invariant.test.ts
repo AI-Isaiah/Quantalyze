@@ -1816,6 +1816,11 @@ const CSV_RULE_FAMILY_EXEMPTIONS: Readonly<Record<string, string>> = {
     "re-reads an unambiguous day-first date column, and it is never the " +
     "errors[0] that csv_adapter upper-cases into error_code, so it never reaches " +
     "a user as a rejection code or a rule label.",
+  DAILY_RETURN_TOTAL_LOSS:
+    "An info flag, not an error: the validator appends it to info_flags when an " +
+    "accepted file holds a day of -100% or worse, and it is never the errors[0] " +
+    "that csv_adapter upper-cases into error_code, so it never reaches a user as " +
+    "a rejection code or a rule label.",
   DATE_FORMAT_AMBIGUOUS:
     "A producer-authored error rule that carries its own sentence in the message " +
     "field; CsvValidationEnvelope shows that sentence for a rule with no label " +

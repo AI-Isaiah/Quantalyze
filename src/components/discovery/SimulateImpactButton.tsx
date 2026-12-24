@@ -83,7 +83,7 @@ export function SimulateImpactButton({
           style={{
             borderColor: "#1B6B5A",
             color: "#1B6B5A",
-            fontFamily: "var(--font-body)",
+            fontFamily: "var(--font-sans)",
           }}
           // DESIGN.md DM Sans body + muted teal accent; the inline style
           // pins the accent colour since the shared `.border-accent` token

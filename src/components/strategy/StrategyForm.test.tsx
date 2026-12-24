@@ -36,9 +36,6 @@ vi.mock("next/navigation", () => ({
 }));
 
 // Controls what `.from("strategies").update(...).eq(...)` resolves to.
-let strategiesUpdateResult: { error: { code?: string; message?: string } | null } = {
-  error: null,
-};
 // Controls what `.from("strategies").insert(...)` resolves to.
 let strategiesInsertResult: { error: { code?: string; message?: string } | null } = {
   error: null,
@@ -49,7 +46,7 @@ let strategiesInsertResult: { error: { code?: string; message?: string } | null 
 // carried no `api_key_id` at all. The id in the recorded payload is the evidence.
 let strategiesUpdateCalls: {
   payload: Record<string, unknown>;
-  eq: [string, unknown];
+  url: string;
 }[] = [];
 let strategiesInsertArg: Record<string, unknown> | null = null;
 // 160-03: captures the payload passed to `.from("api_keys").insert(...)`.
@@ -76,12 +73,6 @@ vi.mock("@/lib/supabase/client", () => ({
       }
       if (table === "strategies") {
         return {
-          update: (payload: Record<string, unknown>) => ({
-            eq: (column: string, value: unknown) => {
-              strategiesUpdateCalls.push({ payload, eq: [column, value] });
-              return Promise.resolve(strategiesUpdateResult);
-            },
-          }),
           insert: (payload: Record<string, unknown>) => {
             strategiesInsertArg = payload;
             return Promise.resolve(strategiesInsertResult);
@@ -119,7 +110,6 @@ const EDIT_STRATEGY = {
 beforeEach(() => {
   routerPushMock.mockClear();
   routerRefreshMock.mockClear();
-  strategiesUpdateResult = { error: null };
   strategiesInsertResult = { error: null };
   strategiesUpdateCalls = [];
   strategiesInsertArg = null;
@@ -147,21 +137,99 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+/** Phase 315: an edit is saved by PATCH /api/strategies/[id], never from the browser. */
+function mockSave(status = 200, body: unknown = { ok: true }) {
+  return vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
+    strategiesUpdateCalls.push({
+      payload: JSON.parse(String(init?.body)),
+      url: `${init?.method} ${String(url)}`,
+    });
+    return new Response(JSON.stringify(body), { status });
+  });
+}
+
 function submitEditForm() {
   render(<StrategyForm mode="edit" strategy={EDIT_STRATEGY} />);
   fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 }
 
+function submitCreateForm() {
+  render(<StrategyForm mode="create" />);
+  fireEvent.click(screen.getByRole("button", { name: "Upload CSV" }));
+  fireEvent.click(screen.getByRole("button", { name: /create strategy/i }));
+}
+
+describe("StrategyForm: an edit is checked before and by the server (Phase 315)", () => {
+  function edit(label: string, value: string) {
+    fireEvent.change(screen.getByLabelText(label), { target: { value } });
+  }
+
+  it.each([
+    ["AUM ($)", "-5", /from \$0 to under \$1 trillion/],
+    ["AUM ($)", "1e30", /from \$0 to under \$1 trillion/],
+    ["Max capacity ($)", "-1", /from \$0 to under \$1 trillion/],
+    ["Description", "x".repeat(60_000), /5,000 characters/],
+    ["Leverage range", "x".repeat(5_000), /80 characters/],
+  ])("%s refused beside the field, and nothing is sent", async (label, value, message) => {
+    const fetchMock = mockSave();
+    render(<StrategyForm mode="edit" strategy={EDIT_STRATEGY} />);
+    edit(label, value);
+    fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
+
+    const field = screen.getByLabelText(label).parentElement!;
+    expect(field.textContent).toMatch(message);
+    expect(screen.getByRole("alert")).toHaveTextContent("Nothing was saved");
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(routerPushMock).not.toHaveBeenCalled();
+  });
+
+  it("sends the edit to the route of this strategy", async () => {
+    mockSave();
+    submitEditForm();
+    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith(expect.stringMatching(/^\/strategies/)));
+    expect(routerPushMock).toHaveBeenCalledWith("/strategies?strategy_saved=1");
+    expect(strategiesUpdateCalls[0].url).toBe(`PATCH /api/strategies/${EDIT_STRATEGY.id}`);
+  });
+
+  it("shows the server's refusal beside the field it names", async () => {
+    mockSave(400, { code: "STRATEGY_DETAILS_INVALID", fields: { aum: "Server says no." } });
+    submitEditForm();
+    expect(await screen.findByText("Server says no.")).toBeInTheDocument();
+    expect(routerPushMock).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, /session has ended/],
+    [404, /not found in your account/],
+    [500, /could not confirm the save/],
+    [503, /not available right now/],
+  ])("a %i keeps the form open and says what happened", async (status, message) => {
+    mockSave(status, { error: "internal detail" });
+    submitEditForm();
+    expect(await screen.findByRole("alert")).toHaveTextContent(message);
+    expect(screen.queryByText(/internal detail/)).not.toBeInTheDocument();
+    expect(routerPushMock).not.toHaveBeenCalled();
+  });
+
+  it("offline says so, not that the user is signed out", async () => {
+    vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("Failed to fetch"));
+    submitEditForm();
+    expect(await screen.findByRole("alert")).toHaveTextContent(/could not confirm the save.*connection/);
+    expect(screen.queryByText("Not authenticated")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /save changes/i })).toBeEnabled();
+  });
+});
+
 describe("StrategyForm — H-0405 error redaction", () => {
   it("redacts a 42501 cross-tenant trigger message to a safe banner (no UUIDs / migration name)", async () => {
-    strategiesUpdateResult = {
+    strategiesInsertResult = {
       error: {
         code: "42501",
         message:
           "api_key_id 11111111-1111-1111-1111-111111111111 does not belong to user 22222222-2222-2222-2222-222222222222 (cross-tenant linkage blocked by migration 028/029)",
       },
     };
-    submitEditForm();
+    submitCreateForm();
 
     expect(
       await screen.findByText("You can only link API keys you own."),
@@ -174,13 +242,13 @@ describe("StrategyForm — H-0405 error redaction", () => {
   });
 
   it("redacts any other raw DB error to a generic message (no column/constraint text)", async () => {
-    strategiesUpdateResult = {
+    strategiesInsertResult = {
       error: {
         code: "23502",
         message: 'null value in column "name" violates not-null constraint',
       },
     };
-    submitEditForm();
+    submitCreateForm();
 
     expect(
       await screen.findByText("Couldn't save your strategy. Please try again."),
@@ -190,10 +258,10 @@ describe("StrategyForm — H-0405 error redaction", () => {
   });
 
   it("navigates on success and shows no error banner (happy path preserved)", async () => {
-    strategiesUpdateResult = { error: null };
+    mockSave();
     submitEditForm();
 
-    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith("/strategies"));
+    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith(expect.stringMatching(/^\/strategies/)));
     expect(
       screen.queryByText("Couldn't save your strategy. Please try again."),
     ).not.toBeInTheDocument();
@@ -710,21 +778,21 @@ describe("StrategyForm — KEYLINK-01 connected state must match a persisted lin
 
     expect(screen.queryByRole("button", { name: "Connect API Key" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "API Key Connected" })).not.toBeInTheDocument();
-    expect(screen.queryByText("Data Source")).not.toBeInTheDocument();
+    expect(screen.queryByText("Data source")).not.toBeInTheDocument();
     expect(screen.queryByText("Connect Exchange API Key")).not.toBeInTheDocument();
   });
 
   it("edit mode with a key already linked: still no Data Source card (no re-point surface)", () => {
     render(<StrategyForm mode="edit" strategy={EDIT_STRATEGY} />);
 
-    expect(screen.queryByText("Data Source")).not.toBeInTheDocument();
+    expect(screen.queryByText("Data source")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "API Key Connected" })).not.toBeInTheDocument();
   });
 
   it("create mode: still renders the Data Source card and the Connect API Key control", () => {
     render(<StrategyForm mode="create" />);
 
-    expect(screen.getByText("Data Source")).toBeInTheDocument();
+    expect(screen.getByText("Data source")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Connect API Key" })).toBeEnabled();
   });
 
@@ -742,7 +810,7 @@ describe("StrategyForm — KEYLINK-01 connected state must match a persisted lin
     ).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /create strategy/i }));
-    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith("/strategies"));
+    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith(expect.stringMatching(/^\/strategies/)));
 
     // The persisted payload, not the fact that insert ran.
     expect(strategiesInsertArg).not.toBeNull();
@@ -754,10 +822,11 @@ describe("StrategyForm — KEYLINK-01 connected state must match a persisted lin
     // Guards the other direction. A partial update that ALWAYS wrote
     // `api_key_id` would rewrite the link on every unrelated field edit — one
     // more writer for the column, and one more place the two can diverge.
+    mockSave();
     render(<StrategyForm mode="edit" strategy={EDIT_STRATEGY} />);
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
 
-    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith("/strategies"));
+    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith(expect.stringMatching(/^\/strategies/)));
     expect(strategiesUpdateCalls).toHaveLength(1);
     expect(strategiesUpdateCalls[0].payload).not.toHaveProperty("api_key_id");
   });
@@ -782,8 +851,9 @@ describe("StrategyForm — KEYLINK-01 connected state must match a persisted lin
  */
 describe("StrategyForm — 200-12 D-09: edit mode is not a rename writer", () => {
   async function saveAndGetUpdatePayload() {
+    mockSave();
     fireEvent.click(screen.getByRole("button", { name: /save changes/i }));
-    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith("/strategies"));
+    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith(expect.stringMatching(/^\/strategies/)));
     expect(strategiesUpdateCalls).toHaveLength(1);
     return strategiesUpdateCalls[0].payload;
   }
@@ -825,7 +895,7 @@ describe("StrategyForm — 200-12 D-09: edit mode is not a rename writer", () =>
     fireEvent.click(screen.getByRole("button", { name: "Upload CSV" }));
     fireEvent.click(screen.getByRole("button", { name: /create strategy/i }));
 
-    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith("/strategies"));
+    await waitFor(() => expect(routerPushMock).toHaveBeenCalledWith(expect.stringMatching(/^\/strategies/)));
     expect(strategiesInsertArg).not.toBeNull();
     expect(strategiesInsertArg!.name).toBe("Alpha Centauri");
   });

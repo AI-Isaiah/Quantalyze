@@ -998,3 +998,55 @@ A DATED reading: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1452
 `ARMS_FLOOR` 1441 -> 1452 (`FILES_FLOOR` stays 114, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 888 -> 899.
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
 ⭐ Merged on top of 20261223050000 (+3 INTRO arms): `ARMS_FLOOR` 1452 -> 1455, `sql-tests` `ARMS_FLOOR` 899 -> 902. This entry is history, not a live constant.
+
+**2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056000_bridge_outcomes_stay_valid_and_owned.sql).** Four twinned arms in
+`test_bridge_outcomes_decision_delete_cascade.sql` (8 -> 12): an outcome keeps its deleted voluntary decision instead of raising 23514
+(`OD9`), a signed-in caller writes only the nine columns the outcome route sends (`OD10`), an outcome never becomes invalid by its age
+(`OD11`), and a measured delta does not follow an outcome to another strategy (`OD12`). A DATED reading: the `--file` run of the gate
+printed `arms: 12/12/0`, `biting: 12`. `ARMS_FLOOR` 1455 -> 1459 (`FILES_FLOOR` 114, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`ARMS_FLOOR` 902 -> 906. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+⭐ **2026-12-23 (Phase 305 ACCESSLOCK, migrations `20261224056010_reviewed_strategy_columns_locked.sql`, `20261224056020_approval_before_strategy_and_share.sql` and `20261224056030_no_client_upload_to_storage.sql`).**
+One file and eighteen twinned arms: `test_strategy_owner_limits.sql`. `LOCK-*` and `KEEP-*`: which strategy columns an owner may change while a strategy is published or
+in review, that the category cannot be emptied, that the key may be replaced within one exchange account only, and that a draft, an archived strategy and the server stay unaffected. `STORAGE-WRITE` in `test_direct_database_access.sql` (14 -> 15): no policy lets a client write to storage. `MEMBERS`: a user writes no `strategy_keys` row directly. `APPROVE-*`: a strategy
+or a share needs an approved account; revoking a share never does. `test_strategy_keys_rls.sql` keeps its arm count: RLS 2c, 3 and 3b became one twinned refusal arm.
+Nine older gates seed their user as approved.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1478/0`.
+`FILES_FLOOR` 114 -> 115, `ARMS_FLOOR` 1459 -> 1478 (`WAIVED_CEILING` 0). The `sql-tests` anti-skip `SENTINEL_FLOOR` 50 -> 51 and `ARMS_FLOOR` 906 -> 925.
+
+⭐ **2026-12-23 (Phase 294 KEYREMOVAL, migration `20261224056200_blocked_draft_does_not_stop_the_sweep.sql`).** Six arms join `test_key_lifecycle_tombstone.sql` (93 -> 99):
+`KD-SWEEP-CRON-BLOCKED` (one draft that a foreign key refuses to let go does not keep the drafts of another owner) `-BLOCKED-REPORT` (the
+sweep names that draft) `-OWNER-CAP` (one run takes at most 50 drafts of one owner) `-CAP-TURN` (not the same 50 every night) `-KEY-INDEX` (a key is looked up by index) and `-NO-FULL-READ` (the planner uses it). New lane fixture `53-fixture-allocation-events.sql`. The cron-sweep twins and those of `KR6` to `KR9` now edit this migration.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1488/0`. `ARMS_FLOOR` 1478 -> 1488 (`FILES_FLOOR` stays 115, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 925 -> 935.
+Four more join `test_key_link_race.sql` (9 -> 13): `KR10` (a draft too heavy for the statement timeout is kept and named), `KR11` (no further draft after 4 seconds) `KR12` (slow drafts of one owner do not come first every night) and `KR13` (a late run still tries one draft).
+The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+⭐ **2026-12-23 (Phase 305 ACCESSLOCK, migration `20261224056040_approval_names_the_review_it_saw.sql`).** Six arms join `test_strategy_owner_limits.sql` (18 -> 24).
+`VERSION-*`: an approval finds no row when the strategy was edited, resubmitted or replaced after the review page was opened. `INPUTS-CHANGED` and `KEEP-INPUTS`: which changes make the stored figures out of date.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1484/0`. `ARMS_FLOOR` 1478 -> 1484, `sql-tests` `ARMS_FLOOR` 925 -> 931. This entry is history, not a live constant.
+
+**2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql).** Two arms, eleven twins, in
+`test_bridge_outcome_deltas_derived.sql` (14 -> 16 arms, 33 -> 44 twins): a strategy or voluntary-add outcome fills its 90- and 180-day results
+after its 30-day result landed, and a stored result is kept (`W2`), and each allocator with a window that landed gets one
+`rescore_allocator` job (`Q1`). A DATED reading: the `--file` run of the gate
+printed `arms: 44/44/0`, `biting: 44`. `ARMS_FLOOR` 1494 -> 1505 (`FILES_FLOOR` 115, `WAIVED_CEILING` 0); the `sql-tests` anti-skip
+`ARMS_FLOOR` 941 -> 943. The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+**2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056600_intro_requests_written_by_the_server.sql).** Ten arms are retired, because the policy they
+tested is gone: the server alone writes an intro request now. `test_contact_requests_insert_intro_authz.sql` 18 -> 9 (ten `POL-*` arms go, `POL-GONE`
+joins: with the grant back, no row policy admits a client INSERT) and `test_profiles_and_strategy_references.sql` 14 -> 13 (`PR-INTRO-INSERT`).
+`CR-INSERT` in `test_direct_database_access.sql` now refuses any client INSERT. A DATED reading: `--parse-only` printed `coverage: files 115/142`,
+`arms: 0/1495/0`. `ARMS_FLOOR` 1505 -> 1495 (`FILES_FLOOR` 115, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 943 -> 933. This entry is history, not a live constant.
+
+**2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql).** `test_internal_columns_and_unused_rules.sql` joins (5 arms): the client roles read none of eleven internal columns of
+`strategies` and `strategy_analytics` (`COLS-STRATEGY`, `COLS-ANALYTICS`), the server still reads them (`COLS-SERVER`), and two unused access rules stay gone
+(`INVITE-UPDATE`, `LEGACY-REQUESTS`). New lane fixture `57-fixture-internal-columns.sql`. A DATED reading: `--parse-only` printed `coverage: files 116/143`,
+`arms: 0/1500/0`. `FILES_FLOOR` 115 -> 116, `ARMS_FLOOR` 1495 -> 1500 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip `SENTINEL_FLOOR` 51 -> 52 and `ARMS_FLOOR` 933 -> 938. This entry is history, not a live constant.
+
+**2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql).** Two arms join `test_get_published_trust_signals.sql` (5 -> 7): a strategy that began as an uploaded file keeps its upload label
+when a newer verification row is written (`6`) and when its own row is rewritten (`7`). A DATED reading: `--parse-only` printed `coverage: files 116/143`,
+`arms: 0/1502/0`. `ARMS_FLOOR` 1500 -> 1502 (`FILES_FLOOR` 116, `WAIVED_CEILING` 0). The gate has no sentinel, so the `sql-tests` floors do not move. This entry is history, not a live constant.
+
+**2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql).** One arm, `CR-NOTE`, joins `test_direct_database_access.sql` (15 -> 16): the client roles read only the intro request columns the
+app shows them. A DATED reading: `--parse-only` printed `arms: 0/1503/0`. `ARMS_FLOOR` 1502 -> 1503 (`FILES_FLOOR` 116, `WAIVED_CEILING` 0); the `sql-tests`
+anti-skip `ARMS_FLOOR` 938 -> 939. This entry is history, not a live constant.

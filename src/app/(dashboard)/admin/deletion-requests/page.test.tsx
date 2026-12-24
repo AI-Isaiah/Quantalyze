@@ -7,7 +7,12 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, within } from "@testing-library/react";
 
-const state = vi.hoisted(() => ({ requests: [] as Record<string, unknown>[] }));
+const state = vi.hoisted(() => ({
+  requests: [] as Record<string, unknown>[],
+  requestsError: null as { message: string } | null,
+  profilesError: null as { message: string } | null,
+  idsAsked: [] as unknown[],
+}));
 
 vi.mock("next/navigation", () => ({
   redirect: vi.fn((to: string) => {
@@ -25,7 +30,10 @@ vi.mock("@/lib/supabase/server", () => ({
       for (const method of ["select", "order"]) {
         builder[method] = () => builder;
       }
-      builder.limit = () => Promise.resolve({ data: state.requests, error: null });
+      builder.limit = () => Promise.resolve({
+          data: state.requestsError ? null : state.requests,
+          error: state.requestsError,
+        });
       return builder;
     },
   })),
@@ -40,11 +48,13 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: () => {
       const builder: Record<string, unknown> = {};
       builder.select = () => builder;
-      builder.in = () =>
-        Promise.resolve({
+      builder.in = (_column: string, ids: unknown[]) => {
+        state.idsAsked = ids;
+        return Promise.resolve({
           data: [{ id: "user-1", display_name: "Jane", email: "jane@example.com" }],
-          error: null,
+          error: state.profilesError,
         });
+      };
       return builder;
     },
   }),
@@ -76,6 +86,8 @@ async function renderPage() {
 
 beforeEach(() => {
   state.requests = [];
+  state.requestsError = null;
+  state.profilesError = null;
 });
 
 describe("/admin/deletion-requests - dates (D-11)", () => {
@@ -99,4 +111,24 @@ describe("/admin/deletion-requests - dates (D-11)", () => {
     expect(cells[2].textContent).toBe("Oct\u00a09,\u00a02026, 14:05\u00a0UTC");
     expect(cells[3].textContent).toBe("—");
   });
+});
+
+// Phase 315: a failed read used to render "0 pending" and "No deletion requests yet.", and these
+// requests carry a legal deadline.
+describe("/admin/deletion-requests - a failed read is an error, never an empty list", () => {
+  it.each(["requestsError", "profilesError"] as const)("%s throws to the error page", async (which) => {
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    state.requests = [request({})];
+    state[which] = { message: "read failed" };
+    await expect(AdminDeletionRequestsPage()).rejects.toThrow(/query failed/);
+  });
+});
+
+// Phase 315 review: the request outlives the account (ON DELETE SET NULL). Asking for a null id is
+// refused by the database, and one such row would take the whole page down.
+it("a request whose account is gone is listed and its null id is never asked for", async () => {
+  state.requests = [request({ id: "req-2", user_id: null }), request({})];
+  await renderPage();
+  expect(state.idsAsked).toEqual(["user-1"]);
+  expect(screen.getAllByRole("row")).toHaveLength(3);
 });

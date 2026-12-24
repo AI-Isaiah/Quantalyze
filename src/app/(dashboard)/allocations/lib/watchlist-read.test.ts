@@ -95,6 +95,7 @@ function makeClient(
         return builder;
       },
       eq: () => builder,
+      in: () => builder,
       order: (col: string, opts?: { ascending?: boolean }) => {
         state.orderCol = col;
         state.asc = opts?.ascending ?? true;
@@ -298,6 +299,7 @@ describe("getOptimizerPrefetch", () => {
         ],
         error: null,
       },
+      strategies: { data: [{ id: "s-9" }], error: null },
     });
     const result = await getOptimizerPrefetch(client, USER);
     expect(result.defaultPortfolioId).toBe("p-new");
@@ -305,6 +307,31 @@ describe("getOptimizerPrefetch", () => {
     expect(result.initialSuggestions).toEqual(suggestions);
     expect(result.computedAt).toBe("2026-06-02T00:00:00Z");
     expect(result.computationStatus).toBe("complete");
+  });
+
+  it("311: a stored suggestion whose strategy is no longer published is dropped; a failed read throws", async () => {
+    const stored = ["s-open", "s-archived"].map((strategy_id) => ({ strategy_id }));
+    const tables = (strategies: Resp) => ({
+      portfolios: {
+        data: [{ id: "p-1", name: "Book", created_at: "2026-06-01T00:00:00Z" }],
+        error: null,
+      },
+      portfolio_analytics: { data: [{ optimizer_suggestions: stored }], error: null },
+      strategies,
+    });
+    const result = await getOptimizerPrefetch(
+      makeClient(tables({ data: [{ id: "s-open" }], error: null })),
+      USER,
+    );
+    expect(result.initialSuggestions).toEqual([{ strategy_id: "s-open" }]);
+    const allGone = await getOptimizerPrefetch(makeClient(tables({ data: [], error: null })), USER);
+    expect(allGone.initialSuggestions).toBeNull();
+    await expect(
+      getOptimizerPrefetch(
+        makeClient(tables({ data: null, error: { message: "strategies down" } })),
+        USER,
+      ),
+    ).rejects.toEqual({ message: "strategies down" });
   });
 
   it("returns null suggestions when the default portfolio has no analytics row", async () => {

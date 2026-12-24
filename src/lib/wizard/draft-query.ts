@@ -47,6 +47,13 @@ export interface InitialDraft {
   max_capacity: number | null;
   api_key_id: string | null;
   asset_class: string | null;
+  /**
+   * The token this draft was created under. A key added to a multi-key draft is filed by
+   * token, so a resumed one must carry its own (Phase 315). Filled on the server by
+   * `readDraftSession`, never by the read below: signed-in users cannot select the column.
+   * Null on drafts from before F6.
+   */
+  wizard_session_id?: string | null;
 }
 
 /**
@@ -198,13 +205,17 @@ export async function readLatestWizardDraft(
   supabase: SupabaseClient,
   userId: string,
   hold?: (capture: Promise<unknown>) => void,
+  /** Resume this draft instead of the newest one. It is still the caller's own draft or nothing. */
+  draftId?: string,
 ): Promise<WizardDraftRead> {
-  const { data: draft, error } = await supabase
+  let query = supabase
     .from("strategies")
     .select(WIZARD_DRAFT_COLUMNS)
     .eq("user_id", userId)
     .eq("source", "wizard")
-    .eq("status", "draft")
+    .eq("status", "draft");
+  if (draftId !== undefined) query = query.eq("id", draftId);
+  const { data: draft, error } = await query
     .order("created_at", { ascending: false })
     .limit(1)
     .maybeSingle();

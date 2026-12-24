@@ -700,7 +700,7 @@ export const ALLOWLIST: Allowlist = {
   "src/app/(dashboard)/allocations/components/AlertBanner.tsx": {
     R5: {
       count: 2,
-      reason: "The Acknowledge button's danger-styled text and the banner's own `border-negative` top rule on a role=alert critical-alert message (alert chrome, read at line 114); neither prints or tones a figure.",
+      reason: "The banner's own `border-negative` top rule and `bg-negative/5` fill on a role=alert critical-alert message (alert chrome); neither prints or tones a figure.",
     },
   },
   "src/app/(dashboard)/allocations/components/AllocateDialog.tsx": {
@@ -715,16 +715,10 @@ export const ALLOWLIST: Allowlist = {
       reason: "Form validation message (`{error}`), a sentence, not a figure.",
     },
   },
-  "src/app/(dashboard)/allocations/components/BridgeDrawer.tsx": {
-    R5: {
-      count: 1,
-      reason: "The role=alert line for a failed bridge action (`state.error`), an error sentence.",
-    },
-  },
   "src/app/(dashboard)/allocations/components/MandateQuickSetCard.tsx": {
     R5: {
-      count: 1,
-      reason: "The role=alert line for a failed mandate quick-set save, an error sentence.",
+      count: 2,
+      reason: "Two role=alert error sentences: a limit outside the range the server accepts, and a failed mandate save.",
     },
   },
   "src/app/(dashboard)/allocations/components/MonteCarloBandChart.tsx": {
@@ -747,14 +741,14 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/SavedScenariosList.tsx": {
     R5: {
-      count: 6,
-      reason: "Error and destructive-action styles: the load-error banner (its text and its `border-negative/40`, read at line 468), rename error, the Delete button, the copy-failed alert, a role=alert line; none prints a figure.",
+      count: 7,
+      reason: "Error and destructive-action styles: the load-error banner (its text and its `border-negative/40`), rename error, the Delete button and its confirmation, the copy-failed alert, a role=alert line; none prints a figure.",
     },
   },
   "src/app/(dashboard)/allocations/components/ScenarioCommitDrawer.tsx": {
     R5: {
-      count: 8,
-      reason: "The commit-failure banner (text, `border-negative` and the `focus:ring-negative/50` focus ring), the 'Holdings removed' notice box (`border-negative/30 bg-negative/5` around a count and a sentence, lines 890-897) and three per-step 'Couldn't record' role=alert lines; alert chrome, no figure's sign.",
+      count: 5,
+      reason: "The commit-failure banner (text, `border-negative` and the `focus:ring-negative/50` focus ring), the 'Holdings removed' notice box (`border-negative/30 bg-negative/5` around a count and a sentence); alert chrome, no figure's sign.",
     },
     R6: {
       count: 1,
@@ -763,8 +757,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/ScenarioComposer.tsx": {
     R5: {
-      count: 12,
-      reason: "Error and destructive-action styling only, each read: the name-error line; the save-error and commit-error banners (text plus `border-negative`, lines 5211 and 6453); hover-to-danger text and `hover:border-negative` on Reset (5396) and Remove-from-scenario (8054); the Discard-draft button fill (`bg-negative` and `hover:bg-negative/90`, 8410). None is chosen by, or prints, a figure's sign.",
+      count: 10,
+      reason: "Error and destructive-action styling only, each read: the name-error line; the save-error banner (text plus `border-negative`); hover-to-danger text and `hover:border-negative` on Reset and Remove-from-scenario; the Discard-draft button fill (`bg-negative`, `hover:bg-negative/90` and the inline background). None is chosen by, or prints, a figure's sign.",
     },
     R6: {
       count: 8,
@@ -773,8 +767,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/components/ScenarioFooter.tsx": {
     R5: {
-      count: 2,
-      reason: "The Reset button's hover-to-danger text colour and `hover:border-negative`, an action affordance, not a figure.",
+      count: 4,
+      reason: "The Reset button's hover-to-danger text colour and `hover:border-negative`, an action affordance, not a figure. The refusal box above the bar (role=\"alert\", text plus `border-negative`) is an error state, not a figure.",
     },
   },
   "src/app/(dashboard)/allocations/components/StrategyBrowseDrawer.tsx": {
@@ -804,7 +798,7 @@ export const ALLOWLIST: Allowlist = {
   "src/app/(dashboard)/allocations/widgets/intelligence/RegimeDetector.tsx": {
     R5: {
       count: 1,
-      reason: "The Bear Market regime label colour: a regime category (census table E), not a number's sign.",
+      reason: "The Downtrend label colour: a regime category (census table E), not a number's sign.",
     },
   },
   "src/app/(dashboard)/allocations/widgets/outcomes/OutcomesWidget.tsx": {
@@ -833,14 +827,14 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/(dashboard)/allocations/widgets/risk/TailRisk.tsx": {
     R5: {
-      count: 3,
-      reason: "The 'Extreme losses (below -2%)' panel's category red on the P1 figure, the event-count chip and the histogram bars; the panel renders only with at least 3 such events and P1 prints through formatUnsignedPercent, so a rounded zero is unsigned.",
+      count: 1,
+      reason: "The histogram bars: every bar counts days that lost more than 2%, a category, and prints no figure.",
     },
   },
   "src/app/(dashboard)/allocations/widgets/risk/VarExpectedShortfall.tsx": {
     R5: {
       count: 2,
-      reason: "ZONE_COLORS.red and the red third of the risk-zone bar: risk-zone category colours (plan-check W-B); the three VaR / CVaR figures take figureColor, i.e. the rounded sign.",
+      reason: "The High risk zone's bar and label (`ZONES`): risk-zone category colours (plan-check W-B); the three VaR / CVaR figures take figureColor, i.e. the rounded sign.",
     },
   },
   "src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx": {
@@ -874,6 +868,10 @@ export const ALLOWLIST: Allowlist = {
     },
   },
   "src/app/factsheet/[id]/v2/DistributionPanels.tsx": {
+    R5: {
+      count: 1,
+      reason: "The correlation matrix's tint for a negative ρ, chosen after `rho >= 0` returned: a cell background scaled by |ρ|, no figure's tone.",
+    },
     R6: {
       count: 1,
       reason: "The EoY chart's absolute scale label `±{maxAbs}`, a magnitude printed after an explicit '±'.",
@@ -925,8 +923,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/factsheet/[id]/v2/TimeSeriesChart.tsx": {
     R5: {
-      count: 1,
-      reason: "The worst-drawdown highlight band's shading rect behind the line: a category band; the pit label's text takes drawdownTone.",
+      count: 3,
+      reason: "The worst-drawdown highlight band's shading rect behind the line: a category band; the pit label's text takes drawdownTone. The 'down day' key of the daily bars in a saved image (313), a legend swatch. The export menu's role=alert failure line (313), error styling.",
     },
     R6: {
       count: 5,

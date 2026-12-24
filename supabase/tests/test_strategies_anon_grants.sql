@@ -45,7 +45,7 @@
 -- grant the column to anon in the migration that added it, or add it to the
 -- HIDDEN_COLUMN_EXEMPTIONS array below with a reason beside it, which records "anon
 -- must NOT see this" as a decision instead of an accident. The list was EMPTY until
--- Phase 285.1 ANONGRANTS (2026-12-14), which added one entry: aum (Phase 294 added draft_edited_at). Migration
+-- Phase 285.1 ANONGRANTS (2026-12-14), which added one entry: aum (Phase 294 added draft_edited_at, Phase 305 review_version). Migration
 -- 20261211120000 takes anon's column SELECT on it (D-04), so GRANT 3 would go RED on it
 -- without the entry. max_capacity and avg_daily_turnover are NOT exempted: they stay
 -- anon-readable by decision (D-02), so GRANT 3 still requires them.
@@ -92,9 +92,9 @@
 -- aum column (before 20261022120000, see FIXTURES above), migration 20261022120000, then
 -- migration 20261211120000 (anon loses aum), then migration 20261220150000 (authenticated
 -- loses its table-level SELECT, Phase 297), then migration 20261224055000 (adds draft_edited_at,
--- hidden from anon) LAST, so scripts/sql-gate-subset.mjs selects this gate on a push that
--- changes any of the four migrations.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql","supabase/migrations/20261224055000_draft_sweep_spares_submitted_and_older_key.sql"]}
+-- hidden from anon), then migration 20261224056040 (adds review_version and figures_inputs_changed_at, hidden too) LAST, so scripts/sql-gate-subset.mjs selects this gate on a push that
+-- changes any of the five migrations.
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","scripts/pg-lane/fixtures/45-fixture-strategy-analytics-by-basis.sql","scripts/pg-lane/fixtures/48-fixture-anon-dollar-columns.sql","scripts/pg-lane/fixtures/57-fixture-internal-columns.sql","supabase/migrations/20261022120000_strategies_anon_api_key_id_revoke.sql","supabase/migrations/20261127220000_strategy_analytics_anon_column_revoke.sql","supabase/migrations/20261211120000_anon_dollar_columns_revoke.sql","supabase/migrations/20261220150000_authenticated_dollar_columns_revoke.sql","supabase/migrations/20261224055000_draft_sweep_spares_submitted_and_older_key.sql","supabase/migrations/20261224056040_approval_names_the_review_it_saw.sql","supabase/migrations/20261224056700_internal_columns_and_unused_rules.sql"]}
 --
 -- Usage:
 --   psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_strategies_anon_grants.sql
@@ -105,7 +105,7 @@ DO $$
 DECLARE
   v_rel         regclass := 'public.strategies'::regclass;
   -- HIDDEN_COLUMN_EXEMPTIONS: strategies columns deliberately hidden from anon. aum
-  -- since Phase 285.1 (2026-12-14), draft_edited_at since Phase 294; it was EMPTY before. Each entry must carry a
+  -- since Phase 285.1 (2026-12-14), draft_edited_at since Phase 294, review_version since Phase 305; it was EMPTY before. Each entry must carry a
   -- reason beside it, as a comment on its own line (for example: 'internal_notes', --
   -- reason: staff-only, never shown to a visitor). max_capacity and avg_daily_turnover
   -- are deliberately NOT listed: they stay anon-readable (285.1 D-02).
@@ -113,6 +113,18 @@ DECLARE
     -- reason (Phase 294, migration 20261224055000): the sweep's own bookkeeping, when a draft was last edited.
     -- No screen reads it, so it carries no grant.
     'draft_edited_at',
+    -- reason (Phase 305, migration 20261224056040): which content a review saw, and when the inputs of the figures
+    -- last changed. Only the review page and its route read them, as service_role.
+    'review_version',
+    'figures_inputs_changed_at',
+    -- reason (Phase 305, migration 20261224056700): review, wizard, contact and tenant details of a strategy.
+    -- The server reads them, after an ownership check.
+    'review_note',
+    'wizard_session_id',
+    'public_contact_email',
+    'tenant_id',
+    'partner_tag',
+    'fingerprint',
     -- reason (Phase 285.1 D-04): anon holds no SELECT on aum since migration
     -- 20261211120000; 194 D-22, only the owner or an allocator sees AUM.
     'aum'

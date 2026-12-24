@@ -110,7 +110,7 @@ Full detail: [`milestones/v1.16-ROADMAP.md`](milestones/v1.16-ROADMAP.md).
 - ✅ **v1.12 — sFOX Verified Integration (Foundation, flag-OFF)** (tag `v1.12` @ `92be47af`, Phases 118–123). Live sFOX `api_verified` foundation shipped dormant; go-live re-homed to v1.13. Archive: `milestones/v1.12-ROADMAP.md`.
 - ✅ **v1.13 — Infra: sFOX go-live foundation + worker rebuild** (tag `v1.13`, Phases 125–130, shipped FLAG-OFF 2026-07-19, closed 2026-07-22). Railway static-egress + worker rebuild + trust-tier SECDEF. Archive: `milestones/v1.13-ROADMAP.md`.
 - ✅ **v1.14 — Smoothed options MTM (third factsheet basis)** (tag `v1.14` @ `0adde939`, v0.48.0.x, Phases 131–133, shipped + flipped LIVE 2026-07-23; PRs #633 + #635). Additive third `pnl_basis` `smoothed_mtm` (daily ΔMTM redistribution, total-preserving; cash/MTM byte-identical). Archive: `milestones/v1.14-ROADMAP.md`. Review: `v1.14-BIG-REVIEW.md` (SHIP).
-- ✅ **v1.15 — MetaTrader 5: live api_verified account sync** (tag `v1.15`, v0.49.0.0→v0.49.4.0, Phases 134–139, shipped DARK 2026-07-24 + flipped LIVE 2026-07-25; PRs #636 + #637/#640/#641/#642). Self-hosted Wine gateway + `mt5linux` net client → deal-ledger equity reconstruction → the ONE backbone with `api_verified`; √252 traditional; 3-field creds. Prod gateway private+live, Vantage acct 26547876 soaked green, flags flipped LIVE. Archive: `milestones/v1.15-ROADMAP.md` + `v1.15-REQUIREMENTS.md`. Audit: `v1.15-MILESTONE-AUDIT.md`.
+- ✅ **v1.15 — MetaTrader 5: live api_verified account sync** (tag `v1.15`, v0.49.0.0→v0.49.4.0, Phases 134–139, shipped DARK 2026-07-24 + flipped LIVE 2026-07-25; PRs #636 + #637/#640/#641/#642). Self-hosted Wine gateway + `mt5linux` net client → deal-ledger equity reconstruction → the ONE backbone with `api_verified`; √252 traditional; 3-field creds. Prod gateway private+live, Vantage acct <login> soaked green, flags flipped LIVE. Archive: `milestones/v1.15-ROADMAP.md` + `v1.15-REQUIREMENTS.md`. Audit: `v1.15-MILESTONE-AUDIT.md`.
 - ✅ **v1.16 — Production Resilience & Reliability** (Phases 140–142, closed 2026-08-14). Archive: `milestones/v1.16-ROADMAP.md`.
 - ✅ **v1.17 — MT5: ingested, wizardable, surfaced** (Phases 147–154, 156, closed 2026-08-14, v0.62.0.0). Archive: `milestones/v1.17-ROADMAP.md`.
 - ✅ **v1.19 — JOB/RATE** (tag `v1.19`, Phases 143–146, 146.1, 146.2, closed 2026-08-20, v0.68.1.0). Archive: `milestones/v1.19-ROADMAP.md`.
@@ -173,13 +173,18 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 305: ACCESSLOCK — nobody can read or change another user's data through the database API** - Booked 2026-12-23 from the access review of the same day: what the client database roles can read, write and call directly is limited to what a page or route needs; three PRs, the urgent database-only one first
+- [ ] **Phase 309: FLOWCARRY — a book's history outlives the venue's read window** - Booked 2026-12-23 from the 2026-12-22 backlog re-measurement: a Bybit write floor and stored flows carried past the read window (live before 2027-01-22, damage starts 2027-01-23), the OKX marks carve-out dropped, the Binance read gaps closed before the first Binance key, and the `bridge_outcomes` migration on its own
+- [ ] **Phase 311: ROLEWALK — what each role sees is true, and every link leads somewhere** - Booked 2026-12-23 from the end-to-end role walk of 2026-12-22 (16 problems): a shared scenario shows its author the same figures as its readers, year-to-date means year-to-date, admin pages are gated on the server, recommendations and links tell the truth, and the app stops promising mail it cannot send
+- [x] **Phase 313: FACTSHEETLOOK — the published factsheet is readable and beautiful on phone, tablet, laptop and paper** - Booked 2026-12-23 from the founder's production-readiness review ("Not just working, but beautiful frontend"): charts are drawn at the width they are shown at, a downloaded chart is a complete dated picture, caveats are readable, and the page says what it means in plain words; no figure changes; beside 312 UIKIT, 314 PUBLICFACE and 315 APPPAGES (completed 2026-12-23)
+- [ ] **Phase 315: APPPAGES — the signed-in pages work in every state, on a phone too** - Booked 2026-12-23 from the frontend production-readiness review (founder: "Not just working, but beautiful frontend"): the allocator, manager and admin pages; shared components come from 312
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
 **Goal:** On one trading day, with the founder at the terminal, the numbers Quantalyze renders for MM2, MM3 and FX-AI_V are compared with the terminal's and the broker's own figures, and every difference is fixed at its root or ruled on by the founder, until the parity verdict passes on every surface. This is the only phase gate 2 blocks, and the phase whose pass lifts the advertising ban. Research Phase C.
 **Requirements**: MT5-07, MT5-08, MT5-09, MT5-10, MT5-15, MT5-GOAL-01
 **Depends on:** Phase 155 (dress rehearsal green). The founder session inside this phase also waits on 155.1's reading deployed with a weekday PROD reading row per key; that is a deploy condition, not a completion dependency (see 155.1)
-**Plans:** 14/17 plans complete
+**Plans:** 16/17 plans complete
 **UI hint**: no
 
 D-E amended 2026-11-22 (founder): the weekend edge is the Fri 2026-11-20 frozen close, read 2026-11-22 for all three accounts; for that edge only, the Gate B window runs past the 11-19 run day (see `milestones/v1.18-REQUIREMENTS.md` D-E; `REQUIREMENTS.md` was removed at the v1.18 close). ⛔ CORRECTED 2026-11-23: `REQUIREMENTS.md` exists again for v1.22 TRUTH; it carries D-A..D-E again, D-E's 2026-11-22 amendment included, beside the archived copy in `milestones/v1.18-REQUIREMENTS.md`.
@@ -214,8 +219,8 @@ Plans:
 - [x] 155.2-09-PLAN.md — `csv_source` classified from the code that writes it (MT5-15 machine side)
 - [x] 155.2-10-PLAN.md — Full-verdict preparation: run day and instant-T settled by the founder
 - [x] 155.2-11-PLAN.md — Gate B readings: the worksheet completed from the November broker statements, and a preliminary Gate B dry run
-- [ ] 155.2-12-PLAN.md — Re-run after the fixes are live and produce the full parity verdict (the three founder answers are in, 2026-12-22; waits on a fresh capture after the first nightly run since the MT5 login)
-- [ ] 155.2-13-PLAN.md — Criterion 3: every surface in the founder's signed-in browser
+- [x] 155.2-12-PLAN.md — Re-run after the fixes are live and produce the full parity verdict (2026-12-23: all three accounts pass Gate A, Gate B and instant-T; FX-AI_V under a named exception)
+- [x] 155.2-13-PLAN.md — Criterion 3: every surface in a signed-in browser (read by an agent 2026-12-23, a named deviation the founder accepted on 2026-12-24)
 - [ ] 155.2-14-PLAN.md — Founder-only exits: written rulings and the live MT5-GOAL-01 confirmation
 - [x] 155.2-15-PLAN.md — Gap closure G3-1 (a): the stored-curve reader includes the first-day return (TS and Python twin)
 - [x] 155.2-16-PLAN.md — Gap closure G4-1 (b): a key-mode derive enqueues the analytics recompute of its linked strategy
@@ -727,11 +732,14 @@ Plans:
 2. On My allocation, a key omitted as `nonpositive` prints 288's no-capital line with that day, verbatim, through the existing `allocation.not-in-aum.no-capital` registry entry. No new copy is written, and `S3_AWAITING_RULING.omission` is empty.
 3. Nothing else in the compose moves: AUM, the per-key terminals and their asserted sum, and every other `key_omissions` reason are byte-identical on the existing compose fixtures before and after.
 4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 4/4 plans executed
 **UI hint**: yes
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 302-01-PLAN.md — the compose and its caller write the day (PR-A, #1585, on main with #1662, v0.133.162.124)
+- [x] 302-02-PLAN.md — Not in AUM prints the no-capital line with it (PR-B, #1591, held until the MT5 freeze ends (155.2 plan 14) and #1564 is on main)
+- [x] 302-03-PLAN.md — a healthy small account whose last days have no return row by rule stays in AUM when one poll fails (#1607, held until the MT5 freeze ends (155.2 plan 14); merges after #1564)
+- [x] 302-04-PLAN.md — the refreshers and the freshness labels count a small-balance day that has no return row (#1614 and #1613, held until the MT5 freeze ends (155.2 plan 14))
 
 ### Phase 303: ERASEBOOK — erasing a user also erases their derived book curve
 
@@ -774,11 +782,60 @@ Plans:
 - [x] 304-06-PLAN.md — an undelivered scrub-row page is sent again, and the Python comments describe one channel
 - [x] 304-07-PLAN.md — the dead email code, its route, guards, runbooks and ledger entries go; the rule is handed over
 
+### Phase 305: ACCESSLOCK — nobody can read or change another user's data through the database API
+
+**Goal:** A person who talks to the database API directly, signed in or not, reads and changes only what the product already shows them or lets them do. The product itself behaves as before.
+**Requirements**: ACCESS-01
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+
+  1. A strategy's daily positions are readable by its owner only, and the server-only functions are callable by the service role only.
+  2. A new database function is not granted to a client role unless its migration grants it, and CI fails on an unlisted one.
+  3. An intro request is changed only through the server routes.
+  4. A profile is readable by its owner and by the manager who received that person's intro request; a signed-out visitor reads none.
+  5. A strategy that is neither published nor the caller's own cannot be added to a portfolio or an outcome record; existing rows stay.
+  6. Erasing a user or deleting a key leaves no stored credential copy behind.
+  7. The dependency upgrades with published advisories are in.
+
+**Plans:** 4/5 plans executed
+
+Plans:
+- [x] 305-01-PLAN.md — PR-1: grants, one policy, default privileges, and their gate
+- [x] 305-02-PLAN.md — PR-2: profiles, public strategy columns, insert guards, credential copies
+- [x] 305-03-PLAN.md — PR-3: dependency upgrades
+- [ ] 305-04-PLAN.md — follow-up (#1602): erasure of the identity and personal text, column grants; waits for three founder approvals
+- [x] 305-05-PLAN.md — later steps: reviewed columns, review version, sync guard, intro requests, internal columns, upload label, unused route
+
+---
+
+_Shipped milestone details: `.planning/MILESTONES.md` + `.planning/milestones/`._
+
+### Phase 309: FLOWCARRY — a book's history outlives the venue's read window
+
+**Goal:** History that has aged out of a venue's read window stays correct in the stored book. Each nightly derive reads a fixed window (Bybit 365 days, OKX about three months, Binance 85 days) and today replaces the key's stored flows with only what that window returned, while the older daily returns stay. So a deposit that ages out silently rewrites the book levels before it, and on Bybit the oldest day is recomputed from part of a day and frozen wrong. The first live key is hit on 2027-01-23, so the Bybit part is live before 2027-01-22. The phase also closes the gaps that would hit a first Binance key, and the `bridge_outcomes` constraints that refuse or allow the wrong writes.
+**Requirements**: none; booked from the 2026-12-22 re-measurement of the backlog, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. No Bybit derive writes or deletes a stored day it did not read whole, in key mode and in strategy mode. A derive with the clock at 2027-01-23T00:45Z leaves the stored 2026-01-23 row unchanged.
+2. A flow older than the read window stays in the key's stored inputs exactly once, a flow the venue still serves is always the venue's version, and a second derive changes nothing. A replay over consecutive nights across the window's edge reproduces the same book levels every night.
+3. No OKX day older than the bills archive's floor is rewritten, whether or not stored marks own it.
+4. A funded key with stored marks and no trades derives to a mark-only series instead of an unnamed crash.
+5. A Binance key's anchor counts every stable coin, BTC and euro it books as a flow, and its futures wallet is read; a composite with a Binance or Bybit member keeps its stored rows older than that member's read window.
+6. Deleting a `voluntary_remove` decision no longer raises 23514, an allocator can change only the user-editable columns of an outcome, and an outcome older than 365 days can still be edited. Both database reviewers are clean.
+7. PROOF-01: every new gate goes RED on pre-fix code or a neutered copy, is restored from a byte backup, and goes GREEN. The edit and both lines are recorded in the plan SUMMARY.
+**Plans:** 3/3 plans executed
+**UI hint**: no
+
+Plans:
+- [x] 309-01-PLAN.md — PR A (#1593, v0.133.162.118): the Bybit write floor, stored flows carried past the read window, the OKX carve-out dropped, the empty combine
+- [x] 309-02-PLAN.md — PR B (#1598, v0.133.162.129): the Binance anchor and futures wallet, the composite floor for Binance and Bybit members
+- [x] 309-03-PLAN.md — PR D (#1599, v0.133.162.89): the `bridge_outcomes` migration, alone; follow-up #1659 (v0.133.162.126) for the nightly outcome batch
+
 ### Progress (PORTFOLIO)
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 155.2. LIVEPARITY | 14/17 | In progress; plan 11 done 2026-12-22 from the November broker statements, the founder's three Gate B rulings are in (2026-12-22), plan 12 waits on a fresh capture; verification human_needed since 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the verdict waits on the founder items, plans 11, 12, 13 and 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
+| 155.2. LIVEPARITY | 16/17 | In progress; plan 12 done 2026-12-23: MM2, MM3 and FX-AI_V pass every gate and instant-T, FX-AI_V under D-155.2-CAPTURE-1. Plan 13 done 2026-12-23: every surface that can be read per account matches, read by an agent. Plan 14 (the founder's part) and F-155.2-05/06 are open; verification human_needed since 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the phase waits on plan 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 271. BALCHG | 0/? | Not started | - |
@@ -799,10 +856,67 @@ Plans:
 | 299. CSVBOOK | 0/? | Not started | - |
 | 300. OUTOFWINDOW | 4/4 | Complete: shipped v0.133.162.6 (#1550); verification passed on the 2026-12-21 PROD readings after the Railway deploy and the nightly derive and compose (id-17 trustworthy, `out_of_window_flow` gone) | 2026-12-21 |
 | 301. UTAMARK | 0/? | Not started | - |
-| 302. NOCAPDAY | 0/? | Not started | - |
+| 302. NOCAPDAY | 4/4 | In Progress: the backend half (PR-A, #1585) is on main with #1662 (v0.133.162.124); #1591, #1607, #1613 and #1614 are built and held until the MT5 freeze ends (155.2 plan 14); verification human_needed (two founder questions) | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 305. ACCESSLOCK — nobody can read or change another user's data through the database API | 4/5 | In Progress: plans 01 to 03 and 05 are live; plan 04 (#1602, erasure) is built and waits for three founder approvals | - |
+| 309. FLOWCARRY | 3/3 | In Progress: all three PRs shipped (#1599 v0.133.162.89, #1593 v0.133.162.118, #1598 v0.133.162.129), and the outcome batch #1659 v0.133.162.126; verification gaps_found (4/7 on 2026-12-23): criterion 7 closed since, criteria 5 and 6 wait for a founder ruling. Built and not merged: the days between two keys of a composite, exchange products we do not count, the status of a transfer | - |
+| 311. ROLEWALK | 4/4 | In Progress: on main are #1610 (v0.133.162.44), #1608 (v0.133.162.52), #1606 inside #1641 (v0.133.162.91), the introduction part of #1616 inside #1647 (v0.133.162.106) and the Admin role question inside #1650 (v0.133.162.108); open are #1604 (held until 155.2 is done), the rest of #1616, and the rest of the reject window fix; verification human_needed, PROD checks partly done (311-VERIFICATION.md); leftovers under `ROLEWALK-LEFTOVERS-01` in `TODOS.md` | - |
+| 313. FACTSHEETLOOK | 2/2 | Complete: shipped v0.133.162.110 (#1652, with #1620) and #1637, #1649, #1653, #1655, #1656; verification passed 8/8 on 2026-12-23, two deviations accepted by the orchestrator, not the founder (the place of some notes about data; the tear sheet's first line says "Institutional Factsheet"); four founder choices open in 313-CONTEXT.md | 2026-12-23 |
+| 315. APPPAGES | 0/? | In progress (six merges live up to v0.133.162.141; two held branches and founder answers open) | - |
 
+### Phase 311: ROLEWALK — what each role sees is true, and every link leads somewhere
+
+**Goal:** Every role sees figures that mean what their label says, only the pages meant for it, and links that open something. The evidence is the production role walk of 2026-12-22 (every page as visitor, allocator, manager, both, admin and an allocator with a book), re-measured in the code at HEAD. The main defect: a scenario's author saw +22.17% where the people it was shared with saw +6.64%, because the composer froze its default window on whichever strategy's data arrived first.
+**Requirements**: none yet; booked from the 2026-12-22 role walk by founder instruction, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. For one draft and one set of series, the author's composer, the saved scenario and the shared page compute from the same window and the same member set, whatever order the series arrive in. One fixture run through both paths proves it. A window the user set is never moved, and a selected strategy that is left out is named on both sides.
+2. A figure labelled year-to-date or 12-month covers that period. One that cannot be computed reads as unavailable, never as another figure.
+3. Every page under /admin refuses a non-admin on the server, and a test fails for a new admin page without the gate. An admin can open the factsheet of a strategy waiting for review, and nobody else but its owner can.
+4. A recommendation's fit wording follows its score, an archived strategy leaves the list, the track-record length comes from the record itself, and a CSV strategy in a crypto category defaults to 365.
+5. No link in the walk's list leads to a 404, and an unknown category answers not found.
+6. No screen promises an email the product cannot send, and an admin whose approval sent no mail is told so.
+7. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN.
+**Plans:** 4 plans
+**UI hint**: yes
+
+Plans:
+- [x] 311-01-PLAN.md — one scenario window and member set for author, saved scenario and shared page; year-to-date and 12-month cells cover their period
+- [x] 311-02-PLAN.md — admin gates, recommendations, track-record length, CSV day basis, dead links and small fixes
+- [x] 311-03-PLAN.md — no screen promises a mail the product cannot send
+- [x] 311-04-PLAN.md — accepted introductions, failed profile reads, links to closed strategies, alert digest and health badge
+
+### Phase 313: FACTSHEETLOOK — the published factsheet is readable and beautiful on phone, tablet, laptop and paper
+
+**Goal:** A visitor who opens a published factsheet can read every chart, caveat and label at 390, 768, 1024 and 1440 px and on Letter paper, and a chart they download is a complete, dated, sourced picture. Booked 2026-12-23 from the founder's words ("run a full depth test review. This is for production readines.. Especially frontend. Not just working, but beautiful frontend"; "include also beauty tests, not only functinoal."). Owns `src/app/factsheet/**`, the factsheet's charts and `ResponsiveChartFrame`. The allocator view, the composer, the shared scenario, print and the PDF use the same components and keep working. No figure changes and no migration.
+**Requirements**: none yet; booked from the 2026-12-23 frontend review, and PROOF-01 applies
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+1. Every factsheet chart is drawn at the width of its own container: axis text is 10 px or larger on screen at 390, 768, 1024 and 1440 px, tick labels do not overlap or clip, the equity chart is at least 220 px high and the drawdown chart at least 120 px, and the page does not jump when the browser takes over. A browser test measures this at the four widths.
+2. A chart downloaded as SVG or PNG keeps its curve, colours and font, and carries the strategy name, the chart title, the date range and the source of the track record.
+3. No text on the factsheet is smaller than 10 px, no caveat sentence is set in mono or italic, and the notes about data sit in one full-width block under the masthead.
+4. Every legend names the colour that is drawn, no label overlaps another for a long strategy name, the box plot states what its whiskers are, and no internal or unfinished wording is left on the page.
+5. The factsheet and the tear sheet print on Letter with chart text of at least 7 pt, and the tear sheet carries the full factsheet address, a document id and one name for itself.
+6. No figure on the page, in the PDF, in the allocator view or in the composer changes value.
+7. The founder choices (document frame and others) are written down with a recommendation each.
+8. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first, is restored from a byte backup and goes GREEN; the neuter edit, the command and both lines are recorded in the plan SUMMARY.
+**Plans:** 2/2 plans complete
+**UI hint**: yes
+
+Plans:
+- [x] 313-01-PLAN.md — charts at their real width, complete downloads, keyboard timeline
+- [x] 313-02-PLAN.md — page type, notes and wording, tear sheet on paper
+
+### Phase 315: APPPAGES — the signed-in pages work in every state, on a phone too
+
+**Goal:** The pages a signed-in allocator, manager or admin uses show the right thing in every state (loaded, empty, loading, failed read, failed action), can be used at 390 px, and look like one product with GlancePanel, StrategyTable and the Security page. No figure changes.
+**Requirements**: TBD
+**Depends on:** Nothing
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD — plans not listed yet
 
 ---
 

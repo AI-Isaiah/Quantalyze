@@ -1320,6 +1320,10 @@ async def test_dispatch_through_worker(monkeypatch):
             "portfolio_aum": None,
             "thumbs_down_ids": set(),
         }
+    async def _engine_on() -> str:
+        return "enabled"
+
+    monkeypatch.setattr("routers.match._engine_is_enabled", _engine_on)
     monkeypatch.setattr("routers.match._load_allocator_context", _load_ctx)
     monkeypatch.setattr("routers.match._load_candidate_universe", lambda: {
         "strategies_by_id": {"s1": {"strategy_id": "s1"}},

@@ -443,8 +443,9 @@ export default function SecurityPage() {
                     </li>
                     <li>
                       Check only <strong>Enable Reading</strong>. Leave Enable
-                      Spot &amp; Margin Trading, Enable Futures, and Enable
-                      Withdrawals unchecked.
+                      Spot &amp; Margin Trading, Enable Futures, Enable
+                      Withdrawals, and every other trading, options, or
+                      transfer box unchecked.
                     </li>
                     <li>
                       Save the key and copy both the key and secret. Paste

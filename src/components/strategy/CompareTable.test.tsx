@@ -22,6 +22,8 @@
 
 import { describe, it, expect, vi, afterEach } from "vitest";
 import { cleanup, render, screen } from "@testing-library/react";
+import { CompareCorrelationMatrix } from "./CompareCorrelationMatrix";
+import { CompareEquityOverlay } from "./CompareEquityOverlay";
 import { CompareTable } from "./CompareTable";
 import type { Strategy, StrategyAnalytics } from "@/lib/types";
 import type { FigureRecord } from "@/lib/figure-gate";
@@ -205,7 +207,7 @@ const FIVE_ROWS = ["CAGR", "Sharpe", "Sortino", "Calmar", "Volatility"] as const
 
 function tableRow(label: string): HTMLTableRowElement {
   const found = Array.from(document.querySelectorAll("tbody tr")).find(
-    (r) => r.querySelector("td")?.textContent === label,
+    (r) => r.querySelector("th[scope='row']")?.textContent === label,
   );
   if (!found) throw new Error(`no row labelled ${label}`);
   return found as HTMLTableRowElement;
@@ -213,7 +215,7 @@ function tableRow(label: string): HTMLTableRowElement {
 
 /** The value cell of strategy column `col` (0-based) in the row labelled `label`. */
 function cell(label: string, col: number): HTMLElement {
-  return tableRow(label).querySelectorAll("td")[col + 1] as HTMLElement;
+  return tableRow(label).querySelectorAll("td")[col] as HTMLElement;
 }
 
 function valueSpan(td: HTMLElement): HTMLElement {
@@ -403,7 +405,7 @@ describe("CompareTable: per-column Remove links (197 plan 04, D-04 / U-10)", () 
 });
 
 // Phase 201 plan 16 (D-02): a registered term in a row label opens its definition. The label text is
-// unchanged (`tableRow` above reads `td.textContent`), and a row that names no registered term gets none.
+// unchanged (`tableRow` above reads the row header's `textContent`), and a row that names no registered term gets none.
 describe("CompareTable: row labels are Form A terms (D-02)", () => {
   const TERMS: Record<string, string> = {
     CAGR: "cagr",
@@ -417,7 +419,7 @@ describe("CompareTable: row labels are Form A terms (D-02)", () => {
 
   it.each(Object.entries(TERMS))("%s is a focusable [data-term=%s]", (label, key) => {
     render(<CompareTable items={TWO_STRATEGIES} />);
-    const trigger = tableRow(label).querySelector("td")!.querySelector("[data-term]");
+    const trigger = tableRow(label).querySelector("th[scope='row']")!.querySelector("[data-term]");
     expect(trigger?.getAttribute("data-term")).toBe(key);
     expect(trigger?.textContent).toBe(label);
     expect((trigger as HTMLElement).tabIndex).toBe(0);
@@ -428,5 +430,69 @@ describe("CompareTable: row labels are Form A terms (D-02)", () => {
     for (const label of ["Cumulative Return", "6 Month Return"]) {
       expect(tableRow(label).querySelector("[data-term]")).toBeNull();
     }
+  });
+});
+
+// Phase 315: the table names itself, links each column to its chart line and reads well without sight.
+describe("CompareTable: panel, swatches and semantics (315)", () => {
+  const series = (end: string) => [
+    { date: "2025-01-01", value: 1 },
+    { date: end, value: 1.2 },
+  ];
+  const pair = (endA: string | null, endB: string) => [
+    makeItem(STRATEGY_ID_A, "A", FULL_RECORD, { cagr: 0.3, returns_series: endA ? series(endA) : null }),
+    makeItem(STRATEGY_ID_B, "B", FULL_RECORD, { cagr: 0.1, returns_series: series(endB) }),
+  ];
+
+  it("sits in a titled panel and states the day its figures run to", () => {
+    render(<CompareTable items={pair("2026-12-20", "2026-12-20")} />);
+    const panel = screen.getByRole("region", { name: "Metrics" });
+    expect(panel.textContent).toMatch(/Figures through Dec\s20,\s2026/);
+  });
+
+  it("columns that end on different days give the range, never the newest day for all", () => {
+    render(<CompareTable items={pair("2026-12-20", "2026-11-02")} />);
+    expect(screen.getByText(/Figures end Nov\s2,\s2026 to Dec\s20,\s2026/)).toBeInTheDocument();
+  });
+
+  it("a column with no dated return leaves the panel undated", () => {
+    render(<CompareTable items={pair(null, "2026-12-20")} />);
+    expect(screen.queryByText(/^Figures/)).toBeNull();
+  });
+
+  it("every metric is a row header and every column header has scope=col", () => {
+    render(<CompareTable items={TWO_STRATEGIES} />);
+    expect(screen.getAllByRole("rowheader")).toHaveLength(9);
+    for (const th of document.querySelectorAll("thead th")) {
+      expect(th.getAttribute("scope")).toBe("col");
+    }
+  });
+
+  it("the metric column is pinned and opaque, so a phone keeps the label beside the figure", () => {
+    render(<CompareTable items={TWO_STRATEGIES} />);
+    const pinned = [document.querySelector("thead th")!, ...screen.getAllByRole("rowheader")];
+    for (const th of pinned) {
+      expect(th).toHaveClass("sticky", "left-0", "bg-surface");
+    }
+  });
+
+  it("the best value says best to a screen reader; the other column does not", () => {
+    render(<CompareTable items={pair("2026-12-20", "2026-12-20")} />);
+    expect(cell("CAGR", 0).querySelector(".sr-only")?.textContent).toBe(" best");
+    expect(cell("CAGR", 1).querySelector(".sr-only")).toBeNull();
+  });
+
+  it("each column's swatch, in the table and in the correlation grid, is the colour of that strategy's legend entry", () => {
+    const items = pair("2026-12-20", "2026-12-20");
+    const colours = (root: ParentNode, selector: string) =>
+      [...root.querySelectorAll<HTMLElement>(`${selector} span.rounded-sm[style]`)].map(
+        (s) => s.style.backgroundColor,
+      );
+    const legend = colours(render(<CompareEquityOverlay items={items} />).container, "section");
+    expect(new Set(legend).size).toBe(2);
+    expect(colours(render(<CompareTable items={items} />).container, "thead th")).toEqual(legend);
+    const grid = render(<CompareCorrelationMatrix items={items} />).container;
+    expect(colours(grid, "thead th")).toEqual(legend);
+    expect(colours(grid, "tbody th")).toEqual(legend);
   });
 });

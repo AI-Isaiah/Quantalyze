@@ -163,7 +163,7 @@ describe("wizardErrors", () => {
       // broadened on the exchange between Connect and Submit so they
       // know they need to re-key as read-only — not retry the same key.
       const result = formatKeyError("KEY_SCOPE_BROADENED");
-      expect(result.title).toBe("Your key now has trading permissions.");
+      expect(result.title).toBe("This key can do more than read.");
       expect(result.cause).toMatch(/read-only/);
       expect(result.cause).toMatch(/trade|withdraw/);
       expect(result.actions).toContain("try_another_key");
@@ -428,13 +428,13 @@ describe("wizardErrors", () => {
       expect(CSV_PREVIEW_STEP_HEADINGS.subtitle).toBe(
         "Confirm we parsed your file correctly. Validation runs across every row in your file before you can continue.",
       );
-      expect(CSV_PREVIEW_STEP_HEADINGS.continueLabel).toBe("Submit strategy");
+      expect(CSV_PREVIEW_STEP_HEADINGS.continueLabel).toBe("Continue");
     });
 
     it("CSV_SUBMIT_STEP_HEADINGS exposes the heading, subtitle, and submit-CTA labels for CsvSubmitStep", () => {
-      expect(CSV_SUBMIT_STEP_HEADINGS.title).toBe("Review and submit");
+      expect(CSV_SUBMIT_STEP_HEADINGS.title).toBe("Submit for review");
       expect(CSV_SUBMIT_STEP_HEADINGS.subtitle).toBe(
-        "The founder reviews CSV-uploaded strategies within 48 hours. You will receive an email when your listing is approved.",
+        "The founder reviews CSV-uploaded strategies within 48 hours. When your listing is approved, its status on your Strategies page changes from Pending review to Published.",
       );
       expect(CSV_SUBMIT_STEP_HEADINGS.submitCtaLabel).toBe("Submit strategy");
       expect(CSV_SUBMIT_STEP_HEADINGS.submittingCtaLabel).toBe("Submitting…");
@@ -3741,7 +3741,7 @@ describe("[140.5-02 / SEAMPROSE-03] the four scope/permission wire codes, answer
     "Key denied permission. Confirm the key has read-only scope and that your IP allowlist includes our service.";
   // exchange.py, the has_withdraw / has_trade arms.
   const WITHDRAW_SCOPE_DETAIL =
-    "Key has withdrawal permissions. Please use a read-only key.";
+    "Key has withdrawal or transfer permissions. Please use a read-only key.";
   const TRADE_SCOPE_DETAIL =
     "Key has trading permissions. Please use a read-only key.";
 

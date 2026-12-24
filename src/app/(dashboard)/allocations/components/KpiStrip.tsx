@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import type React from "react";
 import { formatPercent, formatNumber } from "@/lib/utils";
 import { captureToSentry } from "@/lib/sentry-capture";
+import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import { drawdownTone, formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
 import type { ComputedMetrics } from "@/lib/scenario";
 import { KpiPanel, type KpiPanelCell } from "@/components/kpi/KpiPanel";
@@ -423,8 +424,10 @@ export function KpiStrip({
   const ytdLastDay = (scenarioActive ? scenarioMetrics : metrics)?.last_day;
   const ytdEndedYear = endedYear(ytdLastDay);
 
-  // A window shorter than a year keeps its drawdown, and the caption names the period it covers.
-  const maxDdSince = (scenarioActive ? scenarioMetrics : metrics)?.max_drawdown_since;
+  // The drawdown's label and caption name the period it covers: "12m" only for a full year.
+  const shownMetrics = scenarioActive ? scenarioMetrics : metrics;
+  const maxDdSince = shownMetrics?.max_drawdown_since;
+  const maxDdTo = shownMetrics?.last_day;
 
   // SFH-R2-M3: the pair coverage of the Avg |ρ| the cell DISPLAYS — the
   // scenario engine's matrix when the scenario primary shows, else the live
@@ -512,18 +515,20 @@ export function KpiStrip({
       term: "sharpe",
     },
     {
-      label: "Max DD 12m",
+      label: maxDdSince ? "Max DD" : "Max DD 12m",
       raw: allKeysStale ? null : maxDdValue,
       formatted: formatPercent(allKeysStale ? null : maxDdValue),
       sub: resolveSub(
         maxDdValue,
-        maxDdSince
-          ? `worst peak-to-trough since ${maxDdSince}, less than 12 months`
-          : "worst peak-to-trough in last 12 months",
+        !maxDdTo
+          ? "worst peak-to-trough in last 12 months"
+          : maxDdSince
+            ? `worst peak-to-trough, ${formatCloseDay(maxDdSince)} to ${formatCloseDay(maxDdTo)}`
+            : `worst peak-to-trough in the 12 months to ${formatCloseDay(maxDdTo)}`,
       ),
       metricKey: "max_drawdown_12m",
       term: "max_drawdown",
-      termContext: "last12m",
+      termContext: maxDdSince ? undefined : "last12m",
     },
     {
       // CORR-03 — the label reads "Avg |ρ|" (off-diagonal ABSOLUTE mean) so the

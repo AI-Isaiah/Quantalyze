@@ -623,7 +623,7 @@ describe("KeyPermissionBadge", () => {
       render(<KeyPermissionBadge apiKeyId="key-1" />);
       const summary = await screen.findByTestId("key-permission-summary");
       expect(summary).toHaveAttribute("data-state", "probe-error");
-      expect(summary.textContent).toContain("Could not contact the exchange");
+      expect(summary.textContent).toContain("Could not verify the scopes");
       expect(summary).toHaveAttribute("role", "alert");
     });
   });
@@ -916,7 +916,7 @@ describe("KeyPermissionBadge", () => {
       const summary = await screen.findByTestId("key-permission-summary");
 
       // The screen says it could not read the scopes …
-      expect(summary.textContent).toContain("Could not contact the exchange");
+      expect(summary.textContent).toContain("Could not verify the scopes");
       // … so nothing else on that same screen may assert one.
       const body = document.body.textContent ?? "";
       expect(body).not.toContain("Read ✓");
@@ -958,7 +958,7 @@ describe("KeyPermissionBadge", () => {
       expect(summary).toHaveAttribute("data-state", "probe-error");
       // Byte-exact: this sentence was already honest and must not drift.
       expect(summary.textContent).toBe(
-        "Could not contact the exchange to verify scopes. Try the Re-check button in a moment.",
+        "Could not verify the scopes of this key with the exchange. Try the Re-check button in a moment.",
       );
       expect(summary).toHaveAttribute("role", "alert");
       // One honest message, and no second claim standing beside it.
