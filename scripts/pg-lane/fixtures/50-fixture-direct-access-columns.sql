@@ -18,6 +18,8 @@ ALTER TABLE public.strategy_verifications
 ALTER TABLE public.contact_requests
   ADD COLUMN IF NOT EXISTS id      UUID NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS message TEXT,
+  ADD COLUMN IF NOT EXISTS admin_note    TEXT,
+  ADD COLUMN IF NOT EXISTS founder_notes TEXT,
   ADD COLUMN IF NOT EXISTS status  TEXT NOT NULL DEFAULT 'pending',
   ADD COLUMN IF NOT EXISTS source  TEXT NOT NULL DEFAULT 'direct',
   ADD COLUMN IF NOT EXISTS replacement_for    UUID,

@@ -7,7 +7,7 @@
 -- and authenticated on its own terms: row-level security and grants are the only control there. This
 -- gate re-reads that state on every run, so a later migration that widens it goes RED here.
 --
--- THE FIFTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
+-- THE SIXTEEN ARMS, in the order they run (the mutation runner reads the arm that raised FIRST):
 --   FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC   four server-only functions are not callable by
 --                 anon or authenticated.
 --   FN-SVC        service_role still calls all four.
@@ -23,6 +23,7 @@
 --   CR-UPDATE     the strategy's owner cannot UPDATE an intro request directly.
 --   CR-INSERT     no client role can INSERT an intro request directly.
 --   CR-KEEP       the owner still reads that request, and service_role still updates it.
+--   CR-NOTE       no client role selects the admin's note on it (migration 20261224056900).
 --   STORAGE-WRITE no policy lets a client write a file to any storage bucket (migration 20261224056030).
 --
 -- pgTAP is NOT installed (CLAUDE.md): plain PL/pgSQL with RAISE. One transaction, ending in ROLLBACK,
@@ -32,7 +33,7 @@
 --
 -- Every twin but STORAGE-WRITE's is a post-apply `sql` step: an edit of the migration would trip its own verification
 -- block during the apply and the gate would never run. Schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql","scripts/pg-lane/fixtures/56-fixture-storage-upload-policy.sql","supabase/migrations/20261224056030_no_client_upload_to_storage.sql","supabase/migrations/20261224056600_intro_requests_written_by_the_server.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","scripts/pg-lane/fixtures/28-fixture-profiles-privileged-columns.sql","scripts/pg-lane/fixtures/10-fixture-strategies-rls-baseline.sql","supabase/migrations/20260405061912_rls_policies.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","scripts/pg-lane/fixtures/50-fixture-direct-access-columns.sql","supabase/migrations/20260412094450_position_snapshots.sql","supabase/migrations/20260416125434_session_count_rpc.sql","supabase/migrations/20260426193121_first_api_key_added_trigger.sql","supabase/migrations/20260430055512_stamp_first_bridge_surfaced.sql","supabase/migrations/20260510172738_strategy_verifications_state_machine.sql","supabase/migrations/20261223010000_tighten_direct_database_access.sql","scripts/pg-lane/fixtures/56-fixture-storage-upload-policy.sql","supabase/migrations/20261224056030_no_client_upload_to_storage.sql","supabase/migrations/20261224056600_intro_requests_written_by_the_server.sql","supabase/migrations/20261224056900_intro_request_reads.sql"]}
 
 BEGIN;
 
@@ -284,6 +285,16 @@ BEGIN
       v_n, has_table_privilege('service_role', 'public.contact_requests', 'UPDATE');
   END IF;
 
+  -- ===== ARM CR-NOTE - no client role selects the admin's note on an intro request =====
+  -- RED-UNDER: GRANT SELECT on the whole table TO authenticated, which brings the note back.
+  -- RED-UNDER-M: {"arm":"CR-NOTE","apply":[{"kind":"sql","stmt":"GRANT SELECT ON TABLE public.contact_requests TO authenticated"}]}
+  IF has_column_privilege('anon', 'public.contact_requests', 'admin_note', 'SELECT')
+     OR has_column_privilege('authenticated', 'public.contact_requests', 'admin_note', 'SELECT')
+     OR NOT has_column_privilege('authenticated', 'public.contact_requests', 'founder_notes', 'SELECT')
+     OR NOT has_column_privilege('service_role', 'public.contact_requests', 'admin_note', 'SELECT') THEN
+    RAISE EXCEPTION 'TEST FAILED (CR-NOTE): contact_requests.admin_note must be selectable by service_role only, and founder_notes must stay readable by authenticated';
+  END IF;
+
   -- ===== ARM STORAGE-WRITE - no client writes a file to storage; the server's role needs no policy =====
   -- WHY: a bucket without limits takes any file of any size. A new upload feature sets its bucket's limits first.
   -- RED-UNDER: leave the unused upload policy in place.
@@ -295,7 +306,7 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (STORAGE-WRITE): these policies let a client write to storage: %', v_bad;
   END IF;
 
-  RAISE NOTICE 'ALL 15 ARMS EXECUTED (FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC, FN-SVC, DEFAULT-FN, CENSUS-ANON, CENSUS-AUTH, PS-ANON, PS-OTHER, PS-OWNER, CR-UPDATE, CR-INSERT, CR-KEEP, STORAGE-WRITE)';
+  RAISE NOTICE 'ALL 16 ARMS EXECUTED (FN-TRANSITION, FN-SESSION, FN-BRIDGE, FN-SYNC, FN-SVC, DEFAULT-FN, CENSUS-ANON, CENSUS-AUTH, PS-ANON, PS-OTHER, PS-OWNER, CR-UPDATE, CR-INSERT, CR-KEEP, CR-NOTE, STORAGE-WRITE)';
 END $$;
 
 ROLLBACK;

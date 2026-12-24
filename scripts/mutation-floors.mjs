@@ -3699,7 +3699,9 @@ export const FILES_FLOOR = 116;
 // MEASURED: `--parse-only` printed `coverage: files 116/143`, `arms: 0/1500/0`; the `--file` run of the gate printed `biting: 5`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
 // RAISED 1500 -> 1502 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql): +2 twinned arms, 6 and 7, in test_get_published_trust_signals.sql (5 -> 7); FILES_FLOOR stays 116.
 // MEASURED: `--parse-only` printed `coverage: files 116/143`, `arms: 0/1502/0`; the `--file` run of the gate printed `biting: 7`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
-export const ARMS_FLOOR = 1502;
+// RAISED 1502 -> 1503 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql): +1 twinned arm, CR-NOTE, in test_direct_database_access.sql (15 -> 16); FILES_FLOOR stays 116.
+// MEASURED: `--parse-only` printed `arms: 0/1503/0`; the `--file` run of the gate printed `biting: 16`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
+export const ARMS_FLOOR = 1503;
 // RAISED 1100 -> 1109 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): +9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) in the NEW test_strategy_analytics_unit_segments.sql (FILES_FLOOR 99 -> 100, see its block above).
 // MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the DIAGNOSTIC run of the file printed `arms: 9/9/0   (executed/annotated/waived)`, `biting: 9`, `lane-invocations: 9`, every arm `RED (identity ok)`. WAIVED_CEILING stays 0. CI `sql-mutation` FULL on the PR is the run that compares against a real biting count.
 // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: RAISED 1110 -> 1117 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): +7 twinned arms, GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2 and KEEP 1 in the NEW test_strategy_analytics_anon_grants.sql (FILES_FLOOR 99 -> 100, see its block above).

@@ -4818,7 +4818,8 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=52 and ARMS_FLOOR=938 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=52 and ARMS_FLOOR=939 at HEAD", () => {
+    // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql): 52/938 -> 52/939. No file joined; test_direct_database_access.sql 15 -> 16.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 51/933 -> 52/938. ONE file joined, test_internal_columns_and_unused_rules.sql (5).
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056600_intro_requests_written_by_the_server.sql): 51/943 -> 51/933. Two sentinels shrank (18 -> 9, 14 -> 13) because the policy they tested is gone.
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql): 51/941 -> 51/943. No file joined; test_bridge_outcome_deltas_derived.sql grew 14 -> 16 (`ALL 16 ARMS EXECUTED`).
@@ -5192,7 +5193,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=938", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=939", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",
