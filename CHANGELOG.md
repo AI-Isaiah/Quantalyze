@@ -13,6 +13,30 @@ No migration, no figure changes.
 ### Tests
 - The browser check for the scroll fade finds it again. Two stored table markups are renewed for the new column rule.
 
+## [0.133.162.136] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 42f9e10c
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51534046399`, after the PROD apply of merge `42f9e10c`: sha256 `f6b4582f…` → `562ae57d…`.
+- Shape, old → new: tables 72 → 72, policies 153 → 153, function statements 168 → 169, distinct function names 166 → 167, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056800_upload_keeps_its_label.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.135 → 0.133.162.136.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=385 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 169 — MATCH 166, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51534046399` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51534046399` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.135] - 2026-12-24 — Phase 305 ACCESSLOCK: a strategy that began as an uploaded file keeps its upload label
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056800_upload_keeps_its_label.sql`). It adds one trigger function and one trigger. No existing function or row changes and no figure moves (P-12).
+
+### Security
+- **The public label says where a record came from, and an uploaded file stays an uploaded file.** The database now holds that rule itself, for every writer. To use an API key, the owner submits a new strategy. The sync service has refused such requests with a clear message since 0.133.162.119.
+
+### Tests
+- Two arms, 6 and 7, join `test_get_published_trust_signals.sql` (5 → 7). Each reads the public label after the write and goes red when its half of the rule is undone.
+- `ARMS_FLOOR` 1500 → 1502, `COMPARED_FLOOR` 168 → 169. One dated `snapshot-only` row waits for the re-dump.
+
 ## [0.133.162.134] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 7cd9adc4
 
 ### Changed

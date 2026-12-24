@@ -617,8 +617,11 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  *
  * RAISED 167 -> 168 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261224056040): one ADDITION, the trigger
  * function `stamp_strategy_review_version` (a dated `snapshot-only` row in NAME_SET_RATCHET).
+ *
+ * RAISED 168 -> 169 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800): one ADDITION, the trigger
+ * function `guard_upload_label` (a dated `snapshot-only` row in NAME_SET_RATCHET).
  */
-export const COMPARED_FLOOR = 168;
+export const COMPARED_FLOOR = 169;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**

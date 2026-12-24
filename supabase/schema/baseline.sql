@@ -8706,6 +8706,29 @@ COMMENT ON FUNCTION "public"."guard_team_review_mark_no_stranded_positions"() IS
 
 
 
+CREATE OR REPLACE FUNCTION "public"."guard_upload_label"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+BEGIN
+  IF EXISTS (
+    SELECT 1 FROM public.strategy_verifications v
+     WHERE v.strategy_id = NEW.strategy_id AND v.trust_tier = 'csv_uploaded') THEN
+    RAISE EXCEPTION 'this strategy uses an uploaded file; submit a new strategy to use an API key'
+      USING ERRCODE = 'invalid_parameter_value', HINT = 'strategy_uses_uploaded_file';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."guard_upload_label"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."guard_upload_label"() IS 'Refuses an api_verified row for a strategy that has a csv_uploaded row. Phase 305.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."guard_wizard_draft_updates"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO 'public', 'pg_catalog'
@@ -19092,6 +19115,10 @@ COMMENT ON TRIGGER "guard_strategies_publish_transition_trigger" ON "public"."st
 
 
 
+CREATE OR REPLACE TRIGGER "guard_upload_label_trigger" BEFORE INSERT OR UPDATE OF "trust_tier" ON "public"."strategy_verifications" FOR EACH ROW WHEN (("new"."trust_tier" = 'api_verified'::"text")) EXECUTE FUNCTION "public"."guard_upload_label"();
+
+
+
 CREATE OR REPLACE TRIGGER "guard_wizard_draft_updates_trigger" BEFORE UPDATE ON "public"."strategies" FOR EACH ROW EXECUTE FUNCTION "public"."guard_wizard_draft_updates"();
 
 
@@ -21418,6 +21445,11 @@ GRANT ALL ON FUNCTION "public"."guard_strategy_reference"() TO "service_role";
 
 REVOKE ALL ON FUNCTION "public"."guard_team_review_mark_no_stranded_positions"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."guard_team_review_mark_no_stranded_positions"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."guard_upload_label"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."guard_upload_label"() TO "service_role";
 
 
 
