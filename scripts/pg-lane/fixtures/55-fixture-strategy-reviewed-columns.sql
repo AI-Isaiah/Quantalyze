@@ -13,7 +13,8 @@ ALTER TABLE public.strategies
   ADD COLUMN IF NOT EXISTS max_capacity               NUMERIC,
   ADD COLUMN IF NOT EXISTS category_id                UUID,
   ADD COLUMN IF NOT EXISTS leverage_range             TEXT,
-  ADD COLUMN IF NOT EXISTS capital_ownership          TEXT;
+  ADD COLUMN IF NOT EXISTS capital_ownership          TEXT,
+  ADD COLUMN IF NOT EXISTS fingerprint                JSONB;
 -- The account identity the server stores on a key; the owner reads it (20260920120000, 20260925120000, 20261125132334).
 ALTER TABLE public.api_keys
   ADD COLUMN IF NOT EXISTS venue_account_id               TEXT,

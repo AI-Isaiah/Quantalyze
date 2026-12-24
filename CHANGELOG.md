@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.120] - 2026-12-24 — Phase 305 ACCESSLOCK step 3: a review decision applies to the version and the figures the reviewer saw
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056040_approval_names_the_review_it_saw.sql`). It adds one trigger function, one trigger and two columns. No existing function is replaced and no figure moves (P-12).
+
+### Security
+- **An approval and a rejection name the version of the strategy.** `strategies.review_version` is drawn at random on every submission and on every change while a strategy is in review; only a trigger writes it. The review page sends it back, and the update requires it and that the strategy is still in review. Otherwise the answer is 409, nothing is written or recorded, and the reviewer is asked to reload. Owners can still edit, withdraw or delete a strategy in review.
+- **An approval needs figures that are newer than their inputs.** A change of the key, the asset class, the return basis or the member keys does not recompute by itself. The approval answers 409 until a run that started after the change has finished, and also when the figures were recomputed after the page was opened. For a strategy with figures from a key, that run is the one that builds the returns, also when the key was removed since. For an uploaded file, a run queued before the change counts only if its stored settings are the current ones. A strategy counts as an uploaded file only when its published label says so. For a composite, the figures must be its own computation's.
+- **The refusal names the reason and the next step**, separately for a strategy with a key, one whose key was removed, an uploaded file and a composite.
+
+### Changed
+- **A composite whose finished job was cleaned up is refused again.** The fix of 0.133.162.106 (Phase 294) approved it on figures 30 to 90 days old. This release takes that back: without the job nothing shows which keys and settings the figures use, and an approval has to rest on proof. The way out is to reject with a note: when the owner submits again, a new computation is always queued. No composite was waiting for review on production when this was decided.
+
+### Tests
+- `test_strategy_owner_limits.sql` grows by six arms, 18 → 24, each with a twin. The admin route and the review page have tests for a changed version, a strategy that left review, outdated figures and a missing value.
+- `ARMS_FLOOR` 1478 → 1484; `sql-tests` `ARMS_FLOOR` 925 → 931. One dated `snapshot-only` row waits for the re-dump.
+
+### Notes
+- If the app is deployed before the PROD apply finishes, the admin page shows its error screen and approvals answer 503 until the apply is done. Nothing is published by mistake. If the migration is refused, the merge has to be reverted.
+
 ## [0.133.162.119] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
 
 One CI run. Each part was reviewed on its own. No migration.
