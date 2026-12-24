@@ -31,9 +31,12 @@ These four regression tests pin the contract.
 """
 from __future__ import annotations
 
-import pandas as pd
+from typing import Any
 
-from services.csv_validator import validate_csv
+import pandas as pd
+import pytest
+
+from services.csv_validator import ReturnUnit, validate_csv
 
 
 def _csv_bytes(df: pd.DataFrame) -> bytes:
@@ -249,3 +252,72 @@ def test_an_ordinary_file_gets_no_note() -> None:
 def test_a_percent_file_never_reads_as_a_total_loss() -> None:
     # -99 is -99%, not a day past -100%.
     assert _preview_rules([-99.0, 2.0, -1.0, 1.5]) == ["auto_normalized_percent_form"]
+
+
+# ---------------------------------------------------------------------------
+# Phase 315: the unit is stated, never guessed in silence (NUM-02 / VEN-48).
+# ---------------------------------------------------------------------------
+
+_DAYS = 30
+
+
+def _read(cells: list[str], unit: ReturnUnit | None = None) -> dict[str, Any]:
+    dates = pd.bdate_range("2024-01-01", periods=len(cells)).strftime("%Y-%m-%d")
+    body = "".join(f"{d},{c}\n" for d, c in zip(dates, cells))
+    return validate_csv(f"date,daily_return\n{body}".encode(), "daily_returns", unit)
+
+
+def _series(result: dict[str, Any]) -> list[float]:
+    assert result["ok"] is True, result["errors"]
+    return [row["daily_return"] for row in result["daily_returns_series"]]
+
+
+# 0.30 meant as 0.30%: the confirmed case. Nothing in the numbers can settle it.
+_QUIET = ["0.30", "-0.20", "0.10", "0.25", "-0.15", "0.05"] * (_DAYS // 6)
+
+
+def test_a_quiet_file_says_it_was_read_as_decimals() -> None:
+    result = _read(_QUIET)
+    assert result["preview"]["return_unit"] == "decimal"
+    assert max(_series(result)) == pytest.approx(0.30)
+
+
+def test_a_stated_percent_is_followed_for_a_quiet_file() -> None:
+    result = _read(_QUIET, "percent")
+    assert result["preview"]["return_unit"] == "percent"
+    assert max(_series(result)) == pytest.approx(0.0030)
+    assert min(_series(result)) == pytest.approx(-0.0020)
+
+
+def test_a_stated_decimal_is_not_divided_even_where_the_guess_would() -> None:
+    """The guess divides this file. The manager's word wins, and the check for figures
+    that cannot be daily returns then refuses it instead of storing 100 times too much."""
+    loud = ["3.0", "-2.0", "1.0", "1.5"] * 6
+    assert _read(loud)["preview"]["return_unit"] == "percent"
+    stated = _read(loud, "decimal")
+    assert stated["preview"]["return_unit"] == "decimal"
+    assert stated["ok"] is False
+    assert "daily_return_dollar_form_sentinel" in {e["rule"] for e in stated["errors"]}
+
+
+@pytest.mark.parametrize("unit", [None, "percent", "decimal"])
+def test_a_percent_sign_settles_the_unit_and_is_divided_once(unit: ReturnUnit | None) -> None:
+    result = _read(["0.30%", "-0.20%", "0", "0.60%"] * 8, unit)
+    assert result["preview"]["return_unit"] == "percent_sign"
+    assert _series(result)[:4] == pytest.approx([0.003, -0.002, 0.0, 0.006])
+
+
+@pytest.mark.parametrize("unit", [None, "decimal", "percent"])
+def test_a_file_that_mixes_signed_and_plain_figures_is_refused(unit: ReturnUnit | None) -> None:
+    # Whatever unit is stated, it would be false for one of the two kinds. A plain 0 is no clash.
+    result = _read(["0.30%", "0", "0.05"] * 10, unit)
+    assert result["ok"] is False
+    assert [(e["rule"], e["row"]) for e in result["errors"]] == [("number_format_unclear", 3)]
+    assert "0.05 has none" in result["errors"][0]["message"]
+
+
+def test_a_nav_file_states_no_unit() -> None:
+    dates = pd.bdate_range("2024-01-01", periods=_DAYS).strftime("%Y-%m-%d")
+    body = "".join(f"{d},{100 + i % 3}\n" for i, d in enumerate(dates))
+    result = validate_csv(f"date,nav\n{body}".encode(), "daily_nav")
+    assert result["preview"]["return_unit"] is None

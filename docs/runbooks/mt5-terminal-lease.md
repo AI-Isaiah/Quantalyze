@@ -62,11 +62,13 @@ The lease changes no stored value and sits outside the 155.2 freeze.
 
 ## 2. What callers see
 
-- **Unbounded callers** (`wait_s=None`: the derive, the balance sync, the holdings poll, the worker
+- **Unbounded callers** (`wait_s=None`: the derive, the worker
   validate, the terminal scrub) wait until the lease is free. A wait is normal and is what the
   `mt5_xlease_waited` event counts.
 - **Bounded callers** (the wizard validate, the heal, the liveness probe) raise the existing
-  `Mt5TerminalBusyError` when their bound expires. One deadline covers the in-process lock and the
+  `Mt5TerminalBusyError` when their bound expires. Since Phase 307 (2026-12-23) the holdings poll
+  and the balance sync are bounded too (`_MT5_HOLDINGS_LEASE_WAIT_S`,
+  `_MT5_BALANCE_SILENCE_WAIT_S`): they then defer their job, which spends no attempt. One deadline covers the in-process lock and the
   database lease together.
 - **A lease the database cannot answer** fails CLOSED: the caller never proceeds unserialized. An
   unbounded caller raises `Mt5TerminalLeaseUnavailableError` after the error budget; a bounded one
@@ -77,6 +79,13 @@ The lease changes no stored value and sits outside the 155.2 freeze.
   - the holdings poll: the existing "will retry" unreachable-terminal note, never the lease text;
   - the wizard validate and the worker validate: the existing retryable 424 `NETWORK_UNAVAILABLE`,
     never a bodyless 500.
+- **A silent gateway** (Phase 307): a job whose read got no answer in 30 s keeps the lease until the
+  gateway answers and reads once more, so a derive can hold the job terminal for about 10 minutes
+  (`_MT5_GATEWAY_SILENCE_WAIT_S`). When the wait runs out the job is deferred for 20 minutes with
+  `last_error = mt5_terminal_wait`, no attempt spent, and one WARNING per deferral. No
+  deferral ends later than 3 hours after the job was created (`_MT5_SILENCE_DEFER_MAX_AGE`); after
+  that a job fails at its first silence, without waiting. To find waiting jobs, read
+  `compute_jobs` rows with that `last_error`.
 - **A lease RPC that does not exist** (SQLSTATE 42883, or PGRST202 for a function absent from
   PostgREST's schema cache) is not a failure: the caller keeps only the in-process lock, as before
   this phase, and the ERROR event `mt5_xlease_unavailable` says so. It is never latched.
@@ -99,7 +108,7 @@ nothing. Check 5(b) below is the check for that.
 
 ## 3. Log events
 
-All six are emitted by `analytics-service/services/mt5_xlease.py`, as the `event_type` extra on a
+All seven are emitted by `analytics-service/services/mt5_xlease.py`, as the `event_type` extra on a
 log record. None carries a key, host, port, digest, holder or the text of an exception (a PostgREST
 message can echo a URL); where an exception matters only its class name is logged.
 
@@ -109,6 +118,7 @@ message can echo a URL); where an exception matters only its class name is logge
 | `mt5_xlease_unavailable` | ERROR | `rpc`, `site` | A lease RPC does not exist in the database. The terminal is serialized in-process only until it does. Re-logged at most every 900 s (`_MT5_XLEASE_UNAVAILABLE_RELOG_S`), never latched. Seen after deploy means the migration has not applied, was rolled back, or the PostgREST schema cache is stale. A night that carries one does not count toward the seven. |
 | `mt5_xlease_lost` | ERROR | `site` | The lease was lost while its holder was still running (no successful renew inside `_MT5_XLEASE_LOST_AFTER_S`, or a renew answered false). The holder's session is fenced, so its next terminal touch refuses. Any occurrence is named in the night's record. |
 | `mt5_xlease_rpc_error` | WARNING | `rpc`, `site`, `exc_class` | An acquire RPC failed for a reason other than a missing function. One line per acquisition. The caller keeps retrying inside its budget or deadline, then fails closed. |
+| `mt5_xlease_acquire_gave_up` | WARNING, then ERROR | `rpc`, `site`, `exc_class`, `duration_ms`, `attempts` | The database never answered the acquire. Since Phase 307 one bounded miss is a WARNING and the second in a row at the same site is an ERROR; an unbounded caller, which gives up only after its whole error budget, is an ERROR at once. |
 | `mt5_xlease_renew_failed` | WARNING | none beyond `event_type` | A single renew call failed. The lease is declared lost only if no renew succeeds inside the lost-after window. |
 | `mt5_xlease_release_failed` | WARNING | none beyond `event_type` | A release (or the release of a late-landing grant) failed. The row expires on its own TTL; nothing needs doing. |
 

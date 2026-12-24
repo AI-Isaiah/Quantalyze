@@ -69,7 +69,7 @@ export function StaleSeriesChip({
   }
   return (
     <span
-      title={`The newest return day is ${ageDays} days old. Strategies with data older than ${thresholdDays} days are listed after current ones.`}
+      title={`The newest day of data is ${ageDays} days old. Strategies with data older than ${thresholdDays} days are listed after current ones.`}
       className={tone}
     >
       {`Data from ${formatDay(seriesEnd)}`}

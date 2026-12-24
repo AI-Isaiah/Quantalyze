@@ -52,7 +52,7 @@ CSV_BYTES = b"date,daily_return\n2024-01-01,0.01\n2024-01-02,0.02\n"
 LOCATION_RE = re.compile(r"ValueError at \S*" + re.escape(THIS_FILE) + r":\d+ in _explode")
 
 
-def _explode(_raw: bytes, _fmt: str):
+def _explode(_raw: bytes, _fmt: str, return_unit: str | None = None):
     """The raising function. It holds the marker in BOTH its exception text and a
     local variable, the two places a cell can reach an event from."""
     cell = MARKER  # noqa: F841 - a frame local, on purpose

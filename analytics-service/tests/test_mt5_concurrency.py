@@ -2144,7 +2144,7 @@ async def test_CRITERION_4_a_monitor_tick_cannot_land_inside_a_live_jobs_termina
         f"reads it from — a patch aimed at `services.job_worker`'s re-export is a "
         f"documented SILENT NO-OP since the lease refactor."
     )
-    assert neutered_fake.round_trips == ["initialize"], (
+    assert neutered_fake.round_trips == ["initialize", "session_snapshot"], (
         f"the neutered arm did not reach the terminal: "
         f"{neutered_fake.round_trips!r}. The control must show the tick CAN make "
         f"the round-trip the lock is what prevents."
@@ -2523,7 +2523,7 @@ async def test_MT5CONC_02_the_monitor_never_switches_the_terminals_authorized_ac
     acquisitions = _install_lease_counter(monkeypatch)
     await mt5_session_monitor.run_mt5_session_monitor_tick()
 
-    assert authorized.call_order == ["initialize"], (
+    assert authorized.call_order == ["initialize", "terminal_info"], (
         f"the tick made more than the credential-free probe on an ALREADY "
         f"AUTHORIZED terminal: {authorized.call_order!r}. ⛔ A credential sent to "
         f"a terminal that did not need one is a disclosure surface opened for "

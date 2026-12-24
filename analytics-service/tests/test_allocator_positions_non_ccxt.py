@@ -1471,6 +1471,9 @@ async def test_mt5_read_timeout_restarts_and_raises_transient(
         restart_prefixes.append(log_prefix)
 
     monkeypatch.setattr(ap, "_MT5_DERIVE_READ_TIMEOUT_S", 0.05)
+    # Phase 307: a hang inside a round trip is waited for up to rpyc's own limit; zero
+    # it, so this one has outlived that limit and is the wedge the restart is for.
+    monkeypatch.setattr("services.mt5_concurrency._MT5_REQUEST_TIMEOUT_S", 0.0)
     monkeypatch.setattr(ap, "_mt5_bounded_restart", _fake_restart)
 
     transport = _RecordingMt5Transport(

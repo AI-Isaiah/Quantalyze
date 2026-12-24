@@ -571,6 +571,11 @@ _DECLARED_MUTABLE_MODULE_GLOBALS = {
         "164.6.5 review round 2 (CR-01) — the recycle before that one, the other "
         "half of the same window. Same reasoning as the stamp above."
     ),
+    "_IPC_TIMEOUT_RUN": (
+        "Phase 307 D-10 — how many session readings in a row got no answer in "
+        "time, an INT. It gates an ACTION (the recycle on the second one) and "
+        "never a dataset value; a redeploy resetting it costs one more reading."
+    ),
     "_IPC_FAULT_CAP_ALARM_AT": (
         "164.6.5 review round 2 (CR-01) — a monotonic stamp of the last ERROR "
         "about the recycle cap, which throttles it to hourly. A LOG CADENCE, "

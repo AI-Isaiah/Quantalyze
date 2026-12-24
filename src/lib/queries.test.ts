@@ -375,7 +375,11 @@ describe("getStrategiesByCategory — RANK-02 explicit anon projection", () => {
       .replace("data_quality_flags->unit_switch->>first_coin_return_day", "")
       .replace("data_quality_flags->last_success_snapshot->flags->unit_switch->>coin", "")
       .replace("data_quality_flags->last_success_snapshot->flags->unit_switch->>last_usd_day", "")
-      .replace("data_quality_flags->last_success_snapshot->flags->unit_switch->>first_coin_return_day", "");
+      .replace("data_quality_flags->last_success_snapshot->flags->unit_switch->>first_coin_return_day", "")
+      // AMENDED 2026-12-23, Phase 302: TWO more, the LAST day of the stated small-balance list, live
+      // and in the snapshot. One `->>` day scalar each; the list itself still fails this pin.
+      .replace("data_quality_flags->tiny_base_days->>-1", "")
+      .replace("data_quality_flags->last_success_snapshot->flags->tiny_base_days->>-1", "");
     expect(withoutAllowed).not.toContain("data_quality_flags");
     // `metrics_json` may appear ONLY as the JSONB-key alias below — never as a
     // projected column (which would ship the entire blob to an anon reader).
@@ -496,6 +500,9 @@ describe("getStrategiesByCategory — RANK-02 explicit anon projection", () => {
         "data_quality_flags->unit_switch->>coin",
         "data_quality_flags->unit_switch->>first_coin_return_day",
         "data_quality_flags->unit_switch->>last_usd_day",
+        // Phase 302: the last stated small-balance day, live and snapshot.
+        "data_quality_flags->tiny_base_days->>-1",
+        "data_quality_flags->last_success_snapshot->flags->tiny_base_days->>-1",
         "metrics_json->record_observations",
         "metrics_json->three_month",
         "returns_series->-1->>date",

@@ -180,6 +180,7 @@ test.describe("/strategies/new/wizard?source=csv (Phase 15 / CSV-01..CSV-03)", (
     // 8. Click "Submit strategy" on Preview to advance to the Strategy
     //    profile (csv_metadata) step (QA ISSUE-010 inserted this between
     //    Preview and Submit).
+    await page.getByTestId("wizard-csv-preview-confirm").check();
     await page.getByTestId("wizard-csv-preview-continue").click();
 
     // 9. Strategy-profile (csv_metadata) step renders. A description AND a

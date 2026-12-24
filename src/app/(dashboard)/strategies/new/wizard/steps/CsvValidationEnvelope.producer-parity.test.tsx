@@ -37,6 +37,7 @@ const producerSource = readFileSync(join(process.cwd(), PRODUCER_PATH), "utf8");
 const BESPOKE_RULES = [
   "date_format_ambiguous",
   "empty",
+  "number_format_unclear",
   "parse_error",
   "too_many_rows",
 ] as const;
