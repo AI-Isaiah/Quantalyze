@@ -4214,23 +4214,16 @@ export function ScenarioComposer({
   );
   // Every comparison with the current allocation (the strip, the footer, the "vs Your Allocation"
   // panel) reads it over the scenario's own window, never its whole record. Null leaves every
-  // live figure empty, so they print a dash: a key does not cover the window, a key that holds
-  // money has no returns at all, or the strategies share no window.
+  // live figure empty, so they print a dash: a key does not cover the window, or the strategies
+  // share no window.
   const currentAllocation = useMemo(() => {
-    const contributing = new Set(payload.contributingApiKeyIds ?? []);
-    const missingKey = (payload.allocatorEligibleApiKeyIds ?? []).some(
-      (id) => !contributing.has(id) && (equityByApiKeyId[id] ?? 0) > 0,
-    );
-    if (!payload.bookEntryGateSatisfied || !coverageWindow || missingKey) return null;
+    if (!payload.bookEntryGateSatisfied || !coverageWindow) return null;
     return currentAllocationOver(perKeyAdapterOutput, {
       ...coverageWindow,
       last_day: blendCalendarFigures.last_day,
     });
   }, [
     payload.bookEntryGateSatisfied,
-    payload.contributingApiKeyIds,
-    payload.allocatorEligibleApiKeyIds,
-    equityByApiKeyId,
     perKeyAdapterOutput,
     coverageWindow,
     blendCalendarFigures.last_day,
@@ -4242,6 +4235,12 @@ export function ScenarioComposer({
       : coverageWindow
         ? "one of its keys has no returns for part of this period"
         : "the selected strategies share no common period";
+
+  // A key that holds money and has no return series at all is in neither side. It does not blank
+  // the comparison (a new key with a few dollars would, for months), so the page names the gap.
+  const unreadMoneyKeys = (payload.allocatorEligibleApiKeyIds ?? []).filter(
+    (id) => !(payload.contributingApiKeyIds ?? []).includes(id) && (equityByApiKeyId[id] ?? 0) > 0,
+  ).length;
 
   const gatedBlendMetrics = useMemo<KpiStripMetrics>(
     () => ({
@@ -6161,6 +6160,12 @@ export function ScenarioComposer({
         {/* Phase 213 decision (d), UI-SPEC 4.3: the caption's verdict reads
             `blendRecord`, built at `blendBasis`, so while any leg's probe is open its
             text is basis-dependent. Silent until the last leg settles. */}
+        {currentAllocation !== null && scenarioMetrics.n > 0 && unreadMoneyKeys > 0 && (
+          <p data-testid="scenario-comparison-gap-note" className="px-4 pb-3 text-xs text-text-muted">
+            Compared without {unreadMoneyKeys === 1 ? "1 key" : `${unreadMoneyKeys} keys`} of your current
+            allocation that {unreadMoneyKeys === 1 ? "has" : "have"} no returns yet.
+          </p>
+        )}
         {noComparisonReason !== null && (
           <p data-testid="scenario-no-comparison-note" className="px-4 pb-3 text-xs text-text-muted">
             No comparison with your current allocation: {noComparisonReason}.

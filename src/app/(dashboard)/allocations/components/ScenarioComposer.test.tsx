@@ -21136,13 +21136,14 @@ describe("ScenarioComposer — the current allocation is read over the scenario'
     mount("reason", 300);
     expect(strip().liveMetrics?.twr).toEqual(expect.any(Number));
     expect(screen.queryByTestId("scenario-no-comparison-note")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("scenario-comparison-gap-note")).not.toBeInTheDocument();
     setWindow(DAYS[200], DAYS[399]);
     expect(screen.getByTestId("scenario-no-comparison-note")).toHaveTextContent(
       "No comparison with your current allocation: one of its keys has no returns for part of this period.",
     );
   });
 
-  it("a key that holds money but has no returns yet leaves no current figure either", () => {
+  it("a key that holds money but has no returns yet is named as missing from the comparison", () => {
     const base = winUnits([{ id: BOOK_KEY, dates: DAYS }, { id: LATE, dates: DAYS }]);
     render(
       <ScenarioComposer
@@ -21157,9 +21158,11 @@ describe("ScenarioComposer — the current allocation is read over the scenario'
         allocatorMandate={null}
       />,
     );
-    expect(strip().scenarioMetrics?.twr).toEqual(expect.any(Number));
-    for (const k of FIGURES) expect(strip().liveMetrics?.[k]).toBeNull();
-    expect(screen.getByTestId("scenario-no-comparison-note")).toBeInTheDocument();
+    expect(strip().liveMetrics?.twr).toEqual(expect.any(Number));
+    expect(strip().liveMetrics?.twr).toBe(strip().scenarioMetrics?.twr);
+    expect(screen.getByTestId("scenario-comparison-gap-note")).toHaveTextContent(
+      "Compared without 1 key of your current allocation that has no returns yet.",
+    );
   });
 
   // U29: without a common window the days cover every selected leg, one with no weight included.
