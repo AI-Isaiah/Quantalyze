@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.162.135] - 2026-12-24 — Phase 305 ACCESSLOCK: a strategy that began as an uploaded file keeps its upload label
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056800_upload_keeps_its_label.sql`). It adds one trigger function and one trigger. No existing function or row changes and no figure moves (P-12).
+
+### Security
+- **The public label says where a record came from, and an uploaded file stays an uploaded file.** The database now holds that rule itself, for every writer. To use an API key, the owner submits a new strategy. The sync service has refused such requests with a clear message since 0.133.162.119.
+
+### Tests
+- Two arms, 6 and 7, join `test_get_published_trust_signals.sql` (5 → 7). Each reads the public label after the write and goes red when its half of the rule is undone.
+- `ARMS_FLOOR` 1500 → 1502, `COMPARED_FLOOR` 168 → 169. One dated `snapshot-only` row waits for the re-dump.
+
 ## [0.133.162.134] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 7cd9adc4
 
 ### Changed
