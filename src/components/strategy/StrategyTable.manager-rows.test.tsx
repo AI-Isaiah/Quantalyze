@@ -549,7 +549,7 @@ describe("StrategyTable managerRows — note row (D-06)", () => {
         "text-caption",
         "pb-3",
         "pl-4",
-        "pr-4",
+        "pr-12",
         "overflow-visible",
       ]) {
         expect(tokens).toContain(t);

@@ -3374,6 +3374,10 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     // render and the refusal must not offer it.
     const banner = screen.getByTestId("scenario-commit-error");
     expect(banner).toHaveAttribute("role", "alert");
+    // It sits in the bar that stays in view: in the page flow it was screens below the click.
+    expect(
+      screen.getByRole("region", { name: "Scenario draft summary and actions" }),
+    ).toContainElement(banner);
     expect(banner.textContent).toBe(
       "Can't record a scenario commit: scenario AUM is not set. Set scenario AUM before submitting.",
     );
@@ -9855,6 +9859,9 @@ describe("ScenarioComposer — Phase 57 Plan 03 auto-excluded group (POLISH-02)"
     // B's row is inside it, with a minimal honest reason (real text).
     const row = within(group).getByTestId(`auto-excluded-row-${REF_WIN_B}`);
     expect(row).toBeInTheDocument();
+    // On a phone the reason goes below the name. It ran past the right edge of the screen.
+    expect(row).toHaveClass("flex-wrap");
+    expect(row.querySelector(".shrink-0")).toBeNull();
     const reason = within(row).getByTestId("auto-excluded-reason");
     // B ends 2026-01-06 (< window end 2026-01-12) → "ends Jan 2026 — outside window".
     // 201 D-11: the month goes through formatMonth ("Mon YYYY"), the one date format.

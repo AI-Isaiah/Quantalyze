@@ -231,12 +231,11 @@ const GHOST_ROW_ACTION =
 
 /**
  * The owner's own list keeps its row actions in view on a wide screen: they are the reason to
- * open the page, and the last column is off to the right at 1440. Below that, or beside the
- * allocator controls (which double the column), a second pinned column leaves no room for the
- * figures, so there they scroll.
+ * open the page, and the last column is off to the right. Below 1760px, or beside the allocator
+ * controls (which double the column), the pinned column covers every figure, so there it scrolls.
  */
 const PINNED_ACTIONS =
-  " min-[1440px]:sticky min-[1440px]:right-0 min-[1440px]:z-10 min-[1440px]:border-l min-[1440px]:border-border";
+  " min-[1760px]:sticky min-[1760px]:right-0 min-[1760px]:z-10 min-[1760px]:border-l min-[1760px]:border-border";
 
 // Maps a sortable column to its getPercentiles() metric key. Columns absent
 // from this map (Strategy name, 6 Month, AUM) have no peer-percentile and never
@@ -1522,7 +1521,7 @@ export function StrategyTable({
             data-strategy-table=""
             ref={setFrame}
             style={frameStyle}
-            className="relative isolate border border-border bg-surface"
+            className="relative isolate mb-7 border border-border bg-surface"
           >
             {/* ResponsiveTable is the SINGLE scroll region \u2014 it owns the
                 role=region + unique aria-label landmark (the SR scroll-affordance
@@ -1532,7 +1531,7 @@ export function StrategyTable({
             <ResponsiveTable
               label="Strategies"
               // The right scroll padding keeps a focused header or link out from under the pinned Actions.
-              className={`@container${pinActions ? " min-[1440px]:scroll-pr-100" : ""}`}
+              className={`@container${pinActions ? " min-[1760px]:scroll-pr-100" : ""}`}
               scrollRef={scrollContainerRef}
             >
               <table className="w-full text-body">
@@ -1719,7 +1718,7 @@ export function StrategyTable({
                         {renderQualifier(col)}
                       </th>
                     ))}
-                    <th className={`sticky top-0 z-20 bg-surface pl-4 pr-8 py-3 text-right ${HEADER_LABEL} text-text-muted${pinActions ? " min-[1440px]:right-0 min-[1440px]:z-30 min-[1440px]:border-l min-[1440px]:border-border" : ""}`}>Actions</th>
+                    <th className={`sticky top-0 z-20 bg-surface pl-4 pr-8 py-3 text-right ${HEADER_LABEL} text-text-muted${pinActions ? " min-[1760px]:right-0 min-[1760px]:z-30 min-[1760px]:border-l min-[1760px]:border-border" : ""}`}>Actions</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -2250,7 +2249,7 @@ export function StrategyTable({
                             Behavior-invariant on /discovery and /browse, where
                             the visibility default already guarantees every row
                             is published. */}
-                        <td className={`pl-4 pr-8 py-3 text-right group-hover:bg-page/50 transition-colors${pinActions ? `${PINNED_ACTIONS} min-[1440px]:bg-surface min-[1440px]:group-hover:bg-surface` : ""}`}>
+                        <td className={`pl-4 pr-8 py-3 text-right group-hover:bg-page/50 transition-colors${pinActions ? `${PINNED_ACTIONS} min-[1760px]:bg-surface min-[1760px]:group-hover:bg-surface` : ""}`}>
                           {/* Phase 170.7 / D-01, 199 / D-02 — owner-list mode: Edit,
                               this row's server-built slot, Mark ownership or
                               Change mark, then Simulate Impact, on ONE
@@ -2301,7 +2300,7 @@ export function StrategyTable({
                           <td colSpan={emptyRowColSpan} className="p-0">
                             <div
                               data-testid="strategy-row-footer"
-                              className="sticky left-0 w-[100cqw] space-y-2 pb-3 pl-4 pr-4 @3xl:pl-[calc(var(--pin-strategy-left)+1rem)] overflow-visible text-caption"
+                              className="sticky left-0 w-[100cqw] space-y-2 pb-3 pl-4 pr-12 @3xl:pl-[calc(var(--pin-strategy-left)+1rem)] overflow-visible text-caption"
                             >
                               {rowNote}
                             </div>
@@ -2454,7 +2453,7 @@ export function StrategyTable({
                         </td>
                         <td className="px-4 py-3" />
                         <td className="px-4 py-3" />
-                        <td className={`pl-4 pr-8 py-3 text-right${pinActions ? `${PINNED_ACTIONS} min-[1440px]:bg-surface-subtle` : ""}`}>
+                        <td className={`pl-4 pr-8 py-3 text-right${pinActions ? `${PINNED_ACTIONS} min-[1760px]:bg-surface-subtle` : ""}`}>
                           {(() => {
                             // Phase 213 (b): `Finish setup →` only where a draft over the
                             // key could sync. Absent `finishSetupEligible` is eligible, so
@@ -2504,7 +2503,7 @@ export function StrategyTable({
               </table>
             </ResponsiveTable>
 
-            {/* Visible scroll cue \u2014 a right-edge gradient fade + hint, shown ONLY
+            {/* Visible scroll cue \u2014 a right-edge gradient fade and a hint below, shown ONLY
                 while the table has more to scroll to the right. aria-hidden: it
                 pairs with (never replaces) the ResponsiveTable region aria-label,
                 so SR users are not double-announced (STATE-03 / 50-UI-SPEC). */}
@@ -2512,13 +2511,20 @@ export function StrategyTable({
               <div
                 aria-hidden="true"
                 data-testid="strategy-table-scroll-cue"
-                // With the actions pinned to this edge the fade would cover them.
-                className={`pointer-events-none absolute inset-y-0 right-0 flex items-end justify-end rounded-r-sm bg-gradient-to-l from-surface to-transparent pb-3 pr-3 pl-12${pinActions ? " min-[1440px]:hidden" : ""}`}
+                // With the actions pinned to this edge the fade would cover them. No wider than the
+                // right padding of a row note, so it never washes out a note.
+                className={`pointer-events-none absolute inset-y-0 right-0 w-12 rounded-r-sm bg-gradient-to-l from-surface to-transparent${pinActions ? " min-[1760px]:hidden" : ""}`}
+              />
+            )}
+            {hasMoreToScroll && (
+              <p
+                aria-hidden="true"
+                // Below the frame, in the room its bottom margin keeps free: no row note can meet
+                // it, and nothing moves when it goes at the scroll end.
+                className="pointer-events-none absolute right-0 top-full mt-1 whitespace-nowrap text-caption text-text-muted"
               >
-                <span className="whitespace-nowrap text-caption text-text-muted">
-                  Scroll for more columns &rarr;
-                </span>
-              </div>
+                Scroll for more columns &rarr;
+              </p>
             )}
           </div>
         ) : (

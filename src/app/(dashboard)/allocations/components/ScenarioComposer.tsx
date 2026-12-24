@@ -7033,18 +7033,8 @@ export function ScenarioComposer({
         </button>
       </div>
 
-      {commitError && (
-        <div
-          role="alert"
-          aria-live="polite"
-          data-testid="scenario-commit-error"
-          className="mt-4 rounded-md border border-negative bg-[rgba(220,38,38,0.05)] p-3 text-sm text-negative"
-        >
-          {commitError}
-        </div>
-      )}
-
       <ScenarioFooter
+        error={commitError}
         diffCount={scenario.diffCount}
         // 111-05 (red-team HIGH fix): Commit gates on COMMITTABLE diffs, not the
         // raw dirty count. `handleCommit` emits a diff ONLY per added strategy
@@ -7238,13 +7228,13 @@ function AutoExcludedRow({
   return (
     <li
       data-testid={`auto-excluded-row-${id}`}
-      className={`flex items-start justify-between gap-3 rounded-md border border-warning-border bg-surface p-3 transition-all duration-300 ease-out motion-reduce:transition-none ${
+      className={`flex flex-wrap items-start justify-between gap-x-3 gap-y-1 rounded-md border border-warning-border bg-surface p-3 transition-all duration-300 ease-out motion-reduce:transition-none ${
         entered ? "translate-y-0 opacity-100" : "translate-y-1 opacity-0"
       }`}
     >
-      <span className="mt-0.5 truncate text-sm text-text-primary">{name}</span>
-      <div className="flex shrink-0 flex-col items-end gap-1">
-        <div className="flex items-center gap-2">
+      <span className="mt-0.5 max-w-full truncate text-sm text-text-primary">{name}</span>
+      <div className="flex max-w-full flex-col items-start gap-1 sm:items-end">
+        <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
           {/* COVERAGE-02 — the amber "Outside window" chip (the third state),
               alongside the existing honest reason text (never color-only). */}
           <CoverageStateChip state="auto-excluded" />
