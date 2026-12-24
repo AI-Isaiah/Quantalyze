@@ -541,43 +541,6 @@ excluding tests.
         founder feature request, not a review finding. No phase owns strategy-list presentation
         today; per the severity rule this entry IS the complete routing unless one appears.
 
-- [ ] **`[PROV-WRITER-23514]` The provenance markers sit on the FAILURE-RECORDING path, so a
-      writer bug must cost the provenance and NOT the failure record (booked 2026-09-06,
-      Phase 164.2 plan 06 three-reviewer gate, silent-failure-hunter).**
-      ⭐ **STATUS 2026-09-06: IMPLEMENTED by Phase 164.2 plan 08, deliberately still OPEN.**
-      `upsert_or_drop_provenance` (`analytics-service/services/strategy_analytics_provenance.py`)
-      carries the degrade at every stamped site — NINE of them, the count pinned as
-      `EXPECTED_STAMPED_SITES` in `test_computation_error_provenance_census.py`; the tenth
-      candidate, `run_sync_trades_job`, is deliberately unstamped (Phase 222 ALERTTRUTH kept its
-      enqueue-failure payload at its exact five keys; `EXPECTED_INERT_SITES = 1` pins it) — narrowed by constraint NAME at the review's
-      WR-03, and plan 08 made a half-stamp inexpressible by deriving both markers from one
-      `provenance_source(job_id)` expression. It stays OPEN because **implemented ≠ proven**: the
-      retry arm is unreachable from today's writers and is exercised only against a mocked
-      `APIError`, so it is defence for a future constraint rather than a path any live writer
-      takes. Close it when a real writer can reach it. See `164.2-10-SUMMARY.md`
-      (`## Code review fixes`) and `164.2-08-SUMMARY.md`.
-      `supabase/migrations/20260906120000_computation_error_provenance.sql` puts TWO CHECK
-      constraints on `strategy_analytics`: `..._computation_error_source_check` narrows the
-      source column to the single value `'writer'`, and `..._computation_error_markers_together_check`
-      requires `(source IS NULL) = (job_id IS NULL)`. Both are correct and both are deliberate —
-      the first is the T-164.2-11 tampering mitigation, the second turns a half-stamped marker
-      into a loud 23514 at the writer instead of a silent fall to the per-kind generic at the
-      reader. ⚠️ **But the statement they can reject is the one that RECORDS A FAILURE.**
-      `analytics-service/services/job_worker.py`'s `_upsert_error_only` (and the composite
-      handler's twin) writes `computation_error` on the path where a job has just failed; when
-      the writer plan starts sending the two marker keys, a bug in either of them — an unexpected
-      source string, a `None` job id — makes that upsert raise 23514 and the failure is not
-      recorded AT ALL: no sentence, no status, nothing for the user or the operator.
-      **The writer must catch a constraint violation on the marker keys and retry the SAME
-      upsert WITHOUT them**, so a provenance bug degrades to today's behaviour (NULL markers →
-      the bridge writes the per-kind generic, exactly as it does now) rather than to a missing
-      failure record. That is a property of the WRITER and cannot be fixed in the migration; it
-      belongs to the Python half (Phase 164.2 plan 08, which already carries a P11 minimal-key
-      fallback for the PostgREST schema-cache miss — this is the SECOND fallback that path
-      needs, on a different error class). ⛔ Do NOT "fix" this by widening or dropping either
-      CHECK: the narrowness is the mitigation, and a marker that can carry an arbitrary
-      attribution string is the tampering surface the constraint exists to close.
-
 - [ ] **`[PROV-COMMENT-STALE]` `sync_strategy_analytics_status`'s `COMMENT ON FUNCTION` now
       contradicts the deployed behaviour, and the snapshot cannot carry the correction
       (booked 2026-09-06, Phase 164.2 plan 06 three-reviewer gate, migration-reviewer W1).**
@@ -1477,7 +1440,6 @@ file, but a `workflow_dispatch` still scans every ref, and other refs carry find
 not suppress, so a dispatch can still go red. This entry stays open as `.planning/WINDOWS.md`
 entry 61 half (b), the missing working re-trigger for CI's `secret-scan` job.
 
-### Money-path correctness (latent / flag-gated / edge cases)
 ### Reliability / observability
 - **No cron migration in the repo has EVER asserted `cron.job.username`/`database`** (found
   2026-08-19 by the RLS audit of Phase 146.2's R3 migration; INHERITED gap, not introduced —
@@ -1773,8 +1735,9 @@ None of these clears the founder blast-radius bar as blocking. Each names its so
    deliberately.** `combine_realized_and_funding` stamps `fill_derived_unproven` **always — a
    constant, not a computation**. A data-driven refinement (stamp `ledger_complete` when realized
    records provably span the series) would newly **ADMIT** exactly the accounts a silent-truncation
-   bug makes look healthy. Fix the known truncating inputs first — the **OKX bills paginator** and
-   the **bybit funding cursor**, both already booked under § Money-path correctness — then revisit.
+   bug makes look healthy. Of the two truncating inputs this waited for, the **OKX bills paginator**
+   was rebuilt by Phase 232. The **bybit funding cursor** has not been re-audited and is booked
+   nowhere else (corrected 2026-12-23): audit it first, then revisit.
    Order matters: refining first would publish understated track records with a certified verdict.
 5. **`DEF-142.2-05` — `_LEDGER_BACKED_SOURCES` → `adapter.fetches_fills` (optional follow-up).**
    `analytics-service/services/ingestion/long_fetch.py:63` still holds a venue literal set. ⚠️ It is
@@ -2304,9 +2267,8 @@ or the first new credential field added to any `/process-key` body.
 
 ## Phase 274 (BINANCEINCOME) — routed items (logged 2026-12-10)
 
-- [ ] **[274-OKX-FLOW-FLOOR-TWIN] — MEDIUM, data integrity. The OKX twin of Phase 274's R2-H1: an OKX marks-owned day older than OKX's 90-day flow floor can be rewritten against a flow history that no longer reaches it, so a deposit before the floor reads as P&L.** Logged 2026-12-10. Owner: the next phase that touches OKX flows or marks. This predates Phase 274, which fixed only the Binance side: `_binance_write_floor_day` reuses the `_okx_write_floor` plumbing, and the flows are fetched from history with a series clip. It is latent: on 2026-12-09 the oldest OKX mark on PROD was 44 days old, so it becomes reachable around **2027-01-24**. Done when no OKX day older than the flow floor can be rewritten or read against a truncated flow history, with a test that goes RED on the Phase 274 review harness shape.
 - [ ] **[274-COMPOSITE-BINANCE-FLOOR] — MEDIUM, data integrity. The composite persist's `_okx_floor` (`run_stitch_composite_job`, `_okx_bills_reach_day`) keeps stored composite rows older than the venue reach only when an OKX member exists, so a composite with a Binance member gets the wholesale reconcile and may delete older stored composite rows.** Logged 2026-12-10 (Phase 274 CONTEXT, settled [Composite floor]). 0 Binance strategies exist on PROD, so no row moves today. Owner: the phase that lets the first Binance key join a composite. Done when a Binance member keeps the composite's stored rows older than its reach, as an OKX member does, with a pin.
-- [ ] **[274-EMPTY-COMBINE-MARKS-CRASH] — MEDIUM, user-facing. A ccxt key with stored marks but no fills or funding in its read window crashes the derive with `AttributeError` (classified `unknown`), instead of a named refusal or a mark-only series.** Logged 2026-12-10 (Phase 274 review R4, WR-01). Predates Phase 274: the pre-phase code fails on the same input. The combiner returns an empty series with an integer index, the marks step then produces string dates, and the next `.date()` call fails. Applies to Binance and OKX (`run_derive_broker_dailies_job`'s marks apply) and to Bybit. Who hits it: a funded key that has not traded yet (from its second night), or a Binance account idle for 85 days with no open position. Done when the combiner returns an empty date-indexed series and a test with marks and no P&L rows ends in a defined outcome.
+- [ ] **[309-TINY-BASE-AT-THE-READ-EDGE] — MEDIUM, data integrity, no PROD key has the shape. A day left out as measured on a near-empty account can come back as a return once the peak before it leaves the venue's read window.** Logged 2026-12-23 (Phase 309 FLOWCARRY). The tiny-base rule judges a day against the highest level of the 30 days before it (`services/tiny_base.py`). A Bybit, OKX or Binance derive rebuilds the realized days inside its window only, so for the first 30 days of the window that peak may not be read. The day is then measured and written as a return, and its stated P&L (`key_inputs.dropped_day_pnl`, `tiny_base_days`) leaves the row because every derive replaces it. Marked days are not affected, their levels are all stored. Measured on PROD 2026-12-22: no OKX or Bybit key states a tiny-base day, and there is no Binance key. Owner: the first such key that states one. Done when a day the stored row states as left out stays left out after its peak ages out, with a replay test across the edge.
 - [ ] **[274-CLUSTERED-FILLS-DEADLINE] — MEDIUM, named limit (Phase 274 R3-M1, booked rather than fixed by the coordinator's gap-closure decision).** Logged 2026-12-10. A Binance account whose fills cluster at about 950 or more a day makes the bisecting income walk reach its 397 s deadline, so the night is refused as transient `read_deadline` and recurs while the density lasts. Nothing is mis-booked, but no Binance day refreshes on such an account. Named in `tests/test_binance_income_walk.py`. Owner: the first Binance key on PROD with that density. Done when such an account derives inside the deadline, or the limit is surfaced to its owner by name.
 
 ## ⚪ DON'T FIX — cosmetic, stale, superseded, speculative, or unsound
