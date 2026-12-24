@@ -1,9 +1,9 @@
 import type { DailyPoint } from "@/lib/portfolio-math-utils";
 import type { BenchmarkPricesOpt, FactsheetPayload } from "./types";
 import { buildFactsheetPayload } from "./build-payload";
+import { NEVER_COMPUTED_STAMP } from "./never-computed-stamp";
 import { equityCurveToDailyReturns } from "./resolve-series";
 import { bookAssetClass } from "@/lib/book-asset-class";
-import { NEVER_COMPUTED_STAMP } from "./never-computed-stamp";
 import { parseMarksStart } from "@/lib/nav-marks-start";
 import { isOptionsCashBasis } from "@/lib/options-cash-basis-flag";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
@@ -120,6 +120,7 @@ export function buildAllocatorPortfolioFactsheetPayload(
       name: portfolioName,
       types: ["allocator_portfolio"],
       markets: meta.markets ?? [],
+      // Never the time of this page view: with no compute date the page leaves the line out.
       computedAt: meta.computedAt ?? NEVER_COMPUTED_STAMP,
       // Phase 167.1.2.2.2: a blend of several books has no single trade fetch
       // and no single-venue gap record. Stated, not defaulted: absence is null.

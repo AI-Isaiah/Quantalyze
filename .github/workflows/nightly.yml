@@ -13,6 +13,9 @@ permissions:
 
 jobs:
   npm-audit:
+    # Phase 310: this job installs nothing (`--package-lock-only` reads the lockfile and
+    # reports the same advisories), so no third-party script runs beside the service key
+    # its last step holds.
     # PR-C: npm audit moved here from the per-PR frontend job. Daily
     # at the nightly cadence is enough — Dependabot covers the
     # continuous surface, and putting it on every PR's critical path
@@ -35,8 +38,6 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce  # v7.2.0
         with:
           node-version: 24
-          cache: npm
-      - run: npm ci
       - name: npm audit (production tree, high-severity gate)
         # Gate at HIGH on the PRODUCTION dependency tree (`--omit=dev`) — i.e.
         # what we actually ship and expose. Rationale (2026-07-25): the shipped
@@ -54,52 +55,116 @@ jobs:
         # while not being chronically red on unfixable build-only tooling.
         # Dependabot tracks the dev surface and auto-PRs anything that gets a
         # non-breaking fix. See TODOS.md "npm advisories".
-        run: npm audit --omit=dev --audit-level=high
-      - name: Open or update GitHub issue on high/critical advisory
-        if: failure()
+        id: audit
+        env:
+          AUDIT_JSON: ${{ runner.temp }}/npm-audit.json
+        run: |
+          set -euo pipefail
+          status=0
+          npm audit --omit=dev --audit-level=high --package-lock-only --json > "$AUDIT_JSON" || status=$?
+          findings='[]'
+          if [ "$status" -ne 0 ]; then
+            findings="$(node scripts/npm-audit-findings.mjs "$AUDIT_JSON")"
+            echo "::error::npm audit failed: ${findings}"
+          fi
+          {
+            echo "findings=${findings}"
+            echo "status=${status}"
+          } >> "$GITHUB_OUTPUT"
+          exit "$status"
+      # One issue per incident: a red audit opens it, a changed set of advisories adds
+      # one comment, a green audit closes it. Each new advisory raises one Sentry alert
+      # (`scripts/probe-alert.mjs`). Until Phase 310 this step only commented, on an issue
+      # opened in July, without naming the advisory, so a new critical one went unread.
+      - name: Open, update or close the npm audit issue
+        if: ${{ !cancelled() }}
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3  # v9.0.0
         env:
           RUN_ID: ${{ github.run_id }}
           REPO_NAME: ${{ github.repository }}
+          AUDIT_STATUS: ${{ steps.audit.outputs.status }}
+          # A step that died before it published anything is a finding, not a clean night.
+          FINDINGS: ${{ steps.audit.outputs.findings || '["npm-audit-unreadable the audit step failed before it reported"]' }}
+          ANALYTICS_BASE_URL: ${{ vars.ANALYTICS_BASE_URL || 'https://quantalyze-analytics-production.up.railway.app' }}
+          ANALYTICS_SERVICE_KEY: ${{ secrets.ANALYTICS_SERVICE_KEY }}
         with:
-          # C-0294 fix: dedup via stable label. Previously every failed
-          # nightly opened a new issue; now we search open issues
-          # carrying the label and comment on the existing one.
           script: |
-            const { RUN_ID, REPO_NAME } = process.env;
+            const path = require("node:path");
+            const { pathToFileURL } = require("node:url");
+            const probeAlert = await import(
+              pathToFileURL(path.join(process.env.GITHUB_WORKSPACE, "scripts/probe-alert.mjs")).href
+            );
+            const { RUN_ID, REPO_NAME, AUDIT_STATUS, FINDINGS } = process.env;
+            const repo = { owner: context.repo.owner, repo: context.repo.repo };
             const today = new Date().toISOString().slice(0, 10);
             const dedupLabel = "nightly-canary-failure:npm-audit";
             const runUrl = `https://github.com/${REPO_NAME}/actions/runs/${RUN_ID}`;
             const { data: existing } = await github.rest.issues.listForRepo({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
+              ...repo,
               state: "open",
               labels: dedupLabel,
               per_page: 1,
             });
-            if (existing.length > 0) {
+            const openIssue = existing[0];
+
+            const clean = AUDIT_STATUS === "0";
+            if (clean && !openIssue) return;
+
+            const settled = await probeAlert.settleFindings({
+              probe: "nightly_probe",
+              findings: clean ? [] : JSON.parse(FINDINGS),
+              issueBody: openIssue?.body,
+              runUrl,
+              baseUrl: process.env.ANALYTICS_BASE_URL,
+              serviceKey: process.env.ANALYTICS_SERVICE_KEY,
+              warn: (m) => core.warning(m),
+            });
+            const { state, changed, delivery, note } = settled;
+            await probeAlert.reportChannel({ github, repo, probe: "nightly_probe", ...settled, runUrl });
+
+            // An issue whose alert never got out stays open, so the next night sends it.
+            if (clean && delivery !== "owed") {
               await github.rest.issues.createComment({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: existing[0].number,
-                body: `Nightly npm audit failed again on ${today}. Workflow run: ${runUrl}`,
+                ...repo,
+                issue_number: openIssue.number,
+                body: `The production dependency audit is clean on ${today}. Workflow run: ${runUrl}\n\nA later advisory opens a new issue.`,
+              });
+              await github.rest.issues.update({
+                ...repo,
+                issue_number: openIssue.number,
+                state: "closed",
+                state_reason: "completed",
               });
               return;
             }
-            const title = `Nightly npm audit found a high/critical PRODUCTION advisory (${today})`;
-            const body = [
-              "`npm audit --omit=dev --audit-level=high` failed in the nightly workflow — a high/critical advisory landed on a SHIPPED (production) dependency.",
-              "",
-              `Workflow run: ${runUrl}`,
-              "",
-              "Run `npm audit --omit=dev` locally to see the production advisory list (dev-tooling advisories are intentionally out of scope for this gate — see the audit step comment).",
-              "",
-              "Auto-filed by .github/workflows/nightly.yml. This issue is deduplicated by the `" + dedupLabel + "` label; subsequent failures will comment here until this issue is closed.",
-            ].join("\n");
-            await github.rest.issues.create({
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              title,
-              body,
-              labels: ["nightly-probe", "security", "p1", dedupLabel],
-            });
+            if (!openIssue) {
+              const body = [
+                "`npm audit --omit=dev --audit-level=high` failed in the nightly workflow: a high or critical advisory on a production dependency.",
+                "",
+                note,
+                "",
+                `Workflow run: ${runUrl}`,
+                "",
+                "Run `npm audit --omit=dev` locally for the details (dev-tooling advisories are out of scope for this gate, see the audit step comment).",
+                "",
+                "Auto-filed by .github/workflows/nightly.yml, found by the `" + dedupLabel + "` label. A night with a changed set of advisories comments here, and the first clean night closes this issue.",
+              ].join("\n");
+              await github.rest.issues.create({
+                ...repo,
+                title: `Nightly npm audit found a high/critical PRODUCTION advisory (${today})`,
+                body: probeAlert.writeState(body, state),
+                labels: ["nightly-probe", "security", "p1", dedupLabel],
+              });
+              return;
+            }
+            const body = probeAlert.writeState(openIssue.body, state);
+            if (body !== openIssue.body) {
+              await github.rest.issues.update({ ...repo, issue_number: openIssue.number, body });
+            }
+            if (changed && !clean) {
+              await github.rest.issues.createComment({
+                ...repo,
+                issue_number: openIssue.number,
+                body: `The nightly npm audit failed on ${today} with a changed set of advisories.\n\n${note}\n\nWorkflow run: ${runUrl}`,
+              });
+            }

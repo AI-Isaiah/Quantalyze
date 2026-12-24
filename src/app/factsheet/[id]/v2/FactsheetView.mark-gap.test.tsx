@@ -80,7 +80,7 @@ describe("MetricsColumn - the mark-gap note (tracer)", () => {
     const notes = container.querySelectorAll(NOTE);
     expect(notes, "the mark-gap note did not render exactly once").toHaveLength(1);
     const note = notes[0] as HTMLElement;
-    expect(note.className).toBe("mt-2 text-fixed-11 text-text-muted");
+    expect(note.className).toBe("mt-2 text-caption text-text-muted");
     expect((note.textContent ?? "").replace(/ /g, " ")).toBe(THREE_DAYS);
     const panel = note.closest("section") ?? note.parentElement!;
     const table = panel.querySelector("table") as HTMLElement;
@@ -133,7 +133,7 @@ describe("MetricsColumn - the mark-gap note, every mount and every state", () =>
     expect(container.querySelector(NOTE)).toBeNull();
     const line = container.querySelector(UNAVAILABLE) as HTMLElement;
     expect(line, "the unavailable line did not render").not.toBeNull();
-    expect(line.className).toBe("mt-2 text-fixed-11 text-text-muted");
+    expect(line.className).toBe("mt-2 text-caption text-text-muted");
     expect(norm(line.textContent)).toBe("The days with no daily return are not available for this record.");
     expect(line.textContent).not.toMatch(/\d{4}/);
   });

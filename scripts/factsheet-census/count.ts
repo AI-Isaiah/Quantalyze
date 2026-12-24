@@ -166,11 +166,10 @@ export function countFactsheetCensus(root: ParentNode = document): CensusCounts 
 
   // --- charts and the brush ------------------------------------------------------
 
-  const BRUSH_ROOT = '[aria-label="Master timeline brush"]';
+  const BRUSH_ROOT = '[aria-label="Timeline"]';
   const brushRoots = new Set<Element>();
   visible(BRUSH_ROOT).forEach((e) => brushRoots.add(e));
-  visible('[role="img"][aria-label^="Master brush"]').forEach((e) => brushRoots.add(e.closest(BRUSH_ROOT) ?? e));
-  const inBrush = (e: Element): boolean => e.closest(BRUSH_ROOT) !== null || (e.getAttribute("aria-label") ?? "").startsWith("Master brush");
+  const inBrush = (e: Element): boolean => e.closest(BRUSH_ROOT) !== null;
 
   const figures = visible("figure").filter((f) => !inBrush(f));
   const images = visible('[role="img"]').filter((i) => !inBrush(i) && !figures.some((f) => f.contains(i)));

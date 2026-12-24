@@ -19,7 +19,7 @@ import { MAGNITUDE_CAPS } from "@/lib/closed-sets";
 // Supabase client mock: MetadataStep does
 //   supabase.from("discovery_categories").select("id, name").order("sort_order")
 // and awaits the result. `orderResult` is overridden per-test.
-let orderResult: { data: unknown; error: unknown } = { data: [], error: null };
+let orderResult: { data: unknown; error: unknown } | Promise<never> = { data: [], error: null };
 
 vi.mock("@/lib/supabase/client", () => ({
   createClient: () => ({
@@ -50,6 +50,7 @@ const baseProps = {
   initial: null,
   detectedMarkets: [] as string[],
   detectedExchange: null as string | null,
+  serverAssetClass: null as "crypto" | "traditional" | null,
   onComplete: vi.fn(),
   onBack: vi.fn(),
 };
@@ -66,6 +67,15 @@ describe("[H-0191] MetadataStep", () => {
     render(<MetadataStep {...baseProps} />);
     const select = (await screen.findByLabelText("Category")) as HTMLSelectElement;
     await waitFor(() => expect(select.value).toBe("cat-aaa"));
+  });
+
+  it("a press while the categories load says so, instead of doing nothing (Phase 315)", async () => {
+    orderResult = new Promise<never>(() => {});
+    render(<MetadataStep {...baseProps} />);
+    expect(screen.queryByText(/still loading/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
+    expect(await screen.findByText(/The categories are still loading/)).toBeInTheDocument();
+    expect(baseProps.onComplete).not.toHaveBeenCalled();
   });
 
   it("surfaces categoryLoadError copy when the supabase query returns an error", async () => {
@@ -132,7 +142,7 @@ describe("[H-0191] MetadataStep", () => {
     expect(
       await screen.findByTestId("metadata-categories-empty"),
     ).toBeInTheDocument();
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
     expect(submit).not.toBeDisabled();
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: "A perfectly valid description of a strategy." },
@@ -258,7 +268,7 @@ describe("[H-0191] MetadataStep", () => {
     const description = (await screen.findByLabelText(
       "Description",
     )) as HTMLTextAreaElement;
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
 
     expect(submit).not.toBeDisabled();
     fireEvent.click(submit);
@@ -287,7 +297,7 @@ describe("[H-0191] MetadataStep", () => {
     ) as HTMLTextAreaElement;
     fireEvent.change(description, { target: { value: "   " } });
 
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
     expect(submit).not.toBeDisabled();
     fireEvent.click(submit);
 
@@ -319,7 +329,7 @@ describe("[H-0191] MetadataStep", () => {
     ) as HTMLTextAreaElement;
     fireEvent.change(description, { target: { value: "ab" } });
 
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
     expect(submit).not.toBeDisabled();
     fireEvent.click(submit);
 
@@ -346,7 +356,7 @@ describe("[H-0191] MetadataStep", () => {
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: atMinimum },
     });
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     expect((onComplete.mock.calls[0]![0] as MetadataDraft).description).toBe(
@@ -474,7 +484,7 @@ describe("[H-0191] MetadataStep", () => {
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: atMax },
     });
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
@@ -624,7 +634,7 @@ describe("[H-0191] MetadataStep", () => {
       target: { value: "A market-neutral basis strategy." },
     });
 
-    const submit = screen.getByRole("button", { name: /review and submit/i });
+    const submit = screen.getByRole("button", { name: /continue to review/i });
     await waitFor(() => expect(submit).not.toBeDisabled());
     fireEvent.click(submit);
 
@@ -754,7 +764,7 @@ describe("[H-0191] MetadataStep", () => {
       fireEvent.change(screen.getByLabelText("Description"), {
         target: { value: "A market-neutral basis strategy." },
       });
-      fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+      fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
       expect(onComplete).not.toHaveBeenCalled();
       expect(
@@ -866,7 +876,7 @@ describe("[H-0191] MetadataStep", () => {
       fireEvent.change(screen.getByLabelText("Description"), {
         target: { value: "A market-neutral basis strategy." },
       });
-      fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+      fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
       expect(onComplete).toHaveBeenCalledTimes(1);
       const draft = onComplete.mock.calls[0]![0] as MetadataDraft;
@@ -892,7 +902,7 @@ describe("[H-0191] MetadataStep", () => {
       fireEvent.change(screen.getByLabelText("AUM (USD)"), {
         target: { value: "-5" },
       });
-      fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+      fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
       expect(onComplete).not.toHaveBeenCalled();
     });
@@ -927,7 +937,7 @@ describe("[H-0191] MetadataStep", () => {
         onComplete,
         select,
         details: document.querySelector("form details") as HTMLDetailsElement,
-        submit: screen.getByRole("button", { name: /review and submit/i }),
+        submit: screen.getByRole("button", { name: /continue to review/i }),
         description: screen.getByLabelText("Description") as HTMLTextAreaElement,
         aum: screen.getByLabelText("AUM (USD)") as HTMLInputElement,
       };
@@ -1112,7 +1122,7 @@ describe("[H-0191] MetadataStep", () => {
     }
 
     it("locks the picker to 'crypto' (value + disabled) when a crypto exchange is detected", async () => {
-      render(<MetadataStep {...baseProps} detectedExchange="binance" />);
+      render(<MetadataStep {...baseProps} detectedExchange="binance" serverAssetClass="crypto" />);
       const select = (await screen.findByLabelText(
         /Asset class/i,
       )) as HTMLSelectElement;
@@ -1121,8 +1131,8 @@ describe("[H-0191] MetadataStep", () => {
     });
 
     // P2 regression guard: a RESUMED broker draft whose row carries the DB
-    // default 'traditional' must STILL lock to 'crypto' — the detected-exchange
-    // lock wins over the stale `initial` value. If someone reverts the state
+    // default 'traditional' must STILL lock to 'crypto' — the server's class
+    // wins over the stale `initial` value. If someone reverts the state
     // initializer to `initial?.assetClass ?? ...` (letting the stale default
     // short-circuit detection), this reddens.
     it("locks to 'crypto' even when a resumed draft carries initial.assetClass='traditional'", async () => {
@@ -1130,6 +1140,7 @@ describe("[H-0191] MetadataStep", () => {
         <MetadataStep
           {...baseProps}
           detectedExchange="binance"
+          serverAssetClass="crypto"
           initial={draftWithAssetClass("traditional")}
         />,
       );
@@ -1154,6 +1165,117 @@ describe("[H-0191] MetadataStep", () => {
       expect(select.value).toBe("traditional");
       expect(select).not.toBeDisabled();
     });
+  });
+
+  // ── 311 D-11 — on a CSV the day basis follows the category until it is picked ──
+  //
+  // WHY. The category defaulted to Crypto SMA and the asset class to Traditional, so an
+  // untouched form annualized a crypto record on 252 days: the walk's Sharpe came out 0.81
+  // instead of 0.98.
+  describe("311 D-11 the CSV day basis follows the category", () => {
+    beforeEach(() => {
+      orderResult = {
+        data: [
+          { id: "cat-sma", name: "Crypto SMA", slug: "crypto-sma" },
+          { id: "cat-cfd", name: "CFD", slug: "cfd" },
+          { id: "cat-tradfi", name: "TradFi Decks", slug: "tradfi-decks" },
+        ],
+        error: null,
+      };
+    });
+
+    async function settled(props: Partial<React.ComponentProps<typeof MetadataStep>> = {}) {
+      const onComplete = vi.fn();
+      const view = render(<MetadataStep {...baseProps} onComplete={onComplete} {...props} />);
+      const category = (await screen.findByLabelText("Category")) as HTMLSelectElement;
+      await waitFor(() => expect(category.value).not.toBe(""));
+      const assetClass = screen.getByLabelText(/Asset class/i) as HTMLSelectElement;
+      const chooseCategory = (id: string) => fireEvent.change(category, { target: { value: id } });
+      const submit = (): MetadataDraft => {
+        fireEvent.change(screen.getByLabelText("Description"), {
+          target: { value: "A perfectly valid description." },
+        });
+        fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
+        return onComplete.mock.calls[0][0] as MetadataDraft;
+      };
+      return { view, assetClass, chooseCategory, submit };
+    }
+
+    it("an untouched form submits Crypto SMA on 365 days, and names both for the recap", async () => {
+      const { assetClass, submit } = await settled();
+      expect(assetClass.value).toBe("crypto");
+      expect(submit()).toMatchObject({
+        categoryId: "cat-sma",
+        categoryName: "Crypto SMA",
+        assetClass: "crypto",
+      });
+    });
+
+    it("changing the category moves an untouched class with it, both ways", async () => {
+      const { assetClass, chooseCategory } = await settled();
+      chooseCategory("cat-tradfi");
+      expect(assetClass.value).toBe("traditional");
+      chooseCategory("cat-sma");
+      expect(assetClass.value).toBe("crypto");
+    });
+
+    it("CFD is on 252 days, the class an MT5 key stores", async () => {
+      const { assetClass, chooseCategory } = await settled();
+      chooseCategory("cat-cfd");
+      expect(assetClass.value).toBe("traditional");
+    });
+
+    it("a class the user picked is never moved, also after a round trip to Review", async () => {
+      const first = await settled();
+      fireEvent.change(first.assetClass, { target: { value: "traditional" } });
+      first.chooseCategory("cat-tradfi");
+      first.chooseCategory("cat-sma");
+      expect(first.assetClass.value).toBe("traditional");
+      const draft = first.submit();
+      first.view.unmount();
+
+      const second = await settled({ initial: draft });
+      expect(second.assetClass.value).toBe("traditional");
+      expect(second.submit().assetClass).toBe("traditional");
+    });
+
+    it("a pick that equals its category's class survives Review and a later category change", async () => {
+      const first = await settled();
+      first.chooseCategory("cat-tradfi");
+      fireEvent.change(first.assetClass, { target: { value: "crypto" } });
+      fireEvent.change(first.assetClass, { target: { value: "traditional" } });
+      const draft = first.submit();
+      first.view.unmount();
+
+      const second = await settled({ initial: draft });
+      second.chooseCategory("cat-sma");
+      expect(second.assetClass.value).toBe("traditional");
+      expect(second.submit().assetClass).toBe("traditional");
+    });
+
+    it("a class that only followed the category still follows it after a round trip", async () => {
+      const first = await settled();
+      const draft = first.submit();
+      first.view.unmount();
+
+      const second = await settled({ initial: draft });
+      expect(second.assetClass.value).toBe("crypto");
+      second.chooseCategory("cat-tradfi");
+      expect(second.assetClass.value).toBe("traditional");
+    });
+
+    it.each(["crypto", "traditional"] as const)(
+      "with a connected key the server's class (%s) is shown and submitted, locked, whatever the category",
+      async (serverAssetClass) => {
+        const { assetClass, chooseCategory, submit } = await settled({ serverAssetClass });
+        for (const id of ["cat-tradfi", "cat-sma"]) {
+          chooseCategory(id);
+          expect(assetClass.value).toBe(serverAssetClass);
+        }
+        expect(assetClass).toBeDisabled();
+        expect(submit().assetClass).toBe(serverAssetClass);
+      },
+    );
   });
 
   // ── Phase 150 / OWN-03 — the capital question + the render-only cull ──────
@@ -1187,6 +1309,8 @@ describe("[H-0191] MetadataStep", () => {
       aum: "",
       maxCapacity: "",
       assetClass: "traditional",
+      // 311 D-11: the Review recap names the category. Wizard state only, never sent.
+      categoryName: "Market Neutral",
     };
 
     /** Render, let the category auto-select settle, type a description, submit. */
@@ -1206,7 +1330,7 @@ describe("[H-0191] MetadataStep", () => {
         target: { value: DESCRIPTION },
       });
 
-      const submit = screen.getByRole("button", { name: /review and submit/i });
+      const submit = screen.getByRole("button", { name: /continue to review/i });
       await waitFor(() => expect(submit).not.toBeDisabled());
       fireEvent.click(submit);
 
@@ -1309,7 +1433,7 @@ describe("[H-0191] MetadataStep", () => {
       });
       fireEvent.click(screen.getByTestId("capital-ownership-own_capital"));
 
-      const submit = screen.getByRole("button", { name: /review and submit/i });
+      const submit = screen.getByRole("button", { name: /continue to review/i });
       await waitFor(() => expect(submit).not.toBeDisabled());
       fireEvent.click(submit);
 
@@ -1405,10 +1529,10 @@ describe("[H-0191] MetadataStep", () => {
     });
 
     it("[Pitfall 4] keeps the asset-class select INSIDE the disclosure when it is locked", async () => {
-      // On a detected crypto exchange the select is disabled and the server
+      // With a connected key the select is disabled and the server
       // force-derives the same value, so it is purely informational — it
       // belongs in the disclosure and carries no money-math risk there.
-      render(<MetadataStep {...baseProps} detectedExchange="binance" />);
+      render(<MetadataStep {...baseProps} detectedExchange="binance" serverAssetClass="crypto" />);
       const assetClass = await screen.findByLabelText(/Asset class/i);
       const details = document.querySelector("form details") as HTMLDetailsElement;
 
@@ -1466,7 +1590,7 @@ describe("[H-0191] MetadataStep", () => {
       )) as HTMLSelectElement;
       await waitFor(() => expect(select.value).toBe("cat-aaa"));
 
-      const submit = screen.getByRole("button", { name: /review and submit/i });
+      const submit = screen.getByRole("button", { name: /continue to review/i });
       // Refused while the description is missing — the capital question is
       // answered (preselected), so this refusal can only be the description.
       fireEvent.click(submit);
@@ -1595,7 +1719,7 @@ describe("[MT5-14] the venue of the connected key is declarable, and pinned", ()
         onComplete={onComplete}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     const draft = onComplete.mock.calls[0][0] as MetadataDraft;
@@ -1631,7 +1755,7 @@ describe("[MT5-14] the venue of the connected key is declarable, and pinned", ()
         onComplete={onComplete}
       />,
     );
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     const draft = onComplete.mock.calls[0][0] as MetadataDraft;
     expect(draft.supportedExchanges).toEqual(["MT5"]);
@@ -1673,7 +1797,7 @@ describe("[MT5-14] the venue of the connected key is declarable, and pinned", ()
     fireEvent.change(screen.getByLabelText("Description"), {
       target: { value: DESCRIPTION },
     });
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     const draft = onComplete.mock.calls[0][0] as MetadataDraft;
     expect(draft.supportedExchanges).toEqual(["mt5"]);
@@ -1921,7 +2045,7 @@ describe("[153.2-05] a server-side refusal, delivered to its field", () => {
     // assertion below is measuring the case it claims to.
     expect(screen.queryByRole("radiogroup")).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).toHaveBeenCalledTimes(1);
     // …and the user was never shown a summary naming a field they cannot see.
@@ -1944,7 +2068,7 @@ describe("[153.2-05] a server-side refusal, delivered to its field", () => {
     );
 
     expect(screen.getByRole("radiogroup")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /review and submit/i }));
+    fireEvent.click(screen.getByRole("button", { name: /continue to review/i }));
 
     expect(onComplete).not.toHaveBeenCalled();
     expect(screen.getByTestId("metadata-submit-summary").textContent).toContain(

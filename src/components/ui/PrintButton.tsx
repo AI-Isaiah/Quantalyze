@@ -13,7 +13,7 @@ export function PrintButton() {
       onClick={() => window.print()}
       className={buttonClassName({ variant: "secondary", size: "md" })}
     >
-      Print tearsheet
+      Print tear sheet
     </button>
   );
 }

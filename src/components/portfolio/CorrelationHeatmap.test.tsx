@@ -211,6 +211,21 @@ describe("<CorrelationHeatmap>", () => {
     expect(container.querySelector('[aria-label*="Unnamed strategy and Unnamed strategy"]')).not.toBeNull();
   });
 
+  it("the name column fits the names instead of cutting them at 80px", () => {
+    const name = "Sample Harbour";
+    const { container } = render(
+      <CorrelationHeatmap
+        correlationMatrix={{ a: { a: 1, b: 0.3 }, b: { a: 0.3, b: 1 } }}
+        strategyNames={{ a: name, b: "Beta" }}
+      />,
+    );
+    const grid = container.querySelector<HTMLElement>(".grid")!;
+    expect(grid.style.gridTemplateColumns).toMatch(/^fit-content\(/);
+    const [, rowHeader] = screen.getAllByTitle(name);
+    // fit-content only caps the column; this keeps it from vanishing beside many strategies.
+    expect(rowHeader.className).toContain("min-w-20");
+  });
+
   it("renders each cell's correlation value", () => {
     render(
       <CorrelationHeatmap

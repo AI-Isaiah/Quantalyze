@@ -114,6 +114,7 @@ const CONFIRM_SENTENCE =
   "Revoke this share link? Anyone with the link will lose access.";
 const KEEP_LINK = "Keep link";
 const REVOKE_FAILED = "Couldn't revoke this link. Try again.";
+const LINK_STILL_OPEN = "This link is still open: you are signed out.";
 
 /** The one sentence that becomes FALSE once a share token exists. */
 const FOUR_OH_FOUR_CLAIM =
@@ -241,15 +242,15 @@ describe("D-09 — the PUBLISHED lane is byte-identical: query-param URL, no min
     await waitFor(() => expect(shareButton(container).textContent).toBe(LABEL_COPIED));
   });
 
-  it("a clipboard denial leaves the label alone and flashes NO success (FINDING-9, unchanged)", async () => {
+  it("a clipboard denial says so and flashes NO success (FINDING-9; it was only logged before Phase 313)", async () => {
     givenClipboardDenied();
     const { container } = renderBody();
 
     fireEvent.click(shareButton(container));
 
     await waitFor(() => expect(writeText).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(container.textContent).toContain("Couldn't copy: use the address bar"));
     expect(container.textContent).not.toContain(LABEL_COPIED);
-    expect(shareButton(container).textContent).toBe(LABEL_COPY);
   });
 });
 
@@ -561,6 +562,32 @@ describe("D-03 / SHARE-03 — revoke lives on the factsheet, with an INLINE conf
     await waitFor(() => expect(container.textContent).toContain(REVOKE_FAILED));
     const alert = container.querySelector('[role="alert"]');
     expect(alert?.textContent).toContain(REVOKE_FAILED);
+    // Still live: the Revoke control and the live-link sentence both remain.
+    expect(container.textContent).toContain(LABEL_REVOKE);
+    expect(container.textContent).toContain(LIVE_LINK_CLAIM);
+  });
+
+  it("a revoke without a session says that the link is still open", async () => {
+    fetchMock.mockResolvedValue(jsonResponse(401, {}));
+    const { container } = renderBody({
+      ownerShare: { hasActiveShare: true },
+      viewerNotice: "owner_unpublished",
+    });
+
+    fireEvent.click(
+      Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === LABEL_REVOKE,
+      )!,
+    );
+    fireEvent.click(
+      Array.from(container.querySelectorAll("button")).find(
+        (b) => b.textContent === "Revoke",
+      )!,
+    );
+
+    await waitFor(() => expect(container.textContent).toContain(LINK_STILL_OPEN));
+    const alert = container.querySelector('[role="alert"]');
+    expect(alert?.textContent).toContain(LINK_STILL_OPEN);
     // Still live: the Revoke control and the live-link sentence both remain.
     expect(container.textContent).toContain(LABEL_REVOKE);
     expect(container.textContent).toContain(LIVE_LINK_CLAIM);

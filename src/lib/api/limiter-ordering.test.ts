@@ -100,6 +100,7 @@ const CANONICAL = new Set([
   // method for the helper-extraction guard below.
   "strategies/[id]/ownership/route.ts",
   "strategies/[id]/name/route.ts",
+  "strategies/[id]/route.ts",
   "preferences/route.ts",
   "simulator/route.ts",
   "strategies/create-with-key/route.ts",
@@ -112,7 +113,6 @@ const CANONICAL = new Set([
   "strategies/csv-validate/route.ts",
   "strategies/draft/[id]/route.ts",
   "strategies/finalize-wizard/route.ts",
-  "trades/upload/route.ts",
   "watchlist/[strategyId]/route.ts",
   // B15b (audit-2026-05-07): admin cluster — reordered from PENDING_B15B to
   // validate-then-limit. The inline checkLimit moved below body parse + field
@@ -166,6 +166,11 @@ const NO_INPUT = new Set([
   // (isUuid → 400) BEFORE auth/checkLimit — same NO_INPUT shape as the
   // returns/browse siblings above.
   "strategies/[id]/sync-progress/route.ts",
+  // Phase 305 — the sync status GET the pollers read, the same shape: withAuth +
+  // syncProgressLimiter under its own per-(user,strategy) key
+  // (`sync-status:<user.id>:<id>`), NO request body, and the `[id]` URL param is
+  // validated (isUuid → 400) BEFORE auth/checkLimit.
+  "strategies/[id]/sync-status/route.ts",
   // Phase 164 / SHARE-01 + SHARE-03 — share mint and revoke POSTs. Both are
   // body-less: the ONLY input is the `[id]` URL param, validated (isUuid → 400)
   // BEFORE checkLimit — a malformed id is a shape error, distinct from the 404

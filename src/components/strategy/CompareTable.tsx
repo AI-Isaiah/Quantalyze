@@ -1,11 +1,14 @@
 "use client";
 
 import Link from "next/link";
-import { formatPercent, formatNumber, cn } from "@/lib/utils";
+import { formatPercent, formatNumber, formatDay, cn } from "@/lib/utils";
 import { getMetricLabel, LABEL_COLORS } from "@/lib/metric-labels";
+import { DataPanel } from "@/components/ui/DataPanel";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { Table, TableBody, TableHead, TableHeaderCell } from "@/components/ui/Table";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
-import type { Strategy, StrategyAnalytics } from "@/lib/types";
+import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import {
   ANNUALIZED_KEYS,
   SHORT_TRACK_MARKER,
@@ -17,11 +20,12 @@ import {
   type FigureState,
 } from "@/lib/figure-gate";
 import type { HoldingCompareItem } from "@/app/(dashboard)/compare/lib/holding-compare-adapter";
+import { CompareSwatch } from "./CompareEquityOverlay";
 import { HoldingFactsheet } from "./HoldingFactsheet";
 
 interface StrategyItem {
   kind: "strategy";
-  strategy: Strategy;
+  strategy: PublicStrategy;
   analytics: StrategyAnalytics;
   /**
    * 194 D-15: the strategy's TOTAL record (span, stored observation count, crypto), built
@@ -101,6 +105,27 @@ function findWinner(
   return bestIdx;
 }
 
+/**
+ * The day the stored figures run to: the last stored return of each column, as one
+ * day or as a range. Null when a column has no dated return, so no date is implied
+ * for it.
+ */
+function figuresThrough(items: StrategyItem[]): string | null {
+  const ends: string[] = [];
+  for (const item of items) {
+    const end = item.analytics.returns_series?.at(-1)?.date;
+    if (!end) return null;
+    ends.push(end);
+  }
+  ends.sort();
+  const first = formatDay(ends[0]);
+  const last = formatDay(ends[ends.length - 1]);
+  return first === last ? `Figures through ${last}` : `Figures end ${first} to ${last}`;
+}
+
+/** Opaque, so the figures scroll under the pinned metric column and not through it. */
+const PINNED = "sticky left-0 z-10 border-r border-border bg-surface";
+
 export function CompareTable({
   items,
   removeHrefs,
@@ -131,33 +156,38 @@ export function CompareTable({
         <HoldingFactsheet key={item.holding_ref} item={item} />
       ))}
 
-      {/* Strategy comparison table. 52-03 / TYPE-04: the overflow wrapper is the
-          `@container` containment context (mirrors the ResponsiveTable +
-          StrategyTable idiom). Column behavior reacts to the TABLE's own measure
-          via `@`-prefixed variants, never a viewport `lg:` — so at the wider
-          fluid-fill canvas (fully fluid since 2026-08-09; no px cap) the comparison columns
-          gain deliberate horizontal breathing room (`@3xl:px-8`) rather than
-          stranding two columns in whitespace (Pitfall 4). Plain `@container`,
-          never `@container-size` (Pitfall 1). */}
+      {/* 52-03 / TYPE-04: the scroll region is the `@container`, so the columns react to
+          the TABLE's own width, never a viewport `lg:`. */}
       {strategyItems.length > 0 && (
-        <div className="@container overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead>
-              <tr className="border-b border-border">
-                <th className="text-left px-4 @3xl:px-8 py-3 text-xs font-semibold text-text-muted w-40">Metric</th>
-                {strategyItems.map((item) => (
-                  // TYPE-02 tabular treatment: single-line name + title={name} so
-                  // the full strategy name recovers on hover in this dense
-                  // tabular-aligned context (audit treatment (b)). Never a
-                  // fabricated placeholder — the real name renders.
-                  <th
-                    key={item.strategy.id}
-                    title={item.strategy.name}
-                    className="text-right px-4 @3xl:px-8 py-3 text-xs font-semibold text-text-primary whitespace-nowrap"
-                  >
-                    {removeHrefs?.[item.strategy.id] ? (
-                      <>
-                        <span className="block">{item.strategy.name}</span>
+        <DataPanel
+          title="Metrics"
+          headingLevel={2}
+          stamp={figuresThrough(strategyItems)}
+          note={`Returns, drawdown and volatility in percent, duration in days, the other figures are ratios.${strategyItems.length > 1 ? " A tick marks the best value." : ""}`}
+          flush
+        >
+          <ResponsiveTable label="Metrics" className="@container">
+            <Table aria-label="Strategy metrics">
+              <TableHead>
+                <tr>
+                  <TableHeaderCell className={`${PINNED} @3xl:px-8 @3xl:w-40`}>Metric</TableHeaderCell>
+                  {strategyItems.map((item, i) => (
+                    // TYPE-02 tabular treatment: single-line name + title={name} so
+                    // the full strategy name recovers on hover in this dense
+                    // tabular-aligned context (audit treatment (b)). Never a
+                    // fabricated placeholder — the real name renders.
+                    <th
+                      key={item.strategy.id}
+                      scope="col"
+                      title={item.strategy.name}
+                      className="text-right px-4 @3xl:px-8 py-3 text-xs font-semibold text-text-primary whitespace-nowrap"
+                    >
+                      <span className="flex items-center justify-end gap-2">
+                        <CompareSwatch index={i} />
+                        {/* A long name must not push the next column off a phone. */}
+                        <span className="max-w-40 truncate @3xl:max-w-none">{item.strategy.name}</span>
+                      </span>
+                      {removeHrefs?.[item.strategy.id] && (
                         <Link
                           href={removeHrefs[item.strategy.id]}
                           aria-label={`Remove ${item.strategy.name} from the comparison`}
@@ -165,78 +195,81 @@ export function CompareTable({
                         >
                           Remove
                         </Link>
-                      </>
-                    ) : (
-                      item.strategy.name
-                    )}
-                  </th>
-                ))}
-              </tr>
-            </thead>
-            <tbody>
-              {METRICS.map((metric) => {
-                const winnerIdx = findWinner(strategyItems, states, metric.key, metric.higherIsBetter);
-                const gated = ANNUALIZED.has(metric.key);
-                return (
-                  <tr key={metric.key} className="border-b border-border/50 hover:bg-page/50">
-                    <td className="px-4 @3xl:px-8 py-2.5 text-xs text-text-muted">{metric.term ? <Term k={metric.term}>{metric.label}</Term> : metric.label}</td>
-                    {strategyItems.map((item, i) => {
-                      const val = cellValue(item, metric.key, states[i]);
-                      const record = item.figureRecord;
-                      const withheld = gated && states[i] === "withheld";
-                      const shortSpan =
-                        gated && states[i] === "short" && record.spanDays != null ? record.spanDays : null;
-                      const isWinner = winnerIdx === i && strategyItems.length > 1;
-                      const qual = metric.qualKey ? getMetricLabel(metric.qualKey, val) : null;
-                      return (
-                        <td key={item.strategy.id} className="text-right px-4 @3xl:px-8 py-2.5">
-                          <div className="flex items-center justify-end gap-2">
-                            {qual && (
-                              // DS-04 / 52-UI-SPEC badge exception: the qual chip
-                              // uses the --text-micro tier (10→11px), permitted
-                              // ONLY for badge text. Migrated off the prior raw
-                              // font-px literal onto the named tier.
-                              <span className={cn("rounded px-1.5 py-0.5 text-micro font-medium", LABEL_COLORS[qual.color])}>
-                                {qual.label}
-                              </span>
-                            )}
-                            {/* TYPE-04: tabular-nums on every numeric value so the
-                                comparison columns stay digit-aligned under the
-                                fluid type spine and across the @container reflow. */}
-                            <span
-                              title={withheld ? withheldCellTitle(record) : undefined}
-                              className={cn(
-                                "text-xs font-metric tabular-nums",
-                                isWinner ? "text-accent font-semibold" : "text-text-secondary",
-                              )}
-                            >
-                              {formatValue(val, metric.format)}
-                              {withheld && <span className="sr-only">{withheldCellTitle(record)}</span>}
-                              {shortSpan != null && (
-                                <span
-                                  title={shortTrackMarkerTitle(shortSpan)}
-                                  className="ml-1 inline-block min-w-[3ch] text-right align-baseline text-micro font-mono tabular-nums text-text-muted"
-                                >
-                                  {SHORT_TRACK_MARKER}
-                                  <span className="sr-only"> {shortTrackMarkerTitle(shortSpan)}</span>
+                      )}
+                    </th>
+                  ))}
+                </tr>
+              </TableHead>
+              <TableBody>
+                {METRICS.map((metric) => {
+                  const winnerIdx = findWinner(strategyItems, states, metric.key, metric.higherIsBetter);
+                  const gated = ANNUALIZED.has(metric.key);
+                  return (
+                    <tr key={metric.key} className="group border-b border-border last:border-b-0 hover:bg-page/50">
+                      <th scope="row" className={`${PINNED} px-4 @3xl:px-8 py-2.5 text-left text-xs font-normal text-text-muted group-hover:bg-page`}>{metric.term ? <Term k={metric.term}>{metric.label}</Term> : metric.label}</th>
+                      {strategyItems.map((item, i) => {
+                        const val = cellValue(item, metric.key, states[i]);
+                        const record = item.figureRecord;
+                        const withheld = gated && states[i] === "withheld";
+                        const shortSpan =
+                          gated && states[i] === "short" && record.spanDays != null ? record.spanDays : null;
+                        const isWinner = winnerIdx === i && strategyItems.length > 1;
+                        const qual = metric.qualKey ? getMetricLabel(metric.qualKey, val) : null;
+                        return (
+                          <td key={item.strategy.id} className="text-right px-4 @3xl:px-8 py-2.5">
+                            <div className="flex items-center justify-end gap-2">
+                              {qual && (
+                                // DS-04 / 52-UI-SPEC badge exception: the qual chip
+                                // uses the --text-micro tier (10→11px), permitted
+                                // ONLY for badge text. Migrated off the prior raw
+                                // font-px literal onto the named tier.
+                                <span className={cn("rounded px-1.5 py-0.5 text-micro font-medium", LABEL_COLORS[qual.color])}>
+                                  {qual.label}
                                 </span>
                               )}
-                              {/* Winner mark: a discrete DM Sans accent glyph
-                                  (own span, own spacing) — NOT a " ✓" string
-                                  concatenated into the mono numeric run. Drops
-                                  the banned third weight (font-bold) too. */}
-                              {isWinner && <span className="ml-1 font-sans">✓</span>}
-                            </span>
-                          </div>
-                        </td>
-                      );
-                    })}
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+                              {/* TYPE-04: tabular-nums on every numeric value so the
+                                  comparison columns stay digit-aligned under the
+                                  fluid type spine and across the @container reflow. */}
+                              <span
+                                title={withheld ? withheldCellTitle(record) : undefined}
+                                className={cn(
+                                  "text-xs font-metric tabular-nums",
+                                  isWinner ? "text-accent font-semibold" : "text-text-secondary",
+                                )}
+                              >
+                                {formatValue(val, metric.format)}
+                                {withheld && <span className="sr-only">{withheldCellTitle(record)}</span>}
+                                {shortSpan != null && (
+                                  <span
+                                    title={shortTrackMarkerTitle(shortSpan)}
+                                    className="ml-1 inline-block min-w-[3ch] text-right align-baseline text-micro font-mono tabular-nums text-text-muted"
+                                  >
+                                    {SHORT_TRACK_MARKER}
+                                    <span className="sr-only"> {shortTrackMarkerTitle(shortSpan)}</span>
+                                  </span>
+                                )}
+                                {/* Winner mark: a discrete DM Sans accent glyph
+                                    (own span, own spacing) — NOT a " ✓" string
+                                    concatenated into the mono numeric run. Drops
+                                    the banned third weight (font-bold) too. */}
+                                {isWinner && (
+                                  <span className="ml-1 font-sans">
+                                    <span aria-hidden="true">✓</span>
+                                    <span className="sr-only"> best</span>
+                                  </span>
+                                )}
+                              </span>
+                            </div>
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  );
+                })}
+              </TableBody>
+            </Table>
+          </ResponsiveTable>
+        </DataPanel>
       )}
     </div>
   );

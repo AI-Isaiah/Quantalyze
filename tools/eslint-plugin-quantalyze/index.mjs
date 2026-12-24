@@ -20,6 +20,9 @@
  *                                          repo-wide: the baseline is dirty — see the
  *                                          eslint.config.mjs block for the predicate
  *                                          and the ratchet)
+ *   - 312 no-undefined-design-token      (LANDED — Phase 312; a colour class or CSS variable
+ *                                          that names no token draws nothing. Tailwind,
+ *                                          compiled on globals.css, is the oracle)
  *   - B17 labeled-metric-consumption      (after B17 ships its runtime half)
  *
  * See .planning/audit-2026-05-07/B25-PLAN.md for the honesty-gate inventory
@@ -35,6 +38,7 @@ import noRawFontPx from "./rules/no-raw-font-px.mjs";
 import noRemLessClamp from "./rules/no-rem-less-clamp.mjs";
 import noRawAnalyticsFetch from "./rules/no-raw-analytics-fetch.mjs";
 import noUncheckedSupabaseRead from "./rules/no-unchecked-supabase-read.mjs";
+import noUndefinedDesignToken from "./rules/no-undefined-design-token.mjs";
 
 const plugin = {
   meta: { name: "eslint-plugin-quantalyze", version: "0.1.0" },
@@ -49,6 +53,7 @@ const plugin = {
     "no-rem-less-clamp": noRemLessClamp,
     "no-raw-analytics-fetch": noRawAnalyticsFetch,
     "no-unchecked-supabase-read": noUncheckedSupabaseRead,
+    "no-undefined-design-token": noUndefinedDesignToken,
   },
 };
 

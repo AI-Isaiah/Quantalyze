@@ -63,6 +63,9 @@ describe("Term (Form A trigger)", () => {
     });
     expect(screen.getByRole("tooltip").textContent).toBe(termDefinition("omega"));
     fireEvent.mouseLeave(wrapper);
+    act(() => {
+      vi.advanceTimersByTime(100);
+    });
     expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
@@ -95,7 +98,7 @@ describe("Term (Form A trigger)", () => {
       "rounded-sm",
       "focus-visible:outline-none",
       "focus-visible:ring-2",
-      "focus-visible:ring-accent/50",
+      "focus-visible:ring-accent",
       "print:no-underline",
     ]) {
       expect(cls.split(/\s+/)).toContain(required);

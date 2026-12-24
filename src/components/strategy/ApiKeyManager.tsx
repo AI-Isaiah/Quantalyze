@@ -34,6 +34,7 @@ import { apiKeyLabelById, dataSourceLabel } from "@/lib/api-key-label";
 import { accountShareNote } from "@/lib/account-share-note";
 import { isComputedAnalytics, isUntrustedKeySyncStatus } from "@/lib/closed-sets";
 import type { KeyFeed } from "@/lib/key-feeds";
+import { readSyncStatus } from "@/lib/sync-status";
 
 interface ApiKeyManagerProps {
   strategyId: string;
@@ -53,6 +54,11 @@ interface ApiKeyManagerProps {
    * need. Defaults to "single", so every existing render is unchanged.
    */
   keyShape?: "single" | "composite" | "unknown";
+  /**
+   * Phase 305: `strategies.status`. The database refuses a change of the linked key while a
+   * strategy is published or in review, so the card offers none and says what to do instead.
+   */
+  strategyStatus?: string;
   /**
    * 167.2-REVIEW CR-02: on a composite, the ids of its `strategy_keys`
    * members, read by the edit page. The card then lists ONLY these keys, so
@@ -242,8 +248,9 @@ const TERMINAL_REREAD_BOUND_MS = 15_000;
 /**
  * Phase 167.2 / KCS-02 (RESEARCH P4, Q2): how long the pre-enqueue baseline
  * read of `strategy_analytics.computed_at` may take. It is the same class of
- * request as the terminal re-read above (one owner-scoped PostgREST read, and
- * supabase-js sets no timeout of its own), so it takes the same bound. On
+ * request as the terminal re-read above (one owner-scoped read with no timeout
+ * of its own; since Phase 305 through `readSyncStatus`), so it takes the same
+ * bound. On
  * expiry or error the attempt continues with an `"unknown"` baseline: the panel
  * then admits a terminal only after it has read `computing` itself (evidence
  * (a)), and never on a changed `computed_at` (evidence (b)).
@@ -418,11 +425,23 @@ function KeyFeedsLine({
   );
 }
 
+/**
+ * Phase 305: do both keys read one exchange account? The same rule as guard_reviewed_strategy_columns
+ * (migration 20261224056010), which decides; this only keeps the picker from offering a key it refuses.
+ */
+function sameAccount(a: ApiKey, b: ApiKey): boolean {
+  if (a.exchange !== b.exchange) return false;
+  if ((a.account_shared_with_api_key_id ?? a.id) === (b.account_shared_with_api_key_id ?? b.id)) return true;
+  if (!a.venue_account_id || a.venue_account_id !== b.venue_account_id) return false;
+  return a.exchange !== "mt5" || (!!a.venue_server && a.venue_server === b.venue_server);
+}
+
 export function ApiKeyManager({
   strategyId,
   strategyName,
   currentKeyId,
   keyShape = "single",
+  strategyStatus,
   compositeMemberKeyIds,
 }: ApiKeyManagerProps) {
   /**
@@ -876,10 +895,24 @@ export function ApiKeyManager({
   // Phase 200 D-07: the account keys the strategy could be re-pointed to. The
   // one `Change key…` control exists only for a single-key shape (KCS-23) and
   // only when there is another key to pick.
+  // Phase 305: a published or pending strategy keeps its exchange account, so
+  // only that account's keys can replace an expired one.
+  const keyLocked = strategyStatus === "published" || strategyStatus === "pending_review";
+  const currentKey = currentKeyId ? keysById.get(currentKeyId) : undefined;
   const changeKeyCandidates = linkControlsAllowed
-    ? keys.filter((k) => k.id !== currentKeyId)
+    ? keys.filter(
+        (k) => k.id !== currentKeyId && (!keyLocked || (currentKey !== undefined && sameAccount(currentKey, k))),
+      )
     : [];
   const showChangeKey = firstReadSettled && changeKeyCandidates.length > 0;
+  // Without a stored account no new key can ever match (sFOX, or a key that died before it was stamped).
+  const accountKnown =
+    !!currentKey?.venue_account_id || !!currentKey?.account_shared_with_api_key_id || changeKeyCandidates.length > 0;
+  const profileKeysLink = (
+    <Link href={PROFILE_KEYS_HREF} className="text-accent underline underline-offset-4">
+      your API keys
+    </Link>
+  );
   const changeKeyBlocked = !!syncingKeyId;
 
   const panelSubjectUntrusted = isUntrustedKeySyncStatus(
@@ -945,7 +978,8 @@ export function ApiKeyManager({
    * run's (see `EvidenceBaseline`). Phase 166.3.1 / D-05 panel: it reads
    * `computation_status` and `computation_error_job_id` in the same row read,
    * because D-05 holds `computed_at` on a failure and the panel's evidence (c)
-   * compares those two. An absent row answers three NULLs, a real value. An
+   * compares those two. Phase 305: through `readSyncStatus`, the owner-only
+   * route the poller reads too. An absent row answers three NULLs, a real value. An
    * error, a throw, or `BASELINE_READ_BOUND_MS` expiring answers `"unknown"` and
    * logs; it never fails the attempt.
    */
@@ -964,15 +998,7 @@ export function ApiKeyManager({
       const bound = new Promise<"timed_out">((resolve) => {
         boundTimer = setTimeout(() => resolve("timed_out"), BASELINE_READ_BOUND_MS);
       });
-      const supabase = createClient();
-      const outcome = await Promise.race([
-        supabase
-          .from("strategy_analytics")
-          .select("computed_at, computation_status, computation_error_job_id")
-          .eq("strategy_id", strategyId)
-          .maybeSingle(),
-        bound,
-      ]);
+      const outcome = await Promise.race([readSyncStatus(strategyId), bound]);
       if (outcome === "timed_out") {
         console.error(
           `[ApiKeyManager] the evidence baseline read did not answer within ${BASELINE_READ_BOUND_MS} ms; continuing with an unknown baseline [strategy_id=${strategyId}]`,
@@ -1429,6 +1455,45 @@ export function ApiKeyManager({
           )}
         </div>
       </div>
+
+      {firstReadSettled && linkControlsAllowed && keyLocked && (
+        <div className="space-y-1 text-xs text-text-muted">
+          <p>
+            {strategyStatus === "published" ? "This strategy is published" : "This strategy is in review"}
+            {currentKeyId ? ", so it stays on its exchange account." : ", so no key can be linked to it now."}
+            {currentKey && currentKey.exchange !== "mt5" && !accountKnown && (
+              <>
+                {" "}
+                <ContactPointerText
+                  text="We do not have this key's exchange account on record, so the key cannot be replaced here. To replace it, use the contact form."
+                  href={supportContactHref}
+                />
+              </>
+            )}
+            {currentKey?.exchange === "mt5" && (
+              <> If the password has changed, update it in {profileKeysLink}.</>
+            )}
+            {currentKey && currentKey.exchange !== "mt5" && accountKnown && (
+              <>
+                {" "}
+                If the key has expired, add a new key of the same account in {profileKeysLink} and pick it here with
+                “Change key…”. If the new key is refused because the account is already connected, the old key is not
+                marked as expired yet. Try again the next day.
+              </>
+            )}
+          </p>
+          <p>
+            {strategyStatus === "published" ? (
+              `To use ${currentKeyId ? "a different account" : "a key"}, archive the strategy on the Strategies page, change the key here and submit it for review again.`
+            ) : (
+              <ContactPointerText
+                text={`To use ${currentKeyId ? "a different account" : "a key"} before the review is done, use the contact form.`}
+                href={supportContactHref}
+              />
+            )}
+          </p>
+        </div>
+      )}
 
       {/* Phase 200 D-07 / D-01: every other account key, each with what it
           feeds. A pick opens plan 06's confirm and writes nothing; only that

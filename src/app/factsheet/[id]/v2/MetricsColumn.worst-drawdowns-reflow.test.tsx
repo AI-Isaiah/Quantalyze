@@ -80,11 +80,11 @@ describe("MetricsColumn — Worst Drawdowns 320px reflow regression (F1 follow-u
     const table = [...container.querySelectorAll("table")].find(t => /0\.65625rem/.test(t.className))!;
     const first = table.querySelector("tbody tr")!;
     const cells = [...first.querySelectorAll("td")].slice(1, 4);
-    expect(cells.map(td => td.textContent)).toEqual(
+    expect(cells.map(td => td.firstChild!.textContent)).toEqual(
       [5, 20, 40].map(i => isoToMonthDay(payload.dates[i])),
     );
     for (const td of cells) {
-      expect(td.textContent).toMatch(/^[A-Z][a-z]{2}\u00a0\d{1,2},\u00a0\d{4}$/);
+      expect(td.firstChild!.textContent).toMatch(/^[A-Z][a-z]{2}\u00a0\d{1,2},\u00a0\d{4}$/);
       expect(td.className, "a date cell must not wrap").toContain("whitespace-nowrap");
     }
   });
@@ -129,21 +129,21 @@ describe("MetricsColumn: Worst 10 Drawdowns, a drawdown open at the end of the r
   it("states no recovery date and no recovery or total duration; peak, trough and depth stay", () => {
     const { stored, cells } = worstRow(Array(9).fill(0.001));
     expect(stored.strategyWorst10[0], "premise: open, ending on the last index").toMatchObject({ start: 29, trough: 30, recover: 39 });
-    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), isoToMonthDay("2026-01-31"), "Unrecovered", "-10.00%", "1d", "—", "—"]);
+    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), `${isoToMonthDay("2026-01-31")}1 data day`, "Unrecovered", "-10.00%", "—"]);
   });
 
   it("a drawdown that recovers exactly on the last day keeps its date and durations", () => {
     const { stored, cells } = worstRow([...Array(8).fill(0.001), 0.2]);
     expect(stored.strategyWorst10[0], "premise: closed, on the same last index").toMatchObject({ start: 29, trough: 30, recover: 39 });
-    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), isoToMonthDay("2026-01-31"), isoToMonthDay("2026-02-09"), "-10.00%", "1d", "9d", "10"]);
+    expect(cells).toEqual(["#1", isoToMonthDay("2026-01-30"), `${isoToMonthDay("2026-01-31")}1 data day`, `${isoToMonthDay("2026-02-09")}9 data days`, "-10.00%", "10"]);
   });
 
   // 293 review WR-01: the opening level has no date of its own, so the row names the first day.
   it("a drawdown that opens on the record's first day names that day as its peak and its trough", () => {
     const recovered = worstRowOf([-0.1, ...Array(39).fill(0.01)]);
     // 0.9 * 1.01^11 = 1.0041, the first close back above the opening level.
-    expect(recovered.cells).toEqual(["#1", isoToMonthDay("2026-01-01"), isoToMonthDay("2026-01-01"), isoToMonthDay("2026-01-12"), "-10.00%", "0d", "11d", "11"]);
+    expect(recovered.cells).toEqual(["#1", isoToMonthDay("2026-01-01"), `${isoToMonthDay("2026-01-01")}0 data days`, `${isoToMonthDay("2026-01-12")}11 data days`, "-10.00%", "11"]);
     const open = worstRowOf([-0.1, ...Array(39).fill(0.001)]);
-    expect(open.cells).toEqual(["#1", isoToMonthDay("2026-01-01"), isoToMonthDay("2026-01-01"), "Unrecovered", "-10.00%", "0d", "—", "—"]);
+    expect(open.cells).toEqual(["#1", isoToMonthDay("2026-01-01"), `${isoToMonthDay("2026-01-01")}0 data days`, "Unrecovered", "-10.00%", "—"]);
   });
 });

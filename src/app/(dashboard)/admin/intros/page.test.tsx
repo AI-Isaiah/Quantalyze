@@ -17,6 +17,7 @@ const state = vi.hoisted(() => ({
   rows: [] as Array<Record<string, unknown>>,
   profiles: [] as Array<Record<string, unknown>>,
   strategies: [] as Array<Record<string, unknown>>,
+  failing: null as string | null,
 }));
 
 // `@/lib/intro/snapshot` is server-only; the page is a Server Component.
@@ -56,7 +57,7 @@ vi.mock("@/lib/supabase/admin", () => ({
               : table === "profiles"
                 ? state.profiles
                 : state.strategies,
-          error: null,
+          error: state.failing === table ? { message: "read failed" } : null,
         });
       return builder;
     },
@@ -86,6 +87,7 @@ beforeEach(() => {
   state.rows = [request()];
   state.profiles = [];
   state.strategies = [];
+  state.failing = null;
 });
 
 describe("/admin/intros labels and names", () => {
@@ -312,4 +314,22 @@ describe("/admin/intros withholds a frozen Sharpe by the record frozen beside it
       .filter((t) => t === "First" || t === "Second");
     expect(names).toEqual(["First", "Second"]);
   });
+});
+
+// Phase 315: a failed read used to render "No intro requests yet." or "Unknown allocator".
+describe("/admin/intros - a failed read is an error, never an empty list", () => {
+  it.each(["contact_requests", "profiles", "strategies"])(
+    "a failed %s read throws to the error page",
+    async (table) => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      state.failing = table;
+      await expect(AdminIntrosPage()).rejects.toThrow(/query failed/);
+    },
+  );
+});
+
+it("a request without a snapshot shows a dash for its alerts, never a count of zero", async () => {
+  state.rows = [request({ snapshot_status: "failed", portfolio_snapshot: null })];
+  const { container } = render(await AdminIntrosPage());
+  expect(container.textContent).toContain("Alerts 7d —");
 });

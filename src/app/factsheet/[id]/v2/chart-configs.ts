@@ -186,7 +186,7 @@ export const CHART_CONFIGS: ChartConfig[] = [
   {
     key: "cumVsBench",
     title: "Cumulative Returns vs Benchmark",
-    subtitle: "strategy ÷ comparator, rebased to 1.0",
+    subtitle: "strategy divided by benchmark, both starting at 1.0",
     valueFormat: "growth",
     scalable: false,
     defaultScale: "linear",
@@ -200,7 +200,7 @@ export const CHART_CONFIGS: ChartConfig[] = [
   {
     key: "volMatched",
     title: "Cumulative Returns — Volatility Matched",
-    subtitle: "comparator returns scaled so its ann vol equals the strategy's",
+    subtitle: "benchmark returns scaled to the strategy's annual volatility",
     valueFormat: "growth",
     scalable: true,
     defaultScale: "log",
@@ -267,8 +267,8 @@ export const CHART_CONFIGS: ChartConfig[] = [
   },
   {
     key: "rollingBeta",
-    title: "Rolling β (90d) vs Comparator",
-    subtitle: "rolling regression β of strategy on comparator · first 90d are warmup",
+    title: "Rolling β (90d) vs Benchmark",
+    subtitle: "how much the strategy moves when the benchmark moves",
     valueFormat: "ratio",
     scalable: false,
     defaultScale: "linear",
@@ -297,9 +297,9 @@ export const CHART_CONFIGS: ChartConfig[] = [
   },
   {
     key: "underwaterAcc",
-    title: "Underwater Chart for Accumulated Capital",
-    subtitle: "drawdown from running peak",
-    unitSubtitle: (unit) => `drawdown from running peak, in ${unit}`,
+    title: "Drawdown",
+    subtitle: "loss from the highest point so far",
+    unitSubtitle: (unit) => `loss from the highest point so far, in ${unit}`,
     valueFormat: "percent",
     scalable: false,
     defaultScale: "linear",
@@ -322,7 +322,7 @@ export const CHART_CONFIGS: ChartConfig[] = [
 export const ROLLING_CORR_CONFIG: ChartConfig = {
   key: "rollingCorr",
   title: `Rolling correlation (${BENCHMARK_ROLLING_WINDOW_DAYS}d) with BTC`,
-  subtitle: `Pearson correlation of daily returns with BTC over a rolling ${BENCHMARK_ROLLING_WINDOW_DAYS}-day window · first ${BENCHMARK_ROLLING_WINDOW_DAYS}d are warmup`,
+  subtitle: `correlation of daily returns with BTC over the last ${BENCHMARK_ROLLING_WINDOW_DAYS} days`,
   valueFormat: "ratio",
   scalable: false,
   defaultScale: "linear",

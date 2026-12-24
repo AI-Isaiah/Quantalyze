@@ -157,7 +157,7 @@ describe("[SEAMCORE-06] captureToSentry scrubs before it dispatches", () => {
     // account number) and every short user-chosen OKX passphrase.
     //
     // Both literals are hand-typed and both are below that floor.
-    const shortApiKey = "26547876";
+    const shortApiKey = "12345678";
     const shortPassphrase = "hunter";
     const err = new Error(
       `upstream rejected api_key=${shortApiKey} passphrase=${shortPassphrase}`,

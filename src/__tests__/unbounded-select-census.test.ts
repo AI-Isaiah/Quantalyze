@@ -45,12 +45,13 @@ const VACUITY_FLOORS = { files: Math.floor(768 * 0.9), candidates: Math.floor(39
 /**
  * The accepted-but-unjudged limits, measured 2026-12-09 at HEAD and pinned EXACTLY: 6 limits that
  * resolve to the cap, 6 the resolver cannot evaluate and 28 inside a paginator's page factory (26 until review round 1 topic D,
- * which paged the two portfolio_alerts reads: getPortfolioAlerts and getMyAllocationDashboard).
+ * which paged the two portfolio_alerts reads: getPortfolioAlerts and getMyAllocationDashboard; 29 since 2026-12-23, D-54: the
+ * admin page pages the api_keys read behind the shared-account note).
  * CONTEXT accepts `.limit` and `.range`, so none of them is a finding, but a NEW one is a read
  * nobody has looked at: the test fails, names the site, and the pin moves only with a reviewed
  * reason in the diff. A residual that goes away fails too, so a stale pin is moved down on purpose.
  */
-const RESIDUAL_PINS = { "limit-at-cap": 6, "limit-unresolved": 6, paginator: 28 } as const;
+const RESIDUAL_PINS = { "limit-at-cap": 6, "limit-unresolved": 6, paginator: 29 } as const;
 
 /** Files the walk must contain, each one a named candidate or a file with findings of its own. */
 const ANCHOR_FILES = ["src/lib/queries.ts", "src/app/api/cron/sync-funding/route.ts", "src/lib/gdpr-export.ts"];

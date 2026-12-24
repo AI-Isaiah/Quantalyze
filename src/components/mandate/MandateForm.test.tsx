@@ -106,7 +106,7 @@ describe("MandateForm", () => {
     // Correlation ceiling + max drawdown + liquidity + style exclusions now visible.
     expect(screen.getByLabelText("Correlation ceiling")).toBeInTheDocument();
     expect(screen.getByLabelText("Max drawdown tolerance")).toBeInTheDocument();
-    expect(screen.getByRole("radiogroup", { name: "Minimum AUM" })).toBeInTheDocument();
+    expect(screen.getByRole("group", { name: "Minimum AUM" })).toBeInTheDocument();
     expect(screen.getByText("Excluded styles")).toBeInTheDocument();
   });
 

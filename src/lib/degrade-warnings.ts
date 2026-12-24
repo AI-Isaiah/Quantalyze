@@ -1419,6 +1419,19 @@ export const DEGRADE_WARNINGS = [
       { action: "A-RELOAD" },
     ],
   },
+  // Phase 315: the wizard-draft read failed. The banner vanished, and an owner with nothing else
+  // was told "No strategies yet" while a draft with review feedback was waiting.
+  {
+    id: "strategies.drafts-unreadable",
+    surface: "strategies-list",
+    class: "read_failure",
+    scope: "none",
+    action: "A-RELOAD",
+    text: (): DegradeSegment[] => [
+      "We could not load your unfinished drafts. ",
+      { action: "A-RELOAD" },
+    ],
+  },
   // Phase 277 review (SFH-M3): the pending-introductions read failed. Without this line the
   // PendingIntros block vanished, which reads as "no one has asked". Same shape as the
   // placeholder-key line: names no key or day, ends on the existing A-RELOAD action. Origin: the

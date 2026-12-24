@@ -13,6 +13,7 @@ from services.dispersion import (
 from services.figure_conventions import SD_DDOF
 from services.metrics import (
     DEFAULT_PERIODS_PER_YEAR,
+    _max_drawdown_from_wealth,
     _safe_float,
     blend_gate_crypto,
     blend_periods_per_year,
@@ -420,9 +421,11 @@ def drawdown_improvement(
 
 
 def _max_drawdown(returns: pd.Series) -> Optional[float]:
+    """Max drawdown (<= 0) of a returns series, by the factsheet headline's own rule.
+
+    The peak starts at the opening wealth of 1.0, so a loss on the first day counts
+    (NUM-01, Phase 308). ``services.metrics._max_drawdown_from_wealth`` owns the rule.
+    """
     if returns.empty:
         return None
-    cumulative = (1 + returns).cumprod()
-    running_max = cumulative.cummax()
-    drawdown = (cumulative - running_max) / running_max
-    return _safe_float(float(drawdown.min()))
+    return _safe_float(_max_drawdown_from_wealth((1 + returns).cumprod()))

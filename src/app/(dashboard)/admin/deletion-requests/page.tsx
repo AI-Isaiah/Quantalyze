@@ -60,7 +60,7 @@ export default async function AdminDeletionRequestsPage() {
   // admin gate the page-level `isAdminUser()` check applies. Defense in
   // depth: if the page-level gate ever drifts, RLS still blocks the leak,
   // and we keep BYPASSRLS reserved for queries that genuinely need it.
-  const { data: requests } = await supabase
+  const { data: requests, error: requestsError } = await supabase
     .from("data_deletion_requests")
     .select(
       "id, user_id, requested_at, completed_at, rejected_at, rejection_reason, notes",
@@ -70,6 +70,12 @@ export default async function AdminDeletionRequestsPage() {
     .order("requested_at", { ascending: false })
     .limit(200);
 
+  // A failed read must not say "0 pending": these requests carry a legal
+  // deadline. Throw so ../error.tsx shows the load-error state.
+  if (requestsError) {
+    console.error("[admin/deletion-requests] requests query failed", requestsError);
+    throw new Error("deletion requests query failed");
+  }
   const rows = requests ?? [];
 
   // Batch-fetch the target profiles so we render "name + email" without
@@ -78,13 +84,21 @@ export default async function AdminDeletionRequestsPage() {
   // GRANT only to service_role (migration 20260408233236), so the
   // user-scoped client cannot read the email column even with admin RLS.
   const admin = createAdminClient();
-  const userIds = Array.from(new Set(rows.map((r) => r.user_id)));
-  const { data: profiles } = userIds.length
+  // A deleted account leaves its request behind with a null user_id. A null in
+  // `.in()` is sent as the text "null", which a uuid column refuses.
+  const userIds = Array.from(
+    new Set(rows.map((r) => r.user_id).filter((id): id is string => id !== null)),
+  );
+  const { data: profiles, error: profilesError } = userIds.length
     ? await admin
         .from("profiles")
         .select("id, display_name, email")
         .in("id", userIds)
-    : { data: [] };
+    : { data: [], error: null };
+  if (profilesError) {
+    console.error("[admin/deletion-requests] profiles query failed", profilesError);
+    throw new Error("deletion requests profiles query failed");
+  }
   const profileById = new Map<
     string,
     { display_name: string | null; email: string | null }
@@ -103,7 +117,7 @@ export default async function AdminDeletionRequestsPage() {
     <>
       <PageHeader
         title="Deletion requests"
-        description={`${pending.length} pending · ${terminal.length} terminal (last 200)`}
+        description={`${pending.length} pending · ${terminal.length} closed, newest 200 shown`}
       />
 
       <Card padding="sm">
@@ -169,7 +183,10 @@ export default async function AdminDeletionRequestsPage() {
                       </td>
                       <td className="px-4 py-3 text-right">
                         {!r.completed_at && !r.rejected_at && (
-                          <DeletionRequestActions requestId={r.id} />
+                          <DeletionRequestActions
+                            requestId={r.id}
+                            who={profile?.email ?? profile?.display_name ?? "an account that no longer exists"}
+                          />
                         )}
                       </td>
                     </tr>

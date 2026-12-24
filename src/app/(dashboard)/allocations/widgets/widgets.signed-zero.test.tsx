@@ -175,12 +175,11 @@ describe("allocations TailRisk — P5, P1 and bin labels", () => {
     value: i < 3 ? -0.03 : -0.0004,
   }));
 
-  it("P5 at -0.0004 reads P5 0.0% and P1 at -0.03 reads P1 -3.0%", () => {
+  it("P5 at -0.0004 reads P5 -0.04% and P1 at -0.03 reads P1 -3.00% (tail risk prints 2 decimals)", () => {
     render(<TailRisk data={{ strategies: [], analytics: null, compositeReturns }} {...base} />);
     const text = screen.getByTestId("tail-risk").textContent ?? "";
-    expect(text).toContain("P5 0.0%");
-    expect(text).not.toContain("P5 -0.0%");
-    expect(text).toContain("P1 -3.0%");
+    expect(text).toContain("P5 -0.04%");
+    expect(text).toContain("P1 -3.00%");
   });
 
   it("a bin low of -0.0004 reads 0.0% and one of -0.0312 reads -3.1%", () => {
@@ -279,7 +278,7 @@ describe("allocations VarExpectedShortfall — tone follows the printed sign (D-
     const cells = renderConstant(0.01);
     expect(cells.map((c) => c.textContent)).toEqual(["+1.00%", "+1.00%", "+1.00%"]);
     for (const c of cells) {
-      expect(c.style.color).not.toBe("rgb(220, 38, 38)");
+      expect(c.style.color).not.toBe("var(--color-negative)");
       expect(c.style.color).toBe("var(--color-text-primary)");
     }
   });
@@ -290,7 +289,7 @@ describe("allocations VarExpectedShortfall — tone follows the printed sign (D-
       // The digits "0.00%" with no minus is plan 02's formatPercent (D-02, utils.ts); this
       // plan owns the colour. The regex holds before and after plan 02 lands; the colour does not.
       expect(c.textContent).toMatch(/^[+-]?0\.00%$/);
-      expect(c.style.color).not.toBe("rgb(220, 38, 38)");
+      expect(c.style.color).not.toBe("var(--color-negative)");
       expect(c.style.color).toBe("var(--color-text-primary)");
     }
   });
@@ -299,7 +298,7 @@ describe("allocations VarExpectedShortfall — tone follows the printed sign (D-
     const cells = renderConstant(-0.03);
     expect(cells.map((c) => c.textContent)).toEqual(["-3.00%", "-3.00%", "-3.00%"]);
     for (const c of cells) {
-      expect(c.style.color).toBe("rgb(220, 38, 38)");
+      expect(c.style.color).toBe("var(--color-negative)");
     }
   });
 });

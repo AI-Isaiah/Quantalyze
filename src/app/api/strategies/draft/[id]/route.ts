@@ -183,15 +183,24 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
   // Verify it is a wizard draft owned by this user before deleting.
   // The .eq("source", "wizard").eq("status", "draft") combo is the
   // guardrail that prevents a misfire on a published strategy.
-  const { data: draft } = await supabase
+  const { data: draft, error: draftError } = await supabase
     .from("strategies")
-    .select("id, api_key_id, source, status")
+    .select("id, api_key_id, source, status, created_at")
     .eq("id", id)
     .eq("user_id", userId)
     .eq("source", "wizard")
     .eq("status", "draft")
     .maybeSingle();
 
+  if (draftError) {
+    console.error("[strategies/draft DELETE] draft read error:", draftError.message);
+    captureToSentry(draftError, {
+      tags: { area: "strategies-draft-delete-lookup", code: draftError.code },
+      extra: { user_id: userId, draft_id: id },
+      level: "error",
+    });
+    return NextResponse.json({ error: "draft_lookup_failed" }, { status: 500, headers: NO_STORE_HEADERS });
+  }
   if (!draft) {
     return NextResponse.json({ error: "Draft not found" }, { status: 404, headers: NO_STORE_HEADERS });
   }
@@ -236,20 +245,40 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
   // another strategy that happened to share the same key.
   //
   // 294 KEYREMOVAL: a draft can sit on a key that is already connected ("Finish setup" on a
-  // stored key). A key with holdings is that owner's connected account, not a leftover of this
-  // draft, so it is never swept. The RPC holds the same rule; here a failed check also keeps
-  // the key.
+  // stored key). A key that is older than the draft, or that has holdings, is that owner's connected
+  // account, not a leftover of this draft, so it is never swept. A key created with its draft has
+  // the same created_at (one transaction). A failed check also keeps the key. The nightly
+  // cleanup_abandoned_wizard_drafts() holds the same two rules.
+  // The draft is already deleted, so no later sweep looks at a key a failure leaves behind.
+  const reportKeyLeft = (err: unknown) =>
+    holdCapture(
+      captureToSentry(err, {
+        tags: { area: "strategies-draft-delete", op: "key-left-live" },
+        extra: { user_id: userId, draft_id: id },
+        level: "error",
+      }),
+    );
   let keepKey = false;
   if (draft.api_key_id) {
-    const { data: held, error: heldErr } = await supabase
-      .from("allocator_holdings")
-      .select("id")
-      .eq("api_key_id", draft.api_key_id)
-      .limit(1);
-    if (heldErr) {
-      console.warn("[strategies/draft DELETE] holdings check failed (key kept):", heldErr);
+    const [older, held] = await Promise.all([
+      supabase
+        .from("api_keys")
+        .select("id")
+        .eq("id", draft.api_key_id)
+        .lt("created_at", draft.created_at)
+        .limit(1),
+      supabase
+        .from("allocator_holdings")
+        .select("id")
+        .eq("api_key_id", draft.api_key_id)
+        .limit(1),
+    ]);
+    const checkErr = older.error ?? held.error;
+    if (checkErr) {
+      console.warn("[strategies/draft DELETE] key checks failed (key kept):", checkErr);
+      reportKeyLeft(checkErr);
     }
-    keepKey = heldErr !== null || held.length > 0;
+    keepKey = !!checkErr || older.data?.length !== 0 || held.data?.length !== 0;
   }
   if (draft.api_key_id && !keepKey) {
     const keyToRevoke = draft.api_key_id;
@@ -268,13 +297,15 @@ export async function DELETE(req: NextRequest, ctx: RouteContext) {
       { p_api_key_id: keyToRevoke },
     );
     // H-0314: never treat an RPC failure as "orphaned → safe to ignore". The
-    // strategy row is already deleted above; a dangling api_key is swept later
-    // by cron/cleanup-wizard-drafts. Skip + log, never risk breaking a sibling.
+    // strategy row is already deleted above, and the nightly sweep reads only the keys of
+    // drafts it deletes itself, so the key stays live until its owner removes it.
+    // Skip + report, never risk breaking a sibling.
     if (revokeErr) {
       console.warn(
         "[strategies/draft DELETE] api_keys atomic revoke failed (skip cleanup):",
         revokeErr,
       );
+      reportKeyLeft(revokeErr);
     } else if ((revoked ?? 0) > 0) {
       // Audit only when a key was ACTUALLY revoked (zero referencing strategies
       // inside the same atomic statement). A 0 return means the key is still

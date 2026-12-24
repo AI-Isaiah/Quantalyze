@@ -9,9 +9,10 @@ import {
   YAxis,
   CartesianGrid,
 } from "recharts";
+import { DataPanel } from "@/components/ui/DataPanel";
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
 import { EdgeFitXTick } from "@/components/charts/EdgeFitXTick";
-import type { Strategy, StrategyAnalytics } from "@/lib/types";
+import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import { formatPercent, formatDay } from "@/lib/utils";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import { curveMethodFromFlags } from "@/lib/factsheet/resolve-series";
@@ -33,6 +34,22 @@ function formatTooltipDay(label: ReactNode): ReactNode {
 
 const LINE_COLORS = ["#1B6B5A", "#3B82F6", "#8B5CF6", "#F97316"];
 
+const lineColor = (index: number) => LINE_COLORS[index % LINE_COLORS.length];
+
+/**
+ * The colour of the strategy at `index` on /compare. The legend, the table and the
+ * correlation grid all draw it from here, so a column always matches its line.
+ */
+export function CompareSwatch({ index }: { index: number }) {
+  return (
+    <span
+      aria-hidden="true"
+      className="inline-block h-2.5 w-2.5 shrink-0 rounded-sm"
+      style={{ backgroundColor: lineColor(index) }}
+    />
+  );
+}
+
 /**
  * Phase 170.2 (SC-3, D-07). Why a chain-broken row's covered-from date is or is
  * not on the item, kept apart because the reader's contract is that an outage is
@@ -48,7 +65,7 @@ const LINE_COLORS = ["#1B6B5A", "#3B82F6", "#8B5CF6", "#F97316"];
 export type HeadlineCoversFromStatus = "dated" | "undatable" | "read_failed";
 
 interface CompareItem {
-  strategy: Strategy;
+  strategy: PublicStrategy;
   analytics: StrategyAnalytics;
   /** First day of the span the headline cumulative return compounds. Chain-broken rows only. */
   headlineCoversFrom?: string | null;
@@ -125,10 +142,12 @@ function resolveLine(item: CompareItem): Resolved {
   return { line: span.map(rebase(opening.cumRet, method)), measuredSince: from };
 }
 
+const PANEL_TITLE = "Cumulative return";
+
 export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
   const { data, keys, notes } = useMemo(() => {
     const seriesMap = new Map<string, Point[]>();
-    const seriesKeys: { key: string; name: string; color: string }[] = [];
+    const seriesKeys: { key: string; name: string; index: number }[] = [];
     // One note per row that needs one, in legend (item) order (UI-SPEC C-5).
     const noteLines: string[] = [];
 
@@ -149,7 +168,7 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
       }
 
       const key = `s${i}`;
-      seriesKeys.push({ key, name, color: LINE_COLORS[i % LINE_COLORS.length] });
+      seriesKeys.push({ key, name, index: i });
       seriesMap.set(key, resolved.line);
       if (resolved.measuredSince !== null) {
         noteLines.push(`Measured since ${formatDay(resolved.measuredSince)} (${name})`);
@@ -198,31 +217,28 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
 
   if (keys.length === 0) {
     return (
-      <div>
-        <div
-          className="flex items-center justify-center py-12 text-sm"
-          style={{ color: "#64748B" }}
-        >
+      <DataPanel title={PANEL_TITLE} headingLevel={2}>
+        <p className="py-12 text-center text-sm text-text-muted">
           No return series data available for overlay.
-        </div>
+        </p>
         {notesBlock}
-      </div>
+      </DataPanel>
     );
   }
 
   return (
-    <div>
+    <DataPanel
+      title={PANEL_TITLE}
+      headingLevel={2}
+      stamp={`${formatDay(data[0].date)} to ${formatDay(data[data.length - 1].date)}`}
+      note="Percent. Each line is measured from the start of that strategy's own line."
+    >
       {/* Legend */}
       <div className="flex flex-wrap gap-4 mb-3">
         {keys.map((k) => (
           <div key={k.key} className="flex items-center gap-1.5">
-            <span
-              className="inline-block h-2.5 w-2.5 rounded-sm"
-              style={{ backgroundColor: k.color }}
-            />
-            <span className="text-xs" style={{ color: "#4A5568" }}>
-              {k.name}
-            </span>
+            <CompareSwatch index={k.index} />
+            <span className="text-xs text-text-secondary">{k.name}</span>
           </div>
         ))}
       </div>
@@ -274,7 +290,7 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
               key={k.key}
               type="monotone"
               dataKey={k.key}
-              stroke={k.color}
+              stroke={lineColor(k.index)}
               strokeWidth={1.5}
               dot={false}
               connectNulls
@@ -282,6 +298,6 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
           ))}
         </LineChart>
       </ResponsiveContainer>
-    </div>
+    </DataPanel>
   );
 }

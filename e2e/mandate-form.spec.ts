@@ -199,7 +199,7 @@ test.describe("Phase 2 — Mandate Profile Builder", () => {
     await expect(page.getByLabel("Correlation ceiling")).toBeVisible();
     await expect(page.getByLabel("Max drawdown tolerance")).toBeVisible();
     await expect(
-      page.getByRole("radiogroup", { name: "Liquidity preference" }),
+      page.getByRole("group", { name: "Minimum AUM" }),
     ).toBeVisible();
   });
 

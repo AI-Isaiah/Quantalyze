@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
 import { cleanup, render, screen, within } from "@testing-library/react";
 
 // queries.ts is server-only; the mount arms below render the dashboard, which imports it.
@@ -143,6 +143,11 @@ function mountPayload(over: Partial<MyAllocationDashboardPayload> = {}): MyAlloc
     ...over,
   } as unknown as MyAllocationDashboardPayload;
 }
+// A label names a year once it is over (`endedYear`), so the clock stands still inside the fixtures' year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+});
 
 describe("293-09 S2: Contribution YTD (PERF-01)", () => {
   afterEach(() => cleanup());

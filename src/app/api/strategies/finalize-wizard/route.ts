@@ -938,7 +938,11 @@ async function runScopeBroadeningProbe(
   // however these gates are later reordered a parse miss can never present a
   // scope verdict. Both arms still FAIL CLOSED — nothing is promoted either way,
   // and only what the user is TOLD changed here.
-  if (livePerms === PROBE_PARSE_MISS) {
+  // The same code when the EXCHANGE's own answer was the unreadable one.
+  if (
+    livePerms === PROBE_PARSE_MISS ||
+    ("unreadable" in livePerms && livePerms.unreadable === true)
+  ) {
     return {
       ok: false,
       response: NextResponse.json(
@@ -1121,7 +1125,11 @@ export const POST = withAuth(async (req: NextRequest, user: User) => {
   // conclusion is stronger for it: a double-click now changes the value too,
   // not only a reload. Never key the dedupe on it. The sentence is kept as
   // lineage.
-  const { data: strategyRow, error: strategyErr } = await supabase
+  //
+  // Phase 305 (2026-12-23): on the service-role client, because client roles are
+  // not to need SELECT on `wizard_session_id`. RLS does not apply to it, so
+  // `.eq("user_id", user.id)` is the ONLY tenant gate here and must stay.
+  const { data: strategyRow, error: strategyErr } = await createAdminClient()
     .from("strategies")
     .select("api_key_id, wizard_session_id, asset_class")
     .eq("id", fields.strategy_id)

@@ -23,6 +23,24 @@ from services.key_permissions import (
 )
 
 
+# The full documented Binance answer for a key with only "Enable Reading" on.
+_BINANCE_READ_ONLY = {
+    "ipRestrict": False,
+    "createTime": 1623840271000,
+    "enableReading": True,
+    "enableWithdrawals": False,
+    "enableInternalTransfer": False,
+    "enableMargin": False,
+    "enableFutures": False,
+    "permitsUniversalTransfer": False,
+    "enableVanillaOptions": False,
+    "enableFixApiTrade": False,
+    "enableFixReadOnly": True,
+    "enableSpotAndMarginTrading": False,
+    "enablePortfolioMarginTrading": False,
+}
+
+
 # ---------------------------------------------------------------------------
 # Per-exchange parsers
 # ---------------------------------------------------------------------------
@@ -34,6 +52,7 @@ class TestBinanceParser:
         ex = AsyncMock()
         ex.id = "binance"
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableReading": True,
             "enableSpotAndMarginTrading": False,
             "enableFutures": False,
@@ -52,12 +71,13 @@ class TestBinanceParser:
         ex = AsyncMock()
         ex.id = "binance"
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": True,
             "enableFutures": False,
             "enableWithdrawals": False,
         })
         result = await detect_binance_permissions(ex)
-        assert result == {
+        assert {k: v for k, v in result.items() if k != "write_rights"} == {
             "read": True,
             "trade": True,
             "withdraw": False,
@@ -69,12 +89,13 @@ class TestBinanceParser:
         ex = AsyncMock()
         ex.id = "binance"
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": True,
             "enableFutures": True,
             "enableWithdrawals": True,
         })
         result = await detect_binance_permissions(ex)
-        assert result == {
+        assert {k: v for k, v in result.items() if k != "write_rights"} == {
             "read": True,
             "trade": True,
             "withdraw": True,
@@ -86,6 +107,7 @@ class TestBinanceParser:
         ex = AsyncMock()
         ex.id = "binance"
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": False,
             "enableFutures": True,
             "enableWithdrawals": False,
@@ -134,7 +156,7 @@ class TestOkxParser:
             "data": [{"perm": "read,trade"}],
         })
         result = await detect_okx_permissions(ex)
-        assert result == {
+        assert {k: v for k, v in result.items() if k != "write_rights"} == {
             "read": True,
             "trade": True,
             "withdraw": False,
@@ -149,7 +171,7 @@ class TestOkxParser:
             "data": [{"permType": "read,trade,withdraw"}],
         })
         result = await detect_okx_permissions(ex)
-        assert result == {
+        assert {k: v for k, v in result.items() if k != "write_rights"} == {
             "read": True,
             "trade": True,
             "withdraw": True,
@@ -210,7 +232,7 @@ class TestBybitParser:
         ex = AsyncMock()
         ex.id = "bybit"
         ex.private_get_v5_user_query_api = AsyncMock(return_value={
-            "result": {"permissions": {}},
+            "result": {"readOnly": 1, "permissions": {}},
         })
         result = await detect_bybit_permissions(ex)
         assert result == {
@@ -225,10 +247,10 @@ class TestBybitParser:
         ex = AsyncMock()
         ex.id = "bybit"
         ex.private_get_v5_user_query_api = AsyncMock(return_value={
-            "result": {"permissions": {"Spot": ["SpotTrade"]}},
+            "result": {"readOnly": 0, "permissions": {"Spot": ["SpotTrade"]}},
         })
         result = await detect_bybit_permissions(ex)
-        assert result == {
+        assert {k: v for k, v in result.items() if k != "write_rights"} == {
             "read": True,
             "trade": True,
             "withdraw": False,
@@ -241,6 +263,7 @@ class TestBybitParser:
         ex.id = "bybit"
         ex.private_get_v5_user_query_api = AsyncMock(return_value={
             "result": {
+                "readOnly": 0,
                 "permissions": {
                     "ContractTrade": ["Order"],
                     "Wallet": ["AccountTransfer"],
@@ -248,7 +271,7 @@ class TestBybitParser:
             },
         })
         result = await detect_bybit_permissions(ex)
-        assert result == {
+        assert {k: v for k, v in result.items() if k != "write_rights"} == {
             "read": True,
             "trade": True,
             "withdraw": True,
@@ -445,7 +468,7 @@ class TestBybitParser:
             },
         })
         result = await detect_bybit_permissions(ex)
-        assert result == {
+        assert {k: v for k, v in result.items() if k != "write_rights"} == {
             "read": True,
             "trade": True,
             "withdraw": False,
@@ -476,6 +499,7 @@ class TestDetectPermissionsCache:
         ex = AsyncMock()
         ex.id = "binance"
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": False,
             "enableFutures": False,
             "enableWithdrawals": False,
@@ -526,7 +550,7 @@ class TestDetectPermissionsCache:
         ex = AsyncMock()
         ex.id = "bybit"
         ex.private_get_v5_user_query_api = AsyncMock(return_value={
-            "result": {"permissions": {}},
+            "result": {"readOnly": 1, "permissions": {}},
         })
 
         await detect_permissions(ex, api_key_id=None)
@@ -568,6 +592,7 @@ class TestDetectPermissionsCache:
         # persisted the previous fail-CLOSED default, so the detector
         # must run again.
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": False,
             "enableFutures": False,
             "enableWithdrawals": False,
@@ -587,6 +612,7 @@ class TestDetectPermissionsCache:
         ex = AsyncMock()
         ex.id = "binance"
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": False,
             "enableFutures": False,
             "enableWithdrawals": False,
@@ -611,6 +637,7 @@ class TestDetectPermissionsCache:
         ex = AsyncMock()
         ex.id = "binance"
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": False,
             "enableFutures": False,
             "enableWithdrawals": False,
@@ -623,6 +650,7 @@ class TestDetectPermissionsCache:
         # toggled the scope on the dashboard). Without force_refresh
         # the cached read-only result would be returned.
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": True,
             "enableFutures": False,
             "enableWithdrawals": False,
@@ -653,6 +681,7 @@ class TestDetectPermissionsCache:
         # And the freshly-broadened result replaces the stale cache
         # entry, so subsequent normal calls also see trade=True.
         ex.sapi_get_account_apirestrictions = AsyncMock(return_value={
+            **_BINANCE_READ_ONLY,
             "enableSpotAndMarginTrading": True,
             "enableFutures": False,
             "enableWithdrawals": False,

@@ -68,7 +68,7 @@ let resumeOverrides: Record<string, unknown> = {};
 const clearWizardStateMock = vi.fn();
 // Phase 15: capture saveWizardState so the CSV autosave test can assert the
 // debounced write of the typed strategy name.
-const saveWizardStateMock = vi.fn(async (..._args: unknown[]) => {});
+const saveWizardStateMock = vi.fn(async (..._args: unknown[]) => true);
 // WIZ-03: a spy (not a bare arrow) so a test can assert whether the wizard
 // regenerated its session id.
 // 161-04 / WIZERR-02: this used to read "Only the DESTRUCTIVE 'Try another key'
@@ -112,6 +112,8 @@ const SYNC_SNAPSHOT = {
   computedAt: null,
 };
 
+const syncOverride = vi.hoisted(() => ({ value: {} as Record<string, unknown> }));
+
 vi.mock("./steps/SyncPreviewStep", () => ({
   SyncPreviewStep: (props: {
     wizardSessionId: string;
@@ -133,7 +135,7 @@ vi.mock("./steps/SyncPreviewStep", () => ({
       <button
         type="button"
         data-testid="sync-complete"
-        onClick={() => props.onComplete(SYNC_SNAPSHOT)}
+        onClick={() => props.onComplete({ ...SYNC_SNAPSHOT, ...syncOverride.value })}
       >
         Complete sync
       </button>
@@ -169,8 +171,9 @@ vi.mock("./steps/MultiKeyConnectStep", () => ({
       heldSession?: boolean;
     }) => void;
     onDirtyChange?: (dirty: boolean) => void;
+    csvCard?: boolean;
   }) => (
-    <div data-testid="mock-connect-step">
+    <div data-testid="mock-connect-step" data-csv-card={String(props.csvCard)}>
       <span data-testid="connect-session">{props.wizardSessionId}</span>
       {/* F1: drive handleConnectSuccess (a re-connect after a member change).
           WizardClient must invalidate any cached syncSnapshot on this path. */}
@@ -288,9 +291,11 @@ const METADATA_DRAFT_STUB = {
 vi.mock("./steps/MetadataStep", () => ({
   MetadataStep: (props: {
     showCapitalQuestion?: boolean;
+    serverAssetClass: string | null;
     onComplete?: (draft: typeof METADATA_DRAFT_STUB) => void;
   }) => (
     <div data-testid="mock-metadata-step">
+      <span data-testid="metadata-server-asset-class">{String(props.serverAssetClass)}</span>
       <span data-testid="metadata-show-capital-question">
         {String(props.showCapitalQuestion ?? false)}
       </span>
@@ -410,6 +415,17 @@ describe("[H-0182] WizardClient — session expiry", () => {
     expect((errCall![1] as { code: string }).code).toBe("SESSION_EXPIRED");
   });
 
+  it("the banner goes away once the person has signed in again in the other tab", async () => {
+    render(<WizardClient initialDraft={null} />);
+    await waitFor(() => expect(authCallback).not.toBeNull());
+    act(() => authCallback!("SIGNED_OUT"));
+    expect(await screen.findByText(/Your session expired\./i)).toBeInTheDocument();
+
+    act(() => authCallback!("SIGNED_IN"));
+
+    expect(screen.queryByText(/Your session expired\./i)).toBeNull();
+  });
+
   it("a non-SIGNED_OUT auth event does NOT show the session-expired banner", async () => {
     render(<WizardClient initialDraft={null} />);
     await waitFor(() => expect(authCallback).not.toBeNull());
@@ -419,6 +435,46 @@ describe("[H-0182] WizardClient — session expiry", () => {
     });
 
     expect(screen.queryByText(/Your session expired\./i)).toBeNull();
+  });
+});
+
+describe("Phase 315 — a wizard session belongs to the draft on screen", () => {
+  const sessionAtStart = () =>
+    (
+      trackMock.mock.calls.find((c) => (c as unknown[])[0] === "wizard_start") as
+        | [string, { wizard_session_id: string }]
+        | undefined
+    )?.[1].wizard_session_id;
+
+  it("a multi-key draft carries its own token, not the stored pointer's and not a fresh one", async () => {
+    // A key added on this screen is filed by the token: another draft's token replaces that
+    // draft's keys, a fresh one starts a second draft.
+    resumeOverrides = { wizardSessionId: "session-of-another-draft" };
+    render(
+      <WizardClient
+        initialDraft={{ ...DRAFT, api_key_id: null, wizard_session_id: "session-of-draft-1" }}
+        initialDraftKind="composite"
+      />,
+    );
+    await waitFor(() => expect(sessionAtStart()).toBe("session-of-draft-1"));
+  });
+
+  it("a single-key draft does not take its row's token: a new key must be checked again", async () => {
+    render(<WizardClient initialDraft={{ ...DRAFT, wizard_session_id: "session-of-draft-1" }} />);
+    await waitFor(() => expect(sessionAtStart()).toBeDefined());
+    expect(sessionAtStart()).not.toBe("session-of-draft-1");
+  });
+
+  it("connecting after a draft that could not be opened puts the new draft in the address", async () => {
+    searchParamsString = "draft=gone";
+    window.history.replaceState(null, "", "/strategies/new/wizard?draft=gone");
+    try {
+      render(<WizardClient initialDraft={null} />);
+      fireEvent.click(await screen.findByTestId("connect-success"));
+      expect(window.location.search).toBe("?draft=strat-reconnected");
+    } finally {
+      window.history.replaceState(null, "", "/");
+    }
   });
 });
 
@@ -675,6 +731,32 @@ describe("[Phase 15] WizardClient — CSV strategy-name autosave (BUG P1)", () =
       });
       expect(autosave).toBeDefined();
     });
+  });
+
+  it.each([
+    [true, /^Name saved/],
+    [false, /^Not saved yet$/],
+  ])("stored: %s decides whether the name is called saved", async (stored, words) => {
+    searchParamsString = "source=csv";
+    saveWizardStateMock.mockResolvedValue(stored);
+    try {
+      render(<WizardClient initialDraft={null} />);
+      fireEvent.change(await screen.findByTestId("csv-strategy-name"), {
+        target: { value: "BTC Vol Carry" },
+      });
+      await waitFor(() => expect(saveWizardStateMock).toHaveBeenCalled());
+      await act(async () => {});
+      expect(screen.getByText(words)).toBeInTheDocument();
+    } finally {
+      saveWizardStateMock.mockResolvedValue(true);
+    }
+  });
+
+  it("opening the wizard announces no save", async () => {
+    render(<WizardClient initialDraft={null} />);
+    await waitFor(() => expect(authCallback).not.toBeNull());
+    await act(() => new Promise((r) => setTimeout(r, 20)));
+    expect(screen.queryByTestId("wizard-progress-saved-toast")).toBeNull();
   });
 
   it("does NOT autosave an empty/whitespace-only name", async () => {
@@ -1188,6 +1270,14 @@ describe("[110-03] WizardClient — contribution-mode terminal paths", () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it("offers the CSV card to a manager and not in the drawer, whose own switch does that", () => {
+    const { unmount } = render(<WizardClient initialDraft={null} />);
+    expect(screen.getByTestId("mock-connect-step").dataset.csvCard).toBe("true");
+    unmount();
+    render(<WizardClient initialDraft={null} entryContext="contribution" onClose={vi.fn()} />);
+    expect(screen.getByTestId("mock-connect-step").dataset.csvCard).toBe("false");
+  });
+
   it("defaults entryContext to 'manager' and keeps the /strategies navigation when no override is given", async () => {
     render(<WizardClient initialDraft={DRAFT} />);
 
@@ -1201,6 +1291,23 @@ describe("[110-03] WizardClient — contribution-mode terminal paths", () => {
     await waitFor(() =>
       expect(pushMock).toHaveBeenCalledWith("/strategies?wizard_submitted=1"),
     );
+  });
+
+  // 311 D-11 — finalize-wizard ignores the picker on this branch, so the step must be
+  // handed the class the server will store or Review names a day basis nobody stores.
+  it.each([
+    ["a composite", { exchange: null, composite: { members: [] } }, "crypto"],
+    ["a single MT5 key", { exchange: "mt5" }, "traditional"],
+    ["a single crypto key", { exchange: "okx" }, "crypto"],
+  ])("[311 D-11] hands MetadataStep the class the server stores for %s", async (_n, snapshot, expected) => {
+    syncOverride.value = snapshot;
+    try {
+      render(<WizardClient initialDraft={DRAFT} />);
+      fireEvent.click(await screen.findByTestId("sync-complete"));
+      expect(await screen.findByTestId("metadata-server-asset-class")).toHaveTextContent(expected);
+    } finally {
+      syncOverride.value = {};
+    }
   });
 
   // ── Phase 150 / OWN-03 D-07 — the capital question's RENDER GATE ─────────
@@ -1372,6 +1479,19 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     expect(clearWizardStateMock).not.toHaveBeenCalled();
   });
 
+  // 294 KEYREMOVAL: the draft route keeps a key that is older than the draft, that another strategy uses or that has
+  // holdings, and never touches the keys of a draft that uses key windows (its api_key_id is NULL).
+  it("says which API keys go with the draft and which are kept", async () => {
+    resumeOverrides = { showResumeBanner: true };
+    render(<WizardClient initialDraft={DRAFT} />);
+    fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
+    await waitFor(() => expect(confirmDialogIsOpen()).toBe(true));
+    const dialog = screen.getByText(/Delete this draft\?/i).closest("dialog") as HTMLDialogElement;
+    expect(dialog.querySelector("p")!.textContent).toBe(
+      "Your draft will be removed. Any API key in it is removed too, unless you connected it before this draft, another strategy uses it, we have stored positions for it, or the draft uses key windows. You will start over from step 1.",
+    );
+  });
+
   it("cancelling leaves the draft AND the way back to it intact", async () => {
     resumeOverrides = { showResumeBanner: true };
     const fetchSpy = vi
@@ -1422,6 +1542,34 @@ describe("[140.3-10 / TRAP-4] Start fresh is confirmed before it destroys anythi
     await waitFor(() =>
       expect(screen.queryByTestId("wizard-resume")).toBeNull(),
     );
+  });
+
+  it.each([
+    ["a 401 (signed out)", () => Promise.resolve(new Response("{}", { status: 401 }))],
+    ["a network failure", () => Promise.reject(new TypeError("Failed to fetch"))],
+  ])("a delete refused with %s keeps the dialog open and says so", async (_label, answer) => {
+    // Closing the dialog on a failure reads as "deleted" while the draft and
+    // its linked key are still stored.
+    vi.spyOn(console, "error").mockImplementation(() => {});
+    resumeOverrides = { showResumeBanner: true };
+    const fetchSpy = vi.spyOn(globalThis, "fetch").mockImplementation(answer);
+
+    render(<WizardClient initialDraft={DRAFT} />);
+    fireEvent.click(await screen.findByTestId("wizard-start-fresh"));
+    await waitFor(() => expect(confirmDialogIsOpen()).toBe(true));
+    const dialog = screen
+      .getByText(/Delete this draft\?/i)
+      .closest("dialog") as HTMLDialogElement;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete draft" }),
+    );
+
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "We could not confirm that the draft was deleted. If you are signed out, sign in again in another tab, then try again.",
+    );
+    expect(draftDeletes(fetchSpy)).toHaveLength(1);
+    expect(confirmDialogIsOpen()).toBe(true);
+    expect(clearWizardStateMock).not.toHaveBeenCalled();
   });
 
   // ⚠️ RE-ARGUED 161-04 / WIZERR-02. This slot held "ANTI-REGRESSION — the

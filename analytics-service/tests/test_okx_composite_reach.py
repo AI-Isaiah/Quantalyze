@@ -35,7 +35,7 @@ survives, a gap day at or after it is still deleted. Fails if the gap list is no
 or if the floor swallows the whole gap delete (the second half).
 ``TestGtDeleteIsFlooredAtTheReach`` (the ``gt`` delete, with an OKX member that contributes no days):
 a stored row after the payload's last day and before the reach survives.
-``TestNonOkxCompositeKeepsTheWholesaleReconcile`` (T-263-11): a composite with no OKX member still
+``TestNonOkxCompositeKeepsTheWholesaleReconcile`` (T-263-11): a composite with no ccxt member still
 deletes a stored row before its first day (F5(a)). Fails if the floor is computed whatever the venues.
 
 Oracle rule: dates are typed from today minus a LITERAL 93 (the value of ``OKX_BILLS_REACH_DAYS``),
@@ -54,6 +54,8 @@ PROOF-01 (each guard neutered ALONE from a byte backup, its named arms go RED, r
 | N3 | the gap-day filter | remove only the filter on the gap days | C |
 | N4 | the ``lt`` handling | first statement of ``_reconcile_full_delete`` back to its unconditional form | tracer |
 | N5 | the OKX gating | compute the floor whatever the venues | D |
+| N6 | the Binance and Bybit rows of ``_member_floors`` (309) | delete each | its aged-out arm |
+| N7 | the part-read day upsert (309) | write it like every other day | the part-read arm |
 """
 from __future__ import annotations
 
@@ -64,7 +66,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from services.job_worker import DispatchOutcome, run_stitch_composite_job
+from services.job_worker import DispatchOutcome, _ranges_outside, run_stitch_composite_job
 from tests.test_okx_reach_guard import _funding, _realized
 from tests.test_stitch_composite_job import (
     _STRATEGY_ID,
@@ -161,12 +163,17 @@ class _CsvDeleteQuery:
 
 
 class _CsvUpsertQuery:
-    def __init__(self, store: _CsvStore, payload: list[dict[str, Any]]) -> None:
+    def __init__(
+        self, store: _CsvStore, payload: list[dict[str, Any]], ignore_duplicates: bool
+    ) -> None:
         self._store = store
         self._payload = payload
+        self._ignore_duplicates = ignore_duplicates
 
     def execute(self) -> Any:
         for r in self._payload:
+            if self._ignore_duplicates and (r["strategy_id"], r["date"]) in self._store.rows:
+                continue
             self._store.rows[(r["strategy_id"], r["date"])] = float(r["daily_return"])
             self._store.upserted_days.append(str(r["date"]))
         return MagicMock(data=self._payload)
@@ -180,10 +187,14 @@ class _CsvQuery:
         self._fallback = fallback
 
     def upsert(
-        self, payload: list[dict[str, Any]], on_conflict: str | None = None, **_kw: Any
+        self,
+        payload: list[dict[str, Any]],
+        on_conflict: str | None = None,
+        ignore_duplicates: bool = False,
+        **_kw: Any,
     ) -> _CsvUpsertQuery:
         assert on_conflict == "strategy_id,date"
-        return _CsvUpsertQuery(self._store, payload)
+        return _CsvUpsertQuery(self._store, payload, ignore_duplicates)
 
     def delete(self, **_kw: Any) -> _CsvDeleteQuery:
         return _CsvDeleteQuery(self._store)
@@ -342,6 +353,103 @@ class TestGtDeleteIsFlooredAtTheReach:
         )
         assert result.outcome == DispatchOutcome.DONE, result.error_message
         assert store.values().get(_day(100)) == _STORED
+
+
+class TestBinanceAndBybitMembersKeepTheRowsTheirReadLeftBehind:
+    """309 FLOWCARRY: the same preserve rule for the other two window-limited venues. The windows are
+    typed: Binance reads 85 days of income, Bybit 365 days, and the day either read starts is only
+    part-read, so the first day it may rewrite is the one after it."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("venue", "window"), [("binance", 85), ("bybit", 365)])
+    async def test_an_aged_out_row_survives_and_a_row_inside_the_read_is_replaced(
+        self, venue: str, window: int
+    ) -> None:
+        # The member's own days start at window-10, so the row at window+5 is before the payload
+        # (the ``lt`` delete's target) and only the venue's floor keeps it.
+        records = [
+            _realized(venue, _day(n), 10.0 if n % 2 else -4.0) for n in range(window - 10, 0, -1)
+        ]
+        result, store, _fake = await _derive(
+            members=[_member(1, _day(window + 40), None)],
+            exchanges=[venue],
+            realized=records,
+            funding=[],
+            stored={_day(window + 5): _STORED, _day(20): _STORED},
+        )
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert store.values().get(_day(window + 5)) == _STORED
+        assert store.values()[_day(20)] != _STORED, "a day inside the read is rebuilt"
+
+    @pytest.mark.asyncio
+    async def test_bybits_part_read_first_day_fills_a_gap_and_never_replaces_a_stored_row(
+        self,
+    ) -> None:
+        # The walk starts 365 days ago at the run's clock time, so that calendar day holds only the
+        # P&L made after it. A stored value for the day was built when the day was read whole.
+        records = [
+            _realized("bybit", _day(n), 10.0 if n % 2 else -4.0) for n in range(365, 0, -1)
+        ]
+        outcomes = {}
+        for stored in ({_day(365): _STORED}, {}):
+            result, store, _fake = await _derive(
+                members=[_member(1, _day(400), None)],
+                exchanges=["bybit"],
+                realized=records,
+                funding=[],
+                stored=dict(stored),
+            )
+            assert result.outcome == DispatchOutcome.DONE, result.error_message
+            assert _day(365) in store.upserted_days or stored, "the member never carried the day"
+            outcomes[bool(stored)] = store.values().get(_day(365))
+        assert outcomes[True] == _STORED
+        assert outcomes[False] is not None
+
+
+class TestARemovedMembersRowsAreNotKept:
+    """309 FLOWCARRY: the floor of a Binance or Bybit member speaks for that member's own days only."""
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(("venue", "window"), [("binance", 85), ("bybit", 365)])
+    async def test_a_row_outside_the_members_window_goes_and_one_inside_it_stays(
+        self, venue: str, window: int
+    ) -> None:
+        # The composite once had another member before this one's window; its owner removed it.
+        # The stitch is what clears that member's rows. In-window rows the venue no longer serves
+        # stay, on both sides of the removed member's days.
+        start = window + 20
+        records = [
+            _realized(venue, _day(n), 10.0 if n % 2 else -4.0) for n in range(window - 10, 0, -1)
+        ]
+        result, store, _fake = await _derive(
+            members=[_member(1, _day(start), None)],
+            exchanges=[venue],
+            realized=records,
+            funding=[],
+            stored={_day(start + 30): _STORED, _day(start + 1): _STORED, _day(start): _STORED,
+                    _day(window + 5): _STORED},
+        )
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        values = store.values()
+        assert _day(start + 30) not in values and _day(start + 1) not in values
+        assert values[_day(start)] == values[_day(window + 5)] == _STORED
+
+    @pytest.mark.parametrize(
+        ("kept", "outside"),
+        [
+            ([], [("2026-01-01", "2026-02-01")]),
+            ([("0001-01-01", "2026-01-10")], [("2026-01-10", "2026-02-01")]),
+            ([("2026-01-05", "2026-01-10")], [("2026-01-01", "2026-01-05"), ("2026-01-10", "2026-02-01")]),
+            ([("2026-01-20", "2026-03-01"), ("2026-01-05", "2026-01-25")], [("2026-01-01", "2026-01-05")]),
+            ([("2025-01-01", "2027-01-01")], []),
+            ([("2026-03-01", "2026-04-01")], [("2026-01-01", "2026-02-01")]),
+        ],
+        ids=["none", "head", "middle", "overlapping", "all", "after"],
+    )
+    def test_ranges_outside(
+        self, kept: list[tuple[str, str]], outside: list[tuple[str, str]]
+    ) -> None:
+        assert _ranges_outside(kept, "2026-01-01", "2026-02-01") == outside
 
 
 class TestNonOkxCompositeKeepsTheWholesaleReconcile:

@@ -333,8 +333,22 @@ vi.mock("@/lib/supabase/admin", () => ({
     from: (table: string) => {
       if (table === "strategies") {
         return {
-          select: () => ({
-            eq: () => ({
+          select: (columns: string) => ({
+            eq: (column: string, value: unknown) => ({
+              // Phase 305: the draft read (id + user_id, then maybeSingle) is on
+              // this client; its filters land in the same capture as before.
+              eq: (column2: string, value2: unknown) => ({
+                maybeSingle: async () => {
+                  if (!columns.includes("wizard_session_id")) {
+                    throw new Error(`unexpected admin strategies read: ${columns}`);
+                  }
+                  STATE.strategySelectEqFilters.push(
+                    { column, value },
+                    { column: column2, value: value2 },
+                  );
+                  return { data: STATE.strategyRow, error: STATE.strategyError };
+                },
+              }),
               single: async () => ({
                 data: STATE.adminStrategiesError
                   ? null
@@ -1286,6 +1300,28 @@ describe("[140.3-03 / SEAMUX-07] the scope probe fails CLOSED on an unreadable 2
 
     expect(res.status).toBe(502);
     expect(await res.json()).toEqual(PARSE_MISS_ENVELOPE);
+    expect(
+      STATE.rpcCalls.find((c) => c.name === "finalize_wizard_strategy"),
+    ).toBeUndefined();
+    fetchSpy.mockRestore();
+  });
+
+  it("an answer the EXCHANGE gave but we could not read does not claim it was out of reach", async () => {
+    const fetchSpy = mockProbeBody({
+      read: true,
+      trade: true,
+      withdraw: true,
+      probe_error: true,
+      unreadable: true,
+      detected_at: "2026-12-23T00:00:00Z",
+    });
+
+    const POST = await importPost();
+    const res = await POST(makeReq(VALID_BODY));
+
+    expect(res.status).toBe(502);
+    expect(await res.json()).toEqual(PARSE_MISS_ENVELOPE);
+    // Still fails closed: nothing is submitted on an unverified key.
     expect(
       STATE.rpcCalls.find((c) => c.name === "finalize_wizard_strategy"),
     ).toBeUndefined();

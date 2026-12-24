@@ -14,13 +14,14 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field, StringConstraints
 
 from services import benchmark as benchmark_service
-from services import fx_rates
+from services import daily_prices, fx_rates
 from services.benchmark import get_benchmark_returns
 from services.error_contract import service_error
-from services import ops_alert
+from services import cron_checkins, ops_alert
 from services.db import db_execute, get_supabase, paginated_select, rows
 from services.encryption import decrypt_credentials, get_kek
 from services.exchange import aclose_exchange, create_exchange, fetch_all_trades, parse_since_ms, fetch_usdt_balance, validate_key_permissions, get_and_clear_last_dq_flags, EXCHANGE_CLASSES, DAILY_PNL_VENUES
+from services.key_rights_sweep import start_key_rights_report
 from services.trade_resume import load_strategy_high_waters as _load_strategy_high_waters
 
 router = APIRouter(prefix="/api", tags=["cron"])
@@ -1059,6 +1060,17 @@ async def _sync_single_key(
                     "error_code": error_code,
                     "error": validation.get("error", "Key no longer valid"),
                 }
+
+            # A key can be valid and still hold a write right, or have rights we
+            # could not read. The sync goes on (this re-check decides about the
+            # login only), but it must not go on silently.
+            if validation.get("error_code"):
+                logger.warning(
+                    "cron_sync: key %s still syncs although its rights are not "
+                    "confirmed read-only (code=%s)",
+                    key_id,
+                    validation["error_code"],
+                )
 
             # Cache the successful validation so subsequent ticks within the
             # TTL window can skip the exchange round-trip (C-0193).
@@ -2258,14 +2270,16 @@ def _heartbeat_cron_sync(
     """Route wrapper: every exit of ``cron_sync`` passes through ONE recording
     point. A return records the response; an exception (the two 500s, an
     unexpected fault) or a cancellation records an `error` row and then
-    re-raises UNCHANGED. The wrapper adds no behaviour of its own.
+    re-raises UNCHANGED. The wrapper adds no behaviour of its own. The run itself
+    also checks in at the Sentry cron monitor (306 D-26), without the row write.
     """
 
     @functools.wraps(fn)
     async def wrapper() -> dict[str, Any]:
         started_at = datetime.now(timezone.utc)
         try:
-            response = await fn()
+            with cron_checkins.cron_sync_monitor():
+                response = await fn()
         except (Exception, asyncio.CancelledError) as exc:
             await _record_cron_sync_run(None, started_at, aborted=exc)
             raise
@@ -2388,6 +2402,7 @@ async def cron_sync() -> dict[str, Any]:
 
     if not keys:
         logger.info("cron_sync: no connected API keys with an eligible strategy found")
+        start_key_rights_report(raw_keys, kek)
         return {
             "synced": 0,
             "failed": 0,
@@ -2543,6 +2558,11 @@ async def cron_sync() -> dict[str, Any]:
             # Delay between batches for the same exchange (skip after last batch)
             if i + BATCH_SIZE < len(group_keys):
                 await asyncio.sleep(EXCHANGE_BATCH_DELAY)
+
+    # After the sync and beside the tick, whose time budget is full
+    # (tests/test_cron_sync_timeout_budget.py): look at the rights of EVERY
+    # connected key, also those the tick skipped. Reports only.
+    start_key_rights_report(raw_keys, kek)
 
     # Summary — every status bucket must be counted or the cron runner's
     # alarm conditions (which watch the response body) silently misclassify
@@ -3205,6 +3225,53 @@ async def prober_cadence_alert(alert: ProberCadenceAlert) -> dict[str, Any]:
     return {"acknowledged": True}
 
 
+# ---------------------------------------------------------------------------
+# POST /probe-alert: a scheduled GitHub probe found something new (Phase 310)
+# ---------------------------------------------------------------------------
+
+
+class ProbeAlert(BaseModel):
+    """What ``scripts/probe-alert.mjs`` posts: only the findings that are new."""
+
+    probe: Literal["prod_prober", "nightly_probe"]
+    # The first finding begins with its class, which names the alert's cause.
+    findings: Annotated[
+        list[Annotated[str, StringConstraints(pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._:#@/-]{0,159}$")]],
+        Field(min_length=1, max_length=20),
+    ]
+    run_url: Annotated[
+        str,
+        StringConstraints(
+            pattern=r"^https://github\.com/[A-Za-z0-9._-]+/[A-Za-z0-9._-]+/actions/runs/[0-9]+$",
+            max_length=200,
+        ),
+    ]
+
+
+@router.post("/probe-alert")
+async def probe_alert(alert: ProbeAlert) -> dict[str, Any]:
+    """Page the founder about new probe findings, one page per call.
+
+    The caller records a finding as alerted only after a 200, so a page Sentry did
+    not take answers 503 and is posted again by the probe's next run. The cause
+    carries a digest of the findings: a different set is a different Sentry issue and
+    is never held back by the throttle of an earlier one.
+    """
+    digest = hashlib.sha256("\n".join(sorted(alert.findings)).encode()).hexdigest()[:8]
+    first = re.sub(r"[^a-z0-9_.-]", "_", alert.findings[0].split()[0].lower())[:48]
+    delivery = await ops_alert.page(
+        alert.probe,
+        f"{first}.{digest}",
+        since=datetime.now(timezone.utc),
+        detail=f"{len(alert.findings)} new: " + "; ".join(alert.findings),
+        # A tag, not the detail: the detail's scrubber removes paths and long numbers.
+        extra_tags={"probe_run_url": alert.run_url},
+    )
+    if not await ops_alert.await_delivery(delivery):
+        raise HTTPException(status_code=503, detail="page not delivered")
+    return {"acknowledged": True}
+
+
 async def _stored_through(symbol: str, *, today: str) -> str | None:
     """The newest COMPLETED day stored in ``benchmark_prices`` for ``symbol``
     (``YYYY-MM-DD``), or None when there is none.
@@ -3240,6 +3307,9 @@ async def _stored_through(symbol: str, *, today: str) -> str | None:
 # slow price source becomes this handler's 500 rather than a seam deadline.
 # `tests/test_benchmark_refresh.py` reads that budget and pins the margin.
 _BENCHMARK_REFRESH_DEADLINE_S = 80.0
+# The refresh plus the price check that follows it (``services.daily_prices``). The check
+# gets what the refresh left of this, so at least 10 s. Also below the seam's budget.
+_BENCHMARK_REFRESH_TOTAL_S = 90.0
 
 
 @router.post("/benchmark-refresh")
@@ -3300,8 +3370,23 @@ async def benchmark_refresh() -> dict[str, Any]:
       ``services.benchmark._utc_today`` (the fetcher's own pinnable clock), so
       a run that crosses 00:00 UTC cannot demand a day the fetcher never
       aimed at, and tests pin one clock for both.
+
+    Afterwards, whether or not the BTC refresh succeeded, ``services.daily_prices``
+    compares the daily closes of several sources and stores the ETH, gold, US 10Y and
+    S&P 500 ones. It never changes this answer: it pages through ``ops_alert``.
     """
     today = benchmark_service._utc_today()
+    started = time.monotonic()
+    try:
+        return await _benchmark_refresh_bounded(today)
+    finally:
+        await daily_prices.check_daily_prices(
+            today, timeout_s=_BENCHMARK_REFRESH_TOTAL_S - (time.monotonic() - started)
+        )
+
+
+async def _benchmark_refresh_bounded(today: date) -> dict[str, Any]:
+    """The BTC refresh under its deadline."""
     try:
         return await asyncio.wait_for(
             _benchmark_refresh_once(today), timeout=_BENCHMARK_REFRESH_DEADLINE_S

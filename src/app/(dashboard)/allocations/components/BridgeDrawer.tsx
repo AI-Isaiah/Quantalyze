@@ -3,25 +3,31 @@
 /**
  * Phase 09.1 Plan 09 / D-16 + R2 accepted.
  *
- * Right slide-over drawer (width 620, maxWidth 96vw) opened from
- * BridgeWidget's Review CTA. Two-stage state machine:
+ * The shared `Drawer`, opened from BridgeWidget's Review CTA. Two-stage state machine:
  *   - browse  → MANDATE GATES FAILED card + ranked candidates
- *   - confirm → From → To row + Send intro
+ *   - confirm → From → To row + Record interest
+ *   - recorded → what was stored, and that no message was sent
  *
- * "Send intro" routes through the SHARED `sendBridgeIntro` helper
+ * "Record interest" stores a decision and tells nobody: the route sends no message.
+ * It was labelled "Send intro" until Phase 315. It routes through the SHARED `sendBridgeIntro` helper
  * (`src/lib/bridge/send-intro.ts`) — the same helper now consumed by
  * ScenarioFlaggedHoldingsList. NO string-literal fetch URL appears in this
  * file; the acceptance-criterion grep
  *   `! grep -qE '"/api/match/decisions/holding"|"/api/bridge'`
  * locks this. D-16 forbids parallel bridge APIs.
  *
- * Dismissal: Esc key, backdrop click, and the close button (×) all fire
- * `onClose`. Drawer remounts to `browse` stage on next open.
+ * Dismissal: Esc, a press on the backdrop and the close button all fire
+ * `onClose`. The drawer is back at the `browse` stage on next open.
  */
 
-import { useEffect, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { sendBridgeIntro } from "@/lib/bridge/send-intro";
+import { Button, ButtonLink } from "@/components/ui/Button";
+import { Drawer } from "@/components/ui/Drawer";
+import { Eyebrow } from "@/components/ui/Eyebrow";
+import { FormError } from "@/components/ui/FormError";
 import { Term } from "@/components/ui/Term";
+import { buildFactsheetHref } from "@/lib/factsheet/origin";
 import {
   BREACH_REASON_EMPTY_LABEL,
   breachReasonLabel,
@@ -47,7 +53,8 @@ type DrawerState =
       ref: string;
       submitting: boolean;
       error: string | null;
-    };
+    }
+  | { stage: "recorded"; strategyId: string; strategyName: string };
 
 const INITIAL_STATE: DrawerState = { stage: "browse" };
 
@@ -113,7 +120,6 @@ export function BridgeDrawer({
   onAddToScenario,
 }: BridgeDrawerProps) {
   const [state, setState] = useState<DrawerState>(INITIAL_STATE);
-  const drawerRef = useRef<HTMLDivElement>(null);
   // F9 H-0084 — holds the in-flight Send-intro AbortController so the close
   // paths (Esc / backdrop / ×) can cancel the POST before the drawer dismisses.
   const abortRef = useRef<AbortController | null>(null);
@@ -132,11 +138,6 @@ export function BridgeDrawer({
     onClose();
   };
 
-  // 09.1-REVIEW IN-04: the reset and the unrelated keydown listener stay
-  // separate concerns. A cleaner alternative is key-based remount at the call
-  // site, but every existing caller depends on stable identity + internal
-  // reset semantics.
-
   // Reset transient state when the drawer closes. The union collapses the
   // four prior resets (stage/selectedRef/error/submitting) into one
   // setState(INITIAL_STATE). Adjusted during render on the open→closed
@@ -148,26 +149,6 @@ export function BridgeDrawer({
     setPrevIsOpen(isOpen);
     if (!isOpen) setState(INITIAL_STATE);
   }
-
-  // Esc-to-close handler — only attached while the drawer is open.
-  // F9 M-0061: skip a pre-handled Esc (a nested popover marked it via
-  // preventDefault) and claim the ones we act on, so one keypress doesn't
-  // collapse stacked layers. F9 H-0084: aborts any in-flight send on dismiss.
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (e.defaultPrevented) return;
-      e.preventDefault();
-      if (abortRef.current) {
-        abortRef.current.abort();
-        abortRef.current = null;
-      }
-      onClose();
-    };
-    document.addEventListener("keydown", onKey);
-    return () => document.removeEventListener("keydown", onKey);
-  }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
@@ -218,7 +199,12 @@ export function BridgeDrawer({
         );
         return;
       }
-      onClose();
+      const { top_candidate_strategy_id: strategyId, top_candidate_name: strategyName } = selected;
+      // Only for the person still on this screen: a late answer must not open the
+      // next holding's drawer on this one's result.
+      setState((prev) =>
+        prev.stage === "confirm" ? { stage: "recorded", strategyId, strategyName } : prev,
+      );
     } catch (e) {
       // A deliberate abort surfaces here too — ignore it (drawer dismissing).
       if (
@@ -231,10 +217,10 @@ export function BridgeDrawer({
       // the resolved {ok:false} path: re-enable the button and show an error
       // so the allocator can retry. Without this, the await rejection escapes
       // as an unhandled promise rejection and the button strands on "Sending…".
-      const message = e instanceof Error ? e.message : "Failed to send intro";
+      console.error("[BridgeDrawer] record interest failed:", e);
       setState((prev) =>
         prev.stage === "confirm"
-          ? { ...prev, submitting: false, error: message }
+          ? { ...prev, submitting: false, error: "Your interest was not recorded. Try again." }
           : prev,
       );
     } finally {
@@ -286,263 +272,182 @@ export function BridgeDrawer({
   }
 
   return (
-    <>
-      {/* Backdrop — click dismisses (F9 H-0084: aborts an in-flight send). */}
-      <div
-        onClick={closeWithAbort}
-        aria-hidden="true"
-        data-testid="bridge-drawer-backdrop"
-        style={{
-          position: "fixed",
-          inset: 0,
-          background: "rgba(15,23,42,0.32)",
-          zIndex: 100,
-          animation: "bd-fade 160ms ease",
-        }}
-      />
-      {/* Drawer panel */}
-      <div
-        ref={drawerRef}
-        role="dialog"
-        aria-label="Replacement review"
-        aria-modal="true"
-        style={{
-          position: "fixed",
-          top: 0,
-          right: 0,
-          bottom: 0,
-          width: 620,
-          maxWidth: "96vw",
-          background: "var(--surface, white)",
-          boxShadow: "-8px 0 20px rgba(0,0,0,0.08)",
-          zIndex: 101,
-          animation: "bd-slide 220ms ease",
-          overflowY: "auto",
-          padding: 24,
-        }}
-      >
-        <div className="flex items-center justify-between">
-          <div className="text-lg font-semibold text-text-primary">
-            {state.stage === "browse" ? "Review candidates" : "Confirm intro"}
-          </div>
-          <button
-            type="button"
-            onClick={closeWithAbort}
-            aria-label="Close drawer"
-            className="text-text-muted hover:text-text-primary"
-          >
-            ×
-          </button>
-        </div>
-
-        {state.stage === "browse" && (
-          <div className="mt-4 grid gap-3">
-            {/* Mandate gates failed card — designer screenshot 13.51.27 */}
-            <div
-              className="rounded-md border p-3"
-              style={{
-                borderColor: "var(--color-bridge-border-100)",
-                background: "var(--color-bridge-bg-50)",
-              }}
+    <Drawer
+      open
+      onClose={closeWithAbort}
+      closeLabel="Close drawer"
+      eyebrow="Replacement review"
+      title={
+        state.stage === "browse"
+          ? "Review candidates"
+          : state.stage === "confirm"
+            ? "Record your interest"
+            : "Interest recorded"
+      }
+      footer={
+        state.stage === "recorded" ? (
+          <ButtonLink href={buildFactsheetHref(state.strategyId, { key: "allocations" })}>
+            Open factsheet
+          </ButtonLink>
+        ) : state.stage === "confirm" ? (
+          <>
+            {/* PR-3+4 silent-failure H5 (audit-2026-05-07): disabled while
+                submitting so the allocator can't navigate away from an
+                in-flight request. Without this gate, the eventual response
+                resolves into a "browse" state and any error (network failure,
+                server 4xx) vanishes, both from the UI and from Sentry.
+                Returning to browse also drops the confirm variant, so a stale
+                error never re-appears on the next candidate. */}
+            <Button
+              type="button"
+              variant="ghost"
+              disabled={state.submitting}
+              onClick={() => setState({ stage: "browse" })}
+              className="mr-auto"
             >
-              <div
-                className="text-xs"
-                style={{
-                  color: "var(--color-warning)",
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                }}
+              ← Back to candidates
+            </Button>
+            {selected && onAddToScenario && (
+              <Button
+                type="button"
+                variant="secondary"
+                onClick={handleAddToScenario}
+                disabled={state.submitting}
+                data-testid="bridge-add-to-scenario"
               >
-                <Term k="mandate">Mandate</Term> gates failed
-              </div>
-              {flaggedHoldings.length === 0 ? (
-                <div className="mt-2 text-sm text-text-secondary">
-                  No flagged holdings.
-                </div>
-              ) : (
-                <ul className="mt-2 grid gap-1 text-sm text-text-primary">
-                  {flaggedHoldings.map((h) => (
-                    <li key={buildHoldingRef(h)}>
-                      • {h.symbol} ({venueLabel(h.venue)}):{" "}
-                      {h.breach_reasons.length > 0
-                        ? h.breach_reasons.map(breachReasonLabel).join(", ")
-                        : BREACH_REASON_EMPTY_LABEL}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </div>
-
-            <div className="mt-2 text-sm font-medium text-text-primary">
-              Ranked candidates
-            </div>
-            {candidates.length === 0 ? (
-              <div className="text-sm text-text-muted">
-                No candidates available.
+                Add to scenario
+              </Button>
+            )}
+            {selected && (
+              <Button type="button" onClick={handleSendIntro} disabled={state.submitting}>
+                {state.submitting ? "Recording…" : "Record interest"}
+              </Button>
+            )}
+          </>
+        ) : undefined
+      }
+    >
+      {state.stage === "browse" && (
+        <div className="grid gap-3">
+          {/* Mandate gates failed card — designer screenshot 13.51.27 */}
+          <div
+            className="rounded-md border p-3"
+            style={{
+              borderColor: "var(--color-bridge-border-100)",
+              background: "var(--color-bridge-bg-50)",
+            }}
+          >
+            <Eyebrow as="div" style={{ color: "var(--color-warning)" }}>
+              <Term k="mandate">Mandate</Term> gates failed
+            </Eyebrow>
+            {flaggedHoldings.length === 0 ? (
+              <div className="mt-2 text-sm text-text-secondary">
+                No flagged holdings.
               </div>
             ) : (
-              <ul className="grid gap-2">
-                {candidates.map((h) => {
-                  const ref = buildHoldingRef(h);
-                  return (
-                    <li key={ref}>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setState({
-                            stage: "confirm",
-                            ref,
-                            submitting: false,
-                            error: null,
-                          });
-                        }}
-                        className="w-full rounded-md border border-border p-3 text-left hover:border-accent"
-                        data-testid={`bridge-candidate-${ref}`}
-                      >
-                        <div className="text-sm font-medium text-text-primary">
-                          {h.symbol} ({venueLabel(h.venue)})
-                        </div>
-                        <div className="text-xs text-text-muted">
-                          candidate: {h.top_candidate_name}
-                        </div>
-                      </button>
-                    </li>
-                  );
-                })}
+              <ul className="mt-2 grid gap-1 text-sm text-text-primary">
+                {flaggedHoldings.map((h) => (
+                  <li key={buildHoldingRef(h)}>
+                    • {h.symbol} ({venueLabel(h.venue)}):{" "}
+                    {h.breach_reasons.length > 0
+                      ? h.breach_reasons.map(breachReasonLabel).join(", ")
+                      : BREACH_REASON_EMPTY_LABEL}
+                  </li>
+                ))}
               </ul>
             )}
           </div>
-        )}
 
-        {/* PR-3+4 C-RT-02 (red-team 2026-05-28): when `selected` resolves
-            to null mid-confirm (parent re-fetched flaggedHoldings between
-            click and render — e.g. allocator-context refresh removed the
-            candidate), the confirm panel hides INCLUDING the Back button,
-            leaving the user stuck on a "Confirm intro" header with no
-            recovery. Render a fallback panel with an explicit Back action
-            so the user can return to the candidate list. */}
-        {state.stage === "confirm" && !selected && (
-          <div className="mt-4 grid gap-3">
-            <div role="alert" className="text-sm text-text-secondary">
-              The candidate you selected is no longer available — the
-              flagged-holdings list refreshed while you were navigating.
-              Return to candidates to pick again.
-            </div>
-            <button
-              type="button"
-              onClick={() => setState({ stage: "browse" })}
-              className="self-start rounded-md border border-border px-3 py-1.5 text-sm text-text-primary hover:border-accent"
-            >
-              ← Back to candidates
-            </button>
+          <div className="mt-2 text-sm font-medium text-text-primary">
+            Ranked candidates
           </div>
-        )}
+          {candidates.length === 0 ? (
+            <div className="text-sm text-text-muted">
+              No candidates available.
+            </div>
+          ) : (
+            <ul className="grid gap-2">
+              {candidates.map((h) => {
+                const ref = buildHoldingRef(h);
+                return (
+                  <li key={ref}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setState({
+                          stage: "confirm",
+                          ref,
+                          submitting: false,
+                          error: null,
+                        });
+                      }}
+                      className="w-full rounded-md border border-border p-3 text-left hover:border-accent"
+                      data-testid={`bridge-candidate-${ref}`}
+                    >
+                      <div className="text-sm font-medium text-text-primary">
+                        {h.symbol} ({venueLabel(h.venue)})
+                      </div>
+                      <div className="text-xs text-text-muted">
+                        candidate: {h.top_candidate_name}
+                      </div>
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
+      )}
 
-        {state.stage === "confirm" && selected && (
-          <div className="mt-4 grid gap-4">
-            {/* From → To row — designer screenshot 13.51.40 */}
-            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-md border border-border p-4">
-              <div>
-                <div className="text-xs uppercase text-text-muted">From</div>
-                <div className="text-base font-medium text-text-primary">
-                  {selected.symbol} ({venueLabel(selected.venue)})
-                </div>
-                <div
-                  className="text-sm text-text-secondary"
-                  style={{
-                    fontFamily: "var(--font-mono, 'Geist Mono', monospace)",
-                  }}
-                >
-                  composite {selected.top_candidate_composite}
-                </div>
-              </div>
-              <div aria-hidden="true" className="text-2xl text-text-muted">
-                →
-              </div>
-              <div>
-                <div className="text-xs uppercase text-text-muted">To</div>
-                <div className="text-base font-medium text-text-primary">
-                  {selected.top_candidate_name}
-                </div>
-                <div className="text-xs text-text-muted">
-                  {selected.top_candidate_strategy_id}
-                </div>
+      {/* PR-3+4 C-RT-02 (red-team 2026-05-28): when `selected` resolves
+          to null mid-confirm (parent re-fetched flaggedHoldings between
+          click and render — e.g. allocator-context refresh removed the
+          candidate), the confirm panel hides. Say why; the footer keeps its
+          Back action, so the user can return to the candidate list. */}
+      {state.stage === "confirm" && !selected && (
+        <div role="alert" className="text-sm text-text-secondary">
+          The candidate you selected is no longer available — the
+          flagged-holdings list refreshed while you were navigating.
+          Return to candidates to pick again.
+        </div>
+      )}
+
+      {state.stage === "recorded" && (
+        <div className="grid gap-4" role="status">
+          <p className="text-body text-text-primary">
+            Your interest in {state.strategyName} is recorded on your account. No message was
+            sent to the manager.
+          </p>
+          <p className="text-small text-text-secondary">
+            To ask for an introduction, open the strategy&apos;s factsheet.
+          </p>
+        </div>
+      )}
+
+      {state.stage === "confirm" && selected && (
+        <div className="grid gap-4">
+          {/* From → To row — designer screenshot 13.51.40 */}
+          <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3 rounded-md border border-border p-4">
+            <div>
+              <Eyebrow as="div">From</Eyebrow>
+              <div className="text-base font-medium text-text-primary">
+                {selected.symbol} ({venueLabel(selected.venue)})
               </div>
             </div>
-
-            <div
-              className={onAddToScenario ? "flex items-stretch gap-3" : ""}
-            >
-              <button
-                type="button"
-                onClick={handleSendIntro}
-                disabled={state.submitting}
-                className={`${
-                  onAddToScenario ? "flex-1" : "self-start"
-                } rounded-md bg-accent px-4 py-2 text-sm text-white hover:bg-accent/90 disabled:opacity-50`}
-              >
-                {state.submitting ? "Sending…" : "Send intro"}
-              </button>
-              {onAddToScenario && (
-                <button
-                  type="button"
-                  onClick={handleAddToScenario}
-                  className="flex-1 rounded-md bg-accent px-4 py-2 text-sm text-white hover:bg-accent/90"
-                  data-testid="bridge-add-to-scenario"
-                >
-                  Add to scenario
-                </button>
-              )}
+            <div aria-hidden="true" className="text-2xl text-text-muted">
+              →
             </div>
-            {state.error && (
-              <div role="alert" className="text-xs text-negative">
-                {state.error}
+            <div>
+              <Eyebrow as="div">To</Eyebrow>
+              <div className="text-base font-medium text-text-primary">
+                {selected.top_candidate_name}
               </div>
-            )}
-            <button
-              type="button"
-              disabled={state.submitting}
-              onClick={() => {
-                // Returning to browse drops the confirm variant entirely, so
-                // any prior Send-intro / Add-to-scenario error is discarded —
-                // a stale alert never re-appears when the allocator re-enters
-                // the confirm stage.
-                //
-                // PR-3+4 silent-failure H5 (audit-2026-05-07): disabled while
-                // submitting so the allocator can't navigate away from an
-                // in-flight Send intro. Without this gate, the eventual
-                // response resolves into a "browse" state and any error
-                // (network failure, server 4xx) vanishes — both from the UI
-                // and from Sentry, since the resolved state never re-enters
-                // confirm to render the alert.
-                setState({ stage: "browse" });
-              }}
-              className="self-start text-xs text-text-muted hover:text-text-primary disabled:opacity-50"
-            >
-              ← Back to candidates
-            </button>
+            </div>
           </div>
-        )}
-      </div>
 
-      <style jsx>{`
-        @keyframes bd-fade {
-          from {
-            opacity: 0;
-          }
-          to {
-            opacity: 1;
-          }
-        }
-        @keyframes bd-slide {
-          from {
-            transform: translateX(100%);
-          }
-          to {
-            transform: translateX(0);
-          }
-        }
-      `}</style>
-    </>
+          <FormError>{state.error}</FormError>
+        </div>
+      )}
+    </Drawer>
   );
 }

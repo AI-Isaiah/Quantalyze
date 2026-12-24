@@ -89,10 +89,10 @@ import {
 } from "@/app/(dashboard)/allocations/lib/key-data-gaps";
 import type {
   Strategy,
+  OwnerStrategy,
   PublicStrategy,
   StrategyAnalytics,
   PortfolioWithCount,
-  DeckWithCount,
   Portfolio,
   PortfolioAnalytics,
   PortfolioAlert,
@@ -179,10 +179,9 @@ import {
  *
  *     1. The bio/years_trading/aum_range columns on `profiles` had column-level
  *        SELECT REVOKE'd from anon + authenticated in migration 012, so a
- *        client with a session token cannot read them at all — bypassing the
- *        legacy `profiles_read_public USING (true)` policy that would
- *        otherwise leak the institutional manager identity to anyone holding
- *        a user_id.
+ *        client with a session token cannot read them at all, on any row.
+ *        Since Phase 305 the row policy `profiles_read_own_or_intro_requester`
+ *        also shows a signed-in user no manager's row.
  *
  *     2. This server-side predicate: only fetch + return manager identity for
  *        `disclosure_tier='institutional'` strategies. Exploratory strategies
@@ -211,7 +210,7 @@ function readDisclosureTier(strategy: unknown): DisclosureTier {
   );
 }
 
-type StrategyWithAnalytics = Strategy & { analytics: StrategyAnalytics };
+type StrategyWithAnalytics = OwnerStrategy & { analytics: StrategyAnalytics };
 
 /**
  * Phase 149 (149-02) — a row for a RANKED strategy list, carrying the
@@ -930,11 +929,11 @@ async function shapeRankingRows(
   strategies: { id: string; strategy_analytics: unknown }[],
 ): Promise<RankedStrategyRow[]> {
   const signals = await readPublicVerificationSignals(
-    strategies.map((s) => (s as unknown as Strategy).id),
+    strategies.map((s) => (s as unknown as OwnerStrategy).id),
   );
 
   return strategies.map((s) => {
-    const strat = s as unknown as Strategy;
+    const strat = s as unknown as OwnerStrategy;
     const a = extractAnalytics(s.strategy_analytics);
     return {
       ...strat,
@@ -2087,32 +2086,38 @@ async function readPublishedTradeVenues(
  * 2026-12-14 (Phase 285.1 D-04): the row is read with `STRATEGY_PUBLIC_COLUMNS`, which no
  * longer carries `aum` (anon will hold no SELECT on it), so the row type omits it too:
  * reading `aum` off this row is a compile error (ARM-5 in `api-key-id-compile-guard.test.ts`).
+ *
+ * Phase 305: `user_id` is selected for the manager lookup and removed from `strategy`. It is
+ * returned apart, as `ownerUserId`, for the tear sheet's server-side AUM check only; never
+ * pass it to a client component.
  */
 export async function getFactsheetDetail(strategyId: string): Promise<{
   strategy: Omit<PublicStrategy, "aum"> & { discovery_categories?: { slug: string } | null };
   analytics: StrategyAnalytics;
   manager: ManagerIdentity | null;
   disclosureTier: DisclosureTier;
+  ownerUserId: string;
 } | null> {
   // A malformed id is "no such strategy" (a 404), never an outage: strategies.id is
   // uuid, so querying it would answer 22P02 and page Sentry on every probe.
   if (!isUuid(strategyId)) return null;
   const supabase = await createClient();
 
-  const { data: strategy, error } = await withPublishedOnly(
+  const { data: row, error } = await withPublishedOnly(
     supabase
       .from("strategies")
       .select(
-        `${STRATEGY_PUBLIC_COLUMNS}, strategy_analytics (${PUBLIC_ANALYTICS_COLUMNS}, monthly_returns, metrics_json), discovery_categories (slug)`,
+        `${STRATEGY_PUBLIC_COLUMNS}, user_id, strategy_analytics (${PUBLIC_ANALYTICS_COLUMNS}, monthly_returns, metrics_json), discovery_categories (slug)`,
       )
       .eq("id", strategyId),
   )
-    .single<Omit<PublicStrategy, "aum"> & { discovery_categories: { slug: string } | null; strategy_analytics: { daily_returns?: unknown; computed_at: string | null; computation_status: string | null; monthly_returns?: unknown; metrics_json?: unknown } | null }>();
+    .single<Omit<PublicStrategy, "aum"> & { user_id: string; discovery_categories: { slug: string } | null; strategy_analytics: { daily_returns?: unknown; computed_at: string | null; computation_status: string | null; monthly_returns?: unknown; metrics_json?: unknown } | null }>();
 
   // PGRST116 = .single() found no published row: the legitimate not-found.
   // Anything else (42501 after the ANONKEYID grants, timeout, 5xx) is an outage.
   if (error && error.code !== "PGRST116") failAnonRead("getFactsheetDetail", strategyId, error);
-  if (!strategy) return null;
+  if (!row) return null;
+  const { user_id: ownerUserId, ...strategy } = row;
 
   const analytics = extractAnalytics(strategy.strategy_analytics);
   if (!analytics) return null;
@@ -2132,13 +2137,14 @@ export async function getFactsheetDetail(strategyId: string): Promise<{
   const shapedAnalytics = shapeRowAnalytics(analytics, strategyId);
 
   const disclosureTier = readDisclosureTier(strategy);
-  const manager = await loadManagerIdentity(strategy, disclosureTier);
+  const manager = await loadManagerIdentity({ user_id: ownerUserId }, disclosureTier);
 
   return {
     strategy,
     analytics: shapedAnalytics,
     manager,
     disclosureTier,
+    ownerUserId,
   };
 }
 
@@ -2174,39 +2180,6 @@ export async function getUserPortfolios(): Promise<PortfolioWithCount[]> {
   }));
 }
 
-export async function getDecks(): Promise<DeckWithCount[]> {
-  const supabase = await createClient();
-
-  const { data: decks, error } = await supabase
-    .from("decks")
-    .select("*, deck_strategies(strategy_id)")
-    .order("created_at", { ascending: false });
-
-  // NEW-C03-08: split error vs empty so a transient DB failure is logged
-  // rather than silently appearing as "no decks exist."
-  // captureToSentry ensures ops alerting fires so an outage on the decks
-  // table doesn't silently look like "no decks exist" indefinitely.
-  if (error) {
-    console.error("[queries.getDecks] supabase error:", error.message ?? error);
-    captureToSentry(error, { tags: { op: "getDecks" }, level: "error" });
-    return [];
-  }
-  if (!decks) return [];
-
-  return decks.map((d) => ({
-    id: d.id,
-    name: d.name,
-    description: d.description,
-    slug: d.slug,
-    // Generated DB types declare decks.created_at as nullable, but the column
-    // is filled by `DEFAULT now()` on insert — the Deck interface tightens to
-    // non-null. Coerce to epoch so older rows that somehow have null don't
-    // crash the consumer.
-    created_at: d.created_at ?? new Date(0).toISOString(),
-    strategy_count: Array.isArray(d.deck_strategies) ? d.deck_strategies.length : 0,
-  }));
-}
-
 /**
  * audit-2026-05-07 M-0557 + L-0028: log non-PGRST116 errors so transient
  * RLS/network failures are distinguishable from "not found" in server logs.
@@ -2231,7 +2204,7 @@ export async function getPortfolioDetail(portfolioId: string) {
         { portfolioId, code: error.code, message: error.message ?? error },
       );
       // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-      // captureToSentry ensures ops alerting fires (matches getDecks convention).
+      // captureToSentry ensures ops alerting fires.
       captureToSentry(error, {
         tags: { op: "getPortfolioDetail" },
         level: "error",
@@ -2290,7 +2263,7 @@ export async function getPortfolioStrategies(portfolioId: string) {
       { portfolioId, message: error.message ?? error },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     captureToSentry(error, {
       tags: { op: "getPortfolioStrategies" },
       level: "error",
@@ -2753,7 +2726,7 @@ export async function getPortfolioAlerts(portfolioId: string) {
       { portfolioId, message: error.message },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     // A failed PAGE takes this same path and returns []: a prefix of the list is never shown.
     captureToSentry(error, {
       tags: { op: "getPortfolioAlerts" },
@@ -2805,7 +2778,7 @@ export async function getAllocationEvents(portfolioId: string) {
       { portfolioId, message: error.message },
     );
     // audit-2026-05-07 M-0557 c9 round-2: console.error alone is insufficient;
-    // captureToSentry ensures ops alerting fires (matches getDecks convention).
+    // captureToSentry ensures ops alerting fires.
     // A failed PAGE takes this same path and returns []: a prefix of the history is never shown.
     captureToSentry(error, {
       tags: { op: "getAllocationEvents" },
@@ -2952,8 +2925,11 @@ export type OutcomeRow = BridgeOutcome & {
    * (D-03 convention).
    */
   match_decision_id: string | null;
-  /** Derived from bridge_outcomes.strategy_id via strategies!fk embed. */
-  replacement_strategy: { id: string; name: string } | null;
+  /**
+   * Derived from bridge_outcomes.strategy_id via strategies!fk embed. `closed` marks a
+   * strategy this viewer cannot open (archived, not published): its factsheet is a 404.
+   */
+  replacement_strategy: { id: string; name: string; closed?: true } | null;
   /**
    * Resolved from bridge_outcomes.match_decision_id ->
    * match_decisions.original_strategy_id -> strategies(id, name) via
@@ -2961,7 +2937,7 @@ export type OutcomeRow = BridgeOutcome & {
    * case; should not occur for outcomes created by the current POST route).
    */
   match_decision: {
-    original_strategy: { id: string; name: string };
+    original_strategy: { id: string; name: string; closed?: true };
   } | null;
 };
 
@@ -3005,6 +2981,8 @@ export interface MyAllocationDashboardPayload {
        * `displayStrategyName`) and tolerate `null`.
        */
       name: string | null;
+      /** This viewer cannot open the strategy (archived, not published): its factsheet is a 404. */
+      closed?: true;
       codename: string | null;
       disclosure_tier: DisclosureTier;
       strategy_types: string[];
@@ -5848,7 +5826,7 @@ export const getMyAllocationDashboard = cache(
     // with that string. The leaf type stays `{id, name}` so downstream consumers
     // don't have to learn a new contract, and `status` / `user_id` never leave
     // this function; the server-side resolver is the gate.
-    type EmbeddedStrategy = { id: string; name: string };
+    type EmbeddedStrategy = { id: string; name: string; closed?: true };
     type RawRow = Record<string, unknown>;
     const normalizeEmbed = (v: unknown): EmbeddedStrategy | null => {
       if (v == null) return null;
@@ -5866,8 +5844,16 @@ export const getMyAllocationDashboard = cache(
         typeof raw.disclosure_tier === "string"
           ? (raw.disclosure_tier as DisclosureTier)
           : null;
+      const visible = isDiscoveryVisible(
+        {
+          status: typeof raw.status === "string" ? raw.status : null,
+          user_id: typeof raw.user_id === "string" ? raw.user_id : null,
+        },
+        userId,
+      );
       return {
         id: raw.id,
+        ...(visible ? {} : { closed: true as const }),
         name: displayStrategyName(
           {
             id: raw.id,
@@ -5875,15 +5861,7 @@ export const getMyAllocationDashboard = cache(
             codename: rawCodename,
             disclosure_tier: rawTier,
           },
-          {
-            visible: isDiscoveryVisible(
-              {
-                status: typeof raw.status === "string" ? raw.status : null,
-                user_id: typeof raw.user_id === "string" ? raw.user_id : null,
-              },
-              userId,
-            ),
-          },
+          { visible },
         ),
       };
     };
@@ -6968,6 +6946,7 @@ export const getMyAllocationDashboard = cache(
           strategy: {
             ...strategyRest,
             name: redactedName,
+            ...(visibleInDiscovery ? {} : { closed: true as const }),
             organization_name: redactedOrgName,
             // CONSTIT-02: derived provenance metadata (boolean/string only —
             // the raw verification + flags embeds are stripped above).

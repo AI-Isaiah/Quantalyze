@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef } from "react";
-import { createClient } from "@/lib/supabase/client";
 import { isComputedAnalytics } from "@/lib/closed-sets";
+import { readSyncStatus } from "@/lib/sync-status";
 import type { StrategyAnalytics } from "@/lib/types";
 
 /**
@@ -26,8 +26,8 @@ export type ComputationStatus = StrategyAnalytics["computation_status"];
  * - `schedule: number` → `setInterval` semantics (SyncProgress: 3000). Owns an
  *   attempt counter with an optional outer cap (`maxAttempts`, escalates on
  *   attempt N+1 BEFORE the query) and an optional missing-row grace window
- *   (`missingRowGracePolls`). Reads via `.single()`; a PGRST116 (0 rows) is the
- *   expected "row not yet created" case and a non-PGRST116 error is logged
+ *   (`missingRowGracePolls`). A clean read with no row is the
+ *   expected "row not yet created" case and a failed read is logged
  *   (NO consecutive-error escalation — the pinned asymmetry vs the wizard).
  *   Phase 167.2 / KCS-22: only a clean absent read, before any row was seen in
  *   this activation, can end the attempt at the grace boundary
@@ -36,8 +36,8 @@ export type ComputationStatus = StrategyAnalytics["computation_status"];
  *   self-stops (the parent flips `enabled` off).
  *
  * - `schedule: readonly number[]` → self-scheduling `setTimeout` that walks the
- *   backoff ladder and holds the final step (wizard: POLL_BACKOFF_MS). Reads via
- *   `.maybeSingle()`; a Supabase error-as-value OR a thrown read increments a
+ *   backoff ladder and holds the final step (wizard: POLL_BACKOFF_MS). An
+ *   error-as-value OR a thrown read increments a
  *   consecutive-error counter that escalates via `onError` at `maxConsecutiveErrors`
  *   (reset on any clean read). A CLEAN read that found NO ROW
  *   (`{data:null,error:null}`) is not a status: it consumes `missingRowGracePolls`
@@ -46,6 +46,11 @@ export type ComputationStatus = StrategyAnalytics["computation_status"];
  *   `onTerminal`; `"repoll"` continues the ladder (R2-5), `"done"` stops. The heavy
  *   composite/single-key arms + their `heavyFetchErrors` escalation stay OUT of the
  *   hook, inside the caller's `onTerminal` closure.
+ *
+ * Phase 305 (2026-12-23): both arms read through `readSyncStatus` (the owner-only
+ * GET /api/strategies/[id]/sync-status), no longer through the browser's Supabase
+ * client. It answers `{data, error}`; "no row" is `{data: null, error: null}` in
+ * both arms (it was PGRST116 from `.single()` in the interval arm).
  *
  * STAYS OUT of the hook (surface-specific): the wizard kickoff/WIZ-05 durability/
  * heavy arms/heavyFetchErrors/gate/sync-progress piggyback; SyncProgress's
@@ -78,7 +83,7 @@ export interface UseStrategySyncPollerOptions {
    *
    * Phase 167.2 / KCS-22: the INTERVAL arm escalates at this boundary only on
    * evidence that nothing was recorded — no row seen in this activation, and a
-   * clean read (error null, or PGRST116) at the boundary — and passes
+   * clean read (error null) at the boundary — and passes
    * `"missing_row"`. `SyncProgress` renders that as KCS22-NOROW ("… with nothing
    * recorded yet …"), a claim a failed read cannot support, so an erroring read
    * or an absent read after a row was seen runs to `maxAttempts` instead.
@@ -180,7 +185,7 @@ export function useStrategySyncPoller(opts: UseStrategySyncPollerOptions): void 
       let issuedSeq = 0;
       let appliedSeq = 0;
       // 167.2-REVIEW-SFH M-3: has any applied read in THIS activation been
-      // clean (error null, or PGRST116 = 0 rows)? A cap reached without one is
+      // clean (error null, with or without a row)? A cap reached without one is
       // reported as "unreadable", not "cap".
       let sawCleanRead = false;
 
@@ -193,21 +198,16 @@ export function useStrategySyncPoller(opts: UseStrategySyncPollerOptions): void 
         }
 
         const seq = ++issuedSeq;
-        const supabase = createClient();
-        const { data, error: pollErr } = await supabase
-          .from("strategy_analytics")
-          .select("computation_status, computation_error, computed_at, computation_error_job_id")
-          .eq("strategy_id", strategyId)
-          .single();
+        const { data, error: pollErr } = await readSyncStatus(strategyId);
         if (cancelled) return;
         // M-2: a response overtaken by a newer applied one is dropped whole.
         if (seq < appliedSeq) return;
         appliedSeq = seq;
-        if (!pollErr || pollErr.code === "PGRST116") sawCleanRead = true;
+        if (!pollErr) sawCleanRead = true;
 
-        // PGRST116 (0 rows via .single()) is the expected "row not yet created"
-        // case; log everything else (RLS regression / network / 5xx).
-        if (pollErr && pollErr.code !== "PGRST116") {
+        // A clean read with no row is the expected "row not yet created" case and
+        // carries no error; log every failed read (network / 401 / 429 / 5xx).
+        if (pollErr) {
           console.error(
             `[useStrategySyncPoller] strategy_analytics poll failed [strategy_id=${strategyId}]:`,
             pollErr.message,
@@ -218,19 +218,18 @@ export function useStrategySyncPoller(opts: UseStrategySyncPollerOptions): void 
         // A read with no row reports no status. Phase 167.2 / KCS-22: past the
         // grace boundary it ends the attempt as "missing_row" ONLY on evidence
         // that nothing was recorded: this activation has seen no row, and this
-        // read was clean (error null, or PGRST116 = 0 rows). The caller says
+        // read was clean (error null). The caller says
         // "nothing recorded yet" for that reason, and a failed read is not
         // evidence of absence, nor is an absent read after a row was seen, so
         // either one keeps polling and runs to the cap instead (UI-SPEC § State
         // matrix, the offline row). Lineage: any null-data read, erroring or
         // not, consumed grace and escalated here with no reason.
         if (!data) {
-          const cleanRead = !pollErr || pollErr.code === "PGRST116";
           if (
             missingRowGracePolls !== undefined &&
             attempts > missingRowGracePolls &&
             !sawRow &&
-            cleanRead
+            !pollErr
           ) {
             onErrorRef.current("missing_row");
           }
@@ -284,16 +283,11 @@ export function useStrategySyncPoller(opts: UseStrategySyncPollerOptions): void 
     async function poll() {
       if (stopped) return;
       try {
-        const supabase = createClient();
-        const { data: statusRow, error: statusError } = await supabase
-          .from("strategy_analytics")
-          .select("computation_status, computation_error")
-          .eq("strategy_id", strategyId)
-          .maybeSingle();
+        const { data: statusRow, error: statusError } = await readSyncStatus(strategyId);
 
         if (stopped) return;
 
-        // A Supabase error-as-value (RLS denial, transient 503) is NOT a genuine
+        // An error-as-value (a refused read, a transient 503) is NOT a genuine
         // `pending` row — treat it as a poll failure and let the counter escalate.
         if (statusError) {
           console.error(
@@ -315,9 +309,8 @@ export function useStrategySyncPoller(opts: UseStrategySyncPollerOptions): void 
         consecutiveErrors = 0;
 
         // STALE-01a / TWIN-3 — ABSENCE IS NOT A VALUE. `{data:null,error:null}`
-        // is PostgREST's answer for zero rows via `.maybeSingle()`: the read
-        // SUCCEEDED and found nothing (no analytics row yet, or the session's RLS
-        // read matched nothing). Neither fact is "the computation is queued", so
+        // is the answer for zero rows: the read SUCCEEDED and found nothing (no
+        // analytics row yet, or no such strategy of the caller's). Neither fact is "the computation is queued", so
         // no status is reported at all — this arm used to coerce it to "pending",
         // a value no writer ever wrote, which the loop then read back as
         // non-terminal and re-scheduled forever (PROD 2026-08-04: the job chain
@@ -333,7 +326,7 @@ export function useStrategySyncPoller(opts: UseStrategySyncPollerOptions): void 
             warnedAbsentRow = true;
             console.warn(
               `[useStrategySyncPoller] strategy_analytics read found NO ROW [strategy_id=${strategyId}] — ` +
-                `either no strategy_analytics row exists yet, or the session's RLS read matched nothing. ` +
+                `either no strategy_analytics row exists yet, or the strategy is not the signed-in user's. ` +
                 `Reporting no status (an absent row is not a computation state).`,
             );
           }
@@ -350,7 +343,7 @@ export function useStrategySyncPoller(opts: UseStrategySyncPollerOptions): void 
 
         consecutiveAbsentRows = 0;
 
-        const nextStatus = statusRow.computation_status as ComputationStatus;
+        const nextStatus = statusRow.computation_status;
         const nextError = statusRow.computation_error ?? null;
         onStatusRef.current(nextStatus, nextError);
 

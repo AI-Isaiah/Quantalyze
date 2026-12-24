@@ -14,8 +14,9 @@ migration at `supabase/migrations/20260418074935_bridge_outcome_cron.sql`.
 
 ## Overview
 
-- **What it does:** reads `bridge_outcomes` rows with `kind='allocated'` that are either
-  un-computed (`delta_30d IS NULL`) or explicitly marked for recompute (`needs_recompute=TRUE`),
+- **What it does:** reads `bridge_outcomes` rows with `kind='allocated'` that are un-computed
+  (`delta_30d IS NULL`), have a matured 90- or 180-day window that is still NULL, or are explicitly
+  marked for recompute (`needs_recompute=TRUE`),
   measures each one on the right series for its source (see "What it computes": a strategy's
   `strategy_analytics.returns_series`, or, for a holding decision, the allocator's derived account
   returns), and writes realized 30/90/180-day deltas plus, for the strategy branches, an in-window
@@ -41,6 +42,14 @@ runs on **Vercel Pro**; the cron-quota guardrail at
 *Vercel* crons, but bridge-outcome deltas live in pg_cron regardless of that
 headroom.
 
+## Match scores refresh after a run
+
+Each allocator with at least one window that went from NULL to a value in the run gets one
+`rescore_allocator` job (Phase 309, `20261224056500_outcome_batch_rescores_and_fills_windows.sql`;
+the step had been missing since `20260421154030`). A failed enqueue does not undo the outcomes: it is
+a WARNING in the Postgres log that names the SQLSTATE, and that allocator keeps its old scores until
+the next rescore.
+
 ## What it computes
 
 For each `bridge_outcomes` row where `kind='allocated'` AND `allocated_at IS NOT NULL`, the batch
@@ -61,6 +70,11 @@ delta_180d = equity_at(allocated_at + 180d) / equity_at(allocated_at) - 1
 - When the realized windows are not yet available (< 30 days of data since anchor), the
   function writes `estimated_delta_bps` + `estimated_days` for the D-12 Estimated label.
   The estimate fires when `days_elapsed ∈ [1, 29]`.
+- **Later windows fill in later runs** (Phase 309): the row is picked again while a matured 90- or
+  180-day window is NULL, written only when one fills, and a stored delta is kept unless
+  `needs_recompute = TRUE`.
+  An outcome whose decision was deleted (`former_match_decision_id` set) is not refilled: nothing on
+  the row says whether its stored 30-day result is the strategy's return or the account's.
 
 ### Voluntary-add branch (`match_decisions.kind = 'voluntary_add'`)
 
@@ -106,7 +120,8 @@ outcome Pending. A day whose return is -100% or worse compounds to -100%, not to
 - **Window of candidates.** `bridge_outcomes_allocated_at_check` admits an `allocated_at` only inside
   `[CURRENT_DATE - 365 days, CURRENT_DATE]` and PostgreSQL re-checks it on every UPDATE, so a holding
   row older than 365 days is not a candidate (touching it would abort the whole batch for every
-  allocator). The strategy and voluntary_add branches take the same window (fixed in the same
+  allocator; since `20261224056000` the check compares with the row's own creation day, so the batch
+  window is only an age limit). The strategy and voluntary_add branches take the same window (fixed in the same
   migration, `176-BRIDGE-CHECK-WINDOW-ABORT` in `TODOS.md`); a row older than 365 days keeps whatever basis
   it already had.
 - **Legacy table not read.** Nothing in the batch reads `allocator_equity_snapshots` or

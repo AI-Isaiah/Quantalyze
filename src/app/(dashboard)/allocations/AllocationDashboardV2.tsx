@@ -241,6 +241,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         : buildAllocatorPortfolioFactsheetPayload(equityDailyPoints, {
             allocatorId: props.allocator_id,
             portfolioName: portfolio?.name ?? "My allocation",
+            // The date of the curve this page draws, not of the older portfolio analytics row.
             computedAt: derivedCurveComputedAt,
             markets: activeVenues,
             startDate: equityDailyPoints[0]?.date ?? null,

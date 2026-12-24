@@ -419,40 +419,6 @@ describe("ShareableLink — share failures say what happened (Phase 208, D-05..D
     expect(((loggedErr() as { err: ShareMintError }).err).status).toBe(401);
   });
 
-  it("D-13: a fetch redirected to /login (the proxy's answer to a signed-out POST) is a 401, not 'try again'", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      redirected: true,
-      url: "https://example.test/login",
-      json: async () => {
-        throw new Error("html");
-      },
-    });
-    const text = await clickAndSettle();
-    expect(text).toContain(SIGNED_OUT);
-    expect(text).not.toMatch(/try again/i);
-    const err = (loggedErr() as { err: ShareMintError }).err;
-    expect(err).toBeInstanceOf(ShareMintError);
-    expect(err.status).toBe(401);
-    expect(writeText).not.toHaveBeenCalled();
-  });
-
-  it("a redirect to a path other than /login is not read as signed out", async () => {
-    fetchMock.mockResolvedValue({
-      ok: true,
-      status: 200,
-      redirected: true,
-      url: "https://example.test/elsewhere",
-      json: async () => {
-        throw new Error("html");
-      },
-    });
-    const text = await clickAndSettle();
-    expect(text).toContain(TRY_AGAIN);
-    expect(text).not.toContain(SIGNED_OUT);
-  });
-
   it("a 403 mint reads the shared non-revealing string, never 'try again'", async () => {
     fetchMock.mockResolvedValue({ ok: false, status: 403, json: async () => ({}) });
     const text = await clickAndSettle();
@@ -527,13 +493,13 @@ describe("ShareableLink — share failures say what happened (Phase 208, D-05..D
  * WHY: the private-link control on /strategies has to be a small bordered
  * secondary peer of StrategyActions, never the accent button, and the
  * discovery detail page (no size prop) has to stay on the md arm.
- * `sm` has no min-height of its own, so a coarse pointer still needs 44px.
+ * `sm` is compact for a mouse and 44px for a coarse pointer.
  */
 describe("ShareableLink — size (170-05)", () => {
   const MD_BUTTON =
-    "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50 disabled:pointer-events-none bg-white text-text-primary border border-border hover:bg-page min-h-[44px] px-4 py-2.5 text-body";
+    "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none bg-surface text-text-primary border border-border hover:bg-page min-h-[44px] px-4 py-2.5 text-body";
   const SM_BUTTON =
-    "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 disabled:opacity-50 disabled:pointer-events-none bg-white text-text-primary border border-border hover:bg-page px-3 py-1.5 text-caption pointer-coarse:min-h-[44px]";
+    "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none bg-surface text-text-primary border border-border hover:bg-page pointer-coarse:min-h-[44px] px-3 py-1.5 text-caption";
 
   function iconClass(button: HTMLElement): string {
     return button.querySelector("svg")?.getAttribute("class") ?? "";

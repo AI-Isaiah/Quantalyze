@@ -24,7 +24,7 @@ import type { DailyPrice, DailyReturn, FactsheetPayload } from "@/lib/factsheet/
 
 import { FactsheetProvider, useXRange } from "./factsheet-context";
 import { windowView } from "./basis-context";
-import { MetricsColumn, headlineBenchSource, isRangeWithheld } from "./MetricsColumn";
+import { MetricsColumn, headlineBenchSource, isRangeWithheld, yearRowLabel } from "./MetricsColumn";
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
 
@@ -173,6 +173,9 @@ const MAIN = "Main Metrics";
 const RETURNS = "Returns";
 const MAXDD = "Max Drawdown";
 
+/** The year row goes by the clock, so it is asked for by the rule and not by a fixed text. */
+const YEAR_ROW = yearRowLabel(build().strategyMetrics.end);
+
 /** Every benchmark cell the rail prints for the headline rows, as rendered text. */
 function headlineBenchCells(container: HTMLElement) {
   return {
@@ -183,7 +186,7 @@ function headlineBenchCells(container: HTMLElement) {
     sortino: bench(container, MAIN, "Sortino"),
     calmar: bench(container, MAIN, "Calmar"),
     month: firstBench(container, RETURNS),
-    ytd: bench(container, RETURNS, "Year-to-date"),
+    ytd: bench(container, RETURNS, YEAR_ROW),
     p3m: bench(container, RETURNS, "3 Month"),
     p6m: bench(container, RETURNS, "6 Month"),
     p1y: bench(container, RETURNS, "1 Year"),
@@ -313,14 +316,14 @@ function firstStrat(container: HTMLElement, title: string): string {
  * blank comparator, under a note that says the figures are withheld.
  */
 describe("a Withheld row: the strategy's trailing windows read the em-dash beside the benchmark's (WR-01)", () => {
-  const RETURNS_ROWS = ["Year-to-date", "3 Month", "6 Month", "1 Year"];
+  const RETURNS_ROWS = [YEAR_ROW, "3 Month", "6 Month", "1 Year"];
   const CUMULATIVE = "Cumulative Return Metrics";
 
   it("precondition: the same series on a clean row prints a finite figure in every one of those cells", () => {
     const { container } = mount(build());
     expect(firstStrat(container, RETURNS)).not.toBe(dash);
     for (const label of RETURNS_ROWS) expect(strat(container, RETURNS, label), label).not.toBe(dash);
-    for (const label of ["3 Month", "6 Month", "Year-to-date", "1 Year"]) {
+    for (const label of ["3 Month", "6 Month", YEAR_ROW, "1 Year"]) {
       expect(strat(container, CUMULATIVE, label), label).not.toBe(dash);
     }
   });
@@ -349,7 +352,7 @@ describe("a Withheld row: the strategy's trailing windows read the em-dash besid
     });
     if (!p) throw new Error("fixture must build");
     const { container } = mount({ ...p, activeComparator: "btc" });
-    for (const label of ["3 Month", "6 Month", "Year-to-date", "1 Year", "Since Inception", "CAGR"]) {
+    for (const label of ["3 Month", "6 Month", YEAR_ROW, "1 Year", "Since Inception", "CAGR"]) {
       expect(strat(container, CUMULATIVE, label), label).toBe(dash);
     }
     expect(firstStrat(container, CUMULATIVE)).toBe(dash);
@@ -505,7 +508,7 @@ describe("252: the options-cash-wallet cause withholds the headline benchmark ce
   it("the rendered rail: the strategy's trailing windows read the em-dash beside them", () => {
     const { container } = mount(build(OPTIONS));
     expect(firstStrat(container, RETURNS)).toBe(dash);
-    for (const label of ["Year-to-date", "3 Month", "6 Month", "1 Year"]) {
+    for (const label of [YEAR_ROW, "3 Month", "6 Month", "1 Year"]) {
       expect(strat(container, RETURNS, label), label).toBe(dash);
     }
   });

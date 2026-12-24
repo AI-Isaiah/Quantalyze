@@ -5,6 +5,8 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Modal } from "@/components/ui/Modal";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
+import { captureToSentry } from "@/lib/sentry-capture";
 import { RequestCallModal } from "@/app/(marketing)/for-quants/RequestCallModal";
 import { WizardChrome, WIZARD_STEPS_CSV } from "./WizardChrome";
 import {
@@ -21,6 +23,7 @@ import {
 } from "./steps/MetadataStep";
 import type { WizardErrorCode } from "@/lib/wizardErrors";
 import { canonicalizeExchangeList } from "@/lib/constants";
+import { assetClassForExchange } from "@/lib/closed-sets";
 import { SubmitStep } from "./steps/SubmitStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import { CsvUploadStep } from "./steps/CsvUploadStep";
@@ -177,6 +180,7 @@ interface CsvPreview {
   columns_detected: string[];
   first_rows: Record<string, unknown>[];
   last_rows: Record<string, unknown>[];
+  info_rules?: string[];
 }
 
 export function WizardClient({
@@ -225,8 +229,14 @@ export function WizardClient({
   // any resume overrides via setState, producing one extra paint for
   // resume scenarios. The first-paint markup is identical on SSR and
   // CSR, so React #418 cannot fire.
-  const [wizardSessionId, setWizardSessionId] = useState<string>(() =>
-    newWizardSessionId(),
+  // Phase 315: a multi-key draft keeps the token it was created under. Its next key is filed by
+  // that token, so a fresh one would start a second draft and leave this one behind.
+  const draftSessionId =
+    initialDraft && initialDraft.api_key_id === null
+      ? (initialDraft.wizard_session_id ?? null)
+      : null;
+  const [wizardSessionId, setWizardSessionId] = useState<string>(
+    () => draftSessionId ?? newWizardSessionId(),
   );
 
   /**
@@ -263,7 +273,8 @@ export function WizardClient({
     // belonging to a different key, so when both are present they name the same
     // key — and "Continue with this key" resolves onto that same draft through
     // the server's own idempotent reuse arm.
-    if (preselectKey) return "connect_key";
+    // Not on the CSV branch: it has no such step, so the page stayed empty (Phase 315).
+    if (preselectKey && source !== "csv") return "connect_key";
     // ⭐ THE DRAFT IS CONSULTED FIRST. Before Phase 154 the `source === "csv"`
     // short-circuit sat above this and returned "csv_upload" without ever
     // looking at `initialDraft` — so a CSV draft could never resume (the
@@ -388,6 +399,12 @@ export function WizardClient({
    */
   const [dedupedHeldOnly, setDedupedHeldOnly] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  // Phase 315: a refused delete closed the dialog, so the draft looked deleted.
+  const [deleteState, setDeleteState] = useState<"idle" | "busy" | "failed">("idle");
+  const closeDeleteDialog = () => {
+    setConfirmDelete(false);
+    setDeleteState("idle");
+  };
   const [requestCallOpen, setRequestCallOpen] = useState(false);
   const wizardStartFiredRef = useRef(false);
 
@@ -526,7 +543,7 @@ export function WizardClient({
         // gate. It is deliberately written to degrade rather than lie: anything it
         // cannot account for — including a condition the derivation grows later —
         // falls through to "other" instead of being mislabelled as a key refusal.
-        if (loaded?.wizardSessionId && !overrides.wizardSessionId) {
+        if (loaded?.wizardSessionId && !overrides.wizardSessionId && !draftSessionId) {
           let reason = "other";
           if ((loaded.source ?? "api") !== source) {
             reason = "source_mismatch";
@@ -559,7 +576,7 @@ export function WizardClient({
             `[wizard] session_id_not_restored: ${reason} — submitting under a fresh token`,
           );
         }
-        if (overrides.wizardSessionId) {
+        if (overrides.wizardSessionId && !draftSessionId) {
           setWizardSessionId(overrides.wizardSessionId);
         }
         // RT-3 — re-seat the burn alongside the session id it retired.
@@ -653,6 +670,8 @@ export function WizardClient({
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
       (event) => {
         if (event === "SIGNED_OUT") onSignedOut();
+        // The notice sends people to sign in in a new tab, and this tab hears of it.
+        if (event === "SIGNED_IN" || event === "TOKEN_REFRESHED") setSessionExpired(false);
       },
     );
     return () => {
@@ -731,8 +750,9 @@ export function WizardClient({
         // a CSV save, the CSV branch carries no key, and stamping a preselected
         // key here is what would let the gate strip a CSV burn.
         apiKeyId: null,
+      }).then((stored) => {
+        if (stored) setSavedAt(Date.now());
       });
-      setSavedAt(Date.now());
     }, NAME_AUTOSAVE_DEBOUNCE_MS);
     return () => clearTimeout(timer);
     // 164.2.1 — the payload above captures NOTHING key-related (it stamps a
@@ -933,6 +953,13 @@ export function WizardClient({
     });
   }, [step, strategyName, wizardSessionId]);
 
+  /** After a CSV step: the browser holds the only copy, so nothing is claimed unless it was stored. */
+  const noteCsvStep = (stored: boolean) => {
+    if (!stored) return;
+    setSavedAt(Date.now());
+    setToastKey((k) => k + 1);
+  };
+
   /**
    * ⚠️ Phase 164.2.1 / SESSIONID-FENCE — `keyId` IS A PARAMETER, NOT A CLOSURE
    * READ, and that is load-bearing rather than a style choice.
@@ -1108,13 +1135,23 @@ export function WizardClient({
       // 164.2.1 — `result.apiKeyId`, never the `apiKeyId` state: setApiKeyId
       // above has not been applied yet in this tick.
       persistPointer("sync_preview", result.strategyId, result.apiKeyId);
+      // The address may name another draft (`?draft=`): one that could not be opened, or one
+      // this connect left. A reload must come back to the draft that is on screen.
+      const addressDraft = searchParams.get("draft");
+      if (!isContribution && addressDraft !== null && addressDraft !== result.strategyId) {
+        window.history.replaceState(
+          null,
+          "",
+          `/strategies/new/wizard?draft=${encodeURIComponent(result.strategyId)}`,
+        );
+      }
       trackForQuantsEventClient("wizard_step_complete_1", {
         wizard_session_id: wizardSessionId,
         strategy_id: result.strategyId,
         exchange: result.exchange,
       });
     },
-    [wizardSessionId, persistPointer, strategyId],
+    [wizardSessionId, persistPointer, strategyId, searchParams, isContribution],
   );
 
   const handleSyncComplete = useCallback(
@@ -1207,6 +1244,7 @@ export function WizardClient({
       return;
     }
 
+    setDeleteState("busy");
     trackForQuantsEventClient("wizard_delete_draft", {
       wizard_session_id: wizardSessionId,
       strategy_id: strategyId,
@@ -1229,6 +1267,7 @@ export function WizardClient({
           // 109 manager-guarded /strategies route.
           clearWizardState();
           setConfirmDelete(false);
+          setDeleteState("idle");
           setShowResumeBanner(false);
           if (isContribution) onClose?.();
           else router.push("/strategies");
@@ -1243,14 +1282,29 @@ export function WizardClient({
         setSyncSnapshot(null);
         setMetadataDraft(null);
         setConfirmDelete(false);
+        setDeleteState("idle");
         setShowResumeBanner(false);
+        // The address may still name the deleted draft (`?draft=`), and a reload would
+        // look for it instead of the new one.
+        if (!isContribution) {
+          window.history.replaceState(
+            null,
+            "",
+            `/strategies/new/wizard${source === "csv" ? "?source=csv" : ""}`,
+          );
+        }
       } else {
         console.error("[wizard] delete draft failed:", res.status, await res.text().catch(() => ""));
-        setConfirmDelete(false);
+        if (res.status !== 401) {
+          captureToSentry(new Error(`wizard draft delete answered ${res.status}`), {
+            tags: { area: "wizard-delete-draft" },
+          });
+        }
+        setDeleteState("failed");
       }
     } catch (err) {
       console.error("[wizard] delete draft threw:", err);
-      setConfirmDelete(false);
+      setDeleteState("failed");
     }
   }, [strategyId, wizardSessionId, source, router, isContribution, onClose]);
 
@@ -1354,7 +1408,7 @@ export function WizardClient({
         currentStep={step}
         savedAt={savedAt}
         canDelete={Boolean(strategyId)}
-        onDeleteDraft={() => setConfirmDelete(true)}
+        onDeleteDraft={handleStartFresh}
         onRequestCall={handleOpenRequestCall}
         toastKey={toastKey}
         steps={source === "csv" ? WIZARD_STEPS_CSV : undefined}
@@ -1368,14 +1422,16 @@ export function WizardClient({
       >
         {sessionExpired && (
           <div className="mb-4 rounded-md border border-border bg-page px-3 py-2 text-caption text-text-secondary">
-            Your session expired. Your draft is saved.{" "}
+            Your session expired. To keep what you entered, sign in in the new tab, then continue here.{" "}
             <a
-              href="/login?next=/strategies/new/wizard"
+              href={`/login?next=${encodeURIComponent(
+                `/strategies/new/wizard${source === "csv" ? "?source=csv" : strategyId ? `?draft=${strategyId}` : ""}`,
+              )}`}
+              target="_blank"
               className="font-medium text-accent underline-offset-4 hover:underline"
             >
               Sign in again
-            </a>{" "}
-            to continue.
+            </a>
           </div>
         )}
 
@@ -1415,7 +1471,9 @@ export function WizardClient({
         {showResumeBanner && initialDraft && (
           <div className="mb-4 rounded-md border border-border bg-white px-4 py-3">
             <p className="text-body font-medium text-text-primary">
-              We saved your progress.
+              {initialDraft.name
+                ? `We saved your progress on "${initialDraft.name}".`
+                : "We saved your progress."}
             </p>
             <p className="mt-1 text-caption text-text-muted">
               {resumeBannerBody({
@@ -1466,6 +1524,7 @@ export function WizardClient({
               // frozen WizardClient.test.tsx passes unmodified).
               <MultiKeyConnectStep
                 wizardSessionId={wizardSessionId}
+                csvCard={!isContribution}
                 onSuccess={handleConnectSuccess}
                 draftStrategyId={strategyId}
                 // Phase 94.1 / F2 — dirty signal gates forward stepper jumps.
@@ -1541,7 +1600,7 @@ export function WizardClient({
                   //     honest: the draft IS current state, and the neutral
                   //     dedup strip (WIZCONT-02) says so on screen.
                   //   · DIFFERENT key ⇒ the normal create path runs. The old
-                  //     draft ages into the existing ≥7-day nightly sweep or the
+                  //     draft ages into the existing 30-day nightly sweep or the
                   //     user's own explicit delete.
                   //     ⛔ CORRECTED 2026-11-14 (213 KEYFLOW, CR-02) — the
                   //     DIFFERENT-key bullet above is FALSE at HEAD. The F6
@@ -1576,6 +1635,13 @@ export function WizardClient({
                 initial={metadataDraft}
                 detectedMarkets={syncSnapshot.detectedMarkets}
                 detectedExchange={syncSnapshot.exchange}
+                // 311 D-11 — what finalize-wizard stores: a composite is crypto, a
+                // single key takes its venue's class.
+                serverAssetClass={
+                  syncSnapshot.composite
+                    ? "crypto"
+                    : assetClassForExchange(syncSnapshot.exchange)
+                }
                 // Phase 150 / OWN-03 (D-01, D-07) — the capital question is
                 // asked on the allocator key-add surface, where "whose capital
                 // is behind this key" is a question the person actually knows
@@ -1716,9 +1782,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName: payload.strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1739,9 +1803,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onContinue={() => {
                   setStep("csv_metadata");
@@ -1753,9 +1815,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1772,6 +1832,7 @@ export function WizardClient({
                 initial={csvMetadataDraft}
                 detectedMarkets={[]}
                 detectedExchange={null}
+                serverAssetClass={null}
                 onComplete={(draft) => {
                   setCsvMetadataDraft(draft);
                   // Phase 53 / APPLY-02: advance to the read-only review recap
@@ -1785,9 +1846,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onBack={() => {
                   setStep("csv_preview");
@@ -1798,9 +1857,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1830,9 +1887,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onBack={() => {
                   setStep("csv_metadata");
@@ -1843,9 +1898,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onEdit={(owningStep) => {
                   setStep(owningStep);
@@ -1856,9 +1909,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
               />
             )}
@@ -1894,9 +1945,7 @@ export function WizardClient({
                     source: "csv",
                     strategyName,
                     apiKeyId: null,
-                  });
-                  setSavedAt(Date.now());
-                  setToastKey((k) => k + 1);
+                  }).then(noteCsvStep);
                 }}
                 onSubmitted={(finalStrategyId) => {
                   trackForQuantsEventClient("wizard_submit_success", {
@@ -1925,19 +1974,38 @@ export function WizardClient({
 
       <Modal
         open={confirmDelete}
-        onClose={() => setConfirmDelete(false)}
+        onClose={closeDeleteDialog}
+        busy={deleteState === "busy"}
         title="Delete this draft?"
       >
         <p className="text-body text-text-secondary">
-          Your draft and its linked API key will be removed. You will start over
-          from step 1.
+          Your draft will be removed. Any API key in it is removed too, unless
+          you connected it before this draft, another strategy uses it, we have
+          stored positions for it, or the draft uses key windows. You will start
+          over from step 1.
         </p>
+        {deleteState === "failed" && (
+          <div className="mt-3">
+            <FormError>
+              We could not confirm that the draft was deleted. If you are signed
+              out, sign in again in another tab, then try again.
+            </FormError>
+          </div>
+        )}
         <div className="mt-4 flex justify-end gap-3">
-          <Button variant="secondary" onClick={() => setConfirmDelete(false)}>
+          <Button
+            variant="secondary"
+            onClick={closeDeleteDialog}
+            disabled={deleteState === "busy"}
+          >
             Cancel
           </Button>
-          <Button variant="danger" onClick={handleDeleteDraft}>
-            Delete draft
+          <Button
+            variant="danger"
+            onClick={handleDeleteDraft}
+            disabled={deleteState === "busy"}
+          >
+            {deleteState === "busy" ? "Deleting…" : "Delete draft"}
           </Button>
         </div>
       </Modal>

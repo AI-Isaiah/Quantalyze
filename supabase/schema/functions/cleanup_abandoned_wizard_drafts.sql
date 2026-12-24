@@ -2,95 +2,108 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261221120000_key_lifecycle_tombstone.sql
--- ==========================================================================
--- STEP 15 (plan 05, KEY-02, CONTEXT [C8, OQ-4]): cleanup_abandoned_wizard_drafts tombstones a key with history
--- ==========================================================================
--- Re-based on its only definition, 20260713120000 (CLEAN-01 + CLEAN-02): steps 1 and 2 and the three NOT EXISTS
--- clauses of step 3 are byte-identical; signature, attributes (SECURITY DEFINER, search_path public,
--- pg_catalog, lock_timeout 3s) and ACL are as shipped. ADDED: (a) step 3's hard delete also excludes keys that
--- carry a history; (b) a new step 4 tombstones, through the private writer, every candidate that passes the same
--- three clauses AND carries a history. swept_keys counts both (credentials removed either way). The sweep still
--- sets no sanitize signal and reuses no other sweep function (test_cleanup_orphaned_api_keys_sweep.sql reads this
--- body's source for both, so neither name may appear in it, comments included). It enqueues no compose: the cron
--- has no caller identity and the 00:40 UTC recompute reads the departure.
--- The tombstone step locks each candidate FOR UPDATE. An attach that arrives AFTER the lock (it takes the foreign
--- key's share lock) waits and then meets the tombstone refusal of the link triggers. An attach that already held
--- its share lock BEFORE the cursor reached the row has linked the key by the time the lock is granted, and the
--- cursor's own probes ran on the older snapshot, so the loop re-reads the link and the holdings in a NEW
--- statement (a fresh snapshot, taken after the lock) before it tombstones. The attach-after-lock order is REASONED, NOT
--- MEASURED: one session cannot interleave two backends. The attach-before-lock order IS reproduced in one session, by
--- KD-SWEEP-CRON-RECHECK-LINK: a test-local trigger links the second candidate when the first is tombstoned, which the
--- cursor's snapshot cannot see, so only the strategy-link re-check spares it (its twin removes that call alone; the
--- holdings half of the re-check is pinned by the holdings reader census). KD-SWEEP-CRON-SPARE-* hold the step-4
--- probes, each with a layered twin that removes the cursor clause and the matching re-check together, and
--- KD-SWEEP-CRON-NOHIST-* hold step 3's three probes on keys without a history.
-CREATE OR REPLACE FUNCTION public.cleanup_abandoned_wizard_drafts()
-  RETURNS TABLE(deleted_drafts int, swept_keys int)
+-- source migration: 20261224056200_blocked_draft_does_not_stop_the_sweep.sql
+CREATE FUNCTION public.cleanup_abandoned_wizard_drafts()
+  RETURNS TABLE(deleted_drafts int, swept_keys int, blocked_drafts uuid[], stopped_early boolean)
   LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_catalog
   SET lock_timeout = '3s'
+  SET enable_seqscan = off
 AS $$
 DECLARE v_candidate_keys uuid[];
-  v_tomb_key uuid;
+  v_key uuid;
+  v_drafts uuid[];
+  v_edited uuid[];
+  v_draft record;
+  v_started timestamptz := clock_timestamp();
 BEGIN
-  -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys.
+  -- 0. Choose the drafts of this run, at most 50 per owner, at random: the first of every owner, then the second ones, each round in
+  --    random order. Then lock them. A save that holds one is waited for, and steps 1 and 2, new statements with a fresh
+  --    snapshot, then see what it wrote.
+  SELECT array_agg(c.id ORDER BY c.nth_of_owner, random()) INTO v_drafts FROM (
+    SELECT s.id, row_number() OVER (PARTITION BY s.user_id ORDER BY random()) AS nth_of_owner FROM strategies s
+     WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL AND s.draft_edited_at < now() - interval '30 days'
+    ) c
+     WHERE c.nth_of_owner <= 50;
+  PERFORM 1 FROM strategies s WHERE s.id = ANY(v_drafts) ORDER BY s.id FOR UPDATE;
+
+  -- 1. Capture composite member key ids BEFORE the CASCADE removes strategy_keys. In both steps a key is a candidate only
+  --    when it is NOT OLDER than the draft: a key that was connected before the draft is the owner's account, not a
+  --    leftover of the draft. A key created with its draft has the same created_at (one transaction), so it still is one.
+  --    This may name a key of a draft that step 2 keeps; step 3 then finds it in use.
   SELECT array_agg(DISTINCT sk.api_key_id)
     INTO v_candidate_keys
     FROM strategy_keys sk
     JOIN strategies s ON s.id = sk.strategy_id
-   WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
-     AND s.created_at < now() - interval '7 days';
+    JOIN api_keys k ON k.id = sk.api_key_id AND k.created_at >= s.created_at
+   WHERE sk.strategy_id = ANY(v_drafts) AND s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
+     AND s.draft_edited_at < now() - interval '30 days';
 
-  -- 2. Atomic single DELETE of the drafts; RETURNING adds single-key api_key_ids.
-  WITH doomed AS (
-    DELETE FROM strategies
-     WHERE source='wizard' AND status='draft' AND review_note IS NULL
-       AND created_at < now() - interval '7 days'
-     RETURNING id, api_key_id
-  )
-  SELECT count(*)::int,
-         COALESCE(v_candidate_keys, '{}') || COALESCE(array_remove(array_agg(api_key_id), NULL), '{}')
-    INTO deleted_drafts, v_candidate_keys
-    FROM doomed;
-
-  -- 3. Reference-complete, RESTRICT-safe sweep (published-composite guard never fires:
-  --    the NOT EXISTS strategy_keys clause is a strict superset of the guard's
-  --    published-only protected set).
-  --    Phase 294: a key that carries a book history is NOT hard-deleted here; step 4 tombstones it.
-  WITH swept AS (
-    DELETE FROM api_keys k
-     WHERE k.id = ANY(v_candidate_keys)
-       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)
-       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)
-       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)
-       AND NOT public._api_key_has_history(k.id)
-     RETURNING 1
-  )
-  SELECT count(*)::int INTO swept_keys FROM swept;
-
-  -- 4. Phase 294 (KEY-02, CONTEXT [C8, OQ-4]): the candidates that passed the same three clauses but carry a
-  --    history are tombstoned, never erased. The private writer is a no-op on a tombstone, so only keys it
-  --    changed are counted.
-  FOR v_tomb_key IN
-    SELECT k.id
-      FROM api_keys k
-     WHERE k.id = ANY(v_candidate_keys)
-       AND k.deleted_at IS NULL
-       AND NOT EXISTS (SELECT 1 FROM strategies        s  WHERE s.api_key_id  = k.id)
-       AND NOT EXISTS (SELECT 1 FROM strategy_keys     sk WHERE sk.api_key_id = k.id)
-       AND NOT EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = k.id)
-       AND public._api_key_has_history(k.id)
-       FOR UPDATE OF k
+  -- 2. Delete the drafts one by one, each on its own savepoint, and add their single keys. A draft is abandoned when nothing
+  --    in it changed for 30 days: not the row (draft_edited_at, NULL for a strategy that was ever submitted), not its key
+  --    windows (set_wizard_composite_members writes new strategy_keys rows on every save), and, for a composite draft, no
+  --    new key of its owner (add_wizard_composite_key leaves no other trace).
+  --    A row that still names the draft through a foreign key without ON DELETE refuses the delete. That draft is kept and
+  --    named in blocked_drafts, and the others go on. Step 3 finds its key in use. An error of another class ends the run.
+  --    The call has a statement timeout, and passing it would roll back the drafts of all owners. Hence the 4 seconds, and
+  --    query_canceled: a draft that is too heavy to delete is kept and named too.
+  --    The drafts with new key windows are read once, into a list. Asked per draft, the same question read all of strategy_keys
+  --    for each of them.
+  SELECT array_agg(DISTINCT m.strategy_id) INTO v_edited FROM strategy_keys m
+   WHERE m.strategy_id = ANY(v_drafts) AND m.created_at >= now() - interval '30 days';
+  deleted_drafts := 0;
+  blocked_drafts := '{}';
+  stopped_early := false;
+  FOR v_draft IN
+    SELECT s.id, s.api_key_id, s.created_at
+      FROM unnest(v_drafts) WITH ORDINALITY AS c(id, turn)
+      JOIN strategies s ON s.id = c.id
+     WHERE s.source='wizard' AND s.status='draft' AND s.review_note IS NULL
+       AND s.draft_edited_at < now() - interval '30 days'
+       AND s.id <> ALL(COALESCE(v_edited, '{}'))
+       AND (s.api_key_id IS NOT NULL OR NOT EXISTS (SELECT 1 FROM api_keys n WHERE n.user_id = s.user_id AND n.created_at >= now() - interval '30 days'))
+     ORDER BY c.turn
   LOOP
-    -- Re-probe after the row lock: the cursor's probes ran on the pre-lock snapshot, so a key an attach linked
-    -- while the lock waited is spared here, not tombstoned.
-    IF public._api_key_feeds_strategy(v_tomb_key)
-       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_tomb_key) THEN
-      CONTINUE;
+    IF deleted_drafts + cardinality(blocked_drafts) > 0 AND clock_timestamp() > v_started + interval '4 seconds' THEN
+      stopped_early := true;
+      EXIT;
     END IF;
-    IF public._tombstone_api_key(v_tomb_key) THEN
-      swept_keys := swept_keys + 1;
+    BEGIN
+      DELETE FROM strategies WHERE id = v_draft.id;
+      v_candidate_keys := COALESCE(v_candidate_keys, '{}') || ARRAY(
+        SELECT k.id FROM api_keys k WHERE k.id = v_draft.api_key_id AND k.created_at >= v_draft.created_at);
+      deleted_drafts := deleted_drafts + 1;
+    EXCEPTION WHEN integrity_constraint_violation THEN
+      blocked_drafts := blocked_drafts || v_draft.id;
+    WHEN query_canceled THEN
+      blocked_drafts := blocked_drafts || v_draft.id;
+      stopped_early := true;
+      EXIT;
+    END;
+  END LOOP;
+
+  -- 3. Sweep the candidate keys one by one, in id order: skip a key that is in use, LOCK the row of any other, check it
+  --    AGAIN, then remove it. A link (strategies.api_key_id or a strategy_keys row) and a holdings row each take a share
+  --    lock on the key row, so one still in flight makes the lock wait, and the second check, a new statement with a fresh
+  --    snapshot, sees it once it has committed. The first check only keeps the sweep from locking a key it would keep. A
+  --    key with a book history is tombstoned, never erased (Phase 294, KEY-02); one without is hard-deleted. A tombstone
+  --    is left as it is. Each key is locked by its own statement: a FOR UPDATE cursor over all of them silently drops a
+  --    row that an earlier delete in this loop changed (account_shared_with_api_key_id is ON DELETE SET NULL).
+  swept_keys := 0;
+  FOR v_key IN
+    SELECT DISTINCT c FROM unnest(v_candidate_keys) AS c ORDER BY c
+  LOOP
+    CONTINUE WHEN public._api_key_feeds_strategy(v_key)
+       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);
+    PERFORM 1 FROM api_keys k WHERE k.id = v_key AND k.deleted_at IS NULL FOR UPDATE OF k;
+    CONTINUE WHEN NOT FOUND;
+    CONTINUE WHEN public._api_key_feeds_strategy(v_key)
+       OR EXISTS (SELECT 1 FROM allocator_holdings h WHERE h.api_key_id = v_key);
+    IF public._api_key_has_history(v_key) THEN
+      PERFORM public._tombstone_api_key(v_key);
+    ELSE
+      DELETE FROM api_keys WHERE id = v_key;
     END IF;
+    swept_keys := swept_keys + 1;
   END LOOP;
   RETURN NEXT;
 END $$;

@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { PageHeader } from "@/components/layout/PageHeader";
-import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/Button";
 import { Card } from "@/components/ui/Card";
 import { StrategyActions } from "@/components/strategy/StrategyActions";
 import { ShareableLink } from "@/components/strategy/ShareableLink";
@@ -48,7 +49,7 @@ import {
   shapeRowAnalytics,
 } from "@/lib/queries";
 import { extractAnalytics, formatDay } from "@/lib/utils";
-import type { Strategy } from "@/lib/types";
+import type { OwnerStrategy, Strategy } from "@/lib/types";
 import {
   KCS12_MINT_B_LEAD,
   KCS12_PUBLIC_LEAD,
@@ -68,7 +69,6 @@ import {
 import { withPublishedOrOwner } from "@/lib/visibility";
 import { PendingIntros } from "@/components/strategy/PendingIntros";
 import { readAllPages } from "@/lib/read-all-pages";
-import Link from "next/link";
 import { ContactPointerText } from "@/components/contact/ContactPointerText";
 import { contactHref } from "@/lib/contact";
 import { redirect } from "next/navigation";
@@ -120,12 +120,12 @@ interface StrategyKeyMemberRow {
 
 /**
  * Phase 170.7 — one row of the owner list read: the `strategies` row
- * (Phase 297: the public projection plus `api_key_id`, owner-scoped; `aum` is merged from the
+ * (Phase 297: the owner projection plus `api_key_id`, owner-scoped; `aum` is merged from the
  * gated read) plus the columns the page itself reads, and the
  * ranking embed as `unknown` (postgrest-js cannot type the `->-1->>` alias, so
  * the result is cast the way `getMyStrategies` casts it).
  */
-type OwnerListRow = Strategy & {
+type OwnerListRow = OwnerStrategy & {
   review_note: string | null;
   source: string;
   strategy_analytics: unknown;
@@ -479,7 +479,10 @@ function captureProbeThrows(throws: readonly unknown[]): void {
  * `searchParams` is a Promise in Next 16.
  */
 interface StrategiesPageProps {
-  searchParams: Promise<{ wizard_submitted?: string | string[] }>;
+  searchParams: Promise<{
+    wizard_submitted?: string | string[];
+    strategy_saved?: string | string[];
+  }>;
 }
 
 // 170.1.1 D-06: distinct from /my-strategies ("My strategies" tab title, "My Strategies" H1).
@@ -489,7 +492,7 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // D-07 / T-170.1-19: only the exact string "1" shows the status line. The
   // value is compared and never echoed, so a forged param can show only the
   // fixed sentence. An array (`?wizard_submitted=1&wizard_submitted=1`) is not "1".
-  const { wizard_submitted } = await searchParams;
+  const { wizard_submitted, strategy_saved } = await searchParams;
   const justSubmitted = wizard_submitted === "1";
 
   const supabase = await createClient();
@@ -566,17 +569,36 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // column, `aum` included, and once the PR-3 revoke narrows that column's grant the whole
   // read answers 42501 for the owner. The columns are the public projection plus the
   // owner's `api_key_id`; the owner's `aum` arrives through the gated read below.
+  // Phase 305 (2026-12-23): `review_note` is not in this select. It comes from the
+  // service-role read below, which serves the list and the draft banner.
   const ownerList = supabase
     .from("strategies")
     .select(`${STRATEGY_PUBLIC_COLUMNS}, api_key_id, strategy_analytics (${CATEGORY_RANKING_ANALYTICS_COLUMNS})`)
     .eq("user_id", user.id);
-  const { data: listData, error: strategiesError } = await (
+  const { data: listData, error: listError } = await (
     isManager ? ownerList.or("source.neq.wizard,status.neq.draft") : ownerList
   ).order("created_at", { ascending: false });
+  // Phase 305: the review notes, on the service-role client. RLS does not apply to it, so
+  // `.eq("user_id", user.id)` is the ONLY tenant gate and must stay. A failed notes read
+  // makes the list unreadable, as it did when the note was in the list's own select:
+  // a row must not silently lose its review feedback.
+  const { data: noteRows, error: notesError } = await createAdminClient()
+    .from("strategies")
+    .select("id, review_note")
+    .eq("user_id", user.id)
+    .not("review_note", "is", null);
+  const strategiesError = listError ?? notesError;
+  const reviewNoteById = new Map(
+    ((noteRows ?? []) as { id: string; review_note: string }[]).map((r) => [r.id, r.review_note]),
+  );
   // The cast is type-only: the `->-1->>` alias in the allowlist defeats
   // postgrest-js's select parser (RESEARCH Pitfall 4). `null` stays `null`, so
   // the unreadable arm below still sees a missing rows array.
-  const strategies = listData as unknown as OwnerListRow[] | null;
+  const strategies =
+    (listData as unknown as OwnerListRow[] | null)?.map((s) => ({
+      ...s,
+      review_note: reviewNoteById.get(s.id) ?? null,
+    })) ?? null;
   // 167.2-REVIEW-SFH H-1: a failed list read is NOT "no strategies". The
   // KCS-12 analytics embed added new ways for this one query to fail whole (a
   // column grant revoked on `computation_status`, an ambiguous embed), and the
@@ -607,17 +629,30 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // invariant while closing the dogfood UX gap (2026-05-21).
   // Manager and `both` only (CD-10): an allocator-only viewer has no banner, so
   // the read is not made at all rather than made and thrown away.
-  const { data: wizardDraft } = isManager
+  //
+  // Phase 315: every draft, not only the newest. A manager with two rejected
+  // strategies saw the feedback for one, and nothing said the other existed.
+  const { data: draftRows, error: draftsError } = isManager
     ? await supabase
         .from("strategies")
-        .select("id, name, created_at, review_note")
+        .select("id, name, created_at")
         .eq("user_id", user.id)
         .eq("source", "wizard")
         .eq("status", "draft")
         .order("created_at", { ascending: false })
-        .limit(1)
-        .maybeSingle()
-    : { data: null };
+        .limit(20)
+    : { data: null, error: null };
+  if (draftsError) {
+    console.error("[strategies/page] wizard draft read failed", draftsError.message);
+    captureToSentry(new Error(draftsError.message), {
+      tags: { route: "strategies/page", stage: "wizard-drafts" },
+    });
+  }
+  // Feedback waiting for an answer comes first. No banner when the notes read failed: a
+  // rejected draft must not show as a plain resume.
+  const wizardDrafts = (notesError ? [] : (draftRows ?? []))
+    .map((d) => ({ ...d, review_note: reviewNoteById.get(d.id) ?? null }))
+    .sort((a, b) => Number(Boolean(b.review_note)) - Number(Boolean(a.review_note)));
 
   // M-0255: a rejected wizard draft is the SAME hidden row (source='wizard',
   // status='draft') but with review_note set by the admin reject path. The
@@ -626,7 +661,6 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // surfaced (and the cleanup cron would CASCADE-delete it). Surface it here in
   // the banner instead, preserving the StrategyForm-routing safety invariant
   // (the Resume CTA targets the wizard, which understands wizard state).
-  const wizardDraftRejected = Boolean(wizardDraft?.review_note);
 
   const strategyIds = strategies?.map((s) => s.id) ?? [];
 
@@ -1492,8 +1526,11 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
             <StrategyActions
               strategyId={s.id}
               status={s.status}
-              hasApiKey={!!s.api_key_id}
-              hasData={!!s.api_key_id}
+              // A multi-key strategy has members and no key of its own, and a CSV
+              // strategy has neither: both hold data. A member read that failed
+              // is not proof of "no data", so it does not close the gate.
+              hasApiKey={(feedingKeyIdsByStrategy.get(s.id) ?? []).length > 0}
+              hasData={s.source === "csv" || membersReadFailed}
             />
           </>
         ) : undefined,
@@ -1519,9 +1556,7 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
           isManager ? (
             // Phase 200 D-12: the manager's ONE entry point to add a strategy,
             // straight to the wizard (`/strategies/new` is only a redirect now).
-            <Link href="/strategies/new/wizard">
-              <Button>Add a strategy</Button>
-            </Link>
+            <ButtonLink href="/strategies/new/wizard">Add a strategy</ButtonLink>
           ) : undefined
         }
       />
@@ -1544,6 +1579,25 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
         </p>
       )}
 
+      {/* Phase 315: the edit form lands here, and nothing said that it had saved. */}
+      {strategy_saved === "1" && (
+        <p
+          role="status"
+          className="mb-4 border border-border bg-surface px-4 py-3 text-small text-text-primary"
+        >
+          Your changes are saved.
+        </p>
+      )}
+
+      {draftsError && (
+        <p className="mb-4 text-sm text-text-secondary">
+          <DegradeLine
+            id="strategies.drafts-unreadable"
+            segments={degradeSegments("strategies.drafts-unreadable", undefined)}
+          />
+        </p>
+      )}
+
       {isManager && introsUnreadable && (
         <p
           data-testid="strategies-intros-unreadable"
@@ -1560,56 +1614,51 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
         <PendingIntros requests={introRequests as Parameters<typeof PendingIntros>[0]["requests"]} />
       )}
 
-      {isManager && wizardDraft && (
-        <Card
-          data-testid="wizard-draft-resume-banner"
-          data-rejected={wizardDraftRejected ? "true" : "false"}
-          // 2026-10-09 Phase 170.7 D-08: review feedback is recoverable -> amber (DESIGN.md colour gate)
-          className={
-            wizardDraftRejected
-              ? "mb-3 border-warning/40 bg-warning/5"
-              : "mb-3 border-accent/40 bg-accent/5"
-          }
-        >
-          <div className="flex items-center justify-between gap-3">
-            <div className="flex-1 min-w-0">
-              {wizardDraftRejected ? (
-                <>
-                  <p className="text-sm font-medium text-text-primary">
-                    Your strategy submission was sent back for changes.
-                  </p>
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    {wizardDraft.name
-                      ? `"${wizardDraft.name}" needs revisions before it can be published.`
-                      : "Your draft needs revisions before it can be published."}
-                  </p>
-                  {/* No fill, no padding of its own: it sits on the shell's single
-                      bg-warning/5 layer (4.68:1); a second layer is 4.39:1 (AD-06). */}
+      {wizardDrafts.map((draft) => {
+        const rejected = Boolean(draft.review_note);
+        return (
+          <Card
+            key={draft.id}
+            data-testid="wizard-draft-resume-banner"
+            data-rejected={rejected ? "true" : "false"}
+            // 2026-10-09 Phase 170.7 D-08: review feedback is recoverable -> amber (DESIGN.md colour gate)
+            className={
+              rejected
+                ? "mb-3 border-warning/40 bg-warning/5"
+                : "mb-3 border-accent/40 bg-accent/5"
+            }
+          >
+            <div className="flex flex-col items-start gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                <p className="text-sm font-medium text-text-primary">
+                  {rejected
+                    ? "Your strategy submission was sent back for changes."
+                    : "You have an unfinished strategy draft."}
+                </p>
+                <p className="mt-0.5 text-xs text-text-muted">
+                  {rejected
+                    ? draft.name
+                      ? `"${draft.name}" needs revisions before it can be published.`
+                      : "Your draft needs revisions before it can be published."
+                    : draft.name
+                      ? `"${draft.name}" — started ${formatDay(draft.created_at)}. Drafts expire after 30 days.`
+                      : `Started ${formatDay(draft.created_at)}. Drafts expire after 30 days.`}
+                </p>
+                {/* No fill, no padding of its own: it sits on the shell's single
+                    bg-warning/5 layer (4.68:1); a second layer is 4.39:1 (AD-06). */}
+                {rejected && (
                   <p className="mt-2 text-xs text-warning">
-                    Review feedback: {wizardDraft.review_note}
+                    Review feedback: {draft.review_note}
                   </p>
-                </>
-              ) : (
-                <>
-                  <p className="text-sm font-medium text-text-primary">
-                    You have an unfinished strategy draft.
-                  </p>
-                  <p className="mt-0.5 text-xs text-text-muted">
-                    {wizardDraft.name
-                      ? `"${wizardDraft.name}" — started ${formatDay(wizardDraft.created_at)}. Drafts expire after 30 days.`
-                      : `Started ${formatDay(wizardDraft.created_at)}. Drafts expire after 30 days.`}
-                  </p>
-                </>
-              )}
+                )}
+              </div>
+              <ButtonLink size="sm" href={`/strategies/new/wizard?draft=${draft.id}`}>
+                {rejected ? "Revise & resubmit" : "Resume draft"}
+              </ButtonLink>
             </div>
-            <Link href="/strategies/new/wizard">
-              <Button size="sm">
-                {wizardDraftRejected ? "Revise & resubmit" : "Resume draft"}
-              </Button>
-            </Link>
-          </div>
-        </Card>
-      )}
+          </Card>
+        );
+      })}
 
       {/* UI-SPEC read-failure order: the list read's own card replaces the table
           below; this line is the placeholder-key read's. One muted line, above
@@ -1640,20 +1689,20 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
       ) : !hasRows ? (
         // Phase 199 plan 10 (D-02): the empty state is the role's own. It is an
         // ACCOUNT-STATE claim ("you have nothing"), so a failed placeholder-key
-        // read (T-199-25) renders neither it nor a table: the line above is the
+        // read (T-199-25) or draft read (Phase 315) renders neither it nor a table: the line above is the
         // whole degraded surface.
-        placeholderKeysUnreadable ? null : isManager ? (
+        placeholderKeysUnreadable || draftsError ? null : isManager ? (
           // Phase 199 plan 16 (D-04): one registry id for the manager's empty card, in
           // both its variants (a draft in progress, or nothing at all).
           <Card className="text-center py-12" data-degrade-id="strategies.empty">
-            {wizardDraft ? (
+            {wizardDrafts.length > 0 ? (
               <>
                 <p className="text-text-muted mb-4">
                   No published strategies yet — but you have a draft in progress.
                 </p>
-                <Link href="/strategies/new/wizard">
-                  <Button>Resume your draft</Button>
-                </Link>
+                <ButtonLink href={`/strategies/new/wizard?draft=${wizardDrafts[0].id}`}>
+                  Resume your draft
+                </ButtonLink>
               </>
             ) : (
               // D-12 / LEAN-04: no second create control. The header's

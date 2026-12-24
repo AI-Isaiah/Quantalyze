@@ -184,6 +184,17 @@ const text = (c: HTMLElement, sel: string) => c.querySelector(sel)?.textContent 
 // Task 1 (tracer): two separate paths, a marker, unit codes, the figcaption.
 // ---------------------------------------------------------------------------------------------
 
+describe("the unit codes have their own room", () => {
+  it("prints no code or label across either line", () => {
+    const { container } = renderChart(switchedPayload({ extra: { marksSince: ALL_DATES[20] } }));
+    const labels = [...container.querySelectorAll(`${MARKER} text, [data-testid="marks-start-marker"] text`)];
+    expect(labels).toHaveLength(3);
+    const lowest = Math.max(...labels.map((t) => Number(t.getAttribute("y"))));
+    const top = Math.min(...accentPaths(container).flatMap(vertices).map((v) => v.y));
+    expect(top).toBeGreaterThan(lowest);
+  });
+});
+
 describe("fixture sanity", () => {
   it("S and S+1 are the fixture's days and the USD level at S is far from 1.00", () => {
     const p = switchedPayload();

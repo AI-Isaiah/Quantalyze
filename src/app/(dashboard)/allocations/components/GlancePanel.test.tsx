@@ -1,4 +1,4 @@
-import { describe, it, expect, afterEach, vi } from "vitest";
+import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
 import { act, cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 // queries.ts is server-only; the SFH-01 test reads its `emptyLiveBaselineMetrics`
@@ -191,6 +191,11 @@ function aumPayload(over: Partial<MyAllocationDashboardPayload> = {}) {
     ...over,
   });
 }
+// A label names a year once it is over (`endedYear`), so the clock stands still inside the fixtures' year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+});
 
 describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
   afterEach(() => cleanup());
@@ -349,7 +354,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     render(<AllocationDashboardV2 {...payload()} />);
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("0.43");
-    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.0%");
+    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.00%");
     // 289 G1: the holdings sum (50,000 + 2,000) no longer prints as capital, and the
     // baseline's `aum` trap never did. The cell that stood here counts strategies.
     expect(screen.queryByTestId("glance-book-equity")).toBeNull();
@@ -396,7 +401,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     expect(cell.className).not.toContain("text-negative");
     // The other two risk and return cells are judged by nothing: they stay.
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
-    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.0%");
+    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.00%");
   });
 
   it("a 200-day record shows Sharpe with the under-one-year marker", () => {
@@ -433,7 +438,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     render(<AllocationDashboardV2 {...payload({ allKeysStale: true })} />);
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("0.43");
-    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.0%");
+    expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.00%");
     expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 

@@ -1,18 +1,18 @@
 import { Sparkline } from "@/components/charts/Sparkline";
 import { formatDay } from "@/lib/utils";
+import { Eyebrow } from "@/components/ui/Eyebrow";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
 
 /**
  * Shared factsheet hero-metric panel. Takes preformatted strings so
- * demo seeds and real analytics can share the same component without
- * the demo side having to fake the full StrategyAnalytics shape.
+ * the sample and real analytics can share the same component without
+ * the sample side having to fake the full StrategyAnalytics shape.
  * Renders 6 metrics in a single shared-axis row (DESIGN.md anti-pattern
  * against 3x2 rounded cards).
  *
  * `verificationState` controls the header badge:
- *   - "verified" (default): "Verified by Quantalyze" in accent. Used
- *     on /for-quants (seeded) and /factsheet/[id] (approved).
+ *   - "sample": "Sample, not a real strategy" in muted text. Used on /for-quants.
  *   - "pending": "Submitted for review" in muted text. Used after
  *     wizard SubmitStep fires finalize.
  *   - "draft": "Draft preview · pending review" in muted text. Used
@@ -32,7 +32,7 @@ export interface FactsheetPreviewMetric {
   term?: TermKey;
 }
 
-export type FactsheetVerificationState = "draft" | "pending" | "verified";
+export type FactsheetVerificationState = "draft" | "pending" | "sample";
 
 export interface FactsheetPreviewProps {
   /** Strategy display name — shown in the header. Pass the displayed name: the strategy's name when the viewer can see it (D-09), else its codename. */
@@ -45,14 +45,13 @@ export interface FactsheetPreviewProps {
   sparklineReturns?: number[] | null;
   /** ISO timestamp shown as "computed" metadata. */
   computedAt?: string | null;
-  /** When true, renders a "Sample Strategy (Demo Data)" caption below the panel. */
+  /** Caption below the panel, for example what the sample figures are. */
   sampleLabel?: string;
   /**
-   * Trust/verification state shown in the header badge. Defaults to
-   * "verified" so existing /for-quants and /factsheet/[id] callers
-   * render unchanged. Wizard SyncPreviewStep passes "draft".
+   * State shown in the header badge. Required (Phase 314 D-04): the old default,
+   * "verified", put "Verified by Quantalyze" over the invented figures of the sample.
    */
-  verificationState?: FactsheetVerificationState;
+  verificationState: FactsheetVerificationState;
   /**
    * Phase 194.1 plan 08 (B6, 2026-11-08; 194 D-15 and the UI-SPEC panel idiom): the ONE muted
    * note under the metric row - the withheld reason when annualised tiles print a dash, or
@@ -94,11 +93,10 @@ function resolveBadge(
     };
   }
 
-  // "verified" — the historic default. Preserves /for-quants exactly.
   return {
-    headline: "Verified by Quantalyze",
-    caption: dateLabel ?? "",
-    className: "text-accent",
+    headline: "Sample, not a real strategy",
+    caption: "",
+    className: "text-text-muted",
   };
 }
 
@@ -109,47 +107,48 @@ export function FactsheetPreview({
   sparklineReturns,
   computedAt,
   sampleLabel,
-  verificationState = "verified",
+  verificationState,
   figureNote,
 }: FactsheetPreviewProps) {
-  const badge = resolveBadge(verificationState, computedAt ?? null);
+  const badge = resolveBadge(verificationState, computedAt);
 
   return (
-    <div className="rounded-lg border border-border bg-white">
+    <div className="border border-border bg-surface">
       {/* Header: name + subtitle + verified badge */}
-      <div className="flex items-start justify-between border-b border-border px-6 py-4">
+      <div className="flex flex-col gap-3 border-b border-border px-4 py-4 sm:flex-row sm:items-start sm:justify-between sm:px-6">
         <div>
-          <h3 className="font-display text-lg text-text-primary">{strategyName}</h3>
+          <h3 className="font-display text-lg text-text-primary [overflow-wrap:anywhere]">{strategyName}</h3>
           {subtitle && (
-            <p className="mt-0.5 text-xs text-text-muted">{subtitle}</p>
+            <p className="mt-0.5 text-caption text-text-muted">{subtitle}</p>
           )}
         </div>
-        <div className="text-right">
+        <div className="sm:shrink-0 sm:text-right">
           <p
-            className={`text-fixed-11 font-semibold ${badge.className}`}
+            className={`text-caption font-semibold ${badge.className}`}
             data-testid="factsheet-verification-badge"
             data-verification-state={verificationState}
           >
             {badge.headline}
           </p>
           {badge.caption && (
-            <p className="text-fixed-10 text-text-muted">{badge.caption}</p>
+            <p className="text-caption text-text-muted">{badge.caption}</p>
           )}
         </div>
       </div>
 
       {/* Metrics: single shared-axis row, hairline column dividers */}
-      <div className="grid grid-cols-2 divide-x divide-border md:grid-cols-6">
+      {/* gap-px over the border colour draws the lines between cells in both directions. */}
+      <div className="grid grid-cols-2 gap-px bg-border md:grid-cols-6">
         {metrics.map((m) => (
-          <div key={m.label} className="px-4 py-4">
-            <p className="text-fixed-10 uppercase tracking-wide text-text-muted">
+          <div key={m.label} className="bg-surface px-4 py-4">
+            <Eyebrow track="tight">
               {m.term ? <Term k={m.term}>{m.label}</Term> : m.label}
-            </p>
+            </Eyebrow>
             <p className="mt-1 font-metric text-lg font-semibold text-text-primary">
               {m.value}
             </p>
             {m.qualifier && (
-              <p className="mt-0.5 text-fixed-10 text-text-muted">{m.qualifier}</p>
+              <p className="mt-0.5 text-caption text-text-muted">{m.qualifier}</p>
             )}
           </div>
         ))}
@@ -159,7 +158,7 @@ export function FactsheetPreview({
       {figureNote && (
         <p
           data-testid="factsheet-preview-figure-note"
-          className="mt-2 px-6 pb-3 text-fixed-10 text-text-muted"
+          className="border-t border-border px-4 py-2 text-caption text-text-muted sm:px-6"
         >
           {figureNote}
         </p>
@@ -167,10 +166,10 @@ export function FactsheetPreview({
 
       {/* Equity sparkline — full-width under the metric row */}
       {sparklineReturns && sparklineReturns.length > 1 && (
-        <div className="border-t border-border px-6 py-4">
-          <p className="mb-2 text-fixed-10 uppercase tracking-wide text-text-muted">
-            Equity Curve
-          </p>
+        <div className="border-t border-border px-4 py-4 sm:px-6">
+          <Eyebrow track="tight" className="mb-2">
+            Equity curve
+          </Eyebrow>
           <Sparkline
             data={sparklineReturns}
             width={720}
@@ -183,8 +182,8 @@ export function FactsheetPreview({
 
       {/* Sample-data caption */}
       {sampleLabel && (
-        <div className="border-t border-border bg-page px-6 py-3">
-          <p className="text-xs text-text-muted">{sampleLabel}</p>
+        <div className="border-t border-border bg-page px-4 py-3 sm:px-6">
+          <p className="text-caption text-text-muted">{sampleLabel}</p>
         </div>
       )}
     </div>

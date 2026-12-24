@@ -286,7 +286,6 @@ const adminStrategy = vi.hoisted(() => (id: string, analytics: Record<string, un
 // visibility filter; the probe itself (the builder's resolve stage) is REAL.
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => {
-    if (state.adminThrow) throw new Error("synthetic admin client failure");
     return {
       from: (table: string) => {
         state.adminTables.push(table);
@@ -309,8 +308,16 @@ vi.mock("@/lib/supabase/admin", () => ({
           state.adminOrFilters.push(filter);
           return b;
         };
+        // Phase 305: the review notes read (`.select().eq("user_id").not(...)`), not a probe.
+        b.not = async () => ({
+          data: (state.strategies ?? []).filter((r) => r.review_note),
+          error: null,
+        });
         b.maybeSingle = async () => {
           if (table !== "strategies") return { data: null, error: null };
+          // Thrown from the probe's own read, not from the factory: since Phase 305
+          // the page's review-notes read uses the factory too.
+          if (state.adminThrow) throw new Error("synthetic admin client failure");
           state.adminStrategyReads.push(id);
           if (state.adminReadThrows[id]) throw state.adminReadThrows[id];
           if (state.adminReadHangs.includes(id)) {
@@ -417,7 +424,14 @@ vi.mock("@/lib/supabase/server", () => ({
         eq: record("eq"),
         or: record("or"),
         in: record("in"),
-        limit: record("limit"),
+        limit: () =>
+          // Phase 315: the draft banner reads a list, and it is the one bounded read of strategies.
+          table === "strategies"
+            ? {
+                then: (onF: (v: { data: unknown; error: unknown }) => unknown) =>
+                  Promise.resolve({ data: [], error: null }).then(onF),
+              }
+            : builder,
         order: record("order"),
         maybeSingle: async () => ({ data: null, error: null }),
         then: (

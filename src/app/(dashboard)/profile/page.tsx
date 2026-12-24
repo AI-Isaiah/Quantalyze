@@ -6,6 +6,7 @@ import { ProfileTabs } from "@/components/auth/ProfileTabs";
 import { SignOutButton } from "@/components/auth/SignOutButton";
 import { getOwnPreferences } from "@/lib/preferences";
 import { getUserApiKeys } from "@/lib/queries";
+import { captureToSentry } from "@/lib/sentry-capture";
 import type { ExchangesTabContentProps } from "@/components/exchanges/ExchangesTabContent";
 import { redirect } from "next/navigation";
 
@@ -30,11 +31,16 @@ export default async function ProfilePage() {
   // gated by the `user.id` from auth.getUser() above so this is the same
   // authorization scope, just executed through service_role.
   const admin = createAdminClient();
-  const { data: profile } = await admin
+  const { data: profile, error: profileError } = await admin
     .from("profiles")
     .select("*")
     .eq("id", user.id)
-    .single();
+    .maybeSingle();
+  if (profileError) {
+    // Not "/onboarding": its blank form would overwrite the company and contacts on file.
+    captureToSentry(profileError, { tags: { route: "profile", stage: "profile" } });
+    throw profileError;
+  }
 
   if (!profile) redirect("/onboarding");
 

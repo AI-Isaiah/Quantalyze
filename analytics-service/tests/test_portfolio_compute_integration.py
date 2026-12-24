@@ -452,6 +452,22 @@ class TestTwrWindows:
         assert attr["contribution"] == pytest.approx(0.21, abs=1e-12)
 
     @pytest.mark.asyncio
+    async def test_the_stored_drawdown_counts_a_loss_on_the_first_day(self):
+        # A stored curve opens at its first day's RESULT, so 0.9, 0.945, 0.9261 is -10%,
+        # +5%, -2%. The money started at 1.0: the worst loss is 0.9 / 1.0 - 1 = -0.10.
+        # Measured from the first day's close it read 0.9261 / 0.945 - 1 = -0.02 (NUM-01).
+        sb, tables = _make_supabase_for_compute(
+            portfolio_strategies=_ps_rows({"s1": 1.0}),
+            analytics_rows=[{
+                "strategy_id": "s1",
+                "returns_series": _levels([0.9, 0.945, 0.9261], _TRACER_DATES),
+            }],
+        )
+        await _run_compute(sb)
+        stored = tables["portfolio_analytics"].update.call_args[0][0]
+        assert stored["portfolio_max_drawdown"] == pytest.approx(-0.10, abs=1e-12)
+
+    @pytest.mark.asyncio
     async def test_portfolio_twr_covers_the_same_days_as_the_strategy_twrs(self):
         # Curves on d0..d2: A 1.0, 1.1, 1.1 (daily 0.10, 0.00); B 1.0, 1.0, 1.02
         # (daily 0.00, 0.02). Weights 0.5 / 0.5.

@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect, beforeEach, onTestFinished, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 /**
@@ -59,7 +59,15 @@ vi.mock("@/lib/supabase/admin", () => ({
   }),
 }));
 
+const emailState = vi.hoisted(() => ({ configured: true }));
+const logAuditEventAsUser = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/audit", async (original) => ({
+  ...(await original<typeof import("@/lib/audit")>()),
+  logAuditEventAsUser,
+}));
+
 vi.mock("@/lib/email", () => ({
+  isEmailConfigured: () => emailState.configured,
   notifyManagerApproved: async () => undefined,
 }));
 
@@ -121,12 +129,16 @@ async function stubbedGateModule() {
 
 vi.mock("@/lib/strategyGate", () => stubbedGateModule());
 
+/** The content the reviewer saw (Phase 305). */
+const SEEN = "0d9b7c1e-5a34-4f0a-9c55-3a1f0e6b2d11";
+const NEWER = "1e9b7c1e-5a34-4f0a-9c55-3a1f0e6b2d22";
+
 import { runAdminPostCsrfRateLimitSuite } from "@/__tests__/helpers/adminPostCsrfRateLimit";
 
 runAdminPostCsrfRateLimitSuite({
   path: "/api/admin/strategy-review",
   pNumber: "P198 + P200",
-  validBody: { id: "abc", action: "approve" },
+  validBody: { id: "abc", action: "approve", review_version: SEEN },
   importRoute: async () => {
     const mod = await import("./route");
     return { POST: mod.POST as (req: NextRequest) => Promise<Response> };
@@ -145,7 +157,7 @@ runAdminPostCsrfRateLimitSuite({
  */
 describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
   const url = "http://localhost:3000/api/admin/strategy-review";
-  const validApproveBody = { id: "strat-1", action: "approve" } as const;
+  const validApproveBody = { id: "strat-1", action: "approve", review_version: SEEN } as const;
 
   beforeEach(() => {
     supabaseState.callCount = 0;
@@ -205,6 +217,24 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
      * re-check consults the latest stitch_composite compute_jobs row.
      */
     strategyKeysCount?: number;
+    /** Phase 305 — when the member set last changed, and when a figure input did. */
+    newestMemberAt?: string;
+    inputsChangedAt?: string;
+    /** Phase 305 — when the jobs that read those inputs were created. */
+    derivesCreatedAt?: readonly string[];
+    /** The done analytics jobs of an uploaded file (Phase 305). */
+    csvRunsCreatedAt?: readonly string[];
+    source?: string;
+    deriveCountError?: boolean;
+    /** The newest strategy_verifications label; an upload's by default, null for no row (Phase 305). */
+    trustTier?: string | null;
+    labelReadError?: boolean;
+    returnBasis?: unknown;
+    /** What the stored cash series says it was computed with; "unreadable" = the read fails (Phase 305). */
+    storedConventions?: Record<string, unknown> | "unreadable";
+    /** The stored row; when given, the UPDATE answers a row only if its filters match (Phase 305). */
+    storedRow?: Record<string, unknown>;
+    stitchCreatedAt?: string;
     /**
      * PUB-01 — status of the latest stitch_composite compute_jobs row (ordered
      * created_at DESC, limit 1). Default undefined (no row). Only consulted when
@@ -266,6 +296,8 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
   type RecheckTracker = {
     computeJobsQueried: boolean;
     publishUpdateIssued: boolean;
+    /** The third filter of the publish write: which content the reviewer saw. */
+    seenFilter?: [string, unknown];
     tradesHeadCalls: number;
     analyticsReads: number;
   };
@@ -291,7 +323,16 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
             // PUB-01 defense-in-depth: head-count of composite members.
             // .select("api_key_id", { count, head }).eq("strategy_id", id)
             return {
-              select: () => ({
+              select: (_cols: string, meta?: { head?: boolean }) => meta === undefined ? ({
+                // The newest member's created_at (Phase 305).
+                eq: () => ({
+                  order: () => ({
+                    limit: () => ({
+                      maybeSingle: async () => ({ data: { created_at: opts.newestMemberAt ?? null }, error: null }),
+                    }),
+                  }),
+                }),
+              }) : ({
                 eq: async () =>
                   opts.strategyKeysCountError
                     ? { count: null, data: null, error: { message: "boom" } }
@@ -303,6 +344,21 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
               }),
             };
           }
+          if (table === "strategy_verifications") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  order: () => ({
+                    limit: () => ({
+                      maybeSingle: async () => opts.labelReadError
+                        ? { data: null, error: READ_ERROR }
+                        : { data: opts.trustTier === null ? null : { trust_tier: opts.trustTier ?? "csv_uploaded" }, error: null },
+                    }),
+                  }),
+                }),
+              }),
+            };
+          }
           if (table === "compute_jobs") {
             // Only reached when strategyKeysCount >= 1 — recording the query
             // proves SC-4 (zero-member approve never consults it).
@@ -310,9 +366,32 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
             // .select("status").eq("strategy_id").eq("kind")
             //   .order("created_at",{ascending:false}).limit(1).maybeSingle()
             return {
-              select: () => ({
+              select: (_cols: string, meta?: { head?: boolean }) => meta?.head ? ({
+                // The derive jobs on record of an uploaded file (Phase 305).
                 eq: () => ({
-                  eq: () => ({
+                  eq: async () => opts.deriveCountError
+                    ? { count: null, data: null, error: READ_ERROR }
+                    : { count: (opts.derivesCreatedAt ?? []).length, data: null, error: null },
+                }),
+              }) : ({
+                eq: () => ({
+                  eq: (_kindColumn: string, kind: string) => ({
+                    // The derive job that last read the inputs: one more .eq("status") (Phase 305).
+                    eq: () => ({
+                      lte: (_column: string, limit: string) => ({
+                        order: () => ({
+                          limit: () => ({
+                            maybeSingle: async () => {
+                              const latest = ((kind === "compute_analytics_from_csv" ? opts.csvRunsCreatedAt : opts.derivesCreatedAt) ?? [])
+                                .filter((at) => Date.parse(at) <= Date.parse(limit))
+                                .sort()
+                                .at(-1);
+                              return { data: latest ? { created_at: latest } : null, error: null };
+                            },
+                          }),
+                        }),
+                      }),
+                    }),
                     order: () => ({
                       limit: () => ({
                         maybeSingle: async () =>
@@ -322,7 +401,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
                                 data:
                                   opts.latestStitchJobStatus === undefined
                                     ? null
-                                    : { status: opts.latestStitchJobStatus },
+                                    : { status: opts.latestStitchJobStatus, created_at: opts.stitchCreatedAt },
                                 error: null,
                               },
                       }),
@@ -439,6 +518,21 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
               }),
             };
           }
+          if (table === "strategy_analytics_series") {
+            const stored = opts.storedConventions;
+            return {
+              select: () => ({
+                eq: () => ({
+                  eq: () => ({
+                    maybeSingle: async () =>
+                      stored === "unreadable"
+                        ? { data: null, error: READ_ERROR }
+                        : { data: stored ? { conventions: stored } : null, error: null },
+                  }),
+                }),
+              }),
+            };
+          }
           if (table === "csv_daily_returns") {
             // Re-check csv row count (CSV-sourced path). .select().eq()
             // resolves to a head:true count shape.
@@ -474,6 +568,10 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
                               : "key-1",
                           name: "Strat 1",
                           user_id: "user-1",
+                          source: opts.source ?? "binance",
+                          asset_class: "crypto",
+                          returns_denominator_config: opts.returnBasis ?? null,
+                          figures_inputs_changed_at: opts.inputsChangedAt ?? null,
                           // M-1152: the post-approve manager-notify reads
                           // profiles.email (admin.from("profiles").select("email")
                           // routes through this fallthrough). Present so the notify
@@ -491,16 +589,20 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
               // assert "refused BEFORE writing" rather than merely "answered 503".
               if (table === "strategies") tracker.publishUpdateIssued = true;
               return {
+                // both decisions: .eq('id').eq('status').eq('review_version').select('id')
                 eq: () => ({
-                  // reject path: single .eq('id')
-                  then: (resolve: (v: { error: null }) => unknown) =>
-                    resolve({ error: null }),
-                  // approve path: .eq('id').eq('status').select('id')
-                  eq: () => ({
-                    select: async () => ({
-                      data: opts.updateAffected,
-                      error: null,
-                    }),
+                  eq: (statusColumn: string, status: unknown) => ({
+                    eq: (column: string, value: unknown) => {
+                      tracker.seenFilter = [column, value];
+                      const row = opts.storedRow;
+                      const matches = !row || (row[statusColumn] === status && row[column] === value);
+                      return {
+                        select: async () => ({
+                          data: matches ? opts.updateAffected : [],
+                          error: null,
+                        }),
+                      };
+                    },
                   }),
                 }),
               };
@@ -512,12 +614,12 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     return tracker;
   }
 
-  async function postApprove(): Promise<Response> {
+  async function postApprove(figuresSeen?: string): Promise<Response> {
     const mod = await import("./route");
     const req = new NextRequest(url, {
       method: "POST",
       headers: { origin: "http://localhost:3000" },
-      body: JSON.stringify(validApproveBody),
+      body: JSON.stringify({ ...validApproveBody, figures_computed_at: figuresSeen }),
     });
     return (mod.POST as (req: NextRequest) => Promise<Response>)(req);
   }
@@ -585,6 +687,26 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     expect(body.success).toBe(true);
   });
 
+  // Phase 311 D-09: the mail goes out after the response, so the answer itself
+  // must say when there is no sender and the manager hears nothing.
+  it.each([
+    [true, undefined],
+    [false, "Strategy approved but no email was sent."],
+  ])("approve with a mail sender configured=%s answers email_warning %j", async (configured, warning) => {
+    emailState.configured = configured;
+    onTestFinished(() => {
+      emailState.configured = true;
+    });
+    mockAdminClient({
+      recheckTradeCount: 12,
+      recheckStatus: "complete",
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove();
+    expect(res.status).toBe(200);
+    expect((await res.json()).email_warning).toBe(warning);
+  });
+
   it("M-1152: logs a tagged console.error when the manager-approval notify throws", async () => {
     // The post-approve "your strategy was approved" email is fire-and-forget
     // (Promise.resolve(...).then(...).catch(...)) — the admin already has a 200
@@ -599,6 +721,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
       updateAffected: [{ id: "strat-1" }],
     });
     vi.doMock("@/lib/email", () => ({
+      isEmailConfigured: () => emailState.configured,
       // ASYNC rejection — the real production failure mode (notifyManagerApproved
       // awaits send()). This only reaches the route's .catch() because the route
       // RETURNs the notify promise from its .then(); against the old no-`return`
@@ -622,6 +745,298 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     errSpy.mockRestore();
   });
 
+  it("the approving UPDATE requires the version the reviewer saw (Phase 305)", async () => {
+    const tracker = mockAdminClient({
+      recheckTradeCount: 10,
+      recheckStatus: "complete",
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove();
+    expect(res.status).toBe(200);
+    expect(tracker.seenFilter).toEqual(["review_version", SEEN]);
+  });
+
+  it("an approval that names no version is refused before any write (Phase 305)", async () => {
+    const tracker = mockAdminClient({
+      recheckTradeCount: 10,
+      recheckStatus: "complete",
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const mod = await import("./route");
+    const req = new NextRequest(url, {
+      method: "POST",
+      headers: { origin: "http://localhost:3000" },
+      body: JSON.stringify({ id: "strat-1", action: "approve" }),
+    });
+    const res = await (mod.POST as (req: NextRequest) => Promise<Response>)(req);
+    expect(res.status).toBe(409);
+    expect((await res.json()).code).toBe("REVIEW_RECHECK_FAILED");
+    expect(tracker.publishUpdateIssued).toBe(false);
+  });
+
+  it.each([
+    ["older figures", "2026-01-01T10:00:00Z", undefined, 409],
+    ["a run that read the old input and finished later", "2026-01-03T10:00:00Z", ["2026-01-02T09:00:00Z"], 409],
+    ["a run that started after the change", "2026-01-03T10:00:00Z", ["2026-01-02T11:00:00Z"], 200],
+    ["old input, and a new run whose figures are not written yet", "2026-01-03T10:00:00Z", ["2026-01-02T09:00:00Z", "2026-01-03T11:00:00Z"], 409],
+    ["new input, and a later refresh that wrote no figures", "2026-01-03T10:00:00Z", ["2026-01-02T11:00:00Z", "2026-01-03T11:00:00Z"], 200],
+    ["figures computed after the change, no derive job on record", "2026-01-03T10:00:00Z", undefined, 409],
+  ] as const)("an input of the figures changed on day 2: %s (Phase 305)", async (_name, computedAt, derivesCreatedAt, expected) => {
+    const tracker = mockAdminClient({
+      recheckTradeCount: 10,
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: computedAt },
+      inputsChangedAt: "2026-01-02T10:00:00Z",
+      derivesCreatedAt,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove(computedAt);
+    expect(res.status).toBe(expected);
+    expect(tracker.publishUpdateIssued).toBe(expected === 200);
+  });
+
+  it.each([
+    ["older figures", "2026-01-01T10:00:00Z", ["2026-01-01T09:00:00Z"], 409],
+    ["a run that started before the change and finished later", "2026-01-03T10:00:00Z", ["2026-01-02T09:00:00Z"], 409],
+    ["the worker's second run, started after the change", "2026-01-03T10:00:00Z", ["2026-01-02T09:00:00Z", "2026-01-02T11:00:00Z"], 200],
+    ["no run on record", "2026-01-03T10:00:00Z", undefined, 409],
+  ] as const)("a setting of a CSV strategy changed on day 2: %s (Phase 305)", async (_name, computedAt, csvRunsCreatedAt, expected) => {
+    const tracker = mockAdminClient({
+      recheckApiKeyId: null,
+      source: "csv",
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: "user_supplied",
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: computedAt },
+      inputsChangedAt: "2026-01-02T10:00:00Z",
+      csvRunsCreatedAt,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove(computedAt);
+    expect(res.status).toBe(expected);
+    expect(tracker.publishUpdateIssued).toBe(expected === 200);
+    // A CSV strategy has no resync: the text must name the one way to new figures.
+    if (expected === 409) expect((await res.json()).error).toMatch(/submit the file again/);
+  });
+
+  // The owner of a draft may write `source`. Renamed, the strategy must still be judged by its own analytics job.
+  it("a CSV strategy whose source was changed: a run that started before the change and finished later (Phase 305)", async () => {
+    const tracker = mockAdminClient({
+      recheckApiKeyId: null,
+      source: "binance",
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: "user_supplied",
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: "2026-01-03T10:00:00Z" },
+      inputsChangedAt: "2026-01-02T10:00:00Z",
+      csvRunsCreatedAt: ["2026-01-02T09:00:00Z"],
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove("2026-01-03T10:00:00Z");
+    expect(res.status).toBe(409);
+    expect(tracker.publishUpdateIssued).toBe(false);
+  });
+
+  // The stored returns were built by the derive job, so only that job can show which key and return basis they rest on.
+  // The analytics job that follows it may start after the change and prove nothing.
+  const AT = (hour: string) => `2026-01-02T${hour}:00:00Z`;
+  const CURRENT = { periods_per_year: 365, cumulative_method: "geometric", day_basis: "calendar" };
+  it.each([
+    ["derived before the change", "ledger_complete", AT("09"), 409],
+    ["derived after the change", "ledger_complete", AT("11"), 200],
+    ["derived before the change and stamped as an upload by a changed source", "user_supplied", AT("09"), 409],
+    ["no derive job on record any more", "ledger_complete", undefined, 409],
+  ] as const)("a strategy without a key: %s, analytics job after it (Phase 305)", async (_name, completeness, derivedAt, expected) => {
+    const tracker = mockAdminClient({
+      recheckApiKeyId: null,
+      source: "csv",
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: completeness,
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: "2026-01-03T10:00:00Z" },
+      inputsChangedAt: AT("10"),
+      derivesCreatedAt: derivedAt ? [derivedAt] : undefined,
+      csvRunsCreatedAt: [AT("12")],
+      storedConventions: CURRENT,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove("2026-01-03T10:00:00Z");
+    expect(res.status).toBe(expected);
+    expect(tracker.publishUpdateIssued).toBe(expected === 200);
+    if (expected === 409) expect((await res.json()).error).toMatch(/has no key connected.*submit it as a new strategy/);
+  });
+
+  // Jobs are deleted after 30 days, so the missing derive job alone does not make an upload. A label from a key would
+  // be published over these figures.
+  it.each([
+    ["an upload's label", "csv_uploaded", 200],
+    ["the label of a key", "api_verified", 409],
+    ["no label", null, 409],
+  ] as const)("no key and no derive job on record, stamped as an upload, %s (Phase 305)", async (_name, trustTier, expected) => {
+    const tracker = mockAdminClient({
+      recheckApiKeyId: null,
+      source: "csv",
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: "user_supplied",
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: "2026-01-03T10:00:00Z" },
+      inputsChangedAt: AT("10"),
+      csvRunsCreatedAt: [AT("12")],
+      trustTier,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    expect((await postApprove("2026-01-03T10:00:00Z")).status).toBe(expected);
+    expect(tracker.publishUpdateIssued).toBe(expected === 200);
+  });
+
+  it.each([
+    ["derive jobs cannot be counted", { deriveCountError: true }],
+    ["label cannot be read", { labelReadError: true }],
+  ])("an upload whose %s is a 503, never published (Phase 305)", async (_name, failure) => {
+    const tracker = mockAdminClient({
+      recheckApiKeyId: null,
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: "user_supplied",
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: "2026-01-03T10:00:00Z" },
+      inputsChangedAt: AT("10"),
+      csvRunsCreatedAt: [AT("12")],
+      ...failure,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    expect((await postApprove("2026-01-03T10:00:00Z")).status).toBe(503);
+    expect(tracker.publishUpdateIssued).toBe(false);
+  });
+
+  it.each([
+    ["the stitch began after that", "composite_stitched", true, AT("11"), 200],
+    ["the stitch began before that", "composite_stitched", true, AT("09"), 409],
+    ["a linked key's derive job wrote last", "ledger_complete", undefined, AT("11"), 409],
+    ["a linked key's analytics job wrote last", "composite_stitched", undefined, AT("11"), 409],
+  ] as const)("a setting of a composite changed on day 2: %s (Phase 305)", async (_name, completeness, composite, stitchCreatedAt, expected) => {
+    const tracker = mockAdminClient({
+      recheckApiKeyId: null,
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: completeness,
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: "2026-01-03T10:00:00Z", data_quality_flags: { composite } },
+      inputsChangedAt: AT("10"),
+      strategyKeysCount: 2,
+      latestStitchJobStatus: "done",
+      newestMemberAt: "2026-01-01T10:00:00Z",
+      stitchCreatedAt,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove("2026-01-03T10:00:00Z");
+    expect(res.status).toBe(expected);
+    if (expected === 409) expect((await res.json()).error).toMatch(/of this composite changed after/);
+    expect(tracker.publishUpdateIssued).toBe(expected === 200);
+  });
+
+  // Queued before the change on day 2, finished on day 3, and no second run: the worker found nothing to repeat.
+  it.each([
+    ["the current settings", CURRENT, null, 200],
+    ["the old asset class", { ...CURRENT, periods_per_year: 252 }, null, 409],
+    ["another return basis", { ...CURRENT, cumulative_method: "simple" }, null, 409],
+    ["another day basis", { ...CURRENT, day_basis: "active" }, null, 409],
+    ["settings it did not record", undefined, null, 409],
+    ["the current settings, but the return basis is set by hand", CURRENT, { a: 1 }, 409],
+    ["settings that cannot be read", "unreadable", null, 503],
+  ] as const)("a CSV job queued before the change that used %s (Phase 305)", async (_name, storedConventions, returnBasis, expected) => {
+    const tracker = mockAdminClient({
+      recheckApiKeyId: null,
+      source: "csv",
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: "user_supplied",
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: "2026-01-03T10:00:00Z" },
+      inputsChangedAt: "2026-01-02T10:00:00Z",
+      csvRunsCreatedAt: ["2026-01-02T09:00:00Z"],
+      storedConventions,
+      returnBasis,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove("2026-01-03T10:00:00Z");
+    expect(res.status).toBe(expected);
+    expect(tracker.publishUpdateIssued).toBe(expected === 200);
+  });
+
+  it.each([
+    ["the version the page showed, still in review", "pending_review", SEEN, SEEN, 200],
+    ["a newer submission than the page showed", "pending_review", NEWER, SEEN, 409],
+    ["a strategy that was published meanwhile", "published", SEEN, SEEN, 409],
+    ["a page that names no version", "pending_review", SEEN, undefined, 409],
+  ] as const)("a rejection of %s (Phase 305)", async (_name, status, stored, shown, expected) => {
+    const tracker = mockAdminClient({
+      recheckTradeCount: 10,
+      recheckStatus: "complete",
+      storedRow: { status, review_version: stored },
+      updateAffected: [{ id: "strat-1" }],
+    });
+    logAuditEventAsUser.mockClear();
+    const mod = await import("./route");
+    const res = await (mod.POST as (req: NextRequest) => Promise<Response>)(
+      new NextRequest(url, {
+        method: "POST",
+        headers: { origin: "http://localhost:3000" },
+        body: JSON.stringify({ id: "strat-1", action: "reject", review_note: "n", review_version: shown }),
+      }),
+    );
+    expect(res.status).toBe(expected);
+    if (expected === 409) {
+      expect((await res.json()).error).toMatch(/Reload the page and review it again/);
+      // Nothing was decided, so nothing is recorded as decided.
+      expect(logAuditEventAsUser).not.toHaveBeenCalled();
+      if (!shown) expect(tracker.publishUpdateIssued).toBe(false);
+    } else {
+      expect(logAuditEventAsUser).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it.each([
+    ["figures computed before that", "2026-01-01T10:00:00Z", "2026-01-01T09:00:00Z", 409],
+    ["the stitch began before that and finished later", "2026-01-03T10:00:00Z", "2026-01-02T09:00:00Z", 409],
+    ["the stitch began after that", "2026-01-03T10:00:00Z", "2026-01-02T11:00:00Z", 200],
+  ] as const)("a composite whose member set changed on day 2: %s (Phase 305)", async (_name, computedAt, stitchCreatedAt, expected) => {
+    mockAdminClient({
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: "composite_stitched",
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: computedAt },
+      strategyKeysCount: 2,
+      latestStitchJobStatus: "done",
+      newestMemberAt: "2026-01-02T10:00:00Z",
+      stitchCreatedAt,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove(computedAt);
+    expect(res.status).toBe(expected);
+    if (expected === 409) expect((await res.json()).error).toMatch(/of this composite changed after/);
+  });
+
+  it.each([
+    ["the page showed other figures", "2026-01-01T10:00:00Z", 409],
+    ["the page showed these figures", "2026-01-03T10:00:00Z", 200],
+  ] as const)("figures computed on day 3: %s (Phase 305)", async (_name, seen, expected) => {
+    const tracker = mockAdminClient({
+      recheckTradeCount: 10,
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: "2026-01-03T10:00:00Z" },
+      updateAffected: [{ id: "strat-1" }],
+    });
+    const res = await postApprove(seen);
+    expect(res.status).toBe(expected);
+    expect(tracker.publishUpdateIssued).toBe(expected === 200);
+  });
+
   it("returns 409 when status-pinning UPDATE matches 0 rows (strategy left pending_review)", async () => {
     // Another admin already approved/rejected this strategy. The
     // .eq('status', 'pending_review') filter matches 0 rows, and the
@@ -634,7 +1049,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     const res = await postApprove();
     expect(res.status).toBe(409);
     const body = await res.json();
-    expect(body.error).toMatch(/no longer awaiting review/i);
+    expect(body.error).toMatch(/changed, or it left review, after you opened this page/i);
     // 140.3-G9 — this 409 was BEYOND the plan's four-arm floor; it is the same
     // re-check fact class (state changed during review), so the same token.
     expect(body.code).toBe("REVIEW_RECHECK_FAILED");
@@ -868,9 +1283,9 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
   });
 
   it("PUB-01: composite with NO stitch_composite job row -> 409, never published", async () => {
-    // No latest stitch job at all (absent) is treated identically to not-done:
-    // a composite whose stitch generation is missing cannot publish.
-    mockAdminClient({
+    // No latest stitch job at all, and nothing that explains why it is missing
+    // (no computed_at on the row): a composite whose stitch never ran cannot publish.
+    const tracker = mockAdminClient({
       recheckApiKeyId: null,
       recheckTradeCount: 0,
       recheckCsvCount: 30,
@@ -883,6 +1298,89 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     const res = await postApprove();
     expect(res.status).toBe(409);
     expect((await res.json()).error).toMatch(/composite computation is not complete/i);
+    expect(tracker.publishUpdateIssued).toBe(false);
+  });
+
+  // WHY: the retention cron deletes `done` jobs after 30 days, and without the job nothing shows which keys and
+  // settings the figures use (Phase 305). So the approval is refused, and the admin reads why and what to do.
+  describe("PUB-01: the done stitch job was deleted by retention", () => {
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const daysAgo = (days: number) => ({
+      returns_series: [{ date: "2026-01-02", value: 0.01 }],
+      cumulative_return: 0.12,
+      data_quality_flags: { cumulative_method: "compounded" },
+      computed_at: new Date(Date.now() - days * DAY_MS).toISOString(),
+    });
+    const EXPIRED: RecheckMock = {
+      recheckApiKeyId: null,
+      recheckTradeCount: 0,
+      recheckCsvCount: 30,
+      mockSeriesCompleteness: "composite_stitched",
+      recheckStatus: "complete",
+      recheckEvidence: daysAgo(31),
+      strategyKeysCount: 2,
+      latestStitchJobStatus: undefined,
+      updateAffected: [{ id: "strat-1" }],
+    };
+
+    // The page sends back the date of the figures it showed.
+    const approveShown = (mock: RecheckMock) =>
+      postApprove((mock.recheckEvidence as { computed_at: string | null }).computed_at as string);
+
+    it.each([
+      ["complete", 31],
+      ["complete_with_warnings", 31],
+      ["complete", 91],
+    ] as const)(
+      "%s, stitched, computed %i days ago -> 409 that names the deleted record",
+      async (recheckStatus, days) => {
+        const mock = { ...EXPIRED, recheckStatus, recheckEvidence: daysAgo(days) };
+        const tracker = mockAdminClient(mock);
+        const res = await approveShown(mock);
+        expect(res.status).toBe(409);
+        expect((await res.json()).error).toMatch(/record of that calculation has been deleted.*submits it again, it is recalculated/);
+        expect(tracker.publishUpdateIssued).toBe(false);
+      },
+    );
+
+    // The way out of the refusal above. That a resubmission queues a new stitch when no job is on record is pinned by
+    // src/lib/finalize-rerun.test.ts, "composite: queues when the producing stitch job is absent or unreadable".
+    it("the same composite, rejected, submitted again and stitched anew -> 200", async () => {
+      const tracker = mockAdminClient({
+        ...EXPIRED,
+        latestStitchJobStatus: "done",
+        newestMemberAt: "2026-01-01T10:00:00Z",
+        stitchCreatedAt: "2026-02-10T10:00:00Z",
+        recheckEvidence: { ...daysAgo(0), computed_at: "2026-02-10T10:05:00Z" },
+      });
+      expect((await postApprove("2026-02-10T10:05:00Z")).status).toBe(200);
+      expect(tracker.publishUpdateIssued).toBe(true);
+    });
+
+    it.each<[string, Partial<RecheckMock>]>([
+      ["analytics are being recomputed over a stored result", { recheckStatus: "computing" }],
+      ["the series was not stamped by the stitch", { mockSeriesCompleteness: "user_supplied" }],
+      ["the analytics are younger than the retention", { recheckEvidence: daysAgo(29) }],
+      ["computed_at is null", { recheckEvidence: { ...daysAgo(31), computed_at: null } }],
+      ["computed_at is unparsable", { recheckEvidence: { ...daysAgo(31), computed_at: "not a date" } }],
+      ["computed_at is in the future", { recheckEvidence: daysAgo(-31) }],
+      ["the job row exists and failed", { latestStitchJobStatus: "failed_final" }],
+      ["the job row exists and is running", { latestStitchJobStatus: "running" }],
+    ])("%s -> 409, never published", async (_name, override) => {
+      const mock = { ...EXPIRED, ...override };
+      const tracker = mockAdminClient(mock);
+      const res = await approveShown(mock);
+      expect(res.status).toBe(409);
+      expect((await res.json()).error).toMatch(/composite computation is not complete/i);
+      expect(tracker.publishUpdateIssued).toBe(false);
+    });
+
+    it("a failed job read is an error, not a missing row -> 503, never published", async () => {
+      const tracker = mockAdminClient({ ...EXPIRED, stitchJobLookupError: true });
+      const res = await approveShown(EXPIRED);
+      expect(res.status).toBe(503);
+      expect(tracker.publishUpdateIssued).toBe(false);
+    });
   });
 
   it("PUB-01: fails LOUD (503) when the strategy_keys count read errors — never coerces to 0", async () => {
@@ -1164,7 +1662,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
         firstPassEvidence: STORED_LIVE,
         recheckEvidence: STORED_LIVE,
       });
-      const res = await postApprove();
+      const res = await postApprove(STORED_LIVE.computed_at);
       expect(res.status).toBe(200);
       expect(tracker.publishUpdateIssued).toBe(true);
     });
@@ -1177,7 +1675,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
         firstPassEvidence: bound,
         recheckEvidence: bound,
       });
-      const res = await postApprove();
+      const res = await postApprove(STORED_LIVE.computed_at);
       expect(res.status).toBe(200);
       expect(tracker.publishUpdateIssued).toBe(true);
     });
@@ -1192,7 +1690,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
         firstPassEvidence: unbound,
         recheckEvidence: unbound,
       });
-      const res = await postApprove();
+      const res = await postApprove(STORED_LIVE.computed_at);
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.code).toBe("GUARD_BLOCKED");
@@ -1207,7 +1705,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
         firstPassEvidence: { ...STORED_LIVE, returns_series: [] },
         recheckEvidence: { ...STORED_LIVE, returns_series: [] },
       });
-      const res = await postApprove();
+      const res = await postApprove(STORED_LIVE.computed_at);
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.code).toBe("GUARD_BLOCKED");
@@ -1223,7 +1721,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
         firstPassEvidence: STORED_LIVE,
         recheckEvidence: STORED_LIVE,
       });
-      const res = await postApprove();
+      const res = await postApprove(STORED_LIVE.computed_at);
       expect(res.status).toBe(200);
       expect(tracker.publishUpdateIssued).toBe(true);
     });
@@ -1236,7 +1734,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
         firstPassEvidence: STORED_LIVE,
         recheckEvidence: { ...STORED_LIVE, cumulative_return: null },
       });
-      const res = await postApprove();
+      const res = await postApprove(STORED_LIVE.computed_at);
       expect(res.status).toBe(409);
       expect((await res.json()).code).toBe("REVIEW_RECHECK_FAILED");
       expect(tracker.publishUpdateIssued).toBe(false);
@@ -1250,7 +1748,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
         firstPassEvidence: STORED_LIVE,
         recheckEvidence: STORED_LIVE,
       });
-      const res = await postApprove();
+      const res = await postApprove(STORED_LIVE.computed_at);
       expect(res.status).toBe(400);
       const body = await res.json();
       expect(body.code).toBe("GUARD_BLOCKED");
@@ -1272,7 +1770,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
         strategyKeysCount: 1,
         latestStitchJobStatus: "pending",
       });
-      const res = await postApprove();
+      const res = await postApprove(STORED_LIVE.computed_at);
       expect(res.status).toBe(409);
       expect((await res.json()).error).toMatch(/composite computation is not complete/i);
       expect(tracker.publishUpdateIssued).toBe(false);
@@ -1466,9 +1964,11 @@ describe("POST /api/admin/strategy-review — M-0285 gate.reason error shape", (
               return {
                 eq: () => ({
                   eq: () => ({
-                    select: async () => ({
-                      data: [{ id: "strat-1" }],
-                      error: null,
+                    eq: () => ({
+                      select: async () => ({
+                        data: [{ id: "strat-1" }],
+                        error: null,
+                      }),
                     }),
                   }),
                   then: (resolve: (v: { error: null }) => unknown) =>
@@ -1488,7 +1988,7 @@ describe("POST /api/admin/strategy-review — M-0285 gate.reason error shape", (
     const req = new NextRequest(url, {
       method: "POST",
       headers: { origin: "http://localhost:3000" },
-      body: JSON.stringify({ id: "strat-1", action: "approve" }),
+      body: JSON.stringify({ id: "strat-1", action: "approve", review_version: SEEN }),
     });
     return (mod.POST as (req: NextRequest) => Promise<Response>)(req);
   }
@@ -1928,7 +2428,7 @@ describe("POST /api/admin/strategy-review — 140.3-G9 SEAMUX-03 machine codes",
 
   it("401 unauthenticated → code UNAUTHENTICATED (auth verdict only, no seam state)", async () => {
     g9.user = null;
-    const res = await post({ id: "abc", action: "approve" });
+    const res = await post({ id: "abc", action: "approve", review_version: SEEN });
     expect(res.status).toBe(401);
     const b = await res.json();
     expect(b.error).toBe("Unauthorized");
@@ -1937,7 +2437,7 @@ describe("POST /api/admin/strategy-review — 140.3-G9 SEAMUX-03 machine codes",
 
   it("403 forbidden → code FORBIDDEN (a non-admin learns nothing beyond the status)", async () => {
     g9.isAdmin = false;
-    const res = await post({ id: "abc", action: "approve" });
+    const res = await post({ id: "abc", action: "approve", review_version: SEEN });
     expect(res.status).toBe(403);
     const b = await res.json();
     expect(b.error).toBe("Forbidden");
@@ -1946,7 +2446,7 @@ describe("POST /api/admin/strategy-review — 140.3-G9 SEAMUX-03 machine codes",
 
   it("429 our-limiter refusal → code RATE_LIMITED", async () => {
     g9.denyLimiter = true;
-    const res = await post({ id: "abc", action: "approve" });
+    const res = await post({ id: "abc", action: "approve", review_version: SEEN });
     expect(res.status).toBe(429);
     const b = await res.json();
     expect(b.error).toBe("Too many requests");

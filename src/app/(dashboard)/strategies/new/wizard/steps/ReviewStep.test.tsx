@@ -57,6 +57,33 @@ const CSV_SUMMARY: ReviewCsvSummary = {
   columnsDetected: ["date", "daily_return"],
 };
 
+// 311 D-11: the day basis sets every annualised figure and the category sets where the
+// strategy is listed. The recap showed neither, so a wrong default passed unseen.
+describe("311 D-11 the recap shows the category and the day basis", () => {
+  const noop = () => {};
+  const common = { strategyName: "S", onContinue: noop, onBack: noop, onEdit: noop };
+  const valueOf = (label: string) => screen.getByText(label).nextElementSibling?.textContent;
+
+  it("on a CSV", () => {
+    render(
+      <ReviewStep
+        branch="csv"
+        csv={CSV_SUMMARY}
+        metadata={{ ...FULL_METADATA, categoryName: "Crypto SMA" }}
+        {...common}
+      />,
+    );
+    expect(valueOf("Category")).toBe("Crypto SMA");
+    expect(valueOf("Asset class")).toBe("Crypto (annualize ×√365)");
+  });
+
+  it("on an API key, and an unknown category name is a dash", () => {
+    render(<ReviewStep branch="api" metadata={SPARSE_METADATA} {...common} />);
+    expect(valueOf("Category")).toBe("—");
+    expect(valueOf("Asset class")).toBe("Traditional / equities · FX (annualize ×√252)");
+  });
+});
+
 describe("[APPLY-02] ReviewStep — API branch recap", () => {
   function renderApi(metadata: MetadataDraft = FULL_METADATA) {
     const onContinue = vi.fn();
@@ -135,7 +162,7 @@ describe("[APPLY-02] ReviewStep — API branch recap", () => {
     // The CTA advances to SubmitStep (which carries the real finalize verb);
     // it must NOT claim to "Create strategy" — that would be a button-that-
     // says-create-but-doesn't (WR-01).
-    expect(cta).toHaveTextContent("Continue to create");
+    expect(cta).toHaveTextContent("Continue to submit");
     expect(screen.queryByText("Create strategy")).toBeNull();
     expect(screen.queryByText("Submit strategy")).toBeNull();
   });

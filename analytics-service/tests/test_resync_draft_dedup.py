@@ -288,7 +288,7 @@ def make_supabase(*owned_strategy_ids: str) -> _StatefulSupabase:
     """A fake seeded so the ownership gate (`_caller_owns_strategy`) passes for
     each id, all owned by `_USER_ID`."""
     return _StatefulSupabase(
-        strategies=[{"id": sid, "user_id": _USER_ID} for sid in owned_strategy_ids]
+        strategies=[{"id": sid, "user_id": _USER_ID, "api_key_id": "k1"} for sid in owned_strategy_ids]
     )
 
 

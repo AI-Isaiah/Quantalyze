@@ -84,7 +84,6 @@ export type AuditAction =
   | "strategy.approve"
   | "strategy.reject"
   | "api_key.revoke"
-  | "trades.upload"
   | "admin.partner_import"
   // /review follow-up (T4-C1 + T4-M6)
   | "lead.process"
@@ -164,7 +163,6 @@ action doesn't belong in audit_log — it belongs in product analytics
 | `strategy.approve` | `strategy` | `strategies.id` | new_status |
 | `strategy.reject` | `strategy` | `strategies.id` | new_status, review_note |
 | `api_key.revoke` | `api_key` | `api_keys.id` | reason, strategy_id? |
-| `trades.upload` | `strategy` | `strategies.id` (trades.upload is a bulk insert; strategy is the ownership anchor) | inserted, batches |
 | `admin.partner_import` | `partner_import` | deterministic hash UUID of `partner_tag` + timestamp (no DB row for the import batch) | partner_tag, managers_created, strategies_created, allocators_created |
 | `lead.process` | `for_quants_lead` | `for_quants_leads.id` of the lead being marked processed | — |
 | `lead.unprocess` | `for_quants_lead` | `for_quants_leads.id` of the lead being unmarked | — |

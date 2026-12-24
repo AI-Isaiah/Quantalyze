@@ -1,17 +1,8 @@
 /** @vitest-environment jsdom */
 /**
- * M-0021 — segment-level (auth) error boundary contract.
- *
- * The root boundary (src/app/error.tsx) is the ONLY Sentry sink: it calls
- * Sentry.captureException with { digest, correlation_id } tags (see
- * src/app/error.test.tsx). The (auth) segment boundary intentionally logs
- * via console.error ONLY and does NOT import or call Sentry — segment
- * errors bubble to the root boundary for production observability.
- *
- * These tests document that decision so the divergence cannot silently
- * drift: if a future PR adds a Sentry call here (or removes the
- * console.error), one of these assertions fails and forces a deliberate
- * re-decision.
+ * (auth) error boundary. M-0021 pinned "the root boundary is the only Sentry sink,
+ * segment errors bubble to it". They do not: a React boundary stops the error, so the
+ * sign-in pages crashed without a report (Phase 312, Q S11). It now reports itself.
  */
 import { render, act } from "@testing-library/react";
 import { describe, it, expect, vi, beforeEach } from "vitest";
@@ -23,7 +14,7 @@ vi.mock("@sentry/nextjs", () => ({
   captureException: (...args: unknown[]) => captureExceptionMock(...args),
 }));
 
-describe("[M-0021] src/app/(auth)/error.tsx — root-only Sentry contract", () => {
+describe("src/app/(auth)/error.tsx", () => {
   beforeEach(() => {
     captureExceptionMock.mockClear();
   });
@@ -41,18 +32,24 @@ describe("[M-0021] src/app/(auth)/error.tsx — root-only Sentry contract", () =
     errSpy.mockRestore();
   });
 
-  it("does NOT call Sentry.captureException — the root boundary is the only Sentry sink", async () => {
+  it("reports the error to Sentry, naming its own boundary", async () => {
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     const err = Object.assign(new globalThis.Error("auth boom"), {
       digest: "auth-d-2",
     });
     await act(async () => {
       render(<AuthError error={err} retry={vi.fn()} />);
-      // Flush any microtasks a Sentry lazy-import would have scheduled.
       await Promise.resolve();
       await Promise.resolve();
     });
-    expect(captureExceptionMock).not.toHaveBeenCalled();
+    await vi.waitFor(() =>
+      expect(captureExceptionMock).toHaveBeenCalledWith(
+        expect.objectContaining({ message: "auth boom" }),
+        expect.objectContaining({
+          tags: { area: "auth-error-boundary", digest: "auth-d-2", correlation_id: "" },
+        }),
+      ),
+    );
     errSpy.mockRestore();
   });
 

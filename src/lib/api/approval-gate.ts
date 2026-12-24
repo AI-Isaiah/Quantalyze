@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { isProfileApproved } from "@/lib/approval";
+import { captureToSentry } from "@/lib/sentry-capture";
 import type { SupabaseClient } from "@supabase/supabase-js";
 
 const FORBIDDEN_PENDING_APPROVAL = "Account pending approval";
@@ -9,7 +10,7 @@ const FORBIDDEN_PENDING_APPROVAL = "Account pending approval";
  * API-level approval gate (PR #266 red-team follow-up).
  *
  * Returns a 403 NextResponse when the caller's profile is not approved,
- * otherwise `null` (caller proceeds). Always pair with `auth.getUser()`
+ * a 503 when the profile could not be read, otherwise `null` (caller proceeds). Always pair with `auth.getUser()`
  * upstream — this helper takes the resolved `userId` so a route handler
  * doesn't pay for a duplicate `getUser()` round-trip.
  *
@@ -30,11 +31,23 @@ export async function assertProfileApproved(
   supabase: SupabaseClient,
   userId: string,
 ): Promise<NextResponse | null> {
-  const { data: profile } = await supabase
+  const { data: profile, error } = await supabase
     .from("profiles")
     .select("role, allocator_status, manager_status, is_admin")
     .eq("id", userId)
     .maybeSingle();
+  if (error) {
+    // Fail closed, but not with a 403 that claims the account is not approved
+    // (the withAllocatorAuth rule).
+    captureToSentry(error, {
+      tags: { approval_gate_failure: "true", approval_gate_code: error.code ?? "unknown" },
+      extra: { user_id: userId },
+    });
+    return NextResponse.json(
+      { error: "Profile lookup failed" },
+      { status: 503, headers: NO_STORE_HEADERS },
+    );
+  }
   if (!isProfileApproved(profile)) {
     return NextResponse.json(
       { error: FORBIDDEN_PENDING_APPROVAL },

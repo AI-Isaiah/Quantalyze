@@ -44,6 +44,12 @@ vi.mock("../lib/book-glance", async (importOriginal) => {
 });
 
 const lsStore = new Map<string, string>();
+// A label names a year once it is over (`endedYear`), so the clock stands still inside the fixtures' year.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-12-23T12:00:00Z"));
+});
+
 beforeEach(() => {
   lsStore.clear();
   vi.mocked(bookGlanceFigures).mockClear();
@@ -220,7 +226,7 @@ describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)"
     // Last return day 2026-12-20 minus 365 days.
     const trailingYear = await factsheetMaxDdAfter(EXPECTED, "2025-12-20");
     // The whole record holds the older -40% day, so a glance reading it would differ.
-    expect(trailingYear).not.toBe(formatUnsignedPercent(EXPECTED.strategyMetrics.max_dd, 1));
+    expect(trailingYear).not.toBe(formatUnsignedPercent(EXPECTED.strategyMetrics.max_dd, 2));
 
     render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
     expect(cell("glance-maxdd").textContent, "Max DD string").toBe(trailingYear);
@@ -230,15 +236,15 @@ describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)"
 
   it("a trailing year that opens on a loss counts it, in the glance and in the factsheet's range (review WR-01)", async () => {
     // The trailing year's first day is 2025-12-21, a -10% day. By hand, from its opening level:
-    // 0.90, then 0.90 * 1.05 = 0.945, then 0.945 * 0.98 = 0.9261, so -10.0%. From the first
-    // day's close it would read 0.98 - 1 = -2.0%.
+    // 0.90, then 0.90 * 1.05 = 0.945, then 0.945 * 0.98 = 0.9261, so -10.00%. From the first
+    // day's close it would read 0.98 - 1 = -2.00%.
     const opensOnLoss = series("2025-06-01", "2026-12-20").map(({ date }) => ({
       date,
       value: { "2025-12-21": -0.1, "2026-02-01": 0.05, "2026-03-01": -0.02 }[date] ?? 0,
     }));
-    expect(await factsheetMaxDdAfter(build(opensOnLoss), "2025-12-20")).toBe("-10.0%");
+    expect(await factsheetMaxDdAfter(build(opensOnLoss), "2025-12-20")).toBe("-10.00%");
     render(<AllocationDashboardV2 {...dashboard(opensOnLoss)} />);
-    expect(cell("glance-maxdd").textContent).toBe("-10.0%");
+    expect(cell("glance-maxdd").textContent).toBe("-10.00%");
   });
 
   it("with no live baseline the three figures still print: the per-key blank rule does not govern them", () => {
@@ -251,7 +257,7 @@ describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)"
       formatSignedPercent(EXPECTED.strategyMetrics.ytd, 1),
     );
     expect(cell("glance-sharpe").textContent).toBe(stripValue("sharpe"));
-    expect(cell("glance-maxdd").textContent).toMatch(/^-\d+\.\d%$/);
+    expect(cell("glance-maxdd").textContent).toMatch(/^-\d+\.\d\d%$/);
   });
 
   it("with every key stale the glance prints what the factsheet below it prints (OI-11), through its last return day (OI-14)", () => {
@@ -261,7 +267,7 @@ describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)"
       formatSignedPercent(EXPECTED.strategyMetrics.ytd, 1),
     );
     expect(cell("glance-sharpe").textContent).toBe(stripValue("sharpe"));
-    expect(cell("glance-maxdd").textContent).toMatch(/^-\d+\.\d%$/);
+    expect(cell("glance-maxdd").textContent).toMatch(/^-\d+\.\d\d%$/);
     expect(
       screen.getByRole("region", { name: "Allocation at a glance" }).textContent,
     ).toContain("Figures through Dec\u00a020,\u00a02026");
@@ -364,15 +370,15 @@ describe("the glance's states read as the factsheet's do (293 UI-SPEC S4)", () =
     expect(cell("glance-maxdd").textContent).toBe(stripValue("max_drawdown"));
   });
 
-  it("a figure that prints 0.0% is neutral: no green gain and no red loss the reader cannot see", () => {
-    // +0.04% then -0.03%: both figures are non-zero at 2 decimals and zero at the printed 1.
+  it("a figure that prints as zero is neutral: no green gain and no red loss the reader cannot see", () => {
+    // +0.04% then -0.004%: neither is zero, and each rounds to zero where it is printed.
     const flat = series("2025-06-01", "2026-12-20").map(({ date }) => ({
       date,
-      value: date === "2026-05-04" ? 0.0004 : date === "2026-05-05" ? -0.0003 : 0,
+      value: date === "2026-05-04" ? 0.0004 : date === "2026-05-05" ? -0.00004 : 0,
     }));
     render(<AllocationDashboardV2 {...dashboard(flat)} />);
-    for (const id of ["glance-ytd", "glance-maxdd"]) {
-      expect(cell(id).textContent, id).toBe("0.0%");
+    for (const [id, zero] of [["glance-ytd", "0.0%"], ["glance-maxdd", "0.00%"]]) {
+      expect(cell(id).textContent, id).toBe(zero);
       expectNoTone(id);
     }
   });

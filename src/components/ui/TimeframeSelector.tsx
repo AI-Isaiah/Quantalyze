@@ -42,7 +42,7 @@ export function TimeframeSelector({
             className={`px-2.5 min-h-11 md:min-h-0 md:py-1 inline-flex items-center justify-center text-xs font-medium font-metric tabular-nums rounded-md transition-colors ${
               active
                 ? "bg-accent text-white"
-                : "text-text-secondary hover:text-text-primary hover:bg-bg-secondary"
+                : "text-text-secondary hover:text-text-primary hover:bg-page"
             }`}
           >
             {t.label}

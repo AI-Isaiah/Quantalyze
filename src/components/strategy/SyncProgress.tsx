@@ -336,7 +336,7 @@ export function SyncProgress({
   // UX-03 (#46): the 3s-cadence / 120s-cap / 30s-missing-row-grace poll loop now
   // lives in the shared `useStrategySyncPoller` hook (schedule:number →
   // setInterval semantics). The attempt counter, the increment-before-cap check,
-  // the PGRST116-aware missing-row grace, the non-PGRST116 console.error, and the
+  // the missing-row grace, the failed-read console.error, and the
   // counter reset on re-activation are all transplanted verbatim; the pins in
   // SyncProgress.poll.test.tsx prove zero behavior change. Everything below stays
   // SURFACE policy: the toSyncStatus forward filter (idle-drop) and the "error"

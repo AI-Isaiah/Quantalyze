@@ -71,7 +71,7 @@ describe("WatchlistPanel", () => {
       ),
     ).toBeInTheDocument();
     const browse = screen.getByRole("link", { name: /Browse strategies/i });
-    expect(browse).toHaveAttribute("href", "/discovery");
+    expect(browse).toHaveAttribute("href", "/discovery/crypto-sma");
     expect(screen.queryByRole("row")).not.toBeInTheDocument();
   });
 

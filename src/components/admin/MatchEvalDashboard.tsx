@@ -39,6 +39,12 @@ interface EvalMetrics {
   missed: MissedRow[];
 }
 
+// docs/runbooks/match-engine.md: 20+ intros, 40% top-3 and 5+ conversions. This page
+// has no conversion count, so it never says the gate is passed: when the two
+// conditions it can measure hold, it says what is left to check.
+const GATE_HIT_RATE = 0.4;
+const GATE_INTROS = 20;
+
 interface MatchEvalDashboardProps {
   /**
    * When set, scopes all metrics queries to allocators tagged into the
@@ -136,6 +142,15 @@ export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {})
 
   return (
     <div className="space-y-6">
+      {/* Nav breadcrumb */}
+      <nav className="flex items-center gap-2 text-small text-text-muted">
+        <Link href="/admin/match" className="hover:text-text-primary">
+          Match queue
+        </Link>
+        <span>/</span>
+        <span className="text-text-primary">Eval</span>
+      </nav>
+
       {/* Filter banner — always rendered so the founder can never confuse a
           filtered and an unfiltered view. When scoped to a partner pilot we
           use the accent-teal left border; otherwise we render an equally
@@ -183,15 +198,6 @@ export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {})
         )}
       </div>
 
-      {/* Nav breadcrumb */}
-      <nav className="flex items-center gap-2 text-small text-text-muted">
-        <Link href="/admin/match" className="hover:text-text-primary">
-          Match queue
-        </Link>
-        <span>/</span>
-        <span className="text-text-primary">Eval</span>
-      </nav>
-
       {/* Lookback selector */}
       <div className="flex items-center gap-2">
         <span className="text-caption text-text-muted">Window:</span>
@@ -229,8 +235,12 @@ export function MatchEvalDashboard({ partnerTag }: MatchEvalDashboardProps = {})
         />
         <Kpi
           label="Graduation gate"
-          value={metrics.hit_rate_top_3 >= 0.4 ? "YES" : "NO"}
-          subtitle="40% top-3 + 20+ intros"
+          value={
+            metrics.hit_rate_top_3 >= GATE_HIT_RATE && metrics.intros_shipped >= GATE_INTROS
+              ? "Check conversions"
+              : "Not yet"
+          }
+          subtitle={`${metrics.intros_shipped} of ${GATE_INTROS} intros · top-3 ${(metrics.hit_rate_top_3 * 100).toFixed(1)}% of 40% · 5 conversions, not counted here`}
         />
       </div>
 

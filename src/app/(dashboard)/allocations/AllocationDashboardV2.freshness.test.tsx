@@ -93,13 +93,12 @@ function payload(extra: Partial<MyAllocationDashboardPayload>): MyAllocationDash
   } as unknown as MyAllocationDashboardPayload;
 }
 
-/** The value cell of the Terms row labelled `Factsheet computed`. */
-function termsComputedCell(container: HTMLElement): HTMLElement {
-  const label = Array.from(container.querySelectorAll("dt")).find(
-    (el) => el.textContent?.trim() === "Factsheet computed",
-  );
-  expect(label, "Terms row 'Factsheet computed' did not render").toBeTruthy();
-  return label!.nextElementSibling as HTMLElement;
+/** What the allocation factsheet's `Computed` row prints; null when the row is left out. */
+function computedRow(container: HTMLElement): string | null {
+  const term = (name: string) =>
+    Array.from(container.querySelectorAll("dt")).find((el) => el.textContent?.trim() === name);
+  expect(term("Risk-free rate"), "the panel that holds the row did not render").toBeTruthy();
+  return term("Computed")?.nextElementSibling?.textContent ?? null;
 }
 
 /** The value in the KPI strip's `Sharpe` cell. */
@@ -120,7 +119,7 @@ describe("Overview factsheet stamp: the book's compute time, never the load time
     const { container } = render(
       <AllocationDashboardV2 {...payload({ derivedCurveComputedAt: null })} />,
     );
-    expect(termsComputedCell(container).textContent).toBe("—");
+    expect(computedRow(container)).toBeNull();
     const caption = screen.getByText(/^Return and risk:/).textContent;
     expect(caption, "glance caption").not.toContain("2031");
     expect(caption, "glance caption").not.toContain("Computed");
@@ -131,14 +130,14 @@ describe("Overview factsheet stamp: the book's compute time, never the load time
 
   it("prints the stored curve's compute day, not the portfolio-analytics time", () => {
     const { container } = render(<AllocationDashboardV2 {...payload({})} />);
-    expect(termsComputedCell(container).textContent).toBe(COMPUTED_DAY);
+    expect(computedRow(container)).toBe(COMPUTED_DAY);
   });
 
-  it("reads the null dash when there is no compute time, even with an analytics time present", () => {
+  it("leaves the row out when there is no compute time, even with an analytics time present", () => {
     const { container } = render(
       <AllocationDashboardV2 {...payload({ derivedCurveComputedAt: null })} />,
     );
-    expect(termsComputedCell(container).textContent).toBe("—");
+    expect(computedRow(container)).toBeNull();
   });
 });
 

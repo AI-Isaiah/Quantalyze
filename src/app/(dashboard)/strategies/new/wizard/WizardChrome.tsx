@@ -1,7 +1,8 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { FOCUS_RING, FOCUS_RING_INSET } from "@/lib/design-tokens/focus";
 import type { WizardStepKey } from "@/lib/wizard/localStorage";
 
 /**
@@ -15,7 +16,7 @@ const DEFAULT_STEPS: { key: WizardStepKey; label: string; number: string }[] = [
   { key: "sync_preview", label: "Verify data", number: "02" },
   { key: "metadata", label: "Strategy profile", number: "03" },
   // Phase 53 / APPLY-02 — read-only Review & confirm recap before Submit.
-  { key: "review", label: "Review & confirm", number: "04" },
+  { key: "review", label: "Review", number: "04" },
   { key: "submit", label: "Submit", number: "05" },
 ];
 
@@ -32,7 +33,7 @@ const CSV_STEPS: { key: WizardStepKey; label: string; number: string }[] = [
   { key: "csv_preview", label: "Preview", number: "02" },
   { key: "csv_metadata", label: "Strategy profile", number: "03" },
   // Phase 53 / APPLY-02 — read-only Review & confirm recap before Submit.
-  { key: "csv_review", label: "Review & confirm", number: "04" },
+  { key: "csv_review", label: "Review", number: "04" },
   { key: "csv_submit", label: "Submit", number: "05" },
 ];
 
@@ -85,8 +86,8 @@ export interface WizardChromeProps {
 // class scanner emits every variant. 5-col is the default for both branches
 // post-Phase-53; the 3/4-col arms cover any caller passing a shorter `steps`.
 const GRID_COLS_BY_COUNT: Record<number, string> = {
-  3: "grid-cols-1 sm:grid-cols-3",
-  4: "grid-cols-1 sm:grid-cols-4",
+  3: "sm:grid-cols-3",
+  4: "sm:grid-cols-4",
 };
 
 export function WizardChrome({
@@ -105,24 +106,48 @@ export function WizardChrome({
   const activeSteps = steps ?? DEFAULT_STEPS;
   const totalCount = activeSteps.length;
   const totalLabel = String(totalCount).padStart(2, "0");
-  // Phase 46 / WIZARD-01 reflow: the stepper rail is a fixed N-column grid on
-  // ≥sm (640px) but stacks to a single column below it. With a bare
-  // grid-cols-N the step cells (each holding "04 / 05" + a label like
-  // "Review & confirm") force horizontal page overflow at 320px. Stacking
-  // them keeps every step label fully visible — no truncation, no scroll —
-  // and the existing top/bottom hairline borders read as a vertical list.
+  // The stepper rail is an N-column grid from sm (640px) up. Below it the five
+  // cells would overflow side by side, and stacked they pushed the first field
+  // off the first screen, so a phone gets one line and a bar instead (Phase 315).
   //
   // Phase 53 / APPLY-02 added a Review step so both branches are now 5-step;
   // GRID_COLS_BY_COUNT (module scope) maps the count to the literal classes.
   const gridColsClass =
-    GRID_COLS_BY_COUNT[totalCount] ?? "grid-cols-1 sm:grid-cols-5";
+    GRID_COLS_BY_COUNT[totalCount] ?? "sm:grid-cols-5";
   const isCsv = source === "csv";
+  // From here on the page holds typed answers that nothing stores before the submit.
+  const detailsUnsaved =
+    !isCsv && (currentStep === "metadata" || currentStep === "review" || currentStep === "submit");
+  const savedWhat = isCsv ? "Name saved" : detailsUnsaved ? "Key saved" : "Draft saved";
+  const activeIndex = activeSteps.findIndex((s) => s.key === currentStep);
+  const activeLabel = activeSteps[activeIndex]?.label;
+
+  // A new step takes the focus (DESIGN.md, Focus management): its first field, or its
+  // heading when the step only shows something, so a read-only step is not scrolled to
+  // the buttons at its end. Not on the first paint, nor when a saved draft moves the
+  // step before the person has touched the page.
+  const stepRef = useRef<HTMLDivElement>(null);
+  const focusedStep = useRef(currentStep);
+  useEffect(() => {
+    if (focusedStep.current === currentStep) return;
+    focusedStep.current = currentStep;
+    if (navigator.userActivation?.hasBeenActive === false) return;
+    // The step already chose, e.g. the field the server refused.
+    if (stepRef.current?.contains(document.activeElement)) return;
+    const field = stepRef.current?.querySelector<HTMLElement>(
+      "input:not([type=hidden]):not([type=file]):not([disabled]), select:not([disabled]), textarea:not([disabled])",
+    );
+    const heading = stepRef.current?.querySelector<HTMLElement>("h2");
+    if (!field) heading?.setAttribute("tabindex", "-1");
+    (field ?? heading)?.focus();
+  }, [currentStep]);
   const [showToast, setShowToast] = useState(false);
 
   // Defer both state writes into setTimeout callbacks so no setState
   // runs synchronously inside the effect body (React Compiler rule).
   useEffect(() => {
-    if (toastKey === undefined) return;
+    // 0 is the count before the first save, so there is nothing to announce yet.
+    if (!toastKey) return;
     const showTimer = setTimeout(() => setShowToast(true), 0);
     const hideTimer = setTimeout(() => setShowToast(false), 2000);
     return () => {
@@ -132,10 +157,10 @@ export function WizardChrome({
   }, [toastKey]);
 
   return (
-    <div className="mx-auto max-w-3xl px-6 py-10">
-      <header className="mb-8">
+    <div className="mx-auto max-w-3xl py-2 sm:px-6 sm:py-10">
+      <header className="mb-6 sm:mb-8">
         <h1 className="font-display text-page-title tracking-tight text-text-primary">
-          Connect Your Strategy
+          Connect your strategy
         </h1>
         <p className="mt-2 text-body text-text-secondary">
           {isCsv
@@ -149,7 +174,20 @@ export function WizardChrome({
         role="navigation"
         aria-label="Wizard progress"
       >
-        <div className={`grid ${gridColsClass} border-b border-border`}>
+        <div className="border-b border-border py-3 sm:hidden">
+          <p className="text-caption font-medium text-text-primary" aria-current="step">
+            Step {activeIndex + 1} of {totalCount}: {activeLabel}
+          </p>
+          <div className="mt-2 flex gap-1" aria-hidden="true">
+            {activeSteps.map((step, i) => (
+              <span
+                key={step.key}
+                className={`h-1 flex-1 ${i <= activeIndex ? "bg-accent" : "bg-border"}`}
+              />
+            ))}
+          </div>
+        </div>
+        <div className={`hidden sm:grid ${gridColsClass} border-b border-border`}>
           {activeSteps.map((step) => {
             const isActive = step.key === currentStep;
             const isPast =
@@ -190,7 +228,7 @@ export function WizardChrome({
                   type="button"
                   onClick={() => onStepSelect?.(step.key)}
                   data-testid={`wizard-step-${step.key}`}
-                  className={`w-full cursor-pointer border-b-2 px-3 py-3 text-left transition-colors focus-visible:outline-none focus-visible:text-text-primary ${borderClass}`}
+                  className={`w-full cursor-pointer border-b-2 px-3 py-3 text-left transition-colors ${FOCUS_RING_INSET} ${borderClass}`}
                 >
                   {inner}
                 </button>
@@ -212,7 +250,10 @@ export function WizardChrome({
           <p className="text-micro text-text-muted tabular-nums">
             {savedAt ? (
               <span data-testid="wizard-saved-at">
-                Draft saved · {new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                {savedWhat} · {new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                {isCsv
+                  ? ". The file and other details are not saved: after a reload, choose the file again."
+                  : detailsUnsaved && ". The strategy details are saved when you submit."}
               </span>
             ) : (
               <span className="text-text-muted">Not saved yet</span>
@@ -222,7 +263,7 @@ export function WizardChrome({
             <button
               type="button"
               onClick={onDeleteDraft}
-              className="text-micro text-text-muted underline-offset-4 hover:text-negative hover:underline"
+              className={`min-h-11 text-caption text-text-muted underline-offset-4 hover:text-negative hover:underline sm:min-h-0 ${FOCUS_RING}`}
               data-testid="wizard-delete-draft"
             >
               Delete draft
@@ -231,7 +272,7 @@ export function WizardChrome({
         </div>
       </div>
 
-      <div className="relative">
+      <div className="relative" ref={stepRef}>
         {children}
 
         {showToast && (
@@ -241,15 +282,15 @@ export function WizardChrome({
             aria-live="polite"
             data-testid="wizard-progress-saved-toast"
           >
-            Progress saved
+            {detailsUnsaved || isCsv ? savedWhat : "Progress saved"}
           </div>
         )}
       </div>
 
       <footer className="mt-12 border-t border-border pt-6">
-        <div className="flex items-center justify-between">
+        <div className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3">
           <p className="text-caption text-text-muted">
-            Wizard help ·{" "}
+            Help ·{" "}
             <Link
               href="/security"
               target="_blank"
@@ -262,10 +303,10 @@ export function WizardChrome({
           <button
             type="button"
             onClick={onRequestCall}
-            className="text-caption text-text-muted underline-offset-4 hover:text-text-primary hover:underline focus-visible:outline-none focus-visible:text-text-primary focus-visible:underline"
+            className={`min-h-11 text-caption text-text-muted underline-offset-4 hover:text-text-primary hover:underline sm:min-h-0 ${FOCUS_RING}`}
             data-testid="wizard-request-call"
           >
-            Stuck? Request a Call →
+            Stuck? Request a call →
           </button>
         </div>
       </footer>

@@ -433,6 +433,23 @@ _TARGETS: list[
             ),
         },
     ),
+    (
+        "job_failure_alert",
+        "services/job_failure_alert.py",
+        None,
+        True,
+        {
+            "job_failure_alert.page_final_job_failure:call": (
+                "the suppression line: the MT5 outage page is open, so the founder was "
+                "already told (Phase 306 D-06)"
+            ),
+            "job_failure_alert._covered_by_mt5_outage_page:Exception"
+            "@ops_alert_open.read_open_page": (
+                "answers 'not covered', so the job failure itself is paged right after; "
+                "an ERROR line would be a second Sentry event for it (Phase 306 R-1)"
+            ),
+        },
+    ),
     # Tier B: the wrappers, the probe and the monitor's tick. `module_wide=False`
     # because these files also hold code that is not the paging path.
     (

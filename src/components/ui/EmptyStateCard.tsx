@@ -9,7 +9,7 @@
  * THIS so the tokens live in one place and cannot drift between surfaces.
  *
  * A below-threshold state is honest absence, NOT an error — it is deliberately
- * a neutral muted card with no `role="alert"` and no red/warning color
+ * a neutral flat data panel with no `role="alert"` and no red/warning color
  * (UI-SPEC Color).
  */
 
@@ -24,9 +24,9 @@ interface EmptyStateCardProps {
 
 export function EmptyStateCard({ heading, body }: EmptyStateCardProps) {
   return (
-    <div className="rounded-lg border border-border bg-surface px-4 py-8 text-center text-text-muted text-sm">
+    <div className="border border-border bg-surface px-4 py-6 text-small text-text-muted">
       <div className="font-semibold text-text-secondary">{heading}</div>
-      <div className="mt-1 text-micro">{body}</div>
+      <div className="mt-1 text-caption">{body}</div>
     </div>
   );
 }

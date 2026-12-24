@@ -57,7 +57,7 @@ describe("MandateTabPanel — plain-words note (F-04, U-26)", () => {
     renderPanel(null);
     expect(
       screen.getByText(
-        "Edit your mandate in the profile surface. Changes apply at once to the mandate check and the replacement suggestions.",
+        "Edit your mandate in your profile. Changes apply at once to the mandate check and the replacement suggestions.",
       ),
     ).toBeInTheDocument();
   });

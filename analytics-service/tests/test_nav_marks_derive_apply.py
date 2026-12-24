@@ -133,9 +133,35 @@ class _CsvDelete:
         return MagicMock(data=[], count=len(gone))
 
 
+class FirstRowQuery:
+    """``select("date").eq(axis, id).order("date").limit(1)``: the axis's first stored day."""
+
+    def __init__(self, csv: dict[tuple[str, str], float]) -> None:
+        self._csv = csv
+        self._axis_id: str | None = None
+
+    def eq(self, _axis: str, axis_id: str) -> "FirstRowQuery":
+        self._axis_id = axis_id
+        return self
+
+    def order(self, col: str) -> "FirstRowQuery":
+        assert col == "date"
+        return self
+
+    def limit(self, _n: int) -> "FirstRowQuery":
+        return self
+
+    def execute(self) -> Any:
+        days = sorted(day for axis_id, day in self._csv if axis_id == self._axis_id)
+        return MagicMock(data=[{"date": day} for day in days[:1]])
+
+
 class _CsvQuery:
     def __init__(self, db: StrategyDb) -> None:
         self._db = db
+
+    def select(self, _cols: str) -> FirstRowQuery:
+        return FirstRowQuery(self._db.csv)
 
     def upsert(self, payload: list[dict[str, Any]], on_conflict: str | None = None,
                **_kw: Any) -> _Exec:

@@ -6,6 +6,8 @@ import { formatNumber, formatDay, formatDayTime } from "@/lib/utils";
 import { formatUsd } from "@/lib/dollar-validation";
 import { Term } from "@/components/ui/Term";
 import type { TermContext, TermKey } from "@/lib/glossary";
+import { endedYear } from "@/lib/ended-year";
+import { yearRowLabel } from "@/app/factsheet/[id]/v2/MetricsColumn";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import {
   drawdownTone,
@@ -17,7 +19,7 @@ import { annualizedCell } from "@/components/strategy/annualized-cell";
 import type { StrategyRow } from "@/lib/aum-breakdown";
 import { holdingsReadDay } from "../lib/book-figures";
 import type { BookGlanceFigures } from "../lib/book-glance";
-import { NO_RETURN_SR } from "./AumByStrategyTable";
+import { noReturnSr } from "./AumByStrategyTable";
 import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
 
 /**
@@ -222,7 +224,8 @@ export function GlancePanel({
   const { ytd, sharpe, sharpeState, sharpeRecord } = figures;
   const maxDdShown = isImpossibleDrawdown(figures.maxDd12m) ? null : figures.maxDd12m;
   const ytdTone = signTone(ytd, 1, 100);
-  const maxDdTone = drawdownTone(maxDdShown, 1, 100);
+  // Two decimals, as the factsheet prints a tail-risk figure.
+  const maxDdTone = drawdownTone(maxDdShown, 2, 100);
 
   // Only a dash with no series behind it points at the note below.
   const noLiveFigures = noteBelow && figures.seriesEndDay === null;
@@ -245,6 +248,8 @@ export function GlancePanel({
       ? strategyRows.length.toLocaleString("en-US")
       : "—";
 
+  // Null while the year of the last return is running; "2026" once it is over.
+  const ytdYear = endedYear(figures.seriesEndDay);
   const throughDay = figures.seriesEndDay
     ? formatCloseDay(figures.seriesEndDay)
     : "—";
@@ -282,14 +287,15 @@ export function GlancePanel({
         <div className="grid grid-cols-1 @lg:grid-cols-3">
           <Group title="Return · USD">
             <Cell
-              label="YTD TWR"
+              // The factsheet's year rule: "Last year (2026)" once the year of the figure is over.
+              label={figures.seriesEndDay && ytdYear ? yearRowLabel(figures.seriesEndDay) : "YTD TWR"}
               term="twr"
               testId="glance-ytd"
               value={
                 <>
                   {formatSignedPercent(ytd, 1)}
                   {noFiguresPointer(ytd) ??
-                    (ytd === null && <span className="sr-only">{NO_RETURN_SR}</span>)}
+                    (ytd === null && <span className="sr-only">{noReturnSr(ytdYear)}</span>)}
                 </>
               }
               tone={ytdTone && TONE_CLASS[ytdTone]}
@@ -315,7 +321,7 @@ export function GlancePanel({
               testId="glance-maxdd"
               value={
                 <>
-                  {formatUnsignedPercent(maxDdShown, 1)}
+                  {formatUnsignedPercent(maxDdShown, 2)}
                   {noFiguresPointer(maxDdShown)}
                 </>
               }

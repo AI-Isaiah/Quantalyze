@@ -19,6 +19,7 @@ const ALERT = z.discriminatedUnion("kind", [
       "deletion_request",
       "strategy_submitted",
       "intro_request",
+      "intro_accepted",
     ]),
     id: uuid,
   }),
@@ -29,8 +30,10 @@ const ALERT = z.discriminatedUnion("kind", [
     total: z.number(),
   }),
   z.object({
-    kind: z.literal("process_key_no_attempts"),
-    last_attempt_at: z.iso.datetime().nullable(),
+    kind: z.literal("process_key_failed"),
+    flow_type: z.enum(["teaser", "onboard", "resync", "csv"]),
+    status: z.number().int(),
+    code: z.string().regex(/^[A-Z0-9_]{1,64}$/),
   }),
   z.object({
     kind: z.literal("lp_report_failed"),
@@ -43,6 +46,11 @@ const ALERT = z.discriminatedUnion("kind", [
       "AlertTimeout",
       "UnknownError",
     ]),
+  }),
+  z.object({
+    kind: z.literal("factsheet_prices_stale"),
+    files: z.array(z.enum(["eth", "gld", "ief"])),
+    oldest: z.iso.date(),
   }),
 ]);
 
@@ -77,6 +85,11 @@ const KINDS: Record<
     message: "Introduction requested",
     adminPath: "/admin/intros",
   },
+  intro_accepted: {
+    level: "warning",
+    message: "A manager accepted an introduction",
+    adminPath: "/admin",
+  },
   process_key_error_rate: {
     level: "error",
     message: "process-key error rate above the alert threshold",
@@ -85,13 +98,17 @@ const KINDS: Record<
     level: "warning",
     message: "process-key error rate above the warning threshold",
   },
-  process_key_no_attempts: {
-    level: "warning",
-    message: "No process-key attempt for more than two windows",
+  process_key_failed: {
+    level: "error",
+    message: "A process-key attempt failed",
   },
   lp_report_failed: {
     level: "error",
     message: "The monthly LP report was not sent",
+  },
+  factsheet_prices_stale: {
+    level: "warning",
+    message: "Factsheet benchmark prices are out of date",
   },
 };
 
@@ -146,8 +163,8 @@ function alertKey(alert: FounderAlert): string {
     case "process_key_error_rate":
     case "process_key_error_rate_warn":
       return new Date().toISOString().slice(0, 13); // the UTC hour
-    case "process_key_no_attempts":
-      return alert.last_attempt_at ?? "never";
+    case "process_key_failed":
+      return `${alert.flow_type}:${alert.code}:${new Date().toISOString().slice(0, 13)}`;
     case "lp_report_failed":
       return `${new Date().toISOString().slice(0, 7)}:${alert.correlation_id}`;
     case "strategy_submitted":
@@ -155,6 +172,9 @@ function alertKey(alert: FounderAlert): string {
       // stays inside the rule's interval, and a later resubmission mails again.
       // Accepted limit: a reject and resubmit within one hour share an issue.
       return `${alert.id}:${new Date().toISOString().slice(0, 13)}`;
+    case "factsheet_prices_stale":
+      // Once a month until the files are refreshed.
+      return `${alert.oldest}:${new Date().toISOString().slice(0, 7)}`;
     default:
       return alert.id;
   }
@@ -331,8 +351,11 @@ export async function sendFounderAlert(alert: FounderAlert): Promise<boolean> {
     }
     const key = fields ? alertKey(fields) : crypto.randomUUID();
     const subject = `${tag}:${key}`;
-    // The process_key kinds are re-read every 15 minutes: one alert per key.
-    if (fields?.kind.startsWith("process_key_")) {
+    // These kinds repeat while their cause lasts: one alert per key.
+    if (
+      fields?.kind.startsWith("process_key_") ||
+      fields?.kind === "factsheet_prices_stale"
+    ) {
       const status = await storedStatus(subject);
       if (status !== null) return status === "sent";
     }

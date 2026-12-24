@@ -553,6 +553,26 @@ export function CsvSubmitStep({
           return;
         }
 
+        // The proxy's answer to a signed-out call. The uploaded file exists only
+        // on this page, so the sentence sends the user to another tab.
+        // Its own code, because the panel adds the shared code's cause, which speaks of an allocation.
+        if (data.code === "DASHBOARD_SIGNED_OUT") {
+          showCsvEnvelope({
+            code: "CSV_SIGNED_OUT",
+            human_message:
+              "You are signed out, so nothing was submitted. Sign in again in another tab, then submit here.",
+            debug_context: {},
+            correlation_id: requestCorrelationId,
+          });
+          trackForQuantsEventClient("wizard_error", {
+            wizard_session_id: wizardSessionId,
+            step: "csv_submit",
+            code: "CSV_SIGNED_OUT",
+          });
+          setSubmitting(false);
+          return;
+        }
+
         // BRANCHES 2 AND 3 — read through the LEAF, which handles the flat AND
         // the nested `service_error` shapes. This is the hop `CsvSubmitStep`
         // never had; its absence is why the §6 hand-off hole reopened here.
@@ -768,7 +788,7 @@ export function CsvSubmitStep({
         <div className="mt-4">
           <WizardErrorEnvelope
             envelope={seamEnvelope}
-            onRetry={() => setSeamEnvelope(null)}
+            onRetry={() => void handleSubmit()}
           />
         </div>
       )}

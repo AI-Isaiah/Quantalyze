@@ -141,6 +141,13 @@ export const equityChartWidgetDataSchema = z
 
 export type EquityChartWidgetData = z.infer<typeof equityChartWidgetDataSchema>;
 
+// `closed`: the viewer cannot open this strategy, so its name is not a link.
+const outcomeStrategySchema = z.object({
+  id: z.string(),
+  name: z.string(),
+  closed: z.literal(true).optional(),
+});
+
 /**
  * The `OutcomeRow` slice the OutcomesWidget reads. Every field is a trusted
  * scalar the widget does math/branching on directly (no normalizer-piped blob),
@@ -158,11 +165,9 @@ const outcomeRowSchema = z
     delta_30d: z.number().nullable(),
     delta_90d: z.number().nullable(),
     delta_180d: z.number().nullable(),
-    replacement_strategy: z
-      .object({ id: z.string(), name: z.string() })
-      .nullable(),
+    replacement_strategy: outcomeStrategySchema.nullable(),
     match_decision: z
-      .object({ original_strategy: z.object({ id: z.string(), name: z.string() }) })
+      .object({ original_strategy: outcomeStrategySchema })
       .nullable(),
   })
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write

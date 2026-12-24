@@ -384,13 +384,13 @@ export function KeyPermissionBadge({ apiKeyId, className = "" }: KeyPermissionBa
                   : "wrong-scope";
             const summaryText =
               summaryState === "probe-error"
-                ? "Could not contact the exchange to verify scopes. Try the Re-check button in a moment."
+                ? "Could not verify the scopes of this key with the exchange. Try the Re-check button in a moment."
                 : summaryState === "read-only"
                   ? "Read-only key confirmed — trading and withdrawals are blocked."
                   : perms.trade || perms.withdraw
                     ? `⚠ This key has ${[
                         perms.trade ? "trade" : null,
-                        perms.withdraw ? "withdraw" : null,
+                        perms.withdraw ? "withdraw or transfer" : null,
                       ]
                         .filter(Boolean)
                         .join(" and ")} permission. Re-key as read-only.`

@@ -81,10 +81,7 @@ const OwnerUnpublishedPanel = dynamic(
  * "succeed" with an empty string and flash "Link copied!" for nothing (T-164-15).
  *
  * Phase 208 (D-06, D-13) — every throw is a `ShareMintError`, so the UI can map
- * the status to an honest label. A signed-out POST never reaches the route's 401:
- * `src/proxy.ts` answers it with a 307 to `/login`, which `fetch` follows to an
- * HTML 200. The redirect is therefore the real signed-out signal and is mapped to
- * 401 here, before the `res.ok` check would read the HTML as a success.
+ * the status to an honest label. A signed-out POST gets its 401 from `src/proxy.ts`.
  */
 export class ShareMintError extends Error {
   /** What the UI maps to a label; `null` when no HTTP status applies. */
@@ -106,15 +103,6 @@ export async function mintShareUrl(strategyId: string): Promise<string> {
     method: "POST",
     headers: { "Content-Type": "application/json" },
   });
-  // A missing `redirected` or `url` (a bare mock, an older runtime) reads as
-  // "not redirected". The base argument makes an empty `res.url` parse to the
-  // origin root instead of throwing.
-  if (
-    res.redirected === true &&
-    new URL(res.url, window.location.origin).pathname === "/login"
-  ) {
-    throw new ShareMintError(401, "share mint redirected to login");
-  }
   if (!res.ok) {
     throw new ShareMintError(res.status, `share mint failed: ${res.status}`);
   }
@@ -443,7 +431,6 @@ export function ShareableLink({
     <Button
       variant={variant === "primary" ? "primary" : "secondary"}
       size={size}
-      className={size === "sm" ? "pointer-coarse:min-h-[44px]" : undefined}
       onClick={
         managing
           ? () => {

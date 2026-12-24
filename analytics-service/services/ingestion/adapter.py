@@ -92,6 +92,10 @@ class KeySubmissionRequest:
     flow_type: FlowType
     source: Source
     context: dict[str, Any]
+    # True only when the worker loaded the credentials from `api_keys` itself, so
+    # the key passed the strict check when it was connected. Read by the exchange
+    # adapters' `validate`. ⛔ Never derive it from `context` (request body).
+    stored_key: bool = False
 
 
 @dataclass
@@ -287,7 +291,7 @@ class VerificationResult:
       - trust_tier: api_verified | csv_uploaded | self_reported
       - metrics_snapshot / fingerprint: pipeline outputs (None on error
         envelope or before encrypted state)
-      - encrypted_credentials: KEK-wrapped row from services.encryption
+      - encrypted_credentials: always None since Phase 305; kept for the shape
       - errors: list of {code, human_message, debug_context}
       - correlation_id: forwarded from analytics-client.ts seam (Phase 16
         OBSERV-09)

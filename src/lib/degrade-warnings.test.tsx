@@ -325,6 +325,7 @@ const SAMPLES = {
   "strategies.list-unreadable": { args: undefined, labels: [], days: [] },
   "strategies.key-status-unreadable": { args: undefined, labels: [], days: [] },
   "strategies.placeholder-keys-unreadable": { args: undefined, labels: [], days: [] },
+  "strategies.drafts-unreadable": { args: undefined, labels: [], days: [] },
   "strategies.intros-unreadable": { args: undefined, labels: [], days: [] },
   "strategies.share-note": { args: undefined, labels: [], days: [] },
   "strategies.empty":{ args: undefined, labels: [], days: [] },

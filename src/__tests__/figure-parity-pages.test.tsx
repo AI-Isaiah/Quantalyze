@@ -430,10 +430,10 @@ function renderCompareTable(analytics: Row, series: { date: string }[]) {
  */
 function compareCell(label: string): string {
   const row = Array.from(document.querySelectorAll("tbody tr")).find(
-    (tr) => tr.querySelector("td")?.textContent === label,
+    (tr) => tr.querySelector("th[scope='row']")?.textContent === label,
   );
   if (!row) throw new Error(`CompareTable has no row named ${label}`);
-  return row.querySelectorAll("td")[1].querySelector("span.font-metric")?.textContent ?? "";
+  return row.querySelectorAll("td")[0].querySelector("span.font-metric")?.textContent ?? "";
 }
 
 /**
@@ -454,13 +454,13 @@ async function renderTearsheet(
       codename: "STRAT-001",
       status: "published",
       disclosure_tier: "exploratory",
-      user_id: "u-1",
       asset_class: assetClass,
       discovery_categories: { slug: "momentum" },
     },
     analytics: { computation_status: "complete" },
     manager: null,
     disclosureTier: "exploratory",
+    ownerUserId: "u-1",
   } as unknown as Awaited<ReturnType<typeof getFactsheetDetail>>);
   vi.mocked(getUserRolesResult).mockResolvedValue({ roles: [] } as unknown as Awaited<ReturnType<typeof getUserRolesResult>>);
   vi.mocked(createClient).mockResolvedValueOnce({

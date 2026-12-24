@@ -4023,13 +4023,13 @@ def _no_capital_book(
     return {"csv_daily_returns": csv, DERIVED_TABLE: derived, "api_keys": api_keys}
 
 
-async def _compose_no_capital_book(seed: dict[str, list[dict]]) -> dict:
+async def _compose_no_capital_book(seed: dict[str, list[dict]], **job_extra: Any) -> dict:
     from unittest.mock import patch
 
     from services.job_worker import run_derive_allocator_equity_job
 
     fake = _FakeSupabase(seed)
-    job = {"id": "j-nocap", "kind": "derive_allocator_equity", "allocator_id": _NOCAP_ALLOC}
+    job = {"id": "j-nocap", "kind": "derive_allocator_equity", "allocator_id": _NOCAP_ALLOC, **job_extra}
     with patch("services.job_worker.get_supabase", return_value=fake):
         result = await run_derive_allocator_equity_job(job)
     assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
@@ -6048,6 +6048,230 @@ async def test_sc6_a_book_that_is_not_a_pair_of_unknown_working_keys_raises_noth
     assert (await _run_gate(fake, "alloc-pending")).outcome.name == "DONE"
     payload = _composed_payload(fake)
     assert "account_identity_pending" not in payload["degrade_reasons"]
+
+
+# --- 302 NOCAPDAY: a ``nonpositive`` omission says which day the account's capital ended ---------
+#
+# Key C is an MT5 key that lost everything on day 3: +20000.0 on day 1, a P&L of -20500.0 on day 3,
+# so its own levels are 20000.0, 20000.0, -500.0, -500.0. The terminal (-500.0, day 4) is below
+# minus the dust floor, so it is no exit (``negative_terminal``) and the key is named in
+# ``key_omissions``. Its capital ended on day 3: not day 4 (the terminal), not day 2 (its last
+# return) and not the day the job runs.
+_NC_LOSS_FLOWS = {_BTC_DAYS[0]: 20_000.0}
+_NC_LOSS_PNL = {_BTC_DAYS[0]: 0.0, _BTC_DAYS[1]: 0.0, _BTC_DAYS[2]: -20_500.0, _BTC_DAYS[3]: 0.0}
+
+
+def _nc_loss_book(*, venue: str = "mt5", return_days: list[str] | None = None, **over: Any) -> dict:
+    """The book above. ``over`` replaces a ``key_inputs`` field; ``None`` removes it."""
+    row = _nc_payload(
+        "nonpositive", venue, -500.0, _BTC_DAYS[3],
+        flows=_NC_LOSS_FLOWS, dropped_pnl={_BTC_DAYS[2]: -20_500.0, _BTC_DAYS[3]: 0.0},
+        basis_flows=_NC_LOSS_FLOWS, basis_pnl=_NC_LOSS_PNL,
+    )
+    row.update(over)
+    row = {k: v for k, v in row.items() if v is not None or k == "anchor_usd"}
+    return _nc_assemble(
+        [_nc_candidate("key-C", venue, _BTC_DAYS[:2] if return_days is None else return_days, row)]
+    )
+
+
+def _nc_pnl_rows(pnl: dict[str, float]) -> list[dict[str, Any]]:
+    return [{"utc_day_iso": d, "pnl_usd": v} for d, v in pnl.items()]
+
+
+def _nc_flow_rows(flows: dict[str, float], field: str = "flow_usd") -> list[dict[str, Any]]:
+    return [{"utc_day_iso": d, field: v} for d, v in flows.items()]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("venue", ["mt5", "deribit"])
+@pytest.mark.parametrize("return_days", [_BTC_DAYS[:2], []], ids=["with_returns", "no_returns"])
+async def test_a_nonpositive_omission_names_the_day_the_capital_ended(
+    venue: str, return_days: list[str]
+) -> None:
+    """The founder reads this day as "no capital since": it must be the day the key's own levels
+    reached zero or below, read off its stored row, with or without a return series."""
+    payload = await _compose_no_capital_book(_nc_loss_book(venue=venue, return_days=return_days))
+
+    assert payload["key_omissions"] == [
+        {"api_key_id": "key-C", "reason": "nonpositive", "day": _BTC_DAYS[2]}
+    ]
+    assert "no_capital_exited_keys" not in payload
+    assert _nc_curve(payload) == {x: pytest.approx(100_000.0, abs=1e-9) for x in _BTC_DAYS}
+
+
+@pytest.mark.asyncio
+async def test_a_nonpositive_omission_names_the_last_time_the_capital_ended() -> None:
+    """An account emptied on day 2, funded again on day 3 and emptied again on day 4 has had no
+    capital since day 4. A cent of float residue on an emptied day is not capital."""
+    d = _BTC_DAYS
+    flows = {d[0]: 20_000.0, d[1]: -20_000.0, d[2]: 5_000.0}
+    pnl = {d[0]: 0.0, d[1]: 0.004, d[2]: 0.0, d[3]: -5_500.004}
+    payload = await _compose_no_capital_book(
+        _nc_loss_book(
+            flows=_nc_flow_rows(flows, "usd_signed"), dropped_day_pnl=None,
+            composed_flows=_nc_flow_rows(flows), composed_day_pnl=_nc_pnl_rows(pnl),
+        )
+    )
+    assert [e["day"] for e in payload["key_omissions"]] == [d[3]]
+
+    residue = {d[0]: 0.0, d[1]: 0.0, d[2]: -20_000.0 + 0.004, d[3]: -0.004}
+    payload = await _compose_no_capital_book(
+        _nc_loss_book(
+            return_days=[], realized_terminal_usd=0.0, dropped_day_pnl=None,
+            composed_day_pnl=_nc_pnl_rows(residue),
+        )
+    )
+    assert [e["day"] for e in payload["key_omissions"]] == [d[2]]
+
+
+_D = _BTC_DAYS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "over",
+    [
+        pytest.param(
+            {"realized_terminal_usd": None, "realized_terminal_day": None}, id="no_terminal"
+        ),
+        pytest.param({"composed_flows": None, "composed_day_pnl": None}, id="no_basis"),
+        pytest.param(
+            {"realized_terminal_usd": 60_000.0, "composed_flows": _nc_flow_rows({_D[0]: 80_500.0})},
+            id="terminal_shows_capital",
+        ),
+        pytest.param(
+            {"flows": _nc_flow_rows({_D[0]: 20_000.0, _D[4]: 50.0}, "usd_signed")},
+            id="flow_after_the_terminal",
+        ),
+        pytest.param(
+            {"dropped_day_pnl": _nc_pnl_rows({_D[2]: -20_500.0, _D[4]: 5.0})},
+            id="pnl_after_the_terminal",
+        ),
+        pytest.param({"return_days": _D[:5]}, id="return_after_the_terminal"),
+        pytest.param(
+            {"composed_day_pnl": _nc_pnl_rows({k: v for k, v in _NC_LOSS_PNL.items() if k != _D[3]})},
+            id="terminal_day_without_pnl",
+        ),
+        pytest.param(
+            {
+                "composed_flows": _nc_flow_rows({_D[0]: 20_000.0, _D[1]: 1.0, _D[2]: -1.0}),
+                "composed_day_pnl": _nc_pnl_rows({k: v for k, v in _NC_LOSS_PNL.items() if k != _D[1]}),
+            },
+            id="flow_day_without_pnl",
+        ),
+        pytest.param(
+            {
+                "flows": [], "composed_flows": [],
+                "composed_day_pnl": _nc_pnl_rows({_D[0]: -500.0, _D[1]: 0.0, _D[2]: 0.0, _D[3]: 0.0}),
+            },
+            id="never_any_capital",
+        ),
+        # Never funded: every level is 0.0, so there is no day the capital ended.
+        pytest.param(
+            {
+                "return_days": [], "realized_terminal_usd": 0.0, "dropped_day_pnl": None,
+                "flows": [], "composed_flows": [],
+                "composed_day_pnl": _nc_pnl_rows({d: 0.0 for d in _D[:4]}),
+            },
+            id="never_funded",
+        ),
+        pytest.param(
+            {"composed_flows": _nc_flow_rows({_D[0]: 20_000.02})}, id="mt5_ledger_disagrees"
+        ),
+        # A P&L after the balance reached zero needs a position that was still open.
+        pytest.param(
+            {
+                "realized_terminal_usd": -100.01,
+                "composed_day_pnl": _nc_pnl_rows({**_NC_LOSS_PNL, _D[3]: 399.99}),
+            },
+            id="position_still_open_after_the_balance_was_gone",
+        ),
+        # End-of-day levels: 20000.0, 0.0, 0.0, -500.0. Day 4 held 5000.0 before it was lost.
+        pytest.param(
+            {
+                "flows": [],
+                "composed_flows": _nc_flow_rows({_D[0]: 20_000.0, _D[1]: -20_000.0, _D[3]: 5_000.0}),
+                "composed_day_pnl": _nc_pnl_rows({_D[0]: 0.0, _D[1]: 0.0, _D[2]: 0.0, _D[3]: -5_500.0}),
+            },
+            id="funded_again_and_lost_within_one_day",
+        ),
+        # Levels 20000.0, 20000.0, 0.0, -500.0: a withdrawal on day 4 needs money on day 3.
+        pytest.param(
+            {
+                "flows": [],
+                "composed_flows": _nc_flow_rows({_D[0]: 20_000.0, _D[3]: -500.0}),
+                "composed_day_pnl": _nc_pnl_rows({**_NC_LOSS_PNL, _D[2]: -20_000.0}),
+            },
+            id="withdrawal_after_the_balance_was_gone",
+        ),
+    ],
+)
+async def test_a_nonpositive_omission_whose_day_is_not_proven_says_so(over: dict[str, Any]) -> None:
+    """Each shape leaves the first day without capital unproven by the key's own stored row. The
+    entry says ``None``: never the terminal day, the last return day or the day the job ran. The
+    job runs as its last attempt, the only one that composes a return newer than its inputs."""
+    payload = await _compose_no_capital_book(_nc_loss_book(**over), attempts=3, max_attempts=3)
+
+    assert payload["key_omissions"] == [
+        {"api_key_id": "key-C", "reason": "nonpositive", "day": None}
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_ledger_that_disagrees_only_blanks_the_day_where_the_terminal_is_the_live_read() -> None:
+    """Off ``LEDGER_PROOF_VENUES`` the terminal is not a copy of the live read and the stored
+    history may start after the account did, so a ledger that does not sum to it proves nothing."""
+    payload = await _compose_no_capital_book(
+        _nc_loss_book(venue="deribit", composed_flows=_nc_flow_rows({_D[0]: 20_000.02}))
+    )
+    assert [e["day"] for e in payload["key_omissions"]] == [_D[2]]
+
+
+@pytest.mark.asyncio
+async def test_a_broker_clearing_a_debit_does_not_hide_the_day() -> None:
+    """The broker credits the 500.0 debit on day 4: the balance goes from -500.0 to 0.0, so the
+    account has had no capital since day 3. No return series, so the key is no exit candidate."""
+    flows = {_D[0]: 20_000.0, _D[3]: 500.0}
+    payload = await _compose_no_capital_book(
+        _nc_loss_book(
+            return_days=[], realized_terminal_usd=0.0,
+            flows=_nc_flow_rows(flows, "usd_signed"), composed_flows=_nc_flow_rows(flows),
+        )
+    )
+    assert [e["day"] for e in payload["key_omissions"]] == [_D[2]]
+
+
+@pytest.mark.asyncio
+async def test_a_reverted_no_capital_candidate_is_named_with_its_day() -> None:
+    """The second compose, on the inputs as stored, names the key in ``key_omissions``: it carries
+    the same day, not a blank because the first compose was refused."""
+    from unittest.mock import patch
+
+    import services.allocator_equity_compose as compose_module
+    from services.nav_twr import NavReconstructionError
+
+    real = compose_module.compose_allocator_equity
+
+    def _refuse_with_a_candidate(*args: Any, **kwargs: Any) -> dict:
+        if kwargs.get("no_capital_exit_by_key"):
+            raise NavReconstructionError("test-injected refusal")
+        return real(*args, **kwargs)
+
+    with patch("services.allocator_equity_compose.compose_allocator_equity", _refuse_with_a_candidate):
+        payload = await _compose_no_capital_book(_nc_mt5_withdrawal_book())
+
+    assert _nc_refused(payload) == {"compose_reverted": 1}
+    assert payload["key_omissions"] == [
+        {"api_key_id": "key-C", "reason": "nonpositive", "day": _BTC_DAYS[3]}
+    ]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("token", ["dust", "balance_error", "nonfinite", "flow_drop"])
+async def test_every_other_omission_reason_carries_no_day(token: str) -> None:
+    payload = await _compose_no_capital_book(_nc_loss_book(anchor_null_reason=token))
+    assert payload["key_omissions"] == [{"api_key_id": "key-C", "reason": token}]
 
 
 # --- 234 NOCAP-02: a candidate's fault never costs the book its stored row -----------------------
