@@ -797,7 +797,8 @@ export function StrategyTable({
   // Phase 197 / CLAR-02 (D-03) — ONE verdict per row per mount, read by the sort, the `#n` ordinals,
   // the percentile suffix and the chip, so none of them can disagree about whether a row is current
   // (the STALE-01 "one hoisted predicate" rule). The field is the newest stored return day
-  // (`series_end`); `computed_at` and `trades_fetched_at` are never read. Judged on the PUBLISHED-ONLY
+  // (`series_end`), or the later day the run states as measured without a return (`covered_through`,
+  // Phase 302); `computed_at` and `trades_fetched_at` are never read. Judged on the PUBLISHED-ONLY
   // mounts (/discovery, /browse) and null elsewhere: the owner mounts keep today's ranking (U-04).
   const seriesVerdicts = useMemo(() => {
     if (visibility !== "published-only") return null;
@@ -810,7 +811,7 @@ export function StrategyTable({
       // BECAUSE of the withhold, so a verdict over it would read "the data date could not be read"
       // and put a stale chip on a row whose real reason is named in its rank cell.
       if (isDisplayedRow(s) && !s.analytics.headline_withheld_cause) {
-        verdicts.set(s.id, listSeriesVerdict(s.analytics.series_end, s.asset_class, mountedAtMs));
+        verdicts.set(s.id, listSeriesVerdict(s.analytics.covered_through ?? s.analytics.series_end, s.asset_class, mountedAtMs));
       }
     }
     return verdicts;
@@ -2016,7 +2017,7 @@ export function StrategyTable({
                             {hasComputedAnalytics && seriesVerdict && (
                               <StaleSeriesChip
                                 verdict={seriesVerdict.verdict}
-                                seriesEnd={s.analytics.series_end}
+                                seriesEnd={s.analytics.covered_through ?? s.analytics.series_end}
                                 ageDays={seriesVerdict.ageDays}
                                 thresholdDays={seriesVerdict.thresholdDays}
                               />
@@ -2073,6 +2074,7 @@ export function StrategyTable({
                                    means unknown, which the resolver caps below
                                    fresh rather than treating as fine. */
                                 seriesEnd={s.analytics.series_end ?? null}
+                                coveredThrough={s.analytics.covered_through}
                                 /* Phase 167.1.2.2.2 / SC-4, D-07 — the
                                    trade-fetch claim is the cron's own record,
                                    seen by every viewer (D-06). F3 — the venue

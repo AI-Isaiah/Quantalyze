@@ -31,6 +31,8 @@ function renderStep(info_rules?: string[]) {
       fmt="daily_returns"
       strategyName="Range pill test"
       validationPassed
+      wizardSessionId="00000000-0000-4000-8000-000000000001"
+      onReread={() => {}}
       onBack={() => {}}
       onContinue={() => {}}
     />,
@@ -55,13 +57,9 @@ describe("CsvPreviewStep — 201-38 the date range pill", () => {
   });
 });
 
-/**
- * Phase 315: a file with -3, -2, -1 was read as -3%, -2%, -1% and the step said
- * nothing, so a manager could not see that every figure had been divided by 100.
- */
+/** Phase 315. The unit the returns were read in has its own panel: `CsvPreviewStep.reading.test.tsx`. */
 describe("CsvPreviewStep: what was done to the file, or noticed in it", () => {
   it.each([
-    ["auto_normalized_percent_form", /divided every value by 100/],
     ["date_format_normalized", /changed the dates/],
     ["daily_return_total_loss", /loss of 100% or more/],
   ])("%s is said in the preview", (rule, sentence) => {
@@ -73,7 +71,7 @@ describe("CsvPreviewStep: what was done to the file, or noticed in it", () => {
     renderStep();
     renderStep([]);
     renderStep(["some_later_rule"]);
-    expect(screen.queryByText(/divided every value|changed the dates|or more/)).toBeNull();
+    expect(screen.queryByText(/changed the dates|or more/)).toBeNull();
     expect(screen.queryByText(/some_later_rule/)).toBeNull();
   });
 });

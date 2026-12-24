@@ -503,6 +503,7 @@ def _reset_xlease_state_for_tests() -> None:
     _UNAVAILABLE_LAST_LOGGED = None
     _PEEK_UNKNOWN_LAST_LOGGED = None
     _XLEASE_OWN_GRANT.clear()
+    _XLEASE_MISSES.clear()
 
 
 def _note_peek_unknown(exc_class: str, site: str) -> None:
@@ -824,8 +825,24 @@ def _consume_future(fut: asyncio.Future[Any]) -> None:
         fut.exception()
 
 
-def _log_gave_up(site: str, exc_class: str, started: float, attempts: int) -> None:
-    """ERROR, once, when an acquire gives up on the database (SF-M3).
+#: Phase 307 D-15: acquires in a row, per site, that ended with no answer from the
+#: lease database. Any answer to the site clears it.
+_XLEASE_MISSES: dict[str, int] = {}
+
+
+def xlease_miss_level(site: str) -> int:
+    """The log level for ``site``'s newest lease-database miss: WARNING for one,
+    ERROR from the second in a row. One slow answer heals itself on the next tick
+    (6 of 8 PROD events, 2026-12-09 to 2026-12-22); two in a row is an outage."""
+    misses = _XLEASE_MISSES.get(normalize_mt5_site(site), 0)
+    return logging.WARNING if misses <= 1 else logging.ERROR
+
+
+def _log_gave_up(
+    site: str, exc_class: str, started: float, attempts: int, *, bounded: bool
+) -> None:
+    """Said once per acquire that gives up on the database (SF-M3), at the level of
+    ``xlease_miss_level``.
 
     ⭐ ``mt5_xlease_acquire_gave_up`` IS DISTINCT from the six other ``mt5_xlease_*``
     events on purpose (plan 09 counts ``mt5_xlease_unavailable`` and
@@ -834,7 +851,11 @@ def _log_gave_up(site: str, exc_class: str, started: float, attempts: int) -> No
     up, after how long and how many tries, and on which failure class. Class name only:
     a PostgREST message can echo a URL."""
     duration_ms = int((time.monotonic() - started) * 1000)
-    logger.error(
+    # An unbounded caller gives up only after ``_MT5_XLEASE_ERROR_BUDGET_S`` of failed
+    # tries: that is an outage already, never one missed answer.
+    _XLEASE_MISSES[site] = _XLEASE_MISSES.get(site, 0) + (1 if bounded else 2)
+    logger.log(
+        xlease_miss_level(site),
         "mt5_xlease: gave up acquiring the terminal lease after %d attempts "
         "(exc_class=%s site=%s duration_ms=%d); the lease database did not answer",
         attempts,
@@ -955,6 +976,7 @@ async def acquire_terminal_xlease(
                         failure = type(exc).__name__
                 else:
                     answered = True
+                    _XLEASE_MISSES.pop(site_n, None)
                     first_error_at = None  # the database answered: the window restarts
                     if granted:
                         granted_sends.append(sent_at)
@@ -1010,14 +1032,16 @@ async def acquire_terminal_xlease(
                     bound_s is None
                     and error_now - first_error_at >= _MT5_XLEASE_ERROR_BUDGET_S
                 ):
-                    _log_gave_up(site_n, failure, started, attempts)
+                    _log_gave_up(site_n, failure, started, attempts, bounded=False)
                     raise XLeaseUnavailable() from None
             remaining = None if deadline is None else deadline - time.monotonic()
             if remaining is not None and remaining <= 0.0:
                 if not answered:
                     # Every attempt errored or timed out: the database never said the
                     # terminal was held, so this is an outage and not "busy" (SF-M1).
-                    _log_gave_up(site_n, last_failure, started, attempts)
+                    _log_gave_up(
+                        site_n, last_failure, started, attempts, bounded=bound_s is not None
+                    )
                     raise XLeaseUnavailable() from None
                 raise XLeaseBoundExpired() from None
             sleep_s = _MT5_XLEASE_POLL_S + random.uniform(0.0, _MT5_XLEASE_POLL_JITTER_S)

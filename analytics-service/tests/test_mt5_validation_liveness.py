@@ -60,6 +60,7 @@ from tests.budget_rendezvous import expire_budget_when_reached
 from tests.test_mt5_relogin import (  # noqa: F401 - _reset_state is an autouse fixture
     _FakeMt5,
     _heal_guard_defects,
+    _info_tuple,
     _reset_state,
 )
 
@@ -446,6 +447,20 @@ async def test_the_probe_never_logs_in_never_sends_a_credential_and_never_clears
     assert fake.credentialed_accepted is False
     assert "login" not in fake.call_order
     assert mt5_scrub_owed(key) is True, "the probe cleared the scrub-owed mark"
+
+
+@pytest.mark.asyncio
+async def test_307_the_validation_terminal_logs_its_build_on_each_check(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    info = _info_tuple("TerminalInfo", 22, build=6230, connected=True)
+    _install_probe_client(monkeypatch, {"initialize": True, "terminal_info": info})
+    with caplog.at_level(logging.INFO):
+        await _ticks(2)
+    lines = [r.getMessage() for r in caplog.records if "terminal build" in r.getMessage()]
+    assert len(lines) == 2, lines
+    assert all("6230" in line and "validation" in line for line in lines)
+
 
 
 async def test_no_log_line_carries_the_host_port_login_or_server(

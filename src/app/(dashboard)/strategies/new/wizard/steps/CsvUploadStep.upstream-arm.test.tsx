@@ -43,7 +43,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { CsvUploadStep } from "./CsvUploadStep";
-import { WIZARD_ERROR_COPY } from "@/lib/wizardErrors";
+import { CSV_SIGNED_OUT_AT_CHECK, WIZARD_ERROR_COPY } from "@/lib/wizardErrors";
 import { _resetWizardCorrelationIdForTests } from "@/lib/wizard/wizard-correlation";
 
 // ---------------------------------------------------------------------------
@@ -60,7 +60,7 @@ const FOUNDER_CAUSE = "This is on our side, not your data. Nothing was saved.";
 /** `csv-validate/route.ts` — the file-size guard's real message. */
 const ROUTE_TOO_LARGE = "Maximum file size is 10 MB. Your file is 11.3 MB.";
 /** `csv-validate/route.ts` — one of the four `CSV_INVALID_FORMAT` messages. */
-const ROUTE_BAD_FMT = "fmt must be one of daily_returns, daily_nav, trades.";
+const ROUTE_BAD_FMT = "fmt must be one of daily_returns, daily_nav.";
 /** `csv-validate/route.ts` — the `rateLimitDenyJson` throttled body. */
 const ROUTE_THROTTLED = "Too many requests. Wait a minute and try again.";
 /** `csv-validate/route.ts` — the WR-07-CORRECTED misconfigured body. */
@@ -132,17 +132,25 @@ describe("[140.5-05] CsvUploadStep — branch 3: the §4a founder copy", () => {
 
   // Phase 315: Retry only closed the message; the file had to be sent by hand.
   it("Retry sends the same file again", async () => {
-    fetchSpy.mockResolvedValue(jsonResponse({ error: "Unauthorized" }, 401));
+    fetchSpy.mockResolvedValue(jsonResponse({ error: "Bad gateway" }, 502));
     mountAndSubmit();
     fireEvent.click(await screen.findByLabelText("Retry"));
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
   });
 
-  it("a forwarded withAuth 401 renders the §4a copy with a correlation id, ONCE", async () => {
-    // The exact body `withAuth` answers with. No top-level `code`, no `detail`
-    // — the population RESEARCH §12.1 measured, and the one that used to render
-    // "Validation failed. See per-row breakdown below."
+  it("an ended session says so, not that the fault is ours (Phase 315)", async () => {
+    // The exact body `withAuth` answers with.
     fetchSpy.mockResolvedValue(jsonResponse({ error: "Unauthorized" }, 401));
+    mountAndSubmit();
+
+    expect(await screen.findByText(CSV_SIGNED_OUT_AT_CHECK)).toBeInTheDocument();
+    expect(panelText()).not.toContain(FOUNDER_TITLE);
+  });
+
+  it("a codeless 502 renders the §4a copy with a correlation id, ONCE", async () => {
+    // No top-level `code`, no `detail`: the shape that used to render
+    // "Validation failed. See per-row breakdown below."
+    fetchSpy.mockResolvedValue(jsonResponse({ error: "Bad gateway" }, 502));
     mountAndSubmit();
 
     const panel = await screen.findByTestId("error-envelope");
@@ -170,7 +178,7 @@ describe("[140.5-05] CsvUploadStep — branch 3: the §4a founder copy", () => {
   // renders; this proves it is the id THIS request actually sent, not the
   // stable page-load id.
   it("[164.6.5-07 / D-14] with no upstream id, the envelope shows the id THIS request sent", async () => {
-    fetchSpy.mockResolvedValue(jsonResponse({ error: "Unauthorized" }, 401));
+    fetchSpy.mockResolvedValue(jsonResponse({ error: "Bad gateway" }, 502));
     mountAndSubmit();
 
     const panel = await screen.findByTestId("error-envelope");
@@ -183,8 +191,8 @@ describe("[140.5-05] CsvUploadStep — branch 3: the §4a founder copy", () => {
 
   it("[164.6.5-07 / D-14] two failed uploads with no upstream id render TWO DIFFERENT ids", async () => {
     fetchSpy
-      .mockResolvedValueOnce(jsonResponse({ error: "Unauthorized" }, 401))
-      .mockResolvedValueOnce(jsonResponse({ error: "Unauthorized again" }, 401));
+      .mockResolvedValueOnce(jsonResponse({ error: "Bad gateway" }, 502))
+      .mockResolvedValueOnce(jsonResponse({ error: "Bad gateway again" }, 502));
     mountAndSubmit();
     const firstPanel = await screen.findByTestId("error-envelope");
     const firstId = new Headers(

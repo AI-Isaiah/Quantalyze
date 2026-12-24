@@ -675,7 +675,14 @@ async def test_the_BALANCE_site_records_its_switch_against_its_api_key_id(
 
     await jw._fetch_mt5_account_balance(session, api_key_id=_KEY_B)
 
-    assert seen == [{"holder": _KEY_B, "site": mt5_handover.SITE_BALANCE}]
+    # `wait_s` since Phase 307: the sync queues for a bounded time, then defers.
+    assert seen == [
+        {
+            "wait_s": jw._MT5_BALANCE_SILENCE_WAIT_S,
+            "holder": _KEY_B,
+            "site": mt5_handover.SITE_BALANCE,
+        }
+    ]
     assert sink.pairs() == [(_KEY_A, _KEY_B, mt5_handover.SITE_BALANCE)]
 
 
@@ -707,7 +714,14 @@ async def test_the_HOLDINGS_site_records_its_switch_against_its_api_key_id(
 
     await allocator_positions._fetch_mt5_account_rows("mt5", session, _KEY_B)
 
-    assert seen == [{"holder": _KEY_B, "site": mt5_handover.SITE_HOLDINGS}]
+    # `wait_s` since Phase 307 D-08: the poll queues for a bounded time, then defers.
+    assert seen == [
+        {
+            "wait_s": allocator_positions._MT5_HOLDINGS_LEASE_WAIT_S,
+            "holder": _KEY_B,
+            "site": mt5_handover.SITE_HOLDINGS,
+        }
+    ]
     assert sink.pairs() == [(_KEY_A, _KEY_B, mt5_handover.SITE_HOLDINGS)]
 
 

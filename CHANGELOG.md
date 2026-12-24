@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.149] - 2026-12-24 — Phase 293 BOOKPERF: the allocation's return, risk and per-strategy figures come from one return series, and risk weighs each strategy by its capital
+## [0.133.162.150] - 2026-12-24 — Phase 293 BOOKPERF: the allocation's return, risk and per-strategy figures come from one return series, and risk weighs each strategy by its capital
 
 Phase 293 BOOKPERF of milestone v1.25 PORTFOLIO (PERF-01, PERF-02, PERF-03, EXPO-03, PROOF-01), plans 04 to 09. One release for three reviewed PRs, #1609, #1612 and #1618, because the last contains the other two. It stands on Phase 289's AUM breakdown (0.133.162.148) and reads the contributions and the account list that 0.133.162.17 (#1565) writes. It changes `src/`, one e2e seed helper and `TODOS.md`, with no migration, workflow or analytics-service file. It moves displayed figures of allocations with MT5 accounts, so it waited for Phase 155.2 LIVEPARITY.
 
@@ -51,6 +51,58 @@ Phase 293 BOOKPERF of milestone v1.25 PORTFOLIO (PERF-01, PERF-02, PERF-03, EXPO
 - **Recorded, not fixed (LOW):** a drawdown that opens on day one prints the same date as its peak and its trough; an all-MT5 allocation's Sharpe gate counts 90 calendar days; a malformed contribution list is reported to Sentry on every read; one new account with a short history turns every risk contribution into a dash until the strategies share 10 days; two strategies with exactly flat returns still print 0.0%; the drawn equity line still shows the account level, so after a deposit its end and the return beside it can differ.
 - `TODOS.md`: opens `[293-VITEST-PARTIAL-MOCK]`.
 
+## [0.133.162.149] - 2026-12-24 — a CSV says how it was read, one slow MT5 answer costs a wait, and a healthy small account no longer reads stale
+
+No migration, and no stored figure changes. **Some new CSV uploads are read differently than before**; the list is under "Changed". In the 14 days to 2026-12-22, 21 MT5 jobs ended failed; 12 of them died while connecting, because a job opened its connection before it held the terminal.
+
+### Fixed
+- **A quiet percent file is no longer read 100 times too large in silence (NUM-02, VEN-48).** 0.30 can mean 30% or 0.30%, and no number in the file tells. The preview now shows the total return, the best and the worst day, says whether the file was read as decimals or percent, lets the manager switch, and asks for a tick before going on. A switch reads the file again on the server with the stated unit.
+- **A decimal comma is no longer dropped.** "0,8%" was read as 8% and a NAV of 998,44 as 99844. The whole column settles what a comma means. Where it cannot, the file is refused and the row and value are named.
+- **The preview refuses what the last step refuses.** Both use one set of rules (`src/lib/csv-series.ts`), so a future date, a date before 1900, a day listed twice or a day above +1000% is named before the form is filled in.
+- **Messages name the row, the value and the cause.** Values are shown only when they look like a number or a date. A file separated by semicolons is told so. An ended session says so instead of "this is on our side".
+- A file with an unusually long number cell or too many rows is refused at once. The same cells are accepted as before.
+- **A slow gateway no longer freezes the worker.** An MT5 job opens its connection inside the terminal lease and off the event loop (`Mt5Client(connect_now=False)`, `connect()`).
+- **A slow answer no longer fails the job.** A job whose read got no answer in 30 seconds keeps the lease until the gateway answers, for at most 10 minutes, and runs the same read once more (`mt5_read_through_silence`). Before, it released the lease, and the next job met the same silence.
+- **When the wait runs out, the job waits its turn without spending an attempt.** It is deferred for 20 minutes, with a warning in the log and `mt5_terminal_wait` in `last_error`. Three hours after the job was created the waiting stops: it then fails at the first silence, as before, so one dead gateway cannot hold the job queue into the morning.
+- **A holdings poll no longer spends its 3 minutes queueing** behind another job. After 90 seconds it is deferred the same way.
+- **A trade sync that never reached the gateway no longer counts as synced.** It is deferred the same way, and fails once its 3 hours are over.
+- **Terminal copies no longer pile up unnoticed.** Two session checks in a row without an answer now restart the terminal, still at most twice an hour. On 2026-12-22 every check read between 15:30 and 21:11Z ended this way while about 70 terminals piled up, and nothing acted. A restart is not tried while the bridge itself is silent, because it travels through that bridge, nor when the terminal answers again by itself. A bridge that stays silent for an hour is an error in the log, also when it does not even accept a connection.
+- **A connect that times out is reported as a connect timeout** (QUANTALYZE-1K). It used to say that the 250-second budget had been used up, 30 seconds in.
+- **Four freshness labels count a day that was measured without a return row.** A day whose starting balance is under 5% of the account's 30-day peak gets no return on purpose. The labels judged the last return row only, so a healthy small account read stale. They now judge the later of the last return row and the last day the finished run states:
+  - the "Data from" chip on the discovery and browse lists, and the place in the ranking that goes with it
+  - the Health word on the strategies page
+  - the "Track record ends" badge on the lists, the cards and the recommendations page
+  - the freshness chip at the top of a factsheet
+- If the stated days stop, the label goes stale again and dates the last covered day. The badge then says "Data ends" and the factsheet chip "Data", because the track record itself ends at the last return, which is the date beside them.
+
+### Added
+- Each successful session check logs the terminal's build, on both gateways. A changed build is an error in the log: the terminal updates itself, and on 2026-12-22 the new build did not start.
+
+### Changed
+- **What a new upload stores differently from 0.133.162.146:** a file with decimal commas stores the size the cells show, and a file the manager switches in the preview is stored in the stated unit. A quiet percent file with a day above 10 is proposed as percent; the last step refused it before.
+- **Refused now, stored before:** returns with a percent sign on some rows only; returns with a comma that can mean two things, such as a column holding only "1,234%" and "-1,250%"; a NAV column that mixes both kinds of comma; numbers whose commas fit neither reading, such as "1000," or "1,234,56"; and returns with a percent sign whose typical day is above 50%, which were stored 100 times too small.
+- NAV figures such as "100,250" are read with a thousands separator, as before.
+- Every other file stores the same figures as before.
+- The NAV format says at upload that a deposit or withdrawal looks like profit or loss.
+- One missed answer from the lease database is a warning. The second in a row at the same place is an error.
+- `docs/runbooks/mt5-terminal-lease.md` covers the longer hold, the deferral and the log event it was missing.
+- The list chip's tooltip says "The newest day of data is N days old" instead of "The newest return day", because the day may have no return.
+
+### Tests
+- The expected figures are worked out by hand from the cells, for decimal, percent, signed and comma files. One table of refusals covers the check before the preview.
+- `covered-through.test.ts` is new. One arm per label in the list table, card grid, strategies page, recommendations page and factsheet tests; all failed before the change.
+
+### Notes
+- Unchanged, for the founder to decide: the trade list format is still offered, although no performance is computed from it; a day of -100% or worse is still accepted, with a note in the preview for a returns file; and a NAV below zero is still accepted.
+- Why unanswered checks were left out before: code 0 also means "the terminal's answer was unreadable", and a flickering bridge had once caused a restart every other check. That case still restarts nothing, and its test is unchanged. The two cases are now told apart by type.
+- A restart deletes the terminal's deal cache, so the next read of every account downloads its history again. That is why one unanswered check is not enough.
+- The last build is remembered per process. A build that changes while no worker runs shows only in the log lines.
+- A wizard user whose first MT5 import meets a silent gateway now sees it computing for longer, up to about 3 hours, instead of an error after a few minutes.
+- Booked in `TODOS.md`: `[307-SETTLE-CHECK-DEALS-TOTAL]` and `[307-LOGIN-10005-BLAMES-KEY]`.
+- `series_end` keeps its meaning: record length, annualised figures and "Track record through" still end at the last return row. The new `covered_through` exists on a row only when it is later.
+- The ranked lists read one more day from each flags generation. The list of days and the flags object still never reach an anonymous reader.
+- An allocator's own dashboard does not show the factsheet header, so its chip is not affected.
+
 ## [0.133.162.148] - 2026-12-24 — Phase 289 BOOKAUM UI: My allocation shows one AUM figure, its per-strategy breakdown adds up to it, and every key left out is named with its reason
 
 UI PR for Phase 289 BOOKAUM of milestone v1.25 PORTFOLIO (BAUM-01, BAUM-03, BAUM-04, BAUM-05, EXPO-02, PROOF-01). It reads the per-key AUM terminals, basis pairs and out-of-AUM lists that v0.133.162.10 (#1555) writes. It changes `src/` and `e2e/` only, with no migration, workflow or analytics-service file. It moves displayed MT5 figures (the AUM headline, the breakdown and the Profile key-list balance), so it waited for Phase 155.2 LIVEPARITY.
@@ -94,7 +146,7 @@ Defects found in review before release. None of them ever ran:
 - **Which figures move, and for whom.** The holdings sum is replaced by the book's AUM. Allocations with a Deribit account rise several-fold, because the holdings sum missed that account's equity. Allocations with only OKX accounts move by up to 0.3%, because AUM is read at the last day's close. MT5 balances on Profile become the account-equity figure in USD that the breakdown prints. In every allocation the breakdown's rows add up to the AUM.
 - **Reviews:** gsd-code-reviewer and silent-failure-hunter ran four rounds on the UI half. Round 3's survivors went into plan 13, and round 4 is clean once SR4-M1 is fixed. Secure-phase: SECURED, 29 of 29 threats closed.
 - **Verification: human_needed.** The code meets all five success criteria. Still open: the SC-4 live re-measure of MT5 key-list balances against the book, which needs this build deployed, and the founder UAT.
-- **Open founder item, q8.** The founder chose "a T1 BTC row (basis null) prints the muted account-equity line", on the premise that plan 11 prints it. Plan 11 prints no basis line for a null basis (the 2026-12-20 SF-02 amendment), and this PR keeps that until the founder decides.
+- **q8 is settled.** The founder ruled on 2026-12-21: "No line when null". A BTC account whose AUM basis was never recorded prints no basis line, which is what this PR does.
 - **Not built here (q2-backend):** a backend follow-up must write the exit day on a `nonpositive` key omission. Until then, such a key prints no S3 line (the enumeration test names it).
 - **Known limits, recorded rather than fixed (LOW):**
   - The Total row's "No return to show for this year yet." also shows when every key is stale.

@@ -668,7 +668,7 @@ describe("[170.1-02 R-2] CsvValidationEnvelope — the format hint", () => {
       screen.getByTestId("wizard-csv-error").querySelectorAll("li"),
     ).toHaveLength(5);
     const hint = screen.getByText(HINT);
-    expect(hint.previousElementSibling?.textContent).toContain("Rule violated:");
+    expect(hint.previousElementSibling?.textContent).toMatch(/^Your file has no side, qty, price/);
   });
 
   it("a Trade list file missing only some non-date columns shows no hint", () => {
@@ -833,10 +833,14 @@ describe("[170.1 round-1 WR-01/WR-02] CsvValidationEnvelope — bespoke producer
       const panel = screen.getByTestId("wizard-csv-error");
 
       // headline, then ONLY the correlation marker: no cause line claims a label
-      expect(paragraphs()).toEqual(["Your file failed validation", "correlation_id: —"]);
-      expect(panel.querySelector("summary")?.textContent).toBe(specimen.message);
+      // A specimen that names a row counts it.
+      const headline = specimen.row > 0 ? "1 row failed validation" : "Your file failed validation";
+      expect(paragraphs()).toEqual([headline, "correlation_id: —"]);
+      expect(panel.querySelector("summary")?.textContent).toBe(
+        specimen.row > 0 ? `${specimen.message} (1 row)` : specimen.message,
+      );
       expect([...panel.querySelectorAll("li")].map((li) => li.textContent)).toEqual([
-        specimen.message,
+        specimen.row > 0 ? `Row ${specimen.row}: ${specimen.message}` : specimen.message,
       ]);
 
       const text = panel.textContent ?? "";

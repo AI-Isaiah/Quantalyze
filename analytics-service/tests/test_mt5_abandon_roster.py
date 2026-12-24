@@ -87,8 +87,9 @@ EPOCH_READER = "_mt5_epoch_for"
 #: fix would cause the bug it is fixing. `__init__` is exempt from the METHOD
 #: fence only: it is covered by the SEPARATE construction mechanism (D-36 AMENDED
 #: (ii), the lease-occupancy ContextVar), which is asserted below as its own fact
-#: rather than folded into this one.
-EXEMPT_TOUCHING: frozenset[str] = frozenset({"__init__", "close", "release"})
+#: rather than folded into this one. `_open` (Phase 307) is `__init__`'s connect,
+#: moved out so a job can make it later; it carries that same mechanism.
+EXEMPT_TOUCHING: frozenset[str] = frozenset({"__init__", "_open", "close", "release"})
 
 #: ⭐ D-41, HALF TWO — and it is a DIFFERENT KIND of exemption, which is why it is
 #: a separate pin rather than a fourth name above. `_teardown_transport` is on
@@ -506,7 +507,9 @@ def test_construction_is_fenced_by_the_occupancy_contextvar(
     SNAPSHOT was rejected: it false-positives on `job_worker._make_mt5_session`,
     which builds its client in preflight, outside and before any lease.
     """
-    init = client_scan["__init__"]
+    # Phase 307: the blocking connect, and its fence with it, moved from `__init__`
+    # into `_open`, which `__init__` and `connect()` both run.
+    init = client_scan["_open"]
     assert not init.guarded, (
         f"__init__ now calls {GUARD_NAME}(). It must NOT: the epoch binds LAZILY "
         "on first touch precisely so a PREFLIGHT construction — outside any lease "

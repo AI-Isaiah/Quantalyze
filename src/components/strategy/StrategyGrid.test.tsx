@@ -166,6 +166,35 @@ describe("StrategyGrid - Verified badge follows the public trust signal (Phase 1
   });
 });
 
+describe("StrategyGrid - a stated small-balance day covers the card's series (Phase 302)", () => {
+  const dayAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+
+  it("the badge and the chip read the last covered day, not the last return row", () => {
+    const row = makeStrategy({ id: STRATEGY_ID, name: "Small Balance" });
+    row.analytics.trades_fetched_at = new Date().toISOString();
+    row.analytics.series_end = dayAgo(30);
+    const { container, rerender } = render(<StrategyGrid strategies={[row]} />);
+    expect(container.textContent).toContain("Track record ends 30d ago");
+    row.analytics.covered_through = dayAgo(1);
+    rerender(<StrategyGrid strategies={[{ ...row }]} />);
+    expect(container.textContent).not.toMatch(/(Track record|Data) ends/);
+    row.analytics.covered_through = dayAgo(9);
+    rerender(
+      <StrategyGrid
+        strategies={[{ ...row }]}
+        seriesVerdicts={new Map([[STRATEGY_ID, { verdict: "stale", ageDays: 9, thresholdDays: 7 }]])}
+      />,
+    );
+    expect(container.textContent).toContain("Data ends 9d ago");
+    expect(container.textContent).not.toContain("Track record ends");
+    const day = new Date(`${dayAgo(9)}T00:00:00Z`).toLocaleDateString("en-US", {
+      month: "short", day: "numeric", year: "numeric", timeZone: "UTC",
+    });
+    // The product's date helper joins its parts with no-break spaces.
+    expect(container.textContent?.replace(/\u00a0/g, " ")).toContain(`Data from ${day}`);
+  });
+});
+
 describe("StrategyGrid - the card names the key's venue (Phase 170.6.1 DISCOVERYPHONE, SC-2, D-05, O-2)", () => {
   /**
    * The grid is the Discovery table's other view mode (D-06), fed by the same

@@ -82,6 +82,7 @@ BESPOKE_RULES = frozenset(
         "DAILY_SHARPE_SENTINEL",
         "DAILY_RETURN_DOLLAR_FORM_SENTINEL",
         "DATE_FORMAT_AMBIGUOUS",
+        "NUMBER_FORMAT_UNCLEAR",
         "PARSE_ERROR",
         "EMPTY",
         "TOO_MANY_ROWS",
@@ -92,8 +93,8 @@ ADAPTER_FALLBACK = frozenset({"CSV_VALIDATION_FAILED"})
 
 EXPECTED_FAMILY = CUSTOM_CHECKS | PANDERA_BUILTINS | BESPOKE_RULES | ADAPTER_FALLBACK
 
-# 5 custom + 4 built-in + 7 bespoke + 1 fallback, measured at 08451cfcc.
-FAMILY_FLOOR = 17
+# 5 custom + 4 built-in + 8 bespoke + 1 fallback, measured at 08451cfcc.
+FAMILY_FLOOR = 18
 
 
 def _key(name: str) -> str:

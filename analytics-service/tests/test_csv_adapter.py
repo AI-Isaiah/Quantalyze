@@ -267,3 +267,31 @@ async def test_fetch_raw_accepts_raw_bytes_base64_wire_shape() -> None:
     assert len(trades) == 2
     assert trades[0].exchange == "csv"
     assert trades[0].symbol == "BTC-USDT"
+
+
+async def test_the_stated_unit_reaches_the_validator_and_an_unknown_one_is_refused() -> None:
+    """Phase 315: the wizard and the validator work from one stated unit."""
+    from services.ingestion.adapter import KeySubmissionRequest
+    from services.ingestion.csv_adapter import CsvAdapter
+
+    def request(unit: str) -> KeySubmissionRequest:
+        return KeySubmissionRequest(
+            flow_type="csv",
+            source="csv",
+            context={
+                "raw_bytes": VALID_DAILY_RETURNS_CSV,
+                "fmt": "daily_returns",
+                "wizard_session_id": "test-session",
+                "user_id": "test-user",
+                "return_unit": unit,
+            },
+        )
+
+    stated = await CsvAdapter().validate(request("percent"))
+    assert stated.preview is not None and stated.preview["return_unit"] == "percent"
+    assert stated.daily_returns_series is not None
+    assert abs(stated.daily_returns_series[0]["daily_return"] - 0.000103) < 1e-12
+
+    unknown = await CsvAdapter().validate(request("bps"))
+    assert unknown.valid is False
+    assert unknown.error_code == "CSV_FORMAT_UNSUPPORTED"

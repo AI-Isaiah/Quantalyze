@@ -234,6 +234,7 @@ test.describe("Phase 17 — wizard axe (DESIGN-05)", () => {
 
     // Preview → Strategy profile (csv_metadata) — fill the required
     // description so the step can advance.
+    await page.getByTestId("wizard-csv-preview-confirm").check();
     await page.getByTestId("wizard-csv-preview-continue").click();
     await expect(
       page.getByRole("heading", { name: "Describe this strategy" }),

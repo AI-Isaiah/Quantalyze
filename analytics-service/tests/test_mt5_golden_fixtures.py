@@ -140,6 +140,16 @@ def test_t7_percent_form_below_edge_does_not_autonormalize() -> None:
         f"Below-edge series (median |x| ~0.47 < 0.5) must NOT auto-normalize; "
         f"info_flags={env['info_flags']}"
     )
+    # Phase 315: the guess is a proposal, never silent. The file says how it was read,
+    # and the manager's own word turns the same file into percent.
+    assert env["preview"]["return_unit"] == "decimal"
+    stated = validate_csv(
+        _fixture_bytes("percent_form_below_edge.csv"), "daily_returns", "percent"
+    )
+    assert stated["preview"]["return_unit"] == "percent"
+    assert [r["daily_return"] for r in stated["daily_returns_series"]] == pytest.approx(
+        [r["daily_return"] / 100 for r in env["daily_returns_series"]]
+    )
 
 
 def test_t7_percent_form_above_edge_does_autonormalize() -> None:

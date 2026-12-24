@@ -1831,6 +1831,11 @@ const CSV_RULE_FAMILY_EXEMPTIONS: Readonly<Record<string, string>> = {
     "field (the file could not be read as a table); CsvValidationEnvelope shows " +
     "that sentence for a rule with no label, which the producer-parity test pins, " +
     "so a CSV_RULE_LABELS key would replace the specific text with a generic one.",
+  NUMBER_FORMAT_UNCLEAR:
+    "A producer-authored error rule that carries its own sentence in the message " +
+    "field (the number whose comma could mean two things, and how to write it); " +
+    "CsvValidationEnvelope shows that sentence for a rule with no label, so a " +
+    "CSV_RULE_LABELS key would replace the specific text with a generic one.",
   EMPTY:
     "A producer-authored error rule that carries its own sentence in the message " +
     "field (the file has no data rows); CsvValidationEnvelope shows that sentence " +
@@ -1848,8 +1853,8 @@ const CSV_RULE_FAMILY_EXEMPTIONS: Readonly<Record<string, string>> = {
     "per-rule CSV_RULE_LABELS table.",
 };
 
-/** Hand-typed: the family size measured 2026-11-15 (5 custom + 4 built-in + 7 bespoke + 2 flags + 1 fallback). */
-const CSV_RULE_FAMILY_FLOOR = 19;
+/** Hand-typed: the family size measured 2026-11-15 (5 custom + 4 built-in + 8 bespoke + 2 flags + 1 fallback). */
+const CSV_RULE_FAMILY_FLOOR = 20;
 
 describe("CSV rule family (Phase 215 SC-7a, D-161-01)", () => {
   it("(1) every family member has a CSV_RULE_LABELS key or a reasoned exemption", () => {

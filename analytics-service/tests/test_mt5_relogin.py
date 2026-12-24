@@ -58,7 +58,7 @@ from pathlib import Path
 
 import pytest
 
-from services import mt5_concurrency, mt5_relogin, mt5_session_episodes
+from services import mt5_concurrency, mt5_relogin, mt5_session_episodes, mt5_xlease
 from services.mt5_handover import HOLDER_HOUSE, SITE_HEAL
 from services.mt5_client import Mt5Client, Mt5SessionSnapshot
 from services.mt5_concurrency import Mt5TerminalBusyError
@@ -1319,7 +1319,7 @@ async def test_a_hostile_budget_falls_back_to_the_derived_default_and_still_heal
     with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
         assert await mt5_relogin.heal_mt5_terminal_session() is None
 
-    assert fake.call_order == ["initialize"], (
+    assert fake.call_order == ["initialize", "terminal_info"], (
         f"MT5_RELOGIN_BUDGET_S={value!r} stopped the heal from reaching the "
         "terminal at all — a tuning typo must fall back to the derived default, "
         "never disable the heal (WR-06)"
@@ -1715,7 +1715,7 @@ async def test_an_already_authorized_terminal_is_never_sent_a_credential(
     with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
         assert await mt5_relogin.heal_mt5_terminal_session() is None
 
-    assert fake.call_order == ["initialize"]
+    assert fake.call_order == ["initialize", "terminal_info"]
     assert not any("login" in kw for kw in fake.initialize_kwargs), (
         f"the heal sent a credential to an already-authorized terminal: "
         f"{fake.initialize_kwargs}"
@@ -5098,13 +5098,24 @@ async def test_a_BUSY_terminal_is_an_INFO_skip_and_never_a_warning(
     )
 
 
-async def test_sf_m1_a_lease_database_outage_is_an_ERROR_and_never_a_session_is_fine_skip(
-    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize(
+    ("misses", "level"),
+    [
+        pytest.param(1, logging.WARNING, id="first-miss-warns"),
+        pytest.param(2, logging.ERROR, id="second-in-a-row-errors"),
+    ],
+)
+async def test_sf_m1_a_lease_database_outage_is_loud_and_never_a_session_is_fine_skip(
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    misses: int,
+    level: int,
 ) -> None:
     """Phase 230 round 1, SF-M1. `Mt5TerminalLeaseUnavailableError` SUBCLASSES the busy
     error, so the busy arm answered a lease-DATABASE outage with "a busy terminal is
     itself evidence the session is fine" and recorded `busy_skip`. Nothing was using the
-    terminal; the heal could not be taken. It must say so at ERROR, claim nothing about
+    terminal; the heal could not be taken. It must say so (since Phase 307 D-15 at WARNING
+    for one miss and at ERROR from the second in a row), claim nothing about
     the session, and record a reading that is not `busy_skip`. (The genuine-refusal
     behaviour is pinned by the two tests above, unchanged.)"""
     from services.mt5_concurrency import Mt5TerminalLeaseUnavailableError
@@ -5118,6 +5129,7 @@ async def test_sf_m1_a_lease_database_outage_is_an_ERROR_and_never_a_session_is_
         yield  # pragma: no cover
 
     monkeypatch.setattr(mt5_relogin, "mt5_terminal_lease", _unavailable)
+    monkeypatch.setitem(mt5_xlease._XLEASE_MISSES, mt5_relogin.SITE_HEAL, misses)
     recorded: list[str] = []
 
     async def _record(kind: str, _code: object, **_k: object) -> None:
@@ -5131,7 +5143,7 @@ async def test_sf_m1_a_lease_database_outage_is_an_ERROR_and_never_a_session_is_
     records = _outcome_records(caplog)
     assert len(records) == 1, [r.getMessage() for r in records]
     message = records[0].getMessage()
-    assert records[0].levelno == logging.ERROR, (records[0].levelname, message)
+    assert records[0].levelno == level, (records[0].levelname, message)
     assert "session is fine" not in message and "busy terminal" not in message, message
     assert "lease" in message and "could not be reached" in message, message
     assert recorded == [mt5_relogin.KIND_LEASE_UNAVAILABLE], recorded
@@ -6789,7 +6801,9 @@ async def test_the_recorder_NEVER_raises_and_leaves_the_verdict_byte_identical(
 
     outcomes = _outcome_records(caplog)
     assert [r.getMessage() for r in outcomes] == [
-        f"mt5 boot heal: {mt5_relogin._VERDICT_ALREADY_AUTHORIZED}"
+        # Phase 307 D-14: the build line of the same successful check.
+        "mt5 terminal build: not reported (terminal=jobs)",
+        f"mt5 boot heal: {mt5_relogin._VERDICT_ALREADY_AUTHORIZED}",
     ], [r.getMessage() for r in outcomes]
 
 
@@ -7564,3 +7578,199 @@ async def test_RELAUNCH_DEBT_a_debt_relaunch_the_terminal_ANSWERED_ends_the_run_
         "a debt relaunch that MEASURED the terminal answering left the "
         "escalation disarmed, so the re-wedge was debounced instead of scrubbed"
     )
+
+
+# --------------------------------------------------------------------------- #
+# Phase 307 MT5RESIL — a reading the gateway did not answer in 30 s
+# --------------------------------------------------------------------------- #
+_UNANSWERED = {
+    "initialize_raises": TimeoutError("result expired"),
+    "last_error": (-10004, "No IPC connection"),
+    "relaunch_credentialed": True,
+}
+
+
+def _install_unanswered(monkeypatch: pytest.MonkeyPatch, **more):
+    """A bridge that answers over a terminal that does not, until it is recycled: the
+    2026-12-22 state."""
+    fake, constructions = _install_client(monkeypatch, {**_UNANSWERED, **more})
+
+    class _DeadUntilRecycled(dict):
+        def get(self, key, default=None):
+            if key == "terminal_info":
+                return _HOUSE_TERMINAL if fake.recycled else None
+            if key == "account_info":
+                return _HOUSE_ACCOUNT if fake.recycled else None
+            return super().get(key, default)
+
+    fake._scenario = _DeadUntilRecycled(fake._scenario)
+    return fake, constructions
+
+
+async def _monitor_ticks(n: int) -> None:
+    for _ in range(n):
+        await mt5_relogin.heal_mt5_terminal_session(
+            source=mt5_relogin.HEAL_SOURCE_SESSION_MONITOR
+        )
+
+
+async def test_307_the_SECOND_unanswered_reading_in_a_row_recycles_and_the_first_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """2026-12-22: hours of these readings, about 70 terminals piled up, and no
+    recycle, because the timeout shares code 0 with an unreadable answer."""
+    _set_full_env(monkeypatch)
+    fake, _c = _install_unanswered(monkeypatch)
+    await _monitor_ticks(1)
+    assert _recycle_count(fake) == 0, "one slow answer must not cost the deal cache"
+    await _monitor_ticks(1)
+    assert _recycle_count(fake) == 1
+
+
+async def test_307_an_ANSWERED_zero_never_recycles_however_often(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The exclusion Phase 164.6.5 pinned, over several ticks: same code, but the bridge
+    answered, so nothing says the terminal did not."""
+    _set_full_env(monkeypatch)
+    fake, _c = _install_client(
+        monkeypatch, {**_UNANSWERED, "initialize_raises": None, "initialize": False,
+                      "last_error": (0, "unknown")}
+    )
+    await _monitor_ticks(4)
+    assert _recycle_count(fake) == 0
+
+
+async def test_307_a_measured_answer_between_two_unanswered_readings_starts_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_full_env(monkeypatch)
+    for scenario in (_UNANSWERED, {"initialize": True}, _UNANSWERED):
+        fake, _c = _install_client(monkeypatch, dict(scenario))
+        await _monitor_ticks(1)
+        assert _recycle_count(fake) == 0
+
+
+async def test_307_a_terminal_that_answers_after_the_silence_is_not_recycled(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two slow account switches in a row look like a dead terminal until the stuck call
+    ends. A healthy terminal then keeps its deal cache, and the run is over."""
+    _set_full_env(monkeypatch)
+    fake, _c = _install_client(
+        monkeypatch,
+        {**_UNANSWERED, "terminal_info": _HOUSE_TERMINAL, "account_info": _HOUSE_ACCOUNT},
+    )
+    await _monitor_ticks(4)
+    assert _recycle_count(fake) == 0
+
+
+async def test_307_a_bridge_that_DROPS_during_the_wait_still_records_every_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A lost reading is a pager that never fires: it counts readings."""
+    _set_full_env(monkeypatch)
+    fake, _c = _install_unanswered(monkeypatch)
+
+    def _dropped():
+        raise EOFError("stream has been closed")
+
+    fake.last_error = _dropped
+    outcomes = _capture_outcomes(monkeypatch)
+    await _monitor_ticks(6)
+    assert [o.first_kind for o in outcomes] == [mt5_session_episodes.KIND_IPC_FAULT] * 6
+    assert _recycle_count(fake) == 0
+
+
+async def test_307_the_recycle_cap_holds_for_unanswered_readings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_full_env(monkeypatch)
+    recycled = 0
+    for _ in range(8):
+        # Each recycle works and the silence comes back: a new client per tick.
+        fake, _c = _install_unanswered(monkeypatch)
+        await _monitor_ticks(1)
+        recycled += _recycle_count(fake)
+    assert recycled == mt5_session_episodes.IPC_FAULT_RECYCLE_CAP
+
+
+async def test_307_no_recycle_and_no_spent_attempt_while_the_bridge_is_silent(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _set_full_env(monkeypatch)
+    fake, _c = _install_unanswered(monkeypatch)
+    monkeypatch.setattr(Mt5Client, "wait_until_answering", lambda _self, _s: False)
+    with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
+        await _monitor_ticks(2)
+    assert _recycle_count(fake) == 0
+    assert mt5_session_episodes.ipc_fault_escalation_armed(), "the attempt was spent"
+    assert any("bridge itself does not answer" in r.getMessage() for r in caplog.records)
+
+
+async def test_307_an_unanswered_connect_is_named_a_connect_and_never_the_budget(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """QUANTALYZE-1K: seven events said "ABANDONED at the 250.0s budget" 30 s in."""
+    _set_full_env(monkeypatch)
+
+    def _connect(**_k):
+        raise TimeoutError("result expired")
+
+    def _factory(host: str, port: int, **kwargs) -> Mt5Client:
+        return Mt5Client(host, port, _connect=_connect, **kwargs)
+
+    monkeypatch.setattr(mt5_relogin, "Mt5Client", _factory)
+    outcomes = _capture_outcomes(monkeypatch)
+    with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
+        await _monitor_ticks(1)
+    assert [(o.first_kind, o.first_code) for o in outcomes] == [
+        (mt5_session_episodes.KIND_IPC_FAULT, 0)
+    ], "the tick must be counted as a reading, not lost in the catch-all"
+    messages = [r.getMessage() for r in _records(caplog)]
+    assert any("MT5 gateway connect timed out after 30 s" in m for m in messages), messages
+    assert not any("ABANDONED" in m or "budget" in m for m in messages), messages
+
+    # And it stays loud: ERROR once it has lasted an alarm interval, as D-13 says.
+    caplog.clear()
+    clock = _FakeMt5.clock
+    assert clock is not None
+    clock.now += mt5_relogin._IPC_FAULT_ALARM_INTERVAL_S
+    with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
+        await _monitor_ticks(2)
+    errors = [r for r in _records(caplog) if r.levelno >= logging.ERROR]
+    assert len(errors) == 1 and "bridge itself does not answer" in errors[0].getMessage()
+
+
+async def test_307_the_build_is_logged_on_each_check_and_a_change_is_an_ERROR(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    _set_full_env(monkeypatch)
+    levels = []
+    for build in (6230, 6230, 6410):
+        _install_client(
+            monkeypatch,
+            {"initialize": True, "terminal_info": _info_tuple("TerminalInfo", 22, build=build, connected=True)},
+        )
+        caplog.clear()
+        with caplog.at_level(logging.INFO, logger=_LOGGER_NAME):
+            await _monitor_ticks(1)
+        line = [r for r in caplog.records if "terminal build" in r.getMessage()]
+        assert len(line) == 1 and str(build) in line[0].getMessage()
+        levels.append(line[0].levelno)
+    assert levels == [logging.INFO, logging.INFO, logging.ERROR]
+
+
+async def test_307_an_unreadable_build_does_not_change_the_check(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _set_full_env(monkeypatch)
+    _install_client(monkeypatch, {"initialize": True})
+    outcomes = _capture_outcomes(monkeypatch)
+
+    def _raise(_self, **_k):
+        raise mt5_relogin.Mt5ClientError(0, "stream closed")
+
+    monkeypatch.setattr(Mt5Client, "session_snapshot", _raise)
+    await _monitor_ticks(1)
+    assert outcomes[0].verdict == mt5_relogin._VERDICT_ALREADY_AUTHORIZED

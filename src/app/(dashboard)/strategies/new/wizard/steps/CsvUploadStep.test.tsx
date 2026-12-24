@@ -148,6 +148,7 @@ describe("[170.1-02 R-2] CsvUploadStep — the hint follows the SELECTED format"
     await screen.findByTestId("wizard-csv-error");
 
     expect(screen.queryByText(HINT)).toBeNull();
-    expect(screen.getByText(/Rule violated/)).toBeInTheDocument(); // the panel is real
+    // The panel is real: it names the columns.
+    expect(screen.getByTestId("wizard-csv-error")).toHaveTextContent(/Your file has no side column/);
   });
 });

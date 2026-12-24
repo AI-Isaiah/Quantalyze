@@ -44,6 +44,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 import traceback
 from typing import Any
 
@@ -126,3 +127,16 @@ def report_csv_internal_fault(exc: BaseException, *, source: str = "csv-validato
     except Exception:  # pragma: no cover - a Sentry failure must not cost the response
         pass
     return where
+
+
+# Phase 315: a refusal names the value it refuses. Upload content can hold private text, so
+# only a cell shaped like a number or a date leaves the validator, and only a short one.
+_SHOWN_VALUE_RE = re.compile(r"[-+()$€£¥%\d.,:/ TZ]{1,32}")
+
+
+def shown_value(cell: object) -> str | None:
+    """`cell` as text when it may be shown to the manager, else None."""
+    text = f"{cell:.10g}" if isinstance(cell, float) else str(cell).strip()
+    text = text.removesuffix(" 00:00:00")
+    has_digit = any(ch.isdigit() for ch in text)
+    return text if has_digit and _SHOWN_VALUE_RE.fullmatch(text) else None

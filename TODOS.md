@@ -964,6 +964,15 @@ and `[VAC08-LEDGER-32]`. ⛔ **Every entry below names a PHASE, not just a probl
       **Owner:** unrouted. The next phase that touches the analytics writer's completion path takes
       it.
 
+- [ ] **[307-SETTLE-CHECK-DEALS-TOTAL] — HELD until Phase 155.2 passes: settle the MT5 deal history on `history_deals_total`, then one full read (booked 2026-12-23).**
+  `_settle_deal_history` (`analytics-service/services/mt5_read.py`) makes three full deal reads inside 30 s. At about 3,100 deals one read takes 18 to 20 s on a slow night, so the check cannot finish and the derive fails with "had not settled" (PROD 2026-12-17). mt5linux 0.1.9 has `history_deals_total`, one number per poll.
+  It changes no formula, but it feeds the deal read, so it must first show identical deals on a live account.
+  **Trigger:** 155.2 passed, or another night with that message. **Owner:** unrouted; the next phase that touches the MT5 read.
+
+- [ ] **[307-LOGIN-10005-BLAMES-KEY] — a slow MT5 terminal can still tell an owner that their password is wrong (booked 2026-12-23).**
+  The holdings poll treats a login-stage `-10005` ("internal timeout" in the vendor's list) as a refused sign-in, because a wrong password raises a modal dialog that also ends in `-10005` (Phase 167 D-17). PROD 2026-12-17: one working key got "Couldn't sign in to MT5 with these credentials" on a night of slow logins. Phase 307 does not change it.
+  **Trigger:** the next case on a key whose other polls succeed. **Owner:** unrouted.
+
 - [ ] **[164.6.6.3.6-MT5SERVERLEARN-NEXT-MILESTONE] — learn an MT5 broker server on its first successful validation, instead of hand-listing it (retired from v1.20 2026-10-16).**
   The founder retired Phase 164.6.6.3.6 MT5SERVERLEARN from v1.20 on 2026-10-16: "We will do it in the next milestone (maybe)".
   Nothing shipped. Until then, servers stay hand-listed in `MT5_KNOWN_SERVERS`, using the Step 2d runbook from Phase 164.6.6.3.
