@@ -1,5 +1,68 @@
 # Changelog
 
+## [0.133.162.155] - 2026-12-24 — benchmark figures cover the headline's days, S&P 500 figures count every trading session, and a EUR MT5 account counts in the book in USD
+
+Two parts. No migration, no package, and no `TODOS.md` entry is closed.
+
+**Phase 308 TRUEPANELS: benchmark figures move** for strategies with a break or a near-empty stretch, and every S&P 500, gold and IEF comparison moves. Return, CAGR, Sharpe, volatility and drawdown do not move.
+
+**Phase 291 FXCONVERT, PR-B and PR-UI (FX-02, FX-06): no figure moves on production today.** An MT5 account kept in EUR now counts in the book in USD at the ECB fixing; production had no such account on 2026-12-24. MT5 accounts kept in BTC keep their dollar figures and show their own amount and rate.
+
+### Fixed
+- **Benchmark figures cover the headline's days**, in the analytics service (`compute_all_metrics`: alpha, beta, correlation, information ratio, Treynor, R-squared) and on the factsheet (`buildComparatorBlock`: the same, with tracking error and capture ratios). When a strategy's chain of returns breaks, its headline starts after the break, but these figures still used the whole record. The ten-day floor applies to the headline's days. Rolling charts, the benchmark curve and the Cross-Asset Correlation panel keep the whole record.
+- **The first day after a break is paired with the benchmark's move of that day**, not of the whole gap. With twelve paired days and a 25% Bitcoin fall inside the gap, beta read 0.05 instead of 1.40. The benchmark column beside the headline had the same fault.
+- **A return that follows a near-empty stretch is not paired with the benchmark**, in both languages: on the factsheet, the allocator overview, the Risk tab's alpha and beta, and a scenario's benchmark and stress figures, its shared page included. A scenario reads the left-out days of the strategies that are in its figures only.
+- **S&P 500 closes run through 21 December 2026**, from Yahoo Finance daily `close` as before. The file ended on 8 May, so S&P figures stopped there or were withheld.
+- **The S&P 500 column no longer loses a trading day's move.** When a strategy had no row on a trading day and its next row fell on a day without a close, that move was in no row, so the S&P's own return, volatility and drawdown were off. The move now goes to the strategy's next day with a close. It changes five private strategies (the largest read +12.4% instead of +16.0%) and no published one.
+- **A record with a day of -100% read "CAGR 0.00%"**, the figure of a strategy that broke even, wherever the page computes it itself: without a stored headline, inside a selected date range, and under leverage. It now reads -100.00%, and Calmar follows, as the analytics service already stores. A day below -100% reads a dash. The share card follows the same rule.
+
+### Added
+- **EUR is an MT5 account unit** (`_NATIVE_FLOORS` in `services/account_unit.py`), with the USD row's thresholds read as euros, the 1,000 of the small-account rule (0.133.162.152) included. The floors table and the price registry must name the same units; a test fails if they differ.
+- **A native account's terminal in the book states its own level and the rate it was priced at:** `native_unit`, `native_level`, `rate_usd`, `rate_day`, for BTC and EUR. They are stored only when level times rate gives the dollar figure beside them. The AUM by strategy table prints them.
+- **An account left out for want of a price names the input it waits for.** A EUR entry carries `input: "eur_rate"`; a BTC entry is unchanged.
+- **The AUM headline says when its day is incomplete.** An account without a price on the latest day is named under the AUM figure, with the day and the missing price: "Mar 15, 2027 is incomplete: the AUM leaves out {account} for that day, because no BTC close is stored for that day. It is priced once that day's BTC close is stored." A euro account waits for an ECB fixing, and the sentence states how many days a fixing may be carried, read from the shared constant. There is one sentence per missing price and day, euro first. A screen reader hears it with the figure.
+- **A BTC or EUR account shows its own amount in the AUM by strategy table:** `0.5 BTC at $100,000.00, daily BTC close of Mar 15, 2027` or `€400,000 at 1 EUR = 1.1000 USD, ECB fixing of Mar 15, 2027`. A row reads as before until the account's next nightly derive has stored these values. The caption prints only when amount times rate gives the Capital beside it and the unit is still the account's unit. A bad entry is dropped alone, logged as a count, and the table stays.
+
+### Changed
+- **S&P 500, gold and US 10Y (IEF) figures take one observation per trading session**, with the strategy's returns since the session before compounded in, and are annualized with 252 (founder decision, 2026-12-24). Before, every Monday and every day after a holiday was dropped and the rest was annualized as 365 days, so a daily strategy's S&P alpha read about twice its size. It covers alpha, beta, correlation, R-squared, information ratio, tracking error, Treynor, both capture ratios, rolling beta, the correlation list and its matrix, on every factsheet view and on the allocator's Overview. Bitcoin and Ether figures do not move.
+- A session with a left-out day is no observation, a session the strategy has no row for joins the next one, and days after the last session wait for the next.
+- The KPI strip, the Benchmark section and the greeks table say "SPX compared over N trading sessions, {day} – {day}." The correlation list counts sessions for the three markets.
+- The strip's note on a strategy with a break no longer excepts alpha and information ratio. The Benchmark section and the greeks table say "Measured since …" there. The reasons for a withheld alpha or beta name "the measured span" instead of "this record".
+- `spx` is back in the default set of `scripts/refresh-factsheet-prices.mjs` and in the founder's price age alert.
+- The factsheet payload cache version goes to v41, one bump for the changes above.
+- **The MT5 book derive, the holdings poll and the nightly NAV marks price an account from its own unit's series**, through the price registry of PR-A. A EUR account uses the ECB fixing and stores the fixing's own date, so a Friday rate used on a Monday says Friday. A day with no fixing within 4 days leaves out that account and that day only. A failed read is retried and never stored as "no rate".
+- **A strategy on a EUR account is still refused by name**, by an explicit gate that runs before any mark, account update or return row is written. The unit-switch builder refuses a EUR coin too. The same EUR account therefore counts in the book while a strategy on it shows "Returns in EUR are not supported yet".
+- **An account that missed a price and then stopped answering is named with its real cause.** Once the allocation runs past the missing day, a login or read failure is what keeps the account out, so the page names that failure and the account's last good day. It used to keep naming the missing price, which may be stored by now. The curve does not change. While the missing day is still the latest day, the price is named as before. An account that is the whole allocation and can no longer be read is named too; nothing explained its old AUM before.
+- **The Profile key row, the departed-account card and the Holdings value basis describe a EUR account in euro words**, never with a BTC close.
+
+### Removed
+- **The note "The total leaves out {account} for {day}: no BTC close is stored …"** below the panel (`allocation.unpriced-dated`). The headline states that fact now, once. The note keeps its sentences about the equity history. While there is no AUM figure, neither the note nor the headline names such an account.
+
+### Tests
+- The headline span, the first pair after a break and the near-empty interval each have cases in Python and TypeScript, with a parity case between the two. The session rule is tested on a strategy built to return twice the S&P's move plus a fixed amount per session, so its beta and alpha are known by hand. The total-loss cases are worked out by hand. Each goes red on the old code.
+- `test_fx02_mixed_book_oracle.py`: 100,000 USD + 1 BTC at 60,000 + 50,000 EUR at 1.08 = 214,000, typed by hand, through the real derive and compose, with a GBP account left out by name.
+- `test_native_price_census.py`: no price read is left that assumes a native account is a BTC account.
+- Tests that pinned the EUR refusal now prove EUR converts and keep GBP or ETH refused. The strategy refusal test in `test_mt5_derive_branch.py` is not edited.
+- `test_one_clock_per_derive` counts seven clock calls, not six: the price window's first day reads the same clock.
+- New seeded axe spec `e2e/profile-eur-key-axe.spec.ts`; it runs in CI only.
+- `AllocationDashboardV2.eur-dated.test.tsx` requires that exactly one sentence names a EUR account left out of the latest day, with the ECB fixing. `aum-breakdown-literal-pin.test.ts` pins the four stored names in Python and TypeScript.
+- `test_compose_names_why_an_unpriced_key_that_stopped_answering_is_out`: a failing login and an unreadable account, with the missing day before and on the latest day; `test_compose_names_an_unreadable_unpriced_key_that_is_the_whole_book`.
+- PROOF-01: each gate was neutered, seen RED, restored from a byte copy and seen GREEN; the records are in the phase SUMMARYs.
+- Unit tests for the headline sentences (order, days, several accounts, unknown price, refused AUM, screen reader), the reader of the stored amounts and the table line. The tests of the removed sentence now expect the headline.
+- The seeded reflow and axe runs gain a book with a EUR and a BTC account left out of the latest day and a EURC holding. They run in CI only.
+- PROOF-01: twelve deliberate defects were each seen RED, restored from a byte copy and seen GREEN; the records are in the phase SUMMARYs.
+
+### Notes
+- **Benchmark figures move** for strategies with a break or a near-empty stretch, and every S&P 500 figure moves. Cumulative return, CAGR, Sharpe, volatility and drawdown do not move. The stored figures follow at each strategy's next nightly compute.
+- No stored record has a day of -100% or worse, so the CAGR change moves nothing today. In the leveraged view a day that passes -100% shows a dash for CAGR and Calmar instead of 0.00.
+- When a later mark covers days before the first headline day, that day is paired with the benchmark's move over the same days. If a guard day after the marks began hides which days those are, the factsheet leaves that one pair out. A zoom that starts on that day still pairs it with one day's move, as every zoom does.
+- Not changed: a guard day in the middle of the record still gives one multi-day pair in the whole-record panels (Cross-Asset Correlation, rolling beta and correlation), and the USD view of a Bitcoin-unit account still applies Bitcoin's multi-day move after a near-empty stretch.
+- **Known limits, recorded and not fixed:** a EUR strategy waits for its MT5 history before it is refused. A EUR account below 100 EUR has no realized return for that day. A mark written before that weekday's fixing is stored keeps the previous fixing and its date. A EUR derive that crosses 00:00 UTC between its price read and its anchor has no anchor for that run. A departed Bybit account missing the euro rate is still told that a BTC close is missing.
+- **Founder ruling 2026-12-23, "291 yes"** (`291-CONTEXT.md`): the EUR thresholds (A-1), EUR strategies staying refused (A-2) and the holdings poll valuing EUR accounts (A-4).
+- The planning records of Phase 291 follow in a records PR.
+- **Who sees a change:** an owner of a BTC MT5 account on a day without a stored BTC close. The sentence moves up into the AUM panel, in amber.
+- Booked: `[291-BYBIT-UNPRICED-DAY]`, a Bybit account whose BTC or euro price is missing does not say which day it lacks. It was so before this phase.
+
 ## [0.133.162.154] - 2026-12-24 — an author sees the same scenario figures as the people it is shared with, and the comparison covers one period
 
 ### Fixed

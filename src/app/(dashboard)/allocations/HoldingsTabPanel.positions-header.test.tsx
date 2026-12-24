@@ -89,6 +89,7 @@ function renderBoth(holdingsSummary: unknown[]) {
         aum={null}
         derivedCurveComputedAt={null}
         strategyRows={null}
+        unpricedNativeAccounts={[]}
       />
       {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
       <HoldingsTabPanel {...(p as any)} />

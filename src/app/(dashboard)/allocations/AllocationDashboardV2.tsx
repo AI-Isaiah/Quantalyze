@@ -20,7 +20,6 @@ import { Term } from "@/components/ui/Term";
 import { MandateTabPanel } from "./MandateTabPanel";
 import { historyGate, resolveNotSyncingKeys } from "./lib/history-gate";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
-import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import type { PriceInput } from "@/lib/native-price-inputs";
 import { apiKeyLabelById } from "@/lib/api-key-label";
 import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
@@ -356,6 +355,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         aum={aum}
         derivedCurveComputedAt={derivedCurveComputedAt}
         strategyRows={strategyRows}
+        unpricedNativeAccounts={unpricedNativeAccounts}
       />
       {/* Phase 198 plan 09 (D-01): what is missing, per key, directly under the
           glance. Renders nothing when nothing is missing. */}
@@ -424,12 +424,11 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
       {/* Phase 176 (PR 2 review MD-01): the "history could not be rebuilt" note
           of 167.1.2.1 is not rendered. The reconstruct job is retired, so a
           capped key can never clear and the derived series is the curve. */}
-      {/* Phase 164.6.6.2.1 plan 17 (D-09, D-20): the total in dollars drops an
-          account whose BTC close or ECB fixing is not stored for a day, so it is named here
-          rather than left as an unexplained drop. Ready only, like the note
-          above. */}
+      {/* Phase 164.6.6.2.1 plan 17 (D-09, D-20): the equity history skips an account on a day
+          whose BTC close or ECB fixing is not stored, so it is named here rather than left as
+          an unexplained drop. Ready only, like the note above. */}
       {!isRebuilding &&
-        unpricedNativeAccounts.some((a) => a.kind !== "whole") && (
+        unpricedNativeAccounts.some((a) => a.kind === "history") && (
           <UnpricedAccountNote accounts={unpricedNativeAccounts} />
         )}
       {/* Phase 289 plan 08 (G7): the whole kind of this note and the failing-key note
@@ -655,66 +654,29 @@ function DepartedHistoryNote() {
 }
 
 /**
- * Phase 164.6.6.2.1 plan 17 (D-09, D-20, D-21). One muted note when the dollar
- * total, or its history, leaves out a native-unit account because a BTC close is
- * not stored. Names the owner's own labels (sorted ascending), never a client
- * clock. R2-WR-02: the writer records three different facts, so there are three
- * sentences and each claims only its own:
- *   - dated: the total leaves the account out for the day the writer recorded.
- *     Accounts sharing a day are joined by "and"; when the days differ, each
- *     day's accounts are stated in turn (separated by "; ") so no account is tied
- *     to a date it was not left out on.
- *   - whole: the total leaves the account out entirely, right now. NOT printed here since
- *     Phase 289 plan 08 (G7): it moved to "Not in AUM" (`NotInAumList`), one line per key.
- *   - history: ONLY the equity history skips the account, on a count of days. The
- *     account is in the current total, so this sentence never says "the total".
- * "BTC close" is the stored daily close, the only fact the data guarantees about
- * the price. Muted, not a warning: the total shown is right for the accounts it
- * covers.
+ * Phase 164.6.6.2.1 plan 17 (D-09, D-20, D-21). One muted note when the equity HISTORY skips a
+ * native-unit account on days whose price is not stored. The account is in the current total,
+ * so the note never says "the total" (R2-WR-02). The writer's two other facts print elsewhere,
+ * once each: an account left out of the latest day in the AUM headline (`GlancePanel`, 291 G8),
+ * and one left out entirely in "Not in AUM" (`NotInAumList`, 289 G7).
  *
- * 291 FX-06: each dated or history account names the price it is missing
- * (`input`). The history skips are one sentence per input, the euro one first.
- * The dated sentence says "no BTC close", so only BTC accounts enter it: a euro
- * day is stated by the S1 line of the UI change (UI-SPEC OI-10), and R-8's merge
- * order (the reader, then that line, then the `input` writer) keeps a euro dated
- * entry from reaching this page before the line exists. An input outside the
- * closed set (null) has no sentence that names its cause, so it has none.
+ * 291 FX-06: one sentence per missing price (`input`), the euro one first, each naming the
+ * owner's own labels in ascending order. An input outside the closed set (null) has no
+ * sentence that names its cause, so it has none.
  */
 function UnpricedAccountNote({
   accounts,
 }: {
   accounts: ReadonlyArray<UnpricedNativeAccount>;
 }) {
-  const sorted = [...accounts].sort(
-    (a, b) => a.label.localeCompare(b.label) || a.apiKeyId.localeCompare(b.apiKeyId),
-  );
-  const dated = sorted.filter((a) => a.kind === "dated" && a.input === "btc_close");
-  const history = sorted.filter((a) => a.kind === "history");
-  // Accounts sharing a day are one group; groups keep the order their first
-  // account appears in. The sentences themselves live in the degrade registry
-  // (Phase 199 plan 03, CD-05), each ending with its one action.
-  const byDay = new Map<string, { day: string; labels: string[] }>();
-  for (const a of dated) {
-    const key = formatCloseDay(a.day as string);
-    const group = byDay.get(key) ?? { day: a.day as string, labels: [] };
-    group.labels.push(a.label);
-    byDay.set(key, group);
-  }
+  const history = accounts
+    .filter((a) => a.kind === "history")
+    .sort((a, b) => a.label.localeCompare(b.label) || a.apiKeyId.localeCompare(b.apiKeyId));
   const sentences: ReactNode[] = [];
-  if (dated.length > 0) {
-    const groups = [...byDay.values()];
-    sentences.push(
-      <DegradeLine
-        key="dated"
-        id="allocation.unpriced-dated"
-        segments={degradeSegments("allocation.unpriced-dated", { groups })}
-      />,
-    );
-  }
   // Interior gaps only: the account IS in the current total, so this is about the curve.
   const historyItems = (input: PriceInput) =>
     history.flatMap((a) =>
-      a.kind === "history" && a.input === input ? [{ label: a.label, holeDays: a.holeDays }] : [],
+      a.input === input ? [{ label: a.label, holeDays: a.holeDays }] : [],
     );
   const eurHistory = historyItems("eur_rate");
   if (eurHistory.length > 0) {

@@ -81,6 +81,8 @@ interface ScenarioBenchmarkSectionProps {
    * an error.
    */
   btc: BtcCloses | null;
+  /** Phase 308: the selected legs' `undefined_return_days`, for the BTC pairing. */
+  tinyBaseDays?: readonly string[];
   /**
    * Phase 84 (#597 part 2) — the blend annualization basis (√365 crypto-legged /
    * √252 pure-tradfi) forwarded to `computeScenarioBenchmark`. Optional +
@@ -135,12 +137,13 @@ function MetricRow({
 export function ScenarioBenchmarkSection({
   portfolioDaily,
   btc,
+  tinyBaseDays,
   periodsPerYear = 252,
   basisPending = false,
 }: ScenarioBenchmarkSectionProps) {
   // Pair FIRST so {N} is the paired count (D-68), not the union window. The
   // heading and the methodology line read this same n.
-  const paired = btc === null ? null : pairScenarioWithBtc(portfolioDaily, btc);
+  const paired = btc === null ? null : pairScenarioWithBtc(portfolioDaily, btc, tinyBaseDays);
   const n = paired === null ? 0 : paired.p.length;
   const verdict = evaluateSampleFloor(n, BENCHMARK_FLOOR);
 
@@ -168,7 +171,7 @@ export function ScenarioBenchmarkSection({
   }
 
   // Metrics path. Each value flows through a formatter so null → "—".
-  const m = computeScenarioBenchmark(portfolioDaily, btc, periodsPerYear);
+  const m = computeScenarioBenchmark(portfolioDaily, btc, periodsPerYear, tinyBaseDays);
 
   // 194 D-11 as superseded by D-15: Tracking Error, Information Ratio and Alpha are
   // annualized, so they are withheld only when the blend's TOTAL record (its own

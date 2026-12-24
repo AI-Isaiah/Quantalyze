@@ -283,3 +283,53 @@ describe("AllocatorExchangeManager — an unpriced day never moves the balance (
     );
   });
 });
+
+// Phase 291 FXCONVERT plan 09 (FX-02, UI-SPEC §S9). A euro key is priced at an
+// ECB fixing, so neither its value nor its missing value may be worded as a BTC
+// close. The `4` below is typed on purpose: it is the spec's carry limit, not
+// the constant the component reads.
+describe("AllocatorExchangeManager — a EUR key's balance (291 FX-02)", () => {
+  const eurKey = (overrides: Partial<Record<string, unknown>>) =>
+    makeKey({
+      id: "key-eur",
+      exchange: "mt5",
+      label: "MT5 EUR",
+      account_currency: "EUR",
+      account_balance_native: 400_000,
+      ...overrides,
+    });
+
+  it("priced: the euro amount, the USD value at the ECB fixing day, with the fixing title", () => {
+    renderKeys([
+      eurKey({
+        account_balance_usdt: 440_000,
+        account_balance_usdt_close_date: "2027-03-15",
+      }),
+    ]);
+    const el = line("MT5 EUR");
+    expect(el.textContent).toBe(
+      "MT5 · Read-only · Balance €400,000 · ≈ $440,000 at the ECB fixing of Mar\u00a015,\u00a02027",
+    );
+    const titled = titledIn(el);
+    expect(titled).toHaveLength(1);
+    expect(titled[0].getAttribute("title")).toBe(
+      "Converted from EUR at the ECB fixing of Mar\u00a015,\u00a02027.",
+    );
+    expect(titled[0].textContent).toBe(
+      " · Balance €400,000 · ≈ $440,000 at the ECB fixing of Mar\u00a015,\u00a02027",
+    );
+  });
+
+  it("unpriced: the euro amount alone, and the title names the missing ECB fixing", () => {
+    renderKeys([
+      eurKey({ account_balance_usdt: null, account_balance_usdt_close_date: null }),
+    ]);
+    const el = line("MT5 EUR");
+    expect(el.textContent).toBe("MT5 · Read-only · Balance €400,000");
+    const titled = titledIn(el);
+    expect(titled).toHaveLength(1);
+    expect(titled[0].getAttribute("title")).toBe(
+      "No USD value yet: no ECB fixing from that day or the 4 days before it is stored.",
+    );
+  });
+});

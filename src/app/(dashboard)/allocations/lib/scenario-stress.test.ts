@@ -169,6 +169,22 @@ describe("computeScenarioStress — golden VaR/CVaR oracle (STRESS-02)", () => {
 // =========================================================================
 
 describe("computeScenarioStress — β-propagated shock (STRESS-01)", () => {
+  it("the legs' left-out days reach the beta's pairing (Phase 308)", () => {
+    // The book is 2x BTC on each of its own days; days 31 to 34 were left out while BTC fell 5% a day.
+    const move = (i: number) => (i >= 30 && i <= 34 ? -0.05 : i % 2 === 0 ? 0.01 : -0.012);
+    const prices = [{ date: "2023-12-31", close: 100 }];
+    const all = Array.from({ length: 59 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10));
+    all.forEach((date, i) => prices.push({ date, close: prices[i].close * (1 + move(i)) }));
+    const named = all.slice(30, 34);
+    const port: DP[] = all.map((date, i) => ({ date, value: 2 * move(i) })).filter((p) => !named.includes(p.date));
+    const btc = { prices, dropped: [] };
+    const r = computeScenarioStress(port, btc, { shock: -0.3, tinyBaseDays: named });
+    expect(r.beta).toBeCloseTo(2, 8);
+    expect(r.projectedImpact).toBeCloseTo(-0.6, 8);
+    expect(r.betaN).toBe(54);
+    expect(computeScenarioStress(port, btc, { shock: -0.3 }).beta).toBeLessThan(1.5);
+  });
+
   it("near-market-neutral — cov≈0 book ⇒ |impact| ≈ 0, NOT the full shock", () => {
     // Construct a portfolio ORTHOGONAL to BTC over the overlap so cov ≈ 0 ⇒
     // β ≈ 0 ⇒ projectedImpact ≈ 0. BTC alternates ±; portfolio alternates on a

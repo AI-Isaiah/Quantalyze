@@ -1,5 +1,5 @@
 import type { ComparatorBlock, ComparatorSummary, ComputeResult } from "./types";
-import type { CoveredAlignment } from "./align";
+import { pairedLeg, type CoveredAlignment } from "./align";
 import { compute, cumEq } from "./compute";
 import { gateFlatLeg, jointMetrics, MIN_PAIRED_OBSERVATIONS } from "./joint";
 import { rollingVol, rollingSharpe, rollingSortino, rollingBeta, rollingCalendarStats } from "./rolling";
@@ -24,7 +24,8 @@ import { pearson } from "@/lib/return-stats";
  * own summary is computed over the covered indices only, on the comparator's
  * basis `benchPeriodsPerYear` (the caller passes the smaller of the strategy's
  * and the comparator's basis; it is not recomputed here). `jointMetrics` stays
- * on the strategy's `periodsPerYear` over the PAIRED indices (166.4 D-A). A
+ * on the strategy's `periodsPerYear` over the PAIRED indices (166.4 D-A), and with a
+ * `spanBench` over that span's own paired days (Phase 308). A
  * window (MTD, YTD, 3M, 6M, 1Y) is null, never +0.00%, when the comparator is past
  * its coverage: a date on its own calendar lies after `through` (review WR-01).
  *
@@ -82,10 +83,12 @@ export function buildComparatorBlock(
   periodsPerYear = 252,
   // Phase 169.5 D-59 (as amended 2026-09-27): the comparator's own summary basis.
   benchPeriodsPerYear = periodsPerYear,
-  // Phase 164.6.6.3.3 plan 10 (B19): the first date of the span the strategy's headline
-  // figures cover (a Dated row's `headlineCoversFrom`). Null (default) adds nothing, so
-  // every existing call is unchanged.
-  spanStart: string | null = null,
+  // Phase 164.6.6.3.3 plan 10 (B19), Phase 308: the comparator aligned on the LAST
+  // `spanBench.returns.length` dates, the span the strategy's headline figures cover (from a
+  // Dated row's `headlineCoversFrom`). `summarySince` and the joint figures read it. It is its
+  // own alignment, not a slice of `bench`: the days before the span have no row, so in `bench`
+  // the span's first day carries the comparator's move over the whole gap. Null adds nothing.
+  spanBench: CoveredAlignment | null = null,
   // 194 D-11 / D-15 (2026-11-07, plan 21): the strategy's TOTAL (full-history) record. Never a
   // record built from a selected range. Absent or null is the `null` state: the joint is kept.
   figureRecord?: FigureRecord | null,
@@ -171,22 +174,18 @@ export function buildComparatorBlock(
     win_rate: day == null ? NaN : day.win_rate,
     profit_factor: day == null ? NaN : day.profit_factor,
   });
-  // B19: the same summary over the covered returns dated on or after `spanStart` (dates
-  // are ISO, so a string compare is a date compare), on the same comparator basis. The
-  // slice is of the COMPARATOR's covered returns; the strategy leg is not involved.
-  let summarySince: ComparatorSummary | null = null;
-  if (spanStart != null) {
-    const from = coveredDates.findIndex(d => d >= spanStart);
-    if (from >= 0) {
-      const sinceDates = coveredDates.slice(from);
-      const dayFrom = oneDayDates.findIndex(d => d >= spanStart);
-      const daySince =
-        dayFrom >= 0
-          ? compute(oneDayReturns.slice(dayFrom), oneDayDates.slice(dayFrom), 0, benchPeriodsPerYear)
-          : null;
-      summarySince = summaryOf(compute(coveredReturns.slice(from), sinceDates, 0, benchPeriodsPerYear), daySince);
-    }
-  }
+  // B19, Phase 308: the headline span's own block, built on the span's own dates and alignment
+  // exactly as a selected range from its first day is. Its summary is `summarySince` and its
+  // joint, floor, flat-leg and overlap verdicts are this block's; the charts below stay on the
+  // whole record.
+  const spanFrom = spanBench != null ? dates.length - spanBench.returns.length : 0;
+  const span =
+    spanBench != null
+      ? buildComparatorBlock(
+          label, short, spanBench, stratReturns.slice(spanFrom), stratEquity.slice(spanFrom), dates.slice(spanFrom),
+          stratAnnVol, rollWindowDays, rollBetaWindowDays, periodsPerYear, benchPeriodsPerYear, null, figureRecord,
+        )
+      : null;
 
   const pairedIdx: number[] = [];
   for (let i = 0; i < aligned.paired.length; i++) if (aligned.paired[i]) pairedIdx.push(i);
@@ -196,10 +195,10 @@ export function buildComparatorBlock(
   // and §IV render "—" with the widget's reason instead of dropping silently.
   const belowFloor = pairedIdx.length < MIN_PAIRED_OBSERVATIONS;
   const jointWithheld = belowFloor ? { paired: pairedIdx.length, floor: MIN_PAIRED_OBSERVATIONS } : null;
-  const pairedStrat = pairedIdx.map(i => stratReturns[i]);
+  const pairedStrat = pairedLeg(stratReturns, aligned.obsFrom, pairedIdx);
   const rawJoint =
     !belowFloor
-      ? jointMetrics(pairedStrat, pairedIdx.map(i => benchReturns[i] as number), 0, periodsPerYear)
+      ? jointMetrics(pairedStrat, pairedIdx.map(i => benchReturns[i] as number), 0, aligned.obsFrom ? benchPeriodsPerYear : periodsPerYear)
       : null;
   // Phase 164.6.6.3.3 (D-04, B13): a flat strategy leg reads NaN ("—") for beta, alpha,
   // information ratio and captures, and the block carries `flatLeg`. The gate is the
@@ -231,6 +230,12 @@ export function buildComparatorBlock(
       jointAnnualization = { state, days: overlapSpan };
     }
   }
+
+  // Phase 308: what a session-based joint rests on, for the note under it.
+  const jointSessions =
+    joint != null && aligned.obsFrom
+      ? { count: pairedIdx.length, from: dates[pairedIdx[0]], through: dates[pairedIdx[pairedIdx.length - 1]] }
+      : undefined;
 
   const coveredEquity = cumEq(coveredReturns);
   const cumulative = scatterCovered(benchReturns, coveredEquity);
@@ -280,21 +285,24 @@ export function buildComparatorBlock(
       rollingSortino1y: scatterCovered(oneDaySeries, cal.sortino),
     };
   }
+  const jointSource: Pick<ComparatorBlock, "joint" | "jointWithheld" | "jointAnnualization" | "jointSessions" | "flatLeg"> =
+    span ?? { joint, jointWithheld, jointAnnualization, jointSessions, ...(flatLeg ? { flatLeg: true as const } : {}) };
   return {
     name: label,
     shortName: short,
     summary: levelSummary ? summaryOf(levelSummary, daySummary) : null,
-    ...(spanStart != null ? { summarySince } : {}),
-    joint,
-    jointWithheld,
-    ...(jointAnnualization ? { jointAnnualization } : {}),
+    ...(span ? { summarySince: span.summary } : {}),
+    joint: jointSource.joint,
+    jointWithheld: jointSource.jointWithheld,
+    ...(jointSource.jointAnnualization ? { jointAnnualization: jointSource.jointAnnualization } : {}),
+    ...(jointSource.jointSessions ? { jointSessions: jointSource.jointSessions } : {}),
     ...(coveredShortSpanDays != null ? { coveredShortSpanDays } : {}),
     // 194.2 D-05: the covered span's two ends, for the rail's selected-range note.
     ...(coveredDates.length > 0
       ? { coveredFrom: coveredDates[0], coveredThrough: coveredDates[coveredDates.length - 1] }
       : {}),
     ...(coveredSpanUnreadable ? { coveredSpanUnreadable: true as const } : {}),
-    ...(flatLeg ? { flatLeg: true as const } : {}),
+    ...(jointSource.flatLeg ? { flatLeg: true as const } : {}),
     cumulative,
     cumVsBench,
     dailyReturns: oneDaySeries,
@@ -413,15 +421,16 @@ function rollingBetaOverPaired(
   const out: Array<number | null> = new Array(n).fill(null);
   for (let i = window - 1; i < n; i++) {
     if (!aligned.paired[i] || aligned.returns[i] == null) continue;
-    const ws: number[] = [];
+    const idx: number[] = [];
     const wb: number[] = [];
     for (let k = i - window + 1; k <= i; k++) {
       const b = aligned.returns[k];
       if (aligned.paired[k] && b != null) {
-        ws.push(stratReturns[k]);
+        idx.push(k);
         wb.push(b);
       }
     }
+    const ws = pairedLeg(stratReturns, aligned.obsFrom, idx);
     if (ws.length < 2) continue;
     out[i] = rollingBeta(ws, wb, ws.length)[ws.length - 1];
   }
@@ -449,15 +458,16 @@ function rollingCorrOverPaired(
   const out: Array<number | null> = new Array(n).fill(null);
   for (let i = window - 1; i < n; i++) {
     if (!aligned.paired[i] || aligned.returns[i] == null) continue;
-    const ws: number[] = [];
+    const idx: number[] = [];
     const wb: number[] = [];
     for (let k = i - window + 1; k <= i; k++) {
       const b = aligned.returns[k];
       if (aligned.paired[k] && b != null) {
-        ws.push(stratReturns[k]);
+        idx.push(k);
         wb.push(b);
       }
     }
+    const ws = pairedLeg(stratReturns, aligned.obsFrom, idx);
     if (ws.length < MIN_PAIRED_OBSERVATIONS) continue;
     out[i] = pearson(ws, wb);
   }

@@ -114,6 +114,12 @@ export function buildAllocatorPortfolioFactsheetPayload(
   const strategyId = `portfolio:${meta.allocatorId}`;
   const portfolioName = meta.portfolioName?.trim() || "My allocation";
 
+  // 188 D-02, D-06: the near-empty-account days the note names. Handed to the build as well
+  // (Phase 308: the benchmark pairing reads them), and only when a non-empty valid list, so a
+  // book without them keeps the payload it had before.
+  const tinyBaseDays = readTinyBaseDays(meta.tinyBaseDays);
+  const hasTinyBaseDays = tinyBaseDays.length > 0;
+
   const payload = buildFactsheetPayload(
     {
       id: strategyId,
@@ -151,7 +157,10 @@ export function buildAllocatorPortfolioFactsheetPayload(
       benchmark: null,
     },
     dailyReturns,
-    meta.btcBenchmarkPrices != null ? { benchmarkPrices: meta.btcBenchmarkPrices } : undefined,
+    {
+      ...(meta.btcBenchmarkPrices != null ? { benchmarkPrices: meta.btcBenchmarkPrices } : {}),
+      ...(hasTinyBaseDays ? { dataQuality: { composite: false, tinyBaseDays } } : {}),
+    },
   );
   // D-08: by spread and only when a start is named, so a book with no marks
   // keeps the payload it had before this field.
@@ -160,10 +169,6 @@ export function buildAllocatorPortfolioFactsheetPayload(
   // 185 D-04: the interim options caveat, by spread and only when true, so a book
   // without it keeps the payload (and its absent `dataQuality`) it had before.
   const optionsCashBasis = isOptionsCashBasis(meta.optionsCashBasis);
-  // 188 D-02, D-06: the near-empty-account days the note names, by spread and only when a
-  // non-empty valid list, so a book without them keeps the payload it had before.
-  const tinyBaseDays = readTinyBaseDays(meta.tinyBaseDays);
-  const hasTinyBaseDays = tinyBaseDays.length > 0;
   if (
     !hasTinyBaseDays &&
     meta.tinyBaseDays != null &&
@@ -177,21 +182,15 @@ export function buildAllocatorPortfolioFactsheetPayload(
       level: "warning",
     });
   }
-  if (payload === null || (!marksSince && !marksTrailingSince && !optionsCashBasis && !hasTinyBaseDays)) {
+  if (payload === null || (!marksSince && !marksTrailingSince && !optionsCashBasis)) {
     return payload;
   }
   return {
     ...payload,
     ...(marksSince ? { marksSince } : {}),
     ...(marksTrailingSince ? { marksTrailingSince } : {}),
-    ...(optionsCashBasis || hasTinyBaseDays
-      ? {
-          dataQuality: {
-            ...(payload.dataQuality ?? { composite: false }),
-            ...(optionsCashBasis ? { optionsCashBasis: true } : {}),
-            ...(hasTinyBaseDays ? { tinyBaseDays } : {}),
-          },
-        }
+    ...(optionsCashBasis
+      ? { dataQuality: { ...(payload.dataQuality ?? { composite: false }), optionsCashBasis: true } }
       : {}),
   };
 }

@@ -191,8 +191,9 @@ export function computeOgHeadline(
       .filter(t => Number.isFinite(t));
     if (times.length >= 2) {
       const years = calendarYears(Math.min(...times), Math.max(...times));
-      // `Math.pow` of a non-positive base is undefined; a zero span divides by zero.
-      if (years > 0 && cum > 0) {
+      // A zero span divides by zero. A day below -100% has no CAGR; one of exactly -100% is a
+      // CAGR of -100%, as on the factsheet (`compute`, D-51).
+      if (years > 0 && values.every((r) => r >= -1)) {
         const computed = Math.pow(cum, 1 / years) - 1;
         cagr = Number.isFinite(computed) ? computed : NaN;
       }

@@ -152,6 +152,29 @@ vi.mock("./BridgeDrawer", () => ({
 // Plan 07 — composer imports ScenarioCommitDrawer to wire onCommitRequested
 // to its open handler. Mocked here so the composer's wire-in is the
 // unit-under-test rather than the drawer internals.
+// Phase 308: records the left-out days each BTC section is handed; the real section still renders.
+const btcSectionTinyDays = vi.hoisted(() => ({ benchmark: undefined as unknown, stress: undefined as unknown }));
+vi.mock("./ScenarioBenchmarkSection", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./ScenarioBenchmarkSection")>();
+  return {
+    ...actual,
+    ScenarioBenchmarkSection: (props: Parameters<typeof actual.ScenarioBenchmarkSection>[0]) => {
+      btcSectionTinyDays.benchmark = props.tinyBaseDays;
+      return <actual.ScenarioBenchmarkSection {...props} />;
+    },
+  };
+});
+vi.mock("./StressVarSection", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("./StressVarSection")>();
+  return {
+    ...actual,
+    StressVarSection: (props: Parameters<typeof actual.StressVarSection>[0]) => {
+      btcSectionTinyDays.stress = props.tinyBaseDays;
+      return <actual.StressVarSection {...props} />;
+    },
+  };
+});
+
 vi.mock("./ScenarioCommitDrawer", () => ({
   ScenarioCommitDrawer: vi.fn(
     ({ isOpen }: { isOpen: boolean }) =>
@@ -2094,6 +2117,11 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     });
     const last = computeScenarioStateArgs[computeScenarioStateArgs.length - 1];
     expect(last.undefinedReturnDaysById[BOOK_ID]).toEqual(["2026-03-03", "2026-03-04"]);
+    // Phase 308: and the two BTC sections.
+    expect(btcSectionTinyDays).toEqual({
+      benchmark: ["2026-03-03", "2026-03-04"],
+      stress: ["2026-03-03", "2026-03-04"],
+    });
   });
 
   it("WR-05 a year-keyed-record book series is FLATTENED into a date-sorted DailyPoint[] (pre-fix it was silently dropped to [])", () => {

@@ -13,9 +13,9 @@ makes every site that reads a native price, or classifies a unit, a REVIEWED one
 * each site carries ONE reason class. ``pending-pr-b`` marks a key-mode or poll
   site that still prices any native unit at BTC closes or gates on the BTC code;
   plans 291-07 to 291-12 route them, and :data:`PENDING_PR_B` only shrinks.
-* every native unit with floors in ``account_unit._NATIVE_FLOORS`` must have a
-  price source in ``native_price_sources`` (the assumption-delta invariant: a
-  future native unit cannot be admitted without one).
+* the native units with floors in ``account_unit._NATIVE_FLOORS`` are exactly the
+  units with a price source in ``native_price_sources`` (the assumption-delta
+  invariant: a future native unit cannot be admitted without one).
 
 References are counted whether they are calls or bare names (a callback passed
 on is a read site too). Docstrings and comments are not code and never count.
@@ -58,21 +58,21 @@ CENSUS: dict[tuple[str, str, str], tuple[int, str]] = {
     ("scripts/mt5_soak.py", "reconcile_parity", "classify_account_currency"): (1, "classification"),
     ("scripts/mt5offset_dry_run.py", "key_shift", "classify_account_currency"): (1, "classification"),
     ("services/allocator_positions.py", "_fetch_mt5_account_rows", "classify_account_currency"): (1, "classification"),
-    ("services/allocator_positions.py", "_fetch_mt5_account_rows", "price_live_balance"): (1, "pending-pr-b"),
-    ("services/allocator_positions.py", "_fetch_mt5_account_rows", "read_btc_closes"): (1, "pending-pr-b"),
+    ("services/allocator_positions.py", "_fetch_mt5_account_rows", "load_unit_prices"): (1, "registry"),
+    ("services/allocator_positions.py", "_fetch_mt5_account_rows", "price_live_balance_stamped"): (1, "registry"),
     ("services/benchmark.py", "get_btc_closes", "read_btc_closes"): (1, "btc-only A-2"),
     ("services/job_worker.py", "_BybitBtcCloseSource.get", "price_live_balance"): (2, "bybit-btc-leg"),
     ("services/job_worker.py", "_BybitBtcCloseSource.get", "read_btc_closes"): (2, "bybit-btc-leg"),
-    ("services/job_worker.py", "_convert_native_key_to_usd", "_usable_closes"): (1, "pending-pr-b"),
+    ("services/job_worker.py", "_convert_native_key_to_usd", "_usable_closes"): (1, "registry"),
     ("services/job_worker.py", "_fetch_mt5_account_balance", "classify_account_currency"): (1, "classification"),
     ("services/job_worker.py", "_switched_key_usd", "_usable_closes"): (1, "btc-switch-coin"),
-    ("services/job_worker.py", "run_derive_broker_dailies_job", "_usable_closes"): (1, "pending-pr-b"),
+    ("services/job_worker.py", "run_derive_broker_dailies_job", "_usable_closes"): (1, "registry"),
     ("services/job_worker.py", "run_derive_broker_dailies_job", "classify_account_currency"): (1, "classification"),
-    ("services/job_worker.py", "run_derive_broker_dailies_job", "read_btc_closes"): (1, "pending-pr-b"),
+    ("services/job_worker.py", "run_derive_broker_dailies_job", "load_unit_prices"): (1, "registry"),
     ("services/job_worker.py", "run_derive_broker_dailies_job._book_switched_series", "_usable_closes"): (2, "btc-switch-coin"),
     ("services/job_worker.py", "run_derive_broker_dailies_job._book_switched_series", "read_btc_closes"): (2, "btc-switch-coin"),
-    ("services/job_worker.py", "run_derive_broker_dailies_job._persist_account_unit", "price_live_balance"): (1, "pending-pr-b"),
-    ("services/job_worker.py", "run_derive_broker_dailies_job._run_key_mode_compose_epilogue", "price_live_balance"): (1, "pending-pr-b"),
+    ("services/job_worker.py", "run_derive_broker_dailies_job._persist_account_unit", "price_live_balance_stamped"): (1, "registry"),
+    ("services/job_worker.py", "run_derive_broker_dailies_job._run_key_mode_compose_epilogue", "price_live_balance_stamped"): (1, "registry"),
     ("services/mt5_read.py", "_settle_deal_history", "classify_account_currency"): (1, "classification"),
     ("services/native_price_sources.py", "load_unit_prices", "_usable_closes"): (1, "registry"),
     ("services/native_price_sources.py", "load_unit_prices", "read_btc_closes"): (1, "registry"),
@@ -80,7 +80,7 @@ CENSUS: dict[tuple[str, str, str], tuple[int, str]] = {
     ("services/native_to_usd.py", "convert_native_returns_to_usd", "_usable_closes"): (1, "converter"),
     ("services/native_to_usd.py", "price_live_balance", "_usable_closes"): (1, "converter"),
     ("services/native_to_usd.py", "price_live_balance_stamped", "_usable_closes"): (1, "converter"),
-    ("services/nav_marks.py", "build_mark_read", "price_live_balance"): (2, "pending-pr-b"),
+    ("services/nav_marks.py", "build_mark_read", "price_live_balance_stamped"): (2, "registry"),
     ("services/strategy_matching.py", "_best_effort_btc_closes", "read_btc_closes"): (1, "btc-only A-2"),
     ("services/strategy_matching.py", "find_matched_strategy", "UsdSeriesConverter"): (1, "btc-only A-2"),
     ("services/unit_switch_series.py", "build_switched_series", "_usable_closes"): (1, "btc-switch-coin"),
@@ -89,19 +89,8 @@ CENSUS: dict[tuple[str, str, str], tuple[int, str]] = {
 
 # The frozen set of `pending-pr-b` sites. It only shrinks: plans 291-07 to 291-12
 # route each one through the registry and delete it here AND from CENSUS.
-PENDING_PR_B: frozenset[tuple[str, str, str]] = frozenset(
-    {
-        ("services/allocator_positions.py", "_fetch_mt5_account_rows", "price_live_balance"),
-        ("services/allocator_positions.py", "_fetch_mt5_account_rows", "read_btc_closes"),
-        ("services/job_worker.py", "_convert_native_key_to_usd", "_usable_closes"),
-        ("services/job_worker.py", "run_derive_broker_dailies_job", "_usable_closes"),
-        ("services/job_worker.py", "run_derive_broker_dailies_job", "read_btc_closes"),
-        ("services/job_worker.py", "run_derive_broker_dailies_job._persist_account_unit", "price_live_balance"),
-        ("services/job_worker.py", "run_derive_broker_dailies_job._run_key_mode_compose_epilogue", "price_live_balance"),
-        ("services/nav_marks.py", "build_mark_read", "price_live_balance"),
-    }
-)
-PENDING_PR_B_CEILING = 8
+PENDING_PR_B: frozenset[tuple[str, str, str]] = frozenset()
+PENDING_PR_B_CEILING = 0
 
 
 def _py_files() -> list[Path]:
@@ -182,6 +171,11 @@ def test_census_pending_pr_b_only_shrinks() -> None:
     assert len(PENDING_PR_B) <= PENDING_PR_B_CEILING
 
 
+def test_census_pending_pr_b_is_empty() -> None:
+    """291-12: every key-mode consumer takes its price from the registry."""
+    assert PENDING_PR_B == frozenset()
+
+
 def test_census_reasons_are_from_the_closed_vocabulary() -> None:
     allowed = {
         "converter",
@@ -197,7 +191,10 @@ def test_census_reasons_are_from_the_closed_vocabulary() -> None:
 
 
 def test_every_native_unit_with_floors_has_a_price_source() -> None:
-    """Admitting a native unit to the floors table without a price source would
-    price it at the BTC close at every `unit.native` site."""
-    missing = set(account_unit._NATIVE_FLOORS) - set(PRICED_NATIVE_UNITS)
-    assert not missing, f"native unit(s) with floors but no registered price source: {sorted(missing)}"
+    """The two tables name the same units. Floors without a price source would price
+    that unit at the BTC close at every `unit.native` site; a price source without
+    floors is a unit the derive skips although it can be priced."""
+    assert set(account_unit._NATIVE_FLOORS) == set(PRICED_NATIVE_UNITS), (
+        f"floors: {sorted(account_unit._NATIVE_FLOORS)}, "
+        f"price sources: {sorted(PRICED_NATIVE_UNITS)}"
+    )

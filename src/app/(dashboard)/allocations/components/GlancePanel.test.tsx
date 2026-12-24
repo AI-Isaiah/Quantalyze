@@ -9,6 +9,7 @@ import { AllocationDashboardV2 } from "../AllocationDashboardV2";
 import { withheldCellTitle, shortTrackMarkerTitle } from "@/lib/figure-gate";
 import { emptyLiveBaselineMetrics } from "@/lib/queries";
 import { termDefinition } from "@/lib/glossary";
+import { FX_MAX_CARRY_DAYS } from "@/lib/native-price-inputs";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 
@@ -344,6 +345,120 @@ describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
     expect(host).not.toBeNull();
     expect(host!.contains(screen.getByTestId("glance-aum-row"))).toBe(true);
     expect(screen.getByTestId("glance-aum-row").outerHTML).not.toMatch(/(^|\s)(sm|md|lg|xl):/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Phase 291 plan 13 (FX-06, P-9; 288 S1, G8). A key not priced on the latest day is named
+// in the AUM headline with the price it waits for: one sentence per (input, day), the euro
+// ones first, each with its own day.
+// ---------------------------------------------------------------------------
+
+describe("291-13 S1: the incomplete-day line (FX-06)", () => {
+  afterEach(() => cleanup());
+
+  type Unpriced = NonNullable<MyAllocationDashboardPayload["unpricedNativeAccounts"]>[number];
+  const dated = (label: string, day: string, input: "eur_rate" | "btc_close" | null): Unpriced => ({
+    apiKeyId: `id-${label}`,
+    label,
+    kind: "dated",
+    day,
+    input,
+  });
+  const EUR = (day: string, labels: string) =>
+    `Mar\u00a0${day},\u00a02027 is incomplete: the AUM leaves out ${labels} for that day, because no ECB fixing ` +
+    `from that day or the ${FX_MAX_CARRY_DAYS} days before it is stored. It is priced once an ECB fixing for that day is stored.`;
+  const BTC = (day: string, labels: string) =>
+    `Mar\u00a0${day},\u00a02027 is incomplete: the AUM leaves out ${labels} for that day, because no BTC close ` +
+    `is stored for that day. It is priced once that day's BTC close is stored.`;
+  const renderWith = (accounts: Unpriced[], over: Partial<MyAllocationDashboardPayload> = {}) =>
+    render(<AllocationDashboardV2 {...aumPayload({ unpricedNativeAccounts: accounts, ...over })} />);
+  const incomplete = () => screen.queryByTestId("glance-aum-incomplete");
+
+  it("tracer: a euro key names itself, its own day and the missing ECB fixing, in amber, after the strategy line", () => {
+    renderWith([dated("MT5 \u2014 EUR account", "2027-03-15", "eur_rate")]);
+    const line = incomplete()!;
+    expect(line.textContent).toBe(`\u26a0 ${EUR("15", "MT5 \u2014 EUR account")}`);
+    expect(line.className).toContain("text-sm");
+    expect(line.className).toContain("text-warning");
+    expect(line.className).not.toMatch(/bg-|text-negative/);
+    expect(line.hasAttribute("role")).toBe(false);
+    expect(screen.getByTestId("glance-aum-line").nextElementSibling).toBe(line);
+  });
+
+  it("both inputs missing on one day: one line, the euro sentence first, one glyph", () => {
+    // Label order would put the BTC key first.
+    renderWith([dated("A desk", "2027-03-15", "btc_close"), dated("Z desk", "2027-03-15", "eur_rate")]);
+    expect(incomplete()!.textContent).toBe(`\u26a0 ${EUR("15", "Z desk")} ${BTC("15", "A desk")}`);
+    expect(screen.getAllByTestId("glance-aum-incomplete")).toHaveLength(1);
+  });
+
+  it("R-1: one sentence per input and day, each with its own day and never the As-of day, earlier day first", () => {
+    renderWith([
+      dated("A", "2027-03-15", "eur_rate"),
+      dated("B", "2027-03-14", "eur_rate"),
+      dated("C", "2027-03-14", "btc_close"),
+    ]);
+    expect(incomplete()!.textContent).toBe(`\u26a0 ${EUR("14", "B")} ${EUR("15", "A")} ${BTC("14", "C")}`);
+  });
+
+  it("several keys on one input and day share one sentence, sorted by label", () => {
+    renderWith([
+      dated("C key", "2027-03-15", "btc_close"),
+      dated("A key", "2027-03-15", "btc_close"),
+      dated("B key", "2027-03-15", "btc_close"),
+    ]);
+    expect(incomplete()!.textContent).toBe(`\u26a0 ${BTC("15", "A key, B key and C key")}`);
+  });
+
+  it.each([
+    ["nothing is unpriced", []],
+    [
+      "only whole and history entries",
+      [
+        { apiKeyId: "w", label: "W", kind: "whole", day: null },
+        { apiKeyId: "h", label: "H", kind: "history", day: null, holeDays: 2, input: "eur_rate" },
+      ],
+    ],
+  ] as Array<[string, Unpriced[]]>)("no line when %s", (_name, accounts) => {
+    renderWith(accounts);
+    expect(screen.getByTestId("glance-aum").textContent).toBe("$1,250,000");
+    expect(incomplete()).toBeNull();
+  });
+
+  it("OI-6: an unknown input yields no sentence, in either unit's words, and its S2 row still names the day", () => {
+    renderWith([{ ...dated("OKX \u2014 Main", "2027-03-15", null), apiKeyId: "key-okx" }], {
+      keyTerminals: [terminal({ apiKeyId: "key-bin" })] as never,
+      apiKeys: [OKX_KEY, { id: "key-bin", exchange: "binance", label: "Spot", is_active: true }] as never,
+    });
+    expect(incomplete()).toBeNull();
+    expect(document.body.textContent).not.toMatch(/ECB fixing|BTC close/);
+    expect(document.querySelector('[data-api-key-id="key-okx"]')?.textContent).toContain(
+      "not priced for Mar\u00a015,\u00a02027",
+    );
+  });
+
+  it("a refused AUM prints its caption and no incomplete line", () => {
+    renderWith([dated("A", "2027-03-15", "eur_rate")], { equityDailyPoints: [] });
+    expect(screen.getByTestId("glance-aum-caption")).toBeInTheDocument();
+    expect(incomplete()).toBeNull();
+  });
+
+  it("a payload written before 289 (no terminals) still names the key", () => {
+    renderWith([dated("A", "2027-03-15", "eur_rate")], { keyTerminals: null });
+    expect(screen.getByTestId("glance-aum-line").textContent).toMatch(/^The breakdown by strategy/);
+    expect(incomplete()!.textContent).toBe(`\u26a0 ${EUR("15", "A")}`);
+  });
+
+  it("the figure is described by its stamp and then the line; the glyph is hidden from a screen reader", () => {
+    renderWith([dated("A", "2027-03-15", "btc_close")]);
+    const line = incomplete()!;
+    expect(line.id).not.toBe("");
+    expect(screen.getByTestId("glance-aum").getAttribute("aria-describedby")).toBe(
+      `${screen.getByTestId("glance-aum-stamp").id} ${line.id}`,
+    );
+    expect(line.firstElementChild?.textContent).toBe("\u26a0");
+    expect(line.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
   });
 });
 

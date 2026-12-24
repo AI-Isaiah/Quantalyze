@@ -78,6 +78,8 @@ export interface ResolvedOk {
    *  The page passes these to ScenarioBenchmarkSection, which recomputes the
    *  benchmark internally — this layer does not pre-compute it. */
   portfolioDaily: DailyPoint[];
+  /** Phase 308: the `undefined_return_days` of the legs in these figures, for that section's BTC pairing. */
+  tinyBaseDays: string[];
   /** De-aliased strategy-id → name map for the correlation heatmap labels. */
   strategyNames: Record<string, string>;
   /**
@@ -455,6 +457,7 @@ export function resolveSharedScenario(
     name: row.name,
     metrics,
     portfolioDaily,
+    tinyBaseDays: strategies.filter((s) => memberIds.has(s.id)).flatMap((s) => s.undefined_return_days ?? []),
     strategyNames,
     // PRESENT-03 — the draft is MIXED when it carries persisted book members.
     // The addedStrategies-non-empty half of MIXED is guaranteed BY CONSTRUCTION

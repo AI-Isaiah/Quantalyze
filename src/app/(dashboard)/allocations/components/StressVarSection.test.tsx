@@ -81,6 +81,22 @@ const BTC_UNAVAILABLE_BODY_FRAGMENT =
 const FLOOR_HEADING = "Not enough history for this estimate";
 
 describe("StressVarSection", () => {
+  it("the legs' left-out days reach the beta-shock (Phase 308): a 2x book under -30% reads -60%", () => {
+    const all = Array.from({ length: 70 }, (_, i) => new Date(Date.UTC(2024, 0, 1 + i)).toISOString().slice(0, 10));
+    const move = (i: number) => (i >= 30 && i <= 34 ? -0.05 : i % 3 === 0 ? 0.02 : -0.01);
+    const named = all.slice(30, 34);
+    render(
+      <StressVarSection
+        portfolioDaily={series(all, (i) => 2 * move(i)).filter((p) => !named.includes(p.date))}
+        btc={closes(series(all, move))}
+        tinyBaseDays={named}
+        n={66}
+        strategyCount={1}
+      />,
+    );
+    expect(screen.getByTestId("stress-value-projected-impact").textContent).toMatch(/60\.00%/);
+  });
+
   it("ok state renders the shock control, the three rows, and the FULL VaR disclosure line incl. N + 95%", () => {
     // OK_N fully-overlapping business days on the SAME dates → varN === betaN.
     const dates = buildDates("2024-01-01", OK_N);

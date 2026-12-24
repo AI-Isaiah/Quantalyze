@@ -404,7 +404,7 @@ describe("the window holds across basis and leverage and never fabricates a figu
 
   it("on a chain-broken record a range starting before the break keeps a sentence on the strip and the rail; the full-history note returns on reset", async () => {
     const payload = chainBroken({ headlineCoversFrom: "2024-06-01" });
-    const stored = headlineCoverageNote(payload.dataQuality, "cash_settlement", "stripRelative")?.text;
+    const stored = headlineCoverageNote(payload.dataQuality, "cash_settlement", "strip")?.text;
     expect(stored).toContain("Measured since Jun\u00a01,\u00a02024;");
     const { container } = mount(payload); // zoom [100, 299]: 2024-04-10 to 2024-10-26
     expect(container.textContent).toContain(stored!);

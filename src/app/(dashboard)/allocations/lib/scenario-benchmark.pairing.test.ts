@@ -107,6 +107,18 @@ function closes(record: Record<string, number>): DailyPrice[] {
  * definition the engine's oracle uses, never from the function under test.
  */
 describe("pairScenarioWithBtc (SC12, D-68): the engine's three pairing rules", () => {
+  it("an interval over a day the legs name as left out is unpaired; an unnamed gap stays paired (Phase 308)", () => {
+    const btc = closes({ "2025-03-03": 100, "2025-03-04": 104, "2025-03-05": 90, "2025-03-06": 80, "2025-03-07": 84 });
+    const portfolio = [
+      { date: "2025-03-04", value: 0.002 },
+      { date: "2025-03-06", value: 0.001 },
+      { date: "2025-03-07", value: 0.003 },
+    ];
+    const named = pairScenarioWithBtc(portfolio, { prices: btc, dropped: [] }, ["2025-03-05"]);
+    expect(named.dates).toEqual(["2025-03-04", "2025-03-07"]);
+    expect(pairScenarioWithBtc(portfolio, { prices: btc, dropped: [] }).dates).toHaveLength(3);
+  });
+
   it("day one pairs with BTC's own same-day return (166.4 D-05)", () => {
     // Ported from test_benchalign.py::test_benchalign_d05_index_zero_pairs_with_the_t0_return:
     // the strategy's first date t0 is a benchmark close, so index 0 pairs with

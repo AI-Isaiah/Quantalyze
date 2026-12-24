@@ -41,11 +41,12 @@ const PLAYWRIGHT_MODULE = "@playwright/test";
  * e2e/freshness-chip-width.spec.ts; 26 -> 27 on 2026-11-27 when Phase 244 DBACC-06
  * added e2e/discovery-watchlist.spec.ts; 27 -> 28 on 2026-12-15 when Phase 228 KEYANSWERS
  * added e2e/wizard-key-answers.spec.ts; 28 -> 29 on 2026-12-23 when Phase 313 added
- * e2e/factsheet-charts-width.spec.ts. Update this pin TOGETHER with the CI
+ * e2e/factsheet-charts-width.spec.ts; 29 -> 30 when Phase 291 plan 09 added
+ * e2e/profile-eur-key-axe.spec.ts. Update this pin TOGETHER with the CI
  * list. An empty or shorter parsed list fails, so a parser that stops finding
  * the step can never pass as "every spec is guarded".
  */
-const SEEDED_SPEC_COUNT = 29;
+const SEEDED_SPEC_COUNT = 30;
 
 function readRepoFile(rel: string): string {
   return readFileSync(resolve(REPO_ROOT, rel), "utf-8");

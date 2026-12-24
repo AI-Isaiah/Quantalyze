@@ -858,7 +858,8 @@ describe("HoldingsTable — euro Value cell basis (291 / FX-03, S6)", () => {
     const { container } = renderRow(
       euroRow({
         venue: "mt5",
-        symbol: "EUR",
+        // What the MT5 poll writes: an account-scoped token, never the currency.
+        symbol: "ACCOUNT-1a2b3c4d",
         quantity: 5_000,
         quantity_unit: "EUR",
         mark_price_usd: 1.0842,
