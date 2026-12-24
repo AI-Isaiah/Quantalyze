@@ -572,7 +572,8 @@ export async function POST(req: NextRequest) {
       // The derive job reads the key and the return basis and builds the stored returns. A later analytics job over them
       // says nothing about their basis, so it is the reader of the inputs for an uploaded file alone. The runner stamps
       // "user_supplied" and no client role can write it, but it goes by `source` and the missing key, which the owner
-      // may write on a draft. So an upload is one that has no derive job on record as well.
+      // may write on a draft. So an upload is one that has no derive job on record as well,
+      // and, because jobs are deleted after 30 days, one whose published label says "uploaded". Only the server writes it.
       let isUploadedFile = !strategyData?.api_key_id && recheckAnalytics?.series_completeness === "user_supplied";
       if (isUploadedFile) {
         const { count: deriveCount, error: deriveCountError } = await admin
@@ -580,6 +581,21 @@ export async function POST(req: NextRequest) {
           .select("id", { count: "exact", head: true })
           .eq("strategy_id", id)
           .eq("kind", "derive_broker_dailies");
+        // The row get_published_trust_signals takes the public label from.
+        const { data: label, error: labelError } = await admin
+          .from("strategy_verifications")
+          .select("trust_tier")
+          .eq("strategy_id", id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (labelError) {
+          console.error("[admin/strategy-review] strategy_verifications label failed:", scrubSeamError(labelError));
+          return NextResponse.json(
+            { error: "Cannot verify strategy data source. Please try again.", code: "REVIEW_SOURCE_READ_FAILED" },
+            { status: 503 },
+          );
+        }
         if (deriveCountError || deriveCount === null) {
           console.error("[admin/strategy-review] compute_jobs derive count failed:", deriveCountError ? scrubSeamError(deriveCountError) : "count was null with no error");
           return NextResponse.json(
@@ -587,7 +603,7 @@ export async function POST(req: NextRequest) {
             { status: 503 },
           );
         }
-        isUploadedFile = deriveCount === 0;
+        isUploadedFile = deriveCount === 0 && label?.trust_tier === "csv_uploaded";
       }
       // Only a job from before computed_at can be behind these figures:
       // a later refresh whose compute failed or still runs says nothing about them.

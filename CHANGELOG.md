@@ -1,12 +1,12 @@
 # Changelog
 
-## [0.133.162.135] - 2026-12-24 — Phase 305 ACCESSLOCK step 3: a review decision applies to the version and the figures the reviewer saw
+## [0.133.162.120] - 2026-12-24 — Phase 305 ACCESSLOCK step 3: a review decision applies to the version and the figures the reviewer saw
 
 **Merging applies one migration to TEST and then to PROD** (`20261224056040_approval_names_the_review_it_saw.sql`). It adds one trigger function, one trigger and two columns. No existing function is replaced and no figure moves (P-12).
 
 ### Security
 - **An approval and a rejection name the version of the strategy.** `strategies.review_version` is drawn at random on every submission and on every change while a strategy is in review; only a trigger writes it. The review page sends it back, and the update requires it and that the strategy is still in review. Otherwise the answer is 409, nothing is written or recorded, and the reviewer is asked to reload. Owners can still edit, withdraw or delete a strategy in review.
-- **An approval needs figures that are newer than their inputs.** A change of the key, the asset class, the return basis or the member keys does not recompute by itself. The approval answers 409 until a run that started after the change has finished, and also when the figures were recomputed after the page was opened. For a strategy with figures from a key, that run is the one that builds the returns, also when the key was removed since. For an uploaded file, a run queued before the change counts only if its stored settings are the current ones. For a composite, the figures must be its own computation's.
+- **An approval needs figures that are newer than their inputs.** A change of the key, the asset class, the return basis or the member keys does not recompute by itself. The approval answers 409 until a run that started after the change has finished, and also when the figures were recomputed after the page was opened. For a strategy with figures from a key, that run is the one that builds the returns, also when the key was removed since. For an uploaded file, a run queued before the change counts only if its stored settings are the current ones. A strategy counts as an uploaded file only when its published label says so. For a composite, the figures must be its own computation's.
 - **The refusal names the reason and the next step**, separately for a strategy with a key, one whose key was removed, an uploaded file and a composite.
 
 ### Changed
@@ -19,7 +19,7 @@
 ### Notes
 - If the app is deployed before the PROD apply finishes, the admin page shows its error screen and approvals answer 503 until the apply is done. Nothing is published by mistake. If the migration is refused, the merge has to be reverted.
 
-## [0.133.162.131] - 2026-12-24 — Five reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
+## [0.133.162.119] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
 
 One CI run. Each part was reviewed on its own. No migration.
 
@@ -28,6 +28,9 @@ One CI run. Each part was reviewed on its own. No migration.
 - **Phase 313, Terms panel**: the factsheet no longer calls a missing period a backtest
 - **#1601**: a job that fails for good is reported once, and a real error can be told from a routine log line (Phase 306)
 - **#1658**: an empty second account no longer hides the allocation, and a silent one stays in it (Phase 293)
+- **Phase 305**: a sync request needs a strategy that reads from a connected key
+- **Phase 310, CI**: a red SQL mutation run and a red plan check print their log
+- **SQL function gate**: two entries of its list of known differences are deleted, because the last re-dump made them stale
 
 **#1621.** No migration, no figure moves.
 
@@ -83,6 +86,9 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 - "Snoozed" on the match queue is "No attention needed", which is what the list holds.
 - Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
 
+### Changed (Phase 305)
+- A sync request is accepted only for a strategy that reads its figures from a connected API key. Any other request gets a clear answer and starts no job.
+
 ### Changed (#1601)
 - **Every log line is one-line JSON with `level` and `message`**, in `main.py`, `main_worker.py`, uvicorn, structlog and Python warnings, so Railway tags the real severity. httpx writes from WARNING up.
 
@@ -100,6 +106,10 @@ Alerts and logs of the analytics service only. No migration, no page changes, no
 ### Tests (#1658)
 - 27 new tests with figures worked out by hand. One runs an empty wallet whose trades or flows could not be read: no reason is stored for it, so the figures stay withheld. Each rule was taken out in turn: its test failed, and passed again with the rule back.
 - Three existing test files relied on a silent key being replaced; they now say that the key was disconnected.
+
+### Fixed (Phase 310, CI)
+- **A red SQL mutation run and a red plan check print their log.** GitHub runs these steps with `bash -e`, so a failing run ended the step before the log was printed, and #1661 was red without a reason. The three places (the mutation step, its nightly copy and the plan check) now print first and then end with the same status.
+- `sql-mutation-nightly-parity.test.ts` runs the real step with a failing runner and expects its report and its status. It was seen red without the fix.
 
 ### Tests (SQL function gate)
 - Two entries of the list of known differences in `scripts/dump-sql-functions.ts` are deleted (`guard_reviewed_strategy_columns` and `require_approved_caller`). The re-dump of v0.133.162.105 brought both functions into the baseline, and the gate has failed every new migration PR since then.

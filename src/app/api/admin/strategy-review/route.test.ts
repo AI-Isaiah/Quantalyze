@@ -226,6 +226,9 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     csvRunsCreatedAt?: readonly string[];
     source?: string;
     deriveCountError?: boolean;
+    /** The newest strategy_verifications label; an upload's by default, null for no row (Phase 305). */
+    trustTier?: string | null;
+    labelReadError?: boolean;
     returnBasis?: unknown;
     /** What the stored cash series says it was computed with; "unreadable" = the read fails (Phase 305). */
     storedConventions?: Record<string, unknown> | "unreadable";
@@ -338,6 +341,21 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
                         data: null,
                         error: null,
                       },
+              }),
+            };
+          }
+          if (table === "strategy_verifications") {
+            return {
+              select: () => ({
+                eq: () => ({
+                  order: () => ({
+                    limit: () => ({
+                      maybeSingle: async () => opts.labelReadError
+                        ? { data: null, error: READ_ERROR }
+                        : { data: opts.trustTier === null ? null : { trust_tier: opts.trustTier ?? "csv_uploaded" }, error: null },
+                    }),
+                  }),
+                }),
               }),
             };
           }
@@ -851,7 +869,34 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
     if (expected === 409) expect((await res.json()).error).toMatch(/has no key connected.*submit it as a new strategy/);
   });
 
-  it("an upload whose derive jobs cannot be counted is a 503, never published (Phase 305)", async () => {
+  // Jobs are deleted after 30 days, so the missing derive job alone does not make an upload. A label from a key would
+  // be published over these figures.
+  it.each([
+    ["an upload's label", "csv_uploaded", 200],
+    ["the label of a key", "api_verified", 409],
+    ["no label", null, 409],
+  ] as const)("no key and no derive job on record, stamped as an upload, %s (Phase 305)", async (_name, trustTier, expected) => {
+    const tracker = mockAdminClient({
+      recheckApiKeyId: null,
+      source: "csv",
+      recheckTradeCount: 0,
+      recheckCsvCount: 100,
+      mockSeriesCompleteness: "user_supplied",
+      recheckStatus: "complete",
+      recheckEvidence: { computed_at: "2026-01-03T10:00:00Z" },
+      inputsChangedAt: AT("10"),
+      csvRunsCreatedAt: [AT("12")],
+      trustTier,
+      updateAffected: [{ id: "strat-1" }],
+    });
+    expect((await postApprove("2026-01-03T10:00:00Z")).status).toBe(expected);
+    expect(tracker.publishUpdateIssued).toBe(expected === 200);
+  });
+
+  it.each([
+    ["derive jobs cannot be counted", { deriveCountError: true }],
+    ["label cannot be read", { labelReadError: true }],
+  ])("an upload whose %s is a 503, never published (Phase 305)", async (_name, failure) => {
     const tracker = mockAdminClient({
       recheckApiKeyId: null,
       recheckTradeCount: 0,
@@ -861,7 +906,7 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
       recheckEvidence: { computed_at: "2026-01-03T10:00:00Z" },
       inputsChangedAt: AT("10"),
       csvRunsCreatedAt: [AT("12")],
-      deriveCountError: true,
+      ...failure,
       updateAffected: [{ id: "strat-1" }],
     });
     expect((await postApprove("2026-01-03T10:00:00Z")).status).toBe(503);
