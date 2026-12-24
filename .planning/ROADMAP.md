@@ -184,7 +184,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 **Goal:** On one trading day, with the founder at the terminal, the numbers Quantalyze renders for MM2, MM3 and FX-AI_V are compared with the terminal's and the broker's own figures, and every difference is fixed at its root or ruled on by the founder, until the parity verdict passes on every surface. This is the only phase gate 2 blocks, and the phase whose pass lifts the advertising ban. Research Phase C.
 **Requirements**: MT5-07, MT5-08, MT5-09, MT5-10, MT5-15, MT5-GOAL-01
 **Depends on:** Phase 155 (dress rehearsal green). The founder session inside this phase also waits on 155.1's reading deployed with a weekday PROD reading row per key; that is a deploy condition, not a completion dependency (see 155.1)
-**Plans:** 16/17 plans complete
+**Plans:** 17/17 plans complete
 **UI hint**: no
 
 D-E amended 2026-11-22 (founder): the weekend edge is the Fri 2026-11-20 frozen close, read 2026-11-22 for all three accounts; for that edge only, the Gate B window runs past the 11-19 run day (see `milestones/v1.18-REQUIREMENTS.md` D-E; `REQUIREMENTS.md` was removed at the v1.18 close). ⛔ CORRECTED 2026-11-23: `REQUIREMENTS.md` exists again for v1.22 TRUTH; it carries D-A..D-E again, D-E's 2026-11-22 amendment included, beside the archived copy in `milestones/v1.18-REQUIREMENTS.md`.
@@ -220,8 +220,8 @@ Plans:
 - [x] 155.2-10-PLAN.md — Full-verdict preparation: run day and instant-T settled by the founder
 - [x] 155.2-11-PLAN.md — Gate B readings: the worksheet completed from the November broker statements, and a preliminary Gate B dry run
 - [x] 155.2-12-PLAN.md — Re-run after the fixes are live and produce the full parity verdict (2026-12-23: all three accounts pass Gate A, Gate B and instant-T; FX-AI_V under a named exception)
-- [x] 155.2-13-PLAN.md — Criterion 3: every surface in a signed-in browser (read by an agent 2026-12-23, a named deviation the founder accepted on 2026-12-24)
-- [ ] 155.2-14-PLAN.md — Founder-only exits: written rulings and the live MT5-GOAL-01 confirmation
+- [x] 155.2-13-PLAN.md — Criterion 3: the surfaces in a signed-in browser (read by an agent 2026-12-23, a named deviation the founder accepted on 2026-12-24; the overview page, three rows, was not read)
+- [x] 155.2-14-PLAN.md — Founder-only exits: written rulings and the live MT5-GOAL-01 confirmation (2026-12-24: ingest and factsheet confirmed, the scenario step asked again; the phase verification found gaps)
 - [x] 155.2-15-PLAN.md — Gap closure G3-1 (a): the stored-curve reader includes the first-day return (TS and Python twin)
 - [x] 155.2-16-PLAN.md — Gap closure G4-1 (b): a key-mode derive enqueues the analytics recompute of its linked strategy
 - [x] 155.2-17-PLAN.md — Gap closure G5-1..G5-3: `oracle_account_mismatch`, the census counts the share link, Sharpe at the stored precision
@@ -400,15 +400,15 @@ Plans:
 - [x] 289-02-PLAN.md — backend: each key's AUM basis and reading day from the final anchor arm, carried into its terminal (BAUM-05, BAUM-02)
 - [x] 289-03-PLAN.md — backend: the BAUM-02 oracles through the real OKX, Bybit and MT5 reads (leveraged perp, PnL counted once) (BAUM-02, EXPO-02)
 - [x] 289-04-PLAN.md — backend: the MT5 credit field stored in the holdings raw payload, read by nothing (BAUM-02)
-- [x] 289-05-PLAN.md — UI (held, P-12): the S1 AUM row from the curve's last point and the G1 Strategies cell (BAUM-01, EXPO-02)
-- [x] 289-06-PLAN.md — UI (held): S2 AUM by strategy with Priced through and the wallet-only caption (BAUM-03, BAUM-05)
-- [x] 289-07-PLAN.md — UI (held): S2 line 2 (venue, unit, feeds) and the seeded reflow and axe fixtures (BAUM-03)
-- [x] 289-08-PLAN.md — UI (held): S3 Not in AUM, and the G7 move of the shipped unpriced and failing-key lines (BAUM-03)
-- [x] 289-09-PLAN.md — UI (held): G5, the Add allocation flow sizes against AUM (EXPO-02)
-- [x] 289-10-PLAN.md — UI (held): G2 Positions header and G4 dust rule on AUM (EXPO-02)
-- [x] 289-11-PLAN.md — UI (held): S9, the key-list balance from the per-key terminal and the basis line (BAUM-04, BAUM-05)
-- [x] 289-12-PLAN.md — UI (held): founder rulings on the S1 glossary copy, OI-8 and OI-1, then bookEquityUsd removed (founder checkpoint)
-- [x] 289-13-PLAN.md — UI (held): founder rulings on S2, S3 and S9 open items (founder checkpoint)
+- [x] 289-05-PLAN.md — UI: the S1 AUM row from the curve's last point and the G1 Strategies cell (BAUM-01, EXPO-02)
+- [x] 289-06-PLAN.md — UI: S2 AUM by strategy with Priced through and the wallet-only caption (BAUM-03, BAUM-05)
+- [x] 289-07-PLAN.md — UI: S2 line 2 (venue, unit, feeds) and the seeded reflow and axe fixtures (BAUM-03)
+- [x] 289-08-PLAN.md — UI: S3 Not in AUM, and the G7 move of the shipped unpriced and failing-key lines (BAUM-03)
+- [x] 289-09-PLAN.md — UI: G5, the Add allocation flow sizes against AUM (EXPO-02)
+- [x] 289-10-PLAN.md — UI: G2 Positions header and G4 dust rule on AUM (EXPO-02)
+- [x] 289-11-PLAN.md — UI: S9, the key-list balance from the per-key terminal and the basis line (BAUM-04, BAUM-05)
+- [x] 289-12-PLAN.md — UI: founder rulings on the S1 glossary copy, OI-8 and OI-1, then bookEquityUsd removed (founder checkpoint)
+- [x] 289-13-PLAN.md — UI: founder rulings on S2, S3 and S9 open items (founder checkpoint)
 
 ### Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job
 
@@ -498,7 +498,7 @@ Plans:
 3. The factsheet's freshness stamp shows the book's compute time; when no compute time exists it says so instead of showing the load time. (PERF-03)
 4. Risk decomposition and correlation weigh each key by its USD level in the book, so a key with capital and no holdings rows gets its capital weight, with a test that fails first on today's code. (EXPO-03)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 3/9 plans complete
+**Plans:** 9/9 plans executed
 **UI hint**: yes
 
 Plans:
@@ -509,19 +509,19 @@ Plans:
 **Wave 2** *(blocked on Wave 1 completion; PR-A, not held)*
 - [x] 293-03-PLAN.md — defensive readers `readKeyContributions` / `readReturnLegs` and the Python-to-TS literal pin
 
-**Wave 3** *(gated on 289 UI PR #1564 merging; HELD under P-12 until 155.2 passes)*
-- [ ] 293-04-PLAN.md — PR-B: payload `bookAssetClass` + `keyContributions`; builder and AlphaBeta on the leg clock; factsheet stamp from `derivedCurveComputedAt`
+**Wave 3** *(shipped 2026-12-24 in #1618, v0.133.162.150)*
+- [x] 293-04-PLAN.md — PR-B: payload `bookAssetClass` + `keyContributions`; builder and AlphaBeta on the leg clock; factsheet stamp from `derivedCurveComputedAt`
 
-**Wave 4** *(gated on #1564; HELD)*
-- [ ] 293-05-PLAN.md — PR-B: glance YTD TWR, Sharpe, Max DD 12m from the one FactsheetPayload; S2 Total Return YTD = glance
-- [ ] 293-07-PLAN.md — PR-C: risk decomposition weighted by capital share from key terminals, weight table, pending state
+**Wave 4** *(shipped 2026-12-24 in #1618, v0.133.162.150)*
+- [x] 293-05-PLAN.md — PR-B: glance YTD TWR, Sharpe, Max DD 12m from the one FactsheetPayload; S2 Total Return YTD = glance
+- [x] 293-07-PLAN.md — PR-C: risk decomposition weighted by capital share from key terminals, weight table, pending state
 
-**Wave 5** *(gated on #1564; HELD)*
-- [ ] 293-06-PLAN.md — PR-B: S4 caption with the compute time, `· USD` eyebrows and the Risk stamp
-- [ ] 293-08-PLAN.md — PR-C: decomposition and correlation key sets by S2 membership, exclusion lines, one-strategy correlation caption
+**Wave 5** *(shipped 2026-12-24 in #1618, v0.133.162.150)*
+- [x] 293-06-PLAN.md — PR-B: S4 caption with the compute time, `· USD` eyebrows and the Risk stamp
+- [x] 293-08-PLAN.md — PR-C: decomposition and correlation key sets by S2 membership, exclusion lines, one-strategy correlation caption
 
-**Wave 6** *(gated on #1564; HELD)*
-- [ ] 293-09-PLAN.md — PR-D: S2 Contribution YTD column, Total = glance YTD TWR, departed-keys caption
+**Wave 6** *(shipped 2026-12-24 in #1618, v0.133.162.150)*
+- [x] 293-09-PLAN.md — PR-D: S2 Contribution YTD column, Total = glance YTD TWR, departed-keys caption
 
 ### Phase 294: KEYREMOVAL — disconnecting, deleting or reconnecting a key recomputes the book and keeps its history
 
@@ -835,7 +835,7 @@ Plans:
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 155.2. LIVEPARITY | 16/17 | In progress; plan 12 done 2026-12-23: MM2, MM3 and FX-AI_V pass every gate and instant-T, FX-AI_V under D-155.2-CAPTURE-1. Plan 13 done 2026-12-23: every surface that can be read per account matches, read by an agent. Plan 14 (the founder's part) and F-155.2-05/06 are open; verification human_needed since 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the phase waits on plan 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
+| 155.2. LIVEPARITY | 17/17 | In progress, verification gaps_found 2026-12-24 (3/6): the parity pass holds; open are F-155.2-06 (fix on main, page not read again), F-155.2-07 (the small-account rule, then a new capture and page reading of MM2 and MM3), F-155.2-08 and four founder questions. Before that: plan 12 done 2026-12-23: MM2, MM3 and FX-AI_V pass every gate and instant-T, FX-AI_V under D-155.2-CAPTURE-1. Plan 13 done 2026-12-23: every surface that can be read per account matches, read by an agent. Verification was human_needed from 2026-12-14 (founder ruling "Yes, human_needed (Recommended)"): G5-1..G5-3 closed on main, and the phase waits on plan 14. Plan 13 may be driven by an agent in the founder's already-signed-in Chrome, never typing credentials (founder ruling 2026-12-14, "Agents may drive it") | - |
 | 157. FOUNDER-CONFIRM | 1/3 | In progress | - |
 | 228. KEYANSWERS | 4/4 | Shipped v0.133.98.0 (#1377); verification human_needed (a live MT5 reconnect with a changed investor password, `228-VERIFICATION.md`); moved from v1.22 2026-11-27 | - |
 | 271. BALCHG | 0/? | Not started | - |
@@ -843,11 +843,11 @@ Plans:
 | 286. WRITERS | 4/4 | Complete — Shipped v0.133.161.0 (#1536); the analytics service serves it since 2026-12-19; the 2026-12-20 daily recompute wrote trade metrics and both panel series for all 4 strategies with fills, re-measured on PROD and seen on a signed-in factsheet the same day; verification passed | 2026-12-20 |
 | 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
 | 288. BOOKDESIGN | 0/0 | Complete: design only, 288-UI-SPEC.md approved by the founder ("Design approved"); FQ-1..FQ-15 and G3 ruled; verification passed | 2026-12-20 |
-| 289. BOOKAUM | 13/13 | In Progress: backend shipped v0.133.162.10 (#1555); UI PR held under P-12 until 155.2; verification human_needed | - |
+| 289. BOOKAUM | 13/13 | In Progress: backend shipped v0.133.162.10 (#1555), UI shipped v0.133.162.148 (#1564); the SC-4 re-measure passed on the stored data 2026-12-24; verification human_needed, only the founder look is open | - |
 | 290. FXRATES | 4/4 | Complete: shipped v0.133.162.0 (#1542); PROD backfill verified value for value, the FX alert rule is in place (delivery unexercised), and the first scheduled 00:20Z PROD run answered 200 on 2026-12-21; verification passed | 2026-12-21 |
 | 291. FXCONVERT | 12/14 | In Progress: PR-A shipped v0.133.162.25 (#1571); PR-B (#1576, plans 07–12) is open and held until 155.2 passes and PR-UI is on main; PR-UI (plans 13–14) waits on 289's UI PR #1564; verification gaps_found (2/4) | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
-| 293. BOOKPERF | 3/9 | In Progress: PR-A shipped v0.133.162.17 (#1565); plans 04–09 wait on 289's UI PR #1564, held under P-12 until 155.2 | - |
+| 293. BOOKPERF | 9/9 | In Progress: PR-A shipped v0.133.162.17 (#1565), plans 04–09 shipped v0.133.162.150 (#1618); the scenario by capital (D2) and the new-account fix (D1b) are still open; verification human_needed | - |
 | 294. KEYREMOVAL | 15/15 | In Progress: PR-1 shipped v0.133.162.14 (#1563), the draft-sweep follow-up v0.133.162.22 (#1573), PR-2 v0.133.162.27 (#1569); PR-3 (plans 13–15) is built, not opened, and waits for the founder's wording answers; verification gaps_found (4/7), not re-verified since #1573 | - |
 | 295. COUNTONCE | 0/? | Not started | - |
 | 296. BOOKVIEW | 0/? | Not started | - |

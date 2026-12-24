@@ -13138,14 +13138,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                                 len(_freeze_era.external_flows),
                             )
                 if (
-                    venue == "binance"
+                    (not is_key_mode or venue == "binance")
                     and _btc_close_source is not None
                     and _btc_close_source.state == "missing"
+                    and not _era_frozen
                 ):
                     # 309 FLOWCARRY: the anchor lacks its BTC while a BTC deposit is a flow, the
                     # euro rule below. In key mode too: Binance has no era frozen at its first mark,
                     # so nothing else stands between that anchor and the stored returns. Named, as the
                     # timed-out read above is, or the book carries the key flat or waits for it.
+                    # A Bybit strategy retries for the same reason (291); its key-mode derive
+                    # completes and stores no return row (below).
                     if is_key_mode:
                         await _name_refused_key("btc_close_missing", None)
                     return DispatchResult(
@@ -14656,6 +14659,29 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 ).isoformat()
         if _marks_own_from > _applied_marks.terminal[0]:
             _marks_own_from = None
+
+    if (
+        is_key_mode
+        and venue == "bybit"
+        and _applied_marks is None
+        and any(
+            _source is not None and _source.state == "missing"
+            for _source in (_btc_close_source, _eur_rate_source)
+        )
+    ):
+        # 291: these returns were divided by a balance without its BTC or euros, so they can be
+        # several times too large, and with no mark nothing replaces them. None is stored and no
+        # stored row is touched; the key is still left out of the book by name (WR-01).
+        logger.warning(
+            "derive_broker_dailies: no return rows stored for api_key %s, a coin in its balance "
+            "has no price yet",
+            api_key_id,
+        )
+        try:
+            await _run_key_mode_compose_epilogue()
+        except NavReconstructionError as exc:
+            return await _dispose_key_inputs_nav_error(exc)
+        return DispatchResult(outcome=DispatchOutcome.DONE)
 
     if int(returns.notna().sum()) < 2:
         # Brand-new / inactive account: not enough history to compile a
