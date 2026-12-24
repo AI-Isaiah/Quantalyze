@@ -628,12 +628,16 @@ function StrategyRowsTable({
               >
                 <td className="px-4 py-2 font-medium text-text-primary">
                   <span className="inline-flex items-center gap-1.5">
-                    <Link
-                      href={buildFactsheetHref(row.id, { key: "allocations" })}
-                      className="text-accent hover:underline"
-                    >
-                      {row.strategy}
-                    </Link>
+                    {row.closed ? (
+                      <span>{row.strategy}</span>
+                    ) : (
+                      <Link
+                        href={buildFactsheetHref(row.id, { key: "allocations" })}
+                        className="text-accent hover:underline"
+                      >
+                        {row.strategy}
+                      </Link>
+                    )}
                     {/* Restates why the row is here AND why it is allocatable.
                         An unmarked row carries no tag — absence is honest. */}
                     <OwnershipTag mark={isOwnCapital ? OWN_CAPITAL : null} />

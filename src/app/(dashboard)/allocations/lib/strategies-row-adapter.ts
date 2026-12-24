@@ -50,6 +50,8 @@ type PositionRow = MyAllocationDashboardPayload["strategies"][number];
 export interface StrategyRow {
   /** Stable React key — the strategy id. Dialogs use this; there is no second id field. */
   id: string;
+  /** The viewer cannot open this strategy, so its name is not a link. */
+  closed?: true;
   /** Display name: alias wins, then the OWNER's real name, then `displayStrategyName` (the payload's redacted name, then the codename). */
   strategy: string;
   /**
@@ -259,6 +261,7 @@ export function toStrategyRows(inputs: StrategyRowAdapterInputs): StrategyRow[] 
 
     rows.push({
       id: ps.strategy_id,
+      ...(s.closed ? { closed: true as const } : {}),
       strategy,
       manager,
       // Fails CLOSED via the single-source predicate: a garbled value off the

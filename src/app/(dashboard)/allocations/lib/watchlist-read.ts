@@ -41,6 +41,7 @@ import type { Database } from "@/lib/database.types";
 import type { OptimizerSuggestion } from "@/components/portfolio/PortfolioOptimizer";
 import type { TrustTier } from "@/lib/design-tokens/trust-tier";
 import { readPublicVerificationSignals } from "@/lib/queries";
+import { withPublishedOnly } from "@/lib/visibility";
 
 /** Mirror of PortfolioOptimizer's internal (unexported) ComputationStatus. */
 type ComputationStatus = "pending" | "computing" | "complete" | "failed" | null;
@@ -179,11 +180,28 @@ export async function getOptimizerPrefetch(
 
   if (analyticsError) throw analyticsError;
 
+  // The stored list is as old as the last run. A strategy taken down since then is not a
+  // suggestion any more, and its factsheet is a 404.
+  let initialSuggestions =
+    (analytics?.optimizer_suggestions as OptimizerSuggestion[] | null) ?? null;
+  if (initialSuggestions && initialSuggestions.length > 0) {
+    const { data: published, error: publishedError } = await withPublishedOnly(
+      supabase
+        .from("strategies")
+        .select("id")
+        .in("id", initialSuggestions.map((s) => s.strategy_id)),
+    );
+    if (publishedError) throw publishedError;
+    const open = new Set((published ?? []).map((s) => s.id));
+    initialSuggestions = initialSuggestions.filter((s) => open.has(s.strategy_id));
+    // [] means "the optimizer found no candidates". It did find some, so ask for a new run.
+    if (initialSuggestions.length === 0) initialSuggestions = null;
+  }
+
   return {
     portfolios,
     defaultPortfolioId,
-    initialSuggestions:
-      (analytics?.optimizer_suggestions as OptimizerSuggestion[] | null) ?? null,
+    initialSuggestions,
     computedAt: analytics?.computed_at ?? null,
     computationStatus:
       (analytics?.computation_status as ComputationStatus) ?? null,

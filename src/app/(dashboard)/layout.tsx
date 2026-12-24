@@ -4,6 +4,7 @@ import { getPopulatedCategorySlugs } from "@/lib/queries";
 import { createClient } from "@/lib/supabase/server";
 import { isAdminUser } from "@/lib/admin";
 import { isProfileApproved } from "@/lib/approval";
+import { captureToSentry } from "@/lib/sentry-capture";
 import { countUnprocessedForQuantsLeads } from "@/lib/for-quants-leads-admin";
 
 export default async function DashboardLayout({
@@ -34,11 +35,17 @@ export default async function DashboardLayout({
   let isAllocator = false;
   let isManager = false;
   if (user) {
-    const { data: profile } = await supabase
+    const { data: profile, error: profileError } = await supabase
       .from("profiles")
       .select("role, allocator_status, manager_status, is_admin")
       .eq("id", user.id)
       .maybeSingle();
+    if (profileError) {
+      // A failed read says nothing about the approval: report it and show the error
+      // page, as /home does, never "your application is being reviewed".
+      captureToSentry(profileError, { tags: { route: "dashboard-layout", stage: "profile" } });
+      throw profileError;
+    }
     if (!isProfileApproved(profile)) {
       redirect("/pending-approval");
     }

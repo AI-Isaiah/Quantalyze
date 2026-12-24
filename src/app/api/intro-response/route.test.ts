@@ -169,6 +169,9 @@ vi.mock("@/lib/audit", () => ({
   logAuditEventAsUser: auditSpy,
 }));
 
+const founderAlertSpy = vi.hoisted(() => vi.fn(async () => true));
+vi.mock("@/lib/founder-alert", () => ({ sendFounderAlert: founderAlertSpy }));
+
 function makeRequest(body: unknown): NextRequest {
   return {
     json: async () => body,
@@ -264,6 +267,18 @@ describe("POST /api/intro-response — audit C-0135 + C-0136", () => {
     );
     const payload = adminUpdate.mock.calls[0][0] as Record<string, unknown>;
     expect(payload.status).toBe("declined");
+  });
+
+  it.each([
+    ["accept", [[{ kind: "intro_accepted", id: CONTACT_REQUEST_ID }]]],
+    ["decline", []],
+  ])("311: %s alerts the founder only when there is an introduction to make", async (action, calls) => {
+    founderAlertSpy.mockClear();
+    const { POST } = await import("./route");
+    const res = await POST(makeRequest({ id: CONTACT_REQUEST_ID, action }));
+    expect(res.status).toBe(200);
+    for (const run of afterCalls) await run();
+    expect(founderAlertSpy.mock.calls).toEqual(calls);
   });
 
   it("triggers notifyAllocatorIntroStatus on every transition (closes C-0135 silent-notify drop)", async () => {

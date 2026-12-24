@@ -197,7 +197,7 @@ export default function ForQuantsPage() {
           </h2>
           <p className="mt-3 max-w-2xl text-text-secondary">
             From read-only key to verified listing in one session. Founder
-            reviews within 24 hours.
+            reviews within 48 hours.
           </p>
 
           {/* A11Y-01 (Phase 48): a <dl> may directly contain only <dt>/<dd>

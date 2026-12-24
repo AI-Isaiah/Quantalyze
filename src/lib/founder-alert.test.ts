@@ -353,6 +353,7 @@ describe("every kind", () => {
       { ...byId("strategy_submitted", "/admin"), key: `${ID}:2026-12-22T10` },
     ],
     ["warning", "Introduction requested", byId("intro_request", "/admin/intros")],
+    ["warning", "A manager accepted an introduction", byId("intro_accepted", "/admin")],
     [
       "error",
       "process-key error rate above the alert threshold",

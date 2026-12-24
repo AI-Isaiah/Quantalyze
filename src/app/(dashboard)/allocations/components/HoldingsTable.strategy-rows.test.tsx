@@ -239,6 +239,14 @@ describe("HoldingsTable — strategy-rows render (F4b)", () => {
     ).toEqual(["a", "b", "c"]);
   });
 
+  it("311: a strategy the viewer cannot open is a name, not a link", () => {
+    const row = makeStrategy({ strategy_id: "strat-43", alias: "Gone Strategy" });
+    row.strategy.closed = true;
+    renderPositions([row]);
+    expect(screen.getByText("Gone Strategy")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Gone Strategy" })).toBeNull();
+  });
+
   it("links each strategy name to its factsheet", () => {
     const { container } = renderPositions([
       makeStrategy({ strategy_id: "strat-42", alias: "Delta Neutral" }),

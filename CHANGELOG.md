@@ -52,6 +52,19 @@ Defects found in review before release. None of them ever ran:
   - While the terminal list is unreadable, a carried `read_incomplete` key has no sentence.
 - No `TODOS.md` entry is opened or closed.
 
+## [0.133.162.146] - 2026-12-24 — Phase 311 ROLEWALK: failed profile reads, accepted introductions and closed strategies
+
+### Fixed
+- **The founder hears of an accepted introduction.** When a manager accepts, a Sentry alert goes out with a link to the page that has the "Mark complete" button.
+- **A failed profile read is no longer shown as "your application is being reviewed".** The sign-up, waiting, dashboard and profile pages show the error page with "Try again", and API routes answer 503. The profile page used to open the blank onboarding form, and saving it erased the company and contacts on file.
+- **No link to a strategy the viewer cannot open** in Outcomes and Holdings. A stored optimizer suggestion for a strategy that was taken down is dropped; when none is left, the panel asks for a new run.
+
+### Changed
+- The manager page says the founder reviews within 48 hours, as the wizard does.
+
+### Notes
+- This is the independent part of #1616. The sentence about unpublished strategies in a scenario and the health badge wait with #1604.
+
 ## [0.133.162.145] - 2026-12-24 — records: Phases 305 and 315 are recorded and stay open
 
 Records only. No code, migration or figure changes. Two phases are recorded, and both stay open.
