@@ -1020,3 +1020,7 @@ sweep names that draft) `-OWNER-CAP` (one run takes at most 50 drafts of one own
 A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1488/0`. `ARMS_FLOOR` 1478 -> 1488 (`FILES_FLOOR` stays 115, `WAIVED_CEILING` 0). The `sql-tests` anti-skip `ARMS_FLOOR` 925 -> 935.
 Four more join `test_key_link_race.sql` (9 -> 13): `KR10` (a draft too heavy for the statement timeout is kept and named), `KR11` (no further draft after 4 seconds) `KR12` (slow drafts of one owner do not come first every night) and `KR13` (a late run still tries one draft).
 The FULL corpus run is CI's `sql-mutation` on the PR. This entry is history, not a live constant.
+
+⭐ **2026-12-23 (Phase 305 ACCESSLOCK, migration `20261224056040_approval_names_the_review_it_saw.sql`).** Six arms join `test_strategy_owner_limits.sql` (18 -> 24).
+`VERSION-*`: an approval finds no row when the strategy was edited, resubmitted or replaced after the review page was opened. `INPUTS-CHANGED` and `KEEP-INPUTS`: which changes make the stored figures out of date.
+A DATED reading: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1484/0`. `ARMS_FLOOR` 1478 -> 1484, `sql-tests` `ARMS_FLOOR` 925 -> 931. This entry is history, not a live constant.

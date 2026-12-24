@@ -13216,6 +13216,43 @@ $$;
 ALTER FUNCTION "public"."stamp_strategy_draft_edit"() OWNER TO "postgres";
 
 
+CREATE OR REPLACE FUNCTION "public"."stamp_strategy_review_version"() RETURNS "trigger"
+    LANGUAGE "plpgsql"
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  c_not_reviewed CONSTANT text[] := ARRAY[
+    'review_version', 'figures_inputs_changed_at', 'review_note', 'fingerprint', 'draft_edited_at'];
+  v_new jsonb := to_jsonb(NEW);
+  v_old jsonb := to_jsonb(OLD);
+BEGIN
+  IF TG_OP = 'UPDATE' AND NOT (
+       NEW.status = 'pending_review'
+       AND v_new - c_not_reviewed IS DISTINCT FROM v_old - c_not_reviewed) THEN
+    NEW.review_version := OLD.review_version;
+  ELSE
+    NEW.review_version := gen_random_uuid();
+  END IF;
+  NEW.figures_inputs_changed_at := CASE
+    WHEN TG_OP = 'INSERT' THEN NULL
+    WHEN v_new -> 'asset_class' IS DISTINCT FROM v_old -> 'asset_class'
+      OR v_new -> 'returns_denominator_config' IS DISTINCT FROM v_old -> 'returns_denominator_config'
+      OR (v_new ->> 'api_key_id' IS NOT NULL AND v_new ->> 'api_key_id' IS DISTINCT FROM v_old ->> 'api_key_id')
+      THEN clock_timestamp()
+    ELSE OLD.figures_inputs_changed_at
+  END;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."stamp_strategy_review_version"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."stamp_strategy_review_version"() IS 'Draws strategies.review_version anew on insert, on entering review and on any change while in review, and stamps figures_inputs_changed_at. Phase 305.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."strategy_analytics_drop_stale_error_provenance"() RETURNS "trigger"
     LANGUAGE "plpgsql"
     SET "search_path" TO 'public', 'pg_catalog'
@@ -15955,6 +15992,8 @@ CREATE TABLE IF NOT EXISTS "public"."strategies" (
     "asset_class" "text" DEFAULT 'traditional'::"text" NOT NULL,
     "capital_ownership" "text",
     "draft_edited_at" timestamp with time zone,
+    "review_version" "uuid" DEFAULT "gen_random_uuid"() NOT NULL,
+    "figures_inputs_changed_at" timestamp with time zone,
     CONSTRAINT "strategies_asset_class_check" CHECK (("asset_class" = ANY (ARRAY['crypto'::"text", 'traditional'::"text"]))),
     CONSTRAINT "strategies_capital_ownership_check" CHECK (("capital_ownership" = ANY (ARRAY['own_capital'::"text", 'team_review'::"text"]))),
     CONSTRAINT "strategies_disclosure_tier_check" CHECK (("disclosure_tier" = ANY (ARRAY['institutional'::"text", 'exploratory'::"text"]))),
@@ -16009,6 +16048,14 @@ COMMENT ON COLUMN "public"."strategies"."capital_ownership" IS 'OWN-03 capital-o
 
 
 COMMENT ON COLUMN "public"."strategies"."draft_edited_at" IS 'When the owner last changed this strategy while it was a draft that had never been submitted. NULL for good once it has left status draft. Written only by stamp_strategy_draft_edit(); read by cleanup_abandoned_wizard_drafts(), which never takes a NULL.';
+
+
+
+COMMENT ON COLUMN "public"."strategies"."review_version" IS 'Which content a review saw. Written by stamp_strategy_review_version() alone; required by the approving UPDATE. Phase 305.';
+
+
+
+COMMENT ON COLUMN "public"."strategies"."figures_inputs_changed_at" IS 'When the linked key, asset class or return basis last changed. Written by stamp_strategy_review_version() alone; an approval needs figures computed later. Phase 305.';
 
 
 
@@ -19001,6 +19048,10 @@ CREATE OR REPLACE TRIGGER "stamp_strategy_draft_edit_trigger" BEFORE INSERT OR U
 
 
 
+CREATE OR REPLACE TRIGGER "stamp_strategy_review_version_trigger" BEFORE INSERT OR UPDATE ON "public"."strategies" FOR EACH ROW EXECUTE FUNCTION "public"."stamp_strategy_review_version"();
+
+
+
 CREATE OR REPLACE TRIGGER "strategies_clear_verification_credentials" AFTER UPDATE OF "api_key_id" ON "public"."strategies" FOR EACH ROW WHEN ((("old"."api_key_id" IS NOT NULL) AND ("new"."api_key_id" IS DISTINCT FROM "old"."api_key_id"))) EXECUTE FUNCTION "public"."clear_verification_credentials"();
 
 
@@ -21627,6 +21678,11 @@ GRANT ALL ON FUNCTION "public"."stamp_first_sync_success"("p_user_id" "uuid") TO
 
 REVOKE ALL ON FUNCTION "public"."stamp_strategy_draft_edit"() FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."stamp_strategy_draft_edit"() TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."stamp_strategy_review_version"() FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."stamp_strategy_review_version"() TO "service_role";
 
 
 

@@ -117,12 +117,17 @@ export function WizardChrome({
   const gridColsClass =
     GRID_COLS_BY_COUNT[totalCount] ?? "grid-cols-1 sm:grid-cols-5";
   const isCsv = source === "csv";
+  // From here on the page holds typed answers that nothing stores before the submit.
+  const detailsUnsaved =
+    !isCsv && (currentStep === "metadata" || currentStep === "review" || currentStep === "submit");
+  const savedWhat = isCsv ? "Name saved" : detailsUnsaved ? "Key saved" : "Draft saved";
   const [showToast, setShowToast] = useState(false);
 
   // Defer both state writes into setTimeout callbacks so no setState
   // runs synchronously inside the effect body (React Compiler rule).
   useEffect(() => {
-    if (toastKey === undefined) return;
+    // 0 is the count before the first save, so there is nothing to announce yet.
+    if (!toastKey) return;
     const showTimer = setTimeout(() => setShowToast(true), 0);
     const hideTimer = setTimeout(() => setShowToast(false), 2000);
     return () => {
@@ -212,7 +217,10 @@ export function WizardChrome({
           <p className="text-micro text-text-muted tabular-nums">
             {savedAt ? (
               <span data-testid="wizard-saved-at">
-                Draft saved · {new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                {savedWhat} · {new Date(savedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                {isCsv
+                  ? ". The file and other details are not saved: after a reload, choose the file again."
+                  : detailsUnsaved && ". The strategy details are saved when you submit."}
               </span>
             ) : (
               <span className="text-text-muted">Not saved yet</span>
@@ -241,7 +249,7 @@ export function WizardChrome({
             aria-live="polite"
             data-testid="wizard-progress-saved-toast"
           >
-            Progress saved
+            {detailsUnsaved || isCsv ? savedWhat : "Progress saved"}
           </div>
         )}
       </div>

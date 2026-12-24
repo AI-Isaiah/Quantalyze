@@ -24,12 +24,12 @@
 
 ## Visual spec (critical banner)
 
-- Full-width, 56px tall, above the peer strip (not floating).
-- Background `#FEF2F2`. 1px top border `#DC2626`. No bottom border.
+- Full-width, at least 56px tall and growing with the message, above the peer strip (not floating).
+- Background `bg-negative/5`. 1px top border `#DC2626`. No bottom border.
 - Body text DM Sans 14px, color `#1A1A2E`.
-- Dismiss/ack button right-aligned, 24px hit-target, label "Acknowledge". No icon.
+- Ack button: the shared secondary `Button` (44px), right-aligned from 640px up, label "Acknowledge". No icon. A failed acknowledge brings the alert back and says so.
 - No motion. No elevation. No shadow.
-- Mobile: `hidden md:flex` for Sprint 5 (mobile polish deferred to Sprint 10).
+- Mobile: always shown; below 640px the message and the button stack. (Until Phase 315 the banner was hidden under 768px and relied on the email as a second channel. The product sends no email, so the banner is the only signal.)
 
 ## Ack token contract (email)
 
@@ -52,6 +52,5 @@
 ## Out of scope (v1)
 
 - SMS/Telegram alert delivery — year 2.
-- Mobile banner layout — Sprint 10.
 - Per-user threshold customization — allocator-facing config is Sprint 8+.
 - Banner on `/strategies` or `/portfolios` routes — v1 lives only on `/allocations`.

@@ -12,10 +12,12 @@ single place the FOUR P115 carry-ins are wired:
          Per-key series are dense calendar-daily, so within a coverage segment
          ``exclusive_fill_days == 0`` STRUCTURALLY — the flag becomes a regression
          canary (we RAISE if it ever fires), never a never-green display gate.
-  #2     SHARED SEAM LIST — the SAME ``seg.seams`` object feeds BOTH
+  #2     SHARED SEAM LIST — the SAME rotation seams feed BOTH
          ``build_allocator_ledger`` and ``allocator_equity_curve`` so the ledger and
          the curve cannot disagree on rotation ownership (the MEDIUM-6 double-count
-         guard is only load-bearing when they share).
+         guard is only load-bearing when they share). Only a DEPARTED key rotates out
+         (293 D3): a connected key that went silent before a new key's first day still
+         holds its capital, so the coverage alone never takes it out of the book.
   #3     ISO-STRING DAY INDEX — every series index is a bare ``YYYY-MM-DD`` string;
          the frozen core hard-asserts this at its boundary and we let the
          ``NavReconstructionError`` propagate (never coerce a ``DatetimeIndex``).
@@ -289,8 +291,7 @@ def portfolio_returns(
     A key's first day is a join (no prior level, so it is not in the sum). A
     non-rotated key whose own series has ended keeps its last level with
     ``r = 0`` (stale-mark carry — never a drop to $0, and never a return). A
-    rotated-out key (disjoint coverage seam, the same classification the $-curve
-    uses) stops: no level after its last day, so a departure is not a return.
+    departed key stops: no level after its last day, so a departure is not a return.
     A day whose denominator is not positive is omitted and counted (the caller
     logs it and raises a benign flag). A day with a non-finite level, return or
     sum is omitted and counted apart (the caller makes it a blocking degrade
@@ -308,11 +309,11 @@ def portfolio_returns(
     which would show a flat day the account did not have; a day on which NO key has a
     defined return is absent from the result. ``departed_keys`` (167.1.2 plan 09, D-05) are keys
     whose history ended on the last day of their (already clipped) series: they
-    are treated as rotated out, so on the next day they leave both sums instead
-    of carrying their last level. Pure: no I/O.
+    are the ones rotated out, so on the next day they leave both sums instead
+    of carrying their last level. Coverage alone never rotates a key out (293 D3).
+    Pure: no I/O.
     """
     level_by_key: dict[str, dict[str, float]] = {}
-    equity_by_key: dict[str, pd.Series] = {}
     first_day: dict[str, str] = {}
     last_day: dict[str, str] = {}
     for key, key_equity in per_key_equity.items():
@@ -324,7 +325,6 @@ def portfolio_returns(
             continue
         ordered = sorted(day_map)
         level_by_key[key] = day_map
-        equity_by_key[key] = series
         first_day[key] = ordered[0]
         last_day[key] = ordered[-1]
     if not level_by_key:
@@ -334,12 +334,9 @@ def portfolio_returns(
         key: {str(day): float(value) for day, value in series.items()}
         for key, series in per_key_returns.items()
     }
-    # Same seam rule as allocator_equity_curve with no explicit seams: only a
-    # DISJOINT coverage handoff is a rotation. An overlapped key that ends early
-    # is still held, so its level carries (r = 0). A rotated-out key does not.
+    # A key that ends early is still held, so its level carries (r = 0). Only a key the
+    # caller names as departed stops.
     rotated_out: set[str] = set(departed_keys)
-    for seam in segment_coverage(equity_by_key).seams:
-        rotated_out.update(seam.prev_keys)
 
     def _level_on(key: str, day: str) -> float | None:
         day_map = level_by_key[key]
@@ -1126,8 +1123,20 @@ def compose_allocator_equity(
         departed_present.append(k)
 
     # ── Carry-in #2/#3: segment ONCE (asserts the ISO-day index — carry-in #3 fails
-    # loud here on a DatetimeIndex). ``seg.seams`` is the single shared seam list. ──
+    # loud here on a DatetimeIndex). ``seams`` is the single shared seam list. ──
     seg = segment_coverage(anchored_returns)
+    # 293 (D3): coverage cannot tell "left the book" from "returned nothing for some
+    # nights". A new key whose first day comes after every other key's last day looks like
+    # a handoff, and read as one it took the silent keys' capital out of the book unnamed.
+    # Only a key the job names as departed is rotated out. A handoff that mixes the two is
+    # dropped here, and its departed keys get their exit seam below.
+    seams = [s for s in seg.seams if set(s.prev_keys) <= set(departed_present)]
+    if len(seams) < len(seg.seams):
+        logger.warning(
+            "compose: %d coverage handoff(s) name a connected key with no recent return; it "
+            "stays in the book at its last level",
+            len(seg.seams) - len(seams),
+        )
 
     # ── Carry-in #1/#4: feed the blend ONE Segment at a time. Within a dense coverage
     # segment every covering key has a row every day, so exclusive_fill_days == 0
@@ -1147,14 +1156,14 @@ def compose_allocator_equity(
                 f"contain only concurrent days, but {exclusive} day(s) 0-filled a key"
             )
 
-    # ── Carry-in #2: the SAME seg.seams feeds both the ledger and the curve. The
+    # ── Carry-in #2: the SAME ``seams`` feeds both the ledger and the curve. The
     # returns arg is mandatory for scalars.computable == True. ──
     # D-05: a departed key that still overlaps a counted key has no coverage
     # seam, so the curve gets an EXIT seam for it (the frozen core's rotated-out
-    # rule: 0 after its last day). The ledger keeps seg.seams — every rotation
+    # rule: 0 after its last day). The ledger keeps ``seams`` — every rotation
     # it books is the same one the curve sees — and books each exit as what it
     # is, the key's last level leaving the book on the next union day.
-    rotated_by_coverage = {k for seam in seg.seams for k in seam.prev_keys}
+    rotated_by_coverage = {k for seam in seams for k in seam.prev_keys}
     exit_seams = _departure_seams(
         {k: ke.equity for k, ke in per_key_equity.items() if ke.equity is not None},
         departed_present,
@@ -1174,7 +1183,7 @@ def compose_allocator_equity(
     # I2: a segment that follows a hole ENTERS the book with its first level, the other half of
     # the exit booked above. Where a coverage seam already hands capital into it, that seam
     # books the handoff once and no second inflow is added.
-    seam_entered = {n for seam in seg.seams for n in seam.next_keys}
+    seam_entered = {n for seam in seams for n in seam.next_keys}
     for unit in reentry_units:
         entered = per_key_equity[unit].equity if unit in per_key_equity else None
         if entered is None or len(entered) == 0 or unit in seam_entered:
@@ -1184,10 +1193,12 @@ def compose_allocator_equity(
             ExternalFlow(utc_day_iso=first, usd_signed=float(entered[first]))
         )
     ledger = build_allocator_ledger(
-        ledger_flows, seg.seams, per_key_equity, anchored_returns
+        ledger_flows, seams, per_key_equity, anchored_returns
     )
     alloc = allocator_equity_curve(
-        per_key_equity, seams=list(seg.seams) + exit_seams
+        per_key_equity,
+        seams=seams + exit_seams,
+        still_held=set(per_key_equity) - set(departed_present),
     )
     reasons |= alloc.degrade_reasons
     flag_tokens |= _bool_flag_tokens(alloc.flags)

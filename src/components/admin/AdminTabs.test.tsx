@@ -78,6 +78,7 @@ const STRAT: PendingStrategyRow = {
   strategy_types: ["Long-Only"],
   created_at: "2025-01-02T00:00:00Z",
   user_id: "u-1",
+  review_version: "version-shown",
   profiles: quantBob,
   strategy_analytics: [
     {
@@ -278,6 +279,71 @@ describe("AdminTabs — Strategy Review reject surfaces the server error (M-0378
     expect(screen.queryByText("Rejection failed.")).toBeNull();
     fetchMock.mockRestore();
   });
+
+  // Phase 315: a cancelled note stayed in the window and could be sent to the
+  // manager of the next strategy, and the window did not say which one it was about.
+  it("names the strategy and drops the note when the window closes", async () => {
+    const user = userEvent.setup();
+    render(
+      <AdminTabs
+        introRequests={[]}
+        pendingStrategies={[STRAT, { ...STRAT, id: "st-3", name: "Gamma Strat" }]}
+        pendingAllocators={[]}
+        pendingManagers={[]}
+      />,
+    );
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    const dialogText = () => document.querySelector("dialog[open]")!.textContent;
+
+    fireEvent.click(screen.getAllByText("Reject")[0]);
+    expect(dialogText()).toContain("You are sending back Beta Strat");
+    fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "About Beta" } });
+    fireEvent.click(screen.getAllByText("Cancel").at(-1)!);
+
+    fireEvent.click(screen.getAllByText("Reject")[1]);
+    expect(dialogText()).toContain("You are sending back Gamma Strat");
+    expect(screen.getByLabelText("Review note")).toHaveValue("");
+  });
+});
+
+describe("AdminTabs — an approval names the content the page showed (Phase 305)", () => {
+  it("sends the row's review_version, and shows the refusal when the strategy changed", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: "Reload the page and review it again." }),
+    } as unknown as Response);
+    renderTabs();
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    await user.click(screen.getAllByRole("button", { name: /^Approve/ })[0]);
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toEqual({
+      id: "st-2",
+      action: "approve",
+      review_version: "version-shown",
+      figures_computed_at: "2025-01-02T00:00:00Z",
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Reload the page and review it again.");
+    fetchMock.mockRestore();
+  });
+
+  it("a rejection sends the version shown when the window opened, and shows the refusal", async () => {
+    const user = userEvent.setup();
+    const fetchMock = vi.spyOn(global, "fetch").mockResolvedValue({
+      ok: false,
+      json: async () => ({ error: "Reload the page and review it again." }),
+    } as unknown as Response);
+    renderTabs();
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    fireEvent.click(screen.getAllByText("Reject")[0]);
+    const rejects = screen.getAllByText("Reject");
+    fireEvent.click(rejects[rejects.length - 1]);
+    expect(await screen.findByText("Reload the page and review it again.")).toBeInTheDocument();
+    expect(JSON.parse(String(fetchMock.mock.calls[0][1]?.body))).toMatchObject({
+      action: "reject",
+      review_version: "version-shown",
+    });
+    fetchMock.mockRestore();
+  });
 });
 
 /**
@@ -353,7 +419,7 @@ describe("AdminTabs — owner line and intro-made count (170-06)", () => {
       <AdminTabs introRequests={[INTRO]} pendingStrategies={[]} pendingAllocators={[]} pendingManagers={[]} />,
     );
     fireEvent.click(screen.getByRole("button", { name: /note/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Save Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     expect((await screen.findByText(message)).closest("dialog")).not.toBeNull();
     expect(refresh).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();

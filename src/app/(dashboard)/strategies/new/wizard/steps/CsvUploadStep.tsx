@@ -143,6 +143,7 @@ interface PreviewShape {
   columns_detected: string[];
   first_rows: Record<string, unknown>[];
   last_rows: Record<string, unknown>[];
+  info_rules?: string[];
 }
 
 interface ValidationEnvelope {

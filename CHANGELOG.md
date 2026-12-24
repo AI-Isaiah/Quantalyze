@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.118] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: one user can no longer stop the nightly draft cleanup for everyone
+## [0.133.162.122] - 2026-12-23 — Phase 294 KEYREMOVAL follow-up: one user can no longer stop the nightly draft cleanup for everyone
 
 **Merging applies one migration to TEST and then to PROD.** It replaces one function and adds two indexes. No row, policy or grant on a table changes, nothing is deleted by the apply, and no figure moves (P-12).
 
@@ -14,13 +14,183 @@
 
 ### Tests
 - `test_key_lifecycle_tombstone.sql`: `KD-SWEEP-CRON-BLOCKED`, `-BLOCKED-REPORT`, `-OWNER-CAP`, `-CAP-TURN`, `-KEY-INDEX`, `-NO-FULL-READ`, 93 to 99 arms. `test_key_link_race.sql`: `KR10` to `KR13` run the cleanup under a real statement timeout, 9 to 13 arms. New lane fixture `53-fixture-allocation-events.sql`.
-- `scripts/dump-sql-functions.ts`: the ratchet rows for `guard_reviewed_strategy_columns` and `require_approved_caller` are deleted. Both functions are in the baseline since v0.133.162.105.
+- `scripts/dump-sql-functions.ts`: the ratchet row for `stamp_strategy_review_version` is deleted. The function is in the baseline since the re-dump after 20261224056040.
 - Cron route: a blocked draft, an early stop and a failed run are each reported; the old function without the new columns still works.
 
 ### Notes
 - An owner with more than 50 old drafts, or very heavy ones, waits more than one night. Nothing limits how many drafts or key windows a user may create; several million old drafts of one account could still make the run fail, and Sentry would then say so.
 - The insert policy of `allocation_events` does not check whose strategy a row names, so a user who knows the id of another user's draft can keep that one draft.
 - The rollback is `supabase/migrations/down/20261224056200-rollback.sql`.
+
+## [0.133.162.121] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 68fd35fc
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51497221696`, after the PROD apply of merge `68fd35fc`: sha256 `205004ed…` → `06fe164e…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 167 → 168, distinct function names 165 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056040_approval_names_the_review_it_saw.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.120 → 0.133.162.121.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=380 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51497221696` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51497221696` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.120] - 2026-12-24 — Phase 305 ACCESSLOCK step 3: a review decision applies to the version and the figures the reviewer saw
+
+**Merging applies one migration to TEST and then to PROD** (`20261224056040_approval_names_the_review_it_saw.sql`). It adds one trigger function, one trigger and two columns. No existing function is replaced and no figure moves (P-12).
+
+### Security
+- **An approval and a rejection name the version of the strategy.** `strategies.review_version` is drawn at random on every submission and on every change while a strategy is in review; only a trigger writes it. The review page sends it back, and the update requires it and that the strategy is still in review. Otherwise the answer is 409, nothing is written or recorded, and the reviewer is asked to reload. Owners can still edit, withdraw or delete a strategy in review.
+- **An approval needs figures that are newer than their inputs.** A change of the key, the asset class, the return basis or the member keys does not recompute by itself. The approval answers 409 until a run that started after the change has finished, and also when the figures were recomputed after the page was opened. For a strategy with figures from a key, that run is the one that builds the returns, also when the key was removed since. For an uploaded file, a run queued before the change counts only if its stored settings are the current ones. A strategy counts as an uploaded file only when its published label says so. For a composite, the figures must be its own computation's.
+- **The refusal names the reason and the next step**, separately for a strategy with a key, one whose key was removed, an uploaded file and a composite.
+
+### Changed
+- **A composite whose finished job was cleaned up is refused again.** The fix of 0.133.162.106 (Phase 294) approved it on figures 30 to 90 days old. This release takes that back: without the job nothing shows which keys and settings the figures use, and an approval has to rest on proof. The way out is to reject with a note: when the owner submits again, a new computation is always queued. No composite was waiting for review on production when this was decided.
+
+### Tests
+- `test_strategy_owner_limits.sql` grows by six arms, 18 → 24, each with a twin. The admin route and the review page have tests for a changed version, a strategy that left review, outdated figures and a missing value.
+- `ARMS_FLOOR` 1478 → 1484; `sql-tests` `ARMS_FLOOR` 925 → 931. One dated `snapshot-only` row waits for the re-dump.
+
+### Notes
+- If the app is deployed before the PROD apply finishes, the admin page shows its error screen and approvals answer 503 until the apply is done. Nothing is published by mistake. If the migration is refused, the merge has to be reverted.
+
+## [0.133.162.119] - 2026-12-24 — Reviewed changes in one run: signed-in pages that say what went wrong, alerts for failed jobs, and an allocation that an empty account cannot hide
+
+One CI run. Each part was reviewed on its own. No migration.
+
+- **#1621**: signed-in and admin pages: what failed outright or misled (Phase 315)
+- **Phase 315, ended session**: an ended session is named, and the wizard says only what it keeps
+- **Phase 313, Terms panel**: the factsheet no longer calls a missing period a backtest
+- **#1601**: a job that fails for good is reported once, and a real error can be told from a routine log line (Phase 306)
+- **#1658**: an empty second account no longer hides the allocation, and a silent one stays in it (Phase 293)
+- **Phase 305**: a sync request needs a strategy that reads from a connected key
+- **Phase 310, CI**: a red SQL mutation run and a red plan check print their log
+- **SQL function gate**: two entries of its list of known differences are deleted, because the last re-dump made them stale
+
+**#1621.** No migration, no figure moves.
+
+**#1601.** Booked from the production hunt of 2026-12-22. Measured on PROD: 72 compute jobs ended `failed_final` in 30 days with no alert, and Railway tagged 109,162 lines as errors in 7 days, of which 97 were errors.
+
+Alerts and logs of the analytics service only. No migration, no page changes, no stored data is touched and no figure moves, MT5 included. The reconciliation alert of this phase is built on the nightly fill storage of #1605 and ships after it, in its own PR.
+
+**#1658.** From the multi-key check of 2026-12-23, defects D1 (first half) and D3. It changes the analytics service only, with no migration.
+
+### Root cause (#1658)
+- An account that had never held money produced no equity history and no reason the daily recompute accepts, so the recompute withheld the whole allocation.
+- When a new key's history began, the recompute took every key that had already gone silent as replaced by it. A key that was still connected and only silent then left the curve without being named.
+
+### Added (#1601)
+- **A compute job that fails for good raises one Sentry event** (`services/job_failure_alert.py`). It goes out only after the failed mark is stored, by the queue's own finality rule, so an attempt that will run again sends nothing. Events group by job kind and error class. The class is a fixed name, the leading words of our own message, or an eight-character hash. Raw venue text never leaves the process: signed urls, ids, the example symbol of a Binance failure and the cut end of a long venue page are dropped before hashing, so one fault is one issue.
+- **No alert per job during a reported MT5 outage.** A transient failure of a job that signs in to the terminal is silent while the outage page is open. Anything that cannot be read sends the alert.
+- **Sentry cron check-ins** for the nightly sync (`cron-sync`) and the hourly staleness check (`ops-staleness-check`), sent from code (`services/cron_checkins.py`). This is the first check from outside the database that the schedules run.
+- **A process-key attempt whose audit row could not be written raises one Sentry event**, at most one an hour. The error-rate alerts count these rows, and until now a failed write was only a warning in the log. The event names the error class and nothing about the user or the request. An attempt without a user, such as the landing-page check, never has a row and sends nothing.
+
+### Fixed (#1621)
+- **Risk charts are drawn.** Tail risk, Risk decomposition and Alpha/Beta draw their chart at 100% of a height that nothing set, so the tile showed text and an empty or squashed chart. The tile now has a height.
+- **Critical alerts show on phones.** The banner was hidden under 768 px and relied on an email the product does not send. It now shows at every width, grows with a long message, and has a full-size button. A check that failed for any reason says so instead of looking like "no alerts", and a refused acknowledge brings the alert back with a message.
+- **The date-range picker works at 390 px.** Under 640 px it is a sheet at the bottom of the screen with one month, stacked date fields and full-width buttons. From 640 px up it is unchanged.
+- **The graduation gate no longer says YES too early.** It checked the hit rate alone, so one intro with one hit passed. It now needs 20 intros and 40%, shows the progress, and names the third condition in the runbook (5 conversions), which this page cannot count.
+- **A failed read is an error, not "nothing here"**, on the admin pages for deletion requests, users, one user, intro requests and CSV submissions. "0 pending" deletion requests could have hidden a legal deadline. A request whose account is already gone no longer risks breaking the page. An intro without a snapshot shows a dash for its alerts, not 0.
+- **A refused strategy update reaches Sentry**, and so does a founder notice that got an error answer. The page itself has said "Not saved" since #1619.
+- **A review note cannot go to the wrong manager.** The reject window kept a cancelled note for the next strategy and did not say which strategy it was about. It names the strategy, and the note is dropped when it closes. A refused rejection shows inside the window, not behind it.
+- **The match engine switch says when a change could not be confirmed**, and reads the state again. The page ignored the answer.
+- Deletion requests: the approve and reject questions name the person.
+- **The strategy edit form is checked.** It wrote to the database from the browser with no check, so AUM -5, AUM 1e30, a capacity of -1, a 5,000-character leverage and a 60,000-character description were all stored. It now saves through `PATCH /api/strategies/[id]`, which refuses them, and the form says so beside the field before it sends anything. The rules are in one place (`src/lib/strategy-details.ts`), with the wizard's own limits. The route cannot write a name, a status or a key.
+- **A save that fails says what happened.** Offline, the form said "Not authenticated". It now tells apart no connection, an ended session, a strategy that is not yours and a save we could not confirm.
+- **The CSV preview says what was done to the file.** Percent figures are divided by 100 and the step said nothing. It does now, and it also says when dates were re-read as day-first and when a day lost 100% or more. The rules did not change. The service already made two of these notes, but they stopped at the CSV adapter; they now travel inside `preview`.
+- **A long name without spaces no longer hides the figures** in the strategy table. Only such a name gets a fixed width and may break.
+- **Saving the edit form leaves an audit entry** (`strategy.details_update`) with the stated AUM and capacity. The browser used to write them with no trace.
+
+### Fixed (Phase 315, ended session)
+- **An ended session is named where a link is revoked, a strategy is submitted and a profile is saved.** A refused revoke said "Try again", and nothing said that the link was still open. These three now say "Sign in again in another tab". In the strategy wizard the message opens the sign-in in a new tab, so typed details stay on the page, and it goes away once the person has signed in again. No connection is not called "signed out".
+- **A profile save that stored nothing reads as refused**, not as "saved".
+- **The wizard says only what it keeps.** The CSV wizard said "Draft saved", but only the strategy name survives a reload; it says "Name saved", and only when the browser stored it. Opening the wizard no longer shows "Progress saved" before anything was saved.
+- A failed link revoke in the scenario list is logged.
+
+### Fixed (Phase 313, Terms panel)
+- When a strategy went live before its record starts, Terms said in a warning colour "portion before live date is backtest". No day before the live date is in such a record, so there was no such portion. The row now says when the record starts, in plain text: "Live since Dec 25, 2022; the record starts Jan 1, 2023". No published strategy declares a live date today.
+- "hover or tap any cell for value" is no longer printed under the Daily Returns Calendar.
+
+### Fixed (#1658)
+- **An empty account that never held money is left out and named, and the rest of the allocation stays on screen** (`job_worker.py`, `exchange.py`). "Empty" needs proof from the venue's own balance answer: exactly nothing in it, no deposit or withdrawal, no return day. A failed or partial reading, an account in debt and an account that lost everything are not taken as empty and still withhold the figures. Binance, OKX, Bybit, Deribit and MT5 are covered.
+- **Only a key that was disconnected or left may be replaced by a new one** (`allocator_equity_compose.py`, `allocator_equity_derive.py`). A connected key that has gone silent keeps its last level and is named, as it already was when no new key arrived. The log counts each refused replacement, without a key id.
+
+### Changed (#1621)
+- Compute jobs has one jobs table instead of two, with the exchange, the trades and the kind of error. A count that could not be read is a dash.
+- Usage names events and widgets in words, not by their internal ids.
+- "Snoozed" on the match queue is "No attention needed", which is what the list holds.
+- Request and review cards, the queue filters and the preferences form stack on a phone. Labels are in sentence case.
+
+### Changed (Phase 305)
+- A sync request is accepted only for a strategy that reads its figures from a connected API key. Any other request gets a clear answer and starts no job.
+
+### Changed (#1601)
+- **Every log line is one-line JSON with `level` and `message`**, in `main.py`, `main_worker.py`, uvicorn, structlog and Python warnings, so Railway tags the real severity. httpx writes from WARNING up.
+
+### Removed (#1621)
+- "Teams with verified API data get 3x more allocator interviews" and the two sentences like it, in the submit dialog and the strategy form. No source for the figure exists. The dialog now says what a read-only key and a CSV each do, and its CSV button opens the page that takes a CSV.
+
+### Tests (#1621)
+- Each fix has a case that fails on the old code. jsdom has no layout, so the chart height and the picker are pinned by their cause (a definite height, no minimum width, both month buttons on the visible month).
+- The long-book desktop reading (`narrowcharts-longlabels-desktop-1280.json`) gains its 22nd chart, the Alpha/Beta chart that had no height before. The other 21 are unchanged. The entry is taken from the CI log.
+
+### Tests (#1601)
+- Redaction is proven in a fresh interpreter: a credential in a message, an argument, an access path and a traceback is absent from both output streams.
+- Every gate was seen red on pre-fix code or a neutered copy, then green.
+
+### Tests (#1658)
+- 27 new tests with figures worked out by hand. One runs an empty wallet whose trades or flows could not be read: no reason is stored for it, so the figures stay withheld. Each rule was taken out in turn: its test failed, and passed again with the rule back.
+- Three existing test files relied on a silent key being replaced; they now say that the key was disconnected.
+
+### Fixed (Phase 310, CI)
+- **A red SQL mutation run and a red plan check print their log.** GitHub runs these steps with `bash -e`, so a failing run ended the step before the log was printed, and #1661 was red without a reason. The three places (the mutation step, its nightly copy and the plan check) now print first and then end with the same status.
+- `sql-mutation-nightly-parity.test.ts` runs the real step with a failing runner and expects its report and its status. It was seen red without the fix.
+
+### Tests (SQL function gate)
+- Two entries of the list of known differences in `scripts/dump-sql-functions.ts` are deleted (`guard_reviewed_strategy_columns` and `require_approved_caller`). The re-dump of v0.133.162.105 brought both functions into the baseline, and the gate has failed every new migration PR since then.
+
+### Notes (#1621)
+- `docs/notes/alert-routing-v1.md` is updated: the banner is the only signal for a critical alert.
+- One part of the same review waits on held PR #1582: hiding the Organizations tab.
+- `strategies/page.tsx` is also edited by held PR #1613, in another place. The two merge without a conflict outside the version files.
+- A daily loss beyond 100% is still accepted. `csv_validator.py` says why (leveraged accounts, and percent files before they are divided). Whether to refuse it is a founder decision.
+- An owner can still write these columns past the route with a direct database call. Closing that needs a constraint, so a migration.
+
+### Notes (Phase 313, Terms panel)
+- A record that starts before the live date still says nothing about it. Whether a factsheet should state that is a founder decision.
+
+### Notes (#1601)
+- **Two things to set up in Sentry**, listed in `docs/runbooks/sentry-triage.md`: an alert rule on the tag `monitor.slug`, and room for two cron monitors in the plan. The monitors create themselves on the first check-in. Until the rule exists, a missed run notifies nobody.
+- **Known limits.** A job ended by the hourly orphan reaper raises no alert; the runbook has the query. A Python warning raised while `main_worker.py` imports its modules is still plain text. Attempts without a user are not in the error-rate alerts' count, as before.
+- Booked in `TODOS.md`: `[306-WIZARD-BROWSER-CHECK]`, a scheduled browser run through the wizard, once there are customers.
+
+### Notes (#1658)
+- **Which figures move.** Empty account: no stored figure; an allocation that was hidden appears. Silent key: the curve moves only for an allocation in which a connected key was silent for two nights or more when a new key's first returns came. The same holds for MT5 keys.
+- The page prints the name of a left-out empty account once #1564 is on main. Until then it is only stored, as for an account below one dollar.
+- If the key of an account that is empty today was replaced, that account's past can be missing from the curve until the new key has returns. The AUM is right, because the account holds nothing.
+- Money that sits only in OKX's Funding wallet is not in the balance OKX reports for trading, so such an account reads as empty.
+- An sFOX account is not covered: its balance answer cannot prove that it is empty.
+- A newly connected account that holds money and has fewer than two days of returns still withholds the figures. Changing that is a separate decision.
+
+## [0.133.162.118] - 2026-12-23 — Phase 309 FLOWCARRY PR A: a key's history stays correct after the venue stops serving it
+
+Every nightly derive reads a fixed window (365 days on Bybit, three months on OKX, 85 days on Binance) and replaces the key's stored flows with what that window returned. The returns older than the window stay stored. So a deposit that aged out would have changed every book level before it, and the oldest day of a Bybit read would have been recomputed from part of a day. **The first damage was due on 2027-01-23, on a Bybit key.** Nothing stored on PROD was wrong on 2026-12-22. No MT5 figure moves: MT5, Deribit and sFOX read their whole history every time and have no floor.
+
+### Fixed
+- **Bybit has a write floor**, as OKX and Binance have: the first day the walk reads whole. An older stored return is neither rewritten nor deleted.
+- **Stored flows older than the floor are carried** into the key's new row and into the base of the marked returns, never into the combine of trades and funding. From the floor on the venue's own version always wins, so a correction still lands. A flow counts once: one that a mark moved to the day before now records the venue's own day (`placed_from`), and all its parts are carried together or not at all.
+- **An OKX day that the marks own is frozen below the archive floor too.** The earlier exception rewrote such a day for ever, and once a transfer on it aged out, the deposit became that day's return.
+- **The first mark's return is no longer deleted when the days before it age out.** With a quiet stretch before the first mark, or only one or two marks on the key, the row was removed while its day was still inside the window. A true leading edge, with nothing older stored, still clears a stale row.
+- **A deposit made while marks were refused is no longer booked as a return.** It is kept apart in the row (`held_out_flows`) until a mark can count it, also when the venue has stopped serving it by then. A deposit before a key's first return is kept there as well: the book must not show it, and that return is measured from it.
+- **A funded key with marks and no trades derives**, to a series of its marks. It crashed before, because an empty combine had no date index.
+
+### Tests
+- `test_flowcarry_read_window.py` (43 tests) states an account forward, serves the derive exactly what each venue would serve at a frozen clock, and runs the real derive night after night over one store: Bybit 2027-01-21 to 02-20, OKX 2026-12-19 to 2027-01-25, in key and strategy mode, each night twice. Returns, flows and book levels must equal the account's own arithmetic on every night. Thirteen reversions of the fix each turn a named test red.
+- Three OKX tests pinned the exception this removes and now state the new rule.
+
+### Notes
+- An OKX funding-to-trading transfer is read from the venue every night until it is about three months old, so Phase 271's comparison of the two endpoints is unchanged. After that the last amount the venue served is carried. If Phase 271 finds that amount wrong, its fix must land before the transfer ages out.
+- Closed in `TODOS.md`: `[274-OKX-FLOW-FLOOR-TWIN]`, `[274-EMPTY-COMBINE-MARKS-CRASH]` and `[PROV-WRITER-23514]` (implemented since Phase 164.2). Booked: `[309-TINY-BASE-AT-THE-READ-EDGE]`, a day on a near-empty account that can be measured again once the peak before it ages out; no PROD key has one.
 
 ## [0.133.162.117] - 2026-12-23 — A printed signed-in page is whole, and two CI checks no longer fail by chance
 

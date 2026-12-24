@@ -2720,6 +2720,7 @@ def _assert_forward_agreement(
 def allocator_equity_curve(
     per_key_equity: Mapping[str, KeyEquity],
     seams: Sequence[Seam] | None = None,
+    still_held: Collection[str] = (),
 ) -> AllocatorEquity:
     """Sum the anchored per-key $-equity curves over the UNION of their windows.
 
@@ -2744,7 +2745,10 @@ def allocator_equity_curve(
     The seam classification is taken from ``seams`` when supplied (pass the SAME list
     ``build_allocator_ledger`` consumed, for guaranteed curve/ledger agreement) or
     DERIVED internally from the anchored coverage windows otherwise — either way the
-    ownership semantics match the ledger by construction. A key contributes 0 on
+    ownership semantics match the ledger by construction. ``still_held`` names the keys the
+    caller KNOWS are still in the book: one of them whose window ended before the next
+    block began is silent, not rotated out, so its carry is a stale mark and never an
+    unclassified rotation. A key contributes 0 on
     union days BEFORE its own window opens (not yet held); interior absent days inside
     a key's own window carry the prior level.
 
@@ -2809,7 +2813,7 @@ def allocator_equity_curve(
         internal_rotated: set[str] = set()
         for seam in segment_coverage(dict(anchored)).seams:
             internal_rotated.update(seam.prev_keys or ())
-        unclassified = internal_rotated - rotated_out
+        unclassified = internal_rotated - rotated_out - set(still_held)
 
     union_days = sorted({str(d) for s in anchored.values() for d in s.index})
     union_index = pd.Index(union_days)

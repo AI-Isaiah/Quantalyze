@@ -73,6 +73,14 @@ export default async function CsvStatusPage() {
     admin.auth.admin.listUsers({ perPage: 1000 }),
   ]);
 
+  // A failed read must not render as "no submissions" or as missing emails.
+  if (verificationsResult.error || usersResult.error) {
+    console.error("[admin/csv-status] query failed", {
+      verifications: verificationsResult.error,
+      users: usersResult.error,
+    });
+    throw new Error("csv submissions query failed");
+  }
   const rows = verificationsResult.data ?? [];
   const emailByUserId = new Map<string, string>(
     (usersResult.data?.users ?? []).map((u) => [u.id, u.email ?? "—"]),
