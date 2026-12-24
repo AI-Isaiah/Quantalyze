@@ -20088,14 +20088,6 @@ COMMENT ON POLICY "compute_jobs_deny_all" ON "public"."compute_jobs" IS 'Service
 ALTER TABLE "public"."contact_requests" ENABLE ROW LEVEL SECURITY;
 
 
-CREATE POLICY "contact_requests_insert" ON "public"."contact_requests" FOR INSERT WITH CHECK ((("allocator_id" = "auth"."uid"()) AND (EXISTS ( SELECT 1
-   FROM "public"."profiles" "p"
-  WHERE (("p"."id" = "auth"."uid"()) AND ("p"."role" = ANY (ARRAY['allocator'::"text", 'both'::"text"])) AND ("p"."is_admin" OR (("p"."role" = 'allocator'::"text") AND ("p"."allocator_status" = 'verified'::"text")) OR (("p"."role" = 'both'::"text") AND ("p"."allocator_status" = 'verified'::"text") AND ("p"."manager_status" = 'verified'::"text")))))) AND (EXISTS ( SELECT 1
-   FROM "public"."investor_attestations" "a"
-  WHERE (("a"."user_id" = "auth"."uid"()) AND ("a"."attested_at" IS NOT NULL))))));
-
-
-
 CREATE POLICY "contact_requests_read" ON "public"."contact_requests" FOR SELECT USING ((("allocator_id" = "auth"."uid"()) OR ("strategy_id" IN ( SELECT "strategies"."id"
    FROM "public"."strategies"
   WHERE ("strategies"."user_id" = "auth"."uid"())))));
@@ -22362,41 +22354,9 @@ GRANT ALL ON TABLE "public"."compute_jobs_admin" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE ON TABLE "public"."contact_requests" TO "anon";
+GRANT SELECT,REFERENCES,DELETE ON TABLE "public"."contact_requests" TO "anon";
 GRANT SELECT,REFERENCES,DELETE ON TABLE "public"."contact_requests" TO "authenticated";
 GRANT ALL ON TABLE "public"."contact_requests" TO "service_role";
-
-
-
-GRANT INSERT("allocator_id") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT INSERT("strategy_id") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT INSERT("message") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT INSERT("mandate_context") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT INSERT("portfolio_snapshot") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT INSERT("source") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT INSERT("replacement_for") ON TABLE "public"."contact_requests" TO "authenticated";
-
-
-
-GRANT INSERT("snapshot_status") ON TABLE "public"."contact_requests" TO "authenticated";
 
 
 

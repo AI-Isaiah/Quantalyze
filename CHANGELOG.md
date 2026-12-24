@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.131] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 680d9a23
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51522837386`, after the PROD apply of merge `680d9a23`: sha256 `f9a78971…` → `d42a10b6…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 155, function statements 168 → 168, distinct function names 166 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056600_intro_requests_written_by_the_server.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.130 → 0.133.162.131.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=383 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51522837386` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51522837386` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.130] - 2026-12-24 — Phase 305 ACCESSLOCK: an introduction request is created by the server only
 
 **Merging applies one migration to TEST and then to PROD** (`20261224056600_intro_requests_written_by_the_server.sql`). It removes a grant and a row policy. No function, column or row changes and no figure moves (P-12).
