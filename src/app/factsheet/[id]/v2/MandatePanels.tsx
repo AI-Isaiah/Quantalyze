@@ -114,15 +114,14 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
     "—";
   // F-11 (the one date helper): every Terms day prints through `formatDay` at its print
   // position. `recordStart`, `declaredStart` and `obsStart` below stay ISO values because the
-  // backtest-gap comparison reads them.
+  // live-date comparison reads them.
   // A never-computed row has no compute date: the null dash, not the epoch sentinel's day (238 FACT-03).
   const computed = formatDay(isNeverComputedStamp(payload.computedAt) ? null : payload.computedAt);
   const start = formatDay(m.start);
   const end = formatDay(m.end);
 
-  // Inception / live-date separator: if the strategy declares a start_date
-  // BEFORE the observation window starts, the gap is implicitly backtest —
-  // flag it so allocators know which portion is paper vs live.
+  // A strategy can be live before its record starts. The days between are in no figure here, so the
+  // row says where the record starts. It says nothing about backtest: no such day is in the record.
   // 169 review round 2, SFH R2-1: the comparison and the start it names are the
   // CASH record's (`payload.strategyMetrics`), the record the declared live date
   // describes. They are a fact about the strategy, not about the basis on screen:
@@ -134,12 +133,10 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
   const recordStart = native.strategyMetrics.start;
   const declaredStart = native.startDate ? new Date(native.startDate) : null;
   const obsStart = new Date(recordStart);
-  const hasBacktestGap =
+  const liveBeforeRecord =
     declaredStart && !Number.isNaN(declaredStart.getTime())
       ? declaredStart.getTime() < obsStart.getTime() - 86_400_000
       : false;
-  // If declared start is AFTER observation start, the early observation period
-  // is paper (backtest). If declared start equals observation start, it's all live.
 
   return (
     <section>
@@ -151,11 +148,7 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
         {native.startDate && (
           <Term label="Live since">
             {formatDay(native.startDate)}
-            {hasBacktestGap && (
-              <span className="ml-2 text-caption" style={{ color: "var(--color-warning, #B45309)" }}>
-                — observation window starts {formatDay(recordStart)}; portion before live date is backtest
-              </span>
-            )}
+            {liveBeforeRecord && <>; the record starts {formatDay(recordStart)}</>}
           </Term>
         )}
         {/* Phase 196 plan 16 (LEAN-02): the tear sheet printed the declared benchmark in its

@@ -169,7 +169,7 @@ describe("ComputeJobsTable — primitive DOM (UI-03 port)", () => {
     expect(kindHeader.tagName).toBe("TH");
     expect(kindHeader.getAttribute("scope")).toBe("col");
     expect(
-      screen.getByRole("columnheader", { name: "Last Error" }).getAttribute("scope"),
+      screen.getByRole("columnheader", { name: "Last error" }).getAttribute("scope"),
     ).toBe("col");
   });
 

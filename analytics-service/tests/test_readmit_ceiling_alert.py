@@ -481,6 +481,7 @@ async def test_watchdog_loop_calls_readmit_reader(monkeypatch: pytest.MonkeyPatc
 
     monkeypatch.setattr(main_worker, "watchdog_tick", _noop)
     monkeypatch.setattr(main_worker, "page_readmit_exhaustions", _reader)
+    monkeypatch.setattr(main_worker, "check_in_ops_staleness", _noop)
 
     task = asyncio.create_task(main_worker.watchdog_loop(interval=0.01))
     done, pending = await asyncio.wait({task}, timeout=3.0)
@@ -516,6 +517,7 @@ async def test_watchdog_loop_survives_readmit_reader_error(
 
     monkeypatch.setattr(main_worker, "watchdog_tick", _noop)
     monkeypatch.setattr(main_worker, "page_readmit_exhaustions", _reader)
+    monkeypatch.setattr(main_worker, "check_in_ops_staleness", _noop)
     caplog.set_level(logging.ERROR)
 
     task = asyncio.create_task(main_worker.watchdog_loop(interval=0.01))

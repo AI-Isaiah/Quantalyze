@@ -48,6 +48,7 @@ const BESPOKE_RULES = [
 const INFO_FLAG_RULES = [
   "auto_normalized_percent_form",
   "date_format_normalized",
+  "daily_return_total_loss",
 ] as const;
 
 const producerRuleLiterals = (): string[] => [

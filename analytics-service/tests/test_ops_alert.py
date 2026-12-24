@@ -997,6 +997,63 @@ async def test_the_not_confirmed_error_line_does_not_inherit_the_alerts_fingerpr
     _assert_outside_the_alert_issue(real_sentry.events, "not_confirmed")
 
 
+# ---------------------------------------------------------------------------
+# every_event (Phase 306 D-02): each page is its own event on the grouped issue
+# ---------------------------------------------------------------------------
+
+
+async def test_every_event_sends_each_page_of_one_cause_inside_the_hour(real_sentry):
+    """Two jobs that fail for good in one hour are two failures. The hourly window
+    would drop the second, and its job id with it."""
+    for job_id in ("job-1", "job-2"):
+        assert await _delivered(
+            source="compute_job",
+            cause="sync_trades:handler_timeout",
+            extra_tags={"compute_job_id": job_id},
+            every_event=True,
+        )
+        real_sentry.clock.advance(60)
+
+    captures = [e for e in real_sentry.events if _event_text(e).startswith("ops alert [")]
+    assert [e["tags"]["compute_job_id"] for e in captures] == ["job-1", "job-2"]
+    assert captures[0]["fingerprint"] == captures[1]["fingerprint"]
+
+
+async def test_every_event_inside_the_rule_interval_is_delivered_and_logs_no_not_delivered_line(
+    chan, caplog
+):
+    """The issue was mailed minutes ago, so an event that joins it is reported."""
+    with caplog.at_level("ERROR"):
+        assert await _delivered(source="compute_job", every_event=True) is True
+        chan.clock.advance(60)
+        assert await _delivered(source="compute_job", every_event=True) is True
+    assert chan.spy.capture_message.call_count == 2
+    assert _not_delivered(caplog) == []
+
+
+async def test_every_event_leaves_the_hourly_window_of_a_normal_page_untouched(chan):
+    await _page()
+    window, holders = dict(ops_alert._last_alert_at), dict(ops_alert._delivery_by_key)
+    chan.clock.advance(60)
+    await _page(every_event=True)
+    assert chan.spy.capture_message.call_count == 2
+    assert ops_alert._last_alert_at == window
+    assert ops_alert._delivery_by_key == holders
+    await _page()
+    assert chan.spy.capture_message.call_count == 2, "the normal repeat stays suppressed"
+
+
+async def test_one_every_event_page_is_exactly_one_sentry_event_and_still_an_error_line(
+    real_sentry, caplog
+):
+    """Sentry's logging integration stores every ERROR line as an event of its own, so
+    the floor line of such a page would double every failure. Railway keeps the line."""
+    with caplog.at_level("ERROR"):
+        assert await _delivered(source="compute_job", every_event=True) is True
+    assert len(real_sentry.events) == 1, [_event_text(e) for e in real_sentry.events]
+    assert len(_error_records(caplog)) == 1
+
+
 async def test_earlier_log_lines_do_not_ride_along_as_breadcrumbs(real_sentry, caplog):
     """D-12. The SDK turns every INFO line into a breadcrumb on the isolation scope,
     so an alert carried whatever the service logged before it."""

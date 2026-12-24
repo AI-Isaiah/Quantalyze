@@ -278,6 +278,31 @@ describe("AdminTabs — Strategy Review reject surfaces the server error (M-0378
     expect(screen.queryByText("Rejection failed.")).toBeNull();
     fetchMock.mockRestore();
   });
+
+  // Phase 315: a cancelled note stayed in the window and could be sent to the
+  // manager of the next strategy, and the window did not say which one it was about.
+  it("names the strategy and drops the note when the window closes", async () => {
+    const user = userEvent.setup();
+    render(
+      <AdminTabs
+        introRequests={[]}
+        pendingStrategies={[STRAT, { ...STRAT, id: "st-3", name: "Gamma Strat" }]}
+        pendingAllocators={[]}
+        pendingManagers={[]}
+      />,
+    );
+    await user.click(screen.getByRole("tab", { name: /Strategy Review/ }));
+    const dialogText = () => document.querySelector("dialog[open]")!.textContent;
+
+    fireEvent.click(screen.getAllByText("Reject")[0]);
+    expect(dialogText()).toContain("You are sending back Beta Strat");
+    fireEvent.change(screen.getByLabelText("Review note"), { target: { value: "About Beta" } });
+    fireEvent.click(screen.getAllByText("Cancel").at(-1)!);
+
+    fireEvent.click(screen.getAllByText("Reject")[1]);
+    expect(dialogText()).toContain("You are sending back Gamma Strat");
+    expect(screen.getByLabelText("Review note")).toHaveValue("");
+  });
 });
 
 /**
@@ -353,7 +378,7 @@ describe("AdminTabs — owner line and intro-made count (170-06)", () => {
       <AdminTabs introRequests={[INTRO]} pendingStrategies={[]} pendingAllocators={[]} pendingManagers={[]} />,
     );
     fireEvent.click(screen.getByRole("button", { name: /note/i }));
-    fireEvent.click(screen.getByRole("button", { name: "Save Note" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save note" }));
     expect((await screen.findByText(message)).closest("dialog")).not.toBeNull();
     expect(refresh).toHaveBeenCalledTimes(1);
     vi.unstubAllGlobals();

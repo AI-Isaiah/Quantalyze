@@ -53,12 +53,14 @@ describe("<DeletionRequestActions> — P466", () => {
       .mockImplementation(() => false);
     const fetchSpy = vi.spyOn(global, "fetch");
 
-    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} />);
+    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} who="jane@example.com" />);
 
     fireEvent.click(screen.getByRole("button", { name: /^Approve$/i }));
 
     expect(confirmSpy).toHaveBeenCalledTimes(1);
     expect(confirmSpy.mock.calls[0][0]).toMatch(/anonymize/i);
+    // It cannot be undone, so the dialog says whose data it is (Phase 315).
+    expect(confirmSpy.mock.calls[0][0]).toContain("jane@example.com");
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(routerRefreshMock).not.toHaveBeenCalled();
   });
@@ -72,7 +74,7 @@ describe("<DeletionRequestActions> — P466", () => {
       }),
     );
 
-    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} />);
+    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} who="jane@example.com" />);
     fireEvent.click(screen.getByRole("button", { name: /^Approve$/i }));
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
@@ -91,7 +93,7 @@ describe("<DeletionRequestActions> — P466", () => {
       .mockImplementation(() => null);
     const fetchSpy = vi.spyOn(global, "fetch");
 
-    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} />);
+    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} who="jane@example.com" />);
     fireEvent.click(screen.getByRole("button", { name: /^Reject$/i }));
 
     expect(promptSpy).toHaveBeenCalledTimes(1);
@@ -114,7 +116,7 @@ describe("<DeletionRequestActions> — P466", () => {
       }),
     );
 
-    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} />);
+    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} who="jane@example.com" />);
     fireEvent.click(screen.getByRole("button", { name: /^Reject$/i }));
 
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
@@ -136,7 +138,7 @@ describe("<DeletionRequestActions> — P466", () => {
     });
     vi.spyOn(global, "fetch").mockReturnValue(fetchPromise);
 
-    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} />);
+    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} who="jane@example.com" />);
     fireEvent.click(screen.getByRole("button", { name: /^Approve$/i }));
 
     await waitFor(() => {
@@ -166,7 +168,7 @@ describe("<DeletionRequestActions> — P466", () => {
       }),
     );
 
-    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} />);
+    render(<DeletionRequestActions requestId={TEST_REQUEST_ID} who="jane@example.com" />);
     fireEvent.click(screen.getByRole("button", { name: /^Approve$/i }));
 
     const alert = await screen.findByRole("alert");
