@@ -14,7 +14,8 @@
  *      contains `STRATEGY_PUBLIC_COLUMNS`, is not a wildcard, and does not name `api_key_id`.
  *      A function, `.from("strategies")` or `.select(` that cannot be found FAILS (a missing
  *      extraction must never read as a pass).
- *   2. `STRATEGY_PUBLIC_COLUMNS_ARR` holds 30 unique entries and neither `api_key_id` nor `aum`.
+ *   2. `STRATEGY_PUBLIC_COLUMNS_ARR` holds 23 unique entries and none of `api_key_id`, `aum` or the
+ *      internal columns (Phase 305).
  *   2b. Phase 285.1 D-04 / D-07 (2026-12-14): an `anon-public-columns` reader whose select holds a
  *      top-level item exactly `aum` is a violation, and the two anonymous analytics projections
  *      (`CATEGORY_RANKING_ANALYTICS_COLUMNS`, `PUBLIC_ANALYTICS_COLUMNS`) plus both anonymous
@@ -117,13 +118,6 @@ const ANON_ROUTE_EXEMPTIONS: Array<{ file: string; select: string; auth: string;
     auth: "if (!user) {",
     reason:
       "Lane B (own-draft probe) runs after auth.getUser() returned a user: the `if (!user)` branch calls notFound() first. It uses the authenticated session client, which keeps SELECT on api_key_id.",
-  },
-  {
-    file: "src/app/(marketing)/page.tsx",
-    select: "id, aum",
-    auth: "const admin = createAdminClient();",
-    reason:
-      "Phase 285.1 D-06: the landing AUM headline is a SERVICE-ROLE read (`readLandingAum`), not an anonymous one, so the revoke of anon's SELECT on aum does not touch it. withPublishedOnly is its only row control and only the integer sum leaves the server. `auth` is the admin construction line, so the exemption cannot be satisfied by a session-client read that merely sits below an import.",
   },
   {
     file: "src/app/api/keys/feeds/route.ts",
@@ -348,7 +342,7 @@ const READER_CLASSES: Record<string, { cls: ReaderClass; scope?: string; reason:
     cls: "authenticated-owner",
     scope: '.eq("user_id", userId)',
     reason:
-      "The owner's own strategies. Phase 297 plan 09 narrowed the read to the public projection, api_key_id and the ranking analytics projection (no wildcard, no dollar-valued column); it has no non-test caller.",
+      "The owner's own strategies. The read is the owner projection, api_key_id and the ranking analytics projection (no wildcard, no dollar-valued column); it has no non-test caller.",
   },
   hasAnyOwnStrategies: {
     cls: "authenticated-owner",
@@ -368,12 +362,25 @@ const READER_CLASSES: Record<string, { cls: ReaderClass; scope?: string; reason:
 };
 
 describe("ANONKEYID: STRATEGY_PUBLIC_COLUMNS_ARR", () => {
-  it("holds 30 unique entries and never api_key_id or aum", () => {
-    expect(STRATEGY_PUBLIC_COLUMNS_ARR).toHaveLength(30);
+  it("holds 23 unique entries and never api_key_id or aum", () => {
+    expect(STRATEGY_PUBLIC_COLUMNS_ARR).toHaveLength(23);
     expect(new Set(STRATEGY_PUBLIC_COLUMNS_ARR).size).toBe(STRATEGY_PUBLIC_COLUMNS_ARR.length);
     expect(STRATEGY_PUBLIC_COLUMNS_ARR as readonly string[]).not.toContain("api_key_id");
     // Phase 285.1 D-04: a dollar-valued column is not part of the anon-safe projection.
     expect(STRATEGY_PUBLIC_COLUMNS_ARR as readonly string[]).not.toContain("aum");
+  });
+
+  // Phase 305: rows built from this list reach visitors and other users.
+  it.each([
+    "user_id",
+    "review_note",
+    "wizard_session_id",
+    "public_contact_email",
+    "tenant_id",
+    "partner_tag",
+    "fingerprint",
+  ])("never carries the internal column %s", (column) => {
+    expect(STRATEGY_PUBLIC_COLUMNS_ARR as readonly string[]).not.toContain(column);
   });
 });
 

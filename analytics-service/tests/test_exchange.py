@@ -771,7 +771,7 @@ class TestValidateKeyPermissionsProbeError:
         # probe of SCOPES is what failed, not the credentials.
         assert result["valid"] is True
         # The mislabel copy must be gone.
-        assert "withdrawal permissions" not in result["error"]
+        assert "withdrawal" not in result["error"]
         assert "trading permissions" not in result["error"]
 
     @pytest.mark.asyncio
@@ -797,7 +797,7 @@ class TestValidateKeyPermissionsProbeError:
             result = await validate_key_permissions(exchange)
 
         assert result["error_code"] == "WITHDRAW_SCOPE"
-        assert "withdrawal permissions" in result["error"]
+        assert "withdrawal or transfer permissions" in result["error"]
         assert result["read_only"] is False
 
     @pytest.mark.asyncio
@@ -6093,14 +6093,10 @@ async def test_bybit_binance_wedge_zero() -> None:
     guard). The dispatch never reads a upl field for these venues."""
     from services.exchange import fetch_account_equity_and_upnl_usd
 
-    # VREAD-01 (Phase 231): Bybit reads its anchor through the stable-wallet helper, Binance
-    # through the USDT helper; each iteration patches the helper its venue actually calls.
-    helper_for = {
-        "bybit": "services.exchange.fetch_bybit_stable_wallet_with_status",
-        "binance": "services.exchange.fetch_usdt_balance_with_status",
-    }
+    # VREAD-01 (Phase 231), and Binance since Phase 309: both read the stable-wallet helper.
+    helper = "services.exchange.fetch_bybit_stable_wallet_with_status"
     for venue in ("bybit", "binance"):
-        with patch(helper_for[venue], new=AsyncMock(return_value=(123456.0, False))):
+        with patch(helper, new=AsyncMock(return_value=(123456.0, False))):
             eq, err, upl, unreadable = await fetch_account_equity_and_upnl_usd(
                 AsyncMock(), venue
             )

@@ -45,6 +45,7 @@ type DeletionRow = {
   user_id: string;
   requested_at: string;
   completed_at: string | null;
+  rejected_at?: string | null;
 };
 
 const supabaseState = vi.hoisted(
@@ -54,6 +55,7 @@ const supabaseState = vi.hoisted(
       user_id: string;
       requested_at: string;
       completed_at: string | null;
+      rejected_at?: string | null;
     }>;
     insertCalls: number;
     selectCalls: number;
@@ -91,6 +93,7 @@ vi.mock("@/lib/supabase/server", () => {
           _filters: {
             user_id: undefined as string | undefined,
             since: undefined as string | undefined,
+            nullFields: [] as string[],
           },
           select() {
             supabaseState.selectCalls += 1;
@@ -100,9 +103,8 @@ vi.mock("@/lib/supabase/server", () => {
             if (field === "user_id") builder._filters.user_id = value;
             return builder;
           },
-          is() {
-            // We only filter by completed_at IS NULL — implicit in our
-            // in-memory match below.
+          is(field: string) {
+            builder._filters.nullFields.push(field);
             return builder;
           },
           gte(_field: string, value: string) {
@@ -116,12 +118,12 @@ vi.mock("@/lib/supabase/server", () => {
             return builder;
           },
           async maybeSingle() {
-            const { user_id, since } = builder._filters;
+            const { user_id, since, nullFields } = builder._filters;
             const match = supabaseState.rows
               .filter(
                 (r) =>
                   r.user_id === user_id &&
-                  r.completed_at === null &&
+                  nullFields.every((f) => (r[f as keyof typeof r] ?? null) === null) &&
                   (!since || r.requested_at >= since),
               )
               .sort((a, b) =>
@@ -261,6 +263,21 @@ describe("POST /api/account/deletion-request", () => {
         message: "Deletion request already pending",
       });
     });
+  });
+
+  it("records a new request made within 24h of a rejection", async () => {
+    supabaseState.rows.push({
+      id: "req-rejected",
+      user_id: authUser.id,
+      requested_at: new Date(Date.now() - 3_600_000).toISOString(),
+      completed_at: null,
+      rejected_at: new Date(Date.now() - 60_000).toISOString(),
+    });
+    const { POST } = await import("./route");
+    const res = await POST(makeRequest());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ request_id: "req-2", idempotent: false });
+    expect(supabaseState.insertCalls).toBe(1);
   });
 
   it("dedups a second POST within the 24h window without inserting again", async () => {

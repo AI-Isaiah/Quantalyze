@@ -3374,6 +3374,10 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     // render and the refusal must not offer it.
     const banner = screen.getByTestId("scenario-commit-error");
     expect(banner).toHaveAttribute("role", "alert");
+    // It sits in the bar that stays in view: in the page flow it was screens below the click.
+    expect(
+      screen.getByRole("region", { name: "Scenario draft summary and actions" }),
+    ).toContainElement(banner);
     expect(banner.textContent).toBe(
       "Can't record a scenario commit: scenario AUM is not set. Set scenario AUM before submitting.",
     );
@@ -3393,6 +3397,30 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     // callback must NOT have fired either — the commit is refused outright.
     expect(onCommitRequested).not.toHaveBeenCalled();
     expect(screen.queryByTestId("commit-drawer-mock")).toBeNull();
+
+    // The bar must not keep a refusal whose cause is gone. Dollars typed in the row set the AUM.
+    const usd = screen.getByLabelText("Zero AUM Strategy allocation (USD)");
+    fireEvent.change(usd, { target: { value: "1000" } });
+    fireEvent.blur(usd);
+    expect(screen.queryByTestId("scenario-commit-error")).toBeNull();
+
+    // Nor one from the draft that Reset throws away.
+    const leverage = screen.getByLabelText("Zero AUM Strategy leverage multiplier");
+    fireEvent.change(leverage, { target: { value: "9999" } });
+    fireEvent.blur(leverage);
+    expect(screen.getByTestId("scenario-commit-error")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("scenario-footer-reset"));
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    act(() => {
+      capturedOnAdd!({
+        id: "strat-uuid-after-reset",
+        name: "After Reset",
+        markets: ["binance"],
+        strategy_types: ["momentum"],
+      });
+    });
+    expect(screen.getByTestId("scenario-footer-commit")).toBeInTheDocument();
+    expect(screen.queryByTestId("scenario-commit-error")).toBeNull();
   });
 
   // -------------------------------------------------------------------------
@@ -6164,6 +6192,17 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     expect(fallback.querySelector('[role="alert"]')).toBeNull();
   });
 
+  it("gives the strip no days to date its return by when the accounts share none (U29)", () => {
+    renderPerKey(makePerKeyPayload());
+    expect(lastKpiScenarioMetrics()?.portfolio_daily_returns?.length).toBeGreaterThan(0);
+    cleanup();
+    const days = (year: number) =>
+      Array.from({ length: 14 }, (_, i) => ({ date: `${year}-03-${String(i + 1).padStart(2, "0")}`, value: 0.01 }));
+    renderPerKey(makePerKeyPayload({ perKeyReturnsByApiKeyId: { "key-A": days(2024), "key-B": days(2025) } }));
+    expect(lastKpiScenarioMetrics()?.twr).not.toBeNull();
+    expect(lastKpiScenarioMetrics()?.portfolio_daily_returns).toBeUndefined();
+  });
+
   // Phase 199 plan 15 (D-04, UI-SPEC "Scenario per-source fallback"): the fallback
   // names the keys that have no per-key series, then says the projection blends the
   // whole book, then names the wait. It renders from the registry entry
@@ -6805,7 +6844,13 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
       });
       expect(region).toContainElement(list);
       expect(region.tabIndex).toBe(0);
-      expect(list.className).toContain("min-w-max");
+      // Phase 315: one fixed line only where the card has room for it. Below that
+      // the fields wrap under the name, because the weight field lay out of view.
+      expect(region.className).toContain("@container");
+      expect(list.className).toMatch(/(^| )@3xl:min-w-max( |$)/);
+      expect(list.className).not.toMatch(/(^| )min-w-max( |$)/);
+      const weight = within(list).getAllByLabelText(/ weight$/)[0];
+      expect(weight.parentElement).toHaveTextContent(/^Weight/);
       expect(list.className).toContain("grid");
       expect(list.className).toContain("gap-2");
     });
@@ -9838,6 +9883,9 @@ describe("ScenarioComposer — Phase 57 Plan 03 auto-excluded group (POLISH-02)"
     // B's row is inside it, with a minimal honest reason (real text).
     const row = within(group).getByTestId(`auto-excluded-row-${REF_WIN_B}`);
     expect(row).toBeInTheDocument();
+    // On a phone the reason goes below the name. It ran past the right edge of the screen.
+    expect(row).toHaveClass("flex-wrap");
+    expect(row.querySelector(".shrink-0")).toBeNull();
     const reason = within(row).getByTestId("auto-excluded-reason");
     // B ends 2026-01-06 (< window end 2026-01-12) → "ends Jan 2026 — outside window".
     // 201 D-11: the month goes through formatMonth ("Mon YYYY"), the one date format.
@@ -15709,30 +15757,29 @@ describe("ScenarioComposer — SCEN-02 seams + chip (Phase 152)", () => {
   /** The chip's anatomy + ink, byte-verbatim from `YoursChip.tsx` (which in turn
    *  copies `OwnershipTag.tsx:35` / `:48`). Listed as literals, never read off
    *  the component — an oracle that imports the implementation's own constant
-   *  cannot fail when the constant changes. `rounded-md` is the persistent-FACT
-   *  badge family; a drift to the `rounded-sm` uppercase family would say
-   *  "derived state that can change on its own", which ownership never is. */
+   *  cannot fail when the constant changes. Since
+   *  Phase 312 every badge has the one DESIGN.md form (4px, caps by CSS). */
   const CHIP_CLASSES = [
     "inline-flex",
     "items-center",
-    "rounded-md",
+    "rounded-sm",
     "px-2",
     "py-0.5",
-    "text-caption",
+    "text-fixed-11",
     "font-medium",
+    "uppercase",
     "bg-badge-other/10",
-    "text-text-muted",
+    "text-text-secondary",
   ];
 
-  it("SCEN-02 chip (isOwn true): renders the shared YoursChip anatomy — sentence-case label, persistent-fact rounded-md family, muted ink", () => {
+  it("SCEN-02 chip (isOwn true): renders the shared YoursChip anatomy — sentence-case label, badge form, neutral ink", () => {
     renderScen(bookedPayload());
     addOwn(OWN_ID, "Scen02 Own");
 
     const chip = within(addedRow(OWN_ID)).getByTestId(
       `scenario-yours-${OWN_ID}`,
     );
-    // Sentence case, matching the OwnershipTag family ("Own capital" /
-    // "Team review") — NOT the shouty uppercase derived-state chips.
+    // The text is sentence case; the caps are CSS.
     expect(chip.textContent).toBe("Yours");
     for (const cls of CHIP_CLASSES) {
       expect(chip).toHaveClass(cls);
@@ -20316,6 +20363,10 @@ describe("ScenarioComposer — Phase 237 FACT-02 S8 the Updating line on a drawe
       ).toBeInTheDocument();
     });
     expect(within(p).queryByTestId(lineId)).toBeNull();
+    // Phase 315: the result leaves this strategy out, so the bar must not call it "about the same".
+    expect(
+      screen.getByText("A strategy has no figures here, so there is no comparison."),
+    ).toBeInTheDocument();
   });
 
   it("S8-6 remove then re-add purges the fetched flag: the re-added row shows no line while its retry is in flight, and none after a body that says false", async () => {

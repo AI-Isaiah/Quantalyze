@@ -4,10 +4,12 @@ import { useMemo, useState } from "react";
 import Link from "next/link";
 import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
 import { TRUST_TIER_TOKENS, type TrustTier } from "@/lib/design-tokens/trust-tier";
 import { cn, formatDay } from "@/lib/utils";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
+import { DISCOVERY_LANDING_ROUTE } from "@/lib/routing/default-route";
 import type { FavoriteRow } from "../lib/watchlist-read";
 
 /**
@@ -100,7 +102,7 @@ export function WatchlistPanel({
         No strategies on your watchlist yet. Use the star on a strategy in Discovery to add it.
       </p>
       <Link
-        href="/discovery"
+        href={DISCOVERY_LANDING_ROUTE}
         className="mt-4 inline-flex items-center justify-center rounded-lg border border-border bg-white px-3 py-1.5 text-caption font-medium text-text-primary transition-colors hover:bg-page"
       >
         Browse strategies →
@@ -159,7 +161,7 @@ export function WatchlistPanel({
 
   const controls = (
     <div className="mb-3 flex flex-wrap items-center justify-between gap-3">
-      <div className="flex items-center gap-4">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Segmented
           label="Sort"
           value={sort}
@@ -308,10 +310,12 @@ export function WatchlistPanel({
       ) : (
         <>
           {controls}
-          <table className="w-full border-collapse">
-            {header}
-            {body}
-          </table>
+          <ResponsiveTable label="Watchlist">
+            <table className="w-full border-collapse">
+              {header}
+              {body}
+            </table>
+          </ResponsiveTable>
         </>
       )}
     </Card>

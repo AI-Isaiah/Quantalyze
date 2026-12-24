@@ -593,6 +593,11 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * scripts/dump-sql-functions.ts, cleared by the re-dump taken after the apply). NO allowlist row was added
  * for any of them. Raising this floor records the functions joining the corpus; it does NOT suppress any
  * finding.
+ * MOVED 2026-12-23 (Phase 305 ACCESSLOCK, PR-2), 161 -> 164: three ADDITIONS, not a parser gain.
+ * `is_intro_requester_of_caller(uuid)` and `guard_strategy_reference()` enter via 20261223030000,
+ * `clear_verification_credentials()` via 20261223040000. MEASURED by `node scripts/baseline-content-drift-check.mjs`
+ * on this tree: `functions compared 164 - MATCH 157, DRIFT 4, SNAPSHOT_MISSING 3, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`,
+ * `findings 0`, `awaiting-redump 3` (the three). NO allowlist row was added.
  * MOVED 2026-12-22 (Phase 303 ERASEBOOK), 160 -> 161: one ADDITION, not a parser gain.
  * `public.drop_erased_allocator_write()` enters the chain via forward migration
  * 20261222230000_sanitize_user_erases_derived_book.sql. MEASURED by `node scripts/baseline-content-drift-check.mjs`
@@ -600,8 +605,23 @@ export const MARKER_FILE = "supabase/schema/baseline-carried-migrations.txt";
  * function and the added DRIFT row is sanitize_user/1, which the same migration re-bases; both read as
  * awaiting-redump (also one dated `snapshot-only` row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by
  * the re-dump taken after the apply). NO allowlist row was added.
+ *
+ * RAISED 164 -> 165 2026-12-23 (Phase 294 KEYREMOVAL, migration
+ * 20261224055000_draft_sweep_spares_submitted_and_older_key.sql): one function was really added,
+ * the trigger function `stamp_strategy_draft_edit`. It is not on PROD yet (recorded as a dated
+ * `snapshot-only` row in NAME_SET_RATCHET in scripts/dump-sql-functions.ts, cleared by the re-dump).
+ *
+ * RAISED 165 -> 167 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 and
+ * 20261224056020): two ADDITIONS, the trigger functions `guard_reviewed_strategy_columns` and
+ * `require_approved_caller`. Not on PROD yet (two dated `snapshot-only` rows in NAME_SET_RATCHET).
+ *
+ * RAISED 167 -> 168 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261224056040): one ADDITION, the trigger
+ * function `stamp_strategy_review_version` (a dated `snapshot-only` row in NAME_SET_RATCHET).
+ *
+ * RAISED 168 -> 169 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800): one ADDITION, the trigger
+ * function `guard_upload_label` (a dated `snapshot-only` row in NAME_SET_RATCHET).
  */
-export const COMPARED_FLOOR = 161;
+export const COMPARED_FLOOR = 169;
 export const CHAIN_DIR = "supabase/schema/functions";
 
 /**

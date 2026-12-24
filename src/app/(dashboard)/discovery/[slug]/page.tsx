@@ -13,11 +13,11 @@ import { getSharedAccountPartners } from "@/lib/discovery/shared-account-partner
 import { mergeListAum, readViewerAum } from "@/lib/dollar-figures";
 import { holdCapture } from "@/lib/hold-capture";
 import { createClient } from "@/lib/supabase/server";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import type { Metadata } from "next";
 
 // Tab title = the category name the H1 shows. It comes from a static map, so
-// there is no read; an unknown slug shows the slug, exactly as the H1 does.
+// there is no read; an unknown slug has no page (311 D-14).
 export async function generateMetadata({
   params,
 }: {
@@ -25,7 +25,8 @@ export async function generateMetadata({
 }): Promise<Metadata> {
   const { slug } = await params;
   const cat = DISCOVERY_CATEGORIES.find((c) => c.slug === slug);
-  return { title: cat?.name ?? slug };
+  if (!cat) notFound();
+  return { title: cat.name };
 }
 
 export default async function DiscoveryPage({
@@ -38,8 +39,9 @@ export default async function DiscoveryPage({
   if (!user) redirect("/login");
 
   const { slug } = await params;
-  const cat = DISCOVERY_CATEGORIES.find((c) => c.slug === slug);
-  const meta = cat ?? { name: slug, slug, description: "" };
+  const meta = DISCOVERY_CATEGORIES.find((c) => c.slug === slug);
+  // 311 D-14: an unknown category is not an empty one.
+  if (!meta) notFound();
 
   // Fetch strategies, the user's single real portfolio, and the user's
   // watched-set in parallel. getMyWatchlist returns null on a transient
@@ -99,7 +101,7 @@ export default async function DiscoveryPage({
         <div
           role="status"
           aria-live="polite"
-          className="mb-6 rounded-lg border border-border bg-card px-4 py-3 text-sm text-text-secondary"
+          className="mb-6 rounded-lg border border-border bg-surface px-4 py-3 text-sm text-text-secondary"
         >
           Watchlist temporarily unavailable — strategies on your watchlist may
           not appear. Refresh to retry.

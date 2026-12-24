@@ -2687,6 +2687,8 @@ export type Database = {
           created_at: string
           description: string | null
           disclosure_tier: string
+          draft_edited_at: string | null
+          figures_inputs_changed_at: string | null
           fingerprint: Json | null
           id: string
           is_example: boolean
@@ -2699,6 +2701,7 @@ export type Database = {
           public_contact_email: string | null
           returns_denominator_config: Json | null
           review_note: string | null
+          review_version: string
           source: string
           start_date: string | null
           status: string
@@ -2721,6 +2724,8 @@ export type Database = {
           created_at?: string
           description?: string | null
           disclosure_tier?: string
+          draft_edited_at?: string | null
+          figures_inputs_changed_at?: string | null
           fingerprint?: Json | null
           id?: string
           is_example?: boolean
@@ -2733,6 +2738,7 @@ export type Database = {
           public_contact_email?: string | null
           returns_denominator_config?: Json | null
           review_note?: string | null
+          review_version?: string
           source?: string
           start_date?: string | null
           status?: string
@@ -2755,6 +2761,8 @@ export type Database = {
           created_at?: string
           description?: string | null
           disclosure_tier?: string
+          draft_edited_at?: string | null
+          figures_inputs_changed_at?: string | null
           fingerprint?: Json | null
           id?: string
           is_example?: boolean
@@ -2767,6 +2775,7 @@ export type Database = {
           public_contact_email?: string | null
           returns_denominator_config?: Json | null
           review_note?: string | null
+          review_version?: string
           source?: string
           start_date?: string | null
           status?: string
@@ -3917,7 +3926,9 @@ export type Database = {
       cleanup_abandoned_wizard_drafts: {
         Args: never
         Returns: {
+          blocked_drafts: string[]
           deleted_drafts: number
+          stopped_early: boolean
           swept_keys: number
         }[]
       }

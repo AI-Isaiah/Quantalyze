@@ -729,6 +729,7 @@ describe("getMyAllocationDashboard", () => {
     expect(result.liveBaselineMetrics).toEqual({
       aum: 0,
       ytdTwr: null,
+      returnSince: null,
       sharpe: null,
       maxDd: null,
       avgRho: null,
@@ -1709,6 +1710,7 @@ describe("emptyLiveBaselineMetrics — the honest gate=false SSR baseline (ENGIN
     expect(emptyLiveBaselineMetrics([])).toEqual({
       aum: 0,
       ytdTwr: null,
+      returnSince: null,
       sharpe: null,
       maxDd: null,
       avgRho: null,

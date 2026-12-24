@@ -297,6 +297,32 @@ describe("StrategyTable — Watchlist extension (DISCO-01)", () => {
     expect(badge.textContent).toBe("1");
   });
 
+  // 311 D-15: the badge counted the stored watched ids, so it still said 1 after the only
+  // watched strategy was archived and the list under it was empty.
+  it("the badge counts what the list shows: not a strategy archived since, in another category, or a hidden example", async () => {
+    const user = userEvent.setup();
+    const watched = new Set([STRATEGY_ID_A, STRATEGY_ID_B, STRATEGY_ID_C, "in-another-category"]);
+    const strategies = [
+      STRATEGIES[0],
+      { ...STRATEGIES[1], status: "archived" as const },
+      { ...STRATEGIES[2], is_example: true },
+    ];
+    const view = render(
+      <StrategyTable strategies={strategies} categorySlug="crypto-sma" userId="u-1" initialWatchedSet={watched} />,
+    );
+    expect(screen.getByTestId("watchlist-count-badge").textContent).toBe("1");
+    await user.click(screen.getByRole("tab", { name: /My watchlist/ }));
+    expect(screen.getByRole("link", { name: "Alpha Stellar" })).toBeDefined();
+    expect(screen.queryByRole("link", { name: "Beta Voyager" })).toBeNull();
+    expect(screen.queryByRole("link", { name: "Gamma Pioneer" })).toBeNull();
+    view.unmount();
+
+    render(
+      <StrategyTable strategies={[]} categorySlug="crypto-sma" userId="u-1" initialWatchedSet={watched} />,
+    );
+    expect(screen.queryByTestId("watchlist-count-badge")).toBeNull();
+  });
+
   it("Case 8 (back-compat sanity): renders all 3 strategies when userId is undefined", () => {
     // This is the /browse path — no auth, no Watchlist surfaces, and the
     // table should look identical to Sprint 6's contract.
@@ -1390,6 +1416,18 @@ describe("StrategyTable — container-gated pinning (170.2 D-05, 170.6.1 D-09)",
     }
   });
 
+  it("a row note ends before the scroll fade, so its text and links are never washed out", () => {
+    const src = readFileSync(
+      join(process.cwd(), "src/components/strategy/StrategyTable.tsx"),
+      "utf8",
+    );
+    const note = src.split("\n").find((l) => l.includes("sticky left-0 w-[100cqw]"))!;
+    const fade = src.split("\n").find((l) => l.includes("bg-gradient-to-l"))!;
+    expect(Number(/ pr-(\d+)/.exec(note)![1])).toBeGreaterThanOrEqual(
+      Number(/ w-(\d+)/.exec(fade)![1]),
+    );
+  });
+
   it("the one un-gated left-0 in the source is the note row's region-wide block (170.7-02)", () => {
     const src = readFileSync(
       join(process.cwd(), "src/components/strategy/StrategyTable.tsx"),
@@ -1517,7 +1555,7 @@ describe("StrategyTable — native-unit chip (164.6.6.2.1 D-05)", () => {
       '<div class="flex items-center gap-1.5"><a class="font-medium text-text-primary hover:text-accent transition-colors" href="/factsheet/11111111-0000-4000-8000-000000000001?from=discovery&amp;cat=crypto-sma"><div class="contents"><span class="whitespace-nowrap">Alpha</span> <span class="whitespace-nowrap">Stellar</span></div></a></div>',
     );
     expect(badgeRow.outerHTML).toBe(
-      '<div class="flex flex-wrap gap-1"><span class="inline-flex items-center rounded-md px-2 py-0.5 text-caption font-medium bg-badge-directional/10 text-badge-directional whitespace-nowrap">Long-Only</span></div>',
+      '<div class="flex flex-wrap gap-1"><span class="inline-flex items-center rounded-sm px-2 py-0.5 text-fixed-11 font-medium uppercase tracking-wide bg-badge-directional/10 text-badge-directional whitespace-nowrap">Long-Only</span></div>',
     );
   });
 });
@@ -1814,6 +1852,22 @@ describe("StrategyTable - D-09 missing figures sort last and never match a filte
     const empty = screen.getByText(/No strategies match your filters\./).closest("td")!;
     expect(empty.textContent).toContain("Not shown: 2 strategies with no figure for Sharpe.");
     expect(document.querySelectorAll('[data-testid="figures-not-shown"]')).toHaveLength(1);
+  });
+
+  it("Min Track Record reads the record's own span: start_date plays no part and a row with no record is named", async () => {
+    // start_date is filled by nothing in production, so the old filter emptied every list.
+    const rows = SHARPE_ROWS().map((s) => ({ ...s, start_date: null }));
+    rows[1]!.analytics = makeAnalytics({ strategy_id: rows[1]!.id, series_start: null, series_end: null });
+    render(<StrategyTable strategies={rows} categorySlug="crypto-sma" />);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: /All Filters/i }));
+    await user.selectOptions(screen.getByLabelText("Minimum track record"), "365");
+    await user.click(screen.getByRole("button", { name: /Apply filters/i }));
+    // Rowd has 30 days (out by value), Rowb has no record (missing).
+    expect(rowOrder().sort()).toEqual(["Rowa", "Rowc"]);
+    expect(screen.getByTestId("figures-not-shown").textContent).toBe(
+      "Not shown: 1 strategy with no figure for Track.",
+    );
   });
 
   it("a missing AUM never matches an AUM range and sorts last, not as zero", async () => {

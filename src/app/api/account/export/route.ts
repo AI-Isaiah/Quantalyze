@@ -640,7 +640,10 @@ async function handleExportRequest(
   // means the user can't retry and trigger an `upsert: true` overwrite).
   const { data: signedData, error: signedErr } = await admin.storage
     .from(EXPORTS_BUCKET)
-    .createSignedUrl(objectKey, SIGNED_URL_EXPIRY_SECONDS);
+    // `download`: without it a browser opens the JSON in place of the profile page.
+    .createSignedUrl(objectKey, SIGNED_URL_EXPIRY_SECONDS, {
+      download: "quantalyze-export.json",
+    });
   if (signedErr || !signedData?.signedUrl) {
     console.error(
       "[api/account/export] sign failed:",

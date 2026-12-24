@@ -217,6 +217,8 @@ export function GlancePanel({
 
   // Stale collapses the three cells exactly as KpiStrip does.
   const ytd = allKeysStale ? null : figures.ytdTwr;
+  // The figure is the return of the whole record; its first day comes from that record.
+  const returnSince = ytd === null ? null : (liveBaselineMetrics?.returnSince ?? null);
   const sharpe = allKeysStale ? null : figures.sharpe;
   const maxDd = allKeysStale ? null : figures.maxDd;
   const maxDdShown = isImpossibleDrawdown(maxDd) ? null : maxDd;
@@ -280,7 +282,7 @@ export function GlancePanel({
         <div className="grid grid-cols-1 @lg:grid-cols-3">
           <Group title="Return">
             <Cell
-              label="YTD TWR"
+              label="Cumulative Return"
               term="twr"
               testId="glance-ytd"
               value={
@@ -290,7 +292,11 @@ export function GlancePanel({
                 </>
               }
               tone={valueColorClass(ytd, 100)}
-            />
+            >
+              {returnSince !== null && (
+                <div className="mt-1 text-xs text-text-secondary">since {formatCloseDay(returnSince)}</div>
+              )}
+            </Cell>
           </Group>
           <Group title="Risk">
             <Cell

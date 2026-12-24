@@ -62,7 +62,9 @@ class DeribitAdapter:
             # detect_deribit_permissions (P68) and sets read_only / TRADE_SCOPE
             # / MISSING_SCOPE — a write-capable key yields valid=False,
             # read_only=False. No write path is opened here.
-            result = await exchange_service.validate_key_permissions(ex)
+            result = await exchange_service.validate_key_permissions(
+                ex, stored_key=req.stored_key
+            )
             valid = bool(result.get("valid", False))
             return ValidationResult(
                 valid=valid,

@@ -864,7 +864,7 @@ export function BaseLeverageNote({
   if (!leverageApplies(payload, basis, appliedLeverage)) return null;
   return (
     <p
-      className="mt-2 text-micro uppercase tracking-wider text-text-muted"
+      className="mt-2 text-caption text-text-muted"
       data-leverage-note
     >
       {label}

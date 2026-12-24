@@ -184,7 +184,9 @@ class _FakeQuery:
         self._op = "delete"
         return self
 
-    def upsert(self, payload: Any, on_conflict: str | None = None) -> "_FakeQuery":
+    def upsert(
+        self, payload: Any, on_conflict: str | None = None, ignore_duplicates: bool = False
+    ) -> "_FakeQuery":
         self._op = "upsert"
         self._payload = payload
         self._conflict = on_conflict

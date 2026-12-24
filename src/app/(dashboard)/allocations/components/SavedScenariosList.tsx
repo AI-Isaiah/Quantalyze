@@ -3,6 +3,7 @@
 import { useCallback, useMemo, useState } from "react";
 import { Button } from "@/components/ui/Button";
 import { EmptyStateCard } from "@/components/ui/EmptyStateCard";
+import { revokeFailure } from "@/lib/share-revoke-failure";
 import { cn, formatDay } from "@/lib/utils";
 
 /**
@@ -339,7 +340,8 @@ export function SavedScenariosList({
           // Honest failure — the share stays active, onMutated NOT fired.
           // Dismiss the inline confirm so the still-active Copy link + Revoke
           // controls surface alongside the role=alert error.
-          setMutationError("Couldn't revoke this link. Try again.");
+          console.warn("[scenarios] share revoke refused", { scenarioId: row.id, status: res.status });
+          setMutationError(revokeFailure(res.status));
           setConfirmingRevokeId(null);
           return;
         }
@@ -354,8 +356,9 @@ export function SavedScenariosList({
         });
         setConfirmingRevokeId(null);
         onMutated?.();
-      } catch {
-        setMutationError("Couldn't revoke this link. Try again.");
+      } catch (err) {
+        console.warn("[scenarios] share revoke failed", { scenarioId: row.id, err });
+        setMutationError(revokeFailure(null));
         setConfirmingRevokeId(null);
       }
     },
@@ -462,9 +465,14 @@ export function SavedScenariosList({
         // failure — the #509 heading/body honesty lesson).
         <div
           role="alert"
-          className="rounded-md border border-negative/40 bg-surface px-4 py-3 text-sm text-negative"
+          className="flex flex-wrap items-center gap-3 rounded-md border border-negative/40 bg-surface px-4 py-3 text-sm text-negative"
         >
-          Couldn&apos;t load your saved scenarios. Try again.
+          Couldn&apos;t load your saved scenarios.
+          {onMutated && (
+            <Button variant="secondary" size="sm" onClick={onMutated}>
+              Try again
+            </Button>
+          )}
         </div>
       ) : localRows.length === 0 ? (
         <EmptyStateCard
@@ -507,7 +515,7 @@ export function SavedScenariosList({
                 <li
                   key={row.id}
                   data-testid="saved-scenario-row"
-                  className="flex items-center justify-between gap-3 rounded-md border border-border p-3"
+                  className="flex flex-col gap-3 rounded-md border border-border p-3 lg:flex-row lg:items-center lg:justify-between"
                 >
                   <div className="flex items-center gap-2 min-w-0">
                     <input
@@ -527,7 +535,7 @@ export function SavedScenariosList({
                             setRenameValue(e.target.value);
                             setRenameError(null);
                           }}
-                          className="rounded-md border border-border px-2 py-1 text-sm focus:border-focus focus:outline-none focus:ring-2 focus:ring-accent/50"
+                          className="rounded-md border border-border px-2 py-1 text-sm focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/50"
                         />
                         {renameError && (
                           <span className="text-xs text-negative">
@@ -551,7 +559,7 @@ export function SavedScenariosList({
                     )}
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex flex-wrap items-center gap-1 lg:shrink-0 lg:justify-end">
                     {isRenaming ? (
                       <>
                         <Button
@@ -573,7 +581,7 @@ export function SavedScenariosList({
                         </Button>
                       </>
                     ) : isConfirmingDelete ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-text-secondary">
                           Delete &quot;{row.name}&quot;?
                         </span>
@@ -593,7 +601,7 @@ export function SavedScenariosList({
                         </Button>
                       </div>
                     ) : isConfirmingRevoke ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-text-secondary">
                           Revoke this share link? Anyone with the link will lose
                           access.
@@ -615,7 +623,7 @@ export function SavedScenariosList({
                         </Button>
                       </div>
                     ) : isConfirmingReplace ? (
-                      <div className="flex items-center gap-2">
+                      <div className="flex flex-wrap items-center gap-2">
                         <span className="text-xs text-text-secondary">
                           This link&apos;s URL can&apos;t be shown again.
                           Generate a new link? The previous link will stop
@@ -691,8 +699,9 @@ export function SavedScenariosList({
                               {isGenerating ? "Generating…" : "Copy link"}
                             </Button>
                             <Button
-                              variant="danger"
+                              variant="ghost"
                               size="sm"
+                              className="text-negative hover:bg-page"
                               onClick={() => {
                                 setRenamingId(null);
                                 setConfirmingDeleteId(null);
@@ -704,7 +713,7 @@ export function SavedScenariosList({
                           </>
                         ) : (
                           <Button
-                            variant="primary"
+                            variant="secondary"
                             size="sm"
                             disabled={isGenerating}
                             onClick={() => generateShare(row)}
@@ -730,7 +739,7 @@ export function SavedScenariosList({
                                 clipRule="evenodd"
                               />
                             </svg>
-                            Link copied!
+                            Link copied
                           </span>
                         )}
                         {isCopyFailed && (

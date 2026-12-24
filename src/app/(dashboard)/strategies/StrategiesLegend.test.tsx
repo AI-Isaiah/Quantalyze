@@ -42,7 +42,7 @@ function groupEntries(
 }
 
 describe("the legend shell (199-14, UI-SPEC Legend)", () => {
-  it("is a section labelled by an h2 reading Legend, square, always visible, not a details", () => {
+  it("is a section labelled by an h2 reading Legend, square, and folded until asked for", () => {
     const { container } = render(<StrategiesLegend />);
     const section = container.querySelector("section#strategies-legend") as HTMLElement;
     expect(section).toBeTruthy();
@@ -53,8 +53,11 @@ describe("the legend shell (199-14, UI-SPEC Legend)", () => {
     expect(section.className).toContain("border border-border bg-surface px-4 py-4");
     expect(section.className).toContain("mt-6");
     expect(section.className).not.toMatch(/rounded|shadow/);
-    // Static and printed: never a disclosure.
-    expect(container.querySelector("details")).toBeNull();
+    // Phase 315: open, it was longer than the table it explains.
+    const details = section.querySelector("details") as HTMLDetailsElement;
+    expect(details.open).toBe(false);
+    expect(details.querySelector("summary")?.contains(h2)).toBe(true);
+    expect(details.querySelector("[data-legend-grid]")).toBeTruthy();
   });
 
   it("never announces: no live region and no status role anywhere in it", () => {

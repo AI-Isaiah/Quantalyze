@@ -454,9 +454,9 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     expect(glance().textContent).not.toContain("holdings read");
   });
 
-  it("D-06: the ready glance labels its YTD figure `YTD TWR` and names the series it is blended from", () => {
+  it("D-06: the ready glance labels its return `Cumulative Return` and names the series it is blended from", () => {
     render(<AllocationDashboardV2 {...payload()} />);
-    expect(within(glance()).getByText("YTD TWR")).toBeInTheDocument();
+    expect(within(glance()).getByText("Cumulative Return")).toBeInTheDocument();
     expect(within(glance()).getByText(BOOK_FIGURES_SERIES_CAPTION)).toBeInTheDocument();
     expect(BOOK_FIGURES_SERIES_CAPTION).toBe(
       "Return and risk: live allocation, blended from each key's daily returns.",
@@ -542,7 +542,7 @@ describe("289-05 G1: the Strategies cell takes the place of Allocation equity", 
 
 // ---------------------------------------------------------------------------
 // Gap 198-UAT-01 (D-10, research C7, D-06). Rule 9: in the 2026-11-09 browser
-// UAT the founder read a glance printing YTD TWR, Sharpe and Max DD, and
+// UAT the founder read a glance printing Cumulative Return, Sharpe and Max DD, and
 // directly under it a note saying those figures were not shown. The glance's
 // figures come from the live per-key baseline, which the history state does not
 // withhold, so a book-level line may only name what the withheld history hides:

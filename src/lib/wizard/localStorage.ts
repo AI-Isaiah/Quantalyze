@@ -415,11 +415,13 @@ function hexEquals(a: string, b: string): boolean {
  */
 export async function saveWizardState(
   state: WizardSaveInput,
-): Promise<void> {
+): Promise<boolean> {
   // Chain onto the previous save. `writeWizardState` never rejects, so the
   // queue cannot be poisoned by one bad write.
-  saveQueue = saveQueue.then(() => writeWizardState(state));
-  return saveQueue;
+  // Answers whether the state was really stored.
+  const stored = saveQueue.then(() => writeWizardState(state));
+  saveQueue = stored.then(() => undefined);
+  return stored;
 }
 
 /**
@@ -444,8 +446,8 @@ export function flushWizardStateSaves(): Promise<void> {
 
 async function writeWizardState(
   state: WizardSaveInput,
-): Promise<void> {
-  if (!hasLocalStorage()) return;
+): Promise<boolean> {
+  if (!hasLocalStorage()) return false;
   try {
     // RT-3 sticky carry-forward. Only pay for the extra read+verify when the
     // caller did not speak to the field.
@@ -499,7 +501,7 @@ async function writeWizardState(
         console.warn(
           "[wizard] saveWizardState skipped: subtle crypto unavailable, refusing to write an unsigned envelope",
         );
-        return;
+        return false;
       }
       envelope = JSON.stringify({ v: ENVELOPE_VERSION, p: payloadJson, h });
     } else {
@@ -509,13 +511,15 @@ async function writeWizardState(
       console.warn(
         "[wizard] saveWizardState skipped: no per-tab signing nonce (sessionStorage unavailable)",
       );
-      return;
+      return false;
     }
     window.localStorage.setItem(STORAGE_KEY, envelope);
+    return true;
   } catch (err) {
     // Storage full, Safari private mode, or user-denied. Non-fatal:
     // the server-side draft is still the source of truth.
     console.warn("[wizard] saveWizardState failed:", err);
+    return false;
   }
 }
 
@@ -867,13 +871,27 @@ export function deriveWizardResumeOverrides(
     typeof loaded.apiKeyId === "string" &&
     !sameDraftOnScreen;
 
+  // Phase 315: a pointer to ANOTHER draft never lends its token. /strategies links
+  // to every draft, so a person can leave draft B and open draft A. Two multi-key
+  // drafts both have a null key, so nothing above told them apart: A took B's
+  // token, and the next key added on A's screen was filed under B, whose own keys
+  // were then replaced (`add_wizard_composite_key` finds the draft by the token).
+  // The same holds with NO draft on screen and no key named: the page asked for a draft
+  // it could not open, and "start again" must not mean "replace the keys of draft B".
+  const pointsAtAnotherDraft =
+    source === "api" &&
+    Boolean(loaded.strategyId) &&
+    !sameDraftOnScreen &&
+    (initialDraftId !== null || incomingApiKeyId === null);
+
   // ANDed into the SAME `if` on purpose: `failedCsvSubmitSig` is emitted inside
   // it, and the burn must decline together with the id it retired.
   if (
     loaded.wizardSessionId &&
     (loaded.source ?? "api") === source &&
     sessionKeyMatches(loaded.apiKeyId, incomingApiKeyId) &&
-    !unknownMeetsStoredKey
+    !unknownMeetsStoredKey &&
+    !pointsAtAnotherDraft
   ) {
     out.wizardSessionId = loaded.wizardSessionId;
 

@@ -6,7 +6,7 @@ import { parseTradeStats } from "@/lib/factsheet/trade-stats";
 import { FactsheetProvider } from "./factsheet-context";
 import { FactsheetBody, FactsheetView, advancedSectionContent } from "./FactsheetView";
 import { AdvancedDisclosure } from "./AdvancedDisclosure";
-import { CHART_HINT_ID, CHART_HINT_TEXT } from "./chart-hint";
+import { CHART_HINT_ID, CHART_HINT_TEXT, CHART_HINT_TOUCH_TEXT } from "./chart-hint";
 import { censusPayloadA, censusPayloadB, censusPayloadC } from "./test-fixtures/census-payloads";
 
 /**
@@ -81,7 +81,8 @@ describe("tracer: one chart hint (D-04)", () => {
     const hints = container.querySelectorAll(`#${CHART_HINT_ID}`);
     expect(hints).toHaveLength(1);
     const hint = hints[0] as HTMLElement;
-    expect(hint.textContent).toBe(CHART_HINT_TEXT);
+    // One sentence for a mouse, one for a finger; CSS shows the one that fits the device.
+    expect(Array.from(hint.children).map((c) => c.textContent)).toEqual([CHART_HINT_TEXT, CHART_HINT_TOUCH_TEXT]);
     expect(hint.className).not.toContain("sr-only");
     const equity = container.querySelector('[data-census-section="equity"]')!;
     expect(equity.contains(hint)).toBe(true);
@@ -106,7 +107,7 @@ describe("tracer: one chart hint (D-04)", () => {
     for (const svg of charts) {
       expect(svg.getAttribute("aria-describedby"), svg.getAttribute("aria-label") ?? "chart").toBe(CHART_HINT_ID);
     }
-    const brush = container.querySelector('[aria-label="Master brush — full timeline equity overview"]');
+    const brush = container.querySelector('[aria-label="Timeline: choose the days the page shows"]');
     expect(brush, "the brush frame was not found").not.toBeNull();
     expect(brush!.getAttribute("aria-describedby")).toBe(CHART_HINT_ID);
   });
@@ -383,7 +384,7 @@ describe("the KPI strip's comparator line (OQ-2)", () => {
       `BTC ${ratioOf(s.sharpe)}`,
       `BTC ${ratioOf(s.sortino)}`,
       `BTC ${ratioOf(s.calmar)}`,
-      `BTC ${percentOf(s.max_dd, 1, false)}`,
+      `BTC ${percentOf(s.max_dd, 2, false)}`,
       `BTC ${percentOf(s.ann_vol, 1, false)}`,
     ]);
     // Each line sits inside the cell of the figure it compares: one per headline label, in order.

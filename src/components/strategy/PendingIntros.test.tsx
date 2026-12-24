@@ -94,6 +94,13 @@ describe("PendingIntros — Audit C-0135/C-0136 server-route refactor", () => {
     expect(body).toEqual({ id: REQUEST.id, action: "accept" });
   });
 
+  it("puts the buttons below the text on a phone instead of squeezing it into a 95px column", () => {
+    render(<PendingIntros requests={[REQUEST]} />);
+    const text = screen.getByText("Hi, would like an intro.").parentElement!;
+    expect(text).toHaveClass("basis-60");
+    expect(text.parentElement).toHaveClass("flex-wrap");
+  });
+
   it("prints the request date through formatDay (D-11)", () => {
     render(<PendingIntros requests={[REQUEST]} />);
     expect(screen.getByText("Apr 1, 2026")).toBeDefined();
@@ -164,6 +171,21 @@ describe("PendingIntros — Audit C-0135/C-0136 server-route refactor", () => {
         screen.getByText(/your account may not have permission/i),
       ).toBeDefined(),
     );
+    expect(refreshMock).not.toHaveBeenCalled();
+  });
+
+  it("a 401 says you are signed out and does not blame permissions", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 401 } as Response);
+    render(<PendingIntros requests={[REQUEST]} />);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /accept/i }));
+    });
+    expect(
+      await screen.findByText(
+        "You are signed out. Sign in again to respond to this request.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/permission/i)).toBeNull();
     expect(refreshMock).not.toHaveBeenCalled();
   });
 

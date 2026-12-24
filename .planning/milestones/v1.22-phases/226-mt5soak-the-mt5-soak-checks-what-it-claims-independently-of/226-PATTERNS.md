@@ -193,7 +193,7 @@ Keep the level roll on the FOLD's P&L (research decision): `reconstructed = _for
 
 **`_FakeMt5` currency kwarg** (add default `"USD"`; `account_info` currently hard-codes `"currency": "USD"` at line 134):
 ```python
-def __init__(self, *, touched, equity, balance, login=99887766, deals=None,
+def __init__(self, *, touched, equity, balance, login=12345678, deals=None,
              deals_error=None, trade_allowed=False, currency: str = "USD") -> None:
     ...
     self._currency = currency

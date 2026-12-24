@@ -145,6 +145,9 @@ describe("DashboardChrome — standard vs full-bleed layout (M-0410)", () => {
     expect(main).toBeInTheDocument();
     // The children render inside it.
     expect(main).toContainElement(screen.getByTestId("page-body"));
+    // It scrolls, so it must also hold the page's `sr-only` labels. Unpositioned, it let them hang
+    // off the page, which then scrolled a second time into empty space.
+    expect(main).toHaveClass("relative", "overflow-y-auto");
   });
 
   it("standard layout renders the desktop Sidebar (My allocation visible for allocators)", () => {
@@ -175,6 +178,8 @@ describe("DashboardChrome — standard vs full-bleed layout (M-0410)", () => {
     ).toBeNull();
     // But the page body still renders (inside the unlabeled full-bleed main).
     expect(screen.getByTestId("page-body")).toBeInTheDocument();
+    // The same scroller rule as the standard shell.
+    expect(screen.getByRole("main")).toHaveClass("relative", "overflow-y-auto");
   });
 
   it("the /admin/match/eval route is NOT full-bleed (keeps the standard labeled main)", () => {
@@ -555,7 +560,7 @@ describe("[153.2 WR-06] no surface inside an isWide tree re-clamps the fluid she
   const ALLOWED = new Map<string, string>([
     ["src/app/(dashboard)/admin/users/page.tsx", "max-w-[1100px]"],
     ["src/app/(dashboard)/admin/users/[id]/page.tsx", "max-w-[1100px]"],
-    ["src/app/(dashboard)/admin/partner-import/page.tsx", "max-w-[1100px]"],
+    ["src/app/(dashboard)/admin/partner-import/PartnerImportForm.tsx", "max-w-[1100px]"],
     ["src/app/(dashboard)/admin/for-quants-leads/page.tsx", "max-w-[1100px]"],
     [
       "src/app/(dashboard)/allocations/AllocationDashboardV2.tsx",

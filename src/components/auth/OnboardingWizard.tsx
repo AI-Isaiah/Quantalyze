@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 /**
  * Onboarding wizard — collects optional contact info AFTER signup. The
@@ -51,10 +52,17 @@ export function OnboardingWizard() {
         website: website || null,
       })
       .eq("id", user.id)
-      .select();
+      // Name the column. A signed-in user may not read every column of `profiles`
+      // (email, telegram, ...), and a bare `.select()` asks for all of them back, so
+      // the database refuses the whole save (42501).
+      .select("id");
 
     if (error) {
       setError(error.message);
+      // Message and code only: `details` can quote the row.
+      captureToSentry(new Error(`Onboarding profile save failed: ${error.message}`), {
+        tags: { component: "OnboardingWizard", code: error.code },
+      });
       setLoading(false);
       return;
     }

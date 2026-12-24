@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
-import { render, screen, act, fireEvent, waitFor, within } from "@testing-library/react";
+import { render, screen, act, cleanup, fireEvent, waitFor, within } from "@testing-library/react";
 import { ApiKeyManager as RealApiKeyManager } from "./ApiKeyManager";
 import { TRUSTED_OR_NEUTRAL_KEY_SYNC_STATUSES } from "@/lib/closed-sets";
 
@@ -87,11 +87,8 @@ const apiKeyDeleteMock = vi.fn();
 // a case that means "already gone" has to say so.
 const apiKeyLookupMock = vi.fn();
 // Phase 167.2 / KCS-02: `handleSyncTrades` reads the strategy's pre-enqueue
-// `computed_at` with `from("strategy_analytics").select("computed_at")
-// .eq("strategy_id", …).maybeSingle()`. Extended deliberately (not a catch-all):
-// only that table answers `maybeSingle`, so a baseline read aimed at any other
-// table would throw here and the case asserting the read would go red. The spy
-// receives the table and the strategy id; default answer is a row with no
+// `computed_at`, since Phase 305 through `readSyncStatus` (mocked below). The spy
+// receives the strategy id; default answer is a row with no
 // computed_at. The real evidence gate lives in `SyncProgress`, which this file
 // mocks; it is exercised in ApiKeyManager.poll.test.tsx.
 const analyticsBaselineMock = vi.fn();
@@ -149,16 +146,6 @@ vi.mock("@/lib/supabase/client", () => ({
                     Promise.resolve(
                       linkedReadMock(val) ?? {
                         data: { api_key_id: lastLinkedKeyId },
-                        error: null,
-                      },
-                    ),
-                }
-              : table === "strategy_analytics"
-              ? {
-                  maybeSingle: () =>
-                    Promise.resolve(
-                      analyticsBaselineMock(table, val) ?? {
-                        data: { computed_at: null },
                         error: null,
                       },
                     ),
@@ -225,6 +212,14 @@ vi.mock("@/lib/supabase/client", () => ({
       };
     },
   }),
+}));
+
+// Phase 305: the KCS-02 baseline read. See analyticsBaselineMock above.
+vi.mock("@/lib/sync-status", () => ({
+  readSyncStatus: (strategyId: string) =>
+    Promise.resolve(
+      analyticsBaselineMock(strategyId) ?? { data: { computed_at: null }, error: null },
+    ),
 }));
 
 // 167.2-REVIEW CR-01 / WR-06: before any attempt links or enqueues, the card
@@ -1383,7 +1378,7 @@ describe("ApiKeyManager — SEAMUX-05: both sync call sites observe the HTTP out
       );
     });
     expect(analyticsBaselineMock).toHaveBeenCalledTimes(1);
-    expect(analyticsBaselineMock).toHaveBeenCalledWith("strategy_analytics", "strat-1");
+    expect(analyticsBaselineMock).toHaveBeenCalledWith("strat-1");
     const enqueueCall = fetchMock.mock.calls.findIndex(([url]) => url === "/api/keys/sync");
     expect(enqueueCall).toBeGreaterThanOrEqual(0);
     expect(analyticsBaselineMock.mock.invocationCallOrder[0]).toBeLessThan(
@@ -3196,6 +3191,133 @@ describe("ApiKeyManager — KCS-23 composite key card", () => {
 // (one account behind several logins is intended), so there is nothing to
 // clean up. A composite_member pair (D-04) is legitimate and shows nothing.
 // ---------------------------------------------------------------------------
+describe("ApiKeyManager — a published or pending strategy keeps its exchange account (Phase 305)", () => {
+  type Extra = Record<string, unknown>;
+  async function renderStatus(
+    strategyStatus: string | undefined,
+    a: Extra = {},
+    b: Extra = {},
+    currentKeyId: string | null = "key-a",
+  ) {
+    selectResultMock.mockReturnValue({
+      data: [a, b].map((extra, i) => ({
+        id: `key-${"ab"[i]}`,
+        exchange: "binance",
+        label: `Synthetic Key ${"ab"[i]}`,
+        is_active: true,
+        sync_status: "complete",
+        last_sync_at: null,
+        account_balance_usdt: null,
+        created_at: "2026-01-01T00:00:00.000Z",
+        sync_error: null,
+        last_429_at: null,
+        disconnected_at: null,
+        venue_account_id: null,
+        venue_server: null,
+        account_shared_with_api_key_id: null,
+        ...extra,
+      })),
+      error: null,
+    });
+    await act(async () => {
+      render(
+        <ApiKeyManager
+          strategyName="Synthetic strategy"
+          strategyId="strat-1"
+          currentKeyId={currentKeyId}
+          strategyStatus={strategyStatus}
+        />,
+      );
+    });
+    if (currentKeyId) await screen.findByRole("button", { name: "Resync" });
+  }
+  const changeKey = () => screen.queryByRole("button", { name: "Change key…" });
+
+  describe.each(["published", "pending_review"])("%s", (status) => {
+    it.each<[string, Extra, Extra]>([
+      ["the same account id", { venue_account_id: "1" }, { venue_account_id: "1" }],
+      ["the new key marked as sharing the old one's account", {}, { account_shared_with_api_key_id: "key-a" }],
+      ["the old key marked as sharing the new one's account", { account_shared_with_api_key_id: "key-b" }, {}],
+      [
+        "one MT5 login on one server",
+        { exchange: "mt5", venue_account_id: "1", venue_server: "s" },
+        { exchange: "mt5", venue_account_id: "1", venue_server: "s" },
+      ],
+    ])("offers a new key with %s", async (_name, a, b) => {
+      await renderStatus(status, a, b);
+      expect(changeKey()).toBeInTheDocument();
+    });
+
+    it.each<[string, Extra, Extra]>([
+      ["of another account", { venue_account_id: "1" }, { venue_account_id: "2" }],
+      ["of an unknown account", {}, {}],
+      ["with the same id on another exchange", { venue_account_id: "1" }, { exchange: "okx", venue_account_id: "1" }],
+      [
+        "with one MT5 login on another server",
+        { exchange: "mt5", venue_account_id: "1", venue_server: "s" },
+        { exchange: "mt5", venue_account_id: "1", venue_server: "t" },
+      ],
+      [
+        "with one MT5 login and no known server",
+        { exchange: "mt5", venue_account_id: "1" },
+        { exchange: "mt5", venue_account_id: "1" },
+      ],
+    ])("offers no key %s", async (_name, a, b) => {
+      await renderStatus(status, a, b);
+      expect(changeKey()).not.toBeInTheDocument();
+    });
+
+    it("says how to renew an expired key", async () => {
+      await renderStatus(status, { venue_account_id: "1" });
+      expect(screen.getByText(/If the key has expired, add a new key of the same account in/)).toBeInTheDocument();
+      expect(screen.getByText(/already connected, the old key is not marked as expired yet/)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "your API keys" })).toHaveAttribute("href", "/profile?tab=exchanges");
+    });
+
+    it("does not promise a renewal when the key's account is unknown", async () => {
+      await renderStatus(status);
+      expect(screen.getByText(/We do not have this key's exchange account on record/)).toBeInTheDocument();
+      expect(screen.queryByText(/If the key has expired/)).not.toBeInTheDocument();
+    });
+
+    it("says why no key can be linked when there is none", async () => {
+      await renderStatus(status, {}, {}, null);
+      expect(changeKey()).not.toBeInTheDocument();
+      expect(await screen.findByText(/so no key can be linked to it now\./)).toBeInTheDocument();
+    });
+  });
+
+  it("lists only the same account's keys in the picker", async () => {
+    await renderStatus("published", { venue_account_id: "1" }, { venue_account_id: "1" });
+    fireEvent.click(changeKey()!);
+    expect(screen.getByTestId("change-key-option-key-b")).toBeInTheDocument();
+  });
+
+  it("names the way to another account", async () => {
+    await renderStatus("published");
+    expect(
+      screen.getByText(/archive the strategy on the Strategies page, change the key here and submit it for review again\.$/),
+    ).toBeInTheDocument();
+    cleanup();
+    await renderStatus("pending_review", { venue_account_id: "1" });
+    expect(screen.getByRole("link", { name: "contact form" })).toHaveAttribute(
+      "href",
+      "/contact?topic=support&strategy=strat-1",
+    );
+  });
+
+  it("an MT5 key is renewed by updating its password", async () => {
+    await renderStatus("published", { exchange: "mt5" });
+    expect(screen.getByText(/If the password has changed, update it in/)).toBeInTheDocument();
+  });
+
+  it.each(["draft", "archived", "private"])("%s: every key is offered and nothing is said", async (status) => {
+    await renderStatus(status);
+    expect(changeKey()).toBeInTheDocument();
+    expect(screen.queryByText(/stays on its exchange account/)).not.toBeInTheDocument();
+  });
+});
+
 describe("ApiKeyManager — duplicate-account note (167.1.2 plan 04)", () => {
   function row(overrides: Record<string, unknown>) {
     return {

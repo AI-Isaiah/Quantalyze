@@ -225,7 +225,7 @@ describe("[SEAMCORE-06 / TRAP-1] the redaction leaf is safe in BOTH directions",
   it("REDACTS a short PER-REQUEST secret — an 8-digit MT5 login is a live credential", () => {
     // Hand-typed: the shape of a real MT5 account login. 8 characters, i.e.
     // below the env floor of 12.
-    const mt5Login = "26547876";
+    const mt5Login = "12345678";
 
     const scrubbed = scrubSeamString(
       `mt5 gateway rejected login ${mt5Login}: connect ECONNREFUSED 10.0.0.1:8001`,

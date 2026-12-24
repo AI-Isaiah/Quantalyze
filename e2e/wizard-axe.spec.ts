@@ -157,7 +157,7 @@ test.describe("Phase 17 — wizard axe (DESIGN-05)", () => {
     expect(results.violations).toEqual([]);
   });
 
-  // Phase 53 / APPLY-02 — the read-only Review & confirm recap is the new
+  // Phase 53 / APPLY-02 — the read-only Review recap is the new
   // wizard UX area; it must hold the WCAG-AA floor. The CSV branch is the
   // one branch drivable to the review step without a real exchange-key sync
   // (the API branch needs a synced verifiable key the seed helper doesn't
@@ -166,7 +166,7 @@ test.describe("Phase 17 — wizard axe (DESIGN-05)", () => {
   // profile → review, then axe-scan the recap surface. The review step's
   // a11y invariants (aria wiring, no role=alert) are additionally pinned at
   // the component level in steps/ReviewStep.test.tsx for BOTH branches.
-  test("zero axe violations on the CSV-branch Review & confirm step", async ({
+  test("zero axe violations on the CSV-branch Review step", async ({
     page,
   }) => {
     if (HAS_SEED_ENV) {
@@ -175,7 +175,7 @@ test.describe("Phase 17 — wizard axe (DESIGN-05)", () => {
     }
 
     // Mock the analytics-backed validate route. This test axe-scans the
-    // Review & confirm recap (its stated intent); it is not validating real
+    // Review recap (its stated intent); it is not validating real
     // analytics. The CI e2e job runs no analytics service and sets neither
     // ANALYTICS_SERVICE_URL nor INTERNAL_API_TOKEN, so the live route 503s
     // (CSV_UPSTREAM_FAIL) → CsvUploadStep never advances → the preview-continue
@@ -249,7 +249,7 @@ test.describe("Phase 17 — wizard axe (DESIGN-05)", () => {
     //
     // Until it resolves `categoryId` is null, so a submit clicked inside that
     // window is REFUSED by `handleSubmit` (:815), which focuses the category
-    // select and leaves the wizard on this step — "Review & confirm" never
+    // select and leaves the wizard on this step — "Review" never
     // renders and the next assertion burns its full 15 s.
     //
     // That is a live network race against the seeded TEST project, which is
@@ -265,11 +265,11 @@ test.describe("Phase 17 — wizard axe (DESIGN-05)", () => {
       timeout: 15_000,
     });
 
-    await page.getByRole("button", { name: /review and submit/i }).click();
+    await page.getByRole("button", { name: "Continue to review" }).click();
 
-    // The Review & confirm recap renders — scan it.
+    // The Review recap renders — scan it.
     await expect(
-      page.getByRole("heading", { name: /review & confirm/i }),
+      page.getByRole("heading", { name: "Review", exact: true }),
     ).toBeVisible({ timeout: 15_000 });
 
     const results = await buildAxe(page).analyze();

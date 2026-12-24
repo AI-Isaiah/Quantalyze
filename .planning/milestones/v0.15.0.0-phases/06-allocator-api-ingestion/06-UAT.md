@@ -75,7 +75,7 @@ expected: |
 result: pass
 verified_by: assistant+user
 notes: |
-  Admin-UPDATE of api_keys.dd914c8f-9e25-4f83-a4ba-0aa6638d3194 (helmut.mueller1@gmail.com OKX key) exercised both states end-to-end. User observed: (a) revoked → red pill "Key revoked" + helper "Re-add a read-only key from your exchange." (matches AllocatorSyncStatus.tsx:77 REVOKED_HELPER constant); (b) rate_limited → amber pill with real decrementing countdown from ~300s (OKX cooldown). Key restored to idle after verification. Minor polish item logged in Gaps (countdown refresh granularity).
+  Admin-UPDATE of api_keys.<key id> (<owner email> OKX key) exercised both states end-to-end. User observed: (a) revoked → red pill "Key revoked" + helper "Re-add a read-only key from your exchange." (matches AllocatorSyncStatus.tsx:77 REVOKED_HELPER constant); (b) rate_limited → amber pill with real decrementing countdown from ~300s (OKX cooldown). Key restored to idle after verification. Minor polish item logged in Gaps (countdown refresh granularity).
 
 ## Summary
 

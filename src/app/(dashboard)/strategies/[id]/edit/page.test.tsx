@@ -48,7 +48,9 @@ const {
     // Phase 200 / D-09: the props the page handed to <StrategyNameBlock>.
     nameBlockPropsMock: vi.fn<(props: Record<string, unknown>) => void>(),
     getUserMock: vi.fn<() => Promise<{ data: { user: unknown } }>>(),
-    strategyDataMock: vi.fn<() => Promise<{ data: unknown }>>(),
+    strategyDataMock: vi.fn<
+      () => Promise<{ data: unknown; error?: { code: string; message: string } }>
+    >(),
     // Phase 167.2 / KCS-23: the `strategy_keys` head-count answer the page's
     // `countCompositeMembers` read receives. Default (set in beforeEach) is
     // zero members, a single-key strategy.
@@ -81,7 +83,7 @@ vi.mock("@/lib/supabase/server", () => ({
             return {
               eq: () => ({
                 eq: () => ({
-                  single: () => strategyDataMock(),
+                  maybeSingle: () => strategyDataMock(),
                 }),
               }),
             };
@@ -619,6 +621,8 @@ describe("EditStrategyPage owner AUM read (Phase 297)", () => {
     expect(items).not.toContain("*");
     expect(columns.startsWith(STRATEGY_PUBLIC_COLUMNS)).toBe(true);
     expect(items).toContain("api_key_id");
+    // Phase 305: the form never used it, so the page does not read it.
+    expect(items).not.toContain("review_note");
   });
 
   it("the gated read answering the owner's id with a figure hands that figure to <StrategyForm>", async () => {
@@ -654,6 +658,17 @@ describe("EditStrategyPage owner AUM read (Phase 297)", () => {
 
     await expect(renderEditPage()).rejects.toThrow(/could not be read/);
     expect(strategyFormPropsMock).not.toHaveBeenCalled();
+  });
+
+  // Phase 315: a failed read said "Strategy not found." with no way back.
+  it("a failed read is an error, a missing strategy is a page with a way back", async () => {
+    strategyDataMock.mockResolvedValue({ data: null, error: { code: "57014", message: "timeout" } });
+    await expect(renderEditPage()).rejects.toThrow(/timeout/);
+
+    strategyDataMock.mockResolvedValue({ data: null });
+    await renderEditPage();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Strategy not found");
+    expect(screen.getByRole("link", { name: "Back to strategies" })).toHaveAttribute("href", "/strategies");
   });
 
   it("a strategy that is not found makes no gated read", async () => {

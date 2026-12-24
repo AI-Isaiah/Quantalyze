@@ -23,8 +23,12 @@ export function DeleteAccountButton() {
         body: JSON.stringify({}),
       });
       if (!res.ok) {
-        const msg = await res.text();
-        setError(msg || "Unable to record deletion request.");
+        const body = (await res.json().catch(() => null)) as { error?: string } | null;
+        setError(
+          res.status === 401
+            ? "You are signed out. Sign in again to send this request."
+            : body?.error || "Unable to record deletion request.",
+        );
         setState("confirming");
         return;
       }
@@ -38,8 +42,10 @@ export function DeleteAccountButton() {
   if (state === "sent") {
     return (
       <div className="rounded-md border border-border bg-page px-4 py-3 text-sm text-text-secondary">
-        Deletion request received. We&apos;ll confirm by email within 72 hours
-        and complete the deletion within 30 days per our privacy policy.
+        Deletion request received. We review it and, if we approve it, complete
+        the deletion within 30 days, per our privacy policy. We do not send an
+        email: once it is done, you are signed out and can no longer sign in. If
+        you can still sign in after 30 days, contact us.
       </div>
     );
   }

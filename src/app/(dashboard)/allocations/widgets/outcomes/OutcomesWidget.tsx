@@ -23,7 +23,7 @@ import { isWidgetStateV2Enabled } from "@/lib/widget-state-flag";
  * Phase 5 Outcomes Dashboard widget — SINGLE-FILE per Voice-D1 (2026-04-19).
  *
  * Phase 09.1 Plan 10 (D-06): restyled to the designer outcomes.jsx shape:
- *   - Header: "Replacement outcomes" h3 (serif) + "Feedback loop" badge + View all
+ *   - Header: "Replacement outcomes" h3 + View all
  *   - 3-KPI strip: Hit rate (90d) / Avg realized α (90d) / Total outcomes
  *   - Delta table: From / Size / Recorded / Δ30 / Δ90 / Δ180
  *   - Row-expand: 3 window cards (30d/90d/180d) with progress bars
@@ -127,23 +127,14 @@ export function formatDelta(
 
 /**
  * Phase 09.1 Plan 10 — designer header (outcomes.jsx:18-32).
- * h3 "Replacement outcomes" (serif) + "Feedback loop" badge + "View all" button.
+ * h3 "Replacement outcomes" + "View all" button.
  */
 function WidgetHeader({ pendingCount }: { pendingCount: number }) {
   return (
     <div className="flex items-start justify-between border-b border-[var(--color-border)] px-4 py-2.5">
       <div>
-        <h3 className="m-0 flex items-center gap-2 text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="m-0 text-sm font-semibold uppercase tracking-wider text-text-primary">
           Replacement outcomes
-          <span
-            className="inline-flex items-center rounded-sm px-1.5 py-0.5 text-fixed-9 font-mono font-medium uppercase tracking-wider"
-            style={{
-              backgroundColor: "color-mix(in srgb, var(--color-accent) 12%, transparent)",
-              color: "var(--color-accent)",
-            }}
-          >
-            Feedback loop
-          </span>
         </h3>
         <div
           className="mt-0.5 text-fixed-12"
@@ -154,7 +145,7 @@ function WidgetHeader({ pendingCount }: { pendingCount: number }) {
         </div>
       </div>
       <a
-        href="/holdings"
+        href="/allocations?tab=holdings"
         className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
         style={{
           borderColor: "var(--color-border)",
@@ -841,7 +832,7 @@ function OutcomesWidgetInner({
   //                is materially more informative than the primitive's
   //                generic 2-line skeleton; replacing would degrade UX.
   //   - empty    → SKIPPED. The existing empty state mounts WidgetHeader
-  //                ('Replacement outcomes' h3 + 'Feedback loop' badge) above
+  //                ('Replacement outcomes' h3) above
   //                the empty body; the primitive's centered Card cannot
   //                surface the header above it without manufacturing new
   //                wrapper structure. Preserved verbatim.
@@ -860,13 +851,6 @@ function OutcomesWidgetInner({
       <div className="flex h-full flex-col">
         <WidgetHeader pendingCount={0} />
         <div className="flex flex-1 flex-col items-center justify-center gap-3 p-8 text-center">
-          <span
-            aria-hidden="true"
-            className="text-2xl"
-            style={{ color: "var(--color-text-muted)" }}
-          >
-            {"◈"}
-          </span>
           <p
             className="text-sm font-medium"
             style={{ color: "var(--color-text-muted)" }}
@@ -874,7 +858,7 @@ function OutcomesWidgetInner({
             Your replacement outcomes will appear here after you act on a suggestion
           </p>
           <a
-            href="/holdings"
+            href="/allocations?tab=holdings"
             className="inline-block rounded-md px-4 py-2 text-sm font-medium"
             style={{ backgroundColor: "var(--color-accent)", color: "var(--color-surface)" }}
           >

@@ -2,10 +2,10 @@
  * Phase 244 DBACC-04 (SC-1) — owner reads of `strategies` must select `api_key_id`.
  *
  * WHY THIS EXISTS. `api-key-id-compile-guard.test.ts` proves a value typed
- * `PublicStrategy` cannot be handed to code that takes `Strategy`. It does NOT make an owner
+ * `PublicStrategy` cannot be handed to code that takes `OwnerStrategy`. It does NOT make an owner
  * read that LOST the key fail to compile: every owner read gets its row type from a cast
- * (`as unknown as Strategy`, `as unknown as OwnerListRow[]`, `as Strategy & {…}`) or an explicit
- * generic (`.single<Strategy & {…}>()`) over an unchecked select string. Change
+ * (`as unknown as OwnerStrategy`, `as unknown as OwnerListRow[]`) or an explicit
+ * generic (`.single<OwnerStrategy & {…}>()`) over an unchecked select string. Change
  * `getMyStrategies`' select to `STRATEGY_PUBLIC_COLUMNS` and tsc stays green while every owner
  * row reads `api_key_id` as `undefined`, which the verified tick at
  * `src/components/strategy/StrategyTable.tsx` (`s.trust_tier === "api_verified" || s.api_key_id`)
@@ -22,6 +22,9 @@
  *   2. CAST_CENSUS is the exact count of owner-type cast tokens per non-test source file. A new
  *      cast site, or a removed one, moves the census and reds until OWNER_READ_SITES and
  *      CAST_CENSUS are both updated in the same change.
+ *
+ * Phase 305: the compare page left this list. Its rows are other managers', typed
+ * `PublicStrategy`, so it is not an owner read.
  *
  * HONEST LIMIT. This reads SOURCE TEXT. It cannot see an owner read typed by an idiom the
  * cast regex does not name, a select assembled elsewhere and passed in, or a row that reaches
@@ -64,12 +67,7 @@ const OWNER_READ_SITES: OwnerReadSite[] = [
   {
     name: "strategy edit page",
     file: "src/app/(dashboard)/strategies/[id]/edit/page.tsx",
-    anchor: "const { data: strategy } = await supabase",
-  },
-  {
-    name: "compare page",
-    file: "src/app/(dashboard)/compare/page.tsx",
-    anchor: "const [strategiesRes, holdingItemsRes]",
+    anchor: "const { data: strategy, error: strategyError } = await supabase",
   },
 ];
 
@@ -81,14 +79,13 @@ const CAST_CENSUS: Record<string, number> = {
   "src/lib/queries.ts": 2,
   "src/app/(dashboard)/strategies/page.tsx": 1,
   "src/app/(dashboard)/strategies/[id]/edit/page.tsx": 1,
-  "src/app/(dashboard)/compare/page.tsx": 2,
 };
 
-const OWNER_TYPES = "Strategy|OwnerListRow|RankedStrategyRow";
-// `as Strategy`, `as unknown as Strategy`, `as unknown as OwnerListRow[]`, `.single<Strategy…>`.
+const OWNER_TYPES = "Strategy|OwnerStrategy|OwnerListRow|RankedStrategyRow";
+// `as Strategy`, `as unknown as Strategy`, `as unknown as OwnerListRow[]`, `.single<Strategy…>`, `.maybeSingle<Strategy…>`.
 // `as Strategy["trust_tier"]` is an indexed-access cast of a field, not a row cast.
 const CAST_RE = new RegExp(
-  `\\bas (?:unknown as )?(?:${OWNER_TYPES})(?:\\[\\])?(?![\\w\\["'])|\\.single<\\s*(?:${OWNER_TYPES})\\b`,
+  `\\bas (?:unknown as )?(?:${OWNER_TYPES})(?:\\[\\])?(?![\\w\\["'])|\\.(?:maybeS|s)ingle<\\s*(?:${OWNER_TYPES})\\b`,
   "g",
 );
 

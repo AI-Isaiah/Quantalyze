@@ -87,7 +87,9 @@ export function PendingIntros({ requests }: { requests: IntroRequest[] }) {
       // The 409 branch is mapped to the same permission-style copy
       // ("refresh and try again") because the server uses 409 to signal
       // "request resolved elsewhere — refresh".
-      if (res.status === 401 || res.status === 403 || res.status === 409) {
+      if (res.status === 401) {
+        setError("You are signed out. Sign in again to respond to this request.");
+      } else if (res.status === 403 || res.status === 409) {
         setError(
           "Your account may not have permission to respond to this request. Refresh and try again, or contact the team if the problem persists.",
         );
@@ -135,8 +137,9 @@ export function PendingIntros({ requests }: { requests: IntroRequest[] }) {
       <div className="space-y-3">
         {requests.map((r) => (
           <Card key={r.id} padding="sm">
-            <div className="flex items-start justify-between gap-4">
-              <div className="flex-1 min-w-0">
+            <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
+              {/* A real basis: on a phone the buttons go below instead of squeezing the text. */}
+              <div className="min-w-0 flex-1 basis-60">
                 <div className="flex items-center gap-2">
                   <p className="text-sm font-medium text-text-primary">
                     {r.profiles?.display_name ?? "Unknown allocator"}

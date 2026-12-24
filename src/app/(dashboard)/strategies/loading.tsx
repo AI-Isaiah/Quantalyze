@@ -12,7 +12,9 @@ const SKELETON_COLUMNS = ["Strategy", "Status", "Health", "Created"] as const;
 
 export default function StrategiesLoading() {
   return (
-    <div>
+    // As high as the screen: under a shorter one the footer shows and then jumps.
+    <div role="status" className="min-h-screen">
+      <span className="sr-only">Loading strategies</span>
       <div className="flex justify-between mb-8">
         <Skeleton className="h-10 w-48" />
         <Skeleton className="h-10 w-36 rounded-lg" />

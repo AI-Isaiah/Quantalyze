@@ -62,11 +62,17 @@ from datetime import datetime
 from typing import Final
 
 import sentry_sdk
+from sentry_sdk.integrations.logging import ignore_logger
 
 from services import sentry_ack
 from services.redact import scrub_freeform_string
 
 logger = logging.getLogger("quantalyze.analytics.ops_alert")
+
+#: The floor line of an ``every_event`` page goes here. It reaches the same handlers, but
+#: Sentry ignores it: the page itself is already the one event of that failure.
+_EVERY_EVENT_LOGGER: Final = "quantalyze.analytics.ops_alert.every_event"
+ignore_logger(_EVERY_EVENT_LOGGER)
 
 # --------------------------------------------------------------------------- #
 # The contract
@@ -85,9 +91,17 @@ OPS_ALERT_SOURCES: Final = frozenset(
         "mt5_server_clock",
         # Phase 227 / HEAL-03: a reconcile readmit hit its ceiling.
         "reconcile_readmit_ceiling",
+        # Phase 306 / D-01: a compute job that failed for good.
+        "compute_job",
+        # Phase 306: the audit row of a process-key attempt could not be written.
+        "process_key_audit",
         "cron_sync",
         "backfill",
         "prod_prober",
+        # Phase 310: the nightly npm audit found a new advisory.
+        "nightly_probe",
+        # Outside price sources disagree, or a daily close could not be confirmed.
+        "daily_prices",
         "drill",
         "unrecognised",
     }
@@ -372,6 +386,7 @@ async def page(
     since: datetime | None = None,
     detail: str = "",
     extra_tags: dict[str, str] | None = None,
+    every_event: bool = False,
 ) -> "asyncio.Future[bool]":
     """Page a human about ``source``. Never raises. See the module docstring.
 
@@ -386,6 +401,10 @@ async def page(
     ``extra_tags`` lets a caller keep a tag its own dashboards already use (the
     cadence route keeps ``prober_cadence_alert``); it is applied inside the
     capture's own scope, never globally.
+
+    ``every_event=True`` sends every call as its own event on the grouped issue: the
+    hourly window is neither read nor written. A confirmed event counts as delivered
+    even inside the rule's action interval, because the issue was mailed minutes ago.
     """
     delivered: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
     try:
@@ -396,7 +415,8 @@ async def page(
         detail_n = scrub_alert_detail(detail)
 
         # The floor that always exists. A recovery is not an error.
-        logger.log(
+        log = logging.getLogger(_EVERY_EVENT_LOGGER) if every_event else logger
+        log.log(
             logging.ERROR if event_n == "outage" else logging.WARNING,
             "ops_alert: source=%s event=%s cause=%s since=%s",
             source_n,
@@ -407,20 +427,22 @@ async def page(
 
         key = (source_n, cause_n, event_n)
         now = time.monotonic()
-        admitted, holder = _admit_through_window(source_n, key, now)
-        if not admitted:
-            held = _delivery_by_key.get(holder) if holder is not None else None
-            if held is not None:
-                return held
-            # No page in flight holds this window: an earlier page of the incident
-            # went out and settled, so the incident has been reported.
-            delivered.set_result(True)
-            return delivered
-        _delivery_by_key[key] = delivered
+        if not every_event:
+            admitted, holder = _admit_through_window(source_n, key, now)
+            if not admitted:
+                held = _delivery_by_key.get(holder) if holder is not None else None
+                if held is not None:
+                    return held
+                # No page in flight holds this window: an earlier page of the incident
+                # went out and settled, so the incident has been reported.
+                delivered.set_result(True)
+                return delivered
+            _delivery_by_key[key] = delivered
 
         credited_at = _sentry_credited_at.get(key)
         inside_rule_interval = (
-            credited_at is not None
+            not every_event
+            and credited_at is not None
             and now - credited_at
             < SENTRY_RULE_ACTION_INTERVAL_S + _SENTRY_CREDIT_MARGIN_S
         )

@@ -204,7 +204,14 @@ flipping `SMOOTHED_MTM_ENABLED` ON can never sink a healthy book's cash+MTM fact
    **Trigger:** the first OKX composite member (PROD has none, re-measured 2026-12-01).
    **Owner:** a follow-up phase.
 
+- **[306-WIZARD-BROWSER-CHECK]** (logged 2026-12-23, Phase 306 JOBALERTS; owner: a future phase). Nothing notices when the add-strategy wizard breaks in the browser before it submits. The hourly production prober checks the analytics service, and the founder alert `process_key_failed` needs an attempt that reached our server. The fix is a scheduled browser run through the wizard on PROD, with a test user, that alerts the founder when it cannot submit. **Trigger:** the first customer.
+
 ---
+
+- [ ] **[188-D14-COMPOSITE-RECOMPUTE] Recompute the two private composites that still name left-out days from the 5% rule.** Logged 2026-12-23. **Owner:** the agent of the D-14 PR (`fix/tiny-base-one-percent`), as its post-deploy step.
+  - **Trigger:** that PR is deployed to the analytics service. It is held until Phase 155.2 plan 14 is done and the founder has confirmed the reading.
+  - Measured 2026-12-23 in production, read-only: both were last computed on 2026-11-28 and each names 15 days. No nightly run recomputes them. Until then their factsheet note states the new limits beside a list made under the old one, and 2025-09-05, which the new rule measures, has no return.
+  - **Done when:** both read `computed_at` later than the deploy and neither names 2025-09-05. Use the product's own recompute path, never a hand-written row.
 
 ## 👤 FOUNDER OPS — founder actions, not phase work
 
@@ -235,15 +242,16 @@ founder can take.
 
 ## 🟡 FIX MID-TERM
 
+- [ ] **`[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` A manager can renew an expired OKX, Bybit, Binance or Deribit key only after the daily check has marked the old key as expired** (logged 2026-12-23, Phase 305 ACCESSLOCK step 2 code review; MEDIUM, user-facing; owner: unowned; trigger: the first real manager who renews a key)
+  - **What:** `POST /api/keys/validate-and-encrypt` refuses a second connected key of one exchange account while the old one still counts as working (`isWorkingHolder`). The daily positions poll marks the old key `revoked`, so the refusal can last up to a day. A manager cannot shorten it: "Disconnect" and "Sync now" are for allocators, and a key that feeds a strategy cannot be deleted. MT5 is not affected, because its password is updated in place.
+  - **Today:** the "API keys" card on the strategy's edit page explains the refusal and says to try again the next day.
+  - **Fix direction:** let the add re-check the old key at that moment, and let the new key take the account when the exchange refuses the old one.
+  - **Gate:** a manager with an expired key that the poll has not marked yet adds a new key of the same account in one step; with a working old key the add is still refused.
+
 - [ ] **`[BYBIT-STABLE-WALLET-CAPLOG-FLAKE]` A Bybit stable-wallet test asserts an empty capture of every logger, so a stray ccxt close warning from another exchange instance reds the python job** (logged 2026-12-21, CI reliability, not user-facing; same class as `167.2.1.1.2-WEALTH-RETURNS-CAPLOG-FLAKE`)
   - **What:** `test_bybit_stable_wallet_arms` in `analytics-service/tests/test_exchange.py` asserts `caplog.records == []` for a clean read. `caplog.at_level` sets the level on the `quantalyze.analytics` logger, but the capture still collects every logger that propagates. In run `50888553924` (PR #1566, records only, head `3cd7dc3e2`) the case `[net-negative-stable-sum-is-none]` failed on a ccxt `WARNING` from `ccxt.base.exchange`: "binance requires to release all resources with an explicit call to the .close() coroutine", left by an unclosed Binance instance on the same xdist worker.
   - **Fix direction:** assert only on records from the logger the code under test writes to (`quantalyze.analytics`), and separately find the test that leaves a Binance ccxt instance unclosed.
   - **Gate:** the clean-read arm stays green with a foreign-logger WARNING injected into the capture, and still goes RED on a `quantalyze.analytics` WARNING.
-
-- [ ] **`[291-BINANCE-ANCHOR-USDT-ONLY]` A Binance key books a non-USDT deposit as a flow but leaves the balance out of its anchor, so its returns before the first stored mark are inflated** (logged 2026-12-22, Phase 291 FXCONVERT PR-A review round 2; MEDIUM, data-integrity and user-facing; already on `main` before Phase 291; owner: unowned; trigger: the first Binance key with a non-USDT balance, PROD holds no Binance key per 291-CONTEXT)
-  - **What:** `fetch_account_equity_and_upnl_usd` (`analytics-service/services/exchange.py`) reads the Binance anchor through `fetch_usdt_balance_with_status`, which is the USDT coin alone, in the single-key derive and in the composite member. `_resolve_ccxt_flow_price_index` prices a deposit in any coin the venue lists (USDC, BTC, EURI). The flow is counted and the balance is not. In the review's worked EURI example the return reads 7.77% against a correct 3.97%.
-  - **Fix direction:** give the Binance anchor the multi-coin treatment the Bybit anchor has (Phase 301 for BTC, Phase 291 for euro coins). See also `167.2.1.1-BINANCE-FUTURES-WALLET-UNREAD`, the other half of the Binance wallet read.
-  - **Gate:** a Binance key with a non-USDT deposit and the same balance still held: the anchor handed to the combine includes the coin, and the cumulative return equals a hand-computed figure.
 
 - [ ] **`[270-BENCHMARK-REFRESH-HALF-FAILS]` The nightly BTC benchmark refresh fails on about half the nights, and the stored closes then mix two sources whose same-day gap is up to about 0.30%** (logged 2026-12-09, Phase 270 SWITCHEDKEYS measurement, MEDIUM, not user-facing since Phase 270's derive-side fix; owner: unowned, route at next booking; trigger: any `POST /api/benchmark-refresh` 500, or a stored close written by a compute's cache miss)
   - **What:** over 30 nights (2026-11-08..12-07) `/api/cron/refresh-benchmark` (00:05Z) answered 500 on 15. Binance klines answered HTTP 418 (its IP auto-ban), and the CoinGecko fallback either lacked the newest daily point shortly after 00:00Z or answered 429. The close was then written by a later analytics compute's cache miss (00:10-00:28Z on 13 nights, 01:49Z on 2). On those nights the stored close can come from CoinGecko: measured against Binance, 11-30 -0.10%, 12-04 -0.30%, 12-05 -0.08%, 1.7x to 5.9x the 0.05% the `services/benchmark.py` comment states.
@@ -277,7 +285,7 @@ founder can take.
 - **[170.6.1-SYNCBADGE-OTHER-MOUNTS]** (logged 2026-10-14, DISCOVERYPHONE (2/2), D-06; owner: the next phase touching any of these surfaces). PR-B names the venue a strategy's trades come from on the Discovery table and grid only. Measured 2026-10-14: `CompositionDonut`, `StrategyBreakdownTable` and `/recommendations` mount `SyncBadge` and render no venue label today, and `StrategyHeader` passes `exchange` but its badge resolves to no bound and renders nothing, and the component is mounted on no page. Action: decide whether these surfaces should name the venue; if so, feed them the venue read (`readPublishedTradeVenues` is module-private in `src/lib/queries.ts`, so it needs exporting or a shared helper), and update the source-reading pin in `src/lib/queries.trade-venues.test.ts` deliberately, because it asserts these four files pass neither `tradeVenues` nor `listedExchanges`. Trigger: the next phase touching any of them.
 - **[170.6.1-PUBLIC-TRADEFETCHVENUE]** (logged 2026-10-14, DISCOVERYPHONE (2/2), D-07; owner: a TRADESYNC state decision for the founder). Public mounts pass `tradeFetchVenue={null}` to `SyncBadge`, so a never-fetched key strategy reads as no claim rather than "No trade fetch recorded yet". PR-B deliberately changed only the label and tooltip, because feeding the state's venue turns every null-stamp row on a public surface into a visible "never fetched" claim. Done when the founder decides whether the public badge should carry that claim and, if so, the venue read feeds `resolveTradeFetch` with the state tests updated in the same commit.
 - **[166.3.1-SYNC-PANEL-UNSTAMPED-FAILURES]** (logged 2026-10-13, NAVBREACH secure-phase T-25; plan 03 was to book it and is deferred; owner: a future phase touching analytics failure writers). Eight failure paths write `strategy_analytics` `failed` with no `computation_error_job_id`, so a failed-to-failed Retry on the key-card Sync panel gets no evidence (c) and waits for the ~120 s cap: the sync-trades `_mark_analytics_failed`, the stuck-computing reaper, bridge-generic `failed_final`s, a stamped writer that is not the latest failure, the `upsert_or_drop_provenance` degrade, `_unrecoverable_reissue_payload`, `run_csv_strategy_analytics` with `job_id=None`, and the TS pre-enqueue writers. The list with reasons is in the plan 07 SUMMARY. UX cost only, not integrity. Done when each path either stamps an id or the panel has another evidence signal for it, with a fast-fail test per class.
-- **[CI-LIVE-DB-LANE-GATEWAY-502]** (logged 2026-10-15, main CI run 38711968694 on the #1042 merge; owner: the next phase touching `scripts/local-stack/run.sh` or the live-DB lane). `frontend-live-db-lane` failed once: the claim RPC call in `compute-jobs-audit-2026-05-07-g10b.test.ts` (arm "P12-harm: a parented child is not claimable before its parent is done") received "An invalid response was received from the upstream server" from the runner-private local stack's gateway, so the execution ledger flagged one NEW failing arm. The same arm passed on the PR's own run and on main's next push; the lane passed 22 of the last 23 executed runs. Not a fan-in logic failure. Done when a second occurrence is either absent over the next 50 lane runs (close), or, if it recurs, the gateway or PostgREST log for that window names the cause and it is fixed at the source (never a retry around the arm).
+- **[CI-LIVE-DB-LANE-GATEWAY-502]** (logged 2026-10-15, main CI run 38711968694 on the #1042 merge; owner: the next phase touching `scripts/local-stack/run.sh` or the live-DB lane). `frontend-live-db-lane` failed once: the claim RPC call in `compute-jobs-audit-2026-05-07-g10b.test.ts` (arm "P12-harm: a parented child is not claimable before its parent is done") received "An invalid response was received from the upstream server" from the runner-private local stack's gateway, so the execution ledger flagged one NEW failing arm. The same arm passed on the PR's own run and on main's next push; the lane passed 22 of the last 23 executed runs. Not a fan-in logic failure. Second occurrence 2026-12-09 (run 48365102770, same arm); the containers and their log were gone by then. Since Phase 310 the job prints the gateway and PostgREST errors when it fails, so the next occurrence carries its cause. Done when a second occurrence is either absent over the next 50 lane runs (close), or, if it recurs, the gateway or PostgREST log for that window names the cause and it is fixed at the source (never a retry around the arm).
 
 ### 196-STYLE-DRIFT-CENSUS-BLIND-01 — the census counter cannot see the Style Drift table, so "0 repeated metrics" does not cover its rows (booked 2026-11-09, Phase 196 plan 09, open item 3)
 
@@ -385,6 +393,21 @@ other lines are DM Sans `text-caption` (12 to 13 px), while the pill (`text-xs`)
 **What closing it means.** Both `text-xs` sites in `src/components/exchanges/AllocatorSyncStatus.tsx`
 move to `text-caption`, after checking every surface that mounts the component, and DESIGN.md's
 typography stays one tier per role.
+
+### ROLEWALK-LEFTOVERS-01 — what the Phase 311 role walk found and did not fix (booked 2026-12-23, re-checked on main 2026-12-24, Phase 311)
+
+All of it predates Phase 311.
+
+- [ ] **The Organizations tab cannot work for anyone (founder decision: hide it, remove it or build it).**
+  Measured on PROD 2026-12-23: no INSERT policy on `organizations` or `organization_invites`, and
+  `org_members_insert` needs an admin the organization cannot have yet. `OrganizationTab.tsx` drops the
+  refused invite read and prints that there are no invitations.
+- [ ] **The daily alert digest never runs.** Vercel's cron calls `/api/alert-digest` with GET; the route
+  exports only POST. It has no mail channel either. Remove it, or fix it once a channel exists.
+- [ ] **"The founder will reach out within 24 hours"** after a call request (`RequestCallModal.tsx`), where
+  every other promise says 48 (founder decision).
+- [ ] **"Return over 6M" on the allocation's equity curve counts deposits and withdrawals**
+  (`EquityChart.tsx`, `periodReturn`). Phase 293 owns the fix.
 
 ### SECURITY-TXT-EXPIRES-01 — `security.txt` Expires lapses on 2027-11-01 and nothing renews it (booked 2026-10-07, Phase 164.6.6.3.5; re-booked 2026-12-07, Phase 285)
 
@@ -534,43 +557,6 @@ excluding tests.
       - **Severity: not user-facing-broken, not data-integrity — does not block.** Filed as a
         founder feature request, not a review finding. No phase owns strategy-list presentation
         today; per the severity rule this entry IS the complete routing unless one appears.
-
-- [ ] **`[PROV-WRITER-23514]` The provenance markers sit on the FAILURE-RECORDING path, so a
-      writer bug must cost the provenance and NOT the failure record (booked 2026-09-06,
-      Phase 164.2 plan 06 three-reviewer gate, silent-failure-hunter).**
-      ⭐ **STATUS 2026-09-06: IMPLEMENTED by Phase 164.2 plan 08, deliberately still OPEN.**
-      `upsert_or_drop_provenance` (`analytics-service/services/strategy_analytics_provenance.py`)
-      carries the degrade at every stamped site — NINE of them, the count pinned as
-      `EXPECTED_STAMPED_SITES` in `test_computation_error_provenance_census.py`; the tenth
-      candidate, `run_sync_trades_job`, is deliberately unstamped (Phase 222 ALERTTRUTH kept its
-      enqueue-failure payload at its exact five keys; `EXPECTED_INERT_SITES = 1` pins it) — narrowed by constraint NAME at the review's
-      WR-03, and plan 08 made a half-stamp inexpressible by deriving both markers from one
-      `provenance_source(job_id)` expression. It stays OPEN because **implemented ≠ proven**: the
-      retry arm is unreachable from today's writers and is exercised only against a mocked
-      `APIError`, so it is defence for a future constraint rather than a path any live writer
-      takes. Close it when a real writer can reach it. See `164.2-10-SUMMARY.md`
-      (`## Code review fixes`) and `164.2-08-SUMMARY.md`.
-      `supabase/migrations/20260906120000_computation_error_provenance.sql` puts TWO CHECK
-      constraints on `strategy_analytics`: `..._computation_error_source_check` narrows the
-      source column to the single value `'writer'`, and `..._computation_error_markers_together_check`
-      requires `(source IS NULL) = (job_id IS NULL)`. Both are correct and both are deliberate —
-      the first is the T-164.2-11 tampering mitigation, the second turns a half-stamped marker
-      into a loud 23514 at the writer instead of a silent fall to the per-kind generic at the
-      reader. ⚠️ **But the statement they can reject is the one that RECORDS A FAILURE.**
-      `analytics-service/services/job_worker.py`'s `_upsert_error_only` (and the composite
-      handler's twin) writes `computation_error` on the path where a job has just failed; when
-      the writer plan starts sending the two marker keys, a bug in either of them — an unexpected
-      source string, a `None` job id — makes that upsert raise 23514 and the failure is not
-      recorded AT ALL: no sentence, no status, nothing for the user or the operator.
-      **The writer must catch a constraint violation on the marker keys and retry the SAME
-      upsert WITHOUT them**, so a provenance bug degrades to today's behaviour (NULL markers →
-      the bridge writes the per-kind generic, exactly as it does now) rather than to a missing
-      failure record. That is a property of the WRITER and cannot be fixed in the migration; it
-      belongs to the Python half (Phase 164.2 plan 08, which already carries a P11 minimal-key
-      fallback for the PostgREST schema-cache miss — this is the SECOND fallback that path
-      needs, on a different error class). ⛔ Do NOT "fix" this by widening or dropping either
-      CHECK: the narrowness is the mitigation, and a marker that can carry an arbitrary
-      attribution string is the tampering surface the constraint exists to close.
 
 - [ ] **`[PROV-COMMENT-STALE]` `sync_strategy_analytics_status`'s `COMMENT ON FUNCTION` now
       contradicts the deployed behaviour, and the snapshot cannot carry the correction
@@ -1471,20 +1457,6 @@ file, but a `workflow_dispatch` still scans every ref, and other refs carry find
 not suppress, so a dispatch can still go red. This entry stays open as `.planning/WINDOWS.md`
 entry 61 half (b), the missing working re-trigger for CI's `secret-scan` job.
 
-### `gitleaks-allowlist.test.ts`'s real-scanner arm is probably skipped in CI (raised 2026-08-23, PR #705 review)
-
-**Priority:** P3 — a coverage claim that may not hold where it matters.
-
-The H-0017 arm (`suppresses a JWT at an allowlisted path…`) is `skipIf`-gated on the `gitleaks` binary
-being on `PATH`. It passes locally only because Homebrew installed 8.30.1; gitleaks is **not** in the
-`ubuntu-latest` runner image, so the arm is almost certainly skipped in CI. Confirm against a CI log.
-
-Combined with the new version-pin test being a YAML-text assertion, **nothing running in CI exercises
-scanner-version-vs-config-form behavior** — the pin guard is a proxy for it, not a measurement of it.
-The `npm run secret-scan` script booked above would close both: it puts the pinned binary on PATH, so
-the H-0017 arm runs everywhere and local/CI can no longer drift.
-
-### Money-path correctness (latent / flag-gated / edge cases)
 ### Reliability / observability
 - **No cron migration in the repo has EVER asserted `cron.job.username`/`database`** (found
   2026-08-19 by the RLS audit of Phase 146.2's R3 migration; INHERITED gap, not introduced —
@@ -1780,8 +1752,9 @@ None of these clears the founder blast-radius bar as blocking. Each names its so
    deliberately.** `combine_realized_and_funding` stamps `fill_derived_unproven` **always — a
    constant, not a computation**. A data-driven refinement (stamp `ledger_complete` when realized
    records provably span the series) would newly **ADMIT** exactly the accounts a silent-truncation
-   bug makes look healthy. Fix the known truncating inputs first — the **OKX bills paginator** and
-   the **bybit funding cursor**, both already booked under § Money-path correctness — then revisit.
+   bug makes look healthy. Of the two truncating inputs this waited for, the **OKX bills paginator**
+   was rebuilt by Phase 232. The **bybit funding cursor** has not been re-audited and is booked
+   nowhere else (corrected 2026-12-23): audit it first, then revisit.
    Order matters: refining first would publish understated track records with a certified verdict.
 5. **`DEF-142.2-05` — `_LEDGER_BACKED_SOURCES` → `adapter.fetches_fills` (optional follow-up).**
    `analytics-service/services/ingestion/long_fetch.py:63` still holds a venue literal set. ⚠️ It is
@@ -2160,12 +2133,6 @@ item is MEDIUM at confidence 5-6, survived the fix rounds, and is recorded rathe
 stopping rule. Each names an owner and a trigger and none is routed to a phase of its own. Most share one theme,
 the alert path's own failure modes.
 
-### CI-LOCALSTACK-DB-PORT-IN-USE — the local-stack lane's database container fails to bind its port on the runner (booked 2026-10-16)
-
-**Failure scenario.** Main's CI run `38865344350` (merge commit of #1070) failed in `frontend-local-stack` only: `failed to start docker container "supabase_db_quantalyze": … driver failed programming external connectivity on endpoint supabase_db_quantalyze … address already in use`. Every other job, and every later main commit, was green. First occurrence. Suspected cause, not measured: another process or a leftover container on the hosted runner already holds the lane's database port when `scripts/local-stack/run.sh up` starts the stack. A red from this is a runner flake, not a verdict on the SHA.
-**Fix (candidates).** Before `up`, have `run.sh` name the process or container holding the port and fail with that name, then decide between a free-port pick and a stop-and-retry from what the second occurrence shows.
-**Owner / Trigger:** the second occurrence, or the next phase touching `scripts/local-stack/run.sh`.
-
 ## Phase 170.6.1.1 (ANONKEYID) — routed review items, PR-A (logged 2026-10-14)
 
 Five MEDIUM findings from the PR-A review army (plan 03), booked rather than fixed because none is
@@ -2213,27 +2180,11 @@ Re-registering the cron job gives it a fresh PROD jobid and moves `supabase/test
 as booked, latent work. Recorded in CONTEXT ("Research clarifications") and in the ROADMAP phase section.
 **Owner / Trigger:** the first caller that enqueues with parents, or any PROD `compute_jobs` row with parents.
 
-### 164.9.3.1-VOLUNTARY-REMOVE-23514 — deleting a voluntary_remove decision fails 23514 through the same ON DELETE SET NULL cascade (booked 2026-10-15, FANINGRAPH research)
+### 309-OUTCOME-EDIT-DATE-LIMIT — posting an outcome again is refused once its date is a year old (booked 2026-12-23, Phase 309 verification, LOW IMPACT)
 
-**Failure scenario.** The outcome of a `voluntary_remove` decision has `strategy_id IS NULL`. Deleting the decision
-makes the `ON DELETE SET NULL` foreign key null `match_decision_id`, which leaves `strategy_id IS NULL AND
-match_decision_id IS NULL` and violates `bridge_outcomes_kind_rejected` / `bridge_outcomes_kind_allocated`. Lane result:
-`23514`. The admin decisions route cannot reach it (it requires a strategy id), and the option this phase takes for
-the 23505 (re-keying the index on a preserved former decision id) does not change it.
-**Fix.** Decide what a voluntary-remove outcome should become when its decision is deleted (keep it with a former
-decision id, or refuse the delete with a named error), then make the CHECKs and the cascade agree.
-**Owner / Trigger:** the next phase that adds a delete path for voluntary decisions.
+**Reading.** Migration `20261224056000` counts the 365-day limit on `bridge_outcomes.allocated_at` from the day of recording. `POST /api/bridge/outcome` counts from today in its schema, and so does `ALLOCATED_FIELDS` in `src/lib/bridge-outcome-schema.ts`. Relaxing them is not enough: the route upserts, and PostgreSQL checks the proposed row, whose `created_at` is now, before it looks for the conflict. No page offers an edit of a recorded outcome, and PROD held one outcome on 2026-12-23, recorded that day.
 
-### 164.9.3.1-HOLDING-REF-DIRECT-UPDATE — an owner can bypass the md-NULL duplicate guard by updating original_holding_ref directly (booked 2026-10-15, FANINGRAPH research, reasoned and not measured)
-
-**Failure scenario.** `bridge_outcomes_update_own` plus the table-level UPDATE grant let an allocator change
-`original_holding_ref` on its own `match_decision_id IS NULL` row. `bridge_outcomes_sync_holding_ref_trigger` fires on
-`INSERT OR UPDATE OF match_decision_id` only, so it does not run for that column, and a second born-NULL row with the
-same `(allocator, strategy)` then passes the partial unique index under a different holding key. Pre-existing. This
-phase makes the NEW column `former_match_decision_id` trigger-owned but leaves `original_holding_ref` as it is.
-**Fix.** Measure first. If it reproduces, extend the sync trigger to `UPDATE OF original_holding_ref` (or revoke the
-column UPDATE from `authenticated`).
-**Owner / Trigger:** the next phase touching the sync trigger.
+**Owner / Trigger:** the first page that lets an allocator edit a recorded outcome. **Closed when:** the route updates an existing outcome instead of upserting it, and checks the date only when it is new or changed, with a test for an outcome older than a year.
 
 ### 164.9.3.1-FL8-SEAM-RESTORE — the FL8 arm renames the lock helper and restores it in a DO block, so an error before the restore leaves the wrapper installed (booked 2026-10-16, FANINGRAPH round-4 review, accepted by the founder brief)
 
@@ -2333,9 +2284,7 @@ or the first new credential field added to any `/process-key` body.
 
 ## Phase 274 (BINANCEINCOME) — routed items (logged 2026-12-10)
 
-- [ ] **[274-OKX-FLOW-FLOOR-TWIN] — MEDIUM, data integrity. The OKX twin of Phase 274's R2-H1: an OKX marks-owned day older than OKX's 90-day flow floor can be rewritten against a flow history that no longer reaches it, so a deposit before the floor reads as P&L.** Logged 2026-12-10. Owner: the next phase that touches OKX flows or marks. This predates Phase 274, which fixed only the Binance side: `_binance_write_floor_day` reuses the `_okx_write_floor` plumbing, and the flows are fetched from history with a series clip. It is latent: on 2026-12-09 the oldest OKX mark on PROD was 44 days old, so it becomes reachable around **2027-01-24**. Done when no OKX day older than the flow floor can be rewritten or read against a truncated flow history, with a test that goes RED on the Phase 274 review harness shape.
-- [ ] **[274-COMPOSITE-BINANCE-FLOOR] — MEDIUM, data integrity. The composite persist's `_okx_floor` (`run_stitch_composite_job`, `_okx_bills_reach_day`) keeps stored composite rows older than the venue reach only when an OKX member exists, so a composite with a Binance member gets the wholesale reconcile and may delete older stored composite rows.** Logged 2026-12-10 (Phase 274 CONTEXT, settled [Composite floor]). 0 Binance strategies exist on PROD, so no row moves today. Owner: the phase that lets the first Binance key join a composite. Done when a Binance member keeps the composite's stored rows older than its reach, as an OKX member does, with a pin.
-- [ ] **[274-EMPTY-COMBINE-MARKS-CRASH] — MEDIUM, user-facing. A ccxt key with stored marks but no fills or funding in its read window crashes the derive with `AttributeError` (classified `unknown`), instead of a named refusal or a mark-only series.** Logged 2026-12-10 (Phase 274 review R4, WR-01). Predates Phase 274: the pre-phase code fails on the same input. The combiner returns an empty series with an integer index, the marks step then produces string dates, and the next `.date()` call fails. Applies to Binance and OKX (`run_derive_broker_dailies_job`'s marks apply) and to Bybit. Who hits it: a funded key that has not traded yet (from its second night), or a Binance account idle for 85 days with no open position. Done when the combiner returns an empty date-indexed series and a test with marks and no P&L rows ends in a defined outcome.
+- [ ] **[309-TINY-BASE-AT-THE-READ-EDGE] — MEDIUM, data integrity, no PROD key has the shape. A day left out as measured on a near-empty account can come back as a return once the peak before it leaves the venue's read window.** Logged 2026-12-23 (Phase 309 FLOWCARRY). The tiny-base rule judges a day against the highest level of the 30 days before it (`services/tiny_base.py`). A Bybit, OKX or Binance derive rebuilds the realized days inside its window only, so for the first 30 days of the window that peak may not be read. The day is then measured and written as a return, and its stated P&L (`key_inputs.dropped_day_pnl`, `tiny_base_days`) leaves the row because every derive replaces it. Marked days are not affected, their levels are all stored. Measured on PROD 2026-12-22: no OKX or Bybit key states a tiny-base day, and there is no Binance key. Owner: the first such key that states one. Done when a day the stored row states as left out stays left out after its peak ages out, with a replay test across the edge.
 - [ ] **[274-CLUSTERED-FILLS-DEADLINE] — MEDIUM, named limit (Phase 274 R3-M1, booked rather than fixed by the coordinator's gap-closure decision).** Logged 2026-12-10. A Binance account whose fills cluster at about 950 or more a day makes the bisecting income walk reach its 397 s deadline, so the night is refused as transient `read_deadline` and recurs while the density lasts. Nothing is mis-booked, but no Binance day refreshes on such an account. Named in `tests/test_binance_income_walk.py`. Owner: the first Binance key on PROD with that density. Done when such an account derives inside the deadline, or the limit is surfaced to its owner by name.
 
 ## ⚪ DON'T FIX — cosmetic, stale, superseded, speculative, or unsound
@@ -3245,9 +3194,48 @@ It runs the marker query first and reports counts only.
 
 ## Phase 167.2.1.1 (UPNLVENUES) — routed items (logged 2026-10-22)
 
-### 167.2.1.1-BINANCE-FUTURES-WALLET-UNREAD — Binance is read with ccxt's default spot type, so a futures account's collateral never reaches any path (booked 2026-10-22, 167.2.1.1 plan 02 decision PD-D, DATA INTEGRITY)
+### 309-BINANCE-OTHER-WALLETS-UNREAD — a Binance account's money outside the spot and USDⓈ-M futures wallets is in no figure (booked 2026-12-23, Phase 309 FLOWCARRY, replaces the futures-wallet entry of plan 02 decision PD-D, DATA INTEGRITY)
 
-**Still open (narrowed 2026-11-02 by Phase 176).** Binance is read with ccxt's default spot type, so a futures account's collateral never reaches the derive anchor or the holdings spot rows, while `fetch_positions()` returns USD-M futures positions. If Binance is ever read with a futures type, `total` already includes uPnL. No Binance key existed at the 2026-10-22 census. **Trigger:** the first active Binance key, or `test_binance_tripwire_repo_reads_the_spot_wallet_only` going red. **Closed when:** the futures wallet is read and the skip set and the derive wedge change together, with real-parser tests.
+**Reading.** Since Phase 309 the derive anchor, the NAV mark and the holdings rows all read a Binance account as spot plus USDⓈ-M futures (`read_wallet_balance` in `analytics-service/services/exchange.py`). The COIN-M futures, funding, margin and Earn wallets are not read. A transfer between two wallets of one account is not a flow, so money moved into one of them leaves the account's level and reads as a loss. A key that cannot read the futures wallet (portfolio margin mode, or an account that never opened futures) is a read error everywhere: no anchor, no mark and no holdings rows, and the derive refuses it on its income read. The user connects such a key without an error, because `validate_key_permissions` reads the spot wallet alone, and then reads a promise that the sync will retry, which no retry can keep. A held coin other than a stable coin, BTC or a euro coin stays out of the single-key anchor, on Binance as on Bybit, and the mark refuses `wallet_basis_mismatch` when it is material. No Binance key is stored on PROD (2026-12-22).
+
+**Page wording, for the wording follow-up (coordinator, 2026-12-23).** A Bybit or Binance account with a small balance whose other money sits in a wallet we do not read is named as not counted. Its line in `src/lib/degrade-warnings.ts` says that it "cannot be priced in USD right now". It is right that the total leaves the account out, but the cause is a wallet we do not read, not a missing price. A truer sentence needs its own reason beside `native_unpriced`.
+
+**Owner / Trigger:** the first Binance key whose account holds money in one of those wallets, or whose futures read fails on every poll. **Closed when:** each wallet a connected key can hold money in is read, or the key is refused by name, and a key whose futures wallet cannot be read is refused at connect.
+
+### 309-COMPOSITE-ANCHOR-WITHOUT-BTC — a composite's Bybit or Binance member books a BTC deposit as a flow but leaves the coin out of its anchor (booked 2026-12-23, Phase 309 PR B review, DATA INTEGRITY, MEDIUM)
+
+**Reading.** `run_stitch_composite_job` hands a member's anchor the ECB rate and no BTC close, so BTC stays out of it, while `_resolve_ccxt_flow_price_index` prices a BTC deposit and books it. Days before the member's first mark are then divided by too small a base, with no flag. The single-key derive counts the coin (Phase 301 for Bybit, Phase 309 for Binance), except that a Bybit key with no usable stored mark still combines without it while the day's close is missing. PROD's composites are all Deribit (2026-12-22).
+
+**Owner / Trigger:** the first composite with a Bybit or Binance member that holds BTC. **Closed when:** the member's anchor reads the stored close as the single-key derive does and a missing one stops the stitch.
+
+### 309-COMPOSITE-REMOVED-MEMBER-ROWS — rows of a member that left a composite can stay in its series (booked 2026-12-23, Phase 309 PR B review, DATA INTEGRITY, MEDIUM)
+
+**Reading.** A stored composite row (`csv_daily_returns`) does not say which key made it. `run_stitch_composite_job` keeps the rows a floored venue can no longer read, so a removed or replaced member's rows stay when their days fall below the floor and inside a Binance or Bybit member's current window, or anywhere below the bills reach when an OKX member is present (Phase 263). The chart then draws a departed key's returns while the headline leaves them out, and nothing is logged. PROD's composites are all Deribit, which has no floor (2026-12-22).
+
+**Owner / Trigger:** the first change to the member list or windows of a composite that was already stitched and has an OKX, Binance or Bybit member. **Closed when:** `set_wizard_composite_members` clears the strategy's rows when the members or their windows change.
+
+### 309-NEGATIVE-BALANCE-DROPPED — a negative balance is left out of the holdings and of the priced wallet, so the holdings read too high (booked 2026-12-23, Phase 309 PR B review, DATA INTEGRITY, MEDIUM)
+
+**Reading.** `_fetch_spot_rows` (`allocator_positions.py`) and `_price_wallet_totals` (`equity_reconstruction.py`) skip every balance at or below 0. A Bybit account that borrowed USDT, or a Binance futures account in Multi-Assets Mode whose USDT went negative against BTC collateral, shows the full collateral and not the debt, and the poll reports success. The derive anchor counts the debt with its sign, so the Binance mark refuses `wallet_basis_mismatch` every night: loud, under a name that points elsewhere. Every reader of `allocator_holdings` assumes a positive spot value, so a signed row needs a look at each of them.
+
+**Owner / Trigger:** the first key with a negative coin balance. **Closed when:** the holdings and the mark count a debt with its sign, or name it.
+
+### 309-BENCHMARK-PAIR-AFTER-TINY-DAY — the first return after nearly empty days is compared with BTC's move over all of them (booked 2026-12-24, Phase 309 review, a displayed figure, MEDIUM)
+
+**Reading.** A day on a nearly empty account (`tiny_base_days`, 188 D-02) has no return, but its level still counts (`apply_marks` rule 15). So the next return covers only the time since the last mark. The benchmark side takes the time since the last RETURN: `_interval_matched_benchmark` (`analytics-service/services/metrics.py`) compounds BTC over every day since then and calls the pair complete.
+
+**Example.** Returns on 1 and 5 January, 2 to 4 January nearly empty. BTC makes +2 % on each of 2, 3 and 4 January and +1 % on 5 January. The strategy's +1 % of 5 January, one day, is compared with BTC's +7.18 %, four days, instead of +1 %.
+
+**Where.** Correlation, alpha, beta and the other figures against BTC, for single keys and composites:
+- Engine: days from the first stored mark on. `analytics_runner.py` and `run_stitch_composite_job` hand such a day on without a row. A nearly empty day before the first mark keeps an empty (NaN) row and pairs correctly.
+- Factsheet: `alignCoveredReturns` (`src/lib/factsheet/align.ts`) reads stored rows only, so both kinds of day are affected, for every comparator.
+- Not checked: the other callers of `alignCoveredReturns` (`scenario-benchmark.ts`, `AlphaBetaDecomposition.tsx`, `native-to-usd.ts`) and the portfolio's own pairing (`interval_matched_benchmark_pair`).
+
+A return after ordinary days without a mark is right as it is: it does span them (`covered_days`).
+
+**Do not** give a nearly empty day a 0 % row to repair the pairing: 188 D-02 forbids that return.
+
+**Owner / Trigger:** its own change after the 155.2 freeze (P-12) ends, because it can move MT5 figures. **Closed when:** the engine and the factsheet leave such an interval out of the pairing, or pair it with BTC over the time the return covers, with one test each for a single key and a composite in which BTC moves on the nearly empty days.
 
 ## Phase 167.2.1.1.1 (NAVMTM) — routed items (logged 2026-10-26)
 
@@ -3369,14 +3357,6 @@ It runs the marker query first and reports counts only.
 
 **Owner / Trigger:** unrouted. Trigger: the next change to `sanitize_user` or `handle_new_user`, and in any case before the first erasure of a client.
 
-### [303-ERASURE-MATCH-CANDIDATE-FK] — an erasure fails when a match decision points at one of the subject's match candidates (booked 2026-12-22, Phase 303)
-
-**Reading.** `sanitize_user` deletes the subject's `match_batches`, which cascades to `match_candidates`. `match_decisions.candidate_id` references `match_candidates` with no ON DELETE action, and `sanitize_user` keeps `match_decisions`, so a decision that names a candidate makes the delete raise 23503 and the whole erasure rolls back. The admin send-intro route writes `candidate_id`. Read from `supabase/schema/baseline.sql`, not run. PROD held no decision with a candidate on 2026-12-22.
-
-**What closes it.** Clear `candidate_id` on the subject's decisions before the `match_batches` delete, or change the foreign key to ON DELETE SET NULL, with a gate arm that seeds such a decision.
-
-**Owner / Trigger:** unrouted. Trigger: the next change to `sanitize_user`, and in any case before the first erasure of a client.
-
 ### [303-EXPORT-BUNDLES-SURVIVE-ERASURE] — a stored data-export bundle is kept when its owner is erased (booked 2026-12-22, Phase 303 verification)
 
 **Reading.** `POST /api/account/export` stores a JSON bundle in the private `gdpr-exports` bucket, and the bundle holds a copy of the exported tables, `allocator_equity_derived` among them. `sanitize_user` does not touch storage, and no removal was found in the migrations or the routes except on a failed signing. The bucket's policies let the owner read their own folder and any admin read every bundle.
@@ -3384,3 +3364,29 @@ It runs the marker query first and reports counts only.
 **What closes it.** Remove the subject's folder in `gdpr-exports` through the storage API in the approve route after the erasure succeeds, and fail loud when the removal fails, with a test for both.
 
 **Owner / Trigger:** unrouted. Trigger: before the first erasure of a client.
+
+## Phase 315 (APPPAGES) — routed items (logged 2026-12-24)
+
+- [ ] **`[315-TABLE-FOCUS-COVERED]` With the keyboard, a focused control in the Strategies, Discovery or Browse table can be covered by a fixed part of the page** (logged 2026-12-24, Phase 315 live check; MEDIUM, user-facing, WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum), level AA; owner: unowned; trigger: the next change to `StrategyTable`'s scrolling or fixed columns, or an accessibility review)
+  - **What, sideways:** the fixed name column covers the focused control, or it lies past the right edge or under the fade.
+  - **What, from above or below:** cause found 2026-12-24. The sticky filter bar covers it on Strategies at every width, and on a phone the sticky top bar and the bottom navigation do too.
+  - **Measured** on the live pages, Chromium only, one pass per width with Tab and one with Shift+Tab. "Full" means no part of the control is visible, which is what SC 2.4.11 forbids; "part" means some of it is covered. Each cell reads Tab / Shift+Tab.
+
+    | Strategies, 58 stops | 390 | 768 | 1024 | 1440 | 1920 |
+    |---|---|---|---|---|---|
+    | sideways, full | 9 / 14 | 10 / 14 | 2 / 3 | 0 / 3 | 0 / 2 |
+    | sideways, part | 19 / 15 | 11 / 12 | 1 / 3 | 12 / 3 | 1 / 1 |
+    | above or below, full | 10 / 12 | 10 / 9 | 4 / 5 | 4 / 2 | 4 / 2 |
+    | above or below, part | 3 / 0 | 0 / 4 | 6 / 1 | 8 / 5 | 8 / 5 |
+
+    | Sideways only (none above or below) | 390 | 768 | 1024 | 1440 | 1920 |
+    |---|---|---|---|---|---|
+    | Discovery, 17 stops, full | 4 / 9 | 7 / 8 | 6 / 6 | 1 / 3 | 1 / 1 |
+    | Discovery, part | 6 / 1 | 3 / 2 | 0 / 2 | 1 / 1 | 0 / 0 |
+    | Browse, 12 stops, full | 1 / 4 | 1 / 2 | 0 / 2 | 0 / 2 | 0 / 2 |
+    | Browse, part | 4 / 2 | 0 / 2 | 1 / 1 | 1 / 1 | 1 / 1 |
+
+  - **Tried, and it failed. Do not repeat it:** `scroll-padding` on the scroll region (left = measured width of the fixed columns, right = the fade). Chromium often does not scroll for a control that is already partly in view, so many stay covered. And focus on a link in the fixed name column scrolls the table back to the left: on Strategies at 1440 it made 22 sideways moves in one pass instead of 2. At 1024 more controls were covered with it than without.
+  - **Fix direction, untried:** a focus handler on the scroll region that acts for keyboard focus only (`:focus-visible`), skips the fixed columns and the row notes, and scrolls the focused control clear of the name column, the fade, the filter bar and the phone bars. It needs the measured width of the name column, which `usePinnedStackOffsets` does not measure today.
+  - **Gate:** a browser test that tabs through the table and goes RED when a focused control is covered.
+  - **Closes when** no focused control is fully covered at 390, 768, 1024, 1440 and 1920, forwards and backwards, on all three tables, and the table does not jump back.

@@ -336,6 +336,8 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — /strategies merge
       if (res && res.status() >= 400) {
         throw new Error(`/strategies returned HTTP ${res.status()} — cannot run the list reflow row`);
       }
+      // The legend is folded (Phase 315); its definitions must wrap once it is open.
+      await page.locator("#strategies-legend-heading").click();
       await assertNoReflow(page, "#strategies-legend-heading");
     });
   }

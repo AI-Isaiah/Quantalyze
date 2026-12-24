@@ -244,6 +244,8 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/api/factsheet/\\[id\\]/pdf": CHROMIUM_BIN,
     "/api/factsheet/\\[id\\]/tearsheet.pdf": CHROMIUM_BIN,
+    // Phase 314: the link-preview card reads the brand fonts from disk.
+    "/api/og/factsheet/\\[id\\]": ["./assets/og-fonts/*.ttf"],
   },
   // Phase 221 SENTRYSCRUB2 / SCRB-02 (CONTEXT [DSN source]): inline the Sentry DSN
   // and the build's environment name for browser code. Evaluated once, at
@@ -331,8 +333,9 @@ const nextConfig: NextConfig = {
         destination: "/portfolio-pdf/:id",
         permanent: true,
       },
-      // Phase 195 TRIM (D-04), 2026-11-07: Decks is hidden until it works. NOT
-      // permanent (307): removing this rule restores the page.
+      // Phase 195 TRIM (D-04), 2026-11-07; page deleted in Phase 315: an old
+      // Decks link lands on Discovery. Lockstep with the manifest redirectFrom.
+      // 307, so no browser caches it if the path is ever used again.
       {
         source: "/decks",
         destination: "/discovery/crypto-sma",
@@ -471,8 +474,31 @@ const nextConfig: NextConfig = {
         // those are cross-origin and were already origin-only. The remaining
         // path-token channels are handled elsewhere: Plausible in
         // `src/app/PlausibleScript.tsx`, Sentry in `src/instrumentation.ts`.
+        //
+        // Phase 314: `X-Robots-Tag` covers what page metadata cannot (a redirect,
+        // a 404, a 500). Same value as `factsheet-share/gone/route.ts` sends.
         source: "/factsheet-share/:path*",
-        headers: [{ key: "Referrer-Policy", value: "no-referrer" }],
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        // Phase 314: the scenario lane carries its token in the path too, and
+        // its header and footer now link out of the page, so a click would send
+        // the token as `Referer`. Same two headers, same reasons.
+        source: "/scenario-share/:path*",
+        headers: [
+          { key: "Referrer-Policy", value: "no-referrer" },
+          { key: "X-Robots-Tag", value: "noindex, nofollow" },
+        ],
+      },
+      {
+        // Phase 314: the two factsheet PDFs are copies of a published factsheet.
+        // Search results lead to the page, which can be withdrawn; `/tearsheet`,
+        // the page one of them prints, is noindex already.
+        source: "/api/factsheet/:path*",
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
       },
     ];
     // Phase 164.9.4 (D-14): derive the configured Supabase origin into the

@@ -98,7 +98,9 @@ vi.mock("./ScenarioStub", () => ({
 // `onScenarioSaved` so the integration wiring is assertable: it exposes an
 // Open button (calls the registered handler) and a Save button (fires
 // onScenarioSaved → the host refetches the list).
-vi.mock("./components/ScenarioComposer", () => ({
+vi.mock("./components/ScenarioComposer", async () => {
+  const { useState } = await import("react");
+  return {
   ScenarioComposer: vi.fn(
     (props: {
       payload: Record<string, unknown>;
@@ -107,7 +109,9 @@ vi.mock("./components/ScenarioComposer", () => ({
       onRegisterOpen?: (open: (row: unknown) => void) => void;
       onScenarioSaved?: () => void;
     }) => {
+      const [opened, setOpened] = useState(false);
       props.onRegisterOpen?.((row) => {
+        setOpened(true);
         (
           globalThis as { __lastOpenedRow?: unknown }
         ).__lastOpenedRow = row;
@@ -120,6 +124,7 @@ vi.mock("./components/ScenarioComposer", () => ({
           data-has-register-open={props.onRegisterOpen ? "true" : "false"}
         >
           SCENARIO_COMPOSER_BODY
+          {opened && "OPENED_RESULT"}
           <button
             type="button"
             data-testid="composer-fire-saved"
@@ -131,7 +136,8 @@ vi.mock("./components/ScenarioComposer", () => ({
       );
     },
   ),
-}));
+  };
+});
 
 // Phase 23 / Plan 05 — the saved-scenarios list + compare panel mount adjacent
 // to the composer on the V2 scenario path. Mock both to marker stubs so this
@@ -140,6 +146,7 @@ vi.mock("./components/ScenarioComposer", () => ({
 vi.mock("./components/SavedScenariosList", () => ({
   SavedScenariosList: (props: {
     rows: unknown[];
+    onOpen?: (row: unknown) => void;
     onCompare?: (selection: { rows: unknown[]; includeLiveBook: boolean }) => void;
   }) => (
     <div
@@ -147,6 +154,9 @@ vi.mock("./components/SavedScenariosList", () => ({
       data-row-count={props.rows.length}
     >
       SAVED_SCENARIOS_LIST_BODY
+      <button type="button" onClick={() => props.onOpen?.({ id: "s1" })}>
+        fire-open
+      </button>
       <button
         type="button"
         data-testid="saved-list-fire-compare"
@@ -395,6 +405,28 @@ describe("AllocationsTabs — scenario panel v2 branching (Plan 06b Task 2)", ()
     // A composer save fires onScenarioSaved → the host refetches.
     fireEvent.click(screen.getByTestId("composer-fire-saved"));
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+  });
+
+  it("opening a saved scenario brings the composer above the list into view (Phase 315)", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async () => ({ ok: true, json: async () => [] }) as Response),
+    );
+    const scrolled: Element[] = [];
+    let resultOnPage = false;
+    Element.prototype.scrollIntoView = function (this: Element) {
+      scrolled.push(this);
+      resultOnPage = this.textContent?.includes("OPENED_RESULT") ?? false;
+    };
+    setSearchParams("tab=scenario");
+    render(<AllocationsTabs {...STUB_PROPS} />);
+    const composer = await screen.findByTestId("scenario-composer-body");
+    scrolled.length = 0;
+    fireEvent.click(screen.getByRole("button", { name: "fire-open" }));
+    expect(scrolled).toHaveLength(1);
+    expect(resultOnPage, "scrolled before the result was on the page").toBe(true);
+    expect(scrolled[0].contains(composer)).toBe(true);
+    expect(scrolled[0].contains(screen.getByTestId("saved-scenarios-list-body"))).toBe(false);
   });
 
   // -------------------------------------------------------------------------

@@ -1,5 +1,6 @@
 "use client";
 
+import type { AccountNote } from "@/lib/admin/shared-account";
 import { useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { Card } from "@/components/ui/Card";
@@ -66,6 +67,10 @@ export interface PendingStrategyRow {
   strategy_types: string[];
   created_at: string;
   user_id: string;
+  /** Which content this row shows; the approval sends it back (Phase 305). */
+  review_version: string;
+  /** D-54: who else has connected the account this strategy reads. For the admin only. Null: the check failed. */
+  account_note?: AccountNote | null;
   // 194.1 B12a: optional so a row from before the widened read still types; absent means the
   // asset class is unknown and the record is judged on the non-crypto basis, never a guess.
   asset_class?: string | null;
@@ -115,6 +120,16 @@ interface AdminTabsProps {
 export function AdminTabs({ introRequests, pendingStrategies, pendingAllocators, pendingManagers = [] }: AdminTabsProps) {
   const [tab, setTab] = useState<Tab>("Intro Requests");
 
+  // Actions that sent no mail, one line each. Held here because a tab unmounts
+  // when it is left and the refresh removes the row the note is about.
+  const [notes, setNotes] = useState<string[]>([]);
+  const noteNoMail: NoteNoMail = async (res, done, who) => {
+    const body = (await res.json().catch(() => ({}))) as { email_warning?: string };
+    if (body.email_warning) {
+      setNotes((prev) => [...prev, `${done}. No email went out, so tell ${who} yourself.`]);
+    }
+  };
+
   const pendingIntroCount = introRequests.filter((r) => r.status === "pending").length;
   const badgeCounts: Record<string, number> = {
     "Intro Requests": pendingIntroCount,
@@ -125,6 +140,13 @@ export function AdminTabs({ introRequests, pendingStrategies, pendingAllocators,
 
   return (
     <Tabs value={tab} onValueChange={(v) => setTab(v as Tab)}>
+      {notes.length > 0 && (
+        <div role="status" className="mb-3 space-y-1 rounded-md border border-accent/30 bg-accent/5 px-4 py-3">
+          {notes.map((note, i) => (
+            <p key={i} className="text-small text-text-primary">{note}</p>
+          ))}
+        </div>
+      )}
       <TabsList variant="underline" className="mb-6">
         {TABS.map((t) => (
           <TabsTrigger key={t} value={t} variant="underline">
@@ -139,16 +161,16 @@ export function AdminTabs({ introRequests, pendingStrategies, pendingAllocators,
       </TabsList>
 
       <TabsContent value="Intro Requests">
-        <IntroRequestsTab requests={introRequests} />
+        <IntroRequestsTab requests={introRequests} noteNoMail={noteNoMail} />
       </TabsContent>
       <TabsContent value="Strategy Review">
-        <StrategyReviewTab strategies={pendingStrategies} />
+        <StrategyReviewTab strategies={pendingStrategies} noteNoMail={noteNoMail} />
       </TabsContent>
       <TabsContent value="Allocators">
-        <AllocatorsTab allocators={pendingAllocators} />
+        <AllocatorsTab allocators={pendingAllocators} noteNoMail={noteNoMail} />
       </TabsContent>
       <TabsContent value="Managers">
-        <ManagersTab managers={pendingManagers} />
+        <ManagersTab managers={pendingManagers} noteNoMail={noteNoMail} />
       </TabsContent>
       <TabsContent value="Compute Jobs">
         <ComputeJobsTable />
@@ -156,6 +178,14 @@ export function AdminTabs({ introRequests, pendingStrategies, pendingAllocators,
     </Tabs>
   );
 }
+
+/** Who the admin has to tell, with the address, because the row is about to go. */
+function personToTell(name: string | null | undefined, email: string | null | undefined, fallback: string): string {
+  return name && email ? `${name} (${email})` : name || email || fallback;
+}
+
+/** Adds a note when an action's answer carries `email_warning`. */
+type NoteNoMail = (res: Response, done: string, who: string) => Promise<void>;
 
 type StatusFilter = "all" | "pending" | "intro_made" | "completed" | "declined";
 
@@ -167,7 +197,13 @@ const STATUS_FILTERS: { value: StatusFilter; label: string }[] = [
   { value: "declined", label: "Declined" },
 ];
 
-function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
+const INTRO_DONE = {
+  intro_made: "Intro made",
+  completed: "Intro completed",
+  declined: "Intro declined",
+} as const;
+
+function IntroRequestsTab({ requests, noteNoMail }: { requests: IntroRequestRow[]; noteNoMail: NoteNoMail }) {
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -184,6 +220,13 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
 
   const filtered = filter === "all" ? requests : requests.filter((r) => r.status === filter);
 
+  // The request changed since this page loaded: say so and load what it is now.
+  async function showConflict(res: Response) {
+    const { error: message } = (await res.json()) as { error: string };
+    setError(message);
+    router.refresh();
+  }
+
   async function handleAction(id: string, status: "intro_made" | "completed" | "declined", admin_note?: string) {
     setLoading(id);
     setError(null);
@@ -195,7 +238,10 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       });
+      if (res.status === 409) { await showConflict(res); return; }
       if (!res.ok) { setError("Action failed. Please try again."); return; }
+      const allocator = requests.find((r) => r.id === id)?.profiles;
+      await noteNoMail(res, INTRO_DONE[status], personToTell(allocator?.display_name, null, "the allocator"));
       setNoteId(null);
       setNoteText("");
       router.refresh();
@@ -214,7 +260,7 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
     <div className="space-y-4">
       {/* Summary counts */}
       <div className="flex gap-4 text-caption">
-        <span className="text-badge-market-neutral font-medium">{counts.pending} pending</span>
+        <span className={`font-medium ${counts.pending > 0 ? "text-warning" : "text-text-muted"}`}>{counts.pending} pending</span>
         <span className="text-accent font-medium">{counts.intro_made} intro made</span>
         <span className="text-positive font-medium">{counts.completed} completed</span>
         {counts.declined > 0 && <span className="text-negative font-medium">{counts.declined} declined</span>}
@@ -238,7 +284,7 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
         ))}
       </div>
 
-      {error && <p className="text-small text-negative">{error}</p>}
+      {error && !noteId && <p className="text-small text-negative">{error}</p>}
 
       {filtered.length === 0 ? (
         <Card className="text-center py-6 text-text-muted text-small">No requests with this status.</Card>
@@ -256,7 +302,7 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
             const status = r.status;
             return (
               <Card key={r.id}>
-                <div className="flex items-start justify-between">
+                <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                   <div>
                     <p className="text-small font-medium text-text-primary">
                       {profile?.display_name ?? "Unknown"} {profile?.company ? `(${profile.company})` : ""}
@@ -274,7 +320,7 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
                       {formatDay(r.created_at)}
                     </p>
                   </div>
-                  <div className="flex items-center gap-2 ml-4 shrink-0">
+                  <div className="flex flex-wrap items-center gap-2 sm:ml-4 sm:shrink-0">
                     <Badge label={status} type="status" />
                     {status === "pending" && (
                       <>
@@ -288,11 +334,11 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
                     )}
                     {status === "intro_made" && (
                       <Button size="sm" onClick={() => handleAction(r.id, "completed")} disabled={loading === r.id}>
-                        Mark Complete
+                        Mark complete
                       </Button>
                     )}
                     {(status === "pending" || status === "intro_made") && (
-                      <Button size="sm" variant="ghost" onClick={() => { setNoteId(r.id); setNoteText(r.admin_note ?? ""); }}>
+                      <Button size="sm" variant="ghost" onClick={() => { setError(null); setNoteId(r.id); setNoteText(r.admin_note ?? ""); }}>
                         Note
                       </Button>
                     )}
@@ -305,7 +351,7 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
       )}
 
       {/* Admin note modal */}
-      <Modal open={!!noteId} onClose={() => setNoteId(null)} title="Admin Note">
+      <Modal open={!!noteId} onClose={() => setNoteId(null)} title="Admin note">
         <Textarea
           value={noteText}
           onChange={(e) => setNoteText(e.target.value)}
@@ -313,12 +359,14 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
           placeholder="Internal note about this intro request..."
           className="mb-4"
         />
+        {error && <p className="mb-4 text-small text-negative">{error}</p>}
         <div className="flex justify-end gap-3">
           <Button variant="secondary" onClick={() => setNoteId(null)}>Cancel</Button>
           <Button
             onClick={async () => {
               if (!noteId) return;
               setLoading(noteId);
+              setError(null);
               try {
                 const res = await fetch("/api/admin/intro-request", {
                   method: "POST",
@@ -329,6 +377,7 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
                     admin_note: noteText,
                   }),
                 });
+                if (res.status === 409) { await showConflict(res); return; }
                 if (!res.ok) { setError("Failed to save note."); return; }
                 setNoteId(null);
                 setNoteText("");
@@ -341,7 +390,7 @@ function IntroRequestsTab({ requests }: { requests: IntroRequestRow[] }) {
             }}
             disabled={loading === noteId}
           >
-            Save Note
+            Save note
           </Button>
         </div>
       </Modal>
@@ -418,27 +467,46 @@ function sourceBadgeLabel(source: string | undefined): string {
   return strategySourceLabel(source ?? "legacy");
 }
 
-function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] }) {
+function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStrategyRow[]; noteNoMail: NoteNoMail }) {
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [rejectId, setRejectId] = useState<string | null>(null);
+  // The version the page showed when the window opened (Phase 305): the list can reload behind it.
+  const [rejectVersion, setRejectVersion] = useState<string | null>(null);
   const [rejectNote, setRejectNote] = useState("");
   const [error, setError] = useState<string | null>(null);
 
-  async function approve(id: string) {
+  async function noteOwner(res: Response, id: string, done: string) {
+    const s = strategies.find((row) => row.id === id);
+    await noteNoMail(
+      res,
+      `${s?.name ?? "Strategy"} ${done}`,
+      personToTell(s?.profiles?.display_name, s?.profiles?.email, "the manager"),
+    );
+  }
+
+  async function approve(row: PendingStrategyRow) {
+    const { id } = row;
     setLoading(id);
     setError(null);
     try {
       const res = await fetch("/api/admin/strategy-review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, action: "approve" }),
+        body: JSON.stringify({
+          id,
+          action: "approve",
+          // What this page shows. The approval is refused when either changed meanwhile (Phase 305).
+          review_version: row.review_version,
+          figures_computed_at: extractAnalytics(row.strategy_analytics)?.computed_at ?? null,
+        }),
       });
       if (!res.ok) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
         setError(data.error ?? "Approval failed.");
         return;
       }
+      await noteOwner(res, id, "approved");
       router.refresh();
     } catch {
       setError("Network error.");
@@ -455,7 +523,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
       const res = await fetch("/api/admin/strategy-review", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: rejectId, action: "reject", review_note: rejectNote }),
+        body: JSON.stringify({ id: rejectId, action: "reject", review_note: rejectNote, review_version: rejectVersion }),
       });
       if (!res.ok) {
         // M-0378: surface the server's rejection-specific reason (e.g. a
@@ -464,6 +532,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
         setError(data.error ?? "Rejection failed.");
         return;
       }
+      await noteOwner(res, rejectId, "sent back");
       setRejectId(null);
       setRejectNote("");
       router.refresh();
@@ -472,6 +541,15 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
     } finally {
       setLoading(null);
     }
+  }
+
+  const rejecting = strategies.find((s) => s.id === rejectId);
+
+  // The note is about one strategy, so it never outlives its window.
+  function closeReject() {
+    setRejectId(null);
+    setRejectNote("");
+    setError(null);
   }
 
   if (strategies.length === 0) {
@@ -484,7 +562,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
 
   return (
     <>
-      {error && (
+      {error && !rejectId && (
         <p className="text-small text-negative mb-3" role="alert">
           {error}
         </p>
@@ -516,7 +594,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
             source === "bybit";
           return (
             <Card key={s.id}>
-              <div className="flex items-start justify-between gap-4">
+              <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-small font-medium text-text-primary">
@@ -538,6 +616,24 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
                     profile={profile}
                     recency={computeRecency(analytics)}
                   />
+
+                  {s.account_note && s.account_note.others.length > 0 && (
+                    <p className="mt-2 text-caption text-text-secondary [overflow-wrap:anywhere]">
+                      The same exchange account is also connected by{" "}
+                      {s.account_note.others.map((name) => name ?? "a user without a name").join(", ")}
+                      . One person can have several logins.
+                    </p>
+                  )}
+                  {s.account_note === null && (
+                    <p className="mt-2 text-caption text-text-secondary">
+                      We could not check whether another user has connected this exchange account. Reload the page to try again.
+                    </p>
+                  )}
+                  {s.account_note?.unknown && (
+                    <p className="mt-2 text-caption text-text-secondary">
+                      The exchange account of a key is not on record, so other users of it may be missing here.
+                    </p>
+                  )}
 
                   <div className="mt-3 grid grid-cols-3 gap-3 border-t border-border pt-3">
                     <MetricCell
@@ -574,7 +670,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
                       </p>
                     )}
                 </div>
-                <div className="flex flex-col items-end gap-2">
+                <div className="flex flex-col gap-2 sm:items-end">
                   <a
                     href={buildFactsheetHref(s.id, { key: "admin" })}
                     className="text-micro text-text-muted underline-offset-4 hover:text-accent hover:underline"
@@ -586,7 +682,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
                   <div className="flex gap-2">
                     <Button
                       size="sm"
-                      onClick={() => approve(s.id)}
+                      onClick={() => approve(s)}
                       disabled={loading === s.id}
                     >
                       Approve
@@ -594,7 +690,7 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
                     <Button
                       size="sm"
                       variant="ghost"
-                      onClick={() => setRejectId(s.id)}
+                      onClick={() => { setError(null); setRejectId(s.id); setRejectVersion(s.review_version); }}
                     >
                       Reject
                     </Button>
@@ -605,20 +701,30 @@ function StrategyReviewTab({ strategies }: { strategies: PendingStrategyRow[] })
           );
         })}
       </div>
-      <Modal open={!!rejectId} onClose={() => setRejectId(null)} title="Reject Strategy">
-        <p className="text-small text-text-secondary mb-3">
-          The manager will see this feedback on their strategy page.
+      <Modal open={!!rejectId} onClose={closeReject} title="Reject strategy">
+        <p className="mb-3 whitespace-normal text-small text-text-secondary [overflow-wrap:anywhere]">
+          You are sending back{" "}
+          <span className="font-medium text-text-primary">
+            {rejecting?.name ?? "a strategy that left this list"}
+          </span>
+          . {personToTell(rejecting?.profiles?.display_name, rejecting?.profiles?.email, "The manager")}{" "}
+          will see this note on their strategy page.
         </p>
         <Textarea
-          label="Review Note"
+          label="Review note"
           value={rejectNote}
           onChange={(e) => setRejectNote(e.target.value)}
           rows={3}
           placeholder="What needs to change before approval?"
           className="mb-4"
         />
+        {error && (
+          <p className="mb-4 whitespace-normal text-small text-negative" role="alert">
+            {error}
+          </p>
+        )}
         <div className="flex justify-end gap-3">
-          <Button variant="secondary" onClick={() => setRejectId(null)}>
+          <Button variant="secondary" onClick={closeReject}>
             Cancel
           </Button>
           <Button variant="danger" onClick={reject} disabled={loading !== null}>
@@ -641,7 +747,7 @@ function MetricCell({ label, value }: { label: string; value: ReactNode }) {
   );
 }
 
-function AllocatorsTab({ allocators }: { allocators: PendingProfileRow[] }) {
+function AllocatorsTab({ allocators, noteNoMail }: { allocators: PendingProfileRow[]; noteNoMail: NoteNoMail }) {
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -656,6 +762,8 @@ function AllocatorsTab({ allocators }: { allocators: PendingProfileRow[] }) {
         body: JSON.stringify({ id }),
       });
       if (!res.ok) { setError("Approval failed."); return; }
+      const person = allocators.find((row) => row.id === id);
+      await noteNoMail(res, "Account approved", personToTell(person?.display_name, person?.email, "the allocator"));
       router.refresh();
     } catch { setError("Network error."); } finally { setLoading(null); }
   }
@@ -689,7 +797,7 @@ function AllocatorsTab({ allocators }: { allocators: PendingProfileRow[] }) {
 // component (rather than parameterising AllocatorsTab) so a future role-
 // specific UI change on one side (extra metadata column, badge, etc.)
 // does not require a feature flag — just change the relevant component.
-function ManagersTab({ managers }: { managers: PendingManagerRow[] }) {
+function ManagersTab({ managers, noteNoMail }: { managers: PendingManagerRow[]; noteNoMail: NoteNoMail }) {
   const router = useRouter();
   const [loading, setLoading] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -704,6 +812,8 @@ function ManagersTab({ managers }: { managers: PendingManagerRow[] }) {
         body: JSON.stringify({ id }),
       });
       if (!res.ok) { setError("Approval failed."); return; }
+      const person = managers.find((row) => row.id === id);
+      await noteNoMail(res, "Account approved", personToTell(person?.display_name, person?.email, "the manager"));
       router.refresh();
     } catch { setError("Network error."); } finally { setLoading(null); }
   }

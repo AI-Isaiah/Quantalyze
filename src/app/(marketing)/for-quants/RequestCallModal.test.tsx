@@ -81,6 +81,10 @@ describe("<RequestCallModal> honeypot (H-0270)", () => {
     expect(honeypot!.tabIndex).toBe(-1);
     // Password managers must not autofill it.
     expect(honeypot!.getAttribute("autocomplete")).toBe("off");
+    // autocomplete="off" alone does not stop password managers (D-56).
+    for (const name of ["data-1p-ignore", "data-bwignore", "data-lpignore", "data-form-type"]) {
+      expect(honeypot!.hasAttribute(name), name).toBe(true);
+    }
     // Wrapped in an aria-hidden container so screen readers skip it.
     expect(honeypot!.closest("[aria-hidden='true']")).not.toBeNull();
   });

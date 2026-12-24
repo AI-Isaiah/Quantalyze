@@ -1,7 +1,6 @@
 "use client";
 
-import { ResponsiveChartFrame } from "@/components/ResponsiveChartFrame";
-import { useBreakpoint } from "@/hooks/useBreakpoint";
+import { ResponsiveChartFrame, useChartWidth } from "@/components/ResponsiveChartFrame";
 import { estLabelWidth, fitBaselineY, fitTickLabel, fitXTickValues, niceStepValues } from "@/lib/chart-ticks";
 import { parseIsoDay } from "@/lib/factsheet/returns-unit";
 import { formatMonth } from "@/lib/utils";
@@ -33,12 +32,15 @@ export type StaticSeries = {
 
 const STROKE = { accent: "var(--color-accent)", secondary: "var(--color-text-secondary)" } as const;
 
-const VB_W = 880;
+const INITIAL_W = 880;
+const VB_H = 200;
+const FONT = 10;
+const MAX_X_TICKS = 6;
 const DAY_MS = 86_400_000;
 
 type Placed = { x: number; t: number; value: number };
 
-/** A coordinate at 2 places: enough for a 880-unit viewBox, and the same string on the server and in the browser. */
+/** A coordinate at 2 places: enough for a drawing in CSS px, and the same string on the server and in the browser. */
 const r2 = (n: number): number => Math.round(n * 100) / 100;
 
 /** The months whose first day falls inside `[t0, t1]`, as UTC midnight timestamps. */
@@ -80,10 +82,7 @@ export function StaticSeriesChart({
   yFromZero?: boolean;
   ariaLabel: string;
 }) {
-  const isMobile = useBreakpoint() === "mobile";
-  const VB_H = isMobile ? 280 : 200;
-  const font = isMobile ? 16 : 10;
-  const maxXTicks = isMobile ? 3 : 6;
+  const { ref, width } = useChartWidth(INITIAL_W);
 
   // Date-ordered, real-day points only.
   const dated = series.map((s) => ({
@@ -108,13 +107,13 @@ export function StaticSeriesChart({
   const yTicks = niceStepValues(lo, hi, 4, 6).filter((v) => v >= lo && v <= hi);
   const yLabels = yTicks.map((v) => ({ value: v, label: formatY(v) }));
 
-  const PAD_TOP = Math.ceil(font * 1.05) + 2;
-  const PAD_BOTTOM = font + 14;
+  const PAD_TOP = Math.ceil(FONT * 1.05) + 2;
+  const PAD_BOTTOM = FONT + 14;
   const PAD_RIGHT = 16;
-  const widest = Math.max(0, ...yLabels.map((l) => estLabelWidth(l.label, font)));
+  const widest = Math.max(0, ...yLabels.map((l) => estLabelWidth(l.label, FONT)));
   const PAD_LEFT = Math.ceil(widest) + 14;
   const plotL = PAD_LEFT;
-  const plotR = VB_W - PAD_RIGHT;
+  const plotR = width - PAD_RIGHT;
   const plotT = PAD_TOP;
   const plotB = VB_H - PAD_BOTTOM;
   const spanT = t1 - t0 || DAY_MS;
@@ -130,14 +129,14 @@ export function StaticSeriesChart({
   const starts = monthStarts(t0, t1);
   const xTickTimes = starts.length > 0 ? starts : [t0];
   const xLabelOf = (t: number) => formatMonth(new Date(t).toISOString());
-  const widestX = Math.max(...xTickTimes.map((t) => estLabelWidth(xLabelOf(t), font)));
-  const xTicks = fitXTickValues(capEvenly(xTickTimes, maxXTicks), widestX, plotL, plotR, VB_W);
+  const widestX = Math.max(...xTickTimes.map((t) => estLabelWidth(xLabelOf(t), FONT)));
+  const xTicks = fitXTickValues(capEvenly(xTickTimes, MAX_X_TICKS), widestX, plotL, plotR, width);
   const startAnchored = starts.length === 0;
 
   const hasZeroLine = lo < 0 && hi > 0;
 
   return (
-    <ResponsiveChartFrame width={VB_W} height={VB_H} role="img" aria-label={ariaLabel} data-testid="static-series-chart">
+    <ResponsiveChartFrame ref={ref} width={width} height={VB_H} atWidth role="img" aria-label={ariaLabel} data-testid="static-series-chart">
       {/* Axis line */}
       <line x1={plotL} y1={plotB} x2={plotR} y2={plotB} stroke="var(--color-border)" strokeWidth={1} />
       {hasZeroLine && (
@@ -147,9 +146,9 @@ export function StaticSeriesChart({
         <text
           key={value}
           x={plotL - 6}
-          y={Y(value) + font / 3}
+          y={Y(value) + FONT / 3}
           textAnchor="end"
-          fontSize={font}
+          fontSize={FONT}
           fontFamily="var(--font-mono)"
           fill="var(--color-text-muted)"
         >
@@ -160,14 +159,14 @@ export function StaticSeriesChart({
         const label = xLabelOf(t);
         const fitted = startAnchored
           ? { x: X(t), textAnchor: "start" as const }
-          : fitTickLabel(X(t), label, font, 0, VB_W);
+          : fitTickLabel(X(t), label, FONT, 0, width);
         return (
           <text
             key={t}
             x={fitted.x}
-            y={fitBaselineY(plotB + font + 6, font)}
+            y={fitBaselineY(plotB + FONT + 6, FONT)}
             textAnchor={fitted.textAnchor}
-            fontSize={font}
+            fontSize={FONT}
             fontFamily="var(--font-mono)"
             fill="var(--color-text-muted)"
           >

@@ -1197,7 +1197,12 @@ describe("lint-sql-gates: the CI invocation (mode identity)", () => {
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, plan 04): 134 -> 135, the NEW test_read_strategy_dollar_figures.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `lint-sql-gates: scanned 135 file(s); 0 finding(s), 0 measure-fail(s), 0 allowlist error(s).`; the failing assertion read `expected 'lint-sql-gates: scanned 135 file(s); …' to match /scanned 134 file/`.
     // ⭐ CURRENCY 2026-12-20 (Phase 297 DOLLARREAD, PR-3, plan 16): 135 -> 136, the NEW test_authenticated_dollar_columns_revoke.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `lint-sql-gates: scanned 136 file(s); 0 finding(s), 0 measure-fail(s), 0 allowlist error(s).`
     // ⭐ CURRENCY 2026-12-21 (Phase 294 KEYREMOVAL, plan 08): 136 -> 138, the NEW test_key_lifecycle_recompute.sql and test_key_lifecycle_tombstone.sql. MEASURED: `node scripts/lint-sql-gates.mjs` printed `lint-sql-gates: scanned 138 file(s); 0 finding(s), 0 measure-fail(s), 0 allowlist error(s).`; the failing assertion read `expected 'lint-sql-gates: scanned 138 file(s); …' to match /scanned 136 file/`.
-    expect(res.out).toMatch(/scanned 138 file/);
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261223010000_tighten_direct_database_access.sql): 138 -> 139, the NEW test_direct_database_access.sql.
+    // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 139 -> 140, the NEW test_profiles_and_strategy_references.sql.
+    // MOVED 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql), 140 -> 141: supabase/tests/test_key_link_race.sql joined the corpus.
+    // MOVED 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030), 141 -> 142: supabase/tests/test_strategy_owner_limits.sql joined the corpus.
+    // MOVED 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql), 142 -> 143: supabase/tests/test_internal_columns_and_unused_rules.sql.
+    expect(res.out).toMatch(/scanned 143 file/);
     expect(res.status, res.out).toBe(0);
   });
 

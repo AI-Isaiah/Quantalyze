@@ -382,4 +382,12 @@ describe("[292 FX-04] OpenPositionsTable Quantity cell carries the stored unit",
     );
     expect(within(container.querySelector("thead")!).getAllByRole("columnheader")).toHaveLength(7);
   });
+
+  it("says that there are more columns, and only while there are rows", () => {
+    // Phase 315: on a phone the table stopped at Quantity and nothing said P&L follows.
+    const { container, rerender } = render(<OpenPositionsTable rows={[makeRow()]} />);
+    expect(container.textContent).toContain("Scroll for more columns");
+    rerender(<OpenPositionsTable rows={[]} />);
+    expect(container.textContent).not.toContain("Scroll for more columns");
+  });
 });

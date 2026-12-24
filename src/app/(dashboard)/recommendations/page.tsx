@@ -28,6 +28,7 @@ import {
 } from "@/lib/figure-record-scalars";
 import { withPublishedOnly } from "@/lib/visibility";
 import type { AllocatorOwnPreferences } from "@/lib/preferences";
+import { FLAG_COMPOSITE_THRESHOLD } from "@/app/(dashboard)/allocations/lib/flag-threshold";
 
 export const metadata: Metadata = { title: "Recommendations" };
 
@@ -230,14 +231,14 @@ export default async function RecommendationsPage() {
     analytics_computed_at: string | null;
   }
 
-  const recRows = (recsResult.data ?? []) as RecommendationRow[];
+  let recRows = (recsResult.data ?? []) as RecommendationRow[];
 
   // STALE-01 — the RPC's `LEFT JOIN strategy_analytics` carries NO status
   // predicate and its RETURNS TABLE does not project `computation_status`, so
   // `cagr` / `sharpe` / `max_drawdown` arrive here with no way to tell a
   // finished run's figures from the ones a `failed` run left behind. These are
-  // OTHER managers' published strategies, ranked and captioned "Strong fit for
-  // your current mandate" — the numbers are the evidence for a recommendation.
+  // OTHER managers' published strategies, ranked as a fit for this allocator —
+  // the numbers are the evidence for a recommendation.
   //
   // WHY THE GATE IS HERE AND NOT IN THE RPC (deliberate, see the fix's report):
   // widening the RETURNS TABLE means DROP + CREATE (Postgres refuses to change
@@ -352,14 +353,17 @@ export default async function RecommendationsPage() {
       for (const r of (classRows ?? []) as Array<{ id: string; asset_class: string | null }>) {
         assetClassById.set(r.id, r.asset_class ?? null);
       }
-      // A missing row (RLS or the published filter hid it, or the id is gone) is never
-      // read as a default class: either default would let the wrong minimum decide.
-      const missing = recIds.filter((id) => !assetClassById.has(id));
-      if (missing.length > 0) {
-        console.error(
-          "[recommendations] strategies asset_class read returned no row for:",
-          missing.join(", "),
+      // 311 D-07: the batch is up to a day old and the RPC has no status filter, so a
+      // strategy archived since then is still in it, and its factsheet is a 404. This
+      // published-only read SUCCEEDED, so an id it did not return is not published:
+      // the card is dropped. A failed read (above) proves nothing and drops nobody.
+      const unlisted = recIds.filter((id) => !assetClassById.has(id));
+      if (unlisted.length > 0) {
+        console.warn(
+          "[recommendations] dropped candidates that are no longer published:",
+          unlisted.join(", "),
         );
+        recRows = recRows.filter((r) => assetClassById.has(r.strategy_id));
       }
     }
   }
@@ -388,7 +392,7 @@ export default async function RecommendationsPage() {
       figure_state: FigureState;
       record: FigureRecord;
     };
-  }> = recRows.map((row) => {
+  }> = recRows.map((row, index) => {
     const computed = computedById.get(row.strategy_id) === true;
     // `.has`, never a `?? "crypto"` / `?? "traditional"` fallback (see above).
     const classKnown = assetClassReadOk && assetClassById.has(row.strategy_id);
@@ -401,7 +405,8 @@ export default async function RecommendationsPage() {
     return {
       id: row.id,
       strategy_id: row.strategy_id,
-      rank: row.rank,
+      // The place in THIS list, so a dropped candidate leaves no gap. The RPC orders by rank.
+      rank: index + 1,
       score: row.score,
       reasons: row.reasons ?? [],
       analytics_updating: updatingById.get(row.strategy_id) ?? false,
@@ -438,7 +443,7 @@ export default async function RecommendationsPage() {
         title="Recommendations"
         description={
           mandateState === "set"
-            ? "Top 3 strategies that fit your mandate. Updated daily."
+            ? "The closest matches to your mandate, up to 3. Updated daily."
             : mandateState === "unset"
               ? "Strategies from the daily match engine. Set your mandate to see yours."
               : "Strategies from the daily match engine."
@@ -483,6 +488,8 @@ export default async function RecommendationsPage() {
             </li>
           ))}
         </ol>
+      ) : (recsResult.data ?? []).length > 0 ? (
+        <AllUnlistedState />
       ) : rpcFailed ? (
         <RecommendationsLoadErrorState />
       ) : !batch ? (
@@ -582,6 +589,34 @@ function NoCandidatesState() {
   );
 }
 
+// 311 D-07: the batch DID match strategies, and none of them is published any more.
+// "None matched your mandate, try relaxing it" would be false advice.
+function AllUnlistedState() {
+  return (
+    <Card className="p-8 text-center">
+      <h2 className="text-lg font-semibold text-text-primary">
+        No current recommendations
+      </h2>
+      <p className="mt-2 text-sm text-text-secondary max-w-md mx-auto">
+        The strategies in your latest batch are no longer listed. The match
+        engine recomputes recommendations once a day.
+      </p>
+    </Card>
+  );
+}
+
+/**
+ * 311 D-06: what a card says when the engine wrote no reason. The wording follows the
+ * 0..100 score, cut at the one threshold this repo already applies to it. Neither arm says
+ * the strategy FITS: a long record alone can lift a score over the cut, so only the place
+ * in the list is claimed.
+ */
+function fallbackReason(score: number): string {
+  return score >= FLAG_COMPOSITE_THRESHOLD
+    ? "Among the closest matches for you."
+    : "Among the closest matches available, but a weak fit.";
+}
+
 function RecommendationCard({
   candidate,
 }: {
@@ -606,8 +641,8 @@ function RecommendationCard({
     };
   };
 }) {
-  const { rank, reasons, strategy, analytics_updating } = candidate;
-  const primaryReason = reasons[0] ?? "Strong fit for your current mandate.";
+  const { rank, score, reasons, strategy, analytics_updating } = candidate;
+  const primaryReason = reasons[0] ?? fallbackReason(score);
   const categoryName = strategy.category_slug
     ? (DISCOVERY_CATEGORIES.find((c) => c.slug === strategy.category_slug)?.name ??
       strategy.category_slug)
@@ -617,9 +652,10 @@ function RecommendationCard({
 
   return (
     <Card>
-      <div className="flex items-start justify-between gap-6">
-        <div className="min-w-0 flex-1">
-          <div className="flex items-center gap-3">
+      {/* 311 D-13: under `sm` the button is its own row below the text, never over it. */}
+      <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between sm:gap-6">
+        <div className="min-w-0 sm:flex-1">
+          <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <span className="font-mono text-xs font-medium text-text-muted">
               #{rank}
             </span>
@@ -651,7 +687,7 @@ function RecommendationCard({
               {strategy.description}
             </p>
           )}
-          <div className="mt-3 flex items-center gap-4 text-xs">
+          <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
             <Metric
               label={<Term k="cagr">CAGR</Term>}
               value={annualizedCell(

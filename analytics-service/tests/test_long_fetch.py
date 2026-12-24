@@ -149,7 +149,8 @@ async def test_drain_unified_claim_runs_pipeline():
 
 
 @pytest.mark.asyncio
-async def test_long_fetch_resolves_stored_credentials_when_absent() -> None:
+@pytest.mark.parametrize("flow_type", ["onboard", "resync"])
+async def test_long_fetch_resolves_stored_credentials_when_absent(flow_type: str) -> None:
     """Bug #2 regression (2026-05-27): queued resync/onboard arrive with NO
     credentials in context (the /process-key enqueue never forwards context), so
     the handler must resolve the stored key server-side via
@@ -167,7 +168,7 @@ async def test_long_fetch_resolves_stored_credentials_when_absent() -> None:
             "unified_backbone_at_claim": "true",
             "verification_id": "v-creds",
             "source": "okx",
-            "flow_type": "resync",
+            "flow_type": flow_type,
             "correlation_id": "cid-creds",
             "context": {"strategy_id": "s-creds"},  # NO api_key / api_secret
         },
@@ -177,6 +178,7 @@ async def test_long_fetch_resolves_stored_credentials_when_absent() -> None:
 
     async def _capture_validate(req):
         captured["ctx"] = dict(req.context)
+        captured["stored_key"] = req.stored_key
         return ValidationResult(
             valid=True, read_only=True, error_code=None,
             human_message=None, debug_context={},
@@ -215,10 +217,20 @@ async def test_long_fetch_resolves_stored_credentials_when_absent() -> None:
         result = await run_process_key_long_job(job)
 
     assert result.outcome == DispatchOutcome.DONE
+    # Both flows re-check a key that is already stored, so an odd permission
+    # answer must not be able to fail the strategy it feeds.
+    assert captured["stored_key"] is True
     # The decrypted STORED credentials (not request-body creds) must reach validate.
     assert captured["ctx"]["api_key"] == "RESOLVED_KEY"
     assert captured["ctx"]["api_secret"] == "RESOLVED_SECRET"
     assert captured["ctx"]["passphrase"] == "RESOLVED_PASS"
+    # Phase 305: the status step runs and carries no credential copy.
+    metadata_by_status = {
+        c.args[1]["p_new_status"]: c.args[1]["p_metadata"]
+        for c in sb.rpc.call_args_list
+        if c.args[0] == "transition_strategy_verification"
+    }
+    assert metadata_by_status["encrypted"] == {}
 
 
 @pytest.mark.asyncio

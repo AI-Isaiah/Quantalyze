@@ -4,6 +4,16 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isAdminUser } from "@/lib/admin";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { DataPanel } from "@/components/ui/DataPanel";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from "@/components/ui/Table";
 import { scrubPii } from "@/lib/admin/pii-scrub";
 import { formatDayTime, formatNumber, formatPercent } from "@/lib/utils";
 import { introSnapshotStatusLabel, introSourceLabel } from "@/lib/display-labels";
@@ -113,13 +123,19 @@ export default async function AdminIntrosPage() {
   const admin = createAdminClient();
 
   // Pull recent contact_requests; cap to 200 to keep the page bounded.
-  const { data: requestsRaw } = await admin
+  const { data: requestsRaw, error: requestsError } = await admin
     .from("contact_requests")
     .select(
       "id, created_at, status, source, replacement_for, snapshot_status, allocator_id, strategy_id, message, mandate_context, portfolio_snapshot",
     )
     .order("created_at", { ascending: false })
     .limit(200);
+
+  // A failed read must not render as "No intro requests yet".
+  if (requestsError) {
+    console.error("[admin/intros] requests query failed", requestsError);
+    throw new Error("intro requests query failed");
+  }
 
   const rows = (requestsRaw ?? []) as ContactRequestRow[];
 
@@ -139,12 +155,19 @@ export default async function AdminIntrosPage() {
           .from("profiles")
           .select("id, display_name, email, company")
           .in("id", allocatorIds)
-      : Promise.resolve({ data: [] as Array<{ id: string; display_name: string | null; email: string | null; company: string | null }> }),
+      : Promise.resolve({ data: [] as Array<{ id: string; display_name: string | null; email: string | null; company: string | null }>, error: null }),
     strategyIds.length > 0
       ? admin.from("strategies").select("id, name").in("id", strategyIds)
-      : Promise.resolve({ data: [] as StrategyRef[] }),
+      : Promise.resolve({ data: [] as StrategyRef[], error: null }),
   ]);
 
+  if (profilesRes.error || strategiesRes.error) {
+    console.error("[admin/intros] names query failed", {
+      profiles: profilesRes.error,
+      strategies: strategiesRes.error,
+    });
+    throw new Error("intro request names query failed");
+  }
   const profiles = profilesRes.data ?? [];
   const strategies = (strategiesRes.data ?? []) as StrategyRef[];
 
@@ -159,36 +182,22 @@ export default async function AdminIntrosPage() {
       />
 
       {rows.length === 0 ? (
-        <p className="text-small text-text-muted">No intro requests yet.</p>
+        <DataPanel>
+          <p className="text-small text-text-secondary">No intro requests yet.</p>
+        </DataPanel>
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full text-small">
-            <thead>
-              <tr className="border-b border-border text-left">
-                <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                  When
-                </th>
-                <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                  Allocator
-                </th>
-                <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                  Strategy
-                </th>
-                <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                  Source
-                </th>
-                <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                  Replaces
-                </th>
-                <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                  Snapshot
-                </th>
-                <th className="py-2 font-medium text-text-muted text-caption uppercase tracking-wider">
-                  Top/Bottom 3
-                </th>
-              </tr>
-            </thead>
-            <tbody>
+        <DataPanel flush>
+          <ResponsiveTable label="Intro requests">
+            <Table aria-label="Intro requests">
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Allocator</TableHeaderCell>
+                  <TableHeaderCell>Strategy</TableHeaderCell>
+                  <TableHeaderCell>Snapshot</TableHeaderCell>
+                  <TableHeaderCell>Top and bottom 3</TableHeaderCell>
+                </tr>
+              </TableHead>
+              <TableBody>
               {rows.map((row) => {
                 const profile = profileMap.get(row.allocator_id);
                 const allocatorLabel =
@@ -220,32 +229,29 @@ export default async function AdminIntrosPage() {
                 const snapshotStatus = row.snapshot_status ?? "ready";
 
                 return (
-                  <tr key={row.id} className="border-b border-border/60 align-top">
-                    <td className="py-3 pr-4 font-metric text-caption tabular-nums text-text-secondary whitespace-nowrap">
-                      {createdAtLabel}
-                    </td>
-                    <td className="py-3 pr-4 text-text-primary">
-                      <div>{allocatorLabel}</div>
+                  <TableRow key={row.id}>
+                    {/* Who, when and for what come first, so a phone shows them without scrolling. */}
+                    <TableCell className="min-w-40 align-top [overflow-wrap:anywhere]">
+                      <p>{allocatorLabel}</p>
                       {profile?.email && profile.email !== allocatorLabel && (
-                        <div className="text-caption text-text-muted">{profile.email}</div>
+                        <p className="text-caption text-text-muted">{profile.email}</p>
                       )}
-                    </td>
-                    <td className="py-3 pr-4 text-text-primary">{strategyName}</td>
-                    <td className="py-3 pr-4">
-                      <span
-                        className={
-                          source === "bridge"
-                            ? "text-accent text-caption uppercase tracking-wider"
-                            : "text-text-muted text-caption uppercase tracking-wider"
-                        }
+                      <p className="mt-1 text-caption text-text-muted whitespace-nowrap">
+                        {createdAtLabel}
+                      </p>
+                    </TableCell>
+                    <TableCell className="min-w-36 align-top [overflow-wrap:anywhere]">
+                      <p>{strategyName}</p>
+                      <p
+                        className={`text-caption ${source === "bridge" ? "text-accent" : "text-text-muted"}`}
                       >
                         {introSourceLabel(source)}
-                      </span>
-                    </td>
-                    <td className="py-3 pr-4 text-caption text-text-secondary">
-                      {replacementName ?? "—"}
-                    </td>
-                    <td className="py-3 pr-4">
+                      </p>
+                      {replacementName && (
+                        <p className="text-caption text-text-secondary">Replaces {replacementName}</p>
+                      )}
+                    </TableCell>
+                    <TableCell className="align-top whitespace-nowrap">
                       <div className="space-y-0.5 text-caption">
                         <div className="text-micro uppercase tracking-wider text-text-muted">
                           {introSnapshotStatusLabel(snapshotStatus)}
@@ -260,22 +266,23 @@ export default async function AdminIntrosPage() {
                           HHI {formatNumber(concentration)}
                         </div>
                         <div className="text-text-secondary font-metric tabular-nums">
-                          Alerts 7d {alerts7d ?? 0}
+                          Alerts 7d {alerts7d ?? "—"}
                         </div>
                       </div>
-                    </td>
-                    <td className="py-3">
+                    </TableCell>
+                    <TableCell className="align-top">
                       <div className="flex gap-6">
                         <SnapshotMiniTable title="Top 3" rows={top3} />
                         <SnapshotMiniTable title="Bottom 3" rows={bottom3} />
                       </div>
-                    </td>
-                  </tr>
+                    </TableCell>
+                  </TableRow>
                 );
               })}
-            </tbody>
-          </table>
-        </div>
+              </TableBody>
+            </Table>
+          </ResponsiveTable>
+        </DataPanel>
       )}
     </>
   );

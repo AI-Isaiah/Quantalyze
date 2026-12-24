@@ -11,13 +11,13 @@ import { LiveRegion } from "@/components/ui/LiveRegion";
 import { isValidDollar } from "@/lib/dollar-validation";
 import { formatKeyError, type WizardErrorCode } from "@/lib/wizardErrors";
 import {
+  DISCOVERY_CATEGORIES,
   STRATEGY_NAMES,
   STRATEGY_TYPES,
   SUBTYPES,
   MARKETS,
 } from "@/lib/constants";
 import {
-  isCryptoExchange,
   MAGNITUDE_CAPS,
   WIZARD_EXCHANGES,
   canonicalizeWizardExchange,
@@ -324,6 +324,8 @@ export interface MetadataDraft {
   name: string | null;
   description: string;
   categoryId: string | null;
+  /** The chosen category's name, for the Review recap only; never sent anywhere. */
+  categoryName?: string;
   strategyTypes: string[];
   subtypes: string[];
   markets: string[];
@@ -333,10 +335,12 @@ export interface MetadataDraft {
   maxCapacity: string;
   /**
    * #597 — asset class ('crypto' | 'traditional') driving Sharpe/Sortino/vol
-   * annualization (√365 crypto / √252 traditional). Defaults from the detected
-   * exchange (every supported exchange is crypto today) and is user-editable.
+   * annualization (√365 crypto / √252 traditional). Fixed by the connected
+   * key; on a CSV it follows the category until the user picks one (311 D-11).
    */
   assetClass: string;
+  /** The user chose `assetClass` themselves. Wizard state only, never sent (311 D-11). */
+  assetClassPicked?: boolean;
   /**
    * Phase 150 / OWN-03 — whose capital sits behind this key. Present ONLY when
    * the capital question rendered (allocator sessions). Absent on every path
@@ -344,6 +348,25 @@ export interface MetadataDraft {
    * non-allocatable, so the un-asked case degrades to the safe state.
    */
   capitalOwnership?: CapitalOwnership;
+}
+
+/** The two day bases, in the words the picker and the Review recap share. */
+export const ASSET_CLASS_LABELS: Record<string, string> = {
+  crypto: "Crypto (annualize ×√365)",
+  traditional: "Traditional / equities · FX (annualize ×√252)",
+};
+
+/**
+ * 311 D-11 — the day basis a discovery category implies: a "Digital Assets" category trades
+ * 365 days a year, anything else (an unknown slug included) is weekday, 252. CFD sits in
+ * that group but is 252, like every CFD venue (`assetClassForExchange`).
+ */
+function assetClassOfCategory(slug: string | undefined): "crypto" | "traditional" {
+  return DISCOVERY_CATEGORIES.some(
+    (c) => c.slug === slug && c.slug !== "cfd" && c.group === "Digital Assets",
+  )
+    ? "crypto"
+    : "traditional";
 }
 
 export interface MetadataStepProps {
@@ -355,6 +378,9 @@ export interface MetadataStepProps {
   detectedMarkets: string[];
   /** Exchange selected at Step 1. */
   detectedExchange: string | null;
+  /** The class the server will store for the connected key(s), whatever this form says.
+   *  Null when the form decides it (CSV). */
+  serverAssetClass: "crypto" | "traditional" | null;
   /**
    * Phase 150 / OWN-03 (D-01, D-07) — render the capital question. This is a
    * RENDER condition, not an authorization one: it is derived from the wizard's
@@ -392,6 +418,7 @@ export function MetadataStep({
   initial,
   detectedMarkets,
   detectedExchange,
+  serverAssetClass,
   showCapitalQuestion = false,
   serverFieldError = null,
   onComplete,
@@ -402,7 +429,7 @@ export function MetadataStep({
   const [categoryId, setCategoryId] = useState<string | null>(
     initial?.categoryId ?? null,
   );
-  const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [categories, setCategories] = useState<{ id: string; name: string; slug: string }[]>([]);
   // WR-04 (Phase 53) — gate the empty-category hint on a SETTLED fetch so the
   // honest "no categories yet" block does not flash during the initial load
   // (and is distinguishable from the categoryLoadError failure path, which
@@ -443,17 +470,22 @@ export function MetadataStep({
   );
   const [aum, setAum] = useState<string>(initial?.aum ?? "");
   const [maxCapacity, setMaxCapacity] = useState<string>(initial?.maxCapacity ?? "");
-  // #597 — asset class drives annualization (√365 crypto / √252 traditional).
-  // A detected crypto exchange LOCKS the class to 'crypto' (every supported
-  // exchange is a crypto venue; finalize-wizard force-derives the same, so an
-  // editable picker here would lie). This must win over `initial` — a resumed
-  // broker draft carries the DB's NOT NULL DEFAULT 'traditional', and letting
-  // that stale default short-circuit the detection would silently annualize a
-  // crypto strategy on √252. CSV/unknown flows keep the editable picker.
-  const assetClassLocked = isCryptoExchange(detectedExchange);
-  const [assetClass, setAssetClass] = useState<string>(
-    assetClassLocked ? "crypto" : (initial?.assetClass ?? "traditional"),
+  // #597 — asset class drives annualization (√365 crypto / √252 traditional). With a
+  // connected key the server decides it (`serverAssetClass`) and ignores this form, so an
+  // editable picker would lie: the select is locked to that value. It must win over
+  // `initial`, because a resumed draft can carry the DB's NOT NULL DEFAULT 'traditional'.
+  const assetClassLocked = serverAssetClass !== null;
+  // 311 D-11 — the class the user picked themselves, null until they do. The draft carries
+  // the fact across Review: a pick equal to its category's class looks like no pick.
+  const [pickedAssetClass, setPickedAssetClass] = useState<string | null>(
+    initial?.assetClassPicked ? initial.assetClass : null,
   );
+  const category = categories.find((c) => c.id === categoryId);
+  // An untouched class follows the category, once the list has loaded.
+  const assetClass =
+    serverAssetClass ??
+    pickedAssetClass ??
+    (category ? assetClassOfCategory(category.slug) : (initial?.assetClass ?? "traditional"));
   // Phase 150 / OWN-03 (D-01) — the capital question is DEFAULTED to
   // team-review, never null. A user who never touches it submits as
   // team-review, which is behaviour-compatible with the pre-Phase-150 wizard
@@ -661,7 +693,7 @@ export function MetadataStep({
         const supabase = createClient();
         const { data, error } = await supabase
           .from("discovery_categories")
-          .select("id, name")
+          .select("id, name, slug")
           .order("sort_order");
         if (cancelled) return;
         if (error) {
@@ -806,7 +838,12 @@ export function MetadataStep({
     const code = fieldErrors[id];
     if (!code) return undefined;
     if (!(blurredFields[id] || submitAttempted)) return undefined;
-    if (id === "category" && categoryHasNoOptions) return undefined;
+    if (id === "category" && categoryHasNoOptions) {
+      // Phase 315: a press while the list was loading was refused with nothing beside the field.
+      return submitAttempted && !categoriesLoaded && !categoryLoadError
+        ? "The categories are still loading. Press the button again in a moment."
+        : undefined;
+    }
     // `charCount` belongs to the description bounds alone — `formatKeyError`
     // appends the "you have {n}" tail only for those two codes, and only when
     // it is given a count, so passing it elsewhere would be inert noise.
@@ -867,6 +904,7 @@ export function MetadataStep({
       name,
       description,
       categoryId,
+      categoryName: category?.name ?? initial?.categoryName,
       strategyTypes,
       subtypes,
       markets,
@@ -881,6 +919,7 @@ export function MetadataStep({
       aum,
       maxCapacity,
       assetClass,
+      ...(pickedAssetClass !== null ? { assetClassPicked: true } : {}),
       // OWN-03: spread the mark in ONLY when the question rendered, so paths
       // that never asked emit an ABSENT key rather than a defaulted one. The
       // route treats absence as "do not write", leaving the column NULL —
@@ -892,8 +931,7 @@ export function MetadataStep({
 
   // #597 — asset class drives Sharpe/Sortino/volatility annualization
   // (crypto trades 7 days/week → √365; traditional markets weekdays → √252).
-  // Locked to 'crypto' when a crypto exchange is detected (finalize-wizard
-  // force-derives the same); editable for CSV / multi-asset strategies.
+  // Locked with a connected key (finalize-wizard derives the same); editable on a CSV.
   //
   // OWN-03 (Pitfall 4) — declared once here because it renders in one of TWO
   // places depending on `assetClassLocked`; see the placement branch below.
@@ -906,14 +944,11 @@ export function MetadataStep({
           : "Asset class"
       }
       options={[
-        { value: "crypto", label: "Crypto (annualize ×√365)" },
-        {
-          value: "traditional",
-          label: "Traditional / equities · FX (annualize ×√252)",
-        },
+        { value: "crypto", label: ASSET_CLASS_LABELS.crypto },
+        { value: "traditional", label: ASSET_CLASS_LABELS.traditional },
       ]}
       value={assetClass}
-      onChange={(e) => setAssetClass(e.target.value)}
+      onChange={(e) => setPickedAssetClass(e.target.value)}
       disabled={assetClassLocked}
     />
   );
@@ -1092,9 +1127,9 @@ export function MetadataStep({
           </p>
         )}
 
-        {/* OWN-03 (Pitfall 4) — HOISTED when editable. On the CSV /
-            unknown-exchange path this select is live and defaults to
-            'traditional', i.e. √252. Annualizing a crypto book on √252
+        {/* OWN-03 (Pitfall 4) — HOISTED when editable. On the CSV
+            path this select is live and follows the
+            category until the user picks. Annualizing a crypto book on √252
             inflates Sharpe, so the one control whose wrong default silently
             corrupts the money math must never hide behind a collapsed
             disclosure. When it is LOCKED it is disabled and the server
@@ -1274,7 +1309,7 @@ export function MetadataStep({
               entirely. ⛔ Do not reintroduce it, and do not substitute
               `aria-disabled` — that is the same dead end with better a11y
               paperwork. */}
-          <Button type="submit">Review and submit</Button>
+          <Button type="submit">Continue to review</Button>
         </div>
       </form>
     </section>

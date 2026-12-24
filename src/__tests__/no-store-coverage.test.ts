@@ -55,7 +55,7 @@ const API_DIR = path.resolve(__dirname, "../app/api");
  * and fixed to stamp the `NO_STORE_HEADERS` const on their handler-local
  * responses. Paths are relative to `src/app/api/`.
  *
- * portfolio-optimizer + trades/upload were fixed in PR #425; the rest in the
+ * portfolio-optimizer was fixed in PR #425; the rest in the
  * no-store class-closure batch; me/audit-log/export was normalized from a
  * bare `"Cache-Control": "no-store"` to the canonical const.
  *
@@ -78,7 +78,6 @@ const MUST_STAMP_NO_STORE: readonly string[] = [
   "portfolio-optimizer/route.ts",
   "preferences/route.ts",
   "match/decisions/holding/route.ts",
-  "trades/upload/route.ts",
   "bridge/outcome/route.ts",
   "bridge/outcome/dismiss/route.ts",
   "bridge/outcome/[id]/curves/route.ts",
@@ -111,6 +110,8 @@ const MUST_STAMP_NO_STORE: readonly string[] = [
   "portfolio-strategies/allocation/route.ts",
   "strategies/[id]/ownership/route.ts",
   "strategies/[id]/name/route.ts",
+  // Phase 315: the owner saves the edit form; its 400 body names the refused fields.
+  "strategies/[id]/route.ts",
   // Phase 154 (WIZCONT-01) — GET /api/strategies/wizard-draft returns the
   // caller's own wizard DRAFT row (name, description, AUM, capacity, linked
   // api_key_id). That is squarely the tenant-data class this gate locks — the
@@ -143,6 +144,8 @@ describe("no-store coverage: audited tenant-data routes stamp NO_STORE_HEADERS",
   // Lineage 2026-11-07 (Phase 195 WR-03): 38 → 37, portfolio-documents deleted.
   // Lineage 2026-11-10 (Phase 200 plan 01): 37 → 38, the keys feeds route.
   // Lineage 2026-11-20 (Phase 219 gap, plan 06): 38 -> 39, the account email route.
+  // Lineage 2026-12-23 (Phase 315): 39 -> 40, the strategy edit route.
+  // Lineage 2026-12-24 (Phase 305): 40 -> 39, the unused trades upload route deleted.
   it("locks the full audited tenant-data surface (39 routes)", () => {
     expect(MUST_STAMP_NO_STORE.length).toBe(39);
     expect(new Set(MUST_STAMP_NO_STORE).size).toBe(MUST_STAMP_NO_STORE.length);

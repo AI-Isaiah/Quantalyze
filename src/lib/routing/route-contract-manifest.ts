@@ -190,10 +190,10 @@ export const ROUTE_CONTRACT_MANIFEST: readonly RouteEntry[] = [
   },
   {
     route: "/decks",
-    class: "private",
+    class: "exception",
     redirectFrom: "/decks",
     notes:
-      "HIDDEN 2026-11-07 (Phase 195 D-04): next.config redirect to /discovery/crypto-sma until Decks works; removing the redirect restores the page; page, DeckCard and getDecks kept.",
+      "RETIRED 2026-12-23 (Phase 315; hidden since Phase 195 D-04): config-level 307 to /discovery/crypto-sma; no backing page. The decks tables are kept.",
   },
   {
     route: "/discovery/:slug",

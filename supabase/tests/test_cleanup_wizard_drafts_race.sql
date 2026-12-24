@@ -5,7 +5,7 @@
 --   1. Structural: the (not-yet-existing) SECURITY DEFINER RPC
 --      `cleanup_abandoned_wizard_drafts` deletes ONLY abandoned wizard drafts —
 --      its body scopes to source='wizard', status='draft', review_note IS NULL and
---      a **7-day** `created_at` window, does NOT reference the sanitize GUC, bakes a
+--      a window of **30 days since the last edit**, does NOT reference the sanitize GUC, bakes a
 --      search_path, and is EXECUTE-able by service_role only (anon/authenticated
 --      denied).
 --   2. Structural (T-96-01): `finalize_wizard_strategy` is a committed guarded
@@ -18,15 +18,18 @@
 --      its strategy_keys members, and a subsequent real finalize of that id fails
 --      LOUD with SQLSTATE P0002 (no_data_found / GATE_DRAFT_GONE) — clean, no torn
 --      state.
---   5. Window pins: an 8-day-old draft WITH a review_note is SPARED (M-0255), and a
---      1-day-old draft is SPARED (proves the 7d window, NOT 24h).
+--   5. Window pins: a 31-day-old draft WITH a review_note is SPARED (M-0255), and a
+--      29-day-old draft is SPARED (proves the 30-day window).
 --
 -- ⚠️ LOCKED REQUIREMENT-DEVIATION (96-VALIDATION.md decision 1): CLEAN-01's ROADMAP
 --    text said a 24h window. `strategies` has NO `updated_at` column, so a 24h cutoff
 --    on `created_at` would delete drafts a user resumes on day 2 — colliding with the
---    Phase-94 wizard resumability this milestone shipped. The LOCKED window is
---    `created_at < now() - interval '7 days'`. Every window assertion below pins
---    '7 days' and asserts the body does NOT contain '24 hours'. Do NOT re-litigate.
+--    Phase-94 wizard resumability this milestone shipped. The LOCKED window was
+--    `created_at < now() - interval '7 days'`.
+--    CORRECTED 2026-12-23 (Phase 294, migration 20261224055000): the product promises 30
+--    days, and `strategies` now has a last-edit stamp, `draft_edited_at`. The window is 30
+--    days since the last edit. Every window assertion below pins that, and the body may
+--    contain neither '7 days' nor '24 hours'.
 --
 -- RED-UNTIL-96-02: `cleanup_abandoned_wizard_drafts` does not exist yet (it lands in
 --    migration 20260713120000, Phase 96 Plan 02). Part 1's first assertion RAISEs
@@ -68,7 +71,7 @@ BEGIN
       'CLEAN-01: cleanup_abandoned_wizard_drafts() missing — apply migration 20260713120000 (RED until Phase 96 Plan 02)';
   END IF;
 
-  -- (b) scope: wizard drafts only, review_note-guarded, 7-day window.
+  -- (b) scope: wizard drafts only, review_note-guarded, 30-day window.
   IF v_src NOT LIKE '%wizard%' THEN
     RAISE EXCEPTION 'CLEAN-01: sweep body does not scope to source=wizard';
   END IF;
@@ -78,9 +81,12 @@ BEGIN
   IF v_src NOT LIKE '%review_note%' THEN
     RAISE EXCEPTION 'CLEAN-01: sweep body does not spare drafts with a review_note (M-0255)';
   END IF;
-  -- LOCKED 7d window (96-VALIDATION decision 1). Both directions pinned.
-  IF v_src NOT LIKE '%7 days%' THEN
-    RAISE EXCEPTION 'CLEAN-01: sweep window is not 7 days (locked reconciliation with Phase-94 resumability)';
+  -- 30 days since the last edit (migration 20261224055000; it was 7 days since creation, 96-VALIDATION decision 1).
+  IF v_src LIKE '%7 days%' THEN
+    RAISE EXCEPTION 'CLEAN-01: sweep window is back at 7 days; the product promises 30';
+  END IF;
+  IF v_src NOT LIKE '%draft_edited_at < now() - interval ''30 days''%' THEN
+    RAISE EXCEPTION 'CLEAN-01: sweep window is not 30 days since the last edit (the product promises 30 days)';
   END IF;
   IF v_src LIKE '%24 hours%' THEN
     RAISE EXCEPTION 'CLEAN-01: sweep window regressed to 24 hours — collides with wizard resumability (96-VALIDATION decision 1)';
@@ -130,7 +136,7 @@ BEGIN
     RAISE EXCEPTION 'CLEAN-01: finalize_wizard_strategy contains DELETE FROM strategies — promotion must be a committed UPDATE, not delete+insert (OQ3 violated)';
   END IF;
 
-  RAISE NOTICE 'CLEAN-01 Part 1 OK: sweep scope (wizard/draft/review_note/7d, no sanitize GUC, search_path, service_role-only) + finalize guarded-UPDATE shape pinned.';
+  RAISE NOTICE 'CLEAN-01 Part 1 OK: sweep scope (wizard/draft/review_note/30 days, no sanitize GUC, search_path, service_role-only) + finalize guarded-UPDATE shape pinned.';
 END $$;
 
 -- ==========================================================================
@@ -155,7 +161,14 @@ BEGIN
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_sid, v_user, v_key, 'clean01 ff draft', 'draft', 'wizard',
-    '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+    '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days');
+
+  -- Untouched since it was created. The stamp trigger owns draft_edited_at, so it is switched off for this one write.
+  ALTER TABLE public.strategies DISABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.strategies SET draft_edited_at = created_at WHERE user_id = v_user;
+  ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.strategy_keys SET created_at = now() - interval '31 days' WHERE owner_id = v_user;
+  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = v_user;
 
   -- Finalize WINS the race first: the committed guarded-UPDATE shape promotes the
   -- draft. Runs as the service/migration role (current_user <> 'authenticated'),
@@ -204,9 +217,16 @@ BEGIN
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_sid, v_user, NULL, 'clean01 cf draft', 'draft', 'wizard',
-    '{}', '{}', '{}', ARRAY['binance'], now() - interval '8 days');
+    '{}', '{}', '{}', ARRAY['binance'], now() - interval '31 days');
   INSERT INTO public.strategy_keys (strategy_id, api_key_id, owner_id, window_start, seq)
   VALUES (v_sid, v_key, v_user, DATE '2025-08-01', 0);
+
+  -- Untouched since it was created. The stamp trigger owns draft_edited_at, so it is switched off for this one write.
+  ALTER TABLE public.strategies DISABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.strategies SET draft_edited_at = created_at WHERE user_id = v_user;
+  ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.strategy_keys SET created_at = now() - interval '31 days' WHERE owner_id = v_user;
+  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = v_user;
 
   -- Cron WINS: the sweep deletes the stale draft; the strategy_keys member cascades.
   PERFORM public.cleanup_abandoned_wizard_drafts();
@@ -249,15 +269,15 @@ BEGIN
 END $$;
 
 -- ==========================================================================
--- Part 4 — window pins: review_note draft spared (M-0255); 1-day draft spared (7d).
+-- Part 4 — window pins: review_note draft spared (M-0255); 29-day draft spared (30 days).
 -- ==========================================================================
 DO $$
 DECLARE
   v_user  uuid := gen_random_uuid();
   v_key1  uuid := gen_random_uuid();
   v_key2  uuid := gen_random_uuid();
-  v_note  uuid := gen_random_uuid();  -- 8-day draft WITH review_note
-  v_fresh uuid := gen_random_uuid();  -- 1-day draft, review_note NULL
+  v_note  uuid := gen_random_uuid();  -- 31-day draft WITH review_note
+  v_fresh uuid := gen_random_uuid();  -- 29-day draft, review_note NULL
   v_cnt   integer;
 BEGIN
   INSERT INTO auth.users (id, instance_id, email, created_at, updated_at)
@@ -270,32 +290,39 @@ BEGIN
   VALUES (v_key1, v_user, 'binance', 'clean01-win-note', 'x'),
          (v_key2, v_user, 'binance', 'clean01-win-fresh', 'x');
 
-  -- 8-day-old draft WITH a review_note → SPARED (a returned-for-changes draft the
+  -- 31-day-old draft WITH a review_note → SPARED (a returned-for-changes draft the
   -- user is expected to resume; M-0255).
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     review_note, strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_note, v_user, v_key1, 'clean01 note draft', 'draft', 'wizard',
     'please add a longer track record', '{}', '{}', '{}', ARRAY['binance'],
-    now() - interval '8 days');
+    now() - interval '31 days');
 
-  -- 1-day-old draft, no review_note → SPARED (inside the 7d window, NOT 24h).
+  -- 29-day-old draft, no review_note → SPARED (inside the 30-day window).
   INSERT INTO public.strategies (id, user_id, api_key_id, name, status, source,
     strategy_types, subtypes, markets, supported_exchanges, created_at)
   VALUES (v_fresh, v_user, v_key2, 'clean01 fresh draft', 'draft', 'wizard',
-    '{}', '{}', '{}', ARRAY['binance'], now() - interval '1 day');
+    '{}', '{}', '{}', ARRAY['binance'], now() - interval '29 days');
+
+  -- Untouched since it was created. The stamp trigger owns draft_edited_at, so it is switched off for this one write.
+  ALTER TABLE public.strategies DISABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.strategies SET draft_edited_at = created_at WHERE user_id = v_user;
+  ALTER TABLE public.strategies ENABLE TRIGGER stamp_strategy_draft_edit_trigger;
+  UPDATE public.strategy_keys SET created_at = now() - interval '31 days' WHERE owner_id = v_user;
+  UPDATE public.api_keys SET created_at = now() - interval '31 days' WHERE user_id = v_user;
 
   PERFORM public.cleanup_abandoned_wizard_drafts();
 
   SELECT count(*) INTO v_cnt FROM public.strategies WHERE id = v_note;
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION 'CLEAN-01 Part 4: an 8-day draft WITH a review_note was swept (M-0255 violated, count=%)', v_cnt;
+    RAISE EXCEPTION 'CLEAN-01 Part 4: a 31-day draft WITH a review_note was swept (M-0255 violated, count=%)', v_cnt;
   END IF;
   SELECT count(*) INTO v_cnt FROM public.strategies WHERE id = v_fresh;
   IF v_cnt <> 1 THEN
-    RAISE EXCEPTION 'CLEAN-01 Part 4: a 1-day-old draft was swept — window is 24h, not the locked 7 days (count=%)', v_cnt;
+    RAISE EXCEPTION 'CLEAN-01 Part 4: a 29-day-old draft was swept — the window is shorter than the promised 30 days (count=%)', v_cnt;
   END IF;
 
-  RAISE NOTICE 'CLEAN-01 Part 4 OK: review_note draft + 1-day draft both spared (7d window, M-0255).';
+  RAISE NOTICE 'CLEAN-01 Part 4 OK: review_note draft + 29-day draft both spared (30-day window, M-0255).';
 END $$;
 
 ROLLBACK;

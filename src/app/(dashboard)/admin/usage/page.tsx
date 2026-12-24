@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
@@ -5,6 +6,16 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { isAdminUser } from "@/lib/admin";
 import { formatDay } from "@/lib/utils";
 import { PageHeader } from "@/components/layout/PageHeader";
+import { ResponsiveTable } from "@/components/ResponsiveTable";
+import { DataPanel } from "@/components/ui/DataPanel";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeaderCell,
+  TableRow,
+} from "@/components/ui/Table";
 import {
   dailyFunnel,
   widgetViews,
@@ -16,11 +27,9 @@ import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 /**
  * /admin/usage — allocator usage funnel page.
  *
- * Three sections, tables only (no cards), per DESIGN.md institutional
- * minimalism. PostHog is the data source for all three queries; if it
- * is unreachable the helpers return an empty shape with `error` set
- * and we render a small "PostHog unavailable" notice in place of the
- * table.
+ * Three data panels, one table each. PostHog is the data source for all three
+ * queries; if it is unreachable the helpers return an empty shape with `error`
+ * set. When all three say the same, the page says it once.
  *
  * Admin gate mirrors `/admin/intros` — both legacy email match and the
  * `profiles.is_admin` column are accepted.
@@ -31,11 +40,37 @@ export const metadata: Metadata = {
   title: "Usage analytics",
 };
 
-function NoticeBox({ message }: { message: string }) {
+/** `tail-risk` reads "Tail risk": the id is ours, the reader is not a developer. */
+function panelLabel(id: string): string {
+  const words = id.replace(/[-_]/g, " ");
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * One table of the page. `error` can come with rows: the reader then sees the last good
+ * answer and the reason it is old (`staleBannerMessage`), so the rows stay on screen.
+ */
+function UsagePanel({
+  title,
+  error,
+  empty,
+  hasRows,
+  children,
+}: {
+  title: string;
+  error?: string | null;
+  empty: string;
+  hasRows: boolean;
+  children: ReactNode;
+}) {
   return (
-    <div className="rounded-md border border-border/60 bg-surface px-4 py-3 text-small text-text-secondary">
-      {message}
-    </div>
+    <DataPanel title={title} headingLevel={2} note={hasRows ? error : undefined} flush={hasRows}>
+      {hasRows ? (
+        <ResponsiveTable label={title}>{children}</ResponsiveTable>
+      ) : (
+        <p className="text-small text-text-secondary">{error ?? empty}</p>
+      )}
+    </DataPanel>
   );
 }
 
@@ -62,10 +97,12 @@ export default async function AdminUsagePage() {
   let heatmapRows: SessionHeatmapRow[] = heatmap.rows;
   if (heatmapRows.length > 0) {
     const ids = heatmapRows.map((r) => r.email).filter((s) => s.length > 0);
-    const { data: profiles } = await admin
+    const { data: profiles, error: profilesError } = await admin
       .from("profiles")
       .select("id, email, display_name")
       .in("id", ids);
+    // The ids still identify the rows, so the table stays; the failure is logged.
+    if (profilesError) console.error("[admin/usage] profiles query failed", profilesError);
     const idToLabel = new Map<string, string>();
     for (const p of profiles ?? []) {
       idToLabel.set(
@@ -81,173 +118,121 @@ export default async function AdminUsagePage() {
     }));
   }
 
+  const nothingToShow =
+    Boolean(funnel.error) &&
+    funnel.error === widgets.error &&
+    funnel.error === heatmap.error &&
+    funnel.rows.length + widgets.rows.length + heatmapRows.length === 0;
+
   return (
     <>
       <PageHeader
         title="Usage analytics"
-        description="Allocator engagement funnel sourced from PostHog. session_count is mirrored server-side in user_metadata."
+        description="What allocators open and do, from PostHog."
       />
 
-      {/* ───── Section 1: Daily funnel ───── */}
-      <section className="mb-12">
-        <h2 className="font-display text-h3 text-text-primary mb-3">
-          Daily funnel (30d)
-        </h2>
-        {funnel.error ? (
-          <NoticeBox message={funnel.error} />
-        ) : funnel.rows.length === 0 ? (
-          <p className="text-small text-text-muted">No usage events yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-small">
-              <thead>
-                <tr className="border-b border-border text-left">
-                  <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                    Day
-                  </th>
-                  <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider text-right">
-                    session_start
-                  </th>
-                  <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider text-right">
-                    widget_viewed
-                  </th>
-                  <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider text-right">
-                    intro_submitted
-                  </th>
-                  <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider text-right">
-                    bridge_click
-                  </th>
-                  <th className="py-2 font-medium text-text-muted text-caption uppercase tracking-wider text-right">
-                    alert_acknowledged
-                  </th>
+      {/* Not connected, or down: one reason, not the same sentence in three boxes. */}
+      {nothingToShow ? (
+        <DataPanel title="No usage figures" headingLevel={2}>
+          <p className="text-small text-text-secondary">
+            {funnel.error}. Daily activity, panel views and sessions appear here once PostHog answers.
+          </p>
+        </DataPanel>
+      ) : (
+        <div className="space-y-6">
+          <UsagePanel
+            title="Daily activity, 30 days"
+            error={funnel.error}
+            empty="No usage events yet."
+            hasRows={funnel.rows.length > 0}
+          >
+            <Table aria-label="Usage per day">
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Day</TableHeaderCell>
+                  <TableHeaderCell numeric>Sessions</TableHeaderCell>
+                  <TableHeaderCell numeric>Panels viewed</TableHeaderCell>
+                  <TableHeaderCell numeric>Intros requested</TableHeaderCell>
+                  <TableHeaderCell numeric>Replacement reviews</TableHeaderCell>
+                  <TableHeaderCell numeric>Alerts acknowledged</TableHeaderCell>
                 </tr>
-              </thead>
-              <tbody>
+              </TableHead>
+              <TableBody>
                 {funnel.rows.map((row) => (
-                  <tr key={row.day} className="border-b border-border/60">
-                    <td className="py-2 pr-4 font-metric text-caption tabular-nums text-text-secondary whitespace-nowrap">
-                      {formatDay(row.day)}
-                    </td>
-                    <td className="py-2 pr-4 text-text-primary font-metric tabular-nums text-right">
-                      {row.session_start}
-                    </td>
-                    <td className="py-2 pr-4 text-text-primary font-metric tabular-nums text-right">
-                      {row.widget_viewed}
-                    </td>
-                    <td className="py-2 pr-4 text-text-primary font-metric tabular-nums text-right">
-                      {row.intro_submitted}
-                    </td>
-                    <td className="py-2 pr-4 text-text-primary font-metric tabular-nums text-right">
-                      {row.bridge_click}
-                    </td>
-                    <td className="py-2 text-text-primary font-metric tabular-nums text-right">
-                      {row.alert_acknowledged}
-                    </td>
-                  </tr>
+                  <TableRow key={row.day}>
+                    <TableCell className="whitespace-nowrap">{formatDay(row.day)}</TableCell>
+                    <TableCell numeric>{row.session_start}</TableCell>
+                    <TableCell numeric>{row.widget_viewed}</TableCell>
+                    <TableCell numeric>{row.intro_submitted}</TableCell>
+                    <TableCell numeric>{row.bridge_click}</TableCell>
+                    <TableCell numeric>{row.alert_acknowledged}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </TableBody>
+            </Table>
+          </UsagePanel>
 
-      {/* ───── Section 2: Widget views ───── */}
-      <section className="mb-12">
-        <h2 className="font-display text-h3 text-text-primary mb-3">
-          Widget views (30d)
-        </h2>
-        {widgets.error ? (
-          <NoticeBox message={widgets.error} />
-        ) : widgets.rows.length === 0 ? (
-          <p className="text-small text-text-muted">No widget_viewed events yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-small">
-              <thead>
-                <tr className="border-b border-border text-left">
-                  <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                    Widget id
-                  </th>
-                  <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider text-right">
-                    Views
-                  </th>
-                  <th className="py-2 font-medium text-text-muted text-caption uppercase tracking-wider text-right">
-                    Unique allocators
-                  </th>
+          <UsagePanel
+            title="Panels viewed, 30 days"
+            error={widgets.error}
+            empty="No panel views yet."
+            hasRows={widgets.rows.length > 0}
+          >
+            <Table aria-label="Views per panel">
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Panel</TableHeaderCell>
+                  <TableHeaderCell numeric>Views</TableHeaderCell>
+                  <TableHeaderCell numeric>Unique allocators</TableHeaderCell>
                 </tr>
-              </thead>
-              <tbody>
+              </TableHead>
+              <TableBody>
                 {widgets.rows.map((row) => (
-                  <tr key={row.widget_id} className="border-b border-border/60">
-                    <td className="py-2 pr-4 text-text-primary">{row.widget_id}</td>
-                    <td className="py-2 pr-4 text-text-primary font-metric tabular-nums text-right">
-                      {row.views}
-                    </td>
-                    <td className="py-2 text-text-primary font-metric tabular-nums text-right">
-                      {row.unique_allocators}
-                    </td>
-                  </tr>
+                  <TableRow key={row.widget_id}>
+                    <TableCell>{panelLabel(row.widget_id)}</TableCell>
+                    <TableCell numeric>{row.views}</TableCell>
+                    <TableCell numeric>{row.unique_allocators}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </TableBody>
+            </Table>
+          </UsagePanel>
 
-      {/* ───── Section 3: Session heatmap ───── */}
-      <section>
-        <h2 className="font-display text-h3 text-text-primary mb-3">
-          Session heatmap (14d)
-        </h2>
-        {heatmap.error ? (
-          <NoticeBox message={heatmap.error} />
-        ) : heatmapRows.length === 0 ? (
-          <p className="text-small text-text-muted">No session_start events yet.</p>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-small">
-              <thead>
-                <tr className="border-b border-border text-left">
-                  <th className="py-2 pr-4 font-medium text-text-muted text-caption uppercase tracking-wider">
-                    Allocator
-                  </th>
+          <UsagePanel
+            title="Sessions per allocator, 14 days"
+            error={heatmap.error}
+            empty="No sessions yet."
+            hasRows={heatmapRows.length > 0}
+          >
+            <Table aria-label="Sessions per allocator and day">
+              <TableHead>
+                <tr>
+                  <TableHeaderCell>Allocator</TableHeaderCell>
                   {heatmap.days.map((d) => (
-                    <th
-                      key={d}
-                      className="py-2 pr-2 font-medium text-text-muted text-micro uppercase tracking-wider text-right whitespace-nowrap"
-                    >
+                    <TableHeaderCell key={d} numeric className="whitespace-nowrap px-2">
                       {formatDay(d)}
-                    </th>
+                    </TableHeaderCell>
                   ))}
-                  <th className="py-2 font-medium text-text-muted text-caption uppercase tracking-wider text-right">
-                    Total
-                  </th>
+                  <TableHeaderCell numeric>Total</TableHeaderCell>
                 </tr>
-              </thead>
-              <tbody>
+              </TableHead>
+              <TableBody>
                 {heatmapRows.map((row) => (
-                  <tr key={row.email} className="border-b border-border/60">
-                    <td className="py-2 pr-4 text-text-primary text-caption whitespace-nowrap">
-                      {row.email}
-                    </td>
+                  <TableRow key={row.email}>
+                    <TableCell className="whitespace-nowrap">{row.email}</TableCell>
                     {heatmap.days.map((d) => (
-                      <td
-                        key={d}
-                        className="py-2 pr-2 font-metric tabular-nums text-text-secondary text-right text-caption"
-                      >
+                      <TableCell key={d} numeric className="px-2 text-text-secondary">
                         {row.by_day[d] ?? 0}
-                      </td>
+                      </TableCell>
                     ))}
-                    <td className="py-2 text-text-primary font-metric tabular-nums text-right">
-                      {row.total}
-                    </td>
-                  </tr>
+                    <TableCell numeric>{row.total}</TableCell>
+                  </TableRow>
                 ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+              </TableBody>
+            </Table>
+          </UsagePanel>
+        </div>
+      )}
     </>
   );
 }

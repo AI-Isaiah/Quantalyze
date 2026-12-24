@@ -807,8 +807,8 @@ function LegacyHoldingsTable({
   const TOTAL_COLUMNS = 7;
 
   return (
-    <section className="mt-6 rounded-sm border border-border bg-surface">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+    <section className="@container mt-6 rounded-sm border border-border bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Holdings</h3>
         <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted">
           <input
@@ -818,6 +818,11 @@ function LegacyHoldingsTable({
           />
           <span>Show holdings from {UNTRUSTED_KEY_SET_NOUN}</span>
         </label>
+        {renderedHoldings.length > 0 ? (
+          <p aria-hidden="true" className="w-full text-caption text-text-muted @[40rem]:hidden">
+            Scroll for more columns →
+          </p>
+        ) : null}
       </div>
 
       {renderedHoldings.length === 0 && dustHiddenCount > 0 ? (
@@ -1164,8 +1169,8 @@ function DesignHoldingsTable({
   }
 
   return (
-    <section className="rounded-sm border border-border bg-surface">
-      <div className="flex items-center justify-between border-b border-border px-4 py-3">
+    <section className="@container rounded-sm border border-border bg-surface">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
         <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Holdings</h3>
         {onShowRevokedChange ? (
           <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted">
@@ -1176,6 +1181,11 @@ function DesignHoldingsTable({
             />
             <span>Show holdings from {UNTRUSTED_KEY_SET_NOUN}</span>
           </label>
+        ) : null}
+        {sortedRows.length > 0 ? (
+          <p aria-hidden="true" className="w-full text-caption text-text-muted @3xl:hidden">
+            Scroll for more columns →
+          </p>
         ) : null}
       </div>
 

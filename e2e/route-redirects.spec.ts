@@ -143,9 +143,8 @@ test.describe("selective route moves — anon redirect canary (NAV-01)", () => {
     expect(await res.text()).toContain("This allocation report has been retired");
   });
 
-  // Phase 195 TRIM (D-04), 2026-11-07 — Decks is hidden until it works. The
-  // redirect is temporary (307) so removing the rule restores the page, and it
-  // lands on discovery, never the auth form.
+  // Phase 195 TRIM (D-04), 2026-11-07; page deleted in Phase 315. An old Decks
+  // link lands on discovery (307), never the auth form.
   test("/decks 307-redirects to discovery (never 307→login)", async ({
     request,
   }) => {
@@ -163,7 +162,7 @@ test.describe("selective route moves — anon redirect canary (NAV-01)", () => {
     ).toContain("/discovery/crypto-sma");
     expect(
       location,
-      `/decks 307 Location was "${location}" — a hidden surface must not bounce to /login (the #512 regression class)`,
+      `/decks 307 Location was "${location}" — a retired surface must not bounce to /login (the #512 regression class)`,
     ).not.toContain("/login");
   });
 

@@ -139,6 +139,13 @@ function badgesReading(phrase: string): HTMLElement[] {
   ).filter((el) => el.textContent === phrase);
 }
 
+/** What the browser does on Esc: `cancel` first, then, unless refused, it closes and fires `close`. */
+function pressEsc(dialog: HTMLElement) {
+  if (!fireEvent(dialog, new Event("cancel", { cancelable: true }))) return;
+  (dialog as HTMLDialogElement).open = false;
+  fireEvent(dialog, new Event("close"));
+}
+
 describe("StrategyBrowseDrawer — Phase 10 Plan 05 Task 2", () => {
   beforeEach(() => {
     vi.useRealTimers();
@@ -153,13 +160,15 @@ describe("StrategyBrowseDrawer — Phase 10 Plan 05 Task 2", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("T2 — isOpen=true → backdrop + role=dialog panel with aria-modal + aria-label", async () => {
+  it("T2 — isOpen=true → a modal dialog named 'Browse strategies', with a named search field", async () => {
+    const showModal = vi.spyOn(HTMLDialogElement.prototype, "showModal");
     renderDrawer();
     await flush();
-    expect(screen.getByTestId("browse-drawer-backdrop")).toBeInTheDocument();
-    const panel = screen.getByRole("dialog");
-    expect(panel).toHaveAttribute("aria-modal", "true");
-    expect(panel).toHaveAttribute("aria-label", "Browse strategies");
+    expect(screen.getByRole("dialog", { name: "Browse strategies" })).toBeInTheDocument();
+    // `showModal`, not `show`: that is what traps focus and makes the page inert.
+    expect(showModal).toHaveBeenCalledTimes(1);
+    // A placeholder is not a label: it leaves once the allocator types.
+    expect(screen.getByRole("searchbox")).toHaveAttribute("aria-label", "Search strategies");
   });
 
   it("T3 — fetch is called once with /api/strategies/browse (default fetcher)", async () => {
@@ -318,7 +327,7 @@ describe("StrategyBrowseDrawer — Phase 10 Plan 05 Task 2", () => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
     await flush();
-    fireEvent.click(screen.getByTestId("browse-drawer-backdrop"));
+    fireEvent.mouseDown(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -326,7 +335,7 @@ describe("StrategyBrowseDrawer — Phase 10 Plan 05 Task 2", () => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
     await flush();
-    fireEvent.keyDown(document, { key: "Escape" });
+    pressEsc(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -538,7 +547,7 @@ describe("StrategyBrowseDrawer — Phase 10 Plan 05 Task 2", () => {
         }),
     });
 
-    fireEvent.click(screen.getByTestId("browse-drawer-backdrop"));
+    fireEvent.mouseDown(screen.getByRole("dialog"));
     expect(onClose).toHaveBeenCalledTimes(1);
 
     // Resolve to drain pending state.
@@ -1210,19 +1219,16 @@ describe("StrategyBrowseDrawer — SCEN-02 'Yours' chip on own rows (Phase 152, 
     },
   ];
 
-  it("an own row renders the chip with the locked anatomy and muted ink; a third-party row does not", async () => {
+  it("an own row renders the chip with the badge form and neutral ink; a third-party row does not", async () => {
     renderDrawer({ fetchStrategies: async () => OWN_AND_THIRD_PARTY });
     await flush();
 
     const chip = screen.getByTestId("browse-yours-s-chip-own");
     expect(chip.textContent).toBe("Yours");
-    // Persistent-fact badge family.
-    expect(chip.className).toContain("rounded-md");
+    // The badge form in the neutral ink, NOT the accent "verified/action" ink.
+    expect(chip.className).toContain("rounded-sm");
     expect(chip.className).toContain("bg-badge-other/10");
-    expect(chip.className).toContain("text-text-muted");
-    // NOT the derived-state family, NOT the accent "verified/action" ink.
-    expect(chip.className).not.toContain("rounded-sm");
-    expect(chip.className).not.toContain("uppercase");
+    expect(chip.className).toContain("text-text-secondary");
     expect(chip.className).not.toContain("bg-accent");
     expect(chip.className).not.toContain("text-accent");
 

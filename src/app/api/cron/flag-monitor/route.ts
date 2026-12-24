@@ -30,11 +30,9 @@
  * sentry_init.py inits both stamp environment from VERCEL_ENV — see
  * tests/integration/sentry-environment.test.ts (H-6).
  *
- * H-2: when audit_log denominator is 0 for >2 consecutive 15-min windows,
- * the cron is a silent no-op, so a `process_key_no_attempts` founder alert is
- * raised from the 3rd zero window on. The streak is DERIVED from the newest `process_key` audit row (see
- * `handleZeroDenominator`), not stored: the stored counter it replaces could
- * never persist (see there).
+ * A window without attempts answers ok:true and raises nothing (Phase 306): a
+ * quiet window is not a fault. A failed attempt raises its own founder alert,
+ * from `src/lib/process-key-client.ts`.
  */
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -45,6 +43,7 @@ import {
   resendQueuedFounderAlerts,
   sendFounderAlert,
 } from "@/lib/founder-alert";
+import { staleBenchmarkFiles } from "@/lib/factsheet/benchmarks";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -62,9 +61,6 @@ const SENTRY_BASE =
 const ALERT_THRESHOLD = 0.005; // 0.5% error envelope rate
 const WARN_THRESHOLD = 0.0025; // 0.25%
 const MIN_SAMPLE = 20;
-const ZERO_DENOMINATOR_ALERT_AFTER = 2; // alert when streak exceeds this (i.e. >=3)
-
-const WINDOW_MS = 15 * 60 * 1000;
 
 /** Resilient parse for Sentry events API response. Probe-verified shape is
  *  `data[0]["count()"]` but Sentry has rotated this twice — also accept
@@ -131,12 +127,6 @@ type SentryFetchResult =
  * that just refused). A new read added to
  * this cron that answers its own `NextResponse.json({ ok: false, … })` re-opens
  * the class — route it here instead.
- *
- * ⚠️ The no-attempts founder alert deliberately stays with the existing streak
- * machinery (`handleZeroDenominator`). A failed read is not a zero window and
- * must not advance that streak — that alert asserts a diagnosis ("no attempt for
- * more than two windows") that is FALSE here and would send the operator to the
- * Python audit path for a fault that lives in this query.
  */
 
 /** The denominator arms' shared machine reason. Named so the two of them cannot
@@ -420,9 +410,8 @@ async function getNumerator(args: {
  * metadata shape — the same answer that branch was engineering toward.
  *
  * FAIL LOUD (finding 12 / D-05): a read error returns a DISTINCT terminal
- * outcome, never 0. `0` is `handleZeroDenominator`'s meaning, and its alert
- * asserts a specific diagnosis (no attempt for more than two windows)
- * that is false for a failed read and sends the operator to the wrong system.
+ * outcome, never 0. `0` means a quiet window and answers ok:true, which is false
+ * for a failed read.
  * "An empty result and a query error are distinct states; never collapse an
  * error into `[]`" — src/lib/portfolio-exposure.ts, plus global Rule 12. Note
  * this is deliberately NOT a revert to the pre-141.1 body: that one destructured
@@ -461,9 +450,9 @@ async function getDenominator(args: {
   // A null `error` does not mean a usable count. postgrest-js only sets `count`
   // when the `content-range` header parses: an absent header leaves it null, and
   // a `*/*` range makes it NaN. `?? 0` catches only the first — and turns it
-  // into the zero-traffic diagnosis this function exists to keep distinct, which
+  // into the quiet window this function exists to keep distinct, which
   // is finding 12 surviving on a narrower path than the one it was found on.
-  // NaN is worse: it is not `=== 0`, so the streak guard misses it as well, and
+  // NaN is worse: it is not `=== 0`, so the empty-window check misses it, and
   // `errorCount / NaN` is NaN, which is below BOTH thresholds — the handler
   // would answer ok with alerting silently disarmed for the window. Anything
   // that is not a non-negative integer is a read we could not complete.
@@ -483,70 +472,6 @@ async function getDenominator(args: {
   }
 
   return { kind: "ok", total: count as number };
-}
-
-/**
- * H-2 streak, DERIVED: the number of whole 15-minute windows since the newest
- * `process_key` audit row (one row per /process-key attempt, see
- * `getDenominator`). The current window is empty when this runs, so the value
- * is at least 1. `null` means no attempt row is on record at all, which is
- * past any threshold.
- *
- * ⛔ Do NOT go back to a stored counter in `feature_flags`. Until 2026-12-14
- * the streak was upserted as `String(n)` into `feature_flags.value`, whose
- * column CHECK admits only 'on' and 'off', so every write failed with 23514
- * (measured on PROD: 96 a day, every run) while the unchecked upsert result
- * hid it. The row was never created, the read always returned 0, the streak
- * was always 1, and the SEV-2 alert below could never fire. Deriving the value
- * from the audit trail needs no write at all, and also counts windows in which
- * the cron itself did not run.
- */
-async function handleZeroDenominator(args: {
-  admin: ReturnType<typeof createAdminClient>;
-  now: Date;
-}): Promise<NextResponse> {
-  const { data: lastAttempt, error } = await args.admin
-    .from("audit_log")
-    .select("created_at")
-    .eq("entity_type", "process_key")
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const lastAttemptAt =
-    lastAttempt == null ? null : Date.parse(String(lastAttempt.created_at));
-  // Fail loud: a failed or unparseable read is not "no attempt on record".
-  if (error || (lastAttemptAt !== null && !Number.isFinite(lastAttemptAt))) {
-    console.warn("[cron/flag-monitor] last-attempt read failed:", error);
-    const terminal = await monitorReadFailed({
-      term: "denominator",
-      reason: DENOMINATOR_READ_FAILED,
-      detail: error ? "last-attempt postgrest error" : "unusable last-attempt time",
-      extra: {
-        error_message: error ? (error.message ?? String(error)) : null,
-        error_code: error ? (error.code ?? null) : null,
-        created_at: lastAttempt == null ? null : String(lastAttempt.created_at),
-      },
-    });
-    return terminal.res;
-  }
-  const newStreak =
-    lastAttemptAt === null
-      ? null
-      : Math.floor((args.now.getTime() - lastAttemptAt) / WINDOW_MS);
-  if (newStreak === null || newStreak > ZERO_DENOMINATOR_ALERT_AFTER) {
-    // Sent once per value, so once per silent episode. The database answers
-    // `+00:00`; the alert takes the `Z` form only.
-    await sendFounderAlert({
-      kind: "process_key_no_attempts",
-      last_attempt_at:
-        lastAttemptAt === null ? null : new Date(lastAttemptAt).toISOString(),
-    });
-  }
-  return NextResponse.json({
-    ok: false,
-    reason: "zero_denominator",
-    streak: newStreak,
-  });
 }
 
 /**
@@ -590,6 +515,13 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   // D-04: the retry of every alert Sentry did not take. Ahead of every early
   // return, so a broken monitor still delivers. It never throws.
   await resendQueuedFounderAlerts();
+
+  // Phase 308: the factsheet's committed price files have no feed, so an overdue
+  // refresh is an alert. A refused send stays queued for the sweep above.
+  const stalePrices = staleBenchmarkFiles(new Date());
+  if (stalePrices) {
+    await sendFounderAlert({ kind: "factsheet_prices_stale", ...stalePrices });
+  }
 
   const orgSlug = process.env.SENTRY_ORG_SLUG;
   const sentryToken = process.env.SENTRY_AUTH_TOKEN;
@@ -639,13 +571,10 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   if (denominator.kind === "terminal") return denominator.res;
   const total = denominator.total;
 
-  // 3) H-2 — denominator streak guard. If the attempt count stays 0 for
-  //    >2 consecutive 15-min windows the denominator is silently broken and
-  //    the cron is a no-op. Fail-open by raising a founder alert. A FAILED READ
-  //    never reaches here — it terminated above with its own reason, so this
-  //    branch keeps meaning exactly one thing.
+  // 3) No attempt in the window: nothing to rate, and quiet is not a fault. A
+  //    FAILED READ never reaches here, it terminated above with its own reason.
   if (total === 0) {
-    return await handleZeroDenominator({ admin, now });
+    return NextResponse.json({ ok: true, errorRate: 0, errorCount, total: 0 });
   }
 
   const errorRate = errorCount / total;

@@ -34,15 +34,15 @@ describe("FactsheetPreview", () => {
         strategyName="Alpha Codename"
         subtitle="SMA crossover · BTC, ETH"
         metrics={METRICS}
+        verificationState="draft"
       />,
     );
     expect(screen.getByText("Alpha Codename")).toBeInTheDocument();
     expect(screen.getByText("SMA crossover · BTC, ETH")).toBeInTheDocument();
-    expect(screen.getByText("Verified by Quantalyze")).toBeInTheDocument();
   });
 
   it("renders all 6 metric labels and values", () => {
-    render(<FactsheetPreview strategyName="X" metrics={METRICS} />);
+    render(<FactsheetPreview strategyName="X" metrics={METRICS} verificationState="draft" />);
     for (const m of METRICS) {
       expect(screen.getByText(m.label)).toBeInTheDocument();
       expect(screen.getByText(m.value)).toBeInTheDocument();
@@ -56,7 +56,7 @@ describe("FactsheetPreview", () => {
   });
 
   it("renders the qualifier text for metrics that have one", () => {
-    render(<FactsheetPreview strategyName="X" metrics={METRICS} />);
+    render(<FactsheetPreview strategyName="X" metrics={METRICS} verificationState="draft" />);
     // Two metrics have "Strong" — assert at least one qualifier renders.
     expect(screen.getAllByText("Strong").length).toBeGreaterThan(0);
   });
@@ -67,9 +67,10 @@ describe("FactsheetPreview", () => {
         strategyName="X"
         metrics={METRICS}
         sparklineReturns={null}
+        verificationState="draft"
       />,
     );
-    expect(screen.queryByText("Equity Curve")).not.toBeInTheDocument();
+    expect(screen.queryByText("Equity curve")).not.toBeInTheDocument();
   });
 
   it("omits the sparkline when sparklineReturns has fewer than 2 points", () => {
@@ -78,9 +79,10 @@ describe("FactsheetPreview", () => {
         strategyName="X"
         metrics={METRICS}
         sparklineReturns={[1.0]}
+        verificationState="draft"
       />,
     );
-    expect(screen.queryByText("Equity Curve")).not.toBeInTheDocument();
+    expect(screen.queryByText("Equity curve")).not.toBeInTheDocument();
   });
 
   it("renders the sparkline label when sparklineReturns has 2+ points", () => {
@@ -89,14 +91,15 @@ describe("FactsheetPreview", () => {
         strategyName="X"
         metrics={METRICS}
         sparklineReturns={[1.0, 1.1, 1.2]}
+        verificationState="draft"
       />,
     );
-    expect(screen.getByText("Equity Curve")).toBeInTheDocument();
+    expect(screen.getByText("Equity curve")).toBeInTheDocument();
   });
 
   it("only renders the sample label when explicitly passed", () => {
     const { rerender } = render(
-      <FactsheetPreview strategyName="X" metrics={METRICS} />,
+      <FactsheetPreview strategyName="X" metrics={METRICS} verificationState="draft" />,
     );
     expect(screen.queryByText(/Sample Strategy/)).not.toBeInTheDocument();
 
@@ -105,23 +108,21 @@ describe("FactsheetPreview", () => {
         strategyName="X"
         metrics={METRICS}
         sampleLabel="Sample Strategy (Demo Data)"
+        verificationState="draft"
       />,
     );
     expect(screen.getByText("Sample Strategy (Demo Data)")).toBeInTheDocument();
   });
 
-  it("renders the computedAt date caption on the verified variant", () => {
+  it("renders the computedAt date caption", () => {
     render(
       <FactsheetPreview
         strategyName="X"
         metrics={METRICS}
         computedAt="2026-04-10T00:00:00Z"
+        verificationState="draft"
       />,
     );
-    // Task 1.2 refactored FactsheetPreview to derive the caption from
-    // `verificationState`. The verified variant (the default) now shows
-    // "Data from exchange API · <date>" instead of the historic
-    // "Data verified from exchange API · <date>" prefix.
     // D-11 (Phase 201): the stamp prints through formatDay (`Apr 10, 2026`).
     expect(
       screen.getByText(/Data from exchange API · Apr 10, 2026$/),
@@ -129,11 +130,14 @@ describe("FactsheetPreview", () => {
   });
 
   describe("verificationState prop (Task 1.2 regression fence)", () => {
-    it("defaults to 'verified' with the accent-colored badge", () => {
-      render(<FactsheetPreview strategyName="X" metrics={METRICS} />);
+    it("the sample says it is a sample, in muted text, with no verification claim (314 D-04)", () => {
+      const { container } = render(
+        <FactsheetPreview strategyName="X" metrics={METRICS} verificationState="sample" />,
+      );
       const badge = screen.getByTestId("factsheet-verification-badge");
-      expect(badge).toHaveTextContent("Verified by Quantalyze");
-      expect(badge).toHaveAttribute("data-verification-state", "verified");
+      expect(badge).toHaveTextContent("Sample, not a real strategy");
+      expect(badge.className).toContain("text-text-muted");
+      expect(container.textContent).not.toMatch(/verified/i);
     });
 
     it("renders the draft badge when verificationState is 'draft'", () => {
@@ -213,7 +217,8 @@ describe("FactsheetPreview", () => {
           strategyName="X"
           metrics={METRICS}
           figureNote="Annualized figures appear once the record reaches 90 days. This record covers 40 days."
-        />,
+        verificationState="draft"
+      />,
       );
       const notes = screen.getAllByTestId("factsheet-preview-figure-note");
       expect(notes).toHaveLength(1);
@@ -224,15 +229,15 @@ describe("FactsheetPreview", () => {
 
     it("renders no note element without the prop, or with a null or empty one", () => {
       const { rerender } = render(
-        <FactsheetPreview strategyName="X" metrics={METRICS} />,
+        <FactsheetPreview strategyName="X" metrics={METRICS} verificationState="draft" />,
       );
       expect(screen.queryByTestId("factsheet-preview-figure-note")).toBeNull();
       rerender(
-        <FactsheetPreview strategyName="X" metrics={METRICS} figureNote={null} />,
+        <FactsheetPreview strategyName="X" metrics={METRICS} figureNote={null} verificationState="draft" />,
       );
       expect(screen.queryByTestId("factsheet-preview-figure-note")).toBeNull();
       rerender(
-        <FactsheetPreview strategyName="X" metrics={METRICS} figureNote="" />,
+        <FactsheetPreview strategyName="X" metrics={METRICS} figureNote="" verificationState="draft" />,
       );
       expect(screen.queryByTestId("factsheet-preview-figure-note")).toBeNull();
     });
@@ -263,14 +268,4 @@ describe("FactsheetPreview - NEVERCOMPUTED: a never-computed row prints no compu
       expect(container.textContent).not.toMatch(/Data from exchange API/);
     },
   );
-
-  it("verified with computedAt null prints no 'Data from exchange API' label either", () => {
-    const { container } = render(
-      <FactsheetPreview strategyName="X" metrics={METRICS} computedAt={null} />,
-    );
-    expect(screen.getByTestId("factsheet-verification-badge")).toHaveTextContent(
-      "Verified by Quantalyze",
-    );
-    expect(container.textContent).not.toMatch(/Data from exchange API/);
-  });
 });

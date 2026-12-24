@@ -20,8 +20,10 @@
  * Contract:
  *   - Left: live diff count chip — "{N} changes" / "1 change" / "No changes yet"
  *   - Center: compact delta summary — top 3 non-muted deltas joined by " · "
- *     (Geist Mono / font-mono); falls back to "No material change yet."
- *     when every delta is below the noise floor.
+ *     (Geist Mono / font-mono). When every delta is below the noise floor it
+ *     names the figures it compared ("Max DD, TWR: about the same."), when
+ *     there is no delta it says "No comparison yet.", and while a strategy is
+ *     still loading "Working out the result…" stands for both.
  *   - Right: ghost Reset (hover-destructive) + accent Commit (disabled when
  *     diff_count = 0).
  *
@@ -45,7 +47,7 @@ export interface ScenarioFooterDeltaItem {
    *   - "muted"    → |Δ| < noise floor (no material change)
    *
    * Footer renders only NON-muted entries in the summary line. When every
-   * entry is muted, the footer falls back to "No material change yet."
+   * entry is muted, the footer names them: "Max DD, TWR: about the same."
    */
   tier: "positive" | "negative" | "muted";
 }
@@ -73,6 +75,15 @@ export interface ScenarioFooterProps {
    */
   committableCount?: number;
   deltaSummary: ScenarioFooterDeltaItem[];
+  /** A strategy is still loading, so "about the same" would speak for a result without it. */
+  pending?: boolean;
+  /** A selected strategy has no returns (a failed load, or none yet), so the result leaves it out. */
+  legMissing?: boolean;
+  /**
+   * Why the last action was refused. It belongs in this bar: the bar stays in view while the page
+   * is many screens long, so a message in the page flow was never seen after a click on Commit.
+   */
+  error?: string | null;
   onResetRequested: () => void;
   onCommitRequested: () => void;
   /**
@@ -87,6 +98,9 @@ export function ScenarioFooter({
   diffCount,
   committableCount,
   deltaSummary,
+  pending = false,
+  legMissing = false,
+  error,
   onResetRequested,
   onCommitRequested,
   commitBlocked = false,
@@ -113,7 +127,10 @@ export function ScenarioFooter({
   // N-FOOT item (h)). At zero diffs the chip alone says "No changes yet".
   // Mirroring that phrase into this slot was the (h) defect: the empty state
   // printed twice. With diffs:
-  //   - all-muted deltas  → "No material change yet."
+  //   - still loading     → "Working out the result…"
+  //   - a leg without data→ "A strategy has no figures here, so there is no comparison."
+  //   - all-muted deltas  → "Max DD, TWR: about the same."
+  //   - no delta          → "No comparison yet."
   //   - some non-muted    → top 3 in "{value} {label}" form, each its own
   //                         nowrap span, joined by " · " so wrapping happens
   //                         between items, never inside one
@@ -131,6 +148,16 @@ export function ScenarioFooter({
       aria-label="Scenario draft summary and actions"
       className="sticky bottom-0 z-10 min-h-[56px] flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2 bg-surface border-t border-border"
     >
+      {error && (
+        <div
+          role="alert"
+          aria-live="polite"
+          data-testid="scenario-commit-error"
+          className="w-full rounded-md border border-negative bg-[rgba(220,38,38,0.05)] p-3 text-sm text-negative"
+        >
+          {error}
+        </div>
+      )}
       {/* Phase 201.1 (D-06, U-10): a real basis. At `flex-1` alone (`flex: 1 1 0%`) the line-breaker
           counts this group as 0px, so the action group always shares line one and at 390px the
           sentence is left about 100px and wraps one word per line. 14rem makes the actions drop to a
@@ -141,8 +168,17 @@ export function ScenarioFooter({
         </span>
         {hasDiffs && (
           <span className="font-mono text-fixed-13 font-medium tabular-nums text-text-secondary">
+            {/* Phase 315: "4 changes" beside "No material change yet" read as a contradiction. The
+                first counts the edits, this speaks of the result, and only of the figures that
+                could be compared. No delta: no live allocation, or no figure on one side. */}
             {mutedOnly
-              ? "No material change yet."
+              ? pending
+                ? "Working out the result…"
+                : legMissing
+                  ? "A strategy has no figures here, so there is no comparison."
+                  : deltaSummary.length > 0
+                    ? `${deltaSummary.map((d) => d.label).join(", ")}: about the same.`
+                    : "No comparison yet."
               : summaryItems.map((item, i) => (
                   <span key={item}>
                     {i > 0 ? " · " : null}

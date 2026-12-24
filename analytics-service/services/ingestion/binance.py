@@ -53,7 +53,9 @@ class BinanceAdapter:
             None,
         )
         try:
-            result = await exchange_service.validate_key_permissions(ex)
+            result = await exchange_service.validate_key_permissions(
+                ex, stored_key=req.stored_key
+            )
             valid = bool(result.get("valid", False))
             return ValidationResult(
                 valid=valid,

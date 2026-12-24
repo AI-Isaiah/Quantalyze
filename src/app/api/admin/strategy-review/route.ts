@@ -4,13 +4,14 @@ import { revalidateTag } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { isAdminUser } from "@/lib/admin";
-import { isComputedAnalytics, isRecomputeOverStoredResult } from "@/lib/closed-sets";
+import { annualizationPeriods, isComputedAnalytics, isRecomputeOverStoredResult } from "@/lib/closed-sets";
 import { hasStoredAnalyticsResult } from "@/lib/stored-analytics-result";
 import { assertSameOrigin } from "@/lib/csrf";
 import { adminActionLimiter, checkLimit } from "@/lib/ratelimit";
-import { notifyManagerApproved } from "@/lib/email";
+import { isEmailConfigured, notifyManagerApproved } from "@/lib/email";
 import { checkStrategyGate, isDailyReturnsSourced, StrategyGateUnevaluableError, STRATEGY_GATE_MIN_TRADES, STRATEGY_GATE_MIN_CSV_ROWS } from "@/lib/strategyGate";
 import { logAuditEventAsUser } from "@/lib/audit";
+import { readCashConventions } from "@/lib/factsheet/composite-read-path";
 // 140.4-16 / WR-04 — this route imports NONE of the three seam modules, so
 // `seam-log-coverage.test.ts`'s derived roster is structurally blind to it and
 // SEAMRIM-06 never inspected these sites. The same predicate runs colocated in
@@ -47,6 +48,63 @@ const POSTGREST_NO_ROWS = "PGRST116";
 function isReadFailure(err: { code?: string } | null | undefined): boolean {
   return Boolean(err) && err?.code !== POSTGREST_NO_ROWS;
 }
+
+const FIGURES_OUTDATED = {
+  error: "Cannot approve: the figures were computed before the strategy's key or settings last changed. If a recalculation is running, wait for it and reload the page. Otherwise reject the strategy with a note, so the owner can recalculate and submit it again.",
+  code: "REVIEW_RECHECK_FAILED",
+};
+// A CSV strategy has no recalculation of its own.
+const CSV_FIGURES_OUTDATED = {
+  error: "Cannot approve: the figures were computed before the strategy's settings last changed. If a calculation is running, wait for it and reload the page. Otherwise reject the strategy with a note: the owner has to submit the file again to get new figures.",
+  code: "REVIEW_RECHECK_FAILED",
+};
+
+// The wizard does not resume a draft without a key and without members, so the way on is a new submission.
+const KEYLESS_FIGURES_UNPROVEN = {
+  error: "Cannot approve: this strategy has no key connected, and nothing on record shows that the figures use the current settings. Without a key they cannot be recalculated. Reject the strategy with a note: the owner has to submit it as a new strategy with the key connected. If the key is gone for good, this strategy cannot be approved.",
+  code: "REVIEW_RECHECK_FAILED",
+};
+const COMPOSITE_FIGURES_OUTDATED = {
+  error: "Cannot approve: a key or setting of this composite changed after its figures were calculated. If a calculation is running, wait for it and reload the page. Otherwise reject the strategy with a note: when the owner submits it again, it is recalculated.",
+  code: "REVIEW_RECHECK_FAILED",
+};
+// Submitting again always queues a new stitch when none is on record (decideFinalizeRerun).
+const COMPOSITE_RECORD_DELETED = {
+  error: "Cannot approve: this composite was calculated more than 30 days ago, and the record of that calculation has been deleted. So it cannot be shown which keys and settings the figures use. Reject the strategy with a note: when the owner submits it again, it is recalculated.",
+  code: "REVIEW_RECHECK_FAILED",
+};
+
+/**
+ * Phase 305: true unless the stored figures were computed after `changedAt`. No change on record passes. The database
+ * moves `computedAt` only when a run succeeds. `readInputsAt` is when the job that last read the inputs was created: a run
+ * that was already going when an input changed finishes later, with the old input. No such job on record refuses.
+ */
+function figuresOutdated(
+  changedAt: string | null | undefined,
+  computedAt: string | null | undefined,
+  readInputsAt: string | null | undefined,
+): boolean {
+  if (!changedAt) return false;
+  const changed = Date.parse(changedAt);
+  return !(Date.parse(computedAt ?? "") > changed) || !(Date.parse(readInputsAt ?? "") > changed);
+}
+
+type ReviewedStrategy = {
+  api_key_id: string | null;
+  name: string;
+  user_id: string;
+  asset_class?: string | null;
+  returns_denominator_config?: unknown;
+  figures_inputs_changed_at?: string | null;
+};
+
+const REVIEW_CHANGED =
+  "This strategy or its figures changed, or it left review, after you opened this page. Reload the page and review it again.";
+
+// The cron job `retention_compute_jobs_done` deletes `done` compute_jobs rows this
+// long after created_at (supabase/migrations/20260515113853_retention_crons_safe.sql,
+// `interval '30 days'`). Keep the two equal.
+const DONE_JOB_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
 // Handler body inlined (rather than wrapped via withAdminAuth) so we run a
 // single createClient + getUser + isAdminUser round-trip per request.
@@ -111,12 +169,18 @@ export async function POST(req: NextRequest) {
       id: z.string().min(1),
       action: z.enum(["approve", "reject"]),
       review_note: z.string().max(2000).optional(),
+      review_version: z.string().uuid().optional(),
+      figures_computed_at: z.string().nullable().optional(),
     })
     .safeParse(body);
   if (!parsed.success) {
     return NextResponse.json({ error: "Invalid request", code: "VALIDATION_FAILED" }, { status: 400 });
   }
-  const { id, action, review_note } = parsed.data;
+  const { id, action, review_note, review_version, figures_computed_at } = parsed.data;
+  // Phase 305: a decision names the content it saw. A page from before this rule sends no version.
+  if (!review_version) {
+    return NextResponse.json({ error: REVIEW_CHANGED, code: "REVIEW_RECHECK_FAILED" }, { status: 409 });
+  }
 
   // B15b (audit-2026-05-07): rate-limit AFTER input validation so a
   // malformed/invalid body (rejected 400 above) never consumes one of the
@@ -137,7 +201,7 @@ export async function POST(req: NextRequest) {
 
   const admin = createAdminClient();
 
-  let strategyData: { api_key_id: string | null; name: string; user_id: string } | null = null;
+  let strategyData: ReviewedStrategy | null = null;
 
   if (action === "approve") {
     const [
@@ -148,7 +212,7 @@ export async function POST(req: NextRequest) {
       { data: analytics, error: analyticsError },
       { count: csvRowCount, error: csvCountError },
     ] = await Promise.all([
-      admin.from("strategies").select("api_key_id, name, user_id").eq("id", id).single(),
+      admin.from("strategies").select("api_key_id, name, user_id, asset_class, returns_denominator_config, figures_inputs_changed_at").eq("id", id).single(),
       admin.from("trades").select("id", { count: "exact", head: true }).eq("strategy_id", id),
       admin.from("trades").select("timestamp").eq("strategy_id", id).order("timestamp", { ascending: true }).limit(1),
       admin.from("trades").select("timestamp").eq("strategy_id", id).order("timestamp", { ascending: false }).limit(1),
@@ -279,7 +343,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: `Cannot approve: ${gate.reason}`, code: "GUARD_BLOCKED" }, { status: 400 });
     }
 
-    strategyData = strategy as typeof strategyData;
+    strategyData = strategy as ReviewedStrategy | null;
   }
 
   const update = action === "approve"
@@ -304,8 +368,8 @@ export async function POST(req: NextRequest) {
   //     in the review queue, and `affected.length===0` distinguishes
   //     concurrent-state-change (409) from a genuine DB error (500).
   //
-  // The reject path keeps a single .eq('id') UPDATE — flipping back to
-  // 'draft' is idempotent regardless of any intervening state.
+  // Phase 305: the reject path takes the same UPDATE. It ran by id alone, so an old page
+  // could send back a newer submission, or a strategy that was approved meanwhile.
   if (action === "approve") {
     const [
       { count: recheckTradeCount, error: recheckTradeCountError },
@@ -407,6 +471,11 @@ export async function POST(req: NextRequest) {
         { status: 409 },
       );
     }
+    // The figures the page showed are the figures that get published.
+    if ((figures_computed_at ?? null) !== (recheckAnalytics?.computed_at ?? null)) {
+      return NextResponse.json({ error: REVIEW_CHANGED, code: "REVIEW_RECHECK_FAILED" }, { status: 409 });
+    }
+    const inputsChangedAt = strategyData?.figures_inputs_changed_at;
 
     // PUB-01 (Phase 87) defense-in-depth — a pure READ of terminal queue state,
     // AFTER the isComputedAnalytics primary gate (its error precedence is
@@ -441,7 +510,7 @@ export async function POST(req: NextRequest) {
       // matches Plan 01's supersession key).
       const { data: latestStitchJob, error: stitchJobError } = await admin
         .from("compute_jobs")
-        .select("status")
+        .select("status, created_at")
         .eq("strategy_id", id)
         .eq("kind", "stitch_composite")
         .order("created_at", { ascending: false })
@@ -454,7 +523,16 @@ export async function POST(req: NextRequest) {
           { status: 503 },
         );
       }
-      // Missing row OR any non-done terminal/in-flight state blocks publish.
+      // A missing row or any other state blocks publish. Without the job nothing shows which keys and settings the
+      // figures use, so a row that retention deleted blocks too, with its own reason and next step.
+      if (
+        latestStitchJob === null &&
+        isComputedAnalytics(recheckAnalytics?.computation_status) &&
+        recheckAnalytics?.series_completeness === "composite_stitched" &&
+        Date.now() - Date.parse(recheckAnalytics?.computed_at ?? "") > DONE_JOB_RETENTION_MS
+      ) {
+        return NextResponse.json(COMPOSITE_RECORD_DELETED, { status: 409 });
+      }
       // Least-disclosure message (no job ids / internals), matching the sibling
       // 409s above.
       if (latestStitchJob?.status !== "done") {
@@ -463,50 +541,147 @@ export async function POST(req: NextRequest) {
           { status: 409 },
         );
       }
+      // Phase 305: a new member set is new rows, so the newest created_at is when the set last changed.
+      const { data: newestMember, error: newestMemberError } = await admin
+        .from("strategy_keys")
+        .select("created_at")
+        .eq("strategy_id", id)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (newestMemberError) {
+        console.error("[admin/strategy-review] strategy_keys newest member failed:", scrubSeamError(newestMemberError));
+        return NextResponse.json(
+          { error: "Cannot verify strategy data source. Please try again.", code: "REVIEW_SOURCE_READ_FAILED" },
+          { status: 503 },
+        );
+      }
+      // The stitch reads the member keys and the strategy's settings near its start. The figures must be its own, not
+      // those of a key linked beside the members: a derive job replaces the verdict, and the analytics job after it keeps
+      // the verdict but drops the `composite` flag.
+      if (
+        (inputsChangedAt &&
+          (recheckAnalytics?.series_completeness !== "composite_stitched" ||
+            recheckAnalytics?.data_quality_flags?.composite !== true)) ||
+        figuresOutdated(newestMember?.created_at, recheckAnalytics?.computed_at, latestStitchJob?.created_at) ||
+        figuresOutdated(inputsChangedAt, recheckAnalytics?.computed_at, latestStitchJob?.created_at)
+      ) {
+        return NextResponse.json(COMPOSITE_FIGURES_OUTDATED, { status: 409 });
+      }
+    } else if (inputsChangedAt) {
+      // The derive job reads the key and the return basis and builds the stored returns. A later analytics job over them
+      // says nothing about their basis, so it is the reader of the inputs for an uploaded file alone. The runner stamps
+      // "user_supplied" and no client role can write it, but it goes by `source` and the missing key, which the owner
+      // may write on a draft. So an upload is one that has no derive job on record as well,
+      // and, because jobs are deleted after 30 days, one whose published label says "uploaded". Only the server writes it.
+      let isUploadedFile = !strategyData?.api_key_id && recheckAnalytics?.series_completeness === "user_supplied";
+      if (isUploadedFile) {
+        const { count: deriveCount, error: deriveCountError } = await admin
+          .from("compute_jobs")
+          .select("id", { count: "exact", head: true })
+          .eq("strategy_id", id)
+          .eq("kind", "derive_broker_dailies");
+        // The row get_published_trust_signals takes the public label from.
+        const { data: label, error: labelError } = await admin
+          .from("strategy_verifications")
+          .select("trust_tier")
+          .eq("strategy_id", id)
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle();
+        if (labelError) {
+          console.error("[admin/strategy-review] strategy_verifications label failed:", scrubSeamError(labelError));
+          return NextResponse.json(
+            { error: "Cannot verify strategy data source. Please try again.", code: "REVIEW_SOURCE_READ_FAILED" },
+            { status: 503 },
+          );
+        }
+        if (deriveCountError || deriveCount === null) {
+          console.error("[admin/strategy-review] compute_jobs derive count failed:", deriveCountError ? scrubSeamError(deriveCountError) : "count was null with no error");
+          return NextResponse.json(
+            { error: "Cannot verify strategy data source. Please try again.", code: "REVIEW_SOURCE_READ_FAILED" },
+            { status: 503 },
+          );
+        }
+        isUploadedFile = deriveCount === 0 && label?.trust_tier === "csv_uploaded";
+      }
+      // Only a job from before computed_at can be behind these figures:
+      // a later refresh whose compute failed or still runs says nothing about them.
+      const { data: latestRun, error: latestRunError } = await admin
+        .from("compute_jobs")
+        .select("created_at")
+        .eq("strategy_id", id)
+        .eq("kind", isUploadedFile ? "compute_analytics_from_csv" : "derive_broker_dailies")
+        .eq("status", "done")
+        .lte("created_at", recheckAnalytics?.computed_at ?? inputsChangedAt)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (latestRunError) {
+        console.error("[admin/strategy-review] compute_jobs input-reader lookup failed:", scrubSeamError(latestRunError));
+        return NextResponse.json(
+          { error: "Cannot verify strategy data source. Please try again.", code: "REVIEW_SOURCE_READ_FAILED" },
+          { status: 503 },
+        );
+      }
+      let outdated = figuresOutdated(inputsChangedAt, recheckAnalytics?.computed_at, latestRun?.created_at);
+      if (
+        outdated && isUploadedFile && !strategyData?.returns_denominator_config &&
+        Date.parse(recheckAnalytics?.computed_at ?? "") > Date.parse(inputsChangedAt)
+      ) {
+        // The job was queued before the change but may have started after it, and then no second one runs; or it is
+        // no longer on record. The conventions it stored show which settings it read.
+        const cash = await readCashConventions(admin, id);
+        if (cash.failed) {
+          return NextResponse.json(
+            { error: "Cannot verify strategy data source. Please try again.", code: "REVIEW_SOURCE_READ_FAILED" },
+            { status: 503 },
+          );
+        }
+        outdated =
+          cash.conventions?.periods_per_year !== annualizationPeriods(strategyData?.asset_class) ||
+          cash.conventions?.cumulative_method !== "geometric" ||
+          cash.conventions?.day_basis !== "calendar";
+      }
+      if (outdated) {
+        return NextResponse.json(
+          isUploadedFile ? CSV_FIGURES_OUTDATED : strategyData?.api_key_id ? FIGURES_OUTDATED : KEYLESS_FIGURES_UNPROVEN,
+          { status: 409 },
+        );
+      }
     }
+  }
 
-    // @audit-skip: audit-event is emitted by the strategy.approve / strategy.reject
-    // logAuditEvent call further down in this same function (after the
-    // revalidateTag block) — covers BOTH the approve UPDATE here and the reject
-    // UPDATE in the else branch. The audit-coverage walker can't see across
-    // this if/else's closing brace, but the contract is intact.
-    const { data: updated, error } = await admin
-      .from("strategies")
-      .update(update)
-      .eq("id", id)
-      .eq("status", "pending_review")
-      .select("id");
+  // @audit-skip: audit-event is emitted by the strategy.approve / strategy.reject
+  // logAuditEvent call further down in this same function (after the
+  // revalidateTag block). This one UPDATE writes both decisions.
+  const { data: updated, error } = await admin
+    .from("strategies")
+    .update(update)
+    .eq("id", id)
+    .eq("status", "pending_review")
+    .eq("review_version", review_version)
+    .select("id");
 
-    if (error) {
-      // Beyond the plan's floor: a write fault, not a source read. It is the
-      // publish UPDATE failing, so neither REVIEW_SOURCE_READ_FAILED (a read we
-      // depend on) nor REVIEW_RECHECK_FAILED (state moved during review) fits —
-      // it is a server fault we did not classify. UNKNOWN, the union's own
-      // terminal-server-fault token (the eval sibling's 500 uses it).
-      return NextResponse.json({ error: "Update failed", code: "UNKNOWN" }, { status: 500 });
-    }
-    if (!updated || updated.length === 0) {
-      // No row matched (id+status). Either the strategy left
-      // `pending_review` between the gate check and the UPDATE, or it was
-      // never in review. Return 409 so the admin retries instead of
-      // assuming success. Beyond the plan's four listed 409s — but the SAME
-      // re-check fact class (state changed during review; publish refused), so
-      // the SAME token.
-      return NextResponse.json(
-        { error: "Strategy is no longer awaiting review.", code: "REVIEW_RECHECK_FAILED" },
-        { status: 409 },
-      );
-    }
-  } else {
-    // @audit-skip: same rationale as the approve UPDATE above — the
-    // strategy.reject audit fires at the logAuditEvent below this if/else.
-    const { error } = await admin.from("strategies").update(update).eq("id", id);
-
-    if (error) {
-      // Beyond the plan's floor (reject-path write fault) — same rationale as
-      // the approve-path 500 above: an unclassified server fault → UNKNOWN.
-      return NextResponse.json({ error: "Update failed", code: "UNKNOWN" }, { status: 500 });
-    }
+  if (error) {
+    // Beyond the plan's floor: a write fault, not a source read. It is the
+    // publish UPDATE failing, so neither REVIEW_SOURCE_READ_FAILED (a read we
+    // depend on) nor REVIEW_RECHECK_FAILED (state moved during review) fits —
+    // it is a server fault we did not classify. UNKNOWN, the union's own
+    // terminal-server-fault token (the eval sibling's 500 uses it).
+    return NextResponse.json({ error: "Update failed", code: "UNKNOWN" }, { status: 500 });
+  }
+  if (!updated || updated.length === 0) {
+    // No row matched (id+status+version). Either the strategy left
+    // `pending_review` between the gate check and the UPDATE, or it was
+    // never in review, or its content changed. Return 409 so the admin retries instead of
+    // assuming success. Beyond the plan's four listed 409s — but the SAME
+    // re-check fact class (state changed during review; decision refused), so
+    // the SAME token.
+    return NextResponse.json(
+      { error: REVIEW_CHANGED, code: "REVIEW_RECHECK_FAILED" },
+      { status: 409 },
+    );
   }
 
   // Bust just this strategy's v2 factsheet payload so a publish/unpublish
@@ -584,5 +759,13 @@ export async function POST(req: NextRequest) {
     }
   }
 
-  return NextResponse.json({ success: true });
+  // A rejection never mails; an approval mails after this answer, so the only
+  // thing known here is whether a sender exists. AdminTabs shows the warning.
+  const emailWarning =
+    action === "reject"
+      ? "Strategy sent back. A rejection sends no email."
+      : isEmailConfigured()
+        ? undefined
+        : "Strategy approved but no email was sent.";
+  return NextResponse.json({ success: true, email_warning: emailWarning });
 }

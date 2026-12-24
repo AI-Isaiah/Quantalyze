@@ -1,4 +1,9 @@
-"""Phase 167.2.1.1 UPNLVENUES plan 02 -- Binance reads the spot wallet on every path.
+"""Phase 167.2.1.1 UPNLVENUES plan 02 -- Binance reads ONE wallet figure on every path.
+
+Phase 309 FLOWCARRY: that figure is now the spot wallet PLUS the USDⓈ-M futures wallet
+(``services.exchange.read_wallet_balance``, ``GET /fapi/v3/balance`` ``balance``, which
+excludes the open profit), so the identity below holds for a futures account too. The
+``default type is spot`` trip-wire stays: ccxt's own futures ``total`` carries open profit.
 
 D-03 makes Binance code plus tests only (no PROD step: there are no Binance keys).
 Measured at the phase base, every Binance path already reads ccxt's default spot
@@ -124,11 +129,22 @@ async def real_binance_parse_balance(
         await exchange.close()
 
 
+# GET /fapi/v3/balance, the documented row: wallet 500 USDT with 250.5 of open profit beside it.
+BINANCE_FAPI_BALANCE: list[dict[str, Any]] = [
+    {
+        "accountAlias": "SgsR", "asset": "USDT", "balance": "500", "crossWalletBalance": "500",
+        "crossUnPnl": "250.5", "availableBalance": "400", "maxWithdrawAmount": "400",
+        "marginAvailable": True, "updateTime": 1617939110373,
+    }
+]
+
+
 def _fake_exchange(balance: dict[str, Any], positions: list[dict[str, Any]]) -> MagicMock:
     """A Binance-shaped exchange serving deep copies of ``balance`` and ``positions``."""
     exchange = MagicMock()
     exchange.id = "binance"
     exchange.fetch_balance = AsyncMock(return_value=copy.deepcopy(balance))
+    exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     exchange.fetch_positions = AsyncMock(return_value=copy.deepcopy(positions))
     exchange.fetch_tickers = AsyncMock(return_value={})
     exchange.fetch_ticker = AsyncMock(return_value={"last": 0.0})
@@ -245,8 +261,13 @@ async def test_holdings_binance_spot_row_is_the_spot_total_and_derivative_row_ca
     )
 
 
-async def test_cross_path_binance_reconstruct_equals_derive_plus_upnl_equals_holdings() -> None:
-    """SC-2 as ONE invariant: R == D + U == H == O on one parsed spot balance."""
+@pytest.mark.parametrize("futures", [[], BINANCE_FAPI_BALANCE], ids=["spot-only", "with-futures"])
+async def test_cross_path_binance_reconstruct_equals_derive_plus_upnl_equals_holdings(
+    futures: list[dict[str, Any]],
+) -> None:
+    """SC-2 as ONE invariant: R == D + U == H == O on one parsed spot balance, with and without
+    collateral in the futures wallet (309). A path that skips that wallet is 500 short; one that
+    reads ccxt's futures total counts the 250.5 of open profit twice."""
     balance = await real_binance_parse_balance(BINANCE_SPOT_ACCOUNT, "spot")
 
     # A separate fake exchange per path, each built from deep copies of the SAME parsed
@@ -254,6 +275,8 @@ async def test_cross_path_binance_reconstruct_equals_derive_plus_upnl_equals_hol
     r_exchange = _fake_exchange(balance, BINANCE_LINEAR_POSITIONS)
     d_exchange = _fake_exchange(balance, BINANCE_LINEAR_POSITIONS)
     h_exchange = _fake_exchange(balance, BINANCE_LINEAR_POSITIONS)
+    for exchange in (r_exchange, d_exchange, h_exchange):
+        exchange.fapiPrivateV3GetBalance.return_value = copy.deepcopy(futures)
 
     reconstruct, _partial = await _fetch_current_equity(r_exchange, "binance")
     derive, _err, wedge, _unreadable = await fetch_account_equity_and_upnl_usd(
@@ -267,6 +290,7 @@ async def test_cross_path_binance_reconstruct_equals_derive_plus_upnl_equals_hol
     )
     payload_row = BINANCE_SPOT_ACCOUNT["balances"][0]
     oracle = float(payload_row["free"]) + float(payload_row["locked"]) + upnl  # 900+100+250.5
+    oracle += sum(float(row["balance"]) for row in futures)
 
     assert reconstruct is not None and derive is not None
     msg = (
@@ -285,7 +309,7 @@ async def test_cross_path_binance_reconstruct_equals_derive_plus_upnl_equals_hol
 # -- trip-wire: the paths are consistent ONLY while Binance is read as spot ----------
 
 
-async def test_binance_tripwire_repo_reads_the_spot_wallet_only() -> None:
+async def test_binance_tripwire_the_spot_read_stays_a_spot_read() -> None:
     # (a) create_exchange keeps ccxt's default type 'spot' (no network: construction only).
     client = create_exchange("binance", "k", "s")
     try:
@@ -295,8 +319,8 @@ async def test_binance_tripwire_repo_reads_the_spot_wallet_only() -> None:
     guidance = (
         "If Binance is ever read with a futures type, its fetch_balance() total "
         "already includes uPnL and the reconstruct additive path double counts. "
-        "Change the _UNIFIED_MARGIN_VENUES skip set and the derive wedge together "
-        "and close TODOS [167.2.1.1-BINANCE-FUTURES-WALLET-UNREAD]."
+        "Change the _UNIFIED_MARGIN_VENUES skip set and the derive wedge together, and "
+        "drop the futures wallet read_wallet_balance adds."
     )
     assert default_type == "spot", (
         f"ccxt {ccxt.__version__}: binance defaultType is {default_type!r}, not 'spot'. "

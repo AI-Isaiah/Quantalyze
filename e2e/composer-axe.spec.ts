@@ -143,7 +143,7 @@ test.describe("Phase 33 — composer axe (JOURNEY-03)", () => {
     // --- Drive into composed mode so the Phase-30 graphs exist to scan ---
     await page.click('button:has-text("Browse strategies")');
     await expect(
-      page.locator('[role="dialog"][aria-label="Browse strategies"]'),
+      page.getByRole("dialog", { name: "Browse strategies" }),
     ).toBeVisible({ timeout: 5_000 });
     // Add THIS RUN's fixture by id — never `.first()`: the catalog is
     // name-ordered over the shared leave-around test DB (browse route caps at

@@ -253,6 +253,30 @@ def get_and_clear_last_okx_ccy_price() -> dict[str, float] | None:
     return None
 
 
+# 293 (D1): whether the most recent account read on this task PROVED the account empty. The readers
+# below answer ``None`` for "no USDT", "only a coin we do not price", "net negative" and "failed"
+# alike, so ``None`` never means empty. This does: every coin the venue listed is exactly 0.
+_LAST_ACCOUNT_EMPTY: ContextVar[bool] = ContextVar("_LAST_ACCOUNT_EMPTY", default=False)
+
+
+def get_and_clear_last_account_empty() -> bool:
+    """Return whether the most recent account read on this task proved the account empty, then reset."""
+    empty = _LAST_ACCOUNT_EMPTY.get()
+    _LAST_ACCOUNT_EMPTY.set(False)
+    return empty
+
+
+def _holds_nothing(totals: object) -> bool:
+    """Every quantity of a ccxt ``balance['total']`` map reads as exactly 0. One that is unreadable is
+    not a proof."""
+    if not isinstance(totals, Mapping):
+        return False
+    try:
+        return all(float(qty) == 0.0 for qty in totals.values())
+    except (TypeError, ValueError):
+        return False
+
+
 # ---------------------------------------------------------------------------
 # Phase 186 DERIVEGAPS (plan 05) — the realized read's sized caps, its deadline,
 # and the derive's single reader of the DQ buffer.
@@ -306,6 +330,9 @@ BYBIT_EXECUTION_HISTORY_DAYS: int = 730
 #: Bybit V5 ``/v5/position/closed-pnl`` documents a maximum page size of 100; the
 #: request used to send 200 (D-10: set to the documented maximum).
 BYBIT_CLOSED_PNL_LIMIT: int = 100
+#: How far back a full Bybit closed-P&L walk starts, from the wall clock. The derive's write floor
+#: (``job_worker._bybit_write_floor_day``) reads it, so the two cannot drift.
+BYBIT_DAILY_PNL_LOOKBACK_DAYS: int = 365
 #: Wall-clock budget for one ``fetch_daily_pnl`` walk, passed ONLY by the per-key derive
 #: (``read_deadline_s=``). Past it the OKX and Bybit walks stop and set their OWN flag,
 #: ``daily_pnl_deadline_<venue>``, so a key that cannot be read in the budget is refused by name
@@ -1604,7 +1631,9 @@ PERMANENT_VALIDATION_ERROR_CODES = frozenset(
 # read it for this code. Do not "fix" this omission.
 
 
-async def validate_key_permissions(exchange: ccxt.Exchange) -> dict[str, Any]:
+async def validate_key_permissions(
+    exchange: ccxt.Exchange, *, stored_key: bool = False
+) -> dict[str, Any]:
     """Validate that the API key is functional using safe read-only operations.
 
     Public shape: ``{valid, read_only, error, error_code, markets_loaded,
@@ -1615,6 +1644,12 @@ async def validate_key_permissions(exchange: ccxt.Exchange) -> dict[str, Any]:
     ``error`` string. Sprint 5 Task 5.8 moved the per-exchange permission
     probes into ``services.key_permissions``; ``read_only`` here is derived
     from the triple as ``read and not trade and not withdraw``.
+
+    ``stored_key=True`` is the re-check of a key that is already stored. An
+    UNREADABLE answer (the venue replied, but not clearly) then leaves
+    ``read_only=None``, "not verified", with no error: such a key was accepted
+    once and an odd answer is no evidence against it. A write right the venue
+    names, and a probe that failed, are treated the same for both.
     """
     from services.key_permissions import detect_permissions
 
@@ -1836,7 +1871,15 @@ async def validate_key_permissions(exchange: ccxt.Exchange) -> dict[str, Any]:
     # fail-CLOSED default as if it were a real probe result.
     result["probe_error"] = bool(probe_error)
 
-    if probe_error:
+    if stored_key and perms.get("unreadable"):
+        logger.warning(
+            "validate_key_permissions: %s gave no readable permission answer for a "
+            "stored key; keeping the key, its rights are NOT verified",
+            exchange.id,
+        )
+        result["read_only"] = None
+        result["probe_error"] = False
+    elif probe_error:
         # DOGFOOD-3: probe_error=True means detect_permissions caught a
         # transient exception and returned the fail-CLOSED default
         # {read:T, trade:T, withdraw:T} (key_permissions.py:60-65). Those
@@ -1852,7 +1895,7 @@ async def validate_key_permissions(exchange: ccxt.Exchange) -> dict[str, Any]:
         )
         result["error_code"] = "PROBE_FAILED"
     elif has_withdraw:
-        result["error"] = "Key has withdrawal permissions. Please use a read-only key."
+        result["error"] = "Key has withdrawal or transfer permissions. Please use a read-only key."
         result["error_code"] = "WITHDRAW_SCOPE"
     elif has_trade:
         result["error"] = "Key has trading permissions. Please use a read-only key."
@@ -2733,8 +2776,10 @@ async def fetch_daily_pnl(
                 #    bybit_daily_totals aggregator unchanged.
                 if since_ms is None:
                     start_ms = int(
-                        (datetime.now(timezone.utc) - timedelta(days=365))
-                        .timestamp() * 1000
+                        (
+                            datetime.now(timezone.utc)
+                            - timedelta(days=BYBIT_DAILY_PNL_LOOKBACK_DAYS)
+                        ).timestamp() * 1000
                     )
                 else:
                     start_ms = since_ms
@@ -4264,8 +4309,9 @@ async def fetch_usdt_balance_with_status(
     those degraded numbers as canonical, with no DQF chip and no
     operator alert.
     """
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
-        balance = await exchange.fetch_balance()
+        balance = await read_wallet_balance(exchange)
     except Exception as e:
         # NEW-C13-10: ccxt NetworkError/AuthError for signed requests embed
         # &signature=<HMAC-SHA256> in str(e). Use scrub_freeform_string and
@@ -4290,13 +4336,46 @@ async def fetch_usdt_balance_with_status(
         return None, True
     # Successful read, but USDT balance is zero / absent. Legitimate
     # state for a paper / drained account; not an error.
+    _LAST_ACCOUNT_EMPTY.set(_holds_nothing(balance.get("total")))
     return None, False
+
+
+async def read_wallet_balance(exchange: ccxt.Exchange) -> Any:
+    """309 FLOWCARRY: one ``fetch_balance`` whose ``total`` covers every wallet the venue's flows and
+    P&L reach. The derive anchor, the NAV mark and the holdings poll all read this, so they cannot
+    disagree on what the account holds.
+
+    Every venue but Binance: ``exchange.fetch_balance()`` as it is. Binance's default type is spot,
+    while a futures account's collateral sits in the separate USDⓈ-M wallet, so that wallet's
+    per-coin ``balance`` ("Wallet balance", ``GET /fapi/v3/balance``) is added to ``total``. It
+    carries no open profit (``crossUnPnl`` is a field of its own), so ``total`` stays the
+    realized-basis figure and a reader that adds the positions' profit counts it once.
+
+    A failed or malformed futures read raises, whatever its code: a spot-only figure must never pass
+    for the whole account. ``-2015`` ("Invalid API-key, IP, or permissions") is no exception: it also
+    answers a temporary ban, and the key's ``enableFutures`` flag cannot tell the two apart. That is
+    the permission to trade, which every key we accept lacks. Not read: the COIN-M futures wallet, whose P&L no
+    path reads either."""
+    balance = await exchange.fetch_balance()
+    if getattr(exchange, "id", None) != "binance":
+        return balance
+    rows = await exchange.fapiPrivateV3GetBalance()
+    if not isinstance(rows, list):
+        raise ValueError("binance futures balance is not a list")
+    totals = dict(balance.get("total") or {})
+    for row in rows:
+        futures_qty = float(row["balance"])
+        if not math.isfinite(futures_qty):
+            raise ValueError("binance futures balance is not finite")
+        if futures_qty != 0.0:
+            totals[row["asset"]] = float(totals.get(row["asset"]) or 0.0) + futures_qty
+    return {**balance, "total": totals}
 
 
 async def _fetch_bybit_stable_sum(
     exchange: ccxt.Exchange,
 ) -> tuple[float, Mapping[Any, Any]] | None:
-    """One ``fetch_balance`` and the signed sum of every stable coin's quantity,
+    """One ``read_wallet_balance`` and the signed sum of every stable coin's quantity,
     shared by ``fetch_bybit_stable_wallet_with_status`` and
     ``fetch_bybit_anchor_with_btc`` so the two readers cannot disagree on which
     coins count or on how a malformed stable quantity reads.
@@ -4307,8 +4386,9 @@ async def _fetch_bybit_stable_sum(
     ``total`` is not a mapping, a stable quantity is malformed or non-finite, or
     ANY stable quantity is ``None``. The ``None`` return has already been logged.
     """
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
-        balance = await exchange.fetch_balance()
+        balance = await read_wallet_balance(exchange)
     except Exception as e:
         # Same scrub as fetch_usdt_balance_with_status (NEW-C13-10): a signed
         # request error can embed the HMAC signature in str(e).
@@ -4351,6 +4431,7 @@ async def _fetch_bybit_stable_sum(
             "Stable coin quantity is None, read unreadable: coins=%s", ",".join(none_coins),
         )
         return None
+    _LAST_ACCOUNT_EMPTY.set(_holds_nothing(totals))
     return stable_sum, totals
 
 
@@ -4618,6 +4699,7 @@ async def fetch_okx_total_equity_and_upl_usd(
     """
     _LAST_OKX_CCY_SHARE.set(None)
     _LAST_OKX_CCY_PRICE.set(None)
+    _LAST_ACCOUNT_EMPTY.set(False)
     try:
         raw = await exchange.private_get_account_balance()
     except Exception as e:  # noqa: BLE001
@@ -4643,6 +4725,7 @@ async def fetch_okx_total_equity_and_upl_usd(
         eq = float(raw_eq)
     except (TypeError, ValueError):
         return None, upl, upl_unreadable
+    _LAST_ACCOUNT_EMPTY.set(eq == 0.0)
     return (eq if eq > 0 else None), upl, upl_unreadable
 
 
@@ -4712,8 +4795,8 @@ async def fetch_account_equity_and_upnl_usd(
       (``fetch_bybit_stable_wallet_with_status``, VREAD-01); when the derive passes a
       ``btc_close_reader`` (Phase 301 UTAMARK, CONTEXT Q2) it also counts the BTC
       quantity at that stored close (``fetch_bybit_anchor_with_btc``) and another
-      non-stable coin still stays out. Binance's is the USDT coin alone and never
-      reads the reader (P-13). The wedge is
+      non-stable coin still stays out. Binance takes the same readers over its spot and
+      USDⓈ-M futures wallets together (309 FLOWCARRY, ``read_wallet_balance``). The wedge is
       STRUCTURALLY 0.0 by construction, so a downstream subtract can never
       double-count (Q2 / Pitfall 2). Returning a non-zero wedge here is the
       double-count bug — it is hard-coded 0.0, NOT a read field, so it is never
@@ -4726,7 +4809,7 @@ async def fetch_account_equity_and_upnl_usd(
     ``fetch_account_equity_usd`` (the 2-tuple) is left intact for allocator /
     other callers. ``btc_close_reader`` defaults to ``None``, which is exactly the
     stable-only Bybit anchor every other caller reads. ``eur_rate_reader`` (Phase 291
-    FX-03) is read on the same Bybit arm only, with or without the close reader.
+    FX-03) is read on the same arm, with or without the close reader.
     """
     if venue == "okx":
         eq, upl, upl_unreadable = await fetch_okx_total_equity_and_upl_usd(exchange)
@@ -4736,7 +4819,7 @@ async def fetch_account_equity_and_upnl_usd(
             (upl if eq is not None else 0.0),
             (upl_unreadable if eq is not None else False),
         )
-    if venue == "bybit":
+    if venue in ("bybit", "binance"):
         if btc_close_reader is not None or eur_rate_reader is not None:
             equity, balance_error = await fetch_bybit_anchor_with_btc(
                 exchange, btc_close_reader, eur_rate_reader=eur_rate_reader,

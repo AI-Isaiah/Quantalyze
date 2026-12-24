@@ -42,6 +42,7 @@ const PULLING_JOBS: Record<string, string> = {
   "ci.yml:sql-tests": "`run.sh up` runs `supabase start` (pulls the stack images)",
   "ci.yml:python": "`run.sh up` runs `supabase start` (pulls the stack images)",
   "ci.yml:e2e-seeded": "`run.sh up` runs `supabase start` (pulls the stack images)",
+  "ux-pictures.yml:pictures": "`run.sh up` runs `supabase start` (pulls the stack images)",
   "migration-drift-check.yml:check":
     "VAC-04 runs `supabase db dump`, which pulls supabase/postgres (measured: run 35911761546)",
   "test-restore-from-baseline.yml:restore":
@@ -126,7 +127,10 @@ function readPermissions(lines: string[], at: number, childIndent: number): Reco
   return out;
 }
 
-const usesSetupCli = (s: Step) => s.code.some((l) => /uses:\s*supabase\/setup-cli@/.test(l));
+// Phase 310: ci.yml installs the CLI through scripts/ci-pinned-bin.sh, which sets the same
+// ghcr.io registry variable as the action.
+const usesSetupCli = (s: Step) =>
+  s.code.some((l) => /uses:\s*supabase\/setup-cli@|ci-pinned-bin\.sh supabase\b/.test(l));
 const pullsImage = (s: Step) => s.code.some((l) => PULL_CMD_RE.test(l.trim()));
 const isGhcrLogin = (s: Step) => s.code.some((l) => /docker\s+login\s+ghcr\.io\b/.test(l));
 

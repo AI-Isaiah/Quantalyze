@@ -15,7 +15,7 @@
  */
 export default function AdminLoading() {
   return (
-    <div className="animate-pulse" data-testid="admin-loading">
+    <div className="min-h-screen animate-pulse" data-testid="admin-loading">
       {/* Page-title placeholder. */}
       <div className="mb-8 h-8 w-56 rounded-sm bg-border" />
 

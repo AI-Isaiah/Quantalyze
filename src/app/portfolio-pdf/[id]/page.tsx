@@ -50,7 +50,7 @@ export default function PortfolioReportRetiredPage() {
           <div className="mt-6 flex flex-wrap gap-3">
             <Link href="/browse">
               <Button variant="primary" size="md">
-                Browse verified strategies
+                Browse strategies
               </Button>
             </Link>
             <Link href="/allocations">

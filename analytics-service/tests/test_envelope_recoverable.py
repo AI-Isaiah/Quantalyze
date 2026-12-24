@@ -106,6 +106,8 @@ def test_caller_fault_code_is_not_recoverable(code: str) -> None:
 # caller the owner of someone else's strategy.
 _ROUTE_CODES = [
     "STRATEGY_NOT_OWNED",
+    "STRATEGY_HAS_NO_KEY",
+    "STRATEGY_USES_UPLOADED_FILE",
     "MISSING_STRATEGY_ID",
     "CSV_FINALIZE_FAILED",
     "VALIDATION_UNEXPECTED",

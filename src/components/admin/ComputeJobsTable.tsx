@@ -14,7 +14,12 @@ import {
   TableRow,
 } from "@/components/ui/Table";
 import { cn } from "@/lib/utils";
-import { computeJobKindLabel, computeJobStatusLabel } from "@/lib/display-labels";
+import {
+  computeJobErrorKindLabel,
+  computeJobKindLabel,
+  computeJobStatusLabel,
+  venueLabel,
+} from "@/lib/display-labels";
 import { formatRelativeTime } from "@/lib/utils";
 import { useCrossTabStorage } from "@/lib/storage/cross-tab";
 import { rawStringCodec } from "@/lib/storage/codecs";
@@ -329,7 +334,7 @@ export function ComputeJobsTable() {
                   { h: "Status", collapse: false },
                   { h: "Attempts", collapse: true },
                   { h: "Age", collapse: true },
-                  { h: "Last Error", collapse: false },
+                  { h: "Last error", collapse: false },
                 ] as const
               ).map(({ h, collapse }) => (
                 <TableHeaderCell
@@ -357,11 +362,23 @@ export function ComputeJobsTable() {
                   : job.portfolio_id
                     ? "Unnamed allocation"
                     : "—");
-              const errorText = job.last_error
+              const excerpt = job.last_error
                 ? job.last_error.length > 60
                   ? job.last_error.slice(0, 60) + "..."
                   : job.last_error
                 : "—";
+              const errorText =
+                job.last_error && job.error_kind
+                  ? `${computeJobErrorKindLabel(job.error_kind)}: ${excerpt}`
+                  : excerpt;
+              const source = [
+                job.exchange ? venueLabel(job.exchange) : null,
+                job.trade_count != null
+                  ? `${job.trade_count.toLocaleString("en-US")} trades`
+                  : null,
+              ]
+                .filter(Boolean)
+                .join(" · ");
 
               return (
                 <TableRow key={job.id} className="h-11">
@@ -379,6 +396,11 @@ export function ComputeJobsTable() {
                     title={target}
                   >
                     {target}
+                    {source && (
+                      <span className="mt-0.5 block font-metric text-micro text-text-muted">
+                        {source}
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="px-3 py-2">
                     <span

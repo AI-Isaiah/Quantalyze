@@ -55,6 +55,7 @@ import {
   firstCallArgument,
   interpolationsOf,
   REVOKED_COLUMNS,
+  type ResolvedSelect,
   resolveSelectLeaves,
   selectArgAfter,
   selectTextOf,
@@ -307,13 +308,6 @@ const KNOWN_TABLES = knownTables();
  */
 const SERVICE_ROLE_EXEMPTIONS: Exemption[] = [
   {
-    file: "src/app/(marketing)/page.tsx",
-    select: "id, aum",
-    auth: "const admin = createAdminClient();",
-    reason:
-      "The landing AUM headline (`readLandingAum`, Phase 285.1 D-06): a service-role read, so the revoke on authenticated and anon does not touch it. withPublishedOnly is its only row control and only the integer sum leaves the server.",
-  },
-  {
     file: "src/lib/factsheet/fetch-and-build-payload.ts",
     select:
       "id, name, codename, disclosure_tier, status, markets, strategy_types, description, subtypes, supported_exchanges, leverage_range, aum, max_capacity, avg_daily_turnover, start_date, benchmark, asset_class, returns_denominator_config, source, api_keys!strategies_api_key_id_fkey ( exchange ), strategy_analytics ( daily_returns, returns_series, computed_at, data_quality_flags, ${BY_BASIS_ALIASES}, computation_status, cumulative_return, volatility, max_drawdown, cagr, sharpe, sortino, calmar, trades_fetched_at, series_provenance, unit_segments, six_month_return, figure_defs_version:metrics_json->figure_defs_version, three_month:metrics_json->three_month, var_1d_95:metrics_json->var_1d_95, cvar:metrics_json->cvar, record_observations:metrics_json->record_observations, cagr_start:metrics_json->cagr_start, cagr_end:metrics_json->cagr_end, trade_metrics )",
@@ -406,11 +400,22 @@ type ScanConfig = {
   nonLiteral: NonLiteralRead[];
   /** Foreign-key column embed names mapped to their table; `FK_EMBED_ALIASES` when absent. */
   fkAliases?: Record<string, string>;
+  /** The columns a violating read names, by table; the dollar-valued `REVOKED_COLUMNS` when absent. */
+  columns?: Record<string, readonly string[]>;
 };
 
 const FROM_ANY = /\.from\s*\(\s*["'`]([A-Za-z_]\w*)["'`]\s*\)/g;
 const WRITE_VERB = /\.(insert|update|upsert|delete)\s*\(/;
 const collapse = (t: string): string => t.replace(/\s+/g, " ").trim();
+
+/** Why a resolved select reads one of `columns`: a named leaf, a wildcard on the table, or an empty select. */
+function internalSelectReasons(res: ResolvedSelect, outer: string, columns: Record<string, readonly string[]>): string[] {
+  const out = res.empty && outer in columns ? [`an empty select on ${outer} returns every column`] : [];
+  for (const l of res.leaves) {
+    if (l.column === "*" ? l.table in columns : columns[l.table]?.includes(l.column)) out.push(`the select reads ${l.table}.${l.column}`);
+  }
+  return out;
+}
 
 /** Every read of `src` that violates, plus scanner problems (an unresolvable or unlisted argument). */
 function scanSource(file: string, raw: string, cfg: ScanConfig): { reads: Read[]; problems: string[]; checked: number } {
@@ -471,15 +476,16 @@ function scanSource(file: string, raw: string, cfg: ScanConfig): { reads: Read[]
               problems.push(`${file}: in the select on ${table} the embed ${e} is not a table of database.types.ts and not a key of FK_EMBED_ALIASES, so what it reads cannot be checked`);
             }
           }
-          reasons.push(...selectViolations(res, table));
+          reasons.push(...(cfg.columns ? internalSelectReasons(res, table, cfg.columns) : selectViolations(res, table)));
         }
       }
     }
 
     for (const fc of filterColumns(chain)) {
       const t = fc.table ?? table;
-      if (REVOKED_COLUMNS[t]?.includes(fc.column)) {
-        reasons.push(`a ${fc.via} filter or order names ${t}.${fc.column}, a dollar-valued column whose SELECT is revoked`);
+      if ((cfg.columns ?? REVOKED_COLUMNS)[t]?.includes(fc.column)) {
+        const kind = cfg.columns ? "an internal column" : "a dollar-valued column whose SELECT is revoked";
+        reasons.push(`a ${fc.via} filter or order names ${t}.${fc.column}, ${kind}`);
       }
     }
 
@@ -876,5 +882,91 @@ export async function GET() {
   it("a parameter of any other type is unresolved and fails", () => {
     const files = { [DEF]: def("unknown") };
     expect(run(files, [ex({ callers: [CALLER_A] })]).join("\n")).toContain("never exemptible");
+  });
+});
+
+// ---------------------------------------------------------------- Phase 305: the internal columns
+
+/**
+ * Phase 305: eleven columns that the app reads on the service-role client only, so that client roles
+ * need no SELECT on them. A column permission is also needed for a FILTER or an ORDER, so those count.
+ * Any other receiver (the cookie client, the browser client, a parameter the scanner cannot tie to the
+ * service-role client) fails, and there is no exemption list. The limits of the scanner in the file
+ * header apply here too.
+ */
+const INTERNAL_COLUMNS: Record<string, readonly string[]> = {
+  strategy_analytics: [
+    "computation_error",
+    "computation_error_job_id",
+    "computation_error_source",
+    "computation_warned",
+    "computing_started_at",
+  ],
+  strategies: ["review_note", "wizard_session_id", "public_contact_email", "tenant_id", "partner_tag", "fingerprint"],
+  contact_requests: [
+    "admin_note",
+    "responded_at",
+    "allocation_amount",
+    "tenant_id",
+    "partner_tag",
+    "mandate_context",
+    "portfolio_snapshot",
+    "source",
+    "replacement_for",
+    "snapshot_status",
+  ],
+};
+const INTERNAL_CFG: ScanConfig = { exemptions: [], nonLiteral: NONLITERAL_READS, columns: INTERNAL_COLUMNS };
+
+/** The reads of an internal column in `files`, split by whether the client is the service-role one. */
+function internalReads(files: Map<string, string>): { admin: string[]; problems: string[] } {
+  const admin: string[] = [];
+  const problems: string[] = [];
+  for (const [file, raw] of files) {
+    const r = scanSource(file, raw, INTERNAL_CFG);
+    problems.push(...r.problems);
+    for (const read of r.reads) {
+      if (read.receiver.kind === "admin-binding" || read.receiver.kind === "admin-param") admin.push(file);
+      else problems.push(`${file}: a read of ${read.table} on a ${read.receiver.kind} receiver (${read.receiver.detail}): ${read.reasons.join("; ")}`);
+    }
+  }
+  return { admin, problems };
+}
+
+describe("305 internal columns are read on the service-role client only", () => {
+  it("no file outside the tests reads one on another client", () => {
+    const { admin, problems } = internalReads(realFiles());
+    expect(problems, `the internal-column census found:\n  ${problems.join("\n  ")}`).toEqual([]);
+    // the reads that do exist are seen: a blind scanner must not read as clean
+    expect(admin).toContain("src/app/api/strategies/[id]/sync-status/route.ts");
+    expect(admin).toContain("src/app/(dashboard)/strategies/page.tsx");
+  });
+
+  const route = (body: string, binding = "const supabase = await createClient();") =>
+    internalReads(new Map([[FX, `export async function GET() {\n  ${binding}\n  ${body}\n}\n`]]));
+
+  it.each(Object.entries(INTERNAL_COLUMNS).flatMap(([t, cols]) => cols.map((c) => [t, c] as const)))(
+    "%s.%s is flagged on a cookie client in a select, a filter and an embed, and passes on the service-role client",
+    (table, column) => {
+      const select = `await supabase.from("${table}").select("id, ${column}").eq("id", id);`;
+      const filter = `await supabase.from("${table}").select("id").eq("${column}", x);`;
+      const embed = `await supabase.from("portfolio_strategies").select("id, ${table} ( id, ${column} )");`;
+      for (const body of [select, filter, embed]) {
+        expect(route(body).problems.join("\n"), body).toContain(`${table}.${column}`);
+        expect(route(body, "const supabase = createAdminClient();"), body).toEqual({ admin: [FX], problems: [] });
+      }
+    },
+  );
+
+  it.each([
+    ["a wildcard", `await supabase.from("strategies").select("*");`],
+    ["an embedded wildcard", `await supabase.from("portfolio_strategies").select("id, strategy_analytics ( * )");`],
+    ["an empty select after a write", `await supabase.from("strategies").update({ name: "x" }).eq("id", id).select();`],
+  ])("%s on a cookie client is flagged", (_name, body) => {
+    expect(route(body).problems).toHaveLength(1);
+  });
+
+  it("a write that names an internal column and returns nothing is not a read", () => {
+    expect(route(`await supabase.from("strategies").update({ review_note: null }).eq("id", id);`)).toEqual({ admin: [], problems: [] });
   });
 });
