@@ -6,11 +6,11 @@ status: executing
 last_updated: "2026-12-22T15:28:00.093Z"
 last_activity: 2026-12-24
 progress:
-  total_phases: 27
+  total_phases: 29
   completed_phases: 7
-  total_plans: 132
-  completed_plans: 120
-  percent: 26
+  total_plans: 137
+  completed_plans: 124
+  percent: 24
 ---
 
 ## ⭐ STATE lineage
@@ -425,8 +425,8 @@ Items acknowledged and deferred at milestone close, most recent first.
 Phase: 313 FACTSHEETLOOK complete (shipped #1652 and five more PRs, verification passed 2026-12-23 at f1ea13523); 300 OUTOFWINDOW complete (shipped #1550, verification passed 2026-12-21 on the PROD readings after the deploy and the nightly compose); 290 FXRATES complete (verification passed 2026-12-21 after the first scheduled PROD run); 297 DOLLARREAD complete (all three PRs shipped, verification passed, security secured); 288 BOOKDESIGN complete (design only, verification passed); 287 BOOKBASELINE complete (records only, verification passed); 286 WRITERS complete (carried, verification passed 2026-12-20); 301 UTAMARK shipped (#1558, verification human_needed until the deploy and the first stored Bybit mark); 289 BOOKAUM backend shipped (#1555) and its UI PR #1564 open with CI green, HELD under P-12 until 155.2 passes, verification human_needed; 271 BALCHG discussed, waiting on the founder's small BTC funding→trading transfer on the OKX account (planned later this week), with the verdict read 8 nightly runs after it; 293 BOOKPERF PR-A shipped (#1565, v0.133.162.17, plans 01–03), plans 04–09 wait on #1564, which is held until 155.2; 291 FXCONVERT PR-A shipped (#1571, v0.133.162.25, plans 01–06), PR-B #1576 (plans 07–12) open and HELD until 155.2 passes and PR-UI is on main, PR-UI (plans 13–14) waits on #1564, verification gaps_found 2/4, its six founder assumptions confirmed 2026-12-23 and the Bybit missing-fixing rule still open; 294 KEYREMOVAL PR-1 (#1563), PR-2 (#1569) and the draft-sweep follow-up (#1573) shipped, PR-3 (plans 13–15) built, not opened, waiting for the founder's wording answers, verification gaps_found 4/7 and not re-verified; 304 SENTRYALERTS shipped (#1574, v0.133.162.28), its PROD delivery test accepted by Sentry with the inbox arrival unconfirmed and the ops drill not run, verification gaps_found 5/6 (`304-SFH-01`, a migration in its own PR); 302 NOCAPDAY's backend half is on main (#1585 with #1662, v0.133.162.124), its other four PRs (#1591, #1607, #1613, #1614) are built and held until the MT5 freeze ends, verification human_needed; 155.2 LIVEPARITY plan 11 done and the founder's three Gate B rulings recorded (2026-12-22), plan 12 waits on a fresh capture after the first nightly run since the MT5 login of 2026-12-22; 302 NOCAPDAY and 303 ERASEBOOK booked 2026-12-21, not started; v1.25 PORTFOLIO not complete: new phases 289, 291–296, 298, 299 and 301–304, and the carried phases 155.2, 157, 228, 271 and 276, are open
 Plan: —
 Status: Executing
-Last activity: 2026-12-24 — records of 302, 309, 311 and 313 joined. Phase 313 FACTSHEETLOOK recorded as complete (verification passed 2026-12-23; #1637, #1649, #1652, #1653, #1655, #1656). Phases 302, 309 and 311 recorded and still open. Before that, 155.2 plans 12 and 13 recorded: the three MT5 accounts pass the parity verdict on the 2026-12-23 capture, and plan 14 waits on the founder. Before that, 2026-12-23: the founder's 155.2 Gate B rulings and his 291 confirmation recorded. Before that, 2026-12-22: records for 291 FXCONVERT, 294 KEYREMOVAL and 304 SENTRYALERTS landed; shipped the same day: #1571 (291 PR-A), #1573 and #1569 (294), #1574 (304), and outside a phase #1570 (the nightly BTC close refresh tries OKX before CoinGecko), #1572 and #1575 (factsheet PDF fixes, and an open drawdown reads "Unrecovered")
-Progress: [███░░░░░░░] 26%
+Last activity: 2026-12-24 — records of Phases 305 ACCESSLOCK and 315 APPPAGES joined, both still open. Before that, records of 302, 309, 311 and 313 joined. Phase 313 FACTSHEETLOOK recorded as complete (verification passed 2026-12-23; #1637, #1649, #1652, #1653, #1655, #1656). Phases 302, 309 and 311 recorded and still open. Before that, 155.2 plans 12 and 13 recorded: the three MT5 accounts pass the parity verdict on the 2026-12-23 capture, and plan 14 waits on the founder. Before that, 2026-12-23: the founder's 155.2 Gate B rulings and his 291 confirmation recorded. Before that, 2026-12-22: records for 291 FXCONVERT, 294 KEYREMOVAL and 304 SENTRYALERTS landed; shipped the same day: #1571 (291 PR-A), #1573 and #1569 (294), #1574 (304), and outside a phase #1570 (the nightly BTC close refresh tries OKX before CoinGecko), #1572 and #1575 (factsheet PDF fixes, and an open drawdown reads "Unrecovered")
+Progress: [██░░░░░░░░] 24%
 
 This section holds exactly one of each field above, because the gsd-tools STATE handlers edit the first match of each label. The position log that stood here until 2026-10-15, with its RETAINED blocks and close-out history, is in [`STATE-LINEAGE.md`](STATE-LINEAGE.md) under "2026-10-15". `scripts/check-planning-hygiene.ts` fails on a second `Phase:` line here.
 
@@ -732,6 +732,7 @@ Load-bearing sequencing (real dependencies, do not reorder):
 - Phase 311 added (2026-12-23, /gsd-phase add, founder instruction on the 2026-12-22 role walk): ROLEWALK, what each role sees is true and every link leads somewhere; no dependency
 - Phase 313 added (2026-12-23, /gsd-phase add, number fixed by the coordinator beside 312, 314 and 315): FACTSHEETLOOK, the factsheet is readable and beautiful on phone, tablet, laptop and paper; no dependency
 - Phase 304 added (2026-12-22, /gsd-phase add, founder rulings 2026-12-14 "I will not use resend" / "Sentry is the channel (Recommended)" and 2026-12-22 "sentry"): SENTRYALERTS, founder alerts go through Sentry only and the founder-alert email path is removed; no dependency
+- Phase 305 added (2026-12-23, /gsd-phase add, from the access review of 2026-12-23): ACCESSLOCK, direct database access is limited to what each user needs. Three PRs, database-only PR-1 first.
 - Phase 302 added (2026-12-21, /gsd-phase add, founder ruling q2-backend on 289 plan 13): NOCAPDAY, the compose writes the exit day on a `nonpositive` `key_omissions` entry so 289's Not in AUM list prints 288's no-capital line; depends on 289
 - Phase 303 added (2026-12-21, /gsd-phase add, founder ruling "Keep, book a follow-up (Recommended)" on 294 D-02-2): ERASEBOOK, `sanitize_user` also erases the subject's derived allocator book curve; migration-bearing; depends on 294
 - Phase 300 added (2026-12-20, /gsd-phase add, founder "Book both in v1.25 (Recommended)" on Phase 287's two unowned causes): OUTOFWINDOW, the `out_of_window_flow` cause of the screen book's untrustworthy verdict, traced and fixed
