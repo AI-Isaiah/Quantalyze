@@ -43,7 +43,7 @@ Defects found in review before release. None of them ever ran:
 - **Which figures move, and for whom.** The holdings sum is replaced by the book's AUM. Allocations with a Deribit account rise several-fold, because the holdings sum missed that account's equity. Allocations with only OKX accounts move by up to 0.3%, because AUM is read at the last day's close. MT5 balances on Profile become the account-equity figure in USD that the breakdown prints. In every allocation the breakdown's rows add up to the AUM.
 - **Reviews:** gsd-code-reviewer and silent-failure-hunter ran four rounds on the UI half. Round 3's survivors went into plan 13, and round 4 is clean once SR4-M1 is fixed. Secure-phase: SECURED, 29 of 29 threats closed.
 - **Verification: human_needed.** The code meets all five success criteria. Still open: the SC-4 live re-measure of MT5 key-list balances against the book, which needs this build deployed, and the founder UAT.
-- **Open founder item, q8.** The founder chose "a T1 BTC row (basis null) prints the muted account-equity line", on the premise that plan 11 prints it. Plan 11 prints no basis line for a null basis (the 2026-12-20 SF-02 amendment), and this PR keeps that until the founder decides.
+- **q8 is settled.** The founder ruled on 2026-12-21: "No line when null". A BTC account whose AUM basis was never recorded prints no basis line, which is what this PR does.
 - **Not built here (q2-backend):** a backend follow-up must write the exit day on a `nonpositive` key omission. Until then, such a key prints no S3 line (the enumeration test names it).
 - **Known limits, recorded rather than fixed (LOW):**
   - The Total row's "No return to show for this year yet." also shows when every key is stale.
@@ -51,6 +51,30 @@ Defects found in review before release. None of them ever ran:
   - The Profile balance can briefly flicker when the terminal read lands.
   - While the terminal list is unreadable, a carried `read_incomplete` key has no sentence.
 - No `TODOS.md` entry is opened or closed.
+
+## [0.133.162.147] - 2026-12-24 — Phase 312: a scenario's period follows the selected strategies, and the hourly production check reads the MT5 terminal again
+
+No migration. Scenario figures can change, because the default period does; no factsheet, key or allocation figure moves.
+
+### Root cause
+- **The check's command could not find its Python package.** The gateway image installs `mt5linux` for the user whose home is `/config`. The command that `railway ssh` runs there no longer gets `/config` as its home, so Python stopped with `No module named 'mt5linux'` before it reached the terminal. Measured 2026-12-23 with the check's own command: exit 1 without the home, a normal answer (`initialize=true`, `connected=true`, `trade_allowed=true`) with it.
+- **A rejected token hid this.** The last good answer is from 2026-10-20 12:25Z; every probe run sampled from 2026-10-21 on stopped at "Unauthorized". The token was replaced on 2026-12-23, and the next run (`51318887781`) got further and failed on the package.
+- The run of 2026-12-14 22:04Z that showed no MT5 defect never asked: it was a manifest capture, which skips the probe step.
+
+### Fixed
+- Scenario: the default period now follows the selected strategies. Before, Blank slate, adding or removing a strategy and switching a key off kept the period of the set shown before, so one strategy could open on part of its record with the wrong return. A strategy with a short record now shortens the common period for all instead of being left out. A period the user set by hand stays.
+- Scenario: when the selected strategies share no common period, the warning now says that the figures cover all history and count a strategy as 0% after its record ends or while its returns are missing.
+- The MT5 check runs its command with `HOME=/config`.
+- **A failure with an empty stderr now shows what came back on stdout:** the first line, and the last one when it differs, because Python names its error on the last line. The pinned Railway CLI prints the remote command's errors on stdout, so run `51318887781` said only `stderr: <empty>`. The token is redacted from stdout as well, and each line is cut at 200 characters.
+- The advice printed with that defect says that a python or shell error on stdout means the command ran and the token is fine.
+
+### Tests
+- Six new composer tests, for Blank slate, add and remove, key off, opening a saved scenario, no common period, and a period set by hand. One existing test that pinned the old fixed period now expects the new one.
+- `src/__tests__/prod-prober-ssh-output.test.ts` drives the real seam and the MT5 check with a fake `railway` command. The stdout tests and the home test are red on the old code. The prober's own self-test also requires the home.
+
+### Notes
+- The Railway CLI stays at 4.36.1. Its connection still works, and versions from 4.43.0 on need a registered SSH key.
+- `scripts/mt5-diag.sh` builds the same command without the home and is not changed here.
 
 ## [0.133.162.146] - 2026-12-24 — Phase 311 ROLEWALK: failed profile reads, accepted introductions and closed strategies
 
