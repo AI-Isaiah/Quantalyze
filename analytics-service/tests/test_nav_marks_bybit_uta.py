@@ -1042,19 +1042,18 @@ async def test_a_btc_holding_with_no_usable_close_refuses_wallet_unpriced(
 
 
 @pytest.mark.asyncio
-async def test_binance_never_reads_the_btc_close() -> None:
-    """P-13: the Binance arm of ``read_marked_equity_usd`` ignores ``btc_close``. Driven by a
-    Binance wallet that HOLDS BTC, so the outcome would differ if the close were read: the wallet
-    is 1000 + 0.1 x 60000 (the TICKER) = 7000.0 plus the fixture's 25.0 open profit = 7025.0,
-    never 1000 + 0.1 x 50000 = 6000.0 at the passed close."""
+async def test_binance_restates_only_its_comparator_wallet_at_the_btc_close() -> None:
+    """309 FLOWCARRY, Bybit's rule: the level is the venue's own, 1000 + 0.1 x 60000 (the TICKER) =
+    7000.0 plus the fixture's 25.0 open profit = 7025.0. The wallet it is compared with counts the
+    BTC at the passed close: 1000 + 0.1 x 50000 = 6000.0. With no close it is refused by name."""
     from tests.test_nav_marks_l4_read import _binance
 
     def venue() -> Any:
         return _binance(wallet={"USDT": 1000.0, "BTC": 0.1}, tickers={"BTC": 60000.0})
 
     with_close = await read_marked_equity_usd(venue(), "binance", btc_close=50000.0)
-    without_close = await read_marked_equity_usd(venue(), "binance")
-    assert with_close == without_close == (7025.0, 25.0, 7000.0)
+    assert with_close == (7025.0, 25.0, 6000.0)
+    assert await read_marked_equity_usd(venue(), "binance") == "wallet_unpriced"
 
 
 # --------------------------------------------------------------------------------------
@@ -1136,10 +1135,10 @@ async def test_a_material_eth_balance_still_refuses_wallet_basis_mismatch() -> N
 
 
 @pytest.mark.asyncio
-async def test_binance_with_btc_still_refuses_wallet_basis_mismatch() -> None:
-    """P-13 at the composition: a Binance wallet holding 0.1 BTC anchors at its USDT alone
-    (1000.0), ignores the reader the Bybit derive passes, and its mark wallet is 1000 + 0.1 x 60000
-    = 7000.0, so |7000 - 1000| = 6000 > max(1, 5) and D-04 refuses it by name, as it did before."""
+async def test_binance_with_btc_is_marked_at_one_btc_price() -> None:
+    """309 FLOWCARRY at the composition: the anchor is 1000 + 0.1 x 80000 (the close) = 9000.0. The
+    ticker is 60000, so the venue's wallet is 7000.0; restated at the close it is 9000.0 too, and the
+    mark is stored at the venue's level, 7000.0 + 25.0."""
     from tests.test_nav_marks_l4_read import _binance
 
     def venue() -> Any:
@@ -1149,13 +1148,14 @@ async def test_binance_with_btc_still_refuses_wallet_basis_mismatch() -> None:
     anchor, err, wedge, unreadable = await fetch_account_equity_and_upnl_usd(
         venue(), "binance", btc_close_reader=reader
     )
-    assert (anchor, err, wedge, unreadable) == (1000.0, False, 0.0, False)
-    reader.assert_not_awaited()
+    assert (anchor, err, wedge, unreadable) == (9000.0, False, 0.0, False)
+    reader.assert_awaited_once()
 
-    marked = await read_marked_equity_usd(venue(), "binance")
+    marked = await read_marked_equity_usd(venue(), "binance", btc_close=_CLOSE)
     got = build_mark_read(
         venue="binance", marked_at=T_0010, equity=None, open_pnl=None,
         balance_error=False, upnl_unreadable=False,
         marked_equity=marked, usdt_wallet_usd=anchor,
     )
-    assert got == "wallet_basis_mismatch"
+    assert not isinstance(got, str), got
+    assert got.nav_usd == 7025.0

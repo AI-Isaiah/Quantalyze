@@ -143,6 +143,7 @@ async def test_ccxt_venue_reaches_fetch_balance_unchanged():
     in-file guard so a dispatch regression fails here too)."""
     exchange = AsyncMock()
     exchange.id = "binance"
+    exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     exchange.fetch_balance = AsyncMock(return_value={"total": {"USDT": 1000.0}})
     exchange.fetch_positions = AsyncMock(return_value=[])
 
@@ -385,6 +386,7 @@ async def test_ccxt_derivative_failure_never_leaks_the_exception_text():
     """
     exchange = AsyncMock()
     exchange.id = "binance"
+    exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     exchange.fetch_balance = AsyncMock(return_value={"total": {"USDT": 1000.0}})
     exchange.fetch_positions = AsyncMock(
         side_effect=AttributeError(
@@ -2328,6 +2330,7 @@ async def test_ccxt_venue_is_untouched_by_the_dispatch(mt5_enabled, sfox_enabled
 
     exchange = AsyncMock()
     exchange.id = "binance"
+    exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[])
     exchange.fetch_balance = AsyncMock(return_value={"total": {"USDT": 4200.0}})
     exchange.fetch_positions = AsyncMock(return_value=[])
 

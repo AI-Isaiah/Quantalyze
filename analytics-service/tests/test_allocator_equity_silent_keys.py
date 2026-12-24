@@ -15,9 +15,14 @@ import pytest
 from services.allocator_equity_compose import compose_allocator_equity
 from services.external_flows import ExternalFlow
 from tests.test_derive_allocator_equity_job import (
+    _SC2_ALLOC,
     _build_ctx,
+    _composed_payload,
     _patches,
     _persisted_ki_payload,
+    _refusal_upserts,
+    _run_gate,
+    _sc2_book,
 )
 
 DAYS = ["2026-03-01", "2026-03-02", "2026-03-03", "2026-03-04", "2026-03-05"]
@@ -177,7 +182,8 @@ async def test_only_a_reading_of_exactly_nothing_proves_an_account_empty(
     ("balance", "extra", "reason"),
     [
         pytest.param(EMPTY_WALLET, {}, "dust", id="never_funded"),
-        pytest.param({"total": {"USDT": 0.0, "BTC": 2.0}}, {}, "balance_error", id="only_btc"),
+        # A coin the anchor does not price. BTC, which it does: the next test.
+        pytest.param({"total": {"USDT": 0.0, "ETH": 2.0}}, {}, "balance_error", id="only_eth"),
         # Empty now, but it held money: the loss must keep showing as a problem.
         pytest.param(EMPTY_WALLET, {"returns": _wiped_out()}, "balance_error", id="wiped_out"),
         pytest.param(EMPTY_WALLET, {"flows": DEPOSIT}, "balance_error", id="funded_once"),
@@ -189,6 +195,252 @@ async def test_only_an_empty_account_that_never_held_money_is_dust(
     """D1. A new account nobody has funded is left out by name. Anything else that reads as no
     equity may be real money or a real loss, so it keeps blocking the book."""
     assert await _null_reason_for(balance, **extra) == reason
+
+
+def _what_the_book_says(book: Any) -> str:
+    """What the composed book tells its owner about key-A, which holds money. The page reads both
+    lists below; it does not read ``key_omissions``."""
+    refused = _refusal_upserts(book)
+    if refused:
+        return "held: " + refused[0][1]["payload"]["refusal"]
+    payload = _composed_payload(book)
+    if not payload["is_trustworthy"]:
+        return "held: " + ",".join(payload["degrade_reasons"])
+    for named in ("failing_key_exits", "unpriced_native_keys"):
+        if any(entry["api_key_id"] == "key-A" for entry in payload.get(named, [])):
+            return "named: " + named
+    return "silent"
+
+
+def _book_beside(*key_a_rows: dict[str, Any]) -> Any:
+    """key-A with exactly these stored rows and no return day, beside a working key-B."""
+    book = _sc2_book(
+        a_status="connected", a_days=[], a_returns=False, a_inputs=False, b_return=0.01
+    )
+    book.rows["allocator_equity_derived"].extend(key_a_rows)
+    return book
+
+
+STORED_AS_EMPTY = {
+    "allocator_id": _SC2_ALLOC,
+    "kind": "key_inputs:key-A",
+    "payload": {
+        "flows": [], "anchor_usd": None, "anchor_null_reason": "dust",
+        "anchor_asof": "2026-06-04", "venue": "binance",
+    },
+}
+NO_VALUE = "held: d3_missing_series,dropped_key"
+NAMED = "named: failing_key_exits"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("venue", "coin", "price", "was_empty", "says"),
+    [
+        # The price is there: 2 x 50,000 USD are stored. The book waits for the first return day.
+        pytest.param("binance", "BTC", "read", False, NO_VALUE, id="btc_priced"),
+        # Nothing was ever stored for the key.
+        pytest.param("binance", "BTC", "down", False, "held: compose_incomplete", id="btc_down_new"),
+        pytest.param("binance", "EUR", "down", False, "held: compose_incomplete", id="eur_down_new"),
+        pytest.param("binance", "BTC", "missing", False, NAMED, id="btc_missing_new"),
+        # It was empty at the last good derive, and money arrived since.
+        pytest.param("binance", "BTC", "down", True, NAMED, id="btc_down_was_empty"),
+        pytest.param("bybit", "BTC", "down", True, NAMED, id="bybit_btc_down_was_empty"),
+        pytest.param("binance", "EUR", "down", True, NAMED, id="eur_down_was_empty"),
+        pytest.param("bybit", "EUR", "down", True, NAMED, id="bybit_eur_down_was_empty"),
+        pytest.param("binance", "BTC", "missing", True, NAMED, id="btc_missing_was_empty"),
+        pytest.param(
+            "bybit", "BTC", "missing", True, "named: unpriced_native_keys", id="bybit_btc_missing_was_empty"
+        ),
+        # Before 06:00Z a late close is waited for.
+        pytest.param("binance", "BTC", "waited_for", True, NAMED, id="btc_waited_for_was_empty"),
+        # The deposit itself has no price, so the derive refuses.
+        pytest.param("binance", "ETH", "deposit_unpriced", True, NAMED, id="deposit_unpriced_was_empty"),
+        # The derive stores balance_error over the old row.
+        pytest.param("binance", "ETH", "read", True, NO_VALUE + ",no_anchor", id="eth_was_empty"),
+    ],
+)
+async def test_an_account_that_holds_money_never_leaves_the_book_in_silence(
+    venue: str, coin: str, price: str, was_empty: bool, says: str
+) -> None:
+    """The dispatcher runs the derive over the REAL equity reader, and the book is then composed from
+    exactly the rows it stored. The book is held, or it names the account."""
+    from datetime import datetime, timezone
+    from unittest.mock import AsyncMock, MagicMock, patch
+
+    from services.benchmark import BtcClosesReadError
+    from services.fx_rates import FxFixingsReadError
+    from services.job_worker import dispatch
+    from services.nav_twr import NavReconstructionError
+
+    book = _book_beside(*([STORED_AS_EMPTY] if was_empty else []))
+    ctx, capture = _build_ctx(
+        key_row={"id": "key-A", "exchange": venue, "user_id": _SC2_ALLOC}, strategy_row=None
+    )
+    ctx.exchange.fetch_balance = AsyncMock(return_value={"total": {"USDT": 0.0, coin: 2.0}})
+    plain_table = ctx.supabase.table.side_effect
+
+    def _select(*cols: str) -> Any:
+        read = book.table("allocator_equity_derived").select(*cols)
+
+        def _answer(pick: Any) -> Any:
+            query = MagicMock()
+            query.limit.return_value = query
+            query.execute.side_effect = lambda: MagicMock(data=pick(read.execute().data))
+            return query
+
+        read.maybe_single = lambda: _answer(lambda rows: next(iter(rows), None))
+        read.in_ = lambda col, values: _answer(lambda rows: [r for r in rows if r[col] in values])
+        return read
+
+    def _table(name: str) -> Any:
+        table = plain_table(name)
+        if name == "allocator_equity_derived":
+            table.select.side_effect = _select
+        return table
+
+    ctx.supabase.table.side_effect = _table
+    hour = 0 if price == "waited_for" else 6
+    now = datetime(2026, 6, 6, hour, 10, tzinfo=timezone.utc)
+    late = price in ("missing", "waited_for")
+    closes = pd.Series([50_000.0], index=pd.DatetimeIndex(["2026-06-04" if late else "2026-06-05"]))
+    down = price == "down"
+    flows = MagicMock(
+        return_value=[],
+        side_effect=NavReconstructionError("no price") if price == "deposit_unpriced" else None,
+    )
+    patches = _patches(ctx, key_mode=True, returns=_no_returns())
+    with patches[0], patches[1], patches[2], patches[3], patches[4], patches[5], patches[6], patch(
+        "services.job_worker.get_supabase", return_value=ctx.supabase
+    ), patch("services.job_worker._utc_now", new=lambda: now), patch(
+        "services.job_worker.read_stored_mark", new=lambda *a, **k: None
+    ), patch(
+        "services.benchmark.read_btc_closes",
+        new=AsyncMock(return_value=closes, side_effect=BtcClosesReadError("down") if down else None),
+    ), patch("services.job_worker._land_latest_switch_close", new=AsyncMock()), patch(
+        "services.fx_rates.read_eur_rates", new=AsyncMock(side_effect=FxFixingsReadError("down"))
+    ), patch("services.ccxt_flows.ccxt_rows_to_dated_flows", new=flows), patch(
+        "services.job_worker.fetch_bybit_unified_flows", new=AsyncMock(return_value=([], []))
+    ), patch("services.funding_fetch.fetch_funding_bybit", new=AsyncMock(return_value=[])):
+        await dispatch({"id": "j-key", "kind": "derive_broker_dailies", "api_key_id": "key-A"})
+    stored = [u[1] for u in capture["upserts"] if u[0] == "allocator_equity_derived"]
+    if (coin, price) == ("BTC", "read"):
+        assert [row["payload"]["anchor_usd"] for row in stored if row["kind"] == "key_inputs:key-A"] == [
+            pytest.approx(100_000.0)
+        ]
+    kinds = {row["kind"] for row in stored}
+    kept = [r for r in book.rows["allocator_equity_derived"] if r["kind"] not in kinds]
+    book.rows["allocator_equity_derived"] = kept + stored
+
+    await _run_gate(book, _SC2_ALLOC)
+    assert _what_the_book_says(book) == says
+
+
+NOT_COUNTED = ("native_unpriced", "named: unpriced_native_keys")
+ETH = {"wallet": {"USDT": 50.0, "ETH": 2.0}, "tickers": {"ETH": 3000.0}}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("venue", "account", "history", "flow", "expected"),
+    [
+        # Nothing else is there: it is dust, and may stay unsaid.
+        pytest.param("binance", {"wallet": {"USDT": 50.0}}, None, 50.0, ("dust", "silent"), id="fifty_dollars"),
+        pytest.param(
+            "binance", {"wallet": {"USDT": 50.0, "BNB": 0.01}, "tickers": {"BNB": 300.0}}, None, 0.0,
+            ("dust", "silent"), id="beside_three_dollars_of_bnb",
+        ),
+        pytest.param("binance", ETH, None, 0.0, NOT_COUNTED, id="beside_two_eth"),
+        pytest.param(
+            "binance", {"wallet": {"USDT": 50.0, "ODD": 2.0}, "ticker_fails": {"ODD"}}, None, 0.0,
+            NOT_COUNTED, id="beside_a_coin_with_no_ticker",
+        ),
+        pytest.param(
+            "bybit", {**ETH, "account_info": {"unifiedMarginStatus": 5, "marginMode": "ISOLATED_MARGIN"}},
+            None, 0.0, NOT_COUNTED, id="in_a_mode_the_mark_refuses",
+        ),
+        # 100,000 USD came in, no return day, and 50 are left: the rest is in a wallet we do not read.
+        pytest.param("binance", {"wallet": {"USDT": 50.0}}, None, 100_000.0, NOT_COUNTED, id="moved_away"),
+        # A mark or a single return day is no history: the book reads stored returns only.
+        pytest.param("binance", ETH, "mark", 0.0, NOT_COUNTED, id="a_mark_and_no_return"),
+        pytest.param("binance", ETH, "one_day", 0.0, NOT_COUNTED, id="one_return_day_never_stored"),
+        # With stored returns the book is held, as before: naming the key would drop its past.
+        pytest.param("binance", ETH, "stored", 0.0, ("dust", "held: dropped_key"), id="stored_returns"),
+    ],
+)
+async def test_a_small_balance_is_dust_only_when_nothing_says_the_account_holds_more(
+    venue: str, account: dict[str, Any], history: str | None, flow: float, expected: tuple[str, str]
+) -> None:
+    """The anchor reads 50 USD in every case: it counts stable coins, BTC and euro only."""
+    from datetime import timedelta
+    from unittest.mock import MagicMock, patch
+
+    from services.nav_marks import write_nav_mark
+    from tests.test_nav_marks_l4_read import _MAKE, KEY, T_0010, FakeDb, _derive
+
+    reason, says = expected
+    meta = {"used_heuristic_capital": False, "series_completeness": "fill_derived_unproven"}
+    series = _wiped_out() if history == "one_day" else _no_returns()
+    deposit = [ExternalFlow(utc_day_iso="2026-02-27", usd_signed=flow)] if flow else []
+    db = FakeDb()
+
+    async def _night(nights_ago: int, usdt: float, held: dict[str, Any]) -> dict[str, Any]:
+        _result, capture, _combine = await _derive(
+            db,
+            _MAKE[venue](**{"positions": [], **held}),
+            venue=venue,
+            derive_usdt=usdt,
+            now=T_0010 - timedelta(days=nights_ago),
+            extra_patches=extra,
+        )
+        return capture
+
+    extra = [
+        patch(
+            "services.broker_dailies.combine_realized_and_funding",
+            new=MagicMock(return_value=(series, meta)),
+        ),
+        patch("services.ccxt_flows.ccxt_rows_to_dated_flows", new=lambda *a, **k: list(deposit)),
+        patch("services.job_worker._has_stored_return", new=lambda *a: history == "stored"),
+        patch("services.job_worker.write_nav_mark", new=write_nav_mark),  # conftest replaces it
+    ]
+    if history == "mark":
+        await _night(1, 10_000.0, {"wallet": {"USDT": 10_000.0}})
+        assert len(db.marks) == 1
+    capture = await _night(0, 50.0, account)
+    assert not [u for u in capture["upserts"] if u[0] == "csv_daily_returns"]
+    payload = next(
+        u[1]["payload"] for u in capture["upserts"]
+        if u[0] == "allocator_equity_derived" and u[1]["kind"] == "key_inputs:" + KEY
+    )
+    assert (payload["anchor_usd"], payload["anchor_null_reason"]) == (None, reason)
+    book = _book_beside({**STORED_AS_EMPTY, "payload": payload})
+    if history == "stored":
+        book.rows["csv_daily_returns"] += [
+            {"api_key_id": "key-A", "allocator_id": _SC2_ALLOC, "date": f"2026-06-0{n}", "daily_return": 0.0}
+            for n in (1, 2, 3)
+        ]
+    await _run_gate(book, _SC2_ALLOC)
+    assert _what_the_book_says(book).startswith(says)
+
+
+@pytest.mark.asyncio
+async def test_money_in_the_binance_futures_wallet_is_no_empty_account() -> None:
+    """D1 beside 309: the proof covers the futures wallet too, also for a coin nobody prices."""
+    from unittest.mock import AsyncMock
+
+    from services.exchange import (
+        fetch_account_equity_and_upnl_usd,
+        get_and_clear_last_account_empty,
+    )
+
+    exchange = AsyncMock()
+    exchange.id = "binance"
+    exchange.fetch_balance = AsyncMock(return_value=EMPTY_WALLET)
+    exchange.fapiPrivateV3GetBalance = AsyncMock(return_value=[{"asset": "ETH", "balance": "5"}])
+    equity, *_rest = await fetch_account_equity_and_upnl_usd(exchange, "binance")
+    assert equity is None
+    assert get_and_clear_last_account_empty() is False
 
 
 @pytest.mark.asyncio
