@@ -33,8 +33,8 @@ The evidence (Deribit key C, 2026-10-27 and 2026-10-28) and SC-1..SC-5 are in th
 
 ### Replaced after the phase closed (founder 2026-12-23)
 - **D-14 — Threshold: a 99% redemption, or at least 1k left. Replaces D-03.** The founder, on a key at 4.99% of its peak that got no returns while its twin at 5.02% did: "But MM2 should get returns, then the rule is incorrect. Let's do 99% redemption as the threshold, or at least 1k in the account", then "or in general, at least 1k in the account left". Built as: a day is left out only when its base is under 1% of the 30-day peak AND under 1,000 USD. The other reading, leave out every day under 1,000 USD, was measured and not built: it would remove returns that seven small keys show today. D-02, D-04, D-05, D-06, D-07 and D-08 stand, with this threshold in place of the 5% their text names. D-09's "new rule everywhere" stands too.
-  - **Agent defaults, awaiting the founder:** the AND reading above; a fixed 0.02 BTC as the 1k of an account kept in BTC, so the rule never waits for a price.
-  - **Held** until Phase 155.2 plan 14 is done, because it moves MT5 figures (P-12).
+  - **Confirmed by the founder 2026-12-24 ("Both Yes"), until then agent defaults:** the AND reading above; a fixed 0.02 BTC as the 1k of an account kept in BTC, so the rule never waits for a price. He also allowed it to go live. The question as asked is in `155.2-RULINGS.md`.
+  - **Held** until Phase 155.2 plan 14 was done, because it moves MT5 figures (P-12); the hold ended 2026-12-24.
   - **Reversibility:** reversible.
 
 ### Decided at the SC-4 reading (founder 2026-11-05, AskUserQuestion)

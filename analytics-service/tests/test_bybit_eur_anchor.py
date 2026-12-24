@@ -619,3 +619,49 @@ async def test_bybit_euro_flow_with_its_fixing_and_a_structural_fault_stays_perm
     assert result.error_kind == "permanent", result.error_message
     assert [u for u in capture["upserts"] if u[0] == "strategy_analytics"], capture["upserts"]
     combine.assert_not_called()
+
+
+# --------------------------------------------------------------------------------------
+# No stored mark and a coin without a price: the live balance is no base for any return
+# --------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("coin", ["BTC", "EUR"])
+@pytest.mark.parametrize("key_mode", [True, False], ids=["key", "strategy"])
+async def test_bybit_returns_are_never_built_on_a_balance_without_its_coin(
+    coin: str, key_mode: bool
+) -> None:
+    """A newly connected key holds 25,000 USDT and a coin with no price past the cutoff, and no
+    mark freezes its early days. A day's profit over 25,000 instead of the whole account reads
+    several times too large. A strategy retries and publishes nothing; a key stores no return row
+    (the harness's combine hands it two) and stays left out by name."""
+    patches: list[Any] = (
+        [patch("services.fx_rates.read_eur_rates", new=_no_fixing())] if coin == "EUR" else []
+    )
+    result, capture, _combine, _anchor, _writer = await _run(
+        FakeDb(),
+        _euro_venue("25000") if coin == "EUR" else _btc_venue("25000"),
+        reader=AsyncMock(return_value=WITH_CLOSE if coin == "EUR" else WITHOUT_CLOSE),
+        now=T_CUTOFF,
+        key_mode=key_mode,
+        more_patches=patches,
+    )
+
+    assert not [
+        u for u in capture["upserts"] if u[0] in ("strategy_analytics", "csv_daily_returns")
+    ], capture["upserts"]
+    assert not [d for d in capture["deletes"] if d["table"] == "csv_daily_returns"]
+    if key_mode:
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        key_inputs = _key_inputs(capture)
+        assert (key_inputs["anchor_usd"], key_inputs["anchor_null_reason"]) == (
+            None, "native_unpriced"
+        )
+    else:
+        assert result.outcome == DispatchOutcome.FAILED
+        assert result.error_kind == "transient"
+        assert result.error_message == (
+            job_worker._EUR_FIXING_PENDING_MESSAGE
+            if coin == "EUR"
+            else job_worker._BTC_CLOSE_PENDING_MESSAGE
+        )

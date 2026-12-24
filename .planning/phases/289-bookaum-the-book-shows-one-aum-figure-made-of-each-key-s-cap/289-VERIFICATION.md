@@ -106,6 +106,13 @@ No code gaps against the five success criteria. The phase is not `passed` becaus
 - Human item 4 (q2-backend) is booked as Phase 302 NOCAPDAY, which depends on 289. The interim (a `nonpositive` omission has no S3 line) stands until 302 ships.
 - Still open, so the status stays `human_needed`: the SC-4 live re-measure and the founder UAT, both on the deployed UI build, which is held under P-12 until 155.2 passes.
 
+## Records update 2026-12-24 (status unchanged)
+
+- **The UI half is live.** The 155.2 hold was lifted, #1564 was refreshed onto main and merged as v0.133.162.148 (`d24687ba1`); Vercel reported it deployed the same day.
+- **Human item 1 (SC-4 live re-measure) passed on the stored data,** 2026-12-24 after the deploy, read-only, marker query first, for the founder's six allocations with his approval. Nine of eleven MT5 keys hold a terminal, all with basis `account_equity` and the same reading day, so the deployed code prints that terminal as the key's balance. A BTC account prints its native balance, whose dollar value equals its terminal. The two keys without a terminal are not in AUM and print a dash. In every allocation with MT5 keys the terminals of all keys add up to the AUM to the cent. FIND-01 and FIND-02 no longer reproduce in the data. The rendered page was not read.
+- Human items 3 (q8) and 4 (q2-backend, now Phase 302) were already answered.
+- **Still open, so the status stays `human_needed`:** human item 2, the founder's look at My allocation and Profile → Exchanges on the live page.
+
 ---
 
 _Verified: 2026-12-21_

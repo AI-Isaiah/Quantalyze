@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.133.162.153] - 2026-12-24 — a Bybit account's returns are never built on a balance that lacks its BTC or euros
+
+Found by the review of Phase 291. It changes one Python job and its tests. It moves no MT5 figure.
+
+### Fixed
+- **Returns could be several times too large for a newly connected Bybit account.** When the account holds BTC and that day's close is still missing after 06:00 UTC, the derive counted only the stable coins. With no stored daily value yet, every past day's profit was divided by that smaller balance: with 25,000 USDT beside 150,000 USD in BTC, about 7 times too large.
+  - **A strategy** published those returns without a warning. It now retries and publishes nothing, as it already did for a missing euro rate. If the close is still missing after the retries, the run fails visibly and the next daily run tries again.
+  - **An account in an allocation** was left out of the AUM by name, but its returns were stored. It now stores none in that run and touches no stored row. The same holds for a missing euro rate. It is still left out by name.
+- An account whose early days are fixed by its first stored daily value was always right and does not change.
+
+### Tests
+- `test_bybit_returns_are_never_built_on_a_balance_without_its_coin`: BTC and euro, strategy and allocation. On the old code three of the four cases fail; a strategy with a missing euro rate was already refused.
+
+### Notes
+- **Production, read on 2026-12-24:** no stored Bybit series was built this way. The one live account held no BTC before 2026-12-01 and has stored daily values since 2026-10-26. Four disconnected accounts end in June and July, and their returns match the live account's for the same days.
+- **Known limit, recorded and not fixed:** an account whose first stored daily value is 100 USD or less can still store too large returns for the days before it, for one night, in an allocation.
+- **Not covered:** a composite strategy's Bybit or Binance member still leaves BTC out of its balance. `[309-COMPOSITE-ANCHOR-WITHOUT-BTC]` owns that; its sentence about the case fixed here is removed. Production had no such composite on 2026-12-22.
+- Binance already refuses in this case and does not change. No migration, no package. No `TODOS.md` entry is closed.
+- **Planning records of Phases 155.2, 289 and 293** come with this version:
+  - **Phase 155.2 LIVEPARITY stays open (`gaps_found`), with all 17 plans run.** The three MT5 accounts pass the comparison with the broker's figures and the terminal reading. The verifier found three gaps.
+  - The findings ledger holds 37 rows: 23 cleared by a fix, 9 within tolerance, 2 accepted flags, 2 waiting for gap closure and 1 waiting for a founder ruling. Four founder rulings are recorded as pending; the small-account rule was confirmed on 2026-12-24.
+  - `155.2-RECHECK-PLAN.md` is new: one new capture after the small-account rule is live, a day-by-day comparison with the last capture, and a second reading of the pages.
+  - **Phase 289 BOOKAUM stays open (`human_needed`), with all 13 plans run.** Its UI shipped in v0.133.162.148 (#1564). The re-measure of success criterion 4 passed on the stored data; the founder's look is left.
+  - **Phase 293 BOOKPERF stays open (`human_needed`), with all 9 plans run.** Plans 04 to 09 shipped in v0.133.162.150 (#1618). The scenario by capital, the new-account fix and the checks on the live pages are left.
+
 ## [0.133.162.152] - 2026-12-24 — A small account keeps its returns: a day is left out only after a 99% redemption and with less than $1,000 left
 
 It moves MT5 and Deribit figures. No migration. Phase 155.2 stays open for one last check of the MT5 figures after this change.

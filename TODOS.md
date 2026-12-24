@@ -3212,7 +3212,7 @@ It runs the marker query first and reports counts only.
 
 ### 309-COMPOSITE-ANCHOR-WITHOUT-BTC — a composite's Bybit or Binance member books a BTC deposit as a flow but leaves the coin out of its anchor (booked 2026-12-23, Phase 309 PR B review, DATA INTEGRITY, MEDIUM)
 
-**Reading.** `run_stitch_composite_job` hands a member's anchor the ECB rate and no BTC close, so BTC stays out of it, while `_resolve_ccxt_flow_price_index` prices a BTC deposit and books it. Days before the member's first mark are then divided by too small a base, with no flag. The single-key derive counts the coin (Phase 301 for Bybit, Phase 309 for Binance), except that a Bybit key with no usable stored mark still combines without it while the day's close is missing. PROD's composites are all Deribit (2026-12-22).
+**Reading.** `run_stitch_composite_job` hands a member's anchor the ECB rate and no BTC close, so BTC stays out of it, while `_resolve_ccxt_flow_price_index` prices a BTC deposit and books it. Days before the member's first mark are then divided by too small a base, with no flag. The single-key derive counts the coin (Phase 301 for Bybit, Phase 309 for Binance). PROD's composites are all Deribit (2026-12-22).
 
 **Owner / Trigger:** the first composite with a Bybit or Binance member that holds BTC. **Closed when:** the member's anchor reads the stored close as the single-key derive does and a missing one stops the stitch.
 
