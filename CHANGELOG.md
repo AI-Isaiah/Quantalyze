@@ -19,6 +19,38 @@ Records only. No code, no migration, and no shown figure moves.
 - **Two findings from the page check are open.** F-155.2-05: the comparison test marked two scenario figures as withheld that the page rightly shows; its fix follows separately and found no mismatch. F-155.2-06: after "Blank slate" a scenario keeps the coverage window of the draft before it.
 - `TODOS.md` gains `[188-D14-COMPOSITE-RECOMPUTE]`, two private composites to recompute after the new threshold is live.
 
+## [0.133.162.127] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 4dfb11e7
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `51511854505`, after the PROD apply of merge `4dfb11e7`: sha256 `1680493f…` → `f9a78971…`.
+- Shape, old → new: tables 72 → 72, policies 156 → 156, function statements 168 → 168, distinct function names 166 → 166, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224056500_outcome_batch_rescores_and_fills_windows.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-24` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.126 → 0.133.162.127.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=382 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 168 — MATCH 165, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `51511854505` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `51511854505` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
+## [0.133.162.126] - 2026-12-24 — Phase 309 FLOWCARRY: measured outcomes refresh match scores again, and the 90- and 180-day results fill
+
+⚠️ **Merging applies one migration to TEST and then to PROD, with no human stop**, and redeploys the analytics worker.
+
+### Fixed
+
+- **The 90- and 180-day results of strategy and voluntary-add outcomes fill.** The nightly batch took such an outcome only while its 30-day result was empty, so the run that filled it also closed the row. A row is now taken again while a matured window is empty, and a stored result is kept (`20261224056500_outcome_batch_rescores_and_fills_windows.sql`).
+- **A measured outcome refreshes the allocator's match scores again.** `20260419061003` queued one `rescore_allocator` job per allocator; `20260421154030` re-defined the function without that step. It is back for all three branches. It could not be copied: `20260515210300` has since closed `enqueue_compute_job`'s allocator branch to pg_cron, so the batch calls the internal function. A failed enqueue keeps the outcomes and leaves a WARNING in the Postgres log.
+- **A queued rescore stops at the match-engine switch.** `run_rescore_allocator_job` never read it, so a mandate edit was scored while the engine was off. It now ends without scoring when the engine is off, and is retried when the switch cannot be read.
+
+### Tests
+
+- `test_bridge_outcome_deltas_derived.sql` gains the arms `W2` and `Q1` with eleven mutation twins (33 -> 44).
+
+### Notes
+
+- **Not refilled:** an outcome whose decision was deleted. Nothing on the row says whether its 30-day result is the strategy's return or the account's, so its later windows stay empty, as they do today.
+- Outcomes measured before this migration need no backfill; the next nightly run picks them.
+
 ## [0.133.162.125] - 2026-12-23 — Phase 308 TRUEPANELS: a loss on the first day counts in match, bridge, simulator and optimiser drawdowns
 
 ### Fixed

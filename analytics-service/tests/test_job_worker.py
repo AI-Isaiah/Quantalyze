@@ -5456,6 +5456,42 @@ class TestRescorePoisonMandatePreflight:
     preflight validates a poison overrides dict through the live guard.
     """
 
+    @pytest.fixture(autouse=True)
+    def _engine_switched_on(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(
+            "routers.match._engine_is_enabled", AsyncMock(return_value="enabled")
+        )
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("state", "outcome", "error_kind"),
+        [
+            ("disabled", DispatchOutcome.DONE, None),
+            ("kill_switch_unavailable", DispatchOutcome.FAILED, "transient"),
+        ],
+    )
+    async def test_engine_switch_stops_a_rescore(
+        self, monkeypatch: pytest.MonkeyPatch, state: str,
+        outcome: DispatchOutcome, error_kind: str | None,
+    ) -> None:
+        """The nightly outcome batch queues rescores unattended, so an admin who stopped
+        the engine must not get new match scores from this path. An unreadable switch is
+        retried, never read as on."""
+        from services.job_worker import run_rescore_allocator_job
+
+        monkeypatch.setattr("routers.match._engine_is_enabled", AsyncMock(return_value=state))
+        patchers, universe_mock, score_mock = self._patch(
+            ctx={"preferences": {}, "portfolio_strategies": []}, overrides={},
+        )
+        with patchers[0], patchers[1], patchers[2], patchers[3]:
+            result = await run_rescore_allocator_job(
+                {"id": "j0", "kind": "rescore_allocator", "allocator_id": "a-switch"}
+            )
+
+        assert (result.outcome, result.error_kind) == (outcome, error_kind)
+        universe_mock.assert_not_called()
+        score_mock.assert_not_awaited()
+
     @staticmethod
     def _patch(*, ctx=None, ctx_exc=None, overrides=None, overrides_exc=None,
                universe=None):

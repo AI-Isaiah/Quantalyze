@@ -159,6 +159,7 @@ performing its whole unit of work inside one gateway-bounded request.
 ### Disable the engine immediately
 - Click the **Engine: ON** pill in `/admin/match` → toggles to OFF
 - OR directly: `UPDATE system_flags SET enabled = false WHERE key = 'match_engine_enabled';`
+- This stops the recompute route, the daily cron and queued `rescore_allocator` jobs (a mandate edit or a measured outcome). A job that runs while the engine is off ends without scoring; the daily cron rescores once the engine is on again.
 
 ### Reset a bad batch for an allocator
 ```sql
