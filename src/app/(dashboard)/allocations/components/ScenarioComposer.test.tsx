@@ -3397,6 +3397,30 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     // callback must NOT have fired either — the commit is refused outright.
     expect(onCommitRequested).not.toHaveBeenCalled();
     expect(screen.queryByTestId("commit-drawer-mock")).toBeNull();
+
+    // The bar must not keep a refusal whose cause is gone. Dollars typed in the row set the AUM.
+    const usd = screen.getByLabelText("Zero AUM Strategy allocation (USD)");
+    fireEvent.change(usd, { target: { value: "1000" } });
+    fireEvent.blur(usd);
+    expect(screen.queryByTestId("scenario-commit-error")).toBeNull();
+
+    // Nor one from the draft that Reset throws away.
+    const leverage = screen.getByLabelText("Zero AUM Strategy leverage multiplier");
+    fireEvent.change(leverage, { target: { value: "9999" } });
+    fireEvent.blur(leverage);
+    expect(screen.getByTestId("scenario-commit-error")).toBeInTheDocument();
+    fireEvent.click(screen.getByTestId("scenario-footer-reset"));
+    fireEvent.click(screen.getByRole("button", { name: "Discard draft" }));
+    act(() => {
+      capturedOnAdd!({
+        id: "strat-uuid-after-reset",
+        name: "After Reset",
+        markets: ["binance"],
+        strategy_types: ["momentum"],
+      });
+    });
+    expect(screen.getByTestId("scenario-footer-commit")).toBeInTheDocument();
+    expect(screen.queryByTestId("scenario-commit-error")).toBeNull();
   });
 
   // -------------------------------------------------------------------------

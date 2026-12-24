@@ -1284,11 +1284,15 @@ export function ScenarioComposer({
     setLeverageByRef(dropRef);
     setTargetModeByRef(dropRef);
     setSolveResultByRef(dropRef);
+    // The bar at the bottom shows this until it is cleared, and it may name the removed row.
+    setCommitError(null);
   }, []);
   const resetAllTransientState = useCallback(() => {
     setLeverageByRef({});
     setTargetModeByRef({});
     setSolveResultByRef({});
+    // A refusal speaks of the draft that is being replaced.
+    setCommitError(null);
     // 151 UAT / specialist SP-C1 — the AUM seed gate is a FOURTH per-open twin
     // and belongs on this one seam, not at each call site. It was released only
     // in `handleReset`, so `openSavedScenario` (which re-seeds every other twin:
@@ -5068,6 +5072,9 @@ export function ScenarioComposer({
    */
   function setBottomUpAum(value: number) {
     aumTouchedRef.current = false;
+    // Like the AUM field: the size is set now, so "AUM is not set" must go. The caller writes the
+    // weight after this, so a refusal of the weight still shows.
+    setCommitError(null);
     scenario.setManualAum(value);
   }
 
