@@ -15,6 +15,7 @@
 ### Tests
 - `test_key_lifecycle_tombstone.sql`: `KD-SWEEP-CRON-BLOCKED`, `-BLOCKED-REPORT`, `-OWNER-CAP`, `-CAP-TURN`, `-KEY-INDEX`, `-NO-FULL-READ`, 93 to 99 arms. `test_key_link_race.sql`: `KR10` to `KR13` run the cleanup under a real statement timeout, 9 to 13 arms. New lane fixture `53-fixture-allocation-events.sql`.
 - `scripts/dump-sql-functions.ts`: the ratchet row for `stamp_strategy_review_version` is deleted. The function is in the baseline since the re-dump after 20261224056040.
+- MT5 parity test data: the synthetic `strategies` row carries `review_version` and `figures_inputs_changed_at`, which 20261224056040 added. The real capture reads whole rows and needed no change.
 - Cron route: a blocked draft, an early stop and a failed run are each reported; the old function without the new columns still works.
 
 ### Notes
