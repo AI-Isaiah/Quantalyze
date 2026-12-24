@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.162.141] - 2026-12-24 — Phase 315 APPPAGES: the buttons in the Strategies table no longer cut a figure
+
+No migration, and no figure changes.
+
+### Fixed
+- **The buttons in a manager's Strategies table no longer cut a figure in the middle.** At 1760 px and wider they stood fixed over the right edge, so "+13.24%" read as "+13.". They now scroll with the table at every width.
+
+### Notes
+- Known limit: a table with a fixed first column cuts figures at that column while it is being scrolled sideways. Scroll snapping was tried and left out.
+
 ## [0.133.162.140] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of 649571f9
 
 ### Changed

@@ -243,6 +243,21 @@ describe("owner-list mode, role both: the whole union on one row (D-02)", () => 
 });
 
 describe("owner-list mode, manager only: no allocator furniture (T-199-11)", () => {
+  it("scrolls the Actions column with the table: held at the right edge it covers or cuts the figures", () => {
+    const { container } = renderList({ managerRows: MANAGER_ENTRIES });
+    const last = [...container.querySelectorAll("tr")]
+      .filter((r) => r.children.length > 5)
+      .map((r) => r.lastElementChild!);
+    expect(last[0].textContent).toBe("Actions");
+    expect(last).toHaveLength(ROWS.length + 1);
+    for (const cell of last) {
+      const classes = [...cell.classList];
+      expect(classes.filter((c) => /(^|:)right-/.test(c))).toEqual([]);
+      // The header keeps `sticky` for its `top-0`; a body cell has no reason to stick.
+      if (cell.tagName === "TD") expect(classes.filter((c) => /(^|:)sticky$/.test(c))).toEqual([]);
+    }
+  });
+
   it("renders Edit and the actions slot and nothing else, even with the callbacks passed", () => {
     renderList({ managerRows: MANAGER_ENTRIES, callbacks: true });
     for (const name of [NAME_PUBLISHED, NAME_DRAFT]) {
