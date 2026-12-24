@@ -3563,9 +3563,10 @@ test.describe("/allocations charts — NARROWCHARTS", () => {
       const stacked = await chartWidth();
       console.log(`NARROWCHARTS V1024 ${surface} first chart ${stacked} px wide`);
       expect(stacked, "px of the first chart, metrics below it").toBeGreaterThanOrEqual(480);
-      // 1280 px minus a Windows scrollbar: still two columns, with a usable chart.
+      // 1280 px minus a Windows scrollbar: still two columns, with a usable chart. Stacked, the
+      // chart would take the whole content width there (about 940 px), so 480 tells them apart.
       await page.setViewportSize({ width: 1263, height: 800 });
-      await expect.poll(chartWidth, { message: "px of the first chart, metrics beside it" }).toBeLessThan(420);
+      await expect.poll(chartWidth, { message: "px of the first chart, metrics beside it" }).toBeLessThan(480);
       console.log(`NARROWCHARTS V1263 ${surface} first chart ${await chartWidth()} px wide`);
       expect(await chartWidth()).toBeGreaterThanOrEqual(340);
     });

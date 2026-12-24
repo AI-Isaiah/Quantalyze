@@ -7,84 +7,84 @@
         "index": 0,
         "label": "Equity chart",
         "emitter": null,
-        "width": 798,
+        "width": 846,
         "texts": [
           {
             "text": "-1.5%",
             "anchor": "start",
-            "x": 738,
+            "x": 786,
             "y": 228.89089169880117
           },
           {
             "text": "-1.0%",
             "anchor": "start",
-            "x": 738,
+            "x": 786,
             "y": 200.5996002920942
           },
           {
             "text": "-0.5%",
             "anchor": "start",
-            "x": 738,
+            "x": 786,
             "y": 172.30830888538725
           },
           {
             "text": "0%",
             "anchor": "start",
-            "x": 738,
+            "x": 786,
             "y": 144.0170174786803
           },
           {
             "text": "+0.5%",
             "anchor": "start",
-            "x": 738,
+            "x": 786,
             "y": 115.72572607197397
           },
           {
             "text": "+1.0%",
             "anchor": "start",
-            "x": 738,
+            "x": 786,
             "y": 87.43443466526764
           },
           {
             "text": "+1.5%",
             "anchor": "start",
-            "x": 738,
+            "x": 786,
             "y": 59.143143258561295
           },
           {
             "text": "+2.0%",
             "anchor": "start",
-            "x": 738,
+            "x": 786,
             "y": 30.85185185185497
           },
           {
             "text": "Jun",
             "anchor": "middle",
-            "x": 32.403361344537814,
+            "x": 34.016806722689076,
             "y": 250
           },
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 148.31932773109244,
+            "x": 157.5966386554622,
             "y": 250
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 337.4453781512605,
+            "x": 359.2268907563025,
             "y": 250
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 526.5714285714286,
+            "x": 560.8571428571429,
             "y": 250
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 679.09243697479,
+            "x": 723.4621848739496,
             "y": 250
           }
         ]
@@ -94,7 +94,7 @@
         "index": 1,
         "label": "Timeline: choose the days the page shows",
         "emitter": null,
-        "width": 382,
+        "width": 430,
         "texts": [
           {
             "text": "2026",
@@ -109,7 +109,7 @@
         "index": 2,
         "label": "Cumulative Returns: My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-1.0%",
@@ -138,25 +138,25 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 68.98305084745763,
+            "x": 71.83050847457628,
             "y": 272
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 153.05084745762713,
+            "x": 168.50847457627117,
             "y": 272
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 237.1186440677966,
+            "x": 265.18644067796606,
             "y": 272
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 318.47457627118644,
+            "x": 358.7457627118644,
             "y": 272
           }
         ]
@@ -166,7 +166,7 @@
         "index": 3,
         "label": "Cumulative Returns vs Benchmark: My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-100.0%",
@@ -207,25 +207,25 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 68.98305084745763,
+            "x": 71.83050847457628,
             "y": 272
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 153.05084745762713,
+            "x": 168.50847457627117,
             "y": 272
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 237.1186440677966,
+            "x": 265.18644067796606,
             "y": 272
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 318.47457627118644,
+            "x": 358.7457627118644,
             "y": 272
           }
         ]
@@ -235,7 +235,7 @@
         "index": 4,
         "label": "Daily Returns: My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-0.1%",
@@ -282,25 +282,25 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 68.98305084745763,
+            "x": 71.83050847457628,
             "y": 212
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 153.05084745762713,
+            "x": 168.50847457627117,
             "y": 212
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 237.1186440677966,
+            "x": 265.18644067796606,
             "y": 212
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 318.47457627118644,
+            "x": 358.7457627118644,
             "y": 212
           }
         ]
@@ -310,8 +310,14 @@
         "index": 5,
         "label": "Rolling Volatility (30d): My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
+          {
+            "text": "no value yet",
+            "anchor": "end",
+            "x": 136.4406779661017,
+            "y": 32
+          },
           {
             "text": "+0.1%",
             "anchor": "end",
@@ -357,25 +363,25 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 68.98305084745763,
+            "x": 71.83050847457628,
             "y": 192
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 153.05084745762713,
+            "x": 168.50847457627117,
             "y": 192
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 237.1186440677966,
+            "x": 265.18644067796606,
             "y": 192
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 318.47457627118644,
+            "x": 358.7457627118644,
             "y": 192
           },
           {
@@ -391,8 +397,14 @@
         "index": 6,
         "label": "Rolling Sharpe (30d): My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
+          {
+            "text": "no value yet",
+            "anchor": "end",
+            "x": 136.4406779661017,
+            "y": 32
+          },
           {
             "text": "-500.00",
             "anchor": "end",
@@ -438,25 +450,25 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 68.98305084745763,
+            "x": 71.83050847457628,
             "y": 192
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 153.05084745762713,
+            "x": 168.50847457627117,
             "y": 192
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 237.1186440677966,
+            "x": 265.18644067796606,
             "y": 192
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 318.47457627118644,
+            "x": 358.7457627118644,
             "y": 192
           },
           {
@@ -472,8 +484,14 @@
         "index": 7,
         "label": "Rolling Sortino (30d): My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
+          {
+            "text": "no value yet",
+            "anchor": "end",
+            "x": 140.96610169491527,
+            "y": 32
+          },
           {
             "text": "0.00",
             "anchor": "end",
@@ -501,25 +519,25 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 74.62711864406779,
+            "x": 77.47457627118644,
             "y": 192
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 157.1186440677966,
+            "x": 172.57627118644066,
             "y": 192
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 239.61016949152543,
+            "x": 267.6779661016949,
             "y": 192
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 319.4406779661017,
+            "x": 359.7118644067797,
             "y": 192
           },
           {
@@ -535,12 +553,12 @@
         "index": 8,
         "label": "Rolling β (90d) vs Benchmark: My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "no value yet",
             "anchor": "end",
-            "x": 287.35593220338984,
+            "x": 323.5593220338983,
             "y": 32
           },
           {
@@ -582,25 +600,25 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 68.98305084745763,
+            "x": 71.83050847457628,
             "y": 192
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 153.05084745762713,
+            "x": 168.50847457627117,
             "y": 192
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 237.1186440677966,
+            "x": 265.18644067796606,
             "y": 192
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 318.47457627118644,
+            "x": 358.7457627118644,
             "y": 192
           }
         ]
@@ -610,7 +628,7 @@
         "index": 9,
         "label": "Worst 10 Drawdown Periods: My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-1.0%",
@@ -639,31 +657,31 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 68.98305084745763,
+            "x": 71.83050847457628,
             "y": 272
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 153.05084745762713,
+            "x": 168.50847457627117,
             "y": 272
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 237.1186440677966,
+            "x": 265.18644067796606,
             "y": 272
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 318.47457627118644,
+            "x": 358.7457627118644,
             "y": 272
           },
           {
             "text": "#1 -3.4%",
             "anchor": "end",
-            "x": 370,
+            "x": 418,
             "y": 31
           }
         ]
@@ -673,7 +691,7 @@
         "index": 10,
         "label": "Drawdown: My allocation",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-3.0%",
@@ -702,25 +720,25 @@
           {
             "text": "Jul",
             "anchor": "middle",
-            "x": 68.98305084745763,
+            "x": 71.83050847457628,
             "y": 152
           },
           {
             "text": "Aug",
             "anchor": "middle",
-            "x": 153.05084745762713,
+            "x": 168.50847457627117,
             "y": 152
           },
           {
             "text": "Sep",
             "anchor": "middle",
-            "x": 237.1186440677966,
+            "x": 265.18644067796606,
             "y": 152
           },
           {
             "text": "Oct",
             "anchor": "middle",
-            "x": 318.47457627118644,
+            "x": 358.7457627118644,
             "y": 152
           }
         ]
@@ -730,7 +748,7 @@
         "index": 11,
         "label": "Distribution of daily returns: My allocation",
         "emitter": null,
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-0.50%",
@@ -741,13 +759,13 @@
           {
             "text": "0%",
             "anchor": "middle",
-            "x": 200,
+            "x": 224,
             "y": 192
           },
           {
             "text": "+0.50%",
             "anchor": "middle",
-            "x": 376,
+            "x": 424,
             "y": 192
           }
         ]
@@ -757,18 +775,18 @@
         "index": 12,
         "label": "Quantile box plot for the strategy's daily return distribution",
         "emitter": null,
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "P5 -0.1%",
             "anchor": "middle",
-            "x": 31.00471744064762,
+            "x": 31.146559902856694,
             "y": 45
           },
           {
             "text": "P95 +0.1%",
             "anchor": "middle",
-            "x": 365.51409059385384,
+            "x": 412.8807857365156,
             "y": 45
           },
           {
@@ -780,13 +798,13 @@
           {
             "text": "0%",
             "anchor": "middle",
-            "x": 199.99476249383497,
+            "x": 223.99402308119988,
             "y": 120
           },
           {
             "text": "+0.1%",
             "anchor": "middle",
-            "x": 370,
+            "x": 418,
             "y": 120
           }
         ]
@@ -796,7 +814,7 @@
         "index": 13,
         "label": "End-of-year returns by calendar year",
         "emitter": "eoy-legend",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "2026",
@@ -807,7 +825,7 @@
           {
             "text": "-1.5%",
             "anchor": "start",
-            "x": 342,
+            "x": 390,
             "y": 23
           }
         ]
@@ -817,7 +835,7 @@
         "index": 14,
         "label": "Cross-asset correlations between strategy and major benchmarks",
         "emitter": null,
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-1.0",
@@ -828,25 +846,25 @@
           {
             "text": "-0.5",
             "anchor": "middle",
-            "x": 160,
+            "x": 172,
             "y": 20
           },
           {
             "text": "0.0",
             "anchor": "middle",
-            "x": 224,
+            "x": 248,
             "y": 20
           },
           {
             "text": "0.5",
             "anchor": "middle",
-            "x": 288,
+            "x": 324,
             "y": 20
           },
           {
             "text": "1.0",
             "anchor": "middle",
-            "x": 352,
+            "x": 400,
             "y": 20
           },
           {
@@ -858,7 +876,7 @@
           {
             "text": "—",
             "anchor": "start",
-            "x": 358,
+            "x": 406,
             "y": 47
           },
           {
@@ -870,7 +888,7 @@
           {
             "text": "+0.04",
             "anchor": "start",
-            "x": 358,
+            "x": 406,
             "y": 73
           },
           {
@@ -882,7 +900,7 @@
           {
             "text": "—",
             "anchor": "start",
-            "x": 358,
+            "x": 406,
             "y": 99
           },
           {
@@ -894,7 +912,7 @@
           {
             "text": "+0.04",
             "anchor": "start",
-            "x": 358,
+            "x": 406,
             "y": 125
           },
           {
@@ -906,7 +924,7 @@
           {
             "text": "+0.07",
             "anchor": "start",
-            "x": 358,
+            "x": 406,
             "y": 151
           }
         ]
@@ -916,42 +934,42 @@
         "index": 15,
         "label": "Pairwise correlation matrix of strategy and benchmarks",
         "emitter": null,
-        "width": 416,
+        "width": 448,
         "texts": [
           {
-            "text": "My all…",
+            "text": "My allo…",
             "anchor": "middle",
-            "x": 124,
+            "x": 126.66666666666667,
             "y": 20
           },
           {
             "text": "BTC",
             "anchor": "middle",
-            "x": 176,
+            "x": 184,
             "y": 20
           },
           {
             "text": "ETH",
             "anchor": "middle",
-            "x": 228,
+            "x": 241.33333333333334,
             "y": 20
           },
           {
             "text": "SPX",
             "anchor": "middle",
-            "x": 280,
+            "x": 298.6666666666667,
             "y": 20
           },
           {
             "text": "Gold",
             "anchor": "middle",
-            "x": 332,
+            "x": 356.00000000000006,
             "y": 20
           },
           {
             "text": "IEF",
             "anchor": "middle",
-            "x": 384,
+            "x": 413.33333333333337,
             "y": 20
           },
           {
@@ -963,37 +981,37 @@
           {
             "text": "1.00",
             "anchor": "middle",
-            "x": 124,
+            "x": 126.66666666666667,
             "y": 50
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 176,
+            "x": 184,
             "y": 50
           },
           {
             "text": "0.04",
             "anchor": "middle",
-            "x": 228,
+            "x": 241.33333333333334,
             "y": 50
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 280,
+            "x": 298.6666666666667,
             "y": 50
           },
           {
             "text": "0.04",
             "anchor": "middle",
-            "x": 332,
+            "x": 356.00000000000006,
             "y": 50
           },
           {
             "text": "0.07",
             "anchor": "middle",
-            "x": 384,
+            "x": 413.33333333333337,
             "y": 50
           },
           {
@@ -1005,37 +1023,37 @@
           {
             "text": "—",
             "anchor": "middle",
-            "x": 124,
+            "x": 126.66666666666667,
             "y": 86
           },
           {
             "text": "1.00",
             "anchor": "middle",
-            "x": 176,
+            "x": 184,
             "y": 86
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 228,
+            "x": 241.33333333333334,
             "y": 86
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 280,
+            "x": 298.6666666666667,
             "y": 86
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 332,
+            "x": 356.00000000000006,
             "y": 86
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 384,
+            "x": 413.33333333333337,
             "y": 86
           },
           {
@@ -1047,37 +1065,37 @@
           {
             "text": "0.04",
             "anchor": "middle",
-            "x": 124,
+            "x": 126.66666666666667,
             "y": 122
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 176,
+            "x": 184,
             "y": 122
           },
           {
             "text": "1.00",
             "anchor": "middle",
-            "x": 228,
+            "x": 241.33333333333334,
             "y": 122
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 280,
+            "x": 298.6666666666667,
             "y": 122
           },
           {
             "text": "0.55",
             "anchor": "middle",
-            "x": 332,
+            "x": 356.00000000000006,
             "y": 122
           },
           {
             "text": "0.17",
             "anchor": "middle",
-            "x": 384,
+            "x": 413.33333333333337,
             "y": 122
           },
           {
@@ -1089,37 +1107,37 @@
           {
             "text": "—",
             "anchor": "middle",
-            "x": 124,
+            "x": 126.66666666666667,
             "y": 158
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 176,
+            "x": 184,
             "y": 158
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 228,
+            "x": 241.33333333333334,
             "y": 158
           },
           {
             "text": "1.00",
             "anchor": "middle",
-            "x": 280,
+            "x": 298.6666666666667,
             "y": 158
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 332,
+            "x": 356.00000000000006,
             "y": 158
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 384,
+            "x": 413.33333333333337,
             "y": 158
           },
           {
@@ -1131,37 +1149,37 @@
           {
             "text": "0.04",
             "anchor": "middle",
-            "x": 124,
+            "x": 126.66666666666667,
             "y": 194
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 176,
+            "x": 184,
             "y": 194
           },
           {
             "text": "0.55",
             "anchor": "middle",
-            "x": 228,
+            "x": 241.33333333333334,
             "y": 194
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 280,
+            "x": 298.6666666666667,
             "y": 194
           },
           {
             "text": "1.00",
             "anchor": "middle",
-            "x": 332,
+            "x": 356.00000000000006,
             "y": 194
           },
           {
             "text": "0.32",
             "anchor": "middle",
-            "x": 384,
+            "x": 413.33333333333337,
             "y": 194
           },
           {
@@ -1173,37 +1191,37 @@
           {
             "text": "0.07",
             "anchor": "middle",
-            "x": 124,
+            "x": 126.66666666666667,
             "y": 230
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 176,
+            "x": 184,
             "y": 230
           },
           {
             "text": "0.17",
             "anchor": "middle",
-            "x": 228,
+            "x": 241.33333333333334,
             "y": 230
           },
           {
             "text": "—",
             "anchor": "middle",
-            "x": 280,
+            "x": 298.6666666666667,
             "y": 230
           },
           {
             "text": "0.32",
             "anchor": "middle",
-            "x": 332,
+            "x": 356.00000000000006,
             "y": 230
           },
           {
             "text": "1.00",
             "anchor": "middle",
-            "x": 384,
+            "x": 413.33333333333337,
             "y": 230
           }
         ]
@@ -1312,7 +1330,7 @@
         "index": 17,
         "label": "Wins streak-length distribution",
         "emitter": null,
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "0",
@@ -1329,49 +1347,49 @@
           {
             "text": "1",
             "anchor": "middle",
-            "x": 44.714285714285715,
+            "x": 46.42857142857143,
             "y": 190
           },
           {
             "text": "3",
             "anchor": "middle",
-            "x": 95.57142857142857,
+            "x": 104.14285714285714,
             "y": 190
           },
           {
             "text": "5",
             "anchor": "middle",
-            "x": 146.42857142857142,
+            "x": 161.85714285714286,
             "y": 190
           },
           {
             "text": "7",
             "anchor": "middle",
-            "x": 197.28571428571428,
+            "x": 219.57142857142858,
             "y": 190
           },
           {
             "text": "9",
             "anchor": "middle",
-            "x": 248.14285714285714,
+            "x": 277.2857142857143,
             "y": 190
           },
           {
             "text": "11",
             "anchor": "middle",
-            "x": 299,
+            "x": 335,
             "y": 190
           },
           {
             "text": "13",
             "anchor": "middle",
-            "x": 349.85714285714283,
+            "x": 392.7142857142857,
             "y": 190
           },
           {
             "text": "14+",
             "anchor": "middle",
-            "x": 375.2857142857143,
+            "x": 421.57142857142856,
             "y": 190
           }
         ]
@@ -1381,7 +1399,7 @@
         "index": 18,
         "label": "Losses streak-length distribution",
         "emitter": null,
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "0",
@@ -1398,49 +1416,49 @@
           {
             "text": "1",
             "anchor": "middle",
-            "x": 44.714285714285715,
+            "x": 46.42857142857143,
             "y": 190
           },
           {
             "text": "3",
             "anchor": "middle",
-            "x": 95.57142857142857,
+            "x": 104.14285714285714,
             "y": 190
           },
           {
             "text": "5",
             "anchor": "middle",
-            "x": 146.42857142857142,
+            "x": 161.85714285714286,
             "y": 190
           },
           {
             "text": "7",
             "anchor": "middle",
-            "x": 197.28571428571428,
+            "x": 219.57142857142858,
             "y": 190
           },
           {
             "text": "9",
             "anchor": "middle",
-            "x": 248.14285714285714,
+            "x": 277.2857142857143,
             "y": 190
           },
           {
             "text": "11",
             "anchor": "middle",
-            "x": 299,
+            "x": 335,
             "y": 190
           },
           {
             "text": "13",
             "anchor": "middle",
-            "x": 349.85714285714283,
+            "x": 392.7142857142857,
             "y": 190
           },
           {
             "text": "14+",
             "anchor": "middle",
-            "x": 375.2857142857143,
+            "x": 421.57142857142856,
             "y": 190
           }
         ]
@@ -1452,7 +1470,7 @@
         "index": 0,
         "label": "Timeline: choose the days the page shows",
         "emitter": "brush",
-        "width": 382,
+        "width": 430,
         "texts": [
           {
             "text": "2025",
@@ -1463,7 +1481,7 @@
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 107.06766917293233,
+            "x": 120.06015037593984,
             "y": 58
           }
         ]
@@ -1473,7 +1491,7 @@
         "index": 1,
         "label": "Cumulative Returns: Scenario vs BTC",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-40.0%",
@@ -1508,31 +1526,31 @@
           {
             "text": "Q4 25",
             "anchor": "middle",
-            "x": 62.83208020050125,
+            "x": 64.75689223057644,
             "y": 272
           },
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 136.61654135338347,
+            "x": 149.60902255639098,
             "y": 272
           },
           {
             "text": "Q2 26",
             "anchor": "middle",
-            "x": 208.796992481203,
+            "x": 232.61654135338344,
             "y": 272
           },
           {
             "text": "Q3 26",
             "anchor": "middle",
-            "x": 281.7794486215539,
+            "x": 316.546365914787,
             "y": 272
           },
           {
             "text": "Q4 26",
             "anchor": "middle",
-            "x": 355.56390977443607,
+            "x": 401.3984962406015,
             "y": 272
           }
         ]
@@ -1542,7 +1560,7 @@
         "index": 2,
         "label": "Cumulative Returns vs Benchmark: Scenario divided by BTC",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "0.0%",
@@ -1571,31 +1589,31 @@
           {
             "text": "Q4 25",
             "anchor": "middle",
-            "x": 62.83208020050125,
+            "x": 64.75689223057644,
             "y": 272
           },
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 136.61654135338347,
+            "x": 149.60902255639098,
             "y": 272
           },
           {
             "text": "Q2 26",
             "anchor": "middle",
-            "x": 208.796992481203,
+            "x": 232.61654135338344,
             "y": 272
           },
           {
             "text": "Q3 26",
             "anchor": "middle",
-            "x": 281.7794486215539,
+            "x": 316.546365914787,
             "y": 272
           },
           {
             "text": "Q4 26",
             "anchor": "middle",
-            "x": 355.56390977443607,
+            "x": 401.3984962406015,
             "y": 272
           }
         ]
@@ -1605,7 +1623,7 @@
         "index": 3,
         "label": "Daily Returns: Scenario",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-1.0%",
@@ -1640,31 +1658,31 @@
           {
             "text": "Q4 25",
             "anchor": "middle",
-            "x": 62.83208020050125,
+            "x": 64.75689223057644,
             "y": 212
           },
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 136.61654135338347,
+            "x": 149.60902255639098,
             "y": 212
           },
           {
             "text": "Q2 26",
             "anchor": "middle",
-            "x": 208.796992481203,
+            "x": 232.61654135338344,
             "y": 212
           },
           {
             "text": "Q3 26",
             "anchor": "middle",
-            "x": 281.7794486215539,
+            "x": 316.546365914787,
             "y": 212
           },
           {
             "text": "Q4 26",
             "anchor": "middle",
-            "x": 355.56390977443607,
+            "x": 401.3984962406015,
             "y": 212
           }
         ]
@@ -1674,12 +1692,12 @@
         "index": 4,
         "label": "Rolling Volatility (6mo): Scenario",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "no value yet",
             "anchor": "end",
-            "x": 146.25062656641603,
+            "x": 161.28822055137846,
             "y": 32
           },
           {
@@ -1703,31 +1721,31 @@
           {
             "text": "Q4 25",
             "anchor": "middle",
-            "x": 62.83208020050125,
+            "x": 64.75689223057644,
             "y": 192
           },
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 136.61654135338347,
+            "x": 149.60902255639098,
             "y": 192
           },
           {
             "text": "Q2 26",
             "anchor": "middle",
-            "x": 208.796992481203,
+            "x": 232.61654135338344,
             "y": 192
           },
           {
             "text": "Q3 26",
             "anchor": "middle",
-            "x": 281.7794486215539,
+            "x": 316.546365914787,
             "y": 192
           },
           {
             "text": "Q4 26",
             "anchor": "middle",
-            "x": 355.56390977443607,
+            "x": 401.3984962406015,
             "y": 192
           },
           {
@@ -1743,12 +1761,12 @@
         "index": 5,
         "label": "Rolling Sharpe (6mo): Scenario",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "no value yet",
             "anchor": "end",
-            "x": 146.25062656641603,
+            "x": 161.28822055137846,
             "y": 32
           },
           {
@@ -1784,31 +1802,31 @@
           {
             "text": "Q4 25",
             "anchor": "middle",
-            "x": 62.83208020050125,
+            "x": 64.75689223057644,
             "y": 192
           },
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 136.61654135338347,
+            "x": 149.60902255639098,
             "y": 192
           },
           {
             "text": "Q2 26",
             "anchor": "middle",
-            "x": 208.796992481203,
+            "x": 232.61654135338344,
             "y": 192
           },
           {
             "text": "Q3 26",
             "anchor": "middle",
-            "x": 281.7794486215539,
+            "x": 316.546365914787,
             "y": 192
           },
           {
             "text": "Q4 26",
             "anchor": "middle",
-            "x": 355.56390977443607,
+            "x": 401.3984962406015,
             "y": 192
           },
           {
@@ -1824,12 +1842,12 @@
         "index": 6,
         "label": "Rolling Sortino (6mo): Scenario",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "no value yet",
             "anchor": "end",
-            "x": 146.25062656641603,
+            "x": 161.28822055137846,
             "y": 32
           },
           {
@@ -1883,31 +1901,31 @@
           {
             "text": "Q4 25",
             "anchor": "middle",
-            "x": 62.83208020050125,
+            "x": 64.75689223057644,
             "y": 192
           },
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 136.61654135338347,
+            "x": 149.60902255639098,
             "y": 192
           },
           {
             "text": "Q2 26",
             "anchor": "middle",
-            "x": 208.796992481203,
+            "x": 232.61654135338344,
             "y": 192
           },
           {
             "text": "Q3 26",
             "anchor": "middle",
-            "x": 281.7794486215539,
+            "x": 316.546365914787,
             "y": 192
           },
           {
             "text": "Q4 26",
             "anchor": "middle",
-            "x": 355.56390977443607,
+            "x": 401.3984962406015,
             "y": 192
           },
           {
@@ -1923,7 +1941,7 @@
         "index": 7,
         "label": "Worst 10 Drawdown Periods: Scenario",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "0.0%",
@@ -1952,37 +1970,37 @@
           {
             "text": "Q4 25",
             "anchor": "middle",
-            "x": 62.83208020050125,
+            "x": 64.75689223057644,
             "y": 272
           },
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 136.61654135338347,
+            "x": 149.60902255639098,
             "y": 272
           },
           {
             "text": "Q2 26",
             "anchor": "middle",
-            "x": 208.796992481203,
+            "x": 232.61654135338344,
             "y": 272
           },
           {
             "text": "Q3 26",
             "anchor": "middle",
-            "x": 281.7794486215539,
+            "x": 316.546365914787,
             "y": 272
           },
           {
             "text": "Q4 26",
             "anchor": "middle",
-            "x": 355.56390977443607,
+            "x": 401.3984962406015,
             "y": 272
           },
           {
             "text": "#1 -26.5%",
             "anchor": "end",
-            "x": 351.55388471177946,
+            "x": 396.78696741854634,
             "y": 31
           }
         ]
@@ -1992,7 +2010,7 @@
         "index": 8,
         "label": "Drawdown: Scenario",
         "emitter": "timeseries-y",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-25.0%",
@@ -2033,31 +2051,31 @@
           {
             "text": "Q4 25",
             "anchor": "middle",
-            "x": 62.83208020050125,
+            "x": 64.75689223057644,
             "y": 152
           },
           {
             "text": "2026",
             "anchor": "middle",
-            "x": 136.61654135338347,
+            "x": 149.60902255639098,
             "y": 152
           },
           {
             "text": "Q2 26",
             "anchor": "middle",
-            "x": 208.796992481203,
+            "x": 232.61654135338344,
             "y": 152
           },
           {
             "text": "Q3 26",
             "anchor": "middle",
-            "x": 281.7794486215539,
+            "x": 316.546365914787,
             "y": 152
           },
           {
             "text": "Q4 26",
             "anchor": "middle",
-            "x": 355.56390977443607,
+            "x": 401.3984962406015,
             "y": 152
           }
         ]
@@ -2067,7 +2085,7 @@
         "index": 9,
         "label": "Distribution of daily returns: Scenario",
         "emitter": null,
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "-1.1%",
@@ -2078,13 +2096,13 @@
           {
             "text": "0%",
             "anchor": "middle",
-            "x": 200,
+            "x": 224,
             "y": 192
           },
           {
             "text": "+1.1%",
             "anchor": "middle",
-            "x": 376,
+            "x": 424,
             "y": 192
           }
         ]
@@ -2094,18 +2112,18 @@
         "index": 10,
         "label": "Quantile box plot for the strategy's daily return distribution",
         "emitter": "quantile-box",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "P5 -1.0%",
             "anchor": "middle",
-            "x": 32.47572368288282,
+            "x": 32.825237614583926,
             "y": 45
           },
           {
             "text": "P95 +1.0%",
             "anchor": "middle",
-            "x": 367.7724620242794,
+            "x": 415.4579860747659,
             "y": 45
           },
           {
@@ -2117,13 +2135,13 @@
           {
             "text": "0%",
             "anchor": "middle",
-            "x": 199.99979215759268,
+            "x": 223.99976281513517,
             "y": 120
           },
           {
             "text": "+1.0%",
             "anchor": "middle",
-            "x": 370,
+            "x": 418,
             "y": 120
           }
         ]
@@ -2133,7 +2151,7 @@
         "index": 11,
         "label": "End-of-year returns by calendar year",
         "emitter": "eoy-legend",
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "2025",
@@ -2144,7 +2162,7 @@
           {
             "text": "+5.4%",
             "anchor": "start",
-            "x": 342,
+            "x": 390,
             "y": 23
           },
           {
@@ -2156,7 +2174,7 @@
           {
             "text": "+8.0%",
             "anchor": "start",
-            "x": 342,
+            "x": 390,
             "y": 45
           }
         ]
@@ -2364,7 +2382,7 @@
         "index": 14,
         "label": "Wins streak-length distribution",
         "emitter": null,
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "0",
@@ -2405,49 +2423,49 @@
           {
             "text": "1",
             "anchor": "middle",
-            "x": 44.714285714285715,
+            "x": 46.42857142857143,
             "y": 190
           },
           {
             "text": "3",
             "anchor": "middle",
-            "x": 95.57142857142857,
+            "x": 104.14285714285714,
             "y": 190
           },
           {
             "text": "5",
             "anchor": "middle",
-            "x": 146.42857142857142,
+            "x": 161.85714285714286,
             "y": 190
           },
           {
             "text": "7",
             "anchor": "middle",
-            "x": 197.28571428571428,
+            "x": 219.57142857142858,
             "y": 190
           },
           {
             "text": "9",
             "anchor": "middle",
-            "x": 248.14285714285714,
+            "x": 277.2857142857143,
             "y": 190
           },
           {
             "text": "11",
             "anchor": "middle",
-            "x": 299,
+            "x": 335,
             "y": 190
           },
           {
             "text": "13",
             "anchor": "middle",
-            "x": 349.85714285714283,
+            "x": 392.7142857142857,
             "y": 190
           },
           {
             "text": "14+",
             "anchor": "middle",
-            "x": 375.2857142857143,
+            "x": 421.57142857142856,
             "y": 190
           }
         ]
@@ -2457,7 +2475,7 @@
         "index": 15,
         "label": "Losses streak-length distribution",
         "emitter": null,
-        "width": 400,
+        "width": 448,
         "texts": [
           {
             "text": "0",
@@ -2492,49 +2510,49 @@
           {
             "text": "1",
             "anchor": "middle",
-            "x": 44.714285714285715,
+            "x": 46.42857142857143,
             "y": 190
           },
           {
             "text": "3",
             "anchor": "middle",
-            "x": 95.57142857142857,
+            "x": 104.14285714285714,
             "y": 190
           },
           {
             "text": "5",
             "anchor": "middle",
-            "x": 146.42857142857142,
+            "x": 161.85714285714286,
             "y": 190
           },
           {
             "text": "7",
             "anchor": "middle",
-            "x": 197.28571428571428,
+            "x": 219.57142857142858,
             "y": 190
           },
           {
             "text": "9",
             "anchor": "middle",
-            "x": 248.14285714285714,
+            "x": 277.2857142857143,
             "y": 190
           },
           {
             "text": "11",
             "anchor": "middle",
-            "x": 299,
+            "x": 335,
             "y": 190
           },
           {
             "text": "13",
             "anchor": "middle",
-            "x": 349.85714285714283,
+            "x": 392.7142857142857,
             "y": 190
           },
           {
             "text": "14+",
             "anchor": "middle",
-            "x": 375.2857142857143,
+            "x": 421.57142857142856,
             "y": 190
           }
         ]
@@ -2544,7 +2562,7 @@
         "index": 16,
         "label": "Forward confidence bands over 252 trading days. Median terminal return +10.11%, with a 5 to 95 percent interval of -35.34% to +83.27%.",
         "emitter": null,
-        "width": 858,
+        "width": 906,
         "texts": [
           {
             "text": "-35.75%",
@@ -2583,36 +2601,36 @@
         "index": 17,
         "label": "Returns distribution",
         "emitter": null,
-        "width": 858,
+        "width": 906,
         "texts": [
           {
             "text": "-1.0%",
             "anchor": "middle",
-            "x": 84.7,
+            "x": 85.9,
             "y": 223
           },
           {
             "text": "-0.6%",
             "anchor": "middle",
-            "x": 242.29999999999998,
+            "x": 253.1,
             "y": 223
           },
           {
             "text": "-0.2%",
             "anchor": "middle",
-            "x": 399.9,
+            "x": 420.29999999999995,
             "y": 223
           },
           {
             "text": "0.2%",
             "anchor": "middle",
-            "x": 557.5,
+            "x": 587.4999999999999,
             "y": 223
           },
           {
             "text": "0.6%",
             "anchor": "middle",
-            "x": 715.1,
+            "x": 754.6999999999999,
             "y": 223
           },
           {
@@ -2652,7 +2670,7 @@
         "index": 18,
         "label": "Return quantiles box plot across 1 period (All).",
         "emitter": "return-quantiles",
-        "width": 858,
+        "width": 906,
         "texts": [
           {
             "text": "-1.0%",
@@ -2697,7 +2715,7 @@
         "index": 19,
         "label": "Rolling metrics",
         "emitter": "rolling-sharpe",
-        "width": 858,
+        "width": 906,
         "texts": [
           {
             "text": "01-18",
@@ -2706,81 +2724,87 @@
             "y": 199
           },
           {
-            "text": "02-08",
+            "text": "02-07",
             "anchor": "middle",
-            "x": 125.3941605839416,
+            "x": 126.02189781021897,
             "y": 199
           },
           {
-            "text": "03-01",
+            "text": "02-26",
             "anchor": "middle",
-            "x": 185.7883211678832,
+            "x": 183.992700729927,
             "y": 199
           },
           {
-            "text": "03-22",
+            "text": "03-18",
             "anchor": "middle",
-            "x": 246.1824817518248,
+            "x": 245.01459854014598,
             "y": 199
           },
           {
-            "text": "04-12",
+            "text": "04-06",
             "anchor": "middle",
-            "x": 306.5766423357664,
+            "x": 302.985401459854,
             "y": 199
           },
           {
-            "text": "05-03",
+            "text": "04-26",
             "anchor": "middle",
-            "x": 366.97080291970804,
+            "x": 364.007299270073,
             "y": 199
           },
           {
-            "text": "05-24",
+            "text": "05-15",
             "anchor": "middle",
-            "x": 427.3649635036496,
+            "x": 421.97810218978105,
             "y": 199
           },
           {
-            "text": "06-15",
+            "text": "06-04",
             "anchor": "middle",
-            "x": 490.6350364963503,
+            "x": 483,
             "y": 199
           },
           {
-            "text": "07-06",
+            "text": "06-24",
             "anchor": "middle",
-            "x": 551.029197080292,
+            "x": 544.021897810219,
             "y": 199
           },
           {
-            "text": "07-27",
+            "text": "07-13",
             "anchor": "middle",
-            "x": 611.4233576642335,
+            "x": 601.992700729927,
             "y": 199
           },
           {
-            "text": "08-17",
+            "text": "08-02",
             "anchor": "middle",
-            "x": 671.8175182481751,
+            "x": 663.014598540146,
             "y": 199
           },
           {
-            "text": "09-07",
+            "text": "08-21",
             "anchor": "middle",
-            "x": 732.2116788321167,
+            "x": 720.9854014598541,
             "y": 199
           },
           {
-            "text": "09-28",
+            "text": "09-10",
             "anchor": "middle",
-            "x": 792.6058394160583,
+            "x": 782.007299270073,
+            "y": 199
+          },
+          {
+            "text": "09-29",
+            "anchor": "middle",
+            "x": 839.978102189781,
             "y": 199
           },
           {
             "text": "10-19",
             "anchor": "middle",
-            "x": 840,
+            "x": 888,
             "y": 199
           },
           {
@@ -2820,7 +2844,7 @@
         "index": 20,
         "label": "Rolling volatility",
         "emitter": "rolling-volatility",
-        "width": 858,
+        "width": 906,
         "texts": [
           {
             "text": "01-18",
@@ -2829,81 +2853,87 @@
             "y": 223
           },
           {
-            "text": "02-08",
+            "text": "02-07",
             "anchor": "middle",
-            "x": 125.3941605839416,
+            "x": 126.02189781021897,
             "y": 223
           },
           {
-            "text": "03-01",
+            "text": "02-26",
             "anchor": "middle",
-            "x": 185.7883211678832,
+            "x": 183.992700729927,
             "y": 223
           },
           {
-            "text": "03-22",
+            "text": "03-18",
             "anchor": "middle",
-            "x": 246.1824817518248,
+            "x": 245.01459854014598,
             "y": 223
           },
           {
-            "text": "04-12",
+            "text": "04-06",
             "anchor": "middle",
-            "x": 306.5766423357664,
+            "x": 302.985401459854,
             "y": 223
           },
           {
-            "text": "05-03",
+            "text": "04-26",
             "anchor": "middle",
-            "x": 366.97080291970804,
+            "x": 364.007299270073,
             "y": 223
           },
           {
-            "text": "05-24",
+            "text": "05-15",
             "anchor": "middle",
-            "x": 427.3649635036496,
+            "x": 421.97810218978105,
             "y": 223
           },
           {
-            "text": "06-15",
+            "text": "06-04",
             "anchor": "middle",
-            "x": 490.6350364963503,
+            "x": 483,
             "y": 223
           },
           {
-            "text": "07-06",
+            "text": "06-24",
             "anchor": "middle",
-            "x": 551.029197080292,
+            "x": 544.021897810219,
             "y": 223
           },
           {
-            "text": "07-27",
+            "text": "07-13",
             "anchor": "middle",
-            "x": 611.4233576642335,
+            "x": 601.992700729927,
             "y": 223
           },
           {
-            "text": "08-17",
+            "text": "08-02",
             "anchor": "middle",
-            "x": 671.8175182481751,
+            "x": 663.014598540146,
             "y": 223
           },
           {
-            "text": "09-07",
+            "text": "08-21",
             "anchor": "middle",
-            "x": 732.2116788321167,
+            "x": 720.9854014598541,
             "y": 223
           },
           {
-            "text": "09-28",
+            "text": "09-10",
             "anchor": "middle",
-            "x": 792.6058394160583,
+            "x": 782.007299270073,
+            "y": 223
+          },
+          {
+            "text": "09-29",
+            "anchor": "middle",
+            "x": 839.978102189781,
             "y": 223
           },
           {
             "text": "10-19",
             "anchor": "middle",
-            "x": 840,
+            "x": 888,
             "y": 223
           },
           {
@@ -2943,7 +2973,7 @@
         "index": 21,
         "label": "Rolling Sortino",
         "emitter": "rolling-sortino",
-        "width": 858,
+        "width": 906,
         "texts": [
           {
             "text": "01-18",
@@ -2952,81 +2982,87 @@
             "y": 223
           },
           {
-            "text": "02-08",
+            "text": "02-07",
             "anchor": "middle",
-            "x": 125.3941605839416,
+            "x": 126.02189781021897,
             "y": 223
           },
           {
-            "text": "03-01",
+            "text": "02-26",
             "anchor": "middle",
-            "x": 185.7883211678832,
+            "x": 183.992700729927,
             "y": 223
           },
           {
-            "text": "03-22",
+            "text": "03-18",
             "anchor": "middle",
-            "x": 246.1824817518248,
+            "x": 245.01459854014598,
             "y": 223
           },
           {
-            "text": "04-12",
+            "text": "04-06",
             "anchor": "middle",
-            "x": 306.5766423357664,
+            "x": 302.985401459854,
             "y": 223
           },
           {
-            "text": "05-03",
+            "text": "04-26",
             "anchor": "middle",
-            "x": 366.97080291970804,
+            "x": 364.007299270073,
             "y": 223
           },
           {
-            "text": "05-24",
+            "text": "05-15",
             "anchor": "middle",
-            "x": 427.3649635036496,
+            "x": 421.97810218978105,
             "y": 223
           },
           {
-            "text": "06-15",
+            "text": "06-04",
             "anchor": "middle",
-            "x": 490.6350364963503,
+            "x": 483,
             "y": 223
           },
           {
-            "text": "07-06",
+            "text": "06-24",
             "anchor": "middle",
-            "x": 551.029197080292,
+            "x": 544.021897810219,
             "y": 223
           },
           {
-            "text": "07-27",
+            "text": "07-13",
             "anchor": "middle",
-            "x": 611.4233576642335,
+            "x": 601.992700729927,
             "y": 223
           },
           {
-            "text": "08-17",
+            "text": "08-02",
             "anchor": "middle",
-            "x": 671.8175182481751,
+            "x": 663.014598540146,
             "y": 223
           },
           {
-            "text": "09-07",
+            "text": "08-21",
             "anchor": "middle",
-            "x": 732.2116788321167,
+            "x": 720.9854014598541,
             "y": 223
           },
           {
-            "text": "09-28",
+            "text": "09-10",
             "anchor": "middle",
-            "x": 792.6058394160583,
+            "x": 782.007299270073,
+            "y": 223
+          },
+          {
+            "text": "09-29",
+            "anchor": "middle",
+            "x": 839.978102189781,
             "y": 223
           },
           {
             "text": "10-19",
             "anchor": "middle",
-            "x": 840,
+            "x": 888,
             "y": 223
           },
           {

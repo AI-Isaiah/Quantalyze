@@ -33,11 +33,10 @@ import type { MonteCarloBandPoint } from "../lib/scenario-montecarlo";
 const W = 600;
 const H_DESKTOP = 240;
 const H_MOBILE = 320;
-const PAD_L = 48;
+const PAD_L_DESKTOP = 48;
 const PAD_R = 12;
 const PAD_T = 12;
 const PAD_B = 24;
-const PLOT_W = W - PAD_L - PAD_R;
 // At 320px against VB_W=600 a 12px tick lands at ~5.8px effective (the WCAG
 // 1.4.4 downscale trap, RESEARCH legibility math); the mobile arm bumps it to
 // clear the ~12px effective floor.
@@ -90,6 +89,12 @@ export function MonteCarloBandChart({ bands }: MonteCarloBandChartProps) {
     yMax += 0.01;
     yMin -= 0.01;
   }
+
+  // The axis labels grow with the figures ("+2166234.44%"). On a phone the card has no margin
+  // left for them to run into, so the plot starts after the longest one. A mono glyph is 0.6 em.
+  const longest = Math.max(...[yMin, 0, yMax].map((v) => formatPercent(v).length));
+  const PAD_L = isMobile ? Math.max(PAD_L_DESKTOP, Math.ceil(longest * tickFont * 0.6) + 8) : PAD_L_DESKTOP;
+  const PLOT_W = W - PAD_L - PAD_R;
 
   const x = (i: number) => PAD_L + (n === 1 ? PLOT_W / 2 : (i / (n - 1)) * PLOT_W);
   const y = (v: number) => PAD_T + ((yMax - v) / (yMax - yMin)) * PLOT_H;

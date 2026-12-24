@@ -78,6 +78,7 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
   const [description, setDescription] = useState(strategy?.description ?? "");
   const [categoryId, setCategoryId] = useState<string>(strategy?.category_id ?? "");
   const [categories, setCategories] = useState<{ id: string; name: string }[]>([]);
+  const [error, setError] = useState<string | null>(null);
 
   // Load the category list once on mount. We intentionally DON'T auto-pick
   // the first category inside this effect — doing so required referencing
@@ -115,7 +116,6 @@ export function StrategyForm({ strategy, mode }: StrategyFormProps) {
   const [leverageRange, setLeverageRange] = useState(strategy?.leverage_range ?? "");
   const [aum, setAum] = useState(strategy?.aum?.toString() ?? "");
   const [maxCapacity, setMaxCapacity] = useState(strategy?.max_capacity?.toString() ?? "");
-  const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Partial<Record<StrategyDetailField, string>>>({});
   const [loading, setLoading] = useState(false);
   const [dataSource, setDataSource] = useState<"none" | "api" | "csv">(strategy?.api_key_id ? "api" : "none");
