@@ -1174,7 +1174,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql): 1494 -> 1505, W2, W2b to W2g, Q1, Q1b to Q1d in test_bridge_outcome_deltas_derived.sql.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056600_intro_requests_written_by_the_server.sql): 1505 -> 1495, ten arms retired because the policy they tested is gone. `stepsSeen` and `needles` do not move: no retired twin held an `edit` step.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 1495 -> 1500, the five twinned arms of the new test_internal_columns_and_unused_rules.sql. No `edit` step, so `stepsSeen` and `needles` stay.
-    expect(armsSeen).toBe(1500);
+    // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql): 1500 -> 1502, arms 6 and 7 of test_get_published_trust_signals.sql.
+    expect(armsSeen).toBe(1502);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1282,7 +1283,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261224056040_approval_names_the_review_it_saw.sql): 1510 -> 1516, the `edit` twins of the six arms.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224056200_blocked_draft_does_not_stop_the_sweep.sql): 1516 -> 1527, one `edit` step per new arm and a second one for KD-SWEEP-CRON-WINDOW.
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql): 1527 -> 1538, the eleven new twins hold eleven `edit` steps.
-    expect(stepsSeen).toBe(1538);
+    // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql): 1538 -> 1540, the two new twins hold one `edit` step each.
+    expect(stepsSeen).toBe(1540);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2305,7 +2307,8 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, migration 20261224056040_approval_names_the_review_it_saw.sql): 1510 -> 1516, the `edit` twins of the six arms.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224056200_blocked_draft_does_not_stop_the_sweep.sql): 1516 -> 1527, one `edit` step per new arm and a second one for KD-SWEEP-CRON-WINDOW.
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql): 1527 -> 1538, the same eleven needles.
-    expect(needles.length).toBe(1538);
+    // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql): 1538 -> 1540, the same two needles.
+    expect(needles.length).toBe(1540);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });

@@ -1042,3 +1042,7 @@ joins: with the grant back, no row policy admits a client INSERT) and `test_prof
 `strategies` and `strategy_analytics` (`COLS-STRATEGY`, `COLS-ANALYTICS`), the server still reads them (`COLS-SERVER`), and two unused access rules stay gone
 (`INVITE-UPDATE`, `LEGACY-REQUESTS`). New lane fixture `57-fixture-internal-columns.sql`. A DATED reading: `--parse-only` printed `coverage: files 116/143`,
 `arms: 0/1500/0`. `FILES_FLOOR` 115 -> 116, `ARMS_FLOOR` 1495 -> 1500 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip `SENTINEL_FLOOR` 51 -> 52 and `ARMS_FLOOR` 933 -> 938. This entry is history, not a live constant.
+
+**2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql).** Two arms join `test_get_published_trust_signals.sql` (5 -> 7): a strategy that began as an uploaded file keeps its upload label
+when a newer verification row is written (`6`) and when its own row is rewritten (`7`). A DATED reading: `--parse-only` printed `coverage: files 116/143`,
+`arms: 0/1502/0`. `ARMS_FLOOR` 1500 -> 1502 (`FILES_FLOOR` 116, `WAIVED_CEILING` 0). The gate has no sentinel, so the `sql-tests` floors do not move. This entry is history, not a live constant.
