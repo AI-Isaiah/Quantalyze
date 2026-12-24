@@ -435,8 +435,10 @@ def test_only_the_row_with_the_unsupported_zone_is_reported_and_at_its_real_row(
     assert envelope["ok"] is False
     coerce = [e for e in envelope["errors"] if e["rule"].startswith(COERCE_RULE_PREFIX)]
     assert [e["row"] for e in coerce] == [3], envelope["errors"]
-    # The message is the existing pandera sentence: no cell, no zone text.
-    assert "+2" not in json.dumps(envelope["errors"])
+    # The message is the existing pandera sentence: no cell, no zone text. The cell stands
+    # beside it as written (Phase 315), because it can only be a date or a number.
+    assert "+2" not in json.dumps([e["message"] for e in envelope["errors"]])
+    assert {e.get("value") for e in envelope["errors"]} == {"2024-03-30T00:00:00+2"}
 
 
 @pytest.mark.parametrize("fmt", list(HEADER))

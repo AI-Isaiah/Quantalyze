@@ -1060,6 +1060,28 @@ class Mt5LoginRefusedError(Mt5ClientError):
     """
 
 
+class Mt5GatewayTimeoutError(Mt5ClientError):
+    """The gateway did not answer a round trip (or the connect) within our own
+    rpyc limit, so nothing was measured: neither the terminal nor a credential.
+
+    ⭐ Phase 307. It carries code ``0`` like the other unanswered shapes, so the
+    TYPE is what tells "asked and got no answer in 30 s" apart from an answered or
+    unreadable ``last_error()``. rpyc's timeout is client-side only: the call we
+    stopped waiting for keeps running in the gateway, which answers nobody until
+    it ends. A subclass, so every existing ``except Mt5ClientError`` arm still
+    catches it.
+    """
+
+
+def _transport_error(exc: Exception, detail: str) -> Mt5ClientError:
+    """The typed error for an exception the transport RAISED. ``detail`` is already
+    redacted by the caller. ``rpyc``'s ``AsyncResultTimeout`` is the built-in
+    ``TimeoutError``."""
+    if isinstance(exc, TimeoutError):
+        return Mt5GatewayTimeoutError(0, detail)
+    return Mt5ClientError(0, detail)
+
+
 class Mt5AccountMismatchError(Exception):
     """MT5CONC-02 — the live terminal presented an account whose ``login`` does NOT
     match the connected key's expected login (or omitted the field entirely).
@@ -2441,6 +2463,7 @@ class Mt5Client:
         request_timeout_s: float = MT5_REQUEST_TIMEOUT_S,
         initialize_timeout_ms: int | None = None,
         login_timeout_ms: int | None = None,
+        connect_now: bool = True,
     ) -> None:
         # Resolve the PER-INSTANCE IPC-timeout chain (153.3 / D-25). The module
         # constants are the defaults, so a construction that passes no override is
@@ -2506,6 +2529,31 @@ class Mt5Client:
         # (which rebuilds the transport with the same wiring) cannot silently drop
         # back to the module constants.
         self._ipc_timeouts_ms = ipc_timeouts_ms
+        self._closed = False
+        # WIZFORM-ABANDON / D-36: the terminal generation this session belongs to.
+        # ⛔ UNBOUND at construction and bound LAZILY on the first session touch —
+        # see `_assert_live` for why an eager bind here would be a defect.
+        self._epoch: int | None = None
+        # ⭐ Phase 307 D-06: the round trip now on the wire (`round_trip_in_flight`).
+        # Written by `_timed` in the thread that makes the trip, read from the event
+        # loop; a plain store is atomic.
+        self._stage_in_flight: str | None = None
+        # Whether a connection was ever opened: ``False`` means the gateway was never
+        # reached through this client.
+        self.connected = False
+        # How long a job may wait for a silent gateway to answer; the job handlers set it.
+        self.silence_wait_max_s = float("inf")
+        # ⭐ Phase 307 D-01: `connect_now=False` (the job preflight) builds the
+        # client without a connection. The connect is a blocking round trip of up to
+        # `request_timeout_s`, so it must run off the event loop and under the
+        # terminal lease; the first `login()` makes it there.
+        self._mt5: Any = None
+        if connect_now:
+            self._open()
+
+    def _open(self) -> None:
+        """Open the rpyc connection. ⛔ BLOCKING: only ever inside the lease, off
+        the event loop."""
         # ------------------------------------------------------------------ #
         # WIZFORM-ABANDON / D-36 AMENDED (ii) — THE CONSTRUCTION FENCE.
         #
@@ -2517,6 +2565,9 @@ class Mt5Client:
         # adapter's connect sits deliberately outside its close-`finally` ("there
         # is no client to close yet") — so the rpyc session is orphaned against
         # the gateway's `ThreadedServer` with no owner and no reaper.
+        #
+        # (Phase 307: the job preflight no longer connects at all; its connect now
+        # runs under the job's lease and is fenced like any other.)
         #
         # ⭐ THE TOKEN, NOT AN EPOCH SNAPSHOT, AND THAT IS THE WHOLE POINT. This
         # reads the lease-occupancy ContextVar `asyncio.to_thread` FROZE into the
@@ -2560,12 +2611,10 @@ class Mt5Client:
                 _mt5_epoch_for(self.terminal_key),
             )
             raise Mt5SessionAbandoned("connect")
-        self._mt5 = connect(host=host, port=port, timeout=request_timeout_s)
-        self._closed = False
-        # WIZFORM-ABANDON / D-36: the terminal generation this session belongs to.
-        # ⛔ UNBOUND at construction and bound LAZILY on the first session touch —
-        # see `_assert_live` for why an eager bind here would be a defect.
-        self._epoch: int | None = None
+        self._mt5 = self._connect(
+            host=self._host, port=self._port, timeout=self._request_timeout_s
+        )
+        self.connected = True
         if occupancy_epoch is not None and (
             _mt5_epoch_for(self.terminal_key) != occupancy_epoch
         ):
@@ -2590,6 +2639,53 @@ class Mt5Client:
             )
             self._closed = True
             raise Mt5SessionAbandoned("connect")
+
+    def connect(self) -> None:
+        """Connect now if the client was built unconnected. A connect the gateway
+        did not answer in time is a typed ``Mt5GatewayTimeoutError`` that says
+        "connect"; every other connect failure keeps its own type, as at
+        construction."""
+        self._assert_live("connect")
+        if self._mt5 is not None:
+            return
+        try:
+            self._timed("connect", self._open)
+        except TimeoutError as exc:
+            raise Mt5GatewayTimeoutError(
+                0,
+                f"MT5 gateway connect timed out after {self._request_timeout_s:.0f} s "
+                f"({exc})",
+            ) from None
+
+    @property
+    def round_trip_in_flight(self) -> bool:
+        """Whether a call is waiting for the gateway right now. It ends by its own rpyc
+        limit, so a caller whose bound fires here can still learn how it ended."""
+        return self._stage_in_flight is not None
+
+    def wait_until_answering(self, wait_s: float) -> bool:
+        """Block until the gateway answers one round trip; ``False`` when it has not
+        within ``wait_s``. Phase 307 D-03.
+
+        The gateway serves every call from one process, so while a call we stopped
+        waiting for is still running there it answers nobody. The probe is
+        ``last_error()``: read-only, no credential, and on this connection it queues
+        behind the unfinished call. A client that never connected connects instead.
+        No probe starts that could not finish within ``wait_s``. Any failure other
+        than a timeout is raised: the gateway is then down, not silent.
+        """
+        self._assert_live("last_error")
+        until = time.monotonic() + wait_s
+        while time.monotonic() + self._request_timeout_s <= until:
+            try:
+                if self._mt5 is None:
+                    self.connect()
+                else:
+                    self._guarded_read(self._mt5.last_error, stage="last_error")
+                return True
+            except Mt5GatewayTimeoutError:
+                continue
+        return False
 
     def _assert_live(self, stage: str) -> None:
         """Refuse — LOUDLY — a session touch from work that outlived its bound.
@@ -2669,6 +2765,7 @@ class Mt5Client:
         duration we want, and the bare `raise` means catching it changes nothing.
         """
         started_at = time.perf_counter()
+        self._stage_in_flight = stage
         try:
             result = call()
         except Mt5SessionAbandoned:
@@ -2706,6 +2803,8 @@ class Mt5Client:
                 error_class=type(exc).__name__,
             )
             raise
+        finally:
+            self._stage_in_flight = None
         emit_mt5_stage_event(
             stage, started_at, ok=True, terminal_key=self.terminal_key
         )
@@ -2784,8 +2883,8 @@ class Mt5Client:
         except Mt5ClientError:
             raise
         except Exception as exc:  # noqa: BLE001 — never let raw transport text escape
-            raise Mt5ClientError(
-                0, _redact_with_optional_credentials(str(exc), credentials)
+            raise _transport_error(
+                exc, _redact_with_optional_credentials(str(exc), credentials)
             ) from None
         if not err:
             raise Mt5ClientError(
@@ -2838,7 +2937,7 @@ class Mt5Client:
         except Mt5ClientError:
             raise
         except Exception as exc:  # noqa: BLE001 — never let raw transport text escape
-            raise Mt5ClientError(0, scrub_freeform_string(str(exc))) from None
+            raise _transport_error(exc, scrub_freeform_string(str(exc))) from None
 
     def login(self, login: int, password: str, server: str) -> None:
         """Log the terminal into the broker account. A falsy return (bad
@@ -2871,6 +2970,7 @@ class Mt5Client:
         # never enters the D-32 `duration_ms` population, and ahead of the except
         # arms so it cannot be rewritten into a scrubbed `Mt5ClientError`.
         self._assert_live("login")
+        self.connect()
         try:
             inited = self._timed(
                 "initialize",
@@ -2881,7 +2981,7 @@ class Mt5Client:
         except Mt5ClientError:
             raise
         except Exception as exc:  # noqa: BLE001 — never let raw transport text escape
-            raise Mt5ClientError(0, scrub_freeform_string(str(exc))) from None
+            raise _transport_error(exc, scrub_freeform_string(str(exc))) from None
         if not inited:
             # Criterion 5 — the terminal's own `last_error()` text can echo the
             # submitted account or server back at us. The triple is in scope here, so
@@ -2890,6 +2990,9 @@ class Mt5Client:
         # ⭐ 164.6.5 SFH-05 — the job path's bare `initialize()` answering is the
         # terminal answering, whoever asked. See `_MT5_TERMINAL_ANSWERS`.
         _note_terminal_answered(self.terminal_key)
+        # Phase 307: the lease may have ended while `initialize` was on the wire. Sent
+        # now, this login would switch the terminal under the next holder's read.
+        self._assert_live("login")
         try:
             ok = self._timed(
                 "login",
@@ -2911,8 +3014,8 @@ class Mt5Client:
             # per-account callers: the old copy matched the RAW literal only, so a
             # password carrying any character repr() escapes survived into the
             # rendering (MEASURED: 'pa\\ssw0rd' reached the message intact).
-            raise Mt5ClientError(
-                0, _redact_credential_values(str(exc), login, password, server)
+            raise _transport_error(
+                exc, _redact_credential_values(str(exc), login, password, server)
             ) from None
         if not ok:
             # Criterion 5 — as above. This is the arm a bad credential or a wrong
@@ -2985,7 +3088,7 @@ class Mt5Client:
         except Exception as exc:  # noqa: BLE001 — never let raw transport text escape
             # Shape-based scrubbing ONLY, and that is correct HERE and only here:
             # no credential is in scope on this path, so there is no value to redact.
-            raise Mt5ClientError(0, scrub_freeform_string(str(exc))) from None
+            raise _transport_error(exc, scrub_freeform_string(str(exc))) from None
         if not inited:
             self._raise_last()
         # ⭐ 164.6.5 SFH-05 — see `_MT5_TERMINAL_ANSWERS`.
@@ -3078,8 +3181,8 @@ class Mt5Client:
             # the absorption that type choice exists to make impossible.
             raise
         except Exception as exc:  # noqa: BLE001 — never let raw transport text escape
-            raise Mt5ClientError(
-                0, _redact_credential_values(str(exc), login, password, server)
+            raise _transport_error(
+                exc, _redact_credential_values(str(exc), login, password, server)
             ) from None
         if not inited:
             # ⛔ THE ARM CRITERION 5 MOVED INTO THE SHARED SITE (Phase 164.6.4, founder
@@ -3446,6 +3549,8 @@ class Mt5Client:
         if self._closed:
             return
         self._closed = True
+        if self._mt5 is None:  # built unconnected and never opened
+            return
         self._teardown_transport(self._mt5, who="Mt5Client.close", stage="close")
 
     def release(self) -> None:
@@ -3471,6 +3576,8 @@ class Mt5Client:
         if self._closed:
             return
         self._closed = True
+        if self._mt5 is None:  # built unconnected and never opened
+            return
         self._teardown_transport(self._mt5, who="Mt5Client.release", stage="release")
 
     def restart(self) -> None:

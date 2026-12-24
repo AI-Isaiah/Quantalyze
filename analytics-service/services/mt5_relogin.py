@@ -67,6 +67,7 @@ from services.mt5_client import MT5_REQUEST_TIMEOUT_S as _MT5_REQUEST_TIMEOUT_S
 from services.mt5_client import (
     Mt5Client,
     Mt5ClientError,
+    Mt5GatewayTimeoutError,
     Mt5SessionAbandoned,
     _redact_credential_values,
     _scrub_refusal_reason,
@@ -115,6 +116,7 @@ from services.mt5_session_episodes import (
     claim_ipc_fault_escalation,
     end_ipc_fault_run,
     end_ipc_fault_run_if_answered,
+    end_ipc_timeout_run,
     ipc_fault_alarm_due,
     ipc_fault_cap_alarm_due,
     ipc_fault_escalation_armed,
@@ -122,6 +124,7 @@ from services.mt5_session_episodes import (
     mark_ipc_fault_alarm,
     mark_ipc_fault_cap_alarm,
     note_ipc_fault_reading,
+    note_ipc_timeout_reading,
     restore_ipc_fault_attempt,
     record_mt5_heal_outcome,
     record_mt5_session_reading,
@@ -142,6 +145,7 @@ from services.mt5_validation import (
     Mt5ValidationError,
     parse_mt5_credentials,
 )
+from services.mt5_xlease import xlease_miss_level
 from services.redact import scrub_freeform_string
 
 # ⛔ A STDLIB logger, bound at module scope under the `quantalyze.analytics.`
@@ -498,6 +502,14 @@ _MT5_RELOGIN_ROUND_TRIPS: Final[int] = (
 #: if the time left covers this (WR-04, W-2).
 _ESCALATION_RESERVE_CROSSINGS: Final[int] = SCRUB_RELAUNCH_RESERVE_CROSSINGS
 
+#: Phase 307 D-10: timed-out readings in a row before the recycle.
+_RECYCLE_AFTER_TIMEOUTS: Final[int] = 2
+#: What must still fit after the bridge answered: the evidence capture and the scrub
+#: with its relaunch.
+_BRIDGE_ANSWER_RESERVE_CROSSINGS: Final[int] = (
+    _SESSION_SNAPSHOT_CROSSINGS + _ESCALATION_RESERVE_CROSSINGS
+)
+
 #: ⭐ 164.6.6.1 plan 03 — the `delete_trades` flag the JOBS terminal's scrub
 #: sends. ⭐ 1, FLIPPED by Phase 164.6.6.3 plan 03 (D-07): every `ipc_fault`
 #: recycle now deletes the per-account deal caches, so each account is new to the
@@ -707,6 +719,7 @@ def _reset_relogin_log_throttle_for_tests() -> None:
     the convention stays a decision rather than drifting into a habit.
     """
     _LOGGED_CONFIGURATION_FAULTS.clear()
+    _LAST_TERMINAL_BUILD.clear()
 
 
 def _log_configuration_fault_once(reason: str, message: str, *args: object) -> None:
@@ -1772,6 +1785,33 @@ def _classify_scrub_relaunch(result: ScrubRelaunchResult) -> str:
     return KIND_IPC_FAULT_RECYCLED_STILL_FAULTED
 
 
+def _log_silent_bridge(now: float, consequence: str) -> None:
+    """The gateway bridge does not answer: WARNING, and ERROR once that has lasted an
+    alarm interval (Phase 307 D-13). The caller has noted the reading's run."""
+    if ipc_fault_alarm_due(now, _IPC_FAULT_ALARM_INTERVAL_S, attempted=False):
+        mark_ipc_fault_alarm(now)
+        log = logger.error
+    else:
+        log = logger.warning
+    log(
+        "mt5 session heal: the gateway bridge itself does not answer, so %s. Raised at "
+        "ERROR once this has lasted %d min; an OPERATOR is then needed.",
+        consequence,
+        int(_IPC_FAULT_ALARM_INTERVAL_S // 60),
+    )
+
+
+def _terminal_answers(client: Mt5Client) -> bool:
+    """Whether the terminal itself answers and has an account, in one credential-free
+    crossing. Not ``initialize()``: against a dead terminal that call starts another
+    copy and times out again."""
+    try:
+        snapshot = client.session_snapshot(expected_login=None, expected_server="")
+    except Mt5ClientError:
+        return False
+    return snapshot.terminal_code is None and snapshot.account_code is None
+
+
 def _escalate_ipc_fault(
     client: Mt5Client,
     code: int,
@@ -1779,6 +1819,8 @@ def _escalate_ipc_fault(
     deadline: float | None = None,
     env_login: int | None = None,
     env_password: str | None = None,
+    *,
+    timed_out: bool = False,
 ) -> str | None:
     """ACT on an ``ipc_fault`` reading by recycling the terminal PROCESS (D-08),
     once per run, and return the escalation kind — or ``None`` when it did not run.
@@ -1820,6 +1862,16 @@ def _escalate_ipc_fault(
     neither end the run nor start one. Only the terminal MEASURED answering
     re-arms it — see the gate's comment in ``mt5_session_episodes``.
 
+    ⭐ AMENDED 2026-12-23 (Phase 307 D-09..D-13) — ``timed_out`` is a reading the
+    gateway did not answer inside our 30 s. It arrives with code ``0`` too, but it is
+    not the sentinel above: the terminal WAS asked. On 2026-12-22 every reading
+    pulled from 15:30 to 21:11Z was one of these while about 70 terminals piled up, and
+    nothing recycled. So the SECOND in a row recycles, under the same debounce and
+    cap. One alone does not: a recycle deletes the deal cache, and a slow account switch
+    can cost one reading. ⛔ And never while the bridge itself is silent: the recycle
+    travels through it, and its queued house relaunch would run later under another
+    job's lease. An ANSWERED ``0`` still never escalates.
+
     ⛔ THE DEBOUNCE: without it, a ten-minute cadence recycles a shared terminal
     every ten minutes forever when the recycle does not help — a self-inflicted
     outage wearing a recovery's name. Five readings of one wedge, one attempt.
@@ -1852,12 +1904,17 @@ def _escalate_ipc_fault(
     answers = mt5_terminal_answer_count(client.terminal_key)
     # ⭐ SFH-03 / R2-SFH-02 — every fault reading extends the persistence run.
     # The `0` sentinel measured nothing and neither starts nor extends one.
-    if code not in _IPC_FAULT_ALARM_EXEMPT_CODES:
+    if timed_out or code not in _IPC_FAULT_ALARM_EXEMPT_CODES:
         since: float | None = note_ipc_fault_reading(now, answers)
     else:
         end_ipc_fault_run_if_answered(answers)
         since = None
-    if code not in _RECYCLE_REACHABLE_IPC_CODES:
+    if timed_out:
+        recycle_reachable = note_ipc_timeout_reading() >= _RECYCLE_AFTER_TIMEOUTS
+    else:
+        end_ipc_timeout_run()
+        recycle_reachable = code in _RECYCLE_REACHABLE_IPC_CODES
+    if not recycle_reachable:
         # ⛔ WR-08 — NO re-arm here. `0` measured nothing, and `-10003` / `-10004`
         # are the terminal NOT answering either; re-arming on them let a flaky
         # bridge (-10005, 0, -10005, 0 ...) recycle the shared terminal every
@@ -1935,6 +1992,32 @@ def _escalate_ipc_fault(
             int(_IPC_FAULT_ALARM_INTERVAL_S // 60),
         )
         return KIND_IPC_FAULT_RECYCLE_CAPPED
+    if timed_out:
+        try:
+            answering = client.wait_until_answering(
+                deadline
+                - _clock()
+                - _BRIDGE_ANSWER_RESERVE_CROSSINGS * _MT5_REQUEST_TIMEOUT_S
+            )
+        except Mt5ClientError:
+            # The bridge dropped while we waited: down, not answering. A raise here
+            # would lose the whole reading in the heal's catch-all.
+            answering = False
+        if not answering:
+            _log_silent_bridge(
+                now, "the terminal-process recycle, which travels through it, was NOT "
+                "attempted and the attempt is not spent"
+            )
+            return None
+        if _terminal_answers(client):
+            # The stuck call ended and the terminal is well: a slow account switch, not
+            # a dead terminal. Recycling it now would delete a good deal cache.
+            end_ipc_fault_run()
+            logger.info(
+                "mt5 session heal: the terminal answers again after a timed-out "
+                "check, so it is NOT recycled."
+            )
+            return None
     # ⭐ EVIDENCE FIRST (`MT5-SWITCH-WEDGE-CAUSE-01`): the recycle erases it.
     # Logged on its own line BEFORE the recycle is attempted, so the evidence is
     # on record even if the recycle then hangs past the budget.
@@ -2453,6 +2536,42 @@ def _boot_accountless_relaunch(
     )
 
 
+#: Phase 307 D-14: terminal key -> the build the last successful check read. In-process:
+#: a build that changed while no worker ran is seen only by comparing the log lines.
+_LAST_TERMINAL_BUILD: dict[str, int] = {}
+
+
+def log_mt5_terminal_build(client: Mt5Client, *, terminal: str) -> None:
+    """Log the build of the terminal that just answered a session check, and say so at
+    ERROR when it changed. The terminal updates itself, and a build that does not start
+    under the image's Wine is an outage at the next relaunch (2026-12-22).
+
+    One credential-free crossing. A build that cannot be read is a WARNING and changes
+    nothing about the check. ``Mt5SessionAbandoned`` passes through."""
+    try:
+        build = client.session_snapshot(expected_login=None, expected_server="").build
+    except Mt5ClientError as err:
+        logger.warning(
+            "mt5 terminal build: not read (terminal=%s code=%s)", terminal, err.code
+        )
+        return
+    if build is None:
+        logger.warning("mt5 terminal build: not reported (terminal=%s)", terminal)
+        return
+    previous = _LAST_TERMINAL_BUILD.get(client.terminal_key)
+    _LAST_TERMINAL_BUILD[client.terminal_key] = build
+    if previous is not None and previous != build:
+        logger.error(
+            "mt5 terminal build CHANGED from %d to %d (terminal=%s): the terminal "
+            "updated itself. Check that it still starts before the next relaunch.",
+            previous,
+            build,
+            terminal,
+        )
+        return
+    logger.info("mt5 terminal build: %d (terminal=%s)", build, terminal)
+
+
 def _heal_blocking(
     host: str,
     port: int,
@@ -2555,8 +2674,29 @@ def _heal_blocking(
     """
     if deadline is None:
         deadline = _clock() + _relogin_budget_s()
-    client = Mt5Client(host, port)
+    client = Mt5Client(host, port, connect_now=False)
     try:
+        try:
+            client.connect()
+        except Mt5GatewayTimeoutError as err:
+            # Phase 307 D-02: 30 s without an answer to the CONNECT. The thread has
+            # ended; it is not the budget, which the caller's own arm reports.
+            now = _clock()
+            note_ipc_fault_reading(now, mt5_terminal_answer_count(client.terminal_key))
+            _log_silent_bridge(now, "the broker session was not checked")
+            if mt5_relaunch_debt(client.terminal_key):
+                _log_relaunch_debt_outstanding(
+                    client, "the gateway connect timed out, so no relaunch was sent"
+                )
+            return HealOutcome(
+                verdict=_not_healed(
+                    f"{KIND_IPC_FAULT}:code={err.code}", err, login, password, server
+                ),
+                first_kind=KIND_IPC_FAULT,
+                first_code=err.code,
+                final_kind=None,
+                final_code=None,
+            )
         if mt5_relaunch_debt(client.terminal_key):
             # ⭐ 164.6.6.1 plan 04 (CONTEXT D-10) — the debt is paid BEFORE the
             # bare probe, from any source; see `_settle_relaunch_debt`.
@@ -2599,6 +2739,7 @@ def _heal_blocking(
                         deadline,
                         env_login=login,
                         env_password=password,
+                        timed_out=isinstance(err, Mt5GatewayTimeoutError),
                     ),
                 )
             # ⭐ THE ONE READING THAT ESTABLISHES DARKNESS. `-6` means the bridge
@@ -2610,6 +2751,7 @@ def _heal_blocking(
             end_ipc_fault_run()
         else:
             end_ipc_fault_run()
+            log_mt5_terminal_build(client, terminal="jobs")
             return HealOutcome(
                 verdict=_VERDICT_ALREADY_AUTHORIZED,
                 first_kind=KIND_ALREADY_AUTHORIZED,
@@ -2962,7 +3104,9 @@ async def heal_mt5_terminal_session(
             # it: the cross-process lease could not be asked, so the heal did not run and
             # the session was NOT measured. ERROR, and no "session fine" claim. Closed
             # literal text and the label only: no credential, host, port or account.
-            logger.error(
+            # Phase 307 D-15: the first miss is a WARNING, the second in a row ERROR.
+            logger.log(
+                xlease_miss_level(SITE_HEAL),
                 "%s: the terminal lease could not be reached (the lease database "
                 "did not answer), so the heal did not run this tick. Nobody was "
                 "found using the terminal and the session was not measured; the "

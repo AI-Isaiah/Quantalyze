@@ -6,6 +6,8 @@ import { Field } from "@/components/ui/Field";
 import { trackForQuantsEventClient } from "@/lib/for-quants-analytics";
 import { MAGNITUDE_CAPS } from "@/lib/closed-sets";
 import {
+  CSV_NAV_DEPOSIT_NOTE,
+  CSV_SIGNED_OUT_AT_CHECK,
   CSV_UPLOAD_STEP_HEADINGS,
   WIZARD_ERROR_COPY,
   formatKeyError,
@@ -13,6 +15,7 @@ import {
   type WizardErrorCode,
 } from "@/lib/wizardErrors";
 import { CsvValidationEnvelope } from "./CsvValidationEnvelope";
+import type { ReturnUnitRead } from "./CsvPreviewStep";
 import { WizardErrorEnvelope } from "../WizardErrorEnvelope";
 import { buildEnvelope, type ErrorEnvelope } from "@/lib/envelope";
 import { seamCorrelationId, seamErrorCode } from "@/lib/seam-discriminator";
@@ -62,7 +65,7 @@ const FORMATS: FormatOption[] = [
   {
     id: "daily_nav",
     label: "Daily NAV",
-    caption: "One row per trading day. Columns: date, nav.",
+    caption: `One row per trading day. Columns: date, nav. ${CSV_NAV_DEPOSIT_NOTE}`,
     testId: "wizard-csv-fmt-daily_nav",
   },
   {
@@ -144,6 +147,7 @@ interface PreviewShape {
   first_rows: Record<string, unknown>[];
   last_rows: Record<string, unknown>[];
   info_rules?: string[];
+  return_unit?: ReturnUnitRead | null;
 }
 
 interface ValidationEnvelope {
@@ -217,6 +221,8 @@ export interface CsvUploadStepProps {
     dailyReturnsSeries?: { date: string; daily_return: number }[];
     validationPassed: boolean;
     strategyName: string;
+    /** Kept so the preview can have it read again in the other unit. */
+    file: File;
   }) => void;
 }
 
@@ -452,6 +458,22 @@ export function CsvUploadStep({
       // `!res.ok` is a transport/authorisation/refusal outcome. Merging them is
       // what let an auth failure borrow validation copy.
       if (!res.ok) {
+        // Phase 315: an ended session was reported as a fault on our side.
+        if (res.status === 401) {
+          showCsvEnvelope({
+            code: "CSV_SIGNED_OUT",
+            human_message: CSV_SIGNED_OUT_AT_CHECK,
+            debug_context: {},
+            correlation_id: requestCorrelationId,
+          });
+          trackForQuantsEventClient("wizard_error", {
+            wizard_session_id: wizardSessionId,
+            step: "csv_upload",
+            code: "CSV_SIGNED_OUT",
+          });
+          setSubmitting(false);
+          return;
+        }
         if (data.code !== undefined && KNOWN_CSV_VALIDATE_CODES.has(data.code)) {
           // BRANCH 1 — the route's OWN vocabulary. Its body is forwarded
           // UNCHANGED: the route authored this sentence, including the
@@ -558,6 +580,7 @@ export function CsvUploadStep({
         dailyReturnsSeries: data.daily_returns_series,
         validationPassed: true,
         strategyName: trimmedName,
+        file,
       });
     } catch (err) {
       // 140.5-05 / TRAP-1, restated as a PROPERTY: a caught transport error must

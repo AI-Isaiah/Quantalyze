@@ -48,6 +48,7 @@ from pydantic import BaseModel, ValidationInfo, field_validator, model_validator
 from services import exchange as exchange_svc
 from services import ops_alert
 from services.basis_series import derive_basis_series
+from services.csv_fault import shown_value
 from services.db import _is_gateway_timeout, db_read_with_retry, get_supabase, one, rows
 from services.ingestion import get_adapter
 from services.ingestion.adapter import FlowType, KeySubmissionRequest, Source, Trade
@@ -540,7 +541,7 @@ _ROUTE_TERMINAL_ERROR_CODES = frozenset(
 # 170.1-01 / D-10 — `column` joins the whitelist: the SCHEMA's column name (never
 # a cell or a header from the file), forwarded only when it is a non-empty str of
 # at most `_MAX_FORWARDED_COLUMN_LEN` characters. `failure_case` stays out.
-_FORWARDED_ROW_KEYS = ("rule", "row", "message", "column")
+_FORWARDED_ROW_KEYS = ("rule", "row", "message", "column", "value")
 _MAX_FORWARDED_COLUMN_LEN = 128
 
 
@@ -579,6 +580,10 @@ def _forwarded_pandera_rows(source_debug_context: Any) -> list[dict[str, Any]]:
             and len(column_raw) <= _MAX_FORWARDED_COLUMN_LEN
         ):
             projected["column"] = column_raw
+        # Phase 315: the refused value, only in the shape `shown_value` lets out.
+        value_raw = item.get("value")
+        if isinstance(value_raw, str) and shown_value(value_raw) == value_raw:
+            projected["value"] = value_raw
         rows.append(projected)
     return rows
 

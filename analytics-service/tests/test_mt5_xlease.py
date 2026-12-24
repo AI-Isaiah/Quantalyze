@@ -1811,3 +1811,40 @@ class TestForeignHoldThroughTheLease:
         for record in caplog.records:
             assert vkey not in record.getMessage()
             assert _digest(vkey) not in record.getMessage()
+
+
+async def test_307_one_bounded_miss_warns_and_the_second_in_a_row_errors(
+    monkeypatch, caplog, fast_poll
+) -> None:
+    """D-15, per site: another site's miss and an answered acquire both leave a site at
+    its first miss. An unbounded acquire that gives up has failed for a whole budget and
+    stays ERROR at once (``test_sf_m3_budget_exhaustion...``)."""
+    monkeypatch.setattr(mt5_xlease, "_MT5_XLEASE_MIN_ATTEMPT_S", 0.01)
+    caplog.set_level(logging.INFO, logger=_XLEASE_LOGGER)
+
+    async def _acquire(site: str, *, down: bool) -> None:
+        fake = FakeXLeaseBackend()
+        if down:
+            fake.raises["acquire"] = RuntimeError("down")
+        _install(fake)
+        try:
+            hold = await mt5_xlease.acquire_terminal_xlease(
+                _KEY, holder=None, site=site, bound_s=0.02, on_lost=lambda: None
+            )
+        except mt5_xlease.XLeaseUnavailable:
+            return
+        await hold.release()
+
+    await _acquire(SITE_DERIVE, down=True)
+    await _acquire(SITE_HOLDINGS, down=True)
+    await _acquire(SITE_DERIVE, down=False)
+    await _acquire(SITE_DERIVE, down=True)
+    await _acquire(SITE_DERIVE, down=True)
+    assert [
+        (r.site, r.levelno) for r in _events(caplog, "mt5_xlease_acquire_gave_up")
+    ] == [
+        (SITE_DERIVE, logging.WARNING),
+        (SITE_HOLDINGS, logging.WARNING),
+        (SITE_DERIVE, logging.WARNING),
+        (SITE_DERIVE, logging.ERROR),
+    ]

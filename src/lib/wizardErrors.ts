@@ -7182,13 +7182,41 @@ export const CSV_PREVIEW_STEP_HEADINGS = {
  * `csv_validator.py` puts in `preview.info_rules`; a rule without an entry prints nothing.
  */
 export const CSV_PREVIEW_NOTES: Readonly<Record<string, string>> = {
-  auto_normalized_percent_form:
-    "Your file lists returns in percent, so we divided every value by 100: 1.5 is read as 1.5%, not 150%. The rows below show the file as you uploaded it. If 1.5 means 150% in your file, go back and do not submit it.",
   date_format_normalized:
     "We changed the dates in your file to year-month-day. Check that the first and last day are right.",
   daily_return_total_loss:
-    "We read at least one day in this file as a loss of 100% or more: -1 means -100%. If your file lists returns in percent, go back and divide them by 100. We accept such a day because a leveraged account can have one.",
+    "We read at least one day in this file as a loss of 100% or more. If your file lists returns in percent, choose that reading above. We accept such a day because a leveraged account can have one.",
 };
+
+/** The caption under the NAV format: a deposit looks like profit and nothing in the file tells. */
+export const CSV_NAV_DEPOSIT_NOTE =
+  "Deposits and withdrawals count as profit or loss: take them out first, or upload daily returns.";
+
+/** An ended session at a CSV step. The file exists only on this page, so: another tab. */
+export const CSV_SIGNED_OUT_AT_CHECK =
+  "You are signed out, so your file was not checked. Sign in again in another tab, then try again here.";
+
+/**
+ * How the preview step says which unit the returns were read in (Phase 315). 0.30 can mean
+ * 30% or 0.30% and nothing in a file settles it, so the reading is stated and confirmed.
+ */
+export const CSV_READING_COPY = {
+  heading: "What your file says",
+  decimal: "We read the returns as decimals: 0.01 means 1%.",
+  percent: "We read the returns as percent: 1 means 1%.",
+  percent_sign: "The returns in your file have a percent sign, so we read them as percent.",
+  nav: "We worked out each return from the change in NAV since the day before. A deposit or withdrawal in the NAV shows here as a very good or very bad day.",
+  switchTo: {
+    percent: "Read them as percent instead",
+    decimal: "Read them as decimals instead",
+  },
+  switching: "Reading the file again…",
+  refused:
+    "Read that way, the file does not pass our checks, so we kept the reading shown here.",
+  failed: "We could not read the file again, so nothing changed. Try once more.",
+  confirm: "These figures match my track record.",
+  confirmFirst: "Check the three figures and tick the box to go on.",
+} as const;
 
 /**
  * CsvSubmitStep.tsx user-visible chrome strings (heading, subtitle,

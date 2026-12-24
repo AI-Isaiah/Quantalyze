@@ -242,9 +242,10 @@ def test_daily_return_accepts_negative_below_minus_one():
     # because of it.
     df = _daily_returns_df(n=5)
     df.loc[1, "daily_return"] = -1.5
-    result = validate_csv(_csv_bytes(df), "daily_returns")
+    result = validate_csv(_csv_bytes(df), "daily_returns", "decimal")
     rules = {e["rule"] for e in result["errors"]}
     assert "daily_return_lower_bound" not in rules
+    assert -1.5 in [row["daily_return"] for row in result["daily_returns_series"] or []]
 
 
 # QA report 2026-05-21 ISSUE-008. A user uploaded a `pnl` column

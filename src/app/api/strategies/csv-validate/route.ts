@@ -35,6 +35,7 @@ import { scrubSeamError } from "@/lib/seam-redaction";
 // CR-02: the terminal arm renders this code's OWN authored title rather than a
 // second sentence about the user's file. One table, one sentence.
 import { WIZARD_ERROR_COPY } from "@/lib/wizardErrors";
+import { EMPTY_SERIES_MESSAGE, parseDailyReturnsSeries } from "@/lib/csv-series";
 
 /**
  * POST /api/strategies/csv-validate — Phase 15 / CSV-01..CSV-02.
@@ -194,6 +195,13 @@ export const POST = withAuth(async (req: NextRequest, user: User) => {
     );
   }
 
+  // Phase 315: the unit the manager stated in the preview. Absent on the first upload, when
+  // the service proposes one; anything else is refused, never dropped.
+  const returnUnit = formData.get("return_unit");
+  if (returnUnit !== null && returnUnit !== "decimal" && returnUnit !== "percent") {
+    return csvErrorEnvelope("CSV_INVALID_FORMAT", "return_unit must be decimal or percent.");
+  }
+
   // B15 limiter-ordering: consume the rate-limit token only AFTER all pure
   // input validation (Content-Length cap, multipart parse, file
   // presence/size, fmt enum, wizard_session_id UUID) so a malformed request
@@ -245,6 +253,7 @@ export const POST = withAuth(async (req: NextRequest, user: User) => {
     file,
     fmt,
     sessionId,
+    returnUnit,
     userId: user.id,
   });
 });
@@ -261,6 +270,7 @@ async function unifiedCsvValidateHandler(args: {
   file: File;
   fmt: string;
   sessionId: string;
+  returnUnit: "decimal" | "percent" | null;
   userId: string;
 }): Promise<NextResponse> {
   // M-3: csv-validate keeps a route-local INTERNAL_API_TOKEN check because
@@ -304,6 +314,7 @@ async function unifiedCsvValidateHandler(args: {
         file_name: args.file.name,
         raw_bytes_base64: rawBase64,
         step: "validate",
+        ...(args.returnUnit ? { return_unit: args.returnUnit } : {}),
       },
       routeTag: "strategies/csv-validate",
       // CT-4 (army2) — forward tenant id for cross-tenant rate-limit isolation.
@@ -318,6 +329,26 @@ async function unifiedCsvValidateHandler(args: {
     // already answers for. Same reading `140.3-13a` applied to
     // `verify-strategy`'s `!result.ok`.
     if (!result.ok) return result.response;
+    // Phase 315: refuse here what `csv-finalize` would refuse after the whole form is filled
+    // in. Same function, so the two steps cannot disagree. A refusal is a 200 with `ok:
+    // false`, like every other verdict on the file. A trade list carries no series.
+    const body = result.body as { ok?: boolean; daily_returns_series?: unknown };
+    if (args.fmt !== "trades" && body.ok === true && "preview" in body) {
+      const series = parseDailyReturnsSeries(body.daily_returns_series);
+      const problem = !series.ok
+        ? series.message
+        : series.rows.length === 0
+          ? EMPTY_SERIES_MESSAGE
+          : null;
+      if (problem !== null) {
+        return csvErrorEnvelope(
+          "CSV_INVALID_FORMAT",
+          problem,
+          { pandera_errors: [{ rule: "series_refused", row: 0, message: problem }] },
+          200,
+        );
+      }
+    }
     return NextResponse.json(result.body, { headers: NO_STORE_HEADERS });
   } catch (err) {
     // 140.3-13b / SEAMUX-08 — THE TERMINAL ARM. `postProcessKey` classifies

@@ -354,6 +354,7 @@ describe("/api/strategies/csv-validate", () => {
           first_rows: [],
           last_rows: [],
         },
+        daily_returns_series: [{ date: "2026-01-01", daily_return: 0.01 }],
         errors: [],
         correlation_id: null,
       },
@@ -421,6 +422,82 @@ describe("/api/strategies/csv-validate", () => {
     expect(json.code).toBe("CSV_INVALID_FORMAT");
     expect(json.correlation_id).toBeNull();
     expect(validateCsvMock).not.toHaveBeenCalled();
+  });
+
+  // Phase 315: the last step refused these after the whole form was filled in.
+  const days = (...rows: [string, number][]) =>
+    rows.map(([date, daily_return]) => ({ date, daily_return }));
+  it.each([
+    ["a future day", days(["2024-01-02", 0.01], ["2999-01-04", 0.01]), "2999-01-04 is in the future"],
+    ["the year 1800", days(["1800-01-02", 0.01]), "1800-01-02 is before 1900-01-01"],
+    ["a day twice", days(["2024-01-02", 0.01], ["2024-01-02", 0.02]), "2024-01-02 appears more than once"],
+    ["a day of +1,500%", days(["2024-01-02", 15]), "The return on 2024-01-02 reads as +1500%"],
+    ["one NAV row", [], "There is no daily return in this file"],
+  ])("%s is refused before the preview, in the last step's own words", async (_label, series, words) => {
+    process.env.INTERNAL_API_TOKEN = "test-token";
+    postProcessKeyMock.mockResolvedValue({
+      ok: true,
+      body: { ok: true, preview: { row_count: 2 }, daily_returns_series: series },
+    });
+    const file = new File(["date,daily_return"], "x.csv", { type: "text/csv" });
+    const { POST } = await import("@/app/api/strategies/csv-validate/route");
+    const res = await POST(makeMultipartRequest(file, "daily_returns"));
+    expect(res.status).toBe(200);
+    const json = await res.json();
+    expect(json.ok).toBe(false);
+    expect(json.preview).toBeUndefined();
+    expect(json.human_message).toContain(words);
+    expect(json.debug_context.pandera_errors[0].message).toBe(json.human_message);
+  });
+
+  it("a trade list, which carries no series, still passes to the preview", async () => {
+    process.env.INTERNAL_API_TOKEN = "test-token";
+    const body = { ok: true, preview: { row_count: 2 } };
+    postProcessKeyMock.mockResolvedValue({ ok: true, body });
+    const file = new File(["date,side"], "x.csv", { type: "text/csv" });
+    const { POST } = await import("@/app/api/strategies/csv-validate/route");
+    const res = await POST(makeMultipartRequest(file, "trades"));
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual(body);
+  });
+
+  // Phase 315: the unit the manager stated in the preview reaches the one reader of the file.
+  it.each(["percent", "decimal", null])("return_unit %s is forwarded as stated", async (unit) => {
+    process.env.INTERNAL_API_TOKEN = "test-token";
+    postProcessKeyMock.mockResolvedValue({ ok: true, body: { ok: true } });
+    const form = await makeMultipartRequest(
+      new File(["date,daily_return"], "x.csv", { type: "text/csv" }),
+      "daily_returns",
+    ).formData();
+    if (unit) form.append("return_unit", unit);
+    const { POST } = await import("@/app/api/strategies/csv-validate/route");
+    const res = await POST(
+      new NextRequest("http://localhost:3000/api/strategies/csv-validate", {
+        method: "POST",
+        body: form,
+        headers: { Origin: "http://localhost:3000" },
+      }),
+    );
+    expect(res.status).toBe(200);
+    expect(postProcessKeyMock.mock.calls.at(-1)?.[0].context.return_unit).toBe(unit ?? undefined);
+  });
+
+  it("an unknown return_unit is refused, never read as none stated", async () => {
+    const form = await makeMultipartRequest(
+      new File(["date,daily_return"], "x.csv", { type: "text/csv" }),
+      "daily_returns",
+    ).formData();
+    form.append("return_unit", "bps");
+    const { POST } = await import("@/app/api/strategies/csv-validate/route");
+    const res = await POST(
+      new NextRequest("http://localhost:3000/api/strategies/csv-validate", {
+        method: "POST",
+        body: form,
+        headers: { Origin: "http://localhost:3000" },
+      }),
+    );
+    expect(res.status).toBe(400);
+    expect(postProcessKeyMock).not.toHaveBeenCalled();
   });
 
   it("bad fmt → 400 CSV_INVALID_FORMAT", async () => {
@@ -1326,7 +1403,7 @@ describe("/api/strategies/csv-finalize — daily_returns_series (Phase 19.1)", (
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.code).toBe("CSV_INVALID_FORMAT");
-    expect(json.human_message).toMatch(/duplicate date/i);
+    expect(json.human_message).toMatch(/more than once/i);
     expect(json.human_message).toMatch(/2024-01-01/);
     expect(json.debug_context).toMatchObject({ row: 2, date: "2024-01-01" });
     // Critically: the RPC was NEVER called — the route boundary closed
@@ -1356,7 +1433,7 @@ describe("/api/strategies/csv-finalize — daily_returns_series (Phase 19.1)", (
     expect(res.status).toBe(400);
     const json = await res.json();
     expect(json.code).toBe("CSV_INVALID_FORMAT");
-    expect(json.human_message).toMatch(/required/i);
+    expect(json.human_message).toMatch(/no daily return in this file/);
     expect(json.debug_context).toMatchObject({ fmt: "daily_returns", row_count: 0 });
     // Critically: the strategy row was NEVER created. Pre-fix the
     // strategy would land in a half-baked pending_review state with

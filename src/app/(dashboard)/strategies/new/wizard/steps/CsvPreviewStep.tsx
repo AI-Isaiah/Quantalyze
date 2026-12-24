@@ -1,8 +1,18 @@
 "use client";
 
+import { useState } from "react";
 import { Button } from "@/components/ui/Button";
-import { CSV_PREVIEW_NOTES, CSV_PREVIEW_STEP_HEADINGS } from "@/lib/wizardErrors";
-import { formatDay } from "@/lib/utils";
+import {
+  CSV_PREVIEW_NOTES,
+  CSV_PREVIEW_STEP_HEADINGS,
+  CSV_READING_COPY,
+  CSV_SIGNED_OUT_AT_CHECK,
+  WIZARD_ERROR_COPY,
+  recogniseSeamErrorCode,
+} from "@/lib/wizardErrors";
+import { seamErrorCode } from "@/lib/seam-discriminator";
+import { formatDay, formatPercent } from "@/lib/utils";
+import { wizardFetch } from "@/lib/wizard/wizard-correlation";
 
 /**
  * Phase 15 / CSV-01..CSV-02 — sub-step 2 of the CSV branch.
@@ -21,6 +31,11 @@ import { formatDay } from "@/lib/utils";
 
 type Fmt = "daily_returns" | "daily_nav" | "trades";
 
+/** The unit the service read `daily_returns` in; "percent_sign" leaves nothing to choose. */
+export type ReturnUnitRead = "decimal" | "percent" | "percent_sign";
+
+type ReturnSeries = { date: string; daily_return: number }[];
+
 interface PreviewShape {
   row_count: number;
   date_range: [string, string];
@@ -29,6 +44,8 @@ interface PreviewShape {
   last_rows: Record<string, unknown>[];
   /** What the service did to the file, or noticed in it. Absent from an older service. */
   info_rules?: string[];
+  /** Absent from an older service, null for a format that states no returns. */
+  return_unit?: ReturnUnitRead | null;
 }
 
 export interface CsvPreviewStepProps {
@@ -37,6 +54,11 @@ export interface CsvPreviewStepProps {
   /** displayed in summary; not editable */
   strategyName: string;
   validationPassed: boolean;
+  /** The returns that will be saved. Absent for a trade list. */
+  series?: ReturnSeries;
+  file?: File | null;
+  wizardSessionId: string;
+  onReread: (next: { preview: PreviewShape; series: ReturnSeries }) => void;
   onBack: () => void;
   onContinue: () => void;
 }
@@ -86,14 +108,99 @@ export function formatPreviewCell(value: unknown, columnName: string): string {
   return raw;
 }
 
+/**
+ * What the file leads to, from the same rows that are saved. No total once a day lost 100%
+ * or more: nothing is left to compound.
+ */
+export function readingFigures(series: ReturnSeries) {
+  let total = 1;
+  let best = series[0];
+  let worst = series[0];
+  for (const row of series) {
+    total *= 1 + row.daily_return;
+    if (row.daily_return > best.daily_return) best = row;
+    if (row.daily_return < worst.daily_return) worst = row;
+  }
+  return { total: worst.daily_return <= -1 ? null : total - 1, best, worst };
+}
+
+/** A wrong unit compounds to dozens of digits; past a million percent the size is the message. */
+function plainPercent(value: number | null): string {
+  if (value !== null && value > 10_000) return "over 1,000,000%";
+  if (value !== null && value >= 10) return `+${Math.round(value * 100).toLocaleString("en-US")}%`;
+  return formatPercent(value, 2, { signed: true });
+}
+
 export function CsvPreviewStep({
   preview,
   fmt,
   strategyName,
   validationPassed,
+  series,
+  file,
+  wizardSessionId,
+  onReread,
   onBack,
   onContinue,
 }: CsvPreviewStepProps) {
+  const [confirmed, setConfirmed] = useState(false);
+  const [askConfirm, setAskConfirm] = useState(false);
+  const [switching, setSwitching] = useState(false);
+  const [switchError, setSwitchError] = useState<string | null>(null);
+  const figures = series && series.length > 0 ? readingFigures(series) : null;
+  const unit = preview.return_unit;
+  const otherUnit = unit === "decimal" ? "percent" : unit === "percent" ? "decimal" : null;
+
+  async function readAs(next: "decimal" | "percent") {
+    if (!file) return;
+    setSwitching(true);
+    setSwitchError(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("fmt", fmt);
+      formData.append("wizard_session_id", wizardSessionId);
+      formData.append("return_unit", next);
+      const res = await wizardFetch("/api/strategies/csv-validate", {
+        method: "POST",
+        body: formData,
+      });
+      const data = (await res.json()) as {
+        ok?: boolean;
+        code?: string;
+        human_message?: string;
+        preview?: PreviewShape | null;
+        daily_returns_series?: ReturnSeries;
+      };
+      // The service also answers a fault of its own with a 200 and `ok: false`.
+      if (res.ok && data.ok === false && data.code !== "CSV_UPSTREAM_FAIL") {
+        // Our own rules name the day; the service's general headline would add nothing.
+        const reason = data.code === "CSV_INVALID_FORMAT" ? data.human_message : undefined;
+        setSwitchError([CSV_READING_COPY.refused, reason].filter(Boolean).join(" "));
+      } else if (
+        res.ok &&
+        data.preview?.return_unit === next &&
+        data.daily_returns_series
+      ) {
+        setConfirmed(false);
+        onReread({ preview: data.preview, series: data.daily_returns_series });
+      } else {
+        // An error answer, or a service that ignored the unit: the figures shown stay true.
+        const code = recogniseSeamErrorCode(seamErrorCode(data));
+        setSwitchError(
+          res.status === 401
+            ? CSV_SIGNED_OUT_AT_CHECK
+            : code === "UNKNOWN"
+              ? CSV_READING_COPY.failed
+              : WIZARD_ERROR_COPY[code].title,
+        );
+      }
+    } catch {
+      setSwitchError(CSV_READING_COPY.failed);
+    } finally {
+      setSwitching(false);
+    }
+  }
   const displayName = truncate(strategyName, NAME_TRUNCATE);
   const previewRows = [...preview.first_rows, ...preview.last_rows];
   const firstCount = preview.first_rows.length;
@@ -131,6 +238,57 @@ export function CsvPreviewStep({
           />
         </dl>
       </div>
+
+      {figures && (
+        <section
+          aria-labelledby="csv-reading-heading"
+          aria-busy={switching}
+          className="mt-6 rounded-md border border-border bg-white p-4"
+        >
+          <h3 id="csv-reading-heading" className="text-body font-semibold text-text-primary">
+            {CSV_READING_COPY.heading}
+          </h3>
+          <dl className="mt-3 grid gap-4 sm:grid-cols-3">
+            <ReadingFigure
+              label="Total return"
+              value={plainPercent(figures.total)}
+              detail={`${series!.length} days`}
+            />
+            <ReadingFigure
+              label="Best day"
+              value={plainPercent(figures.best.daily_return)}
+              detail={formatDay(figures.best.date)}
+            />
+            <ReadingFigure
+              label="Worst day"
+              value={plainPercent(figures.worst.daily_return)}
+              detail={formatDay(figures.worst.date)}
+            />
+          </dl>
+          {(unit || fmt === "daily_nav") && (
+            <p className="mt-4 text-caption text-text-secondary" aria-live="polite">
+              {unit ? CSV_READING_COPY[unit] : CSV_READING_COPY.nav}
+            </p>
+          )}
+          {otherUnit && file && (
+            <Button
+              variant="secondary"
+              type="button"
+              className="mt-3"
+              onClick={() => readAs(otherUnit)}
+              disabled={switching}
+              data-testid="wizard-csv-preview-switch-unit"
+            >
+              {switching ? CSV_READING_COPY.switching : CSV_READING_COPY.switchTo[otherUnit]}
+            </Button>
+          )}
+          {switchError && (
+            <p role="alert" className="mt-3 text-caption text-negative">
+              {switchError}
+            </p>
+          )}
+        </section>
+      )}
 
       {notes.map((note) => (
         <p
@@ -182,24 +340,69 @@ export function CsvPreviewStep({
         {lastCount} from the end.
       </p>
 
+      {figures && (
+        <div className="mt-6">
+          <label className="flex min-h-[44px] items-center gap-3 text-body text-text-primary">
+            <input
+              type="checkbox"
+              checked={confirmed}
+              disabled={switching}
+              onChange={(e) => setConfirmed(e.target.checked)}
+              aria-describedby={askConfirm && !confirmed ? "csv-confirm-error" : undefined}
+              className="h-4 w-4 accent-accent"
+              data-testid="wizard-csv-preview-confirm"
+            />
+            {CSV_READING_COPY.confirm}
+          </label>
+          {askConfirm && !confirmed && (
+            <p id="csv-confirm-error" role="alert" className="text-caption text-negative">
+              {CSV_READING_COPY.confirmFirst}
+            </p>
+          )}
+        </div>
+      )}
+
       <div className="mt-6 flex gap-3">
         <Button
           variant="secondary"
           type="button"
           onClick={onBack}
+          // A late answer for this file would otherwise replace the next file's figures.
+          disabled={switching}
           data-testid="wizard-csv-preview-back"
         >
           Back
         </Button>
         <Button
-          onClick={onContinue}
-          disabled={!validationPassed}
+          onClick={() => {
+            if (figures && !confirmed) setAskConfirm(true);
+            else onContinue();
+          }}
+          disabled={!validationPassed || switching}
           data-testid="wizard-csv-preview-continue"
         >
           {CSV_PREVIEW_STEP_HEADINGS.continueLabel}
         </Button>
       </div>
     </section>
+  );
+}
+
+function ReadingFigure({
+  label,
+  value,
+  detail,
+}: {
+  label: string;
+  value: string;
+  detail: string;
+}) {
+  return (
+    <div>
+      <dt className="text-micro font-medium uppercase tracking-wider text-text-muted">{label}</dt>
+      <dd className="mt-1 text-h3 font-metric tabular-nums text-text-primary">{value}</dd>
+      <dd className="mt-0.5 text-caption text-text-muted">{detail}</dd>
+    </div>
   );
 }
 

@@ -420,20 +420,19 @@ def test_impossible_month_name_day_is_still_a_row_error() -> None:
 
 
 def test_out_of_order_month_name_cell_is_reported_by_the_order_check() -> None:
-    """Same report as any out-of-order numeric date: monotonic_dates, and that
-    rule names row 0 for every date at HEAD (UI-SPEC's 'at its row' is narrower
-    than the shipped rule)."""
+    """Same report as any out-of-order numeric date: monotonic_dates, at the first row
+    whose date is not after the ones before it (Phase 315; it was row 0)."""
     cells = list(_NUMERIC_COLUMN["dmy"])
     cells[3] = "01 Mar 2024"
     env = validate_csv(_csv(list(zip(cells, _RETURNS))), "daily_returns")
     assert env["ok"] is False
     assert [(e["rule"], e["row"]) for e in env["errors"] if e["rule"] == "monotonic_dates"] == [
-        ("monotonic_dates", 0)
+        ("monotonic_dates", 4)
     ]
     numeric = list(_NUMERIC_COLUMN["dmy"])
     numeric[3] = "01/03/2024"
     env_numeric = validate_csv(_csv(list(zip(numeric, _RETURNS))), "daily_returns")
-    assert [(e["rule"], e["row"]) for e in env_numeric["errors"]] == [("monotonic_dates", 0)]
+    assert [(e["rule"], e["row"]) for e in env_numeric["errors"]] == [("monotonic_dates", 4)]
 
 
 @pytest.mark.parametrize(
