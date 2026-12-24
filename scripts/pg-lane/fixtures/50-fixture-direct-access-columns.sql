@@ -13,14 +13,19 @@ ALTER TABLE public.strategy_verifications
   ADD COLUMN IF NOT EXISTS updated_at       TIMESTAMPTZ NOT NULL DEFAULT now();
 
 -- The stand-in contact_requests in 10-fixture-strategies-rls-baseline.sql carries only its two
--- foreign keys. The migration grants INSERT on the columns the intro route writes, and `status`
--- stands for the columns it does not.
+-- foreign keys. These are the other columns of the real table, so that the gate compares the whole
+-- column list.
 ALTER TABLE public.contact_requests
   ADD COLUMN IF NOT EXISTS id      UUID NOT NULL DEFAULT gen_random_uuid(),
   ADD COLUMN IF NOT EXISTS message TEXT,
   ADD COLUMN IF NOT EXISTS admin_note    TEXT,
   ADD COLUMN IF NOT EXISTS founder_notes TEXT,
   ADD COLUMN IF NOT EXISTS status  TEXT NOT NULL DEFAULT 'pending',
+  ADD COLUMN IF NOT EXISTS created_at        TIMESTAMPTZ NOT NULL DEFAULT now(),
+  ADD COLUMN IF NOT EXISTS responded_at      TIMESTAMPTZ,
+  ADD COLUMN IF NOT EXISTS allocation_amount NUMERIC,
+  ADD COLUMN IF NOT EXISTS tenant_id         UUID,
+  ADD COLUMN IF NOT EXISTS partner_tag       TEXT,
   ADD COLUMN IF NOT EXISTS source  TEXT NOT NULL DEFAULT 'direct',
   ADD COLUMN IF NOT EXISTS replacement_for    UUID,
   ADD COLUMN IF NOT EXISTS mandate_context    JSONB,
