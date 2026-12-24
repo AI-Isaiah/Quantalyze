@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.133.162.145] - 2026-12-24 — records: Phases 305 and 315 are recorded and stay open
+
+Records only. No code, migration or figure changes. Two phases are recorded, and both stay open.
+
+### Notes
+- **Phase 305 ACCESSLOCK stays open with four of five plans live.** The records now hold the summaries of plans 01, 02, 03 and 05, the review record, the goal verification (`gaps_found`, 11 of 14) and the security check. The last two steps, #1673 (0.133.162.139) and #1676 (0.133.162.143), are in plan 05.
+- Plan 04 (#1602, what an erasure removes) waits for three founder approvals, and the phase does not close without it. Two smaller points are written down in the phase's context file: which fields a person's own data export contains, and a small follow-up migration on internal columns.
+- **Phase 315 APPPAGES is recorded and stays open.** Its context and review record are in the roadmap's phase folder. Six merges are live, up to 0.133.162.141; two held branches and some founder answers are open.
+- **Booked in `TODOS.md`:** `315-TABLE-FOCUS-COVERED`. With the keyboard, a focused control in the Strategies, Discovery or Browse table can be covered by a fixed part of the page. The entry holds the measurements and one approach that failed.
+- Counters: 29 phases, 7 complete, 137 plans, 124 done, 24 %.
+
 ## [0.133.162.144] - 2026-12-24 — BASELINE: automated re-dump after the PROD apply of badb63c3
 
 ### Changed

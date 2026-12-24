@@ -173,9 +173,11 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
 - [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
+- [ ] **Phase 305: ACCESSLOCK — nobody can read or change another user's data through the database API** - Booked 2026-12-23 from the access review of the same day: what the client database roles can read, write and call directly is limited to what a page or route needs; three PRs, the urgent database-only one first
 - [ ] **Phase 309: FLOWCARRY — a book's history outlives the venue's read window** - Booked 2026-12-23 from the 2026-12-22 backlog re-measurement: a Bybit write floor and stored flows carried past the read window (live before 2027-01-22, damage starts 2027-01-23), the OKX marks carve-out dropped, the Binance read gaps closed before the first Binance key, and the `bridge_outcomes` migration on its own
 - [ ] **Phase 311: ROLEWALK — what each role sees is true, and every link leads somewhere** - Booked 2026-12-23 from the end-to-end role walk of 2026-12-22 (16 problems): a shared scenario shows its author the same figures as its readers, year-to-date means year-to-date, admin pages are gated on the server, recommendations and links tell the truth, and the app stops promising mail it cannot send
 - [x] **Phase 313: FACTSHEETLOOK — the published factsheet is readable and beautiful on phone, tablet, laptop and paper** - Booked 2026-12-23 from the founder's production-readiness review ("Not just working, but beautiful frontend"): charts are drawn at the width they are shown at, a downloaded chart is a complete dated picture, caveats are readable, and the page says what it means in plain words; no figure changes; beside 312 UIKIT, 314 PUBLICFACE and 315 APPPAGES (completed 2026-12-23)
+- [ ] **Phase 315: APPPAGES — the signed-in pages work in every state, on a phone too** - Booked 2026-12-23 from the frontend production-readiness review (founder: "Not just working, but beautiful frontend"): the allocator, manager and admin pages; shared components come from 312
 
 ### Phase 155.2: LIVEPARITY — on a trading day, our MT5 numbers match the terminal's and the broker's within 1%
 
@@ -780,6 +782,34 @@ Plans:
 - [x] 304-06-PLAN.md — an undelivered scrub-row page is sent again, and the Python comments describe one channel
 - [x] 304-07-PLAN.md — the dead email code, its route, guards, runbooks and ledger entries go; the rule is handed over
 
+### Phase 305: ACCESSLOCK — nobody can read or change another user's data through the database API
+
+**Goal:** A person who talks to the database API directly, signed in or not, reads and changes only what the product already shows them or lets them do. The product itself behaves as before.
+**Requirements**: ACCESS-01
+**Depends on:** Nothing
+**Success Criteria** (what must be TRUE):
+
+  1. A strategy's daily positions are readable by its owner only, and the server-only functions are callable by the service role only.
+  2. A new database function is not granted to a client role unless its migration grants it, and CI fails on an unlisted one.
+  3. An intro request is changed only through the server routes.
+  4. A profile is readable by its owner and by the manager who received that person's intro request; a signed-out visitor reads none.
+  5. A strategy that is neither published nor the caller's own cannot be added to a portfolio or an outcome record; existing rows stay.
+  6. Erasing a user or deleting a key leaves no stored credential copy behind.
+  7. The dependency upgrades with published advisories are in.
+
+**Plans:** 4/5 plans executed
+
+Plans:
+- [x] 305-01-PLAN.md — PR-1: grants, one policy, default privileges, and their gate
+- [x] 305-02-PLAN.md — PR-2: profiles, public strategy columns, insert guards, credential copies
+- [x] 305-03-PLAN.md — PR-3: dependency upgrades
+- [ ] 305-04-PLAN.md — follow-up (#1602): erasure of the identity and personal text, column grants; waits for three founder approvals
+- [x] 305-05-PLAN.md — later steps: reviewed columns, review version, sync guard, intro requests, internal columns, upload label, unused route
+
+---
+
+_Shipped milestone details: `.planning/MILESTONES.md` + `.planning/milestones/`._
+
 ### Phase 309: FLOWCARRY — a book's history outlives the venue's read window
 
 **Goal:** History that has aged out of a venue's read window stays correct in the stored book. Each nightly derive reads a fixed window (Bybit 365 days, OKX about three months, Binance 85 days) and today replaces the key's stored flows with only what that window returned, while the older daily returns stay. So a deposit that ages out silently rewrites the book levels before it, and on Bybit the oldest day is recomputed from part of a day and frozen wrong. The first live key is hit on 2027-01-23, so the Bybit part is live before 2027-01-22. The phase also closes the gaps that would hit a first Binance key, and the `bridge_outcomes` constraints that refuse or allow the wrong writes.
@@ -829,9 +859,11 @@ Plans:
 | 302. NOCAPDAY | 4/4 | In Progress: the backend half (PR-A, #1585) is on main with #1662 (v0.133.162.124); #1591, #1607, #1613 and #1614 are built and held until the MT5 freeze ends (155.2 plan 14); verification human_needed (two founder questions) | - |
 | 303. ERASEBOOK | 0/? | Not started | - |
 | 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 305. ACCESSLOCK — nobody can read or change another user's data through the database API | 4/5 | In Progress: plans 01 to 03 and 05 are live; plan 04 (#1602, erasure) is built and waits for three founder approvals | - |
 | 309. FLOWCARRY | 3/3 | In Progress: all three PRs shipped (#1599 v0.133.162.89, #1593 v0.133.162.118, #1598 v0.133.162.129), and the outcome batch #1659 v0.133.162.126; verification gaps_found (4/7 on 2026-12-23): criterion 7 closed since, criteria 5 and 6 wait for a founder ruling. Built and not merged: the days between two keys of a composite, exchange products we do not count, the status of a transfer | - |
 | 311. ROLEWALK | 4/4 | In Progress: on main are #1610 (v0.133.162.44), #1608 (v0.133.162.52), #1606 inside #1641 (v0.133.162.91), the introduction part of #1616 inside #1647 (v0.133.162.106) and the Admin role question inside #1650 (v0.133.162.108); open are #1604 (held until 155.2 is done), the rest of #1616, and the rest of the reject window fix; verification human_needed, PROD checks partly done (311-VERIFICATION.md); leftovers under `ROLEWALK-LEFTOVERS-01` in `TODOS.md` | - |
 | 313. FACTSHEETLOOK | 2/2 | Complete: shipped v0.133.162.110 (#1652, with #1620) and #1637, #1649, #1653, #1655, #1656; verification passed 8/8 on 2026-12-23, two deviations accepted by the orchestrator, not the founder (the place of some notes about data; the tear sheet's first line says "Institutional Factsheet"); four founder choices open in 313-CONTEXT.md | 2026-12-23 |
+| 315. APPPAGES | 0/? | In progress (six merges live up to v0.133.162.141; two held branches and founder answers open) | - |
 
 ### Phase 311: ROLEWALK — what each role sees is true, and every link leads somewhere
 
@@ -875,6 +907,16 @@ Plans:
 Plans:
 - [x] 313-01-PLAN.md — charts at their real width, complete downloads, keyboard timeline
 - [x] 313-02-PLAN.md — page type, notes and wording, tear sheet on paper
+
+### Phase 315: APPPAGES — the signed-in pages work in every state, on a phone too
+
+**Goal:** The pages a signed-in allocator, manager or admin uses show the right thing in every state (loaded, empty, loading, failed read, failed action), can be used at 390 px, and look like one product with GlancePanel, StrategyTable and the Security page. No figure changes.
+**Requirements**: TBD
+**Depends on:** Nothing
+**Plans:** 0 plans
+
+Plans:
+- [ ] TBD — plans not listed yet
 
 ---
 

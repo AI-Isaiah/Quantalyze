@@ -3364,3 +3364,29 @@ A return after ordinary days without a mark is right as it is: it does span them
 **What closes it.** Remove the subject's folder in `gdpr-exports` through the storage API in the approve route after the erasure succeeds, and fail loud when the removal fails, with a test for both.
 
 **Owner / Trigger:** unrouted. Trigger: before the first erasure of a client.
+
+## Phase 315 (APPPAGES) — routed items (logged 2026-12-24)
+
+- [ ] **`[315-TABLE-FOCUS-COVERED]` With the keyboard, a focused control in the Strategies, Discovery or Browse table can be covered by a fixed part of the page** (logged 2026-12-24, Phase 315 live check; MEDIUM, user-facing, WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum), level AA; owner: unowned; trigger: the next change to `StrategyTable`'s scrolling or fixed columns, or an accessibility review)
+  - **What, sideways:** the fixed name column covers the focused control, or it lies past the right edge or under the fade.
+  - **What, from above or below:** cause found 2026-12-24. The sticky filter bar covers it on Strategies at every width, and on a phone the sticky top bar and the bottom navigation do too.
+  - **Measured** on the live pages, Chromium only, one pass per width with Tab and one with Shift+Tab. "Full" means no part of the control is visible, which is what SC 2.4.11 forbids; "part" means some of it is covered. Each cell reads Tab / Shift+Tab.
+
+    | Strategies, 58 stops | 390 | 768 | 1024 | 1440 | 1920 |
+    |---|---|---|---|---|---|
+    | sideways, full | 9 / 14 | 10 / 14 | 2 / 3 | 0 / 3 | 0 / 2 |
+    | sideways, part | 19 / 15 | 11 / 12 | 1 / 3 | 12 / 3 | 1 / 1 |
+    | above or below, full | 10 / 12 | 10 / 9 | 4 / 5 | 4 / 2 | 4 / 2 |
+    | above or below, part | 3 / 0 | 0 / 4 | 6 / 1 | 8 / 5 | 8 / 5 |
+
+    | Sideways only (none above or below) | 390 | 768 | 1024 | 1440 | 1920 |
+    |---|---|---|---|---|---|
+    | Discovery, 17 stops, full | 4 / 9 | 7 / 8 | 6 / 6 | 1 / 3 | 1 / 1 |
+    | Discovery, part | 6 / 1 | 3 / 2 | 0 / 2 | 1 / 1 | 0 / 0 |
+    | Browse, 12 stops, full | 1 / 4 | 1 / 2 | 0 / 2 | 0 / 2 | 0 / 2 |
+    | Browse, part | 4 / 2 | 0 / 2 | 1 / 1 | 1 / 1 | 1 / 1 |
+
+  - **Tried, and it failed. Do not repeat it:** `scroll-padding` on the scroll region (left = measured width of the fixed columns, right = the fade). Chromium often does not scroll for a control that is already partly in view, so many stay covered. And focus on a link in the fixed name column scrolls the table back to the left: on Strategies at 1440 it made 22 sideways moves in one pass instead of 2. At 1024 more controls were covered with it than without.
+  - **Fix direction, untried:** a focus handler on the scroll region that acts for keyboard focus only (`:focus-visible`), skips the fixed columns and the row notes, and scrolls the focused control clear of the name column, the fade, the filter bar and the phone bars. It needs the measured width of the name column, which `usePinnedStackOffsets` does not measure today.
+  - **Gate:** a browser test that tabs through the table and goes RED when a focused control is covered.
+  - **Closes when** no focused control is fully covered at 390, 768, 1024, 1440 and 1920, forwards and backwards, on all three tables, and the table does not jump back.
