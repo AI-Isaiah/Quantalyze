@@ -3281,7 +3281,7 @@ async def test_a_row_without_a_stamp_is_not_refused_and_is_counted(monkeypatch, 
     payload, capture = await _healthy_shape(monkeypatch, "btc-timed")
     bare = {k: v for k, v in payload.items() if k != "returns_stamp"}
     assert "composed_day_pnl" in bare  # a basis row, so it is counted
-    with caplog.at_level(logging.INFO):
+    with caplog.at_level(logging.INFO, logger="quantalyze.analytics.job_worker"):
         book = await _compose_job(
             [{"id": "key-mt5", "payload": bare, "returns": _csv_returns(capture),
               "api_key": {"exchange": "mt5"}}]

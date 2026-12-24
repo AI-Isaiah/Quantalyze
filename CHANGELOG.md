@@ -1,5 +1,33 @@
 # Changelog
 
+## [0.133.162.151] - 2026-12-24 — a healthy small account stays in AUM, and MT5 accounts in USDT or USDC reach the holdings poll
+
+No migration. **AUM moves for an allocation that holds a healthy small MT5 account whose last holdings poll failed**: it counts again.
+
+### Fixed
+- **A small account that works is no longer dropped from AUM and called a failing key** (`job_worker.py`, `run_derive_allocator_equity_job`). When a key's sync status is an error, the daily compose takes it out of the book after its last good day, and that day was read from its return rows only. A day whose starting balance is under 5% of the 30-day peak has no return row on purpose, so one failed holdings poll was enough to remove an account that had been read every night, with an instruction to reconnect a key that works. The last good day is now the later of the last return day and the last day the key's own row states as a small-balance day.
+- **A small account that really stopped leaves after the right day.** It used to leave on its last return day, which could be several measured days too early.
+- The book's own last day counts those days too, so another failing key is not carried flat to the end of a book whose last days belong to a small account.
+- **A key that holds no place in the curve no longer sets the book's last day.** An account that has left, or that is left out whole for a missing price, could push that day past the end of the curve. A failing key that made up the whole AUM shown was then described as "no longer counted".
+
+### Changed
+- **An MT5 account whose deposit currency is USDT or USDC is no longer skipped by the holdings poll.** `_fetch_mt5_account_rows` used to skip every MT5 account whose currency was not exactly `USD` (or a native unit such as BTC), with the `MT5_NON_USD_NOTE` note. It now admits the two codes in the new `MT5_PAR_VALUED_CODES` (exactly `USDT` and `USDC`) and writes one row valued 1:1 (mark 1.0), with `quantity_unit` set to the deposit currency. A plain `USD` account's row is byte-identical to before (it gets no `quantity_unit` key).
+- **EURR and DAI keep the skip, by name.** `MT5_PAR_VALUED_CODES` is a named two-member set, deliberately not the external-flows stablecoin family `USD_FAMILY` (which also holds EURR and DAI): a euro-pegged coin at $1.00 is a known wrong rate, and FX-05 does not admit DAI.
+
+### Tests
+- **The check that a signed-in page prints whole works again.** It read the page frame's class list with a pattern that no longer matched, and failed since then in a job that does not block a merge.
+- **Two checks of log lines no longer depend on which test ran before them.** A test in `test_exchange.py` raised the service logger's level and never put it back, so INFO lines were missing for every later test on the same worker. That line is gone, and the two checks name the logger they read.
+- `test_derive_allocator_equity_job.py`, on the shape measured on PROD: the healthy account composes the same book as with a working status; a stopped one leaves after a return day or a stated day, with levels worked out by hand and no loss booked on the way out; a return after a small-balance day wins; the book's last day, with a small account, with one that has left, with one left out whole, and with no anchored key at all. Six edits of the rule were tried and each turned its own test red.
+- `test_allocator_positions_non_ccxt.py`: a USDT account and a USDC account each give one 1:1 row carrying its unit; EURR and DAI still skip with `MT5_NON_USD_NOTE`; `test_par_valued_codes_are_exactly_the_requirement` pins the set to exactly `{USDT, USDC}`.
+- PROOF-01: each gate went RED on a neutered byte copy with its named arm first (N3-A..N3-D, including widening the set to the stablecoin family), was restored with `cp` and `cmp`, and went GREEN. The records are in the phase's plan SUMMARY.
+
+### Notes
+- NAV marks are not read as evidence. A mark is always above the dust floor, so a run of marked days without return rows can only come from the small-balance rule, which lists them itself.
+- A key without such days leaves exactly as before.
+- ⚠️ **Accepted limit (T-292-09): a stablecoin depeg is invisible.** A USDT or USDC account is valued at exactly $1.00 per coin; the equity derive applies the same 1:1, so the two agree, and neither reflects a depeg.
+- PROD reading at plan time (2026-12-20): no MT5 account is denominated in USDT or USDC (8 USD, 2 BTC, 1 NULL), so the change is latent on PROD today.
+- Review: covered by the phase's review (round 2 clean at MEDIUM and above) and security audit (SECURED, 0 open).
+
 ## [0.133.162.150] - 2026-12-24 — Phase 293 BOOKPERF: the allocation's return, risk and per-strategy figures come from one return series, and risk weighs each strategy by its capital
 
 Phase 293 BOOKPERF of milestone v1.25 PORTFOLIO (PERF-01, PERF-02, PERF-03, EXPO-03, PROOF-01), plans 04 to 09. One release for three reviewed PRs, #1609, #1612 and #1618, because the last contains the other two. It stands on Phase 289's AUM breakdown (0.133.162.148) and reads the contributions and the account list that 0.133.162.17 (#1565) writes. It changes `src/`, one e2e seed helper and `TODOS.md`, with no migration, workflow or analytics-service file. It moves displayed figures of allocations with MT5 accounts, so it waited for Phase 155.2 LIVEPARITY.
