@@ -13,12 +13,13 @@ export interface AccountKeyRow {
   venue_server: string | null;
   account_shared_with_api_key_id: string | null;
   deleted_at: string | null;
-  profiles: { display_name: string | null; email: string | null } | null;
+  profiles: { display_name: string | null } | null;
 }
 
 export interface AccountNote {
-  /** Every other user who has connected one of the strategy's accounts, once each. */
-  others: Array<{ user_id: string; name: string | null; email: string | null }>;
+  /** The name of every other user who has connected one of the strategy's accounts, once per user. Null: no name set.
+   *  Goes to the browser, so it holds no user id, key id, account number or e-mail. */
+  others: Array<string | null>;
   /** A key of the strategy has no exchange account on record, so the list may be incomplete. */
   unknown: boolean;
 }
@@ -44,11 +45,7 @@ export function accountNote(ownerId: string, keyIds: readonly string[], keys: re
       // The same MT5 login at two brokers is two accounts. A server that is not on record counts as a match:
       // this is a note for a person, so an extra name is better than a missing one.
       if (theirs.venue_server && account.venue_server && theirs.venue_server !== account.venue_server) continue;
-      others.set(key.user_id, {
-        user_id: key.user_id,
-        name: key.profiles?.display_name?.trim() || null,
-        email: key.profiles?.email?.trim() || null,
-      });
+      others.set(key.user_id, key.profiles?.display_name?.trim() || null);
     }
   }
   return { others: [...others.values()], unknown };

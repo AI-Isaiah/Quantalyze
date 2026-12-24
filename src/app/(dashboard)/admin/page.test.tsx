@@ -144,35 +144,51 @@ describe("AdminPage queue reads", () => {
     await expect(AdminPage()).rejects.toThrow(/introRequests query failed/);
   });
 
-  it("throws when the account look-up fails, instead of showing no overlap (D-54)", async () => {
+  it("keeps the queue when the account look-up fails, and marks the check as missing (D-54)", async () => {
     state.failing = "api_keys";
-    await expect(AdminPage()).rejects.toThrow(/accountKeys query failed/);
+    state.seeds.strategies = [
+      { id: "s1", user_id: "me", status: "pending_review", created_at: createdAt(1), api_key_id: "k1", strategy_keys: [] },
+      { id: "s2", user_id: "me", status: "pending_review", source: "csv", created_at: createdAt(0), api_key_id: null, strategy_keys: [] },
+    ];
+    render(await AdminPage());
+    const rows = state.tabs!.pendingStrategies;
+    expect(rows.map((r) => [r.id, r.account_note])).toEqual([["s1", null], ["s2", undefined]]);
+    expect(errorSpy).toHaveBeenCalledWith("[admin] accountKeys query failed:", expect.anything());
   });
 
   it("notes another user of the same account, and hands no key id to the client (D-54)", async () => {
     const key = (id: string, user_id: string, extra = {}) => ({
       id, user_id, exchange: "okx", venue_account_id: "1", venue_server: null, account_shared_with_api_key_id: null,
-      deleted_at: null, profiles: { display_name: user_id, email: null }, ...extra,
+      deleted_at: null, profiles: { display_name: `Name ${user_id}`, email: `${user_id}@example.test` }, ...extra,
     });
-    installClient({
+    const pages = installClient({
       strategies: [
         { id: "s1", user_id: "me", status: "pending_review", created_at: createdAt(2), api_key_id: "k1", strategy_keys: [] },
         { id: "s2", user_id: "me", status: "pending_review", created_at: createdAt(1), api_key_id: null, strategy_keys: [{ api_key_id: "k1" }] },
-        { id: "s3", user_id: "me", status: "pending_review", created_at: createdAt(0), api_key_id: null, strategy_keys: [] },
+        { id: "s3", user_id: "me", status: "pending_review", source: "csv", created_at: createdAt(0), api_key_id: null, strategy_keys: [] },
+        { id: "s4", user_id: "me", status: "pending_review", source: "wizard", created_at: createdAt(-1), api_key_id: null, strategy_keys: [] },
       ],
       profiles: [],
       contact_requests: [],
       api_keys: [key("k1", "me"), key("k2", "other"), key("k3", "gone", { deleted_at: createdAt(0) })],
     });
     render(await AdminPage());
+    // The double answers whole rows, so the columns the note needs are pinned here.
+    const selected = (table: string) => pages.calls.find((c) => c.table === table)?.select ?? "";
+    expect(selected("strategies")).toMatch(/api_key_id, strategy_keys\(api_key_id\)/);
+    for (const column of ["venue_account_id", "venue_server", "account_shared_with_api_key_id", "deleted_at"]) {
+      expect(selected("api_keys")).toContain(column);
+    }
     const rows = state.tabs!.pendingStrategies;
-    const others = [{ user_id: "other", name: "other", email: null }];
+    const others = ["Name other"];
     expect(rows.map((r) => r.account_note)).toEqual([
       { others, unknown: false },
       { others, unknown: false },
-      { others: [], unknown: false },
+      undefined,
+      { others: [], unknown: true },
     ]);
-    expect(JSON.stringify(rows)).not.toContain("k1");
+    // No key id, account number, other user's id or e-mail.
+    expect(JSON.stringify(rows)).not.toMatch(/k1|k2|venue|"other"|example\.test/);
   });
 
   it("renders when every query succeeds", async () => {

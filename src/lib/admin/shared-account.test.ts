@@ -9,15 +9,15 @@ const key = (id: string, user: string, extra: Partial<AccountKeyRow> = {}): Acco
   venue_server: null,
   account_shared_with_api_key_id: null,
   deleted_at: null,
-  profiles: { display_name: `Name ${user}`, email: `${user}@example.test` },
+  profiles: { display_name: user },
   ...extra,
 });
-const names = (keys: AccountKeyRow[], ids = ["own"]) => accountNote("me", ids, keys).others.map((o) => o.user_id);
+const names = (keys: AccountKeyRow[], ids = ["own"]) => accountNote("me", ids, keys).others;
 
 describe("accountNote", () => {
   it("names another user of the same account once, and never the owner", () => {
     const note = accountNote("me", ["own"], [key("own", "me"), key("own2", "me"), key("a", "x"), key("b", "x")]);
-    expect(note).toEqual({ others: [{ user_id: "x", name: "Name x", email: "x@example.test" }], unknown: false });
+    expect(note).toEqual({ others: ["x"], unknown: false });
   });
 
   it.each<[string, Partial<AccountKeyRow>]>([
@@ -57,6 +57,6 @@ describe("accountNote", () => {
 
   it("covers every key of a composite, and says when one account is unknown", () => {
     const keys = [key("own", "me"), key("own2", "me", { venue_account_id: null }), key("own3", "me", { venue_account_id: "3" }), key("a", "x", { venue_account_id: "3" })];
-    expect(accountNote("me", ["own", "own2", "own3"], keys)).toMatchObject({ others: [{ user_id: "x" }], unknown: true });
+    expect(accountNote("me", ["own", "own2", "own3"], keys)).toMatchObject({ others: ["x"], unknown: true });
   });
 });

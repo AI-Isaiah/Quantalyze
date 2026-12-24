@@ -69,8 +69,8 @@ export interface PendingStrategyRow {
   user_id: string;
   /** Which content this row shows; the approval sends it back (Phase 305). */
   review_version: string;
-  /** D-54: who else has connected the account this strategy reads. For the admin only. */
-  account_note?: AccountNote;
+  /** D-54: who else has connected the account this strategy reads. For the admin only. Null: the check failed. */
+  account_note?: AccountNote | null;
   // 194.1 B12a: optional so a row from before the widened read still types; absent means the
   // asset class is unknown and the record is judged on the non-crypto basis, never a guess.
   asset_class?: string | null;
@@ -618,10 +618,13 @@ function StrategyReviewTab({ strategies, noteNoMail }: { strategies: PendingStra
                   {s.account_note && s.account_note.others.length > 0 && (
                     <p className="mt-2 text-caption text-text-secondary [overflow-wrap:anywhere]">
                       The same exchange account is also connected by{" "}
-                      {s.account_note.others
-                        .map((o) => [o.name, o.email].filter(Boolean).join(" · ") || "a user without a name")
-                        .join(", ")}
+                      {s.account_note.others.map((name) => name ?? "a user without a name").join(", ")}
                       . One person can have several logins.
+                    </p>
+                  )}
+                  {s.account_note === null && (
+                    <p className="mt-2 text-caption text-text-secondary">
+                      We could not check whether another user has connected this exchange account. Reload the page to try again.
                     </p>
                   )}
                   {s.account_note?.unknown && (

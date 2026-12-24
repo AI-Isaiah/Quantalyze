@@ -15,6 +15,7 @@ import { accountNote, type AccountKeyRow } from "@/lib/admin/shared-account";
 import { RECORD_SCALAR_ALIASES } from "@/lib/figure-record-scalars";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { readAllRanges, type ReadAllResult } from "@/lib/read-all-pages";
+import { captureToSentry } from "@/lib/sentry-capture";
 
 /** The linked keys, used here to look up who else holds the account and never handed to the client. */
 type QueuedStrategy = PendingStrategyRow & { api_key_id: string | null; strategy_keys: Array<{ api_key_id: string }> | null };
@@ -121,7 +122,7 @@ export default async function AdminPage() {
         admin
           .from("api_keys")
           .select(
-            "id, user_id, exchange, venue_account_id, venue_server, account_shared_with_api_key_id, deleted_at, profiles!api_keys_user_id_fkey(display_name, email)",
+            "id, user_id, exchange, venue_account_id, venue_server, account_shared_with_api_key_id, deleted_at, profiles!api_keys_user_id_fkey(display_name)",
           )
           .order("id")
           .range(from, to)
@@ -139,7 +140,6 @@ export default async function AdminPage() {
     pendingStrategies,
     pendingAllocators,
     pendingManagers,
-    accountKeys,
   };
   for (const [name, res] of Object.entries(results)) {
     if (res.error) {
@@ -151,9 +151,16 @@ export default async function AdminPage() {
     }
   }
 
+  // The note is an extra: without it the queue still works, and each card says the check is missing.
+  if (accountKeys.error) {
+    console.error("[admin] accountKeys query failed:", accountKeys.error.message);
+    captureToSentry(new Error(`admin accountKeys query failed: ${accountKeys.error.message}`), { tags: { surface: "admin-page", query: "accountKeys" } });
+  }
   const reviewQueue = (pendingStrategies.data ?? []).map(({ api_key_id, strategy_keys, ...row }) => {
     const keyIds = [api_key_id, ...(strategy_keys ?? []).map((m) => m.api_key_id)].filter((id): id is string => !!id);
-    return { ...row, account_note: accountNote(row.user_id, keyIds, accountKeys.data ?? []) };
+    // An uploaded file has no key, so there is no account to compare. Any other strategy without a key lost it.
+    if (keyIds.length === 0) return row.source === "csv" ? row : { ...row, account_note: { others: [], unknown: true } };
+    return { ...row, account_note: accountKeys.error ? null : accountNote(row.user_id, keyIds, accountKeys.data ?? []) };
   });
 
   return (

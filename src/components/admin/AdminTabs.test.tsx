@@ -841,17 +841,20 @@ describe("AdminTabs — the same exchange account under another user (D-54)", ()
 
   it("names the other users, neutrally, and leaves Approve open", async () => {
     await openReview({
-      others: [
-        { user_id: "x", name: "Second Login", email: "second@example.test" },
-        { user_id: "y", name: null, email: null },
-      ],
+      others: ["Second Login", null],
       unknown: false,
     });
     expect(
       screen.getByText(
-        /The same exchange account is also connected by Second Login · second@example\.test, a user without a name\s*\. One person can have several logins\./,
+        /The same exchange account is also connected by Second Login, a user without a name\s*\. One person can have several logins\./,
       ),
     ).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
+  });
+
+  it("says when the check failed, and leaves Approve open", async () => {
+    await openReview(null);
+    expect(screen.getByText(/We could not check whether another user has connected this exchange account/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Approve" })).toBeEnabled();
   });
 
