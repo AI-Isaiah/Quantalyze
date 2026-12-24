@@ -20310,12 +20310,6 @@ CREATE POLICY "org_invites_read" ON "public"."organization_invites" FOR SELECT U
 
 
 
-CREATE POLICY "org_invites_update" ON "public"."organization_invites" FOR UPDATE USING (("email" = ( SELECT "profiles"."email"
-   FROM "public"."profiles"
-  WHERE ("profiles"."id" = "auth"."uid"()))));
-
-
-
 CREATE POLICY "org_members_insert" ON "public"."organization_members" FOR INSERT WITH CHECK ("public"."is_org_admin"("organization_id"));
 
 
@@ -20729,14 +20723,6 @@ ALTER TABLE "public"."verification_requests_legacy" ENABLE ROW LEVEL SECURITY;
 
 
 CREATE POLICY "verification_requests_legacy_admin_select" ON "public"."verification_requests_legacy" FOR SELECT USING ("public"."current_user_has_app_role"(ARRAY['admin'::"text"]));
-
-
-
-CREATE POLICY "verification_requests_legacy_public_token_select" ON "public"."verification_requests_legacy" FOR SELECT USING ((("public_token" IS NOT NULL) AND ("expires_at" > "now"()) AND ("created_at" > ("now"() - '90 days'::interval))));
-
-
-
-COMMENT ON POLICY "verification_requests_legacy_public_token_select" ON "public"."verification_requests_legacy" IS 'M-6 — 90-day public-token reachability window. WARNING: this USING clause has NO token-equality predicate; it is safe ONLY because (a) SELECT is REVOKEd from anon + authenticated below, and (b) the /api/verify-strategy/[id]/status route reads via the admin client (RLS bypass) and matches the token in app code with a constant-time safeCompare. If a future migration re-GRANTs base SELECT to anon/authenticated, this policy alone would let that role enumerate every non-expired teaser row — re-add an explicit public_token match before any such GRANT.';
 
 
 
@@ -22283,11 +22269,6 @@ GRANT SELECT("created_at") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
-GRANT SELECT("review_note") ON TABLE "public"."strategies" TO "anon";
-GRANT SELECT("review_note") ON TABLE "public"."strategies" TO "authenticated";
-
-
-
 GRANT SELECT("organization_id") ON TABLE "public"."strategies" TO "anon";
 GRANT SELECT("organization_id") ON TABLE "public"."strategies" TO "authenticated";
 
@@ -22298,38 +22279,13 @@ GRANT SELECT("disclosure_tier") ON TABLE "public"."strategies" TO "authenticated
 
 
 
-GRANT SELECT("public_contact_email") ON TABLE "public"."strategies" TO "anon";
-GRANT SELECT("public_contact_email") ON TABLE "public"."strategies" TO "authenticated";
-
-
-
-GRANT SELECT("tenant_id") ON TABLE "public"."strategies" TO "anon";
-GRANT SELECT("tenant_id") ON TABLE "public"."strategies" TO "authenticated";
-
-
-
 GRANT SELECT("codename") ON TABLE "public"."strategies" TO "anon";
 GRANT SELECT("codename") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
-GRANT SELECT("partner_tag") ON TABLE "public"."strategies" TO "anon";
-GRANT SELECT("partner_tag") ON TABLE "public"."strategies" TO "authenticated";
-
-
-
 GRANT SELECT("source") ON TABLE "public"."strategies" TO "anon";
 GRANT SELECT("source") ON TABLE "public"."strategies" TO "authenticated";
-
-
-
-GRANT SELECT("fingerprint") ON TABLE "public"."strategies" TO "anon";
-GRANT SELECT("fingerprint") ON TABLE "public"."strategies" TO "authenticated";
-
-
-
-GRANT SELECT("wizard_session_id") ON TABLE "public"."strategies" TO "anon";
-GRANT SELECT("wizard_session_id") ON TABLE "public"."strategies" TO "authenticated";
 
 
 
@@ -22460,11 +22416,6 @@ GRANT SELECT("computation_status") ON TABLE "public"."strategy_analytics" TO "au
 
 
 
-GRANT SELECT("computation_error") ON TABLE "public"."strategy_analytics" TO "anon";
-GRANT SELECT("computation_error") ON TABLE "public"."strategy_analytics" TO "authenticated";
-
-
-
 GRANT SELECT("benchmark") ON TABLE "public"."strategy_analytics" TO "anon";
 GRANT SELECT("benchmark") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
@@ -22565,32 +22516,12 @@ GRANT SELECT("data_quality_flags") ON TABLE "public"."strategy_analytics" TO "au
 
 
 
-GRANT SELECT("computation_warned") ON TABLE "public"."strategy_analytics" TO "anon";
-GRANT SELECT("computation_warned") ON TABLE "public"."strategy_analytics" TO "authenticated";
-
-
-
 GRANT SELECT("metrics_json_by_basis") ON TABLE "public"."strategy_analytics" TO "authenticated";
-
-
-
-GRANT SELECT("computing_started_at") ON TABLE "public"."strategy_analytics" TO "anon";
-GRANT SELECT("computing_started_at") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
 GRANT SELECT("series_completeness") ON TABLE "public"."strategy_analytics" TO "anon";
 GRANT SELECT("series_completeness") ON TABLE "public"."strategy_analytics" TO "authenticated";
-
-
-
-GRANT SELECT("computation_error_source") ON TABLE "public"."strategy_analytics" TO "anon";
-GRANT SELECT("computation_error_source") ON TABLE "public"."strategy_analytics" TO "authenticated";
-
-
-
-GRANT SELECT("computation_error_job_id") ON TABLE "public"."strategy_analytics" TO "anon";
-GRANT SELECT("computation_error_job_id") ON TABLE "public"."strategy_analytics" TO "authenticated";
 
 
 
@@ -22662,8 +22593,8 @@ GRANT ALL ON TABLE "public"."notification_dispatches" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."organization_invites" TO "anon";
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."organization_invites" TO "authenticated";
+GRANT SELECT,INSERT,REFERENCES,DELETE ON TABLE "public"."organization_invites" TO "anon";
+GRANT SELECT,INSERT,REFERENCES,DELETE ON TABLE "public"."organization_invites" TO "authenticated";
 GRANT ALL ON TABLE "public"."organization_invites" TO "service_role";
 
 
@@ -22930,7 +22861,7 @@ GRANT ALL ON TABLE "public"."verification_requests" TO "service_role";
 
 
 
-GRANT INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."verification_requests_legacy" TO "anon";
+GRANT REFERENCES ON TABLE "public"."verification_requests_legacy" TO "anon";
 GRANT REFERENCES ON TABLE "public"."verification_requests_legacy" TO "authenticated";
 GRANT ALL ON TABLE "public"."verification_requests_legacy" TO "service_role";
 
