@@ -534,14 +534,42 @@ function footerDeltas(): ScenarioFooterDeltaItem[] {
 describe("ScenarioComposer footer delta summary - the Sharpe chip follows the blend's total record (D-15)", () => {
   it("a crypto blend of 60 observations spanning 59 days (under D-15's minimum): the footer carries no Sharpe delta", () => {
     renderBlend(denseSeries(60));
-    // The payload's live book Sharpe is 1.2 and the blend's raw Sharpe differs from it by
-    // far more than the 0.01 noise floor, so only the gate can keep this chip out.
+    // The chip exists whenever both sides have a figure, also for a difference of zero, so
+    // only the gate can keep it out.
     expect(footerDeltas().map((d) => d.label)).not.toContain("Sharpe");
   });
 
   it("a 400-day blend (clears the minimum): the footer still carries the Sharpe delta", () => {
     renderBlend(denseSeries(400));
     expect(footerDeltas().map((d) => d.label)).toContain("Sharpe");
+  });
+
+  it("the footer compares one period: an unchanged scenario differs by nothing, whatever the whole record says", () => {
+    // The second key is younger, so the scenario starts in the middle of the first key's record.
+    renderBlend(denseSeries(400), {
+      extra: {
+        perKeyReturnsByApiKeyId: { [KEY]: denseSeries(400), young: denseSeries(400).slice(250) },
+        contributingApiKeyIds: [KEY, "young"],
+      },
+    });
+    expect(footerDeltas().map((d) => `${d.label} ${d.value}`)).toEqual([
+      "Sharpe 0.00",
+      "Max DD 0.0%",
+      "TWR 0.0%",
+    ]);
+  });
+
+  it("the vs Your Allocation panel compares one period too", () => {
+    // The composed record is another series altogether; only the scenario's days may count.
+    renderBlend(denseSeries(400), {
+      extra: {
+        equityHistoryState: "ready",
+        equityDailyReturns: bookOf(400),
+        perKeyReturnsByApiKeyId: { [KEY]: denseSeries(400), young: denseSeries(400).slice(250) },
+        contributingApiKeyIds: [KEY, "young"],
+      },
+    });
+    expect(handedDelta()).toMatchObject({ sharpe: 0, sortino: 0, max_dd: 0, blend_n: 150, book_n: 150 });
   });
 
   it("a withheld LIVE BOOK record also drops the Sharpe delta, while the unannualised Max DD delta stays", () => {
@@ -606,7 +634,9 @@ describe("ScenarioComposer Sharpe delta - the strip and the footer share one ver
         },
       },
     });
-    expect(stripProps().liveMetrics.sharpe).toBe(1.2);
+    // Same keys, weights and days on both sides, so the same Sharpe; never the payload's 1.2.
+    expect(stripProps().scenarioMetrics.sharpe).not.toBeNull();
+    expect(stripProps().liveMetrics.sharpe).toBe(stripProps().scenarioMetrics.sharpe);
     expect(footerDeltas().map((d) => d.label)).toContain("Sharpe");
   });
 });

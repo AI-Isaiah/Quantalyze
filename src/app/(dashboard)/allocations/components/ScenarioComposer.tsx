@@ -43,9 +43,9 @@
  * derives the drawdown series internally from that wealth curve (the prior
  * USD-scale-for-DrawdownChart step was dropped in Phase 38-03).
  *
- * M4 — live baseline read from `payload.liveBaselineMetrics` (SSR-lifted
- * in Plan 03). The composer does NOT re-derive the live baseline by
- * calling computeScenario a second time per render.
+ * M4 — the live strip's figures come from `payload.liveBaselineMetrics` (SSR-lifted
+ * in Plan 03) and cover the whole record. The "vs current allocation" comparisons do not
+ * read it: `currentAllocationOver` reads the keys over the scenario's own period.
  *
  * M3 — when `holdingsSummary.length === 0` AND no strategies have been
  * added yet, render the EmptyState dual-CTA layout. Once the user adds
@@ -192,7 +192,7 @@ import {
   solveLeverageForMaxDD,
   type SolveLeverageResult,
 } from "../lib/solve-leverage";
-import { KpiStrip } from "./KpiStrip";
+import { KpiStrip, type KpiStripMetrics } from "./KpiStrip";
 import { isKnownRebuildReason } from "./EquityHistoryRebuilding";
 // `toWealth` stays (the scenario wealth series builder, imported from
 // ../widgets/performance/EquityChart); EquityChart +
@@ -216,6 +216,7 @@ import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
 import type { ProvenanceTier } from "@/lib/design-tokens/trust-tier";
 import { deriveProvenance } from "../lib/provenance";
 import { liveBookFigures } from "../lib/book-figures";
+import { calendarFigures, currentAllocationOver } from "../lib/calendar-figures";
 import { constituentCell, constituentFigure, parseConstituentRecord, UNKNOWN_CONSTITUENT_FIGURE, type ConstituentFigure, type SettledMetrics } from "../lib/constituent-figure";
 import { CoverageTimeline } from "./CoverageTimeline";
 import { DefaultChangeNote } from "./DefaultChangeNote";
@@ -516,6 +517,13 @@ function liveBaselineToComputedMetrics(
     effective_end: eq[eq.length - 1]?.date ?? null,
   };
 }
+
+/** The live side of a comparison that cannot be made: every figure empty. */
+const NO_CURRENT_ALLOCATION: KpiStripMetrics = {
+  ...liveBaselineToComputedMetrics(null),
+  ytd_twr: null,
+  max_drawdown_12m: null,
+};
 
 /**
  * Phase 57 Plan 03 (POLISH-02) — the minimal honest reason a SELECTED strategy
@@ -1398,6 +1406,9 @@ export function ScenarioComposer({
   const [addedMetricsById, setAddedMetricsById] = useState<
     Record<string, AddedMetricsEntry>
   >({});
+  // The returns route answered 404: the viewer cannot open this strategy (any more), and
+  // the factsheet, which applies the same rule, would be a 404 too.
+  const [closedById, setClosedById] = useState<Record<string, boolean>>({});
   // Phase 147 / SCEN-01 — the lazily-fetched `series_state` discriminator for a
   // drawer-added, NON-book strategy, keyed by id. Same lifecycle as
   // addedAssetClassById (settle writer + purge on remove, so a re-add starts
@@ -1593,6 +1604,7 @@ export function ScenarioComposer({
       // including when both are null: the WRITE is what turns "still asking"
       // into the settled claim the absence note is allowed to make (C-4).
       setAddedMetricsById((prev) => ({ ...prev, [id]: metrics }));
+      setClosedById((prev) => ({ ...prev, [id]: false }));
       clearInflight();
     };
     // HONEST-05 — record that the metrics question could not be ANSWERED,
@@ -1622,6 +1634,9 @@ export function ScenarioComposer({
     })
       .then((r) => {
         if (!r.ok) {
+          if (!controller.signal.aborted) {
+            setClosedById((prev) => ({ ...prev, [id]: r.status === 404 }));
+          }
           // WR-01: a non-ok response (404 / 500 / transient) is a FAILURE, not a
           // genuine "this strategy has no returns" empty. Do NOT settle([]) —
           // that poisons `addedReturnsById[id]` with a permanent [] that blocks
@@ -2928,6 +2943,17 @@ export function ScenarioComposer({
 
   // SFH-1 — added-strategy id → true when the leg is native but could not be
   // priced (left out of the blend). Same narrow-projection idiom as above.
+  /** The added strategies this viewer cannot open, from the book payload or the returns route. */
+  const closedByRef = useMemo<Record<string, boolean>>(
+    () =>
+      Object.fromEntries(
+        scenario.draft.addedStrategies.map((a) => [
+          a.id,
+          closedById[a.id] === true || strategyById.get(a.id)?.strategy.closed === true,
+        ]),
+      ),
+    [scenario.draft.addedStrategies, closedById, strategyById],
+  );
   const addedNativeUnpricedByRef = useMemo<Record<string, boolean>>(() => {
     const out: Record<string, boolean> = {};
     for (const [id, meta] of Object.entries(addedStrategyMetadataLookup)) {
@@ -3690,9 +3716,20 @@ export function ScenarioComposer({
   const blendBasis = useMemo(
     () =>
       blendPeriodsPerYear(
-        engineSet.strategies.filter((s) => engineState.selected[s.id]),
+        // A leg that answered with no returns, or is gone (404), is not in the blend, so it
+        // has no say in its basis. One that never answered (a failed fetch) still reads 365 (213, decision d).
+        engineSet.strategies.filter(
+          (s) =>
+            engineState.selected[s.id] &&
+            (s.daily_returns.length > 0 ||
+              !(
+                strategyById.has(s.id) ||
+                addedReturnsById[s.id] !== undefined ||
+                closedById[s.id]
+              )),
+        ),
       ),
-    [engineSet, engineState],
+    [engineSet, engineState, strategyById, addedReturnsById, closedById],
   );
 
   // Phase 213 decision (d) / SC-4 — the ONE pending boolean. A leg is pending
@@ -3861,6 +3898,9 @@ export function ScenarioComposer({
       // window" vs "First metrics arrive in ~10–15 min"). Non-added rows have
       // no series_state entry → "available" → pre-147 behavior unchanged.
       if ((addedSeriesStateByRef[s.id] ?? "available") !== "available") continue;
+      // 311 D-04: a strategy whose returns are still loading is not outside the
+      // window either; the "Loading returns" note above the list names it.
+      if (loadingReturnsIds.has(s.id)) continue;
       const span = selectedSpanById.get(s.id) ?? null;
       out.push({
         id: s.id,
@@ -3876,7 +3916,17 @@ export function ScenarioComposer({
     coverageEligible,
     selectedSpanById,
     addedSeriesStateByRef,
+    loadingReturnsIds,
   ]);
+
+  // 311 D-04 — how many selected strategies are NOT in the figures, whatever the
+  // reason. A strategy with no data counts on the union path too, where
+  // `coverageEligible` is true for every selected one.
+  const leftOutCount = engineSet.strategies.filter(
+    (s) =>
+      engineSet.state.selected[s.id] &&
+      (!coverageEligible[s.id] || !selectedSpanById.get(s.id)),
+  ).length;
 
   // Phase 58 (COVERAGE-01) — the mini-gantt rows: one per SELECTED strategy,
   // carrying its coverage span + the in-blend/auto-excluded flag read from the
@@ -4155,9 +4205,47 @@ export function ScenarioComposer({
   // reads the silent em-dash and no later consumer of this object can paint an
   // interim-basis value. When the last leg settles Sharpe renders once, on the
   // final basis. Max drawdown and the rest are basis-invariant and stay raw.
-  const gatedBlendMetrics = useMemo<ComputedMetrics>(
+  // The two calendar cells (311 D-02) read the unrounded daily series. With no common window
+  // its days cover every selected leg, one with no weight included (U29), so it cannot say
+  // which period the return covers: no calendar figure, and no days for the strip.
+  const blendCalendarFigures = useMemo(
+    () => calendarFigures(coverageWindow ? (scenarioMetrics.portfolio_daily_returns ?? []) : []),
+    [scenarioMetrics.portfolio_daily_returns, coverageWindow],
+  );
+  // Every comparison with the current allocation (the strip, the footer, the "vs Your Allocation"
+  // panel) reads it over the scenario's own window, never its whole record. Null leaves every
+  // live figure empty, so they print a dash: a key does not cover the window, or the strategies
+  // share no window.
+  const currentAllocation = useMemo(() => {
+    if (!payload.bookEntryGateSatisfied || !coverageWindow) return null;
+    return currentAllocationOver(perKeyAdapterOutput, {
+      ...coverageWindow,
+      last_day: blendCalendarFigures.last_day,
+    });
+  }, [
+    payload.bookEntryGateSatisfied,
+    perKeyAdapterOutput,
+    coverageWindow,
+    blendCalendarFigures.last_day,
+  ]);
+  // The reason beside those dashes. A scenario without a figure of its own has nothing to compare.
+  const noComparisonReason =
+    !payload.bookEntryGateSatisfied || currentAllocation !== null || scenarioMetrics.n <= 0
+      ? null
+      : coverageWindow
+        ? "one of its keys has no returns for part of this period"
+        : "the selected strategies share no common period";
+
+  // A key that holds money and has no return series at all is in neither side. It does not blank
+  // the comparison (a new key with a few dollars would, for months), so the page names the gap.
+  const unreadMoneyKeys = (payload.allocatorEligibleApiKeyIds ?? []).filter(
+    (id) => !(payload.contributingApiKeyIds ?? []).includes(id) && (equityByApiKeyId[id] ?? 0) > 0,
+  ).length;
+
+  const gatedBlendMetrics = useMemo<KpiStripMetrics>(
     () => ({
       ...scenarioMetrics,
+      ...blendCalendarFigures,
       cagr: legsPending ? null : gatedValue(scenarioMetrics.cagr, blendGateState),
       volatility: legsPending
         ? null
@@ -4168,11 +4256,9 @@ export function ScenarioComposer({
       sortino: legsPending
         ? null
         : gatedValue(scenarioMetrics.sortino, blendGateState),
-      // U29: the strip dates its return by these days. With no common window they cover every
-      // selected leg, one with no weight included, so the strip gets none and prints no date.
       portfolio_daily_returns: coverageWindow ? scenarioMetrics.portfolio_daily_returns : undefined,
     }),
-    [scenarioMetrics, blendGateState, legsPending, coverageWindow],
+    [scenarioMetrics, blendCalendarFigures, blendGateState, legsPending, coverageWindow],
   );
   // ONE muted caption: the withheld reason, or the short-track note. Absent for
   // a full record, an unknown record, and an empty blend (nothing to explain).
@@ -4274,12 +4360,8 @@ export function ScenarioComposer({
 
   // PEER-05 (Phase 42) — the blend-vs-live-book signed delta on the sample basis
   // at the blend's periodsPerYear (like-for-like legs; #597 BLEND-01). The
-  // own-book leg recomputes the live book's Sharpe/Sortino/maxDD via
-  // `sampleBasisRatios` on the OWN-BOOK DAILY RETURNS — the payload's persisted
-  // flow-neutral returns (`baselineEquityDailyReturns`, Phase 167.1.2 plan 11,
-  // D-06). They used to be level ratios of the $-curve (value[i]/value[i-1] − 1),
-  // which read a deposit or a withdrawal as a return. NOT `liveBaselineMetrics`
-  // (a different/population basis). BLEND-01: the book leg is annualized at the
+  // allocation leg is `currentAllocation` (the keys at their current weights over the
+  // scenario's window), recomputed via `sampleBasisRatios` at the
   // SAME `blendBasis` the engine used for the blend
   // leg (`scenarioMetrics`), so the delta stays like-for-like in BASIS at 365 as
   // well as 252 — a crypto book's blend and own-book legs both ride √365. Each
@@ -4323,18 +4405,15 @@ export function ScenarioComposer({
     }
     // One observation is not a Sharpe or Sortino worth showing.
     if (bookReturns.length < 2) return undefined;
-    const book = sampleBasisRatios(bookReturns, blendBasis);
+    // The allocation side is the current allocation over the scenario's window, as on the strip.
+    // The composed record still decides whether there is a book, and gates the Sharpe below.
+    const bookInWindow = (currentAllocation?.portfolio_daily_returns ?? []).map((d) => d.value);
+    const book = sampleBasisRatios(bookInWindow, blendBasis);
     // Blend ratios are the engine's already-rounded sample-basis output at the
     // SAME `blendBasis` — the SAME FORMULA as `book` (which `sampleBasisRatios`
     // rounds identically at that basis), so the subtraction is like-for-like in
-    // BASIS. The two legs do NOT necessarily span
-    // the SAME calendar window, though: the blend leg is the engine's overlap
-    // window (`scenarioMetrics.n` obs from the constituents' include-from dates),
-    // while the book leg is the allocator's full live-book equity history
-    // (`bookReturns.length` obs), generally a different/longer range. We therefore
-    // disclose BOTH counts (blend_n + book_n) so the reader sees the window
-    // difference rather than inferring full comparability from the shared formula
-    // (WR-02 honesty fix).
+    // BASIS. Both cover the scenario's window; a weekday record has fewer observations in it than
+    // a daily one, so both counts are disclosed (blend_n + book_n).
     const blendSharpe = scenarioMetrics.sharpe;
     const blendSortino = scenarioMetrics.sortino;
     const blendMaxDD = scenarioMetrics.max_drawdown;
@@ -4358,7 +4437,7 @@ export function ScenarioComposer({
       sortino: legsPending ? null : sub(blendSortino, book.sortino),
       max_dd: sub(blendMaxDD, book.max_drawdown),
       blend_n: scenarioMetrics.n,
-      book_n: bookReturns.length,
+      book_n: bookInWindow.length,
       ...(legsPending
         ? {}
         : {
@@ -4378,6 +4457,7 @@ export function ScenarioComposer({
   }, [
     baselineEquityDailyReturns,
     ownBookUnreadable,
+    currentAllocation,
     blendRecord,
     scenarioMetrics.n,
     scenarioMetrics.sharpe,
@@ -4507,9 +4587,17 @@ export function ScenarioComposer({
     () => liveBookFigures(payload.liveBaselineMetrics),
     [payload.liveBaselineMetrics],
   );
-  const liveMetricsForStrip: ComputedMetrics = useMemo(
-    () => ({ ...liveMetricsForKpi, sharpe: liveFigures.sharpe }),
-    [liveMetricsForKpi, liveFigures],
+  // 311 D-03: the live side of the two calendar cells comes from the allocator's
+  // composed daily returns, because the baseline's `ytdTwr` is a whole-period return
+  // and its stored curve is downsampled. No own-book series (blank mode, rebuilding)
+  // or an unreadable one means no figure and no delta.
+  const liveCalendarFigures = useMemo(
+    () => calendarFigures(baselineEquityDailyReturns),
+    [baselineEquityDailyReturns],
+  );
+  const liveMetricsForStrip: KpiStripMetrics = useMemo(
+    () => ({ ...liveMetricsForKpi, ...liveCalendarFigures, sharpe: liveFigures.sharpe }),
+    [liveMetricsForKpi, liveCalendarFigures, liveFigures],
   );
 
   // 194 D-15 / D-11 (review CR-01, R3 WR-01): Sharpe is annualised, so its delta is judged
@@ -4533,15 +4621,18 @@ export function ScenarioComposer({
     : deltaRecords !== undefined
       ? gateAnnualized(deltaRecords.book)
       : "null";
-  const gatedLiveMetrics = useMemo<ComputedMetrics>(
+  const gatedLiveMetrics = useMemo<KpiStripMetrics>(
     () => ({
-      ...liveMetricsForKpi,
+      ...(currentAllocation ?? NO_CURRENT_ALLOCATION),
       // Phase 213 decision (d), UI-SPEC 4.3: the "Current allocation" tooltip's book
       // Sharpe reads the dash while a leg's probe is open (the delta it sits beside
       // is held).
-      sharpe: legsPending ? null : gatedValue(liveFigures.sharpe, liveSharpeState),
+      sharpe:
+        legsPending || liveFigures.sharpe === null
+          ? null
+          : gatedValue(currentAllocation?.sharpe ?? null, liveSharpeState),
     }),
-    [liveMetricsForKpi, liveFigures, liveSharpeState, legsPending],
+    [currentAllocation, liveFigures, liveSharpeState, legsPending],
   );
 
   // -------------------------------------------------------------------------
@@ -4932,7 +5023,7 @@ export function ScenarioComposer({
       value: string;
       tier: "positive" | "negative" | "muted";
     }> = [];
-    const live = liveMetricsForKpi;
+    const live = currentAllocation ?? NO_CURRENT_ALLOCATION;
     const sc = scenarioMetrics;
     // The Sharpe chip reads the one `sharpeDeltaState` above (the strip reads it too).
     function pushDelta(
@@ -4987,7 +5078,7 @@ export function ScenarioComposer({
       sc.twr,
     );
     return items;
-  }, [liveMetricsForKpi, scenarioMetrics, sharpeDeltaState, legsPending]);
+  }, [currentAllocation, scenarioMetrics, sharpeDeltaState, legsPending]);
 
   // -------------------------------------------------------------------------
   // Build commit diffs and route to the ScenarioCommitDrawer (Plan 07).
@@ -5924,7 +6015,14 @@ export function ScenarioComposer({
           control (a selected set to describe). */}
       {windowBounds && (
         <div className="px-4 py-3">
-          <BlendHeader metrics={scenarioMetrics} unionSpan={fullRangeWindow} />
+          <BlendHeader
+            metrics={scenarioMetrics}
+            unionSpan={fullRangeWindow}
+            leftOutCount={leftOutCount}
+            emptyMemberCount={
+              scenarioMetrics.member_ids?.filter((id) => !selectedSpanById.get(id)).length
+            }
+          />
         </div>
       )}
 
@@ -6062,6 +6160,17 @@ export function ScenarioComposer({
         {/* Phase 213 decision (d), UI-SPEC 4.3: the caption's verdict reads
             `blendRecord`, built at `blendBasis`, so while any leg's probe is open its
             text is basis-dependent. Silent until the last leg settles. */}
+        {currentAllocation !== null && scenarioMetrics.n > 0 && unreadMoneyKeys > 0 && (
+          <p data-testid="scenario-comparison-gap-note" className="px-4 pb-3 text-xs text-text-muted">
+            Compared without {unreadMoneyKeys === 1 ? "1 key" : `${unreadMoneyKeys} keys`} of your current
+            allocation that {unreadMoneyKeys === 1 ? "has" : "have"} no returns yet.
+          </p>
+        )}
+        {noComparisonReason !== null && (
+          <p data-testid="scenario-no-comparison-note" className="px-4 pb-3 text-xs text-text-muted">
+            No comparison with your current allocation: {noComparisonReason}.
+          </p>
+        )}
         {blendGateNote !== null && !legsPending && (
           <p
             data-testid="scenario-figure-gate-note"
@@ -6781,6 +6890,7 @@ export function ScenarioComposer({
           addedProvenanceByRef={addedProvenanceByRef}
           addedReturnsUnitByRef={addedReturnsUnitByRef}
           addedNativeUnpricedByRef={addedNativeUnpricedByRef}
+          closedByRef={closedByRef}
           addedMetricsByRef={addedMetricsByRef}
           onToggle={scenario.toggleHolding}
           onSetWeight={handleWeightChange}
@@ -6896,6 +7006,7 @@ export function ScenarioComposer({
         committableCount={scenario.draft.addedStrategies.length}
         deltaSummary={deltaSummary}
         pending={legsPending}
+        noComparisonReason={noComparisonReason}
         legMissing={engineSet.strategies.some(
           (s) => engineState.selected[s.id] && s.daily_returns.length === 0,
         )}
@@ -7252,6 +7363,8 @@ interface CompositionListProps {
    * LEFT OUT. Swaps the "Blended in USD" line for a muted note saying so.
    */
   addedNativeUnpricedByRef: Record<string, boolean>;
+  /** Added strategies this viewer cannot open: the row says so and has no factsheet link. */
+  closedByRef: Record<string, boolean>;
   /**
    * Phase 152 SCEN-03 — added-strategy id → the in-memory metrics the row's
    * detail panel renders. A NARROW `{cagr, sharpe}` projection of the parent's
@@ -7397,6 +7510,7 @@ function CompositionList({
   addedProvenanceByRef,
   addedReturnsUnitByRef,
   addedNativeUnpricedByRef,
+  closedByRef,
   addedMetricsByRef,
   onToggle,
   onSetWeight,
@@ -8729,7 +8843,12 @@ function CompositionList({
                       `metricsAbsent`: an in-flight fetch has the same two nulls
                       and must not be described, and NEITHER may a failed one —
                       see the sibling note below (C-4). */}
-                  {metricsAbsentSettled && (
+                  {closedByRef[a.id] && (
+                    <p className="mt-2 text-xs text-text-muted">
+                      This strategy is no longer published.
+                    </p>
+                  )}
+                  {metricsAbsentSettled && !closedByRef[a.id] && (
                     <p className="mt-2 text-xs text-text-muted">
                       No computed metrics for this strategy — open the factsheet
                       for detail.
@@ -8761,7 +8880,7 @@ function CompositionList({
                       remove + re-add retry (WR-01) really does re-fire the
                       fetch. No red: a failure to load is still absence, and
                       absence is not an error (DESIGN.md gates). */}
-                  {metricsUnavailable && (
+                  {metricsUnavailable && !closedByRef[a.id] && (
                     <p className="mt-2 text-xs text-text-muted">
                       We could not load metrics for this strategy right now.
                     </p>
@@ -8772,12 +8891,14 @@ function CompositionList({
                       control lives server-side in the factsheet's own two-lane
                       selection — this is an href for an id the viewer's draft
                       already contains, never a disclosure. */}
-                  <Link
-                    href={buildFactsheetHref(a.id, { key: "allocations" })}
-                    className="mt-3 inline-block text-sm text-accent transition-colors hover:text-accent-hover"
-                  >
-                    View factsheet →
-                  </Link>
+                  {!closedByRef[a.id] && (
+                    <Link
+                      href={buildFactsheetHref(a.id, { key: "allocations" })}
+                      className="mt-3 inline-block text-sm text-accent transition-colors hover:text-accent-hover"
+                    >
+                      View factsheet →
+                    </Link>
+                  )}
                 </div>
               )}
               {/* Phase 147 / SCEN-01 — the excluded-from-blend note, keyed off

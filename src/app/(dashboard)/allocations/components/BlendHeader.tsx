@@ -39,10 +39,25 @@ export interface BlendHeaderProps {
    * no strategy is selected.
    */
   unionSpan: CoverageWindow | null;
+  /**
+   * 311 D-04: selected strategies that are NOT in these figures (still loading, no
+   * data, or outside the window). Counted by the composer; named in its own lists.
+   */
+  leftOutCount?: number;
+  /**
+   * 311 D-04: engine members that have no returns at all. Only the union path (no
+   * common period) lists them; they are in no figure, so they are not in N.
+   */
+  emptyMemberCount?: number;
 }
 
-export function BlendHeader({ metrics, unionSpan }: BlendHeaderProps) {
-  const n = metrics.member_count ?? 0;
+export function BlendHeader({
+  metrics,
+  unionSpan,
+  leftOutCount = 0,
+  emptyMemberCount = 0,
+}: BlendHeaderProps) {
+  const n = (metrics.member_count ?? 0) - emptyMemberCount;
   const effStart = metrics.effective_start;
   const effEnd = metrics.effective_end;
 
@@ -89,6 +104,11 @@ export function BlendHeader({ metrics, unionSpan }: BlendHeaderProps) {
           ) : null}
         </span>
       )}
+      {n > 0 && leftOutCount > 0 ? (
+        <span className="text-fixed-11 font-normal text-text-muted">
+          {` · ${leftOutCount} selected ${leftOutCount === 1 ? "strategy" : "strategies"} not included`}
+        </span>
+      ) : null}
     </div>
   );
 }

@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.154] - 2026-12-24 — an author sees the same scenario figures as the people it is shared with, and the comparison covers one period
+
+### Fixed
+- **A scenario shows its author the same figures as the people it is shared with.** The composer, the saved scenario and the shared page use one rule for the period and for which strategies count. A strategy without returns, or one that was taken down, no longer changes the day basis or dilutes the return.
+- **"vs current allocation" on the Scenario page compares one period on both sides.** The current allocation used to be read over its whole record while the scenario covered its own window, so an unchanged scenario could show a large difference. The strip, the footer and the "vs Your Allocation" panel now read the keys at their current weights over the scenario's window. When a key with weight does not cover that window, they show a dash and the page says why. A key that holds money and has no returns yet is named beside the comparison.
+- **"YTD TWR" and "Max DD 12m" cover the period they name.** They showed the return and drawdown of the whole period. A drawdown over less than twelve months is labelled "Max DD" and its caption gives the first and last day. A year that is over is named by its number. Without a common period of the selected strategies both show a dash.
+- The compare table loads strategies outside the allocation, and says when a selected one has no returns.
+- `GET /api/strategies/[id]/returns` has its own limit of 60 per minute, and a failed read answers 500 instead of "not found".
+- A scenario says when a strategy in it is no longer published, and offers no factsheet link for it.
+- The health badge counts the days of the track record instead of the days since the stated start date.
+
+### Notes
+- The saved-scenario compare table still shows each column over its own dates, which it prints.
+- Not changed: how a figure is calculated, and any figure on a factsheet, the Overview or a key.
+
 ## [0.133.162.153] - 2026-12-24 — a Bybit account's returns are never built on a balance that lacks its BTC or euros
 
 Found by the review of Phase 291. It changes one Python job and its tests. It moves no MT5 figure.

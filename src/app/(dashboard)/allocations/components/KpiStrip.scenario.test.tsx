@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { KpiStrip } from "./KpiStrip";
-import type { ComputedMetrics } from "@/lib/scenario";
+import type { KpiStripMetrics } from "./KpiStrip";
 
 /**
  * Phase 170.1 (D-11, UI-SPEC V-2): the element that carries the delta's aria-label and
@@ -31,14 +31,16 @@ const suffixOf = (pill: Element): HTMLElement => pill.children[1] as HTMLElement
  * passing in parallel — this suite ONLY covers the new scenario-mode branch.
  */
 
-const EMPTY_METRICS: ComputedMetrics = {
+const EMPTY_METRICS: KpiStripMetrics = {
   n: 0,
   twr: null,
+  ytd_twr: null,
   cagr: null,
   volatility: null,
   sharpe: null,
   sortino: null,
   max_drawdown: null,
+  max_drawdown_12m: null,
   max_dd_days: null,
   correlation_matrix: null,
   avg_pairwise_correlation: null,
@@ -47,39 +49,45 @@ const EMPTY_METRICS: ComputedMetrics = {
   effective_end: null,
 };
 
-const LIVE_METRICS: ComputedMetrics = {
+const LIVE_METRICS: KpiStripMetrics = {
   ...EMPTY_METRICS,
   n: 252,
   twr: 0.15,
+  ytd_twr: 0.15,
   cagr: 0.12,
   volatility: 0.22,
   sharpe: 1.2,
   sortino: 1.6,
   max_drawdown: -0.08,
+  max_drawdown_12m: -0.08,
   avg_pairwise_correlation: 0.42,
 };
 
-const SCENARIO_IMPROVEMENT: ComputedMetrics = {
+const SCENARIO_IMPROVEMENT: KpiStripMetrics = {
   ...EMPTY_METRICS,
   n: 252,
   twr: 0.18,
+  ytd_twr: 0.18,
   cagr: 0.14,
   volatility: 0.20,
   sharpe: 1.51, // +0.31 vs live (improvement, up-good)
   sortino: 2.0,
   max_drawdown: -0.04, // +0.04 abs vs live (improvement, down-good)
+  max_drawdown_12m: -0.04,
   avg_pairwise_correlation: 0.42,
 };
 
-const SCENARIO_REGRESSION: ComputedMetrics = {
+const SCENARIO_REGRESSION: KpiStripMetrics = {
   ...EMPTY_METRICS,
   n: 252,
   twr: 0.13, // -0.02 vs live (regression, up-good)
+  ytd_twr: 0.13,
   cagr: 0.10,
   volatility: 0.25,
   sharpe: 1.0,
   sortino: 1.4,
   max_drawdown: -0.10,
+  max_drawdown_12m: -0.10,
   avg_pairwise_correlation: 0.42,
 };
 
@@ -187,7 +195,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
     expect(maxDdDelta!.getAttribute("aria-label") ?? "").toMatch(/improved/);
   });
 
-  it("T4: mode='scenario' Cumulative Return regression → text-negative token", () => {
+  it("T4: mode='scenario' YTD TWR regression → text-negative token", () => {
     const { container } = render(
       <KpiStrip
         analytics={{
@@ -205,7 +213,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
       />,
     );
     const twrDelta = container.querySelector(
-      '[aria-label^="Cumulative Return delta vs current allocation:"]',
+      '[aria-label^="YTD TWR delta vs current allocation:"]',
     );
     expect(twrDelta).not.toBeNull();
     expect(figureOf(twrDelta!).className).toMatch(/text-negative/);
@@ -213,11 +221,11 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
   });
 
   it("T5: mode='scenario' Sharpe noise floor (|Δ| < 0.01) → text-text-muted neutral token", () => {
-    const noiseScenario: ComputedMetrics = {
+    const noiseScenario: KpiStripMetrics = {
       ...LIVE_METRICS,
       sharpe: 1.205, // delta = 0.005 < noise floor 0.01
     };
-    const noiseLive: ComputedMetrics = { ...LIVE_METRICS, sharpe: 1.2 };
+    const noiseLive: KpiStripMetrics = { ...LIVE_METRICS, sharpe: 1.2 };
     const { container } = render(
       <KpiStrip
         analytics={{
@@ -396,17 +404,18 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
 
   // ---------------------------------------------------------------------------
   // M-0084 — noise-floor coverage beyond Sharpe. T5 only pins the Sharpe
-  // noise floor. Max DD and Cumulative Return each carry their own KPI_NOISE_FLOOR entry
+  // noise floor. Max DD and YTD TWR each carry their own KPI_NOISE_FLOOR entry
   // (0.01). A regression that hardcoded the Sharpe threshold for every metric
   // (or dropped a per-metric entry so it fell to the 0.01 default with the
   // wrong direction) would ship green. These cases pin the neutral
   // (text-text-muted / "no change") banding for a sub-floor delta on each.
   // ---------------------------------------------------------------------------
   it("M-0084: Max DD sub-noise-floor delta (|Δ| < 0.01) → text-text-muted 'no change'", () => {
-    const noiseLive: ComputedMetrics = { ...LIVE_METRICS, max_drawdown: -0.08 };
-    const noiseScenario: ComputedMetrics = {
+    const noiseLive: KpiStripMetrics = { ...LIVE_METRICS, max_drawdown: -0.08 };
+    const noiseScenario: KpiStripMetrics = {
       ...LIVE_METRICS,
       max_drawdown: -0.085, // delta = -0.085 - (-0.08) = -0.005, abs < 0.01
+      max_drawdown_12m: -0.085,
     };
     const { container } = render(
       <KpiStrip
@@ -432,11 +441,12 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
     expect(maxDdDelta!.getAttribute("aria-label") ?? "").toMatch(/no change/);
   });
 
-  it("M-0084: Cumulative Return sub-noise-floor delta (|Δ| < 0.01) → text-text-muted 'no change'", () => {
-    const noiseLive: ComputedMetrics = { ...LIVE_METRICS, twr: 0.15 };
-    const noiseScenario: ComputedMetrics = {
+  it("M-0084: YTD TWR sub-noise-floor delta (|Δ| < 0.01) → text-text-muted 'no change'", () => {
+    const noiseLive: KpiStripMetrics = { ...LIVE_METRICS, twr: 0.15 };
+    const noiseScenario: KpiStripMetrics = {
       ...LIVE_METRICS,
       twr: 0.155, // delta = 0.005, abs < 0.01
+      ytd_twr: 0.155,
     };
     const { container } = render(
       <KpiStrip
@@ -454,7 +464,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
         liveMetrics={noiseLive}
       />,
     );
-    const twrDelta = container.querySelector('[aria-label^="Cumulative Return delta vs current allocation:"]');
+    const twrDelta = container.querySelector('[aria-label^="YTD TWR delta vs current allocation:"]');
     expect(twrDelta).not.toBeNull();
     expect(figureOf(twrDelta!).className).toMatch(/text-text-muted/);
     expect(twrDelta!.getAttribute("aria-label") ?? "").toMatch(/no change/);
@@ -491,7 +501,7 @@ describe("KpiStrip — mode='scenario' delta pills (D-13 + D-16)", () => {
 describe("KpiStrip — scenario delta names its baseline (170.1-03)", () => {
   const ANALYTICS = { ytd_twr: 0.15, sharpe: 1.2, max_drawdown_12m: -0.08, avg_correlation: 0.42 };
 
-  function scenarioPill(scenarioMetrics: ComputedMetrics, label: string) {
+  function scenarioPill(scenarioMetrics: KpiStripMetrics, label: string) {
     const { container } = render(
       <KpiStrip
         analytics={ANALYTICS}
@@ -526,7 +536,7 @@ describe("KpiStrip — scenario delta names its baseline (170.1-03)", () => {
   });
 
   it("a regression keeps its tone on the figure while the suffix stays muted", () => {
-    const pill = scenarioPill(SCENARIO_REGRESSION, "Cumulative Return");
+    const pill = scenarioPill(SCENARIO_REGRESSION, "YTD TWR");
     expect(figureOf(pill).className).toMatch(/text-negative/);
     expect(suffixOf(pill).className).toMatch(/text-text-muted/);
     expect(suffixOf(pill).className).not.toMatch(/text-negative/);
@@ -536,7 +546,7 @@ describe("KpiStrip — scenario delta names its baseline (170.1-03)", () => {
     const pill = scenarioPill({ ...SCENARIO_IMPROVEMENT, sharpe: null }, "Sharpe");
     expect(figureOf(pill).textContent).toBe("—");
     expect(suffixOf(pill).textContent).toBe("vs current allocation");
-    expect(pill.getAttribute("aria-label")).toBe("Sharpe delta vs current allocation: — (no change)");
+    expect(pill.getAttribute("aria-label")).toBe("Sharpe delta vs current allocation: — (not available)");
   });
 
   it("aria-label reads '{label} delta vs current allocation: {delta} ({sign})' and the title 'Current allocation: {live value}'", () => {
@@ -579,5 +589,59 @@ describe("KpiStrip — scenario delta names its baseline (170.1-03)", () => {
       />,
     );
     expect(noBaseline.container.textContent).not.toContain("vs current allocation");
+  });
+});
+
+// 311 (walk problem 4): the cell labelled YTD TWR printed the whole-period return
+// (+22.17 % where the factsheet's year-to-date was +14.77 %).
+describe("KpiStrip — 311 a cell that names a period never prints another period's figure", () => {
+  const daily = [
+    { date: "2025-11-18", value: 0.01 },
+    { date: "2026-12-22", value: 0.01 },
+  ];
+  const strip = (over: Partial<KpiStripMetrics>) =>
+    render(
+      <KpiStrip
+        analytics={{}}
+        metrics={EMPTY_METRICS}
+        mode="scenario"
+        liveMetrics={null}
+        scenarioMetrics={{
+          ...EMPTY_METRICS,
+          n: 400,
+          twr: 0.2217,
+          max_drawdown: -0.2797,
+          portfolio_daily_returns: daily,
+          ...over,
+        }}
+      />,
+    ).container;
+
+  it("prints the year-to-date and 12-month figures, not the whole-period ones", () => {
+    const text = strip({ ytd_twr: 0.1477, max_drawdown_12m: -0.1234 }).textContent ?? "";
+    expect(text).toContain("+14.77%");
+    expect(text).toContain("-12.34%");
+    expect(text).not.toContain("22.17");
+    expect(text).not.toContain("27.97");
+  });
+
+  it("the drawdown's label and caption state the period it covers", () => {
+    const short = strip({
+      max_drawdown_12m: -0.03,
+      max_drawdown_since: "2026-09-01",
+      last_day: "2026-12-21",
+    });
+    expect(short.textContent).toContain("worst peak-to-trough, Sep\u00a01,\u00a02026 to Dec\u00a021,\u00a02026");
+    expect(short.textContent).not.toMatch(/12m|12 months/);
+    const full = strip({ max_drawdown_12m: -0.03, last_day: "2026-06-30" }).textContent;
+    expect(full).toContain("Max DD 12m");
+    expect(full).toContain("worst peak-to-trough in the 12 months to Jun\u00a030,\u00a02026");
+  });
+
+  it("without a year-to-date it prints a dash and the reason, never the whole-period return", () => {
+    const text = strip({ ytd_twr: null, max_drawdown_12m: null }).textContent ?? "";
+    expect(text).not.toContain("22.17");
+    expect(text).not.toContain("27.97");
+    expect(text).toContain("Not available: the window starts after January 1.");
   });
 });
