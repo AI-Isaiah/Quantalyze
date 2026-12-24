@@ -23,6 +23,7 @@ from __future__ import annotations
 import math
 import random
 import re
+from dataclasses import replace
 from fractions import Fraction
 from pathlib import Path
 
@@ -2371,11 +2372,13 @@ def test_timed_flow_only_day_on_an_emptied_account_keeps_its_guard() -> None:
         (0.0, 10100.0, Fraction(50, 1000), None),
         (-0.5, 10100.0, Fraction(50) / (Fraction(1000) - Fraction(1, 2)), None),
         (5.0, 10100.0, None, "tiny_base_guard"),    # was dust_nav_guard; still left out
-        (150.0, 10100.0, None, "tiny_base_guard"),  # 188: under 5% of the peak
-        (400.0, 10100.0, None, "tiny_base_guard"),
+        (100.0, 10100.0, None, "tiny_base_guard"),  # under 1% of the peak (101)
+        (150.0, 10100.0, Fraction(50, 1150), None),  # over 1%
+        (999.0, 1e6, None, "tiny_base_guard"),
+        (1000.0, 1e6, Fraction(50, 2000), None),    # the 1000 floor: never tiny
         (50.0, 100.0, Fraction(50, 1050), None),
-        (5.0, 100.0, Fraction(50, 1005), None),     # exactly 5%: is_tiny_base is strict
-        (4.0, 100.0, None, "tiny_base_guard"),
+        (1.0, 100.0, Fraction(50, 1001), None),     # exactly 1%: is_tiny_base is strict
+        (0.5, 100.0, None, "tiny_base_guard"),
     ],
 )
 def test_a_refund_day_is_measured_unless_it_opened_on_a_tiny_base(
@@ -2384,7 +2387,7 @@ def test_a_refund_day_is_measured_unless_it_opened_on_a_tiny_base(
     """MT5D-04 with 188 precedence, through ``chain_linked_twr``. Day 0 sits at the 30-day
     ``peak``, day 1 drains the account to ``prev`` (a day-level flow), day 2 re-funds 1,000
     at 1000 and a trade opened at 2000 earns +50. The day is measured on the re-fund cohort
-    unless the day OPENED on a positive sliver under 5% of the peak (188's founder rule, judged
+    unless the day OPENED on a positive sliver under 1% of the peak and under 1000 (the founder's rule, judged
     on ``prev`` after the cohort guards). Only day 2's value and the three base-guard keys are
     asserted: day 1's drain adds day-level flow annotations to every row."""
     idx = _days(3)
@@ -2399,6 +2402,25 @@ def test_a_refund_day_is_measured_unless_it_opened_on_a_tiny_base(
         assert returns.iloc[2] == pytest.approx(float(expected), abs=1e-12)
     for key in ("negative_nav_guard", "dust_nav_guard", "tiny_base_guard"):
         assert (key in flags) is (key == guard), key
+
+
+def test_the_tiny_base_floor_is_the_accounts_own_unit_on_every_kind_of_day() -> None:
+    """A BTC account at 10.0 redeemed to 0.03 BTC (0.3% of the peak, over the 0.02 BTC floor) is
+    measured on a plain day, a timed day and a quiet day alike. The USD number read as BTC would
+    leave all three out. 01-03 is quiet; 01-04 is plain; 01-05 is timed."""
+    idx = pd.DatetimeIndex(["2026-01-01", "2026-01-02", "2026-01-04", "2026-01-05"])
+    nav = pd.Series([10.0, 0.03, 0.033, 0.0363], index=idx)
+    daily = pd.Series([0.0, 0.0, 0.003, 0.0033], index=idx)
+    flows = pd.Series([0.0, -9.97, 0.0, 0.0], index=idx)
+    timing = {idx[3]: DayTiming(flows=(), pnl=((100, 0.0033, 200),))}
+    returns, flags = chain_linked_twr(nav, daily, flows, floors=_BTC_FLOORS, timing=timing)
+    assert not [k for k in flags if k.startswith("tiny_base")]
+    assert returns.iloc[2] == pytest.approx(0.1, abs=1e-12)
+    assert returns.iloc[3] == pytest.approx(0.1, abs=1e-12)
+    _, usd = chain_linked_twr(
+        nav, daily, flows, floors=replace(_BTC_FLOORS, tiny_base_floor=1000.0), timing=timing
+    )
+    assert usd["tiny_base_days"] == ["2026-01-03", "2026-01-04", "2026-01-05"]
 
 
 def test_timed_small_base_is_counted_from_the_smallest_measured_cohort() -> None:

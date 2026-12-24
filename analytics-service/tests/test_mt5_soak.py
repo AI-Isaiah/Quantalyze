@@ -2549,17 +2549,17 @@ def test_the_knife_edge_band_is_float_noise_and_does_not_swallow_the_btc_dust_gu
 
 
 def test_a_tiny_base_day_on_the_dust_edge_still_reads_nan_only():
-    # 5_000 drawn down to exactly 100.0 (the dust floor) by a withdrawal on 06-02. Against its own
-    # 5% of the 5_000 peak the base is tiny by a wide margin, which is not a knife edge: BOTH sides
+    # 50_000 drawn down to exactly 100.0 (the dust floor) by a withdrawal on 06-02. Against its own
+    # 1% of the 50_000 peak the base is tiny by a wide margin, which is not a knife edge: BOTH sides
     # of the dust edge read NaN, so the measured value is never an honest alternative. A finite
     # return on 06-03 is the tiny-base defect the rule exists to catch, untimed and timed alike.
     index = pd.DatetimeIndex(["2025-06-02", "2025-06-03"]).as_unit("us")
     untimed = _soak._reconcile_published_returns(
         pd.Series([0.0, 0.01], index=index),
         pnl_by_day={"2025-06-03": 1.0},
-        flows_by_day={"2025-06-02": -4_900.0},
+        flows_by_day={"2025-06-02": -49_900.0},
         timed_days=set(),
-        initial=5_000.0,
+        initial=50_000.0,
     )
     assert untimed["tiny_base"] == 1
     assert ("2025-06-03", "guarded_day_not_nan") in {
@@ -2572,9 +2572,9 @@ def test_a_tiny_base_day_on_the_dust_edge_still_reads_nan_only():
     timed = _soak._reconcile_published_returns(
         pd.Series([0.0, 1.0 / 110.0], index=index),
         pnl_by_day={"2025-06-03": 1.0},
-        flows_by_day={"2025-06-02": -4_900.0, "2025-06-03": 10.0},
+        flows_by_day={"2025-06-02": -49_900.0, "2025-06-03": 10.0},
         timed_days={"2025-06-03"},
-        initial=5_000.0,
+        initial=50_000.0,
         timing=timing,
     )
     assert timed["tiny_base"] == 1
@@ -2624,7 +2624,7 @@ def _tiny_base_deals() -> list[dict]:
         _deal(_DEAL_TYPE_SELL, 1_000.0, 26, month=5),
         _deal(_DEAL_TYPE_SELL, 1_000.0, 27, month=5),
         _deal(_DEAL_TYPE_SELL, 500.0, 28, month=5),
-        _deal(_DEAL_TYPE_BALANCE, -98_000.0, 29, month=5),
+        _deal(_DEAL_TYPE_BALANCE, -101_700.0, 29, month=5),
         _deal(_DEAL_TYPE_SELL, 30.0, 30, month=5),
         _deal(_DEAL_TYPE_BALANCE, 10.0, 1),
         _deal(_DEAL_TYPE_SELL, 20.0, 2),
@@ -2632,21 +2632,21 @@ def _tiny_base_deals() -> list[dict]:
 
 
 def _tiny_base_factory():
-    return _make_factory(equity=4_560.0, balance=4_560.0, deals=_tiny_base_deals())
+    return _make_factory(equity=860.0, balance=860.0, deals=_tiny_base_deals())
 
 
 def test_a_tiny_base_day_the_real_combiner_leaves_out_is_explained():
-    # initial = 4_560 - (1_000 + 1_000 + 500 + 30 + 20) - (-98_000 + 10) = 100_000. Bases
+    # initial = 860 - (1_000 + 1_000 + 500 + 30 + 20) - (-101_700 + 10) = 100_000. Bases
     # (the level before each day) and the 30-day peak, all hand-rolled:
     #   05-26 base 100_000 (+1_000)          -> 101_000   checked
     #   05-27 base 101_000 (+1_000)          -> 102_000   checked
     #   05-28 base 102_000 (+500)            -> 102_500   checked
-    #   05-29 base 102_500 (withdrawal -98_000, no trade) -> 4_500
+    #   05-29 base 102_500 (withdrawal -101_700, no trade) -> 800
     #         timed flow-only day: one cohort (102_500, 0.0), return 0.0, verified
-    #   05-30 base 4_500 (+30)               -> 4_530     peak 102_500, 5% = 5_125: tiny, guarded
-    #   05-31 base 4_530, no deal            -> 4_530     tiny quiet day, flat, must be NaN
-    #   06-01 base 4_530 (deposit +10)       -> 4_540     tiny, timed, NaN expected
-    #   06-02 base 4_540 (+20)               -> 4_560     tiny, guarded
+    #   05-30 base 800 (+30)                 -> 830       under 1% of 102_500 and 1_000: tiny, guarded
+    #   05-31 base 830, no deal              -> 830       tiny quiet day, flat, must be NaN
+    #   06-01 base 830 (deposit +10)         -> 840       tiny, timed, NaN expected
+    #   06-02 base 840 (+20)                 -> 860       tiny, guarded
     # 05-29 and 06-01 are flow-only days (no trading deal): judged, outside the share.
     # checked 3, timed 0, guarded 2, flat 1, flow-only 2; tiny 4; share 3 / 5.
     parity = _reconcile(_tiny_base_factory())
@@ -2665,20 +2665,30 @@ def test_a_tiny_base_day_the_real_combiner_leaves_out_is_explained():
 
 def test_the_tiny_base_reading_is_hand_derived():
     # Level map: initial 99_000 keyed 05-31 (the day before the first level), 06-01 100_000,
-    # 06-02 4_000, 06-03 4_100. Window is d-30 .. d-1, carrying the level in force at its start.
+    # 06-02 900, 06-03 910. The floor is 1_000. Window is d-30 .. d-1, carrying the level in
+    # force at its start.
     #   06-01: base 99_000 (05-31), peak 99_000 (no earlier key): ratio 1, not tiny
     #   06-02: base 100_000, peak 100_000: not tiny
-    #   06-03: base 4_000 < 0.05 * 100_000 = 5_000: tiny
-    #   06-04: base 4_100 < 5_000: tiny
-    #   07-05: base 4_100, window 06-05 .. 07-04 holds no key, so the carried 06-03 level 4_100
-    #          is the peak: 4_100 < 205 is false, not tiny
-    levels = [("2025-06-01", 100_000.0), ("2025-06-02", 4_000.0), ("2025-06-03", 4_100.0)]
+    #   06-03: base 900 < 0.01 * 100_000 = 1_000: tiny
+    #   06-04: base 910 < 1_000: tiny
+    #   07-05: base 910, window 06-05 .. 07-04 holds no key, so the carried 06-03 level 910
+    #          is the peak: 910 < 9.1 is false, not tiny
+    levels = [("2025-06-01", 100_000.0), ("2025-06-02", 900.0), ("2025-06-03", 910.0)]
     days = ["2025-06-01", "2025-06-02", "2025-06-03", "2025-06-04", "2025-07-05"]
-    got = _soak._walk_tiny_base_days(levels, initial=99_000.0, days=days)
+    got = _soak._walk_tiny_base_days(levels, initial=99_000.0, days=days, floor=1_000.0)
     assert got == {"2025-06-03", "2025-06-04"}
+    # A base at the floor or above is never tiny: with 905 only the 900 base is left out.
+    low = _soak._walk_tiny_base_days(levels, initial=99_000.0, days=days, floor=905.0)
+    assert low == {"2025-06-03"}
+    # On the floor up to float noise is not under it, as in production.
+    edge = _soak._walk_tiny_base_days(
+        [("2025-06-01", 200_000.0), ("2025-06-02", 999.9999999999999)],
+        initial=200_000.0, days=["2025-06-03"], floor=1_000.0,
+    )
+    assert edge == set()
     # A base of 0.0 is never tiny (only a positive base can be a sliver of the peak).
     zero = _soak._walk_tiny_base_days(
-        [("2025-06-01", 0.0)], initial=100.0, days=["2025-06-02"]
+        [("2025-06-01", 0.0)], initial=100.0, days=["2025-06-02"], floor=1_000.0
     )
     assert zero == set()
 

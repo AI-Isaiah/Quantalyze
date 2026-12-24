@@ -1,5 +1,104 @@
 # Changelog
 
+## [0.133.162.154] - 2026-12-24 — an author sees the same scenario figures as the people it is shared with, and the comparison covers one period
+
+### Fixed
+- **A scenario shows its author the same figures as the people it is shared with.** The composer, the saved scenario and the shared page use one rule for the period and for which strategies count. A strategy without returns, or one that was taken down, no longer changes the day basis or dilutes the return.
+- **"vs current allocation" on the Scenario page compares one period on both sides.** The current allocation used to be read over its whole record while the scenario covered its own window, so an unchanged scenario could show a large difference. The strip, the footer and the "vs Your Allocation" panel now read the keys at their current weights over the scenario's window. When a key with weight does not cover that window, they show a dash and the page says why. A key that holds money and has no returns yet is named beside the comparison.
+- **"YTD TWR" and "Max DD 12m" cover the period they name.** They showed the return and drawdown of the whole period. A drawdown over less than twelve months is labelled "Max DD" and its caption gives the first and last day. A year that is over is named by its number. Without a common period of the selected strategies both show a dash.
+- The compare table loads strategies outside the allocation, and says when a selected one has no returns.
+- `GET /api/strategies/[id]/returns` has its own limit of 60 per minute, and a failed read answers 500 instead of "not found".
+- A scenario says when a strategy in it is no longer published, and offers no factsheet link for it.
+- The health badge counts the days of the track record instead of the days since the stated start date.
+
+### Notes
+- The saved-scenario compare table still shows each column over its own dates, which it prints.
+- Not changed: how a figure is calculated, and any figure on a factsheet, the Overview or a key.
+
+## [0.133.162.153] - 2026-12-24 — a Bybit account's returns are never built on a balance that lacks its BTC or euros
+
+Found by the review of Phase 291. It changes one Python job and its tests. It moves no MT5 figure.
+
+### Fixed
+- **Returns could be several times too large for a newly connected Bybit account.** When the account holds BTC and that day's close is still missing after 06:00 UTC, the derive counted only the stable coins. With no stored daily value yet, every past day's profit was divided by that smaller balance: with 25,000 USDT beside 150,000 USD in BTC, about 7 times too large.
+  - **A strategy** published those returns without a warning. It now retries and publishes nothing, as it already did for a missing euro rate. If the close is still missing after the retries, the run fails visibly and the next daily run tries again.
+  - **An account in an allocation** was left out of the AUM by name, but its returns were stored. It now stores none in that run and touches no stored row. The same holds for a missing euro rate. It is still left out by name.
+- An account whose early days are fixed by its first stored daily value was always right and does not change.
+
+### Tests
+- `test_bybit_returns_are_never_built_on_a_balance_without_its_coin`: BTC and euro, strategy and allocation. On the old code three of the four cases fail; a strategy with a missing euro rate was already refused.
+
+### Notes
+- **Production, read on 2026-12-24:** no stored Bybit series was built this way. The one live account held no BTC before 2026-12-01 and has stored daily values since 2026-10-26. Four disconnected accounts end in June and July, and their returns match the live account's for the same days.
+- **Known limit, recorded and not fixed:** an account whose first stored daily value is 100 USD or less can still store too large returns for the days before it, for one night, in an allocation.
+- **Not covered:** a composite strategy's Bybit or Binance member still leaves BTC out of its balance. `[309-COMPOSITE-ANCHOR-WITHOUT-BTC]` owns that; its sentence about the case fixed here is removed. Production had no such composite on 2026-12-22.
+- Binance already refuses in this case and does not change. No migration, no package. No `TODOS.md` entry is closed.
+- **Planning records of Phases 155.2, 289 and 293** come with this version:
+  - **Phase 155.2 LIVEPARITY stays open (`gaps_found`), with all 17 plans run.** The three MT5 accounts pass the comparison with the broker's figures and the terminal reading. The verifier found three gaps.
+  - The findings ledger holds 37 rows: 23 cleared by a fix, 9 within tolerance, 2 accepted flags, 2 waiting for gap closure and 1 waiting for a founder ruling. Four founder rulings are recorded as pending; the small-account rule was confirmed on 2026-12-24.
+  - `155.2-RECHECK-PLAN.md` is new: one new capture after the small-account rule is live, a day-by-day comparison with the last capture, and a second reading of the pages.
+  - **Phase 289 BOOKAUM stays open (`human_needed`), with all 13 plans run.** Its UI shipped in v0.133.162.148 (#1564). The re-measure of success criterion 4 passed on the stored data; the founder's look is left.
+  - **Phase 293 BOOKPERF stays open (`human_needed`), with all 9 plans run.** Plans 04 to 09 shipped in v0.133.162.150 (#1618). The scenario by capital, the new-account fix and the checks on the live pages are left.
+
+## [0.133.162.152] - 2026-12-24 — A small account keeps its returns: a day is left out only after a 99% redemption and with less than $1,000 left
+
+It moves MT5 and Deribit figures. No migration. Phase 155.2 stays open for one last check of the MT5 figures after this change.
+
+The founder replaced the Phase 188 threshold (under 5% of the 30-day peak, D-03) on 2026-12-23: "Let's do 99% redemption as the threshold, or at least 1k in the account", then "or in general, at least 1k in the account left".
+
+### Changed
+- **A day is left out of the returns only when its starting balance is under 1% of the account's 30-day peak AND under $1,000.** Both must hold. An account with $1,000 or more always has returns, and an account that was always small keeps the returns it has today. The rule stays in one function (`is_tiny_base`, `services/tiny_base.py`); the 30-day window, quiet days, the zero-balance exclusion and the split by era are unchanged.
+- **The $1,000 is read in the account's own unit** (`UnitFloors.tiny_base_floor`, `services/account_unit.py`). Deribit accounts are valued in USD before the rule sees them, so BTC and ETH balances there are judged in USD. A BTC account on MT5 uses a fixed 0.02 BTC, about $960 at the 2026-12-22 close. No daily conversion is made, so the rule never waits for a price. The field is required, so a new unit cannot be added without deciding it.
+- **The factsheet note names the new limits:** "under 1% of its highest balance over the previous 30 days, and under $1,000, or 0.02 BTC on an account kept in BTC".
+- **A refund at least as large as the balance before it is named on MT5 accounts too.** More small accounts are measured now, and a daily mark counts a flow at the end of its day, so such a day can read far too high (a probe: +67% for about +2%). The existing "returns can be extreme" caveat now covers marked days, and a withdrawal on a day whose mark was missed. Its wording is new, so that it is true for each case. A composite factsheet now shows the same caveat when a member's marked day of this kind lies inside that member's window. The return itself is unchanged.
+- **Exactly $1,000 left counts as $1,000.** Balances are rolled back in floats and can arrive as 999.9999999999999; the comparison allows for that noise, in the rule and in the soak.
+
+### Root cause
+- Two accounts trading alike sat at 4.99% and 5.02% of their 30-day peak after a 95% redemption. One lost its returns from 2026-12-19 on and the other kept them, and the first one's strategy figures then looked out of date.
+
+### Tests
+- The Phase 164.6.6.2.3 test that a composite never carries the large-flow caveat is replaced. It was a convention from when nothing measured that flag for a composite; the stitch now sets or clears it on every run.
+- The boundary is pinned on both limits, on each side, in the realized history, the marked history, the refund day and the soak's own reading. A test in TypeScript parses both numbers from the Python source, so the note cannot state another threshold.
+- Each half of the rule was removed in turn and turned tests red: no floor, either condition alone, the old 5%, `<=` for `<`, and the USD floor on a BTC account in each of its four places. The last one first passed unnoticed in the realized history, so a test covering a plain, a timed and a quiet day was added.
+
+### Notes
+- **What comes back** (production, read-only, measured again on 2026-12-24; 12 keys with left-out days; the reconstruction reproduces every stored list): 12 days on each of two USD MT5 keys, 8 on a third, 29 on each of two BTC MT5 keys, 1 on each of two Deribit keys. Nothing comes back on the other five. The largest returning day is +12.7%, from trading on the balance that was left.
+- One returning Deribit day (2025-09-05, +8.2%) is also the day the account was withdrawn. Checked on 2026-12-24: the gain came before the withdrawal, on the opening balance, so the day stays in.
+- My Allocation has no large-flow caveat, and a composite does not name such a day from before its members' marks began. Both are recorded here and not built.
+- On the two BTC MT5 keys the left-out days broke the history, so their headline record starts earlier once they return.
+- Until an account's next nightly derive, its stored list still follows the old rule while the note already names the new one. All 12 keys are connected and derive nightly. Two private composites were last computed on 2026-11-28 and need one recompute after the deploy; each names one day the new rule measures.
+- A Binance key would lose a returning day older than its 85-day write floor. There is no Binance key in production, so this is recorded and not built.
+- Reading the rule as "leave out every day under $1,000" was measured and not built: it would remove 28 to 423 days of returns that seven small accounts show today.
+- The EUR unit of Phase 291 PR-B (#1576) needs a `tiny_base_floor` when the two meet.
+
+## [0.133.162.151] - 2026-12-24 — a healthy small account stays in AUM, and MT5 accounts in USDT or USDC reach the holdings poll
+
+No migration. **AUM moves for an allocation that holds a healthy small MT5 account whose last holdings poll failed**: it counts again.
+
+### Fixed
+- **A small account that works is no longer dropped from AUM and called a failing key** (`job_worker.py`, `run_derive_allocator_equity_job`). When a key's sync status is an error, the daily compose takes it out of the book after its last good day, and that day was read from its return rows only. A day whose starting balance is under 5% of the 30-day peak has no return row on purpose, so one failed holdings poll was enough to remove an account that had been read every night, with an instruction to reconnect a key that works. The last good day is now the later of the last return day and the last day the key's own row states as a small-balance day.
+- **A small account that really stopped leaves after the right day.** It used to leave on its last return day, which could be several measured days too early.
+- The book's own last day counts those days too, so another failing key is not carried flat to the end of a book whose last days belong to a small account.
+- **A key that holds no place in the curve no longer sets the book's last day.** An account that has left, or that is left out whole for a missing price, could push that day past the end of the curve. A failing key that made up the whole AUM shown was then described as "no longer counted".
+
+### Changed
+- **An MT5 account whose deposit currency is USDT or USDC is no longer skipped by the holdings poll.** `_fetch_mt5_account_rows` used to skip every MT5 account whose currency was not exactly `USD` (or a native unit such as BTC), with the `MT5_NON_USD_NOTE` note. It now admits the two codes in the new `MT5_PAR_VALUED_CODES` (exactly `USDT` and `USDC`) and writes one row valued 1:1 (mark 1.0), with `quantity_unit` set to the deposit currency. A plain `USD` account's row is byte-identical to before (it gets no `quantity_unit` key).
+- **EURR and DAI keep the skip, by name.** `MT5_PAR_VALUED_CODES` is a named two-member set, deliberately not the external-flows stablecoin family `USD_FAMILY` (which also holds EURR and DAI): a euro-pegged coin at $1.00 is a known wrong rate, and FX-05 does not admit DAI.
+
+### Tests
+- **The check that a signed-in page prints whole works again.** It read the page frame's class list with a pattern that no longer matched, and failed since then in a job that does not block a merge.
+- **Two checks of log lines no longer depend on which test ran before them.** A test in `test_exchange.py` raised the service logger's level and never put it back, so INFO lines were missing for every later test on the same worker. That line is gone, and the two checks name the logger they read.
+- `test_derive_allocator_equity_job.py`, on the shape measured on PROD: the healthy account composes the same book as with a working status; a stopped one leaves after a return day or a stated day, with levels worked out by hand and no loss booked on the way out; a return after a small-balance day wins; the book's last day, with a small account, with one that has left, with one left out whole, and with no anchored key at all. Six edits of the rule were tried and each turned its own test red.
+- `test_allocator_positions_non_ccxt.py`: a USDT account and a USDC account each give one 1:1 row carrying its unit; EURR and DAI still skip with `MT5_NON_USD_NOTE`; `test_par_valued_codes_are_exactly_the_requirement` pins the set to exactly `{USDT, USDC}`.
+- PROOF-01: each gate went RED on a neutered byte copy with its named arm first (N3-A..N3-D, including widening the set to the stablecoin family), was restored with `cp` and `cmp`, and went GREEN. The records are in the phase's plan SUMMARY.
+
+### Notes
+- NAV marks are not read as evidence. A mark is always above the dust floor, so a run of marked days without return rows can only come from the small-balance rule, which lists them itself.
+- A key without such days leaves exactly as before.
+- ⚠️ **Accepted limit (T-292-09): a stablecoin depeg is invisible.** A USDT or USDC account is valued at exactly $1.00 per coin; the equity derive applies the same 1:1, so the two agree, and neither reflects a depeg.
+- PROD reading at plan time (2026-12-20): no MT5 account is denominated in USDT or USDC (8 USD, 2 BTC, 1 NULL), so the change is latent on PROD today.
+- Review: covered by the phase's review (round 2 clean at MEDIUM and above) and security audit (SECURED, 0 open).
+
 ## [0.133.162.150] - 2026-12-24 — Phase 293 BOOKPERF: the allocation's return, risk and per-strategy figures come from one return series, and risk weighs each strategy by its capital
 
 Phase 293 BOOKPERF of milestone v1.25 PORTFOLIO (PERF-01, PERF-02, PERF-03, EXPO-03, PROOF-01), plans 04 to 09. One release for three reviewed PRs, #1609, #1612 and #1618, because the last contains the other two. It stands on Phase 289's AUM breakdown (0.133.162.148) and reads the contributions and the account list that 0.133.162.17 (#1565) writes. It changes `src/`, one e2e seed helper and `TODOS.md`, with no migration, workflow or analytics-service file. It moves displayed figures of allocations with MT5 accounts, so it waited for Phase 155.2 LIVEPARITY.

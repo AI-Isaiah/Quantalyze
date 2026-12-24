@@ -420,7 +420,7 @@ class DataQualityFlags(TypedDict, total=False):
     turnover_missing_price_dates_truncated_kept: int
     turnover_missing_price_dates_truncated_total: int
     # --- Phase 188 TINYBASE (D-02): the ISO days the tiny-base rule left out of this series (a
-    # day whose starting NAV was under 5% of its 30-day peak, realized-era and marked-era alike).
+    # day whose starting NAV was tiny against its 30-day peak, realized-era and marked-era alike).
     # Stamped by the broker derive's pre-stamp and carried present-only, validated, by
     # run_csv_strategy_analytics. An annotation that NEVER promotes computation_status, the same
     # rule as mark_gap_days: it is in neither NAV_TWR_GUARD_KEYS nor ALLOCATED_CAPITAL_GUARD_KEYS.

@@ -168,6 +168,19 @@ describe("H-2 readCompositeFactsheet — shared composite read-path", () => {
     });
   });
 
+  it.each([
+    [true, true],
+    ["true", false],
+  ])("a composite's stored large-flow flag %j reaches the caveat only when it is exactly true", async (flag, shown) => {
+    const out = await readCompositeFactsheet(mockAdmin(SPARSE_ROWS), {
+      strategyId: "s1",
+      dqf: { ...DQF, flow_timing_day_level_large: flag },
+      metricsJsonByBasis: { cash_settlement: FULL_CASH },
+      returnsDenominatorConfig: null,
+    });
+    expect("flowTimingDayLevelLarge" in out!.buildOpts.dataQuality!).toBe(shown);
+  });
+
   it("HARD-04: dqf.insufficient_window===true → dataQuality.insufficientWindow true", async () => {
     const out = await readCompositeFactsheet(mockAdmin(SPARSE_ROWS), {
       strategyId: "s1",
@@ -736,18 +749,6 @@ describe("Finding B — singleKeyDataQuality single-key DQ opt (one owner)", () 
       expect("flowTimingDayLevelLarge" in singleKeyDataQuality({ flow_timing_day_level_large: bad })).toBe(false);
     },
   );
-
-  it("164.6.6.2.3 D-15: a composite row never carries flowTimingDayLevelLarge (single-key only)", async () => {
-    const stored = { ...DQF, flow_timing_day_level_large: true };
-    const out = await readCompositeFactsheet(mockAdmin(SPARSE_ROWS), {
-      strategyId: "s1",
-      dqf: stored,
-      metricsJsonByBasis: { cash_settlement: FULL_CASH },
-      returnsDenominatorConfig: null,
-    });
-    expect(out).not.toBeNull();
-    expect("flowTimingDayLevelLarge" in (out!.buildOpts.dataQuality ?? {})).toBe(false);
-  });
 
   it("164.6.6.2.3 D-07: a composite row never carries flowTimingDayLevel (single-key only)", async () => {
     // A stored composite row may carry the key (a stitch copies member flags); it is

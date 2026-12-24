@@ -362,6 +362,7 @@ export async function readCompositeFactsheet(
           dust_nav_guard?: unknown;
           pnl_dominated_guard?: unknown;
           tiny_base_days?: unknown;
+          flow_timing_day_level_large?: unknown;
         }
       | null
       | undefined;
@@ -538,6 +539,8 @@ export async function readCompositeFactsheet(
         // Phase 188 (D-02, D-06, D-09): the marked-era days the members' rule left out, named by
         // the same muted note a single key prints. Present only when non-empty.
         ...(tinyBaseDays.length > 0 ? { tinyBaseDays } : {}),
+        // A member's day measured across a very large flow, named by the same caveat as on a single key.
+        ...(dqf?.flow_timing_day_level_large === true ? { flowTimingDayLevelLarge: true } : {}),
       },
       mtmGate: {
         available: mtmAvailable,

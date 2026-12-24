@@ -1,8 +1,8 @@
 /**
  * Phase 188 (TINYBASE) plan 06, D-02 and D-03: the near-empty-account day, shared with TypeScript.
  *
- * A day measured against a near-empty account (a base under 5% of the highest level over the
- * previous 30 calendar days) does not read as the strategy's performance: the analytics service
+ * A day measured against a near-empty account (a base under 1% of the highest level over the
+ * previous 30 calendar days and under $1,000) does not read as the strategy's performance: the analytics service
  * leaves it out of the returns and names it (D-02). The worker stores the named days as an
  * ascending list of `YYYY-MM-DD` strings, in the key's `key_inputs` payload and in the strategy's
  * `data_quality_flags` (`job_worker.py`, `run_derive_broker_dailies_job`; carried by
@@ -26,11 +26,24 @@ import { parseMarksStart } from "@/lib/nav-marks-start";
 export const TINY_BASE_DAYS_FLAG = "tiny_base_days";
 
 /**
- * D-03 (founder 2026-11-03, "Under 5% of the 30-day peak"): a day is a near-empty-account day
- * when its base is under this percent of the window's peak. Python home: `TINY_BASE_FRACTION`
- * (0.05) in `analytics-service/services/tiny_base.py`. Pinned by the literal-pin test.
+ * Founder 2026-12-23, "99% redemption as the threshold" (D-03 had 5%): a day is a
+ * near-empty-account day when its base is under this percent of the window's peak and under
+ * `TINY_BASE_FLOOR_USD`. Python home: `TINY_BASE_FRACTION` (0.01) in `analytics-service/services/tiny_base.py`. Pinned by the literal-pin test.
  */
-export const TINY_BASE_PERCENT = 5;
+export const TINY_BASE_PERCENT = 1;
+
+/**
+ * Founder 2026-12-23, "at least 1k in the account left": a base of this much or more is always
+ * measured. Python home: `USD_FLOORS.tiny_base_floor` in
+ * `analytics-service/services/account_unit.py`. Pinned by the literal-pin test.
+ */
+export const TINY_BASE_FLOOR_USD = 1000;
+
+/**
+ * The same limit for an account kept in BTC, a fixed amount. Python home: the BTC row's
+ * `tiny_base_floor` in `account_unit.py`. Pinned by the literal-pin test.
+ */
+export const TINY_BASE_FLOOR_BTC = 0.02;
 
 /**
  * D-03: the window length in calendar days (the days t-30 through t-1). Python home:

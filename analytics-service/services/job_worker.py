@@ -780,6 +780,7 @@ class _CompositeMarkSummary(NamedTuple):
     marks_since: str | None
     mark_gap_days: tuple[str, ...]
     tiny_base_days: tuple[str, ...] = ()
+    large_flow: bool = False
 
 
 def _composite_mark_summary(
@@ -800,12 +801,14 @@ def _composite_mark_summary(
     restricted the same way. ``tiny_base_days`` (188 D-02, D-09) is the union of the members' own
     marked-era tiny-base days, restricted the same way: they are in neither list above (rule 15
     keeps them out of ``covered_days``), and the composite must leave them out of its scalar input
-    instead of 0.0-filling them. All ascending ISO days.
+    instead of 0.0-filling them. All ascending ISO days. ``large_flow`` says whether any member's
+    large-flow day lies inside its window.
     """
     covered: set[str] = set()
     gaps: set[str] = set()
     tiny: set[str] = set()
     starts: list[str] = []
+    large_flow = False
     for seq, marked in applied.items():
         window_start, window_end = windows[seq]
 
@@ -815,12 +818,14 @@ def _composite_mark_summary(
         covered.update(d for d in marked.covered_days if _inside(d))
         gaps.update(d for d in marked.mark_gap_days if _inside(d))
         tiny.update(d for d in marked.tiny_base_days if _inside(d))
+        large_flow = large_flow or any(_inside(d) for d in marked.large_flow_days)
         starts.extend(d for d in marked.marked_levels if _inside(d))
     return _CompositeMarkSummary(
         covered_days=tuple(sorted(covered)),
         marks_since=min(starts) if starts else None,
         mark_gap_days=tuple(sorted(gaps)),
         tiny_base_days=tuple(sorted(tiny)),
+        large_flow=large_flow,
     )
 
 
@@ -13133,14 +13138,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                                 len(_freeze_era.external_flows),
                             )
                 if (
-                    venue == "binance"
+                    (not is_key_mode or venue == "binance")
                     and _btc_close_source is not None
                     and _btc_close_source.state == "missing"
+                    and not _era_frozen
                 ):
                     # 309 FLOWCARRY: the anchor lacks its BTC while a BTC deposit is a flow, the
                     # euro rule below. In key mode too: Binance has no era frozen at its first mark,
                     # so nothing else stands between that anchor and the stored returns. Named, as the
                     # timed-out read above is, or the book carries the key flat or waits for it.
+                    # A Bybit strategy retries for the same reason (291); its key-mode derive
+                    # completes and stores no return row (below).
                     if is_key_mode:
                         await _name_refused_key("btc_close_missing", None)
                     return DispatchResult(
@@ -13754,10 +13762,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         _okx_archive_floor_day(_lead_now),
                     )
                 try:
-                    _apply_dust_floor = (
-                        _mt5_unit.floors.dust_nav
+                    _apply_floors = (
+                        _mt5_unit.floors
                         if _series_unit is not None and _mt5_unit is not None
-                        else DUST_NAV_FLOOR
+                        else USD_FLOORS
                     )
                     _applied_marks = apply_marks(
                         returns,
@@ -13765,7 +13773,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         _marks_in,
                         day_pnl=_apply_day_pnl,
                         roll_basis=_apply_roll,
-                        dust_floor=_apply_dust_floor,
+                        dust_floor=_apply_floors.dust_nav,
+                        tiny_base_floor=_apply_floors.tiny_base_floor,
                         flow_instants=_apply_instants,
                         writer_terminal=_apply_writer_terminal,
                     )
@@ -13852,7 +13861,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         day_pnl=_apply_day_pnl,
                         flows=_apply_flows,
                         placed_into_last=_applied_marks.flow_moves_out.get(_tail_from, 0.0),
-                        dust_floor=_apply_dust_floor,
+                        dust_floor=_apply_floors.dust_nav,
                         job="derive_broker_dailies",
                         site="allocated_mandate_tail",
                     )
@@ -14650,6 +14659,29 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 ).isoformat()
         if _marks_own_from > _applied_marks.terminal[0]:
             _marks_own_from = None
+
+    if (
+        is_key_mode
+        and venue == "bybit"
+        and _applied_marks is None
+        and any(
+            _source is not None and _source.state == "missing"
+            for _source in (_btc_close_source, _eur_rate_source)
+        )
+    ):
+        # 291: these returns were divided by a balance without its BTC or euros, so they can be
+        # several times too large, and with no mark nothing replaces them. None is stored and no
+        # stored row is touched; the key is still left out of the book by name (WR-01).
+        logger.warning(
+            "derive_broker_dailies: no return rows stored for api_key %s, a coin in its balance "
+            "has no price yet",
+            api_key_id,
+        )
+        try:
+            await _run_key_mode_compose_epilogue()
+        except NavReconstructionError as exc:
+            return await _dispose_key_inputs_nav_error(exc)
+        return DispatchResult(outcome=DispatchOutcome.DONE)
 
     if int(returns.notna().sum()) < 2:
         # Brand-new / inactive account: not enough history to compile a
@@ -15510,7 +15542,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # reads as an extreme return on the end-of-day formula; it is kept and ANNOTATED, same
     # rules as the two annotations above: BOOL only, present-only, `is True`, NEVER a member of
     # NAV_TWR_GUARD_KEYS (an annotation on a kept day is not a warning).
-    if meta.get("flow_timing_day_level_large") is True:
+    # A marked day has the same formula, on MT5 too, whose realized run times its flows and so
+    # never raises the flag itself.
+    if meta.get("flow_timing_day_level_large") is True or (
+        _applied_marks is not None and _applied_marks.large_flow_days
+    ):
         _prestamp_flags["flow_timing_day_level_large"] = True
     # 229 / MT5D-05 - an inception day's P&L the no-timing branch has no return for is counted by
     # name, same rules as the annotations above: BOOL only (never the in-process day count or the
@@ -19390,6 +19426,12 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         merged_flags["mark_gap_days"] = list(_mark_summary.mark_gap_days)
     else:
         merged_flags.pop("mark_gap_days", None)
+    # A member's marked day measured across a flow at least as large as its base can read as
+    # extreme; the factsheet says so, as it does for a single key.
+    if _mark_summary.large_flow and not smoothed_promoted:
+        merged_flags["flow_timing_day_level_large"] = True
+    else:
+        merged_flags.pop("flow_timing_day_level_large", None)
     # 188 D-02, D-09: the days the members' rule left out, named for the factsheet note and for the
     # scenario leg readers. Present-only and popped when current, like the two above. ISO days only
     # (T-73-02). Round 2 (R2-01), round 3 (R3-01): the list is the marked-era days (the scalar
@@ -23247,8 +23289,11 @@ async def run_derive_allocator_equity_job(
 
     # 186 plan 11, SC-4 (D-03, D-07; they replace 167.1.2.1.1 D-03's blocking token): a SINGLE
     # eligible key that is failing (not ``working_holder_predicate``) OR whose last derive was
-    # refused by name (a ``read_incomplete:`` marker), and whose series ends before the book's
-    # last return day. Carried flat it would dilute the book with frozen capital, so it LEAVES
+    # refused by name (a ``read_incomplete:`` marker), and whose last good day is before the
+    # book's. 302 plan 03: a key's last good day is its last return day or, if later, the last day
+    # its own row states in ``tiny_base_days``: the derive measured that day and left its return out
+    # by rule (188 D-02), so no return row there does not mean the key stopped. Carried flat it
+    # would dilute the book with frozen capital, so it LEAVES
     # the book on its last good day through the existing departed path
     # (``departed_end_by_key``; no sibling exit): its history counts up to that day, its capital
     # then leaves as a flow, and the rest of the curve draws and stays trustworthy. It is named in
@@ -23259,7 +23304,7 @@ async def run_derive_allocator_equity_job(
     # intended shape (RESEARCH Pitfall 7), so it is skipped. The exit is applied to BOTH compose
     # inputs, the primary one and the no-capital fallback's stored copy, so a re-compose after a
     # no-capital refusal cannot re-admit the key flat. The anchor is the key's level on its last
-    # return day (RESEARCH Pitfall 4: a refused or failed derive writes neither returns nor
+    # good day (RESEARCH Pitfall 4: a refused or failed derive writes neither returns nor
     # inputs, so they stay a matched pair). A WORKING, unmarked key that ends early is a sync lag
     # the daily recompute answers, and a failing key that reaches the book's last day dilutes
     # nothing; a MARKED key that reaches it stays in and is named with that day. A key with no
@@ -23270,9 +23315,19 @@ async def run_derive_allocator_equity_job(
     # id, no day, no USD - T-167.1.2-22).
     failing_key_exit_by_key: dict[str, tuple[str, str | None]] = {}
     failing_key_exits_applied = 0
-    _book_last_days = [last_return_day[k] for k in counted_ids if k in last_return_day]
-    if _book_last_days:
-        _book_last_day = max(_book_last_days)
+    _last_good_day = {
+        # A key already leaving (no capital, a missing close) ends there, whatever its row states.
+        k: departed_end_by_key.get(k)
+        or max([last_return_day[k], *tiny_base_days_by_key.get(k, ())])
+        for k in counted_ids
+        if k in last_return_day
+    }
+    if _last_good_day:
+        # A key with no anchor is left out whole: it adds no day to the curve.
+        _book_last_day = max(
+            (d for k, d in _last_good_day.items() if anchors_by_key.get(k) is not None),
+            default=max(_last_good_day.values()),
+        )
         for _group in account_groups(key_rows):
             _eligible_members = [row for row in _group if row["id"] in eligible_ids]
             if len(_eligible_members) == 1:
@@ -23296,7 +23351,7 @@ async def run_derive_allocator_equity_job(
             _member_marked = _member_id in marked_ids
             if working_holder_predicate(_member) and not _member_marked:
                 continue
-            _member_last = last_return_day.get(_member_id)
+            _member_last = _last_good_day.get(_member_id)
             if _member_last is None:
                 continue
             _member_reason = "read_incomplete" if _member_marked else "sync_failing"
