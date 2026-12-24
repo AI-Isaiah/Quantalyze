@@ -1803,7 +1803,7 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
   KEY_HAS_TRADING_PERMS: {
     title: "This key has trading permissions enabled.",
     cause:
-      "The exchange returned trading or order-placement scopes on this key. Quantalyze accepts read-only keys only, enforced at the database level.",
+      "The exchange reports that this key can do more than read: trading, placing orders, or another write right. Quantalyze accepts read-only keys only, enforced at the database level.",
     fix: [
       "Open your exchange API Management page and edit this key.",
       "Uncheck every permission except Read.",
@@ -1814,9 +1814,9 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
   },
 
   KEY_HAS_WITHDRAW_PERMS: {
-    title: "This key can withdraw funds.",
+    title: "This key can withdraw or transfer funds.",
     cause:
-      "We reject any key with withdrawal scope, even if read-only is also enabled. Defense-in-depth: a stolen key must never be able to move funds.",
+      "We reject any key with withdrawal or transfer scope, even if read-only is also enabled. Defense-in-depth: a stolen key must never be able to move funds.",
     fix: [
       "Regenerate the key with only Read enabled.",
       "Confirm every Withdrawal and Transfer scope is off.",
@@ -1905,7 +1905,7 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
   KEY_PROBE_FAILED: {
     title: "We could not check this key's permissions just now.",
     cause:
-      "The permission check against the exchange did not complete — a transient upstream issue, not a problem with your key. We fail closed when we cannot verify, so nothing was saved.",
+      "The permission check did not complete, or the exchange's answer did not say clearly what this key may do. That does not mean your key is wrong. We fail closed when we cannot verify, so nothing was saved.",
     fix: [
       "Try again in a moment.",
       "If it keeps failing, switch to a different exchange or use the contact form.",
@@ -2559,7 +2559,7 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
     // self-clearing window into a dead end on the wizard's last step.
     title: "We could not read the permission check's answer.",
     cause:
-      "The permission check we run just before publishing did answer, but in a shape we could not read — most often because a release of ours was mid-rollout when you pressed Submit. That usually clears within a few minutes. Nothing about your strategy was lost; it stays exactly where it is.",
+      "The permission check we run just before publishing did answer, but in a shape we could not read — most often because a release of ours was mid-rollout when you pressed Submit, or because the exchange's answer was not clear about what this key may do. That usually clears within a few minutes. Nothing about your strategy was lost; it stays exactly where it is.",
     fix: [
       "Wait a moment, then try again.",
       "If it is still happening after a few minutes, tell us — your draft is saved either way.",
@@ -2569,9 +2569,9 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
   },
 
   KEY_SCOPE_BROADENED: {
-    title: "Your key now has trading permissions.",
+    title: "This key can do more than read.",
     cause:
-      "When you connected this key it was read-only, but a fresh check at submit time shows it now has trade or withdraw scope on the exchange. Quantalyze accepts read-only keys only — we re-check just before publishing so a key edited in the exchange dashboard between Connect and Submit cannot slip through.",
+      "A fresh check at submit time shows that this key can trade, withdraw, transfer or otherwise write on the exchange. Quantalyze accepts read-only keys only — we re-check just before publishing so a key edited in the exchange dashboard between Connect and Submit cannot slip through.",
     fix: [
       "Open your exchange API Management page and edit this key.",
       "Uncheck every permission except Read, save, then come back here.",
@@ -7176,6 +7176,19 @@ export const CSV_PREVIEW_STEP_HEADINGS = {
     "Confirm we parsed your file correctly. Validation runs across every row in your file before you can continue.",
   continueLabel: "Submit strategy",
 } as const;
+
+/**
+ * What the preview step says about a file that passed. Keyed by the rule names
+ * `csv_validator.py` puts in `preview.info_rules`; a rule without an entry prints nothing.
+ */
+export const CSV_PREVIEW_NOTES: Readonly<Record<string, string>> = {
+  auto_normalized_percent_form:
+    "Your file lists returns in percent, so we divided every value by 100: 1.5 is read as 1.5%, not 150%. The rows below show the file as you uploaded it. If 1.5 means 150% in your file, go back and do not submit it.",
+  date_format_normalized:
+    "We changed the dates in your file to year-month-day. Check that the first and last day are right.",
+  daily_return_total_loss:
+    "We read at least one day in this file as a loss of 100% or more: -1 means -100%. If your file lists returns in percent, go back and divide them by 100. We accept such a day because a leveraged account can have one.",
+};
 
 /**
  * CsvSubmitStep.tsx user-visible chrome strings (heading, subtitle,

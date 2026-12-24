@@ -52,7 +52,9 @@ logger = logging.getLogger("quantalyze.analytics")
 # TypedDict would break the frozen sibling bodies. ``dict[str, object]``
 # carries the additive contract (bool keys + optional str scope_detail)
 # without touching them. Phase 167.1.2 (D-01) widened it the same way with an
-# optional ``account_id: str`` (see ``_with_account_id``).
+# optional ``account_id: str`` (see ``_with_account_id``). A write verdict also
+# carries ``write_rights: list[str]``, the rights AS THE VENUE NAMED THEM, so a
+# verdict can be checked against the raw answer (services/key_rights_sweep.py).
 PermissionDict = dict[str, object]
 
 
@@ -66,6 +68,19 @@ _FAIL_CLOSED: PermissionDict = {
     "withdraw": True,
     "probe_error": True,
 }
+
+
+def _unreadable(venue: str, why: str) -> PermissionDict:
+    """The venue answered, but the answer does not say clearly what the key may do.
+
+    Refused exactly like a failed probe (retryable, never cached, never worded as
+    "your key can trade"). ``unreadable`` tells the two apart for one reader only:
+    ``validate_key_permissions(stored_key=True)``, which must not turn an odd
+    answer into a verdict against a key that is already stored. ``why`` may carry
+    venue field NAMES or right names, never ids or credentials.
+    """
+    logger.warning("%s permission answer not readable: %s", venue, why)
+    return {**_FAIL_CLOSED, "unreadable": True}
 
 
 def _cache_ttl_seconds() -> int:
@@ -141,11 +156,34 @@ def _with_account_id(
 # ---------------------------------------------------------------------------
 
 
+# Every switch Binance documents that lets a key do more than read
+# (developers.binance.com, "Get API Key Permission", read 2026-12-23). None is
+# documented as optional, so each must be present and off.
+_BINANCE_TRADE_FLAGS: tuple[str, ...] = (
+    "enableSpotAndMarginTrading",
+    "enableMargin",
+    "enableFutures",
+    "enableVanillaOptions",
+    "enablePortfolioMarginTrading",
+    "enableFixApiTrade",
+)
+# Rights that move money out of the wallet they sit in.
+_BINANCE_MOVE_FLAGS: tuple[str, ...] = (
+    "enableWithdrawals",
+    "enableInternalTransfer",
+    "permitsUniversalTransfer",
+)
+# Documented fields that grant no write right, whatever their value.
+_BINANCE_HARMLESS_FIELDS: frozenset[str] = frozenset(
+    {"ipRestrict", "createTime", "enableReading", "enableFixReadOnly"}
+)
+
+
 async def detect_binance_permissions(exchange: ccxt.Exchange) -> PermissionDict:
-    """Binance: ``GET /sapi/v1/account/apiRestrictions`` returns booleans for
-    every scope. ``read`` is implicit — if we got back a non-error response,
-    the key can read. ``trade`` covers spot/margin OR futures; ``withdraw``
-    is the explicit withdrawal flag.
+    """Binance: ``GET /sapi/v1/account/apiRestrictions`` returns one boolean per
+    right. The key is read-only only when ``enableReading`` is on, every
+    documented write switch is present and off, and no switch we do not know is
+    on. A write switch that is on wins over anything unclear.
 
     On any error (network, auth, parse), we fail closed: scopes are unknown,
     treat as "trade and withdraw might be on" so the UI shows the badges as
@@ -160,28 +198,51 @@ async def detect_binance_permissions(exchange: ccxt.Exchange) -> PermissionDict:
         # default (otherwise a single network blip pins the UI for 15 min).
         return dict(_FAIL_CLOSED)
 
-    can_withdraw = bool(api_restrictions.get("enableWithdrawals", False))
-    can_trade = bool(
-        api_restrictions.get("enableSpotAndMarginTrading", False)
-        or api_restrictions.get("enableFutures", False)
-    )
-    return {
+    if not isinstance(api_restrictions, Mapping):
+        return _unreadable("Binance", "not an object")
+
+    can_withdraw = any(api_restrictions.get(f) is True for f in _BINANCE_MOVE_FLAGS)
+    can_trade = any(api_restrictions.get(f) is True for f in _BINANCE_TRADE_FLAGS)
+    if not can_withdraw and not can_trade:
+        write_flags = _BINANCE_MOVE_FLAGS + _BINANCE_TRADE_FLAGS
+        unclear = [f for f in write_flags if api_restrictions.get(f) is not False]
+        if api_restrictions.get("enableReading") is not True:
+            unclear.append("enableReading")
+        # A field we do not know: harmless when it is off, or when it is not a
+        # switch at all (a date, a label).
+        unclear += [
+            str(f)
+            for f, value in api_restrictions.items()
+            if f not in write_flags
+            and f not in _BINANCE_HARMLESS_FIELDS
+            and value is not False
+            and (isinstance(value, bool) or str(f).startswith(("enable", "permits")))
+        ]
+        if unclear:
+            return _unreadable("Binance", ", ".join(unclear))
+    perms: PermissionDict = {
         "read": True,
         "trade": can_trade,
         "withdraw": can_withdraw,
         "probe_error": False,
     }
+    if can_withdraw or can_trade:
+        perms["write_rights"] = [
+            f
+            for f in _BINANCE_MOVE_FLAGS + _BINANCE_TRADE_FLAGS
+            if api_restrictions.get(f) is True
+        ]
+    return perms
 
 
 async def detect_okx_permissions(exchange: ccxt.Exchange) -> PermissionDict:
-    """OKX: ``GET /api/v5/account/config`` returns a ``perm`` string like
-    ``read_only`` or ``read_only,trade``. Comma-separated scopes.
+    """OKX: ``GET /api/v5/account/config`` returns a comma-separated ``perm``
+    string. Documented values: ``read_only``, ``trade``, ``withdraw``
+    (okx.com/docs-v5, "Get account configuration", read 2026-12-23).
 
-    OKX's permission strings are inconsistent across account types —
-    sometimes ``permType`` is the field name, sometimes ``perm``. We try
-    both. If neither yields a parseable string but the call succeeded, we
-    fall back to "read but not trade/withdraw" because the balance fetch in
-    the legacy validator already proved at least read works.
+    The key is read-only only when ``read_only`` is the whole answer. A missing
+    or empty string, or a word we do not know, is unreadable and never a pass.
+    ``permType`` is an undocumented older spelling, read when it is present.
     """
     try:
         config = await exchange.private_get_account_config()
@@ -192,20 +253,31 @@ async def detect_okx_permissions(exchange: ccxt.Exchange) -> PermissionDict:
         # not silently mark a trading key as read-only.
         return dict(_FAIL_CLOSED)
 
-    data = config.get("data", [{}])
-    if isinstance(data, list) and len(data) > 0:
-        perm_str = (data[0].get("permType") or data[0].get("perm") or "").lower()
-    else:
-        perm_str = ""
+    data = config.get("data") if isinstance(config, Mapping) else None
+    entry = data[0] if isinstance(data, list) and data else None
+    fields = (
+        [entry.get("permType"), entry.get("perm")] if isinstance(entry, Mapping) else []
+    )
+    perm_str = ",".join(f for f in fields if isinstance(f, str) and f).lower()
 
     has_trade = "trade" in perm_str
     has_withdraw = "withdraw" in perm_str
+    if not has_trade and not has_withdraw:
+        rights = {right.strip() for right in perm_str.split(",")}
+        if rights != {"read_only"}:
+            return _unreadable("OKX", f"perm={perm_str!r}")
     perms: PermissionDict = {
         "read": True,
         "trade": has_trade,
         "withdraw": has_withdraw,
         "probe_error": False,
     }
+    if has_trade or has_withdraw:
+        perms["write_rights"] = [
+            right.strip()
+            for right in perm_str.split(",")
+            if "trade" in right or "withdraw" in right
+        ]
     return _with_account_id(perms, "okx", config)
 
 
@@ -231,6 +303,12 @@ async def detect_bybit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
     "readOnly supersedes permissions arrays" rule to withdraw detection
     after live testnet evidence falsified the original
     "read-only key returns Wallet=[]" assumption.
+
+    ``readOnly`` ``0`` is documented as "Read and Write"
+    (bybit-exchange.github.io/docs/v5/user/apikey-info, read 2026-12-23), so such
+    a key is never read-only, whichever rights it lists (Options, Derivatives,
+    Earn, ...) and even when it lists none. An answer without a ``0`` or ``1``
+    is unreadable: the arrays alone cannot tell a read right from a write right.
     """
     try:
         api_info = await exchange.private_get_v5_user_query_api()
@@ -238,8 +316,9 @@ async def detect_bybit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
         logger.warning("Bybit permission probe failed: %s", exc)
         return dict(_FAIL_CLOSED)
 
-    result = api_info.get("result", {})
-    permissions = result.get("permissions", {})
+    result = api_info.get("result") if isinstance(api_info, Mapping) else None
+    if not isinstance(result, Mapping):
+        return _unreadable("Bybit", "no result object")
 
     # Authoritative trade-capability flag. Bybit sets readOnly=1 only for
     # keys created via the dashboard's "Read-only" toggle. Bybit's V5 API
@@ -269,12 +348,16 @@ async def detect_bybit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
             api_info,
         )
 
-    # readOnly="0" path: the permissions arrays ARE authoritative.
+    if str(result.get("readOnly", "")) != "0":
+        return _unreadable("Bybit", "readOnly is neither 0 nor 1")
+
+    # readOnly="0" path: a read-write key. The arrays only decide what we call it.
+    permissions = result.get("permissions")
+    if not isinstance(permissions, Mapping):
+        permissions = {}
     has_withdraw = bool(permissions.get("Wallet"))
-    has_trade = bool(
-        permissions.get("ContractTrade")
-        or permissions.get("Spot")
-        or permissions.get("Exchange")
+    has_trade = not has_withdraw or any(
+        rights for name, rights in permissions.items() if name != "Wallet"
     )
     # Phase 167.1.2 (D-01): userID from this same response (never parentUid).
     return _with_account_id(
@@ -283,6 +366,8 @@ async def detect_bybit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
             "trade": has_trade,
             "withdraw": has_withdraw,
             "probe_error": False,
+            "write_rights": ["readOnly=0"]
+            + [str(name) for name, rights in permissions.items() if rights],
         },
         "bybit",
         api_info,
@@ -339,6 +424,17 @@ def _deribit_scope_present(tokens: list[str], name: str) -> bool:
     )
 
 
+def _deribit_scope_cannot_write(token: str) -> bool:
+    """True for a grant Deribit documents as harmless: any ``<area>:read`` or
+    ``<area>:none``, and the token settings that grant nothing
+    (docs.deribit.com/articles/access-scope, read 2026-12-23)."""
+    return (
+        token.endswith((":read", ":none"))
+        or token in ("connection", "mainaccount")
+        or token.startswith(("session:", "expires:", "ip:"))
+    )
+
+
 async def detect_deribit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
     """Deribit: ``public/auth`` (grant_type=client_credentials) returns a
     ``result.scope`` string of whitespace-joined grant tokens (e.g.
@@ -365,9 +461,8 @@ async def detect_deribit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
             }
         )
         result_obj = response.get("result", {}) if isinstance(response, dict) else {}
-        scope = (
-            str(result_obj.get("scope", "")) if isinstance(result_obj, dict) else ""
-        )
+        raw_scope = result_obj.get("scope") if isinstance(result_obj, dict) else None
+        scope = raw_scope if isinstance(raw_scope, str) else ""
     except Exception as exc:
         # Credential-redaction (PATTERNS §shared): a ccxt auth error can echo
         # client_id/client_secret. Scrub key:value shapes AND strip the literal
@@ -380,6 +475,8 @@ async def detect_deribit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
         return dict(_FAIL_CLOSED)
 
     tokens = scope.split()
+    if not tokens:
+        return _unreadable("Deribit", "no scope string")
 
     # 1. Any write grant → reject, naming the first offending token.
     for tok in tokens:
@@ -389,12 +486,19 @@ async def detect_deribit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
                 "trade": True,
                 "withdraw": False,
                 "probe_error": False,
+                "write_rights": [t for t in tokens if t.endswith(_WRITE_SCOPE_SUFFIXES)],
                 "scope_detail": (
                     f"key has write scope '{tok}' — create a read-only key"
                 ),
             }
 
-    # 2. Required read scopes must each be present BY NAME (suffix-tolerant).
+    # 2. Every other grant must be one we know cannot write. Before the required
+    # scopes: `account:<new word>` is an answer we cannot read, not a missing scope.
+    unknown = [tok for tok in tokens if not _deribit_scope_cannot_write(tok)]
+    if unknown:
+        return _unreadable("Deribit", f"unknown scope(s) {unknown}")
+
+    # 3. Required read scopes must each be present BY NAME (suffix-tolerant).
     for required in _DERIBIT_REQUIRED_SCOPES:
         if not _deribit_scope_present(tokens, required):
             return {
@@ -405,7 +509,7 @@ async def detect_deribit_permissions(exchange: ccxt.Exchange) -> PermissionDict:
                 "scope_detail": f"key is missing required scope '{required}'",
             }
 
-    # 3. Compliant read-only key.
+    # 4. Compliant read-only key.
     return {
         "read": True,
         "trade": False,

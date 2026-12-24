@@ -10,8 +10,8 @@
 -- recency pick, its RETURNS TABLE allow-list and its anon GRANT. This file adds
 -- only `strategy_verifications.created_at`, which the function's
 -- `ORDER BY sv.strategy_id, sv.created_at DESC` names as the RECENCY axis of
--- that pick. It is scaffold: the gate seeds exactly one verification per
--- strategy, so no arm in test_get_published_trust_signals.sql can be decided by
--- the ordering — but without the column the function cannot be CREATEd at all.
+-- that pick. It is scaffold: without the column the function cannot be CREATEd
+-- at all. The gate gives the published strategy an older row with another label,
+-- so its assertion 3 is decided by the ordering.
 ALTER TABLE public.strategy_verifications
   ADD COLUMN IF NOT EXISTS created_at TIMESTAMPTZ NOT NULL DEFAULT now();

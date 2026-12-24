@@ -126,7 +126,7 @@ def test_carryin_1_4_segmentwise_blend_no_exclusive_fill_on_offset_windows() -> 
 
 
 def test_carryin_2_shared_seam_list_curve_ledger_agree() -> None:
-    """A rotation fixture — key A ends (d0..d4), key B starts later (d10..d14), a
+    """A rotation fixture — key A departs (d0..d4), key B starts later (d10..d14), a
     genuine Seam with gap days d5..d9 between the windows.
 
     The compose result must be internally consistent:
@@ -146,7 +146,12 @@ def test_carryin_2_shared_seam_list_curve_ledger_agree() -> None:
     flows_by_key: dict[str, list[ExternalFlow]] = {"key-A": [], "key-B": []}
     anchors_by_key = {"key-A": 60_000.0, "key-B": 40_000.0}
 
-    payload = compose_allocator_equity(returns_by_key, flows_by_key, anchors_by_key)
+    payload = compose_allocator_equity(
+        returns_by_key,
+        flows_by_key,
+        anchors_by_key,
+        departed_end_by_key={"key-A": _iso(WINDOW_START + timedelta(days=4))},
+    )
 
     gap_days = {
         _iso(WINDOW_START + timedelta(days=off)) for off in range(5, 10)

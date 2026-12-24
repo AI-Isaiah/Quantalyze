@@ -257,7 +257,7 @@ describe("AdminPage queues past the 1000-row cap (Phase 277)", () => {
     const strategyCalls = pages.calls.filter((c) => c.table === "strategies");
     expect(strategyCalls.length).toBeGreaterThan(1);
     for (const call of strategyCalls) {
-      expect(call.select).toMatch(/^id, name, status, source, strategy_types, created_at, user_id, asset_class,/);
+      expect(call.select).toMatch(/^id, name, status, source, strategy_types, created_at, user_id, asset_class, review_version,/);
       expect(call.filters).toContainEqual(["eq", "status", "pending_review"]);
       expect(call.order).toEqual([
         ["created_at", false],

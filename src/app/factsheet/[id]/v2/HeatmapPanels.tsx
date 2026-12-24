@@ -243,7 +243,8 @@ export function DailyReturnsHeatmap() {
           Daily Returns Calendar
         </h3>
         <p className="text-micro text-text-muted">
-          one cell per trading day · color scale clamped to ±{(maxAbs * 100).toFixed(1)}% · hover or tap any cell for value
+          one cell per trading day · color scale clamped to ±{(maxAbs * 100).toFixed(1)}%
+          <span className="print:hidden"> · hover or tap any cell for value</span>
         </p>
       </header>
 

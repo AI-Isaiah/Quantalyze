@@ -40,7 +40,7 @@ export default async function AdminUsersPage() {
   // multi-role users; if we ever need more, the right answer is
   // pagination, not a larger limit.
   const USER_APP_ROLES_LIMIT = 500;
-  const [{ data: profiles }, { data: roleRows }] = await Promise.all([
+  const [{ data: profiles, error: profilesError }, { data: roleRows, error: rolesError }] = await Promise.all([
     admin
       .from("profiles")
       .select("id, display_name, company, email, is_admin, role, created_at")
@@ -51,6 +51,11 @@ export default async function AdminUsersPage() {
       .select("user_id, role")
       .limit(USER_APP_ROLES_LIMIT),
   ]);
+  // A failed read must not render as "No users found" or as users with no role.
+  if (profilesError || rolesError) {
+    console.error("[admin/users] query failed", { profilesError, rolesError });
+    throw new Error("users query failed");
+  }
   const atRoleLimit = (roleRows?.length ?? 0) >= USER_APP_ROLES_LIMIT;
 
   // Build a lookup map so the template doesn't need a per-row DB trip.

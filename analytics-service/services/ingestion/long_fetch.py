@@ -382,6 +382,7 @@ async def run_process_key_long_job(job: dict[str, Any]) -> "DispatchResult":
     # step=validate/finalize, which take the synchronous branches, not this one).
     # csv carries no broker credentials, so it is excluded.
     context = dict(metadata.get("context") or {})
+    stored_key = False
     if source != "csv" and ("api_key" not in context or "api_secret" not in context):
         from services.encryption import decrypt_credentials, get_kek
         from services.job_worker import _load_strategy_and_key
@@ -417,11 +418,13 @@ async def run_process_key_long_job(job: dict[str, Any]) -> "DispatchResult":
         context["api_secret"] = api_secret
         if passphrase:
             context["passphrase"] = passphrase
+        stored_key = True
 
     request = KeySubmissionRequest(
         flow_type=cast(FlowType, flow_type),
         source=cast(Source, source),
         context=context,
+        stored_key=stored_key,
     )
 
     adapter = get_adapter(source)
@@ -609,6 +612,16 @@ async def run_process_key_long_job(job: dict[str, Any]) -> "DispatchResult":
             outcome=DispatchOutcome.FAILED,
             error_message=f"validate failed: {_reject_code}",
             error_kind="permanent" if _is_permanent else "transient",
+        )
+
+    if stored_key and val.read_only is None:
+        # The venue's permission answer could not be read. The stored key is kept
+        # (services/exchange.py, `stored_key`), but its rights are unverified.
+        log.warning(
+            "process_key_long.stored_key_rights_not_verified",
+            source=source,
+            verification_id=verification_id,
+            correlation_id=correlation_id,
         )
 
     supabase.rpc(

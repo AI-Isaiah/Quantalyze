@@ -848,8 +848,8 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
     render(<AllocatorMatchQueue allocatorId={ALLOCATOR_ID} />);
     await screen.findByRole("heading", { name: /Demo Allocator/i });
 
-    fireEvent.click(screen.getByRole("button", { name: "KEEP" }));
-    fireEvent.click(screen.getByRole("button", { name: "SKIP" }));
+    fireEvent.click(screen.getByRole("button", { name: "Keep" }));
+    fireEvent.click(screen.getByRole("button", { name: "Skip" }));
     for (const button of screen.getAllByRole("button", { name: /Send intro/i })) {
       if (button.tagName === "BUTTON") fireEvent.click(button);
     }
@@ -970,7 +970,7 @@ describe("<AllocatorMatchQueue> — N-MATCH read-only below md", () => {
     expect(sendClasses).toContain("hidden");
     expect(sendClasses).toContain("md:inline-flex");
 
-    const bar = screen.getByRole("button", { name: "KEEP" }).parentElement;
+    const bar = screen.getByRole("button", { name: "Keep" }).parentElement;
     expect(bar).not.toBeNull();
     const barClasses = bar!.className.split(/\s+/);
     expect(barClasses).toContain("hidden");
