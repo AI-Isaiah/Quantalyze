@@ -65,7 +65,7 @@
 # .limit(1). First commit carrying HOLDINGS_ROW_CAP: a953d5b5b (Phase 167.1.2). The other five
 # named candidates were defects, fixed by plans 277-08, 277-09 and 277-15: fixed, never ledgered.
 #
-# ENTRY_COUNT: 83
+# ENTRY_COUNT: 84
 ts	src/app/(dashboard)/admin/deletion-requests/page.tsx	profiles	AdminDeletionRequestsPage	1	IN	# id list = user_id of the rows of a .limit(200) read of data_deletion_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	profiles	AdminIntrosPage	1	IN	# id list = allocator ids of the rows of a .limit(200) read of contact_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	strategies	AdminIntrosPage	1	IN	# id list = strategy_id and replacement_for of the same .limit(200) read; strategies.id is the primary key
@@ -77,6 +77,7 @@ ts	src/app/(dashboard)/admin/users/[id]/page.tsx	user_app_roles	AdminUserDetailP
 ts	src/app/(dashboard)/admin/users/[id]/page.tsx	profiles	AdminUserDetailPage	2	IN	# id list = granted_by of one user's role rows (at most the closed role set); profiles.id is the primary key
 ts	src/app/(dashboard)/allocations/lib/watchlist-read.ts	user_favorites	getFavoritesWithStrategies	1	PS	# one allocator's own favourites, each an explicit user action; no time-driven writer
 ts	src/app/(dashboard)/allocations/lib/watchlist-read.ts	portfolios	getOptimizerPrefetch	1	PS	# one user's own portfolios, created by that user; no time-driven writer
+ts	src/app/(dashboard)/allocations/lib/watchlist-read.ts	strategies	getOptimizerPrefetch	1	IN	# id list = the stored optimizer suggestions, at most 5 (find_improvement_candidates returns [:5]); strategies.id is the primary key
 ts	src/app/(dashboard)/compare/page.tsx	strategies	ComparePage	1	IN	# id list sliced to COMPARE_MAX_ITEMS = 4; strategies.id is the primary key
 ts	src/app/(dashboard)/recommendations/page.tsx	strategy_analytics	RecommendationsPage	1	IN	# strategy_id list = the rows of the match RPC, one batch of TOP_N_CANDIDATES = 30; strategy_analytics_strategy_id_key is unique
 ts	src/app/(dashboard)/recommendations/page.tsx	strategies	RecommendationsPage	1	IN	# id list = the same RPC rows (at most 30); strategies.id is the primary key

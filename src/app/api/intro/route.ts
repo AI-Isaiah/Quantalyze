@@ -97,11 +97,18 @@ export async function POST(req: NextRequest) {
 
   // Verify the user has an allocator role before allowing intro requests. The
   // insert below runs on the admin client, so no row policy repeats this check.
-  const { data: profile } = await supabase
+  const { data: profile, error: profileError } = await supabase
     .from("profiles")
     .select("role")
     .eq("id", user.id)
-    .single();
+    .maybeSingle();
+  if (profileError) {
+    captureToSentry(
+      new Error(`profiles role read failed: ${profileError.code} ${profileError.message}`),
+      { tags: { area: "intro", stage: "role-read" } },
+    );
+    return NextResponse.json({ error: "Profile lookup failed" }, { status: 503 });
+  }
 
   if (!profile || (profile.role !== "allocator" && profile.role !== "both")) {
     return NextResponse.json(

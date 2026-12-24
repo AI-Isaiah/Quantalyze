@@ -590,7 +590,7 @@ function TimelineRow({
         {/* From → To */}
         <td className="px-4 py-3">
           <div className="flex items-center gap-2.5">
-            {originalStrategy ? (
+            {originalStrategy && !originalStrategy.closed ? (
               <a
                 href={buildFactsheetHref(originalStrategy.id, { key: "allocations" })}
                 onClick={(e) => e.stopPropagation()}
@@ -604,7 +604,7 @@ function TimelineRow({
                 className="text-fixed-12"
                 style={{ color: "var(--color-text-muted)" }}
               >
-                {"—"}
+                {originalStrategy?.name ?? "—"}
               </span>
             )}
             <span
@@ -614,7 +614,7 @@ function TimelineRow({
             >
               {"›"}
             </span>
-            {replacementStrategy ? (
+            {replacementStrategy && !replacementStrategy.closed ? (
               <a
                 href={buildFactsheetHref(replacementStrategy.id, { key: "allocations" })}
                 onClick={(e) => e.stopPropagation()}
@@ -628,7 +628,7 @@ function TimelineRow({
                 className="text-fixed-13 font-medium"
                 style={{ color: "var(--color-text-primary)" }}
               >
-                {"—"}
+                {replacementStrategy?.name ?? "—"}
               </span>
             )}
           </div>

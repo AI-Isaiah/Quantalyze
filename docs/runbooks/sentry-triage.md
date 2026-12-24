@@ -81,6 +81,7 @@ by `src/lib/founder-alert.ts`.
 | `deletion_request` | Handle the account deletion (`/admin/deletion-requests`) |
 | `strategy_submitted` | Review the strategy (`/admin`) |
 | `intro_request` | Act on the introduction (`/admin/intros`) |
+| `intro_accepted` | Connect the allocator and the manager, then press "Mark complete" (`/admin`, filter "Intro made") |
 | `process_key_error_rate` | Investigate the `/api/process-key` errors |
 | `process_key_error_rate_warn` | Watch the `/api/process-key` error rate |
 | `process_key_failed` | Find out why the attempt failed: `flow_type`, `status` and `code` are in the event |

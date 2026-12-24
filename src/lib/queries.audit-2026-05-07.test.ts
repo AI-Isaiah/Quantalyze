@@ -491,6 +491,8 @@ describe("getMyAllocationDashboard — audit-2026-05-07 G8.A.2 (P35) follow-up: 
     // Tier-aware redaction: codename surfaces, raw name does NOT.
     expect(outcome.replacement_strategy?.name).toBe("Pulsar");
     expect(outcome.replacement_strategy?.name).not.toBe("Leaked Manager Name");
+    // 311: its factsheet is a 404 for this viewer, so the widget must not link it.
+    expect(outcome.replacement_strategy?.closed).toBe(true);
     expect(outcome.match_decision?.original_strategy.name).toBe("Vega");
     expect(outcome.match_decision?.original_strategy.name).not.toBe(
       "Original Leaked Name",
