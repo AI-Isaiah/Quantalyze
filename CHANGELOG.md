@@ -20,7 +20,7 @@ Phase 293 BOOKPERF of milestone v1.25 PORTFOLIO (PERF-01, PERF-02, PERF-03, EXPO
 
 ### Fixed
 - **The return beside the equity curve is a return.** It divided the last account level of the period by the first, so a deposit read as a gain and a withdrawal as a loss.
-- **A loss on the first day of a range counts as a drawdown.** `drawdowns()` started its peak at the first day's close, so a range that opened with a loss read too shallow, or 0. This moves the drawdown figures, the underwater chart and the Worst 10 table of any factsheet range, share page, benchmark column or Scenario blend that opens on a loss, on every venue. The factsheet cache key moves with it (v36 to v40), so no page mixes the two rules.
+- **A loss on the first day of a range counts as a drawdown.** `drawdowns()` started its peak at the first day's close, so a range that opened with a loss read too shallow, or 0. This moves the drawdown figures, the underwater chart and the Worst 10 table of any factsheet range, share page, benchmark column or Scenario blend that opens on a loss, on every venue, by at most the size of that loss. A strategy's headline Max DD does not move: it is the stored figure, and the analytics service already counts the first day. The factsheet cache key moves with it (v36 to v40), so no page mixes the two rules.
 - Defects found in review before release, which never ran:
   - The table's Total could print last year's return under a day in the new year.
   - A glance YTD TWR of `—` gave no reason.
