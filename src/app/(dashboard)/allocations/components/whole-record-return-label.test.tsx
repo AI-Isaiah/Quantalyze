@@ -49,6 +49,9 @@ describe("the glance's return", () => {
         holdingsSummary={[]}
         allKeysStale={false}
         noteBelow={false}
+        aum={null}
+        derivedCurveComputedAt={null}
+        strategyRows={null}
       />,
     );
   const cell = () => screen.getByTestId("glance-ytd").parentElement!.textContent!.replace(/\u00a0/g, " ");

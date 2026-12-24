@@ -32,6 +32,7 @@ import base64
 import io
 import logging
 from datetime import datetime, timezone
+from functools import partial
 from typing import Any
 
 from services.csv_fault import report_csv_internal_fault
@@ -144,9 +145,22 @@ class CsvAdapter:
                 debug_context=None,
             )
 
+        # Phase 315: a unit we do not know is refused, never read as "none stated".
+        return_unit = req.context.get("return_unit")
+        if return_unit is not None and return_unit not in csv_validator.RETURN_UNITS:
+            return ValidationResult(
+                valid=False,
+                read_only=None,
+                error_code="CSV_FORMAT_UNSUPPORTED",
+                human_message="return_unit must be decimal or percent.",
+                debug_context=None,
+            )
+
         try:
             # Off the event loop (T-170.1-51): see services/csv_offload.py.
-            envelope = await run_csv_validation(csv_validator.validate_csv, raw_bytes, fmt)
+            envelope = await run_csv_validation(
+                partial(csv_validator.validate_csv, return_unit=return_unit), raw_bytes, fmt
+            )
         except Exception as exc:  # noqa: BLE001 — classified, never echoed
             # `validate_csv` is contracted to return an envelope for any file
             # content (`tests/test_csv_never_raises_170_1.py` pins that over a

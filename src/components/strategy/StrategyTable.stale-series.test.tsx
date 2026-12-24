@@ -259,7 +259,7 @@ describe("CLAR-02 stale ranking (SC-3): a stale best-Sharpe row does not rank as
     expect(chip.className).toContain("bg-warning-bg");
     expect(chip.className).toContain("border-warning-border");
     expect(chip.getAttribute("title")).toBe(
-      "The newest return day is 30 days old. Strategies with data older than 7 days are listed after current ones.",
+      "The newest day of data is 30 days old. Strategies with data older than 7 days are listed after current ones.",
     );
     expect(within(rowOf(NAME_CURRENT_A)).queryByText(/^Data from/)).toBeNull();
     expect(within(rowOf(NAME_CURRENT_B)).queryByText(/^Data from/)).toBeNull();
@@ -274,6 +274,29 @@ describe("CLAR-02 stale ranking (SC-3): a stale best-Sharpe row does not rank as
     }
     mount(rows);
     expect(rowNames()[0]).not.toBe(NAME_DORMANT);
+  });
+});
+
+// --- Phase 302: days measured without a return row ------------------------
+
+describe("302 a stated small-balance day keeps a row current", () => {
+  it("ranks a row whose last return is 30 days old but which was measured yesterday, with no chip", () => {
+    mount([makeRow(ID_DORMANT, NAME_DORMANT, { ...dormant().analytics, covered_through: daysAgo(1) }), currentA()]);
+    expect(rankCellText(NAME_DORMANT)).toBe("#1");
+    expect(within(rowOf(NAME_DORMANT)).queryByText(/^Data from/)).toBeNull();
+    expect(rowOf(NAME_DORMANT).textContent).not.toMatch(/(Track record|Data) ends/);
+  });
+
+  it("once the stated days stop, the row is stale and the chip dates the last covered day", () => {
+    mount([makeRow(ID_DORMANT, NAME_DORMANT, { ...dormant().analytics, covered_through: daysAgo(11) }), currentA()]);
+    expect(rankCellText(NAME_DORMANT)).not.toContain("#");
+    expect(within(rowOf(NAME_DORMANT)).getByText("Data from Oct 28, 2026").getAttribute("title")).toContain(
+      "is 11 days old",
+    );
+    // The Track cell ends the record at the last RETURN, 30 days ago, so the badge must not call
+    // the covered day the record's end.
+    expect(rowOf(NAME_DORMANT).textContent).toContain("Data ends 11d ago");
+    expect(rowOf(NAME_DORMANT).textContent).not.toContain("Track record ends");
   });
 });
 

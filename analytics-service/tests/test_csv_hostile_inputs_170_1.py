@@ -282,7 +282,7 @@ def test_route_never_echoes_or_logs_an_unexpected_exception_text(
     `validate_csv`, the client body and the log carry no exception text."""
     raw = _csv("daily_returns")
 
-    def boom(_raw: bytes, _fmt: str):
+    def boom(_raw: bytes, _fmt: str, return_unit: str | None = None):
         raise exc_type(f"could not convert string to float: '{MARKER}'")
 
     with patch("routers.csv.validate_csv", boom), caplog.at_level(logging.DEBUG):
@@ -352,7 +352,7 @@ async def test_adapter_never_echoes_or_logs_an_unexpected_exception_text(
     from services import csv_validator
     from services.ingestion.csv_adapter import CsvAdapter
 
-    def boom(_raw: bytes, _fmt: str):
+    def boom(_raw: bytes, _fmt: str, return_unit: str | None = None):
         raise exc_type(f"invalid literal for int() with base 10: '{MARKER}'")
 
     with patch.object(csv_validator, "validate_csv", boom), caplog.at_level(logging.DEBUG):
@@ -461,7 +461,7 @@ def test_process_key_validate_only_unexpected_exception_is_an_envelope_not_a_bod
     on this path: a bodyless 500 whose server-side traceback carries the cell."""
     from services import csv_validator
 
-    def boom(_raw: bytes, _fmt: str):
+    def boom(_raw: bytes, _fmt: str, return_unit: str | None = None):
         raise TypeError(f"could not convert string to float: '{MARKER}'")
 
     with patch.object(csv_validator, "validate_csv", boom), caplog.at_level(logging.DEBUG):

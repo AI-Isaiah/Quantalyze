@@ -715,6 +715,12 @@ export const ALLOWLIST: Allowlist = {
       reason: "Form validation message (`{error}`), a sentence, not a figure.",
     },
   },
+  "src/app/(dashboard)/allocations/components/AumByStrategyTable.tsx": {
+    R6: {
+      count: 1,
+      reason: "`printedDollars` rounds a dollar amount to whole dollars as a NUMBER, to sum the printed rows against the printed Total; it prints nothing (the figures print through formatUsd).",
+    },
+  },
   "src/app/(dashboard)/allocations/components/MandateQuickSetCard.tsx": {
     R5: {
       count: 2,

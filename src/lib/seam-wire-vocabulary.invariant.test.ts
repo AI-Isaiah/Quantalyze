@@ -217,6 +217,7 @@ describe("[140.5-05 / SEAMPROSE-08] the populations are real (a scanner that mat
     // anyway; the agreement half below still checks its roster.
     expect(WIZARD_CLIENT_FILES).toEqual([
       `${WIZARD_STEPS_DIR}/ConnectKeyStep.tsx`,
+      `${WIZARD_STEPS_DIR}/CsvPreviewStep.tsx`, // Phase 315: reads the file again in the stated unit
       `${WIZARD_STEPS_DIR}/CsvSubmitStep.tsx`,
       `${WIZARD_STEPS_DIR}/CsvUploadStep.tsx`,
       `${WIZARD_STEPS_DIR}/MultiKeyConnectStep.tsx`,

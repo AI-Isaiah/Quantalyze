@@ -59,6 +59,10 @@ import {
 // Phase 169 review round 1 IN-04: the balance is an amount, so it renders
 // through the ONE money module in whole dollars (DESIGN.md Currency row).
 import { formatUsd } from "@/lib/dollar-validation";
+import { readKeyTerminals, type KeyTerminal } from "@/lib/aum-breakdown";
+import { equityHistoryReadiness } from "@/lib/equity-history-readiness";
+import { captureToSentry } from "@/lib/sentry-capture";
+import { formatDay } from "@/lib/utils";
 import { venueLabel } from "@/lib/display-labels";
 import type { Role } from "@/lib/types";
 import type { KeyFeed } from "@/lib/key-feeds";
@@ -225,7 +229,7 @@ const EXCHANGE_TAGS: Record<
 > = {
   binance: { label: "BNB", bg: "#FEF3C7", fg: "#92400E" },
   okx: { label: "OKX", bg: "#1F2937", fg: "#F9FAFB" },
-  bybit: { label: "BYB", bg: "#FFE4D6", fg: "#C2410C" },
+  bybit: { label: "BYB", bg: "#FFE4D6", fg: "#9A3412" }, // orange-800: 6.03:1 on its bg (orange-700 was 4.27:1, an axe color-contrast fail found by 289-07)
   kraken: { label: "KRK", bg: "#EDE9FE", fg: "#5B21B6" },
   deribit: { label: "DRB", bg: "#DBEAFE", fg: "#1E3A8A" },
   coinbase: { label: "CBS", bg: "#DBEAFE", fg: "#1D4ED8" },
@@ -282,11 +286,17 @@ function formatRelative(iso: string | null): string {
  * working key. A group with no live key has no bearer, so none of its rows
  * shows a balance.
  *
+ * Phase 289 (WR-02): when the stored AUM terminals are known, a key HOLDING a terminal
+ * ranks before every other key of its group, so the row that prints a balance is the
+ * row whose terminal the compose counts (S2 prints that same figure). With no terminals
+ * the order above is unchanged.
+ *
  * Returns the bearer per group; `groupOf` maps a key to its group.
  */
 function balanceBearers(
   activeKeys: readonly ExchangeConnection[],
   identity: ReadonlyMap<string, string | null>,
+  terminalById: ReadonlyMap<string, unknown>,
 ): {
   groupOf: (key: ExchangeConnection) => string;
   bearerByGroup: Map<string, ExchangeConnection>;
@@ -309,7 +319,8 @@ function balanceBearers(
         k.account_balance_native !== null)
     );
   }
-  const rank = (k: ExchangeConnection): [number, number, number, string] => [
+  const rank = (k: ExchangeConnection): [number, number, number, number, string] => [
+    terminalById.has(k.id) ? 0 : 1,
     isWorkingHolder(k) ? 0 : 1,
     hasBalance(k) ? 0 : 1,
     isMarked(k) ? 1 : 0,
@@ -320,7 +331,8 @@ function balanceBearers(
     if (ra[0] !== rb[0]) return ra[0] < rb[0];
     if (ra[1] !== rb[1]) return ra[1] < rb[1];
     if (ra[2] !== rb[2]) return ra[2] < rb[2];
-    return ra[3] < rb[3];
+    if (ra[3] !== rb[3]) return ra[3] < rb[3];
+    return ra[4] < rb[4];
   };
   const bearerByGroup = new Map<string, ExchangeConnection>();
   for (const k of activeKeys) {
@@ -343,7 +355,15 @@ function balanceBearers(
  * never one computed from the viewer's clock, and without it the card renders
  * the unpriced form rather than guess one. No balance read at all is `—`.
  */
-function balanceSegment(key: ExchangeConnection): ReactNode {
+function balanceSegment(
+  key: ExchangeConnection,
+  terminal?: KeyTerminal,
+  offBook = false,
+): ReactNode {
+  // Phase 289 plan 13 (q4-dash, founder 2026-12-21): a live key the trusted stored book does
+  // not hold a terminal for reads `Balance —`, never an api_keys figure the book does not
+  // hold (an MT5 USD key outside the book showed one that disagreed with it, FIND-01).
+  if (offBook && terminal === undefined) return " · Balance —";
   const unit = parseReturnsUnit(key.account_currency);
   // The worker writes `account_balance_native` ONLY for a native account (a
   // USD-family account stores its code alone and keeps `account_balance_usdt`),
@@ -352,6 +372,15 @@ function balanceSegment(key: ExchangeConnection): ReactNode {
   // balance (USD, or a native key before its first balance) falls through to
   // today's expression, which reads `—` while `account_balance_usdt` is null.
   if (unit === null || key.account_balance_native === null) {
+    // Phase 289 plan 11 (BAUM-04; 288 S9): a USD-family key that holds a terminal
+    // in the stored curve prints that terminal, the same figure S2 prints as its
+    // Capital, so the list balance cannot disagree with the key's contribution.
+    // The day is the reading's own day; a terminal with none prints no as-of half.
+    if (terminal !== undefined) {
+      return ` · Balance ${formatUsd(terminal.levelUsd)}${
+        terminal.readingDay === null ? "" : ` · as of ${formatDay(terminal.readingDay)}`
+      }`;
+    }
     return ` · Balance ${formatUsd(key.account_balance_usdt)}`;
   }
   const native = nativeAmount(key.account_balance_native, unit);
@@ -374,6 +403,54 @@ function balanceSegment(key: ExchangeConnection): ReactNode {
       {` · Balance ${native} · ≈ ${formatUsd(key.account_balance_usdt)} at ${formatCloseDay(closeDate)} close`}
     </span>
   );
+}
+
+/**
+ * Phase 289 plan 11 (BAUM-05; 288 S9): the sentence that names the basis a key is
+ * counted in AUM on, under the key's venue line. It prints only on a row that shows
+ * the key's balance and holds a terminal. The basis is the terminal's stored token:
+ * `account_equity` reads muted, `wallet_only` reads amber and names its day. A basis
+ * that is not recorded (null: a payload written before the token, an OKX read under an
+ * option-value refusal, a native key re-anchored by the compose) prints NOTHING, never
+ * the account-equity sentence (orchestrator amendment 2026-12-20, SF-02).
+ */
+function aumBasisLine(terminal: KeyTerminal): ReactNode {
+  if (terminal.basis === "account_equity") {
+    return (
+      <p data-testid="key-aum-basis" className="text-xs text-text-secondary mt-0.5">
+        Counted in AUM as account equity: balance plus open profit and loss.
+      </p>
+    );
+  }
+  if (terminal.basis === "wallet_only" && terminal.readingDay !== null) {
+    return (
+      <p data-testid="key-aum-basis" className="text-xs text-warning mt-0.5">
+        {`Counted in AUM as wallet balance only: open profit and loss could not be read on ${formatDay(terminal.readingDay)}.`}
+      </p>
+    );
+  }
+  return null;
+}
+
+/**
+ * Phase 289 plan 11 (T-289-22): the owner's own stored curve row, three JSON paths
+ * only, so the curve body never reaches the browser. Owner RLS (allocator_id =
+ * auth.uid()) scopes it to the caller, as the key_inputs read in the component relies
+ * on. A module-level function, so the unbounded-select census keys of the component's
+ * own read do not move. Throws on an error; the caller degrades to the shipped segment.
+ */
+async function readOwnKeyTerminals(
+  client: ReturnType<typeof createClient>,
+): Promise<unknown> {
+  const { data, error } = await client
+    .from("allocator_equity_derived")
+    .select(
+      "version:payload->version, is_trustworthy:payload->is_trustworthy, key_terminals:payload->key_terminals",
+    )
+    .eq("kind", "equity_curve")
+    .maybeSingle();
+  if (error) throw error;
+  return data;
 }
 
 const SYNC_FAILED_HELPER =
@@ -740,6 +817,66 @@ export function AllocatorExchangeManager({
   // re-validation, not a retry of the stored one.
   const [updatingKeyId, setUpdatingKeyId] = useState<string | null>(null);
   const [, startTransition] = useTransition();
+  // Phase 289 plan 11 (BAUM-04, BAUM-05): the per-key terminals of the stored curve,
+  // read once on mount. `readKeyTerminals` is the one reader S1 and S2 use: it keeps
+  // a terminal only from a version 2 trustworthy row, for a key the owner holds. On
+  // any failure the map stays empty, so every row takes the shipped segment (OI-7).
+  const [terminalById, setTerminalById] = useState<ReadonlyMap<string, KeyTerminal>>(
+    () => new Map(),
+  );
+  // Phase 289 plan 13 (q4-dash; SR4-M1): the ids of the keys that were live when a trusted v2
+  // terminal list was read for a ready book. Only such a key with no terminal is known to be
+  // outside the book. The compose counts every key of the allocator that `isLiveKey` names (the
+  // one eligibility predicate), and a manager has no book at all, so no per-key allocation read
+  // is needed. A key that appears, or turns live, after the read is not in the set and keeps
+  // the shipped segment. Empty on a failed, untrusted or pre-289 read, so those keep the
+  // shipped segment too (OI-7).
+  const [offBookEligible, setOffBookEligible] = useState<ReadonlySet<string>>(
+    () => new Set(),
+  );
+  const mountKeysRef = useRef(keys);
+  useEffect(() => {
+    // A manager has no allocator book, so there is no curve to read.
+    if (!isAllocatorRole) return;
+    // WR-03: S1 and S2 show terminals only when `equityHistoryReadiness` says `ready`, so
+    // while an account's identity is still unknown (the book reads `rebuilding`) every row
+    // keeps the shipped segment here too, and Profile never says "Counted in AUM" for a
+    // book My allocation withholds. The series argument only has to be present: this
+    // reads the key-list half of the check, and the trusted row is gated by the reader.
+    if (
+      equityHistoryReadiness(mountKeysRef.current, { curve: [], returns: [] }).state !==
+      "ready"
+    ) {
+      return;
+    }
+    let cancelled = false;
+    (async () => {
+      try {
+        const row = await readOwnKeyTerminals(createClient());
+        if (cancelled) return;
+        const terminals = readKeyTerminals(row, mountKeysRef.current);
+        setTerminalById(new Map((terminals ?? []).map((t) => [t.apiKeyId, t])));
+        setOffBookEligible(
+          terminals === null
+            ? new Set()
+            : new Set(mountKeysRef.current.filter(isLiveKey).map((k) => k.id)),
+        );
+      } catch (err) {
+        // Counts and the op tag only: no key id, label or amount.
+        const code = (err as { code?: unknown } | null)?.code;
+        console.error("[AllocatorExchangeManager] key-terminal read failed", {
+          code: typeof code === "string" ? code : undefined,
+        });
+        captureToSentry(new Error("[AllocatorExchangeManager] key-terminal read failed"), {
+          tags: { op: "readOwnKeyTerminals" },
+          level: "warning",
+        });
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAllocatorRole]);
   // Plan 09: each key's first and last csv_daily_returns day, read through the
   // owner's own client (policy csv_daily_returns_allocator_owner_select), and
   // what a departed key's history is measured from: a usable anchor, no
@@ -1686,7 +1823,7 @@ export function AllocatorExchangeManager({
   const connectedCount = liveKeys.length;
   // WR-02 / SFH-04, founder D-74: one row per exchange account (the D-16(a)
   // identity above) carries its balance.
-  const { groupOf, bearerByGroup } = balanceBearers(activeKeys, identity);
+  const { groupOf, bearerByGroup } = balanceBearers(activeKeys, identity, terminalById);
 
   // DOGFOOD-2: only assert an active allocation when holdings actually back it.
   // When keys are connected but allocator_holdings is empty, show an honest
@@ -1771,6 +1908,9 @@ export function AllocatorExchangeManager({
               // (last_sync_at is the trades cursor).
               const bearer = bearerByGroup.get(groupOf(key));
               const showBalance = bearer?.id === key.id;
+              // Phase 289 plan 11: a departed key never shows a balance, so a
+              // terminal it holds is not read here either (the bearer is always live).
+              const terminal = isLiveKey(key) ? terminalById.get(key.id) : undefined;
               const balanceElsewhere =
                 bearer !== undefined && bearer.id !== key.id ? bearer : null;
               return (
@@ -1804,8 +1944,13 @@ export function AllocatorExchangeManager({
                     </p>
                     <p className="text-fixed-10 text-text-muted uppercase tracking-wider mt-0.5">
                       {venueLabel(key.exchange)} · Read-only
-                      {showBalance ? balanceSegment(key) : null}
+                      {showBalance
+                        ? balanceSegment(key, terminal, offBookEligible.has(key.id) && isLiveKey(key))
+                        : null}
                     </p>
+                    {showBalance && terminal !== undefined
+                      ? aumBasisLine(terminal)
+                      : null}
                     {/* Founder D-74: this account's balance is on another
                         row; say which, in the muted caption tone. */}
                     {balanceElsewhere ? (

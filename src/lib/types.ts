@@ -384,6 +384,20 @@ export interface StrategyAnalytics {
    */
   series_end?: string | null;
   /**
+   * Phase 302 plan 04 — NOT a column. The last day the strategy was MEASURED, set by
+   * `shapeRowAnalytics` only when it is later than `series_end`: a day on a near-empty account
+   * has no return row and is stated in `data_quality_flags.tiny_base_days`. The freshness labels
+   * read `covered_through ?? series_end`; everything that measures the record reads `series_end`.
+   */
+  covered_through?: string | null;
+  /**
+   * Phase 302 plan 04 — NOT columns. The last element of `tiny_base_days` in the live flags and
+   * in the last success's snapshot, projected by the ranked-list embed. Inputs of
+   * `covered_through`; `shapeRowAnalytics` drops both.
+   */
+  last_stated_day?: string | null;
+  last_success_last_stated_day?: string | null;
+  /**
    * Phase 194 plan 06 (D-15) — NOT a column. The date of the FIRST point of
    * `returns_series`, projected as `series_start:returns_series->0->>date` by the
    * ranked-list embed and derived by `shapeRowAnalytics` on the owner path. With

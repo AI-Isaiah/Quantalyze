@@ -257,7 +257,7 @@ function findCapture(step: string) {
 // ── Import after all mocks are set up ─────────────────────────────────────
 
 import { POST } from "@/app/api/strategies/csv-finalize/route";
-import { parseDailyReturnsSeries } from "@/app/api/strategies/csv-finalize/route";
+import { parseDailyReturnsSeries } from "@/lib/csv-series";
 import { parseCsvMetadata } from "@/app/api/strategies/csv-finalize/route";
 
 // ══════════════════════════════════════════════════════════════════════════
@@ -1153,7 +1153,7 @@ describe("NEW-C14-09: daily_return magnitude > 10 → 400", () => {
     expect(result.ok).toBe(false);
     if (!result.ok) {
       expect(result.code).toBe("CSV_INVALID_FORMAT");
-      expect(result.message).toContain("non-physical");
+      expect(result.message).toContain("We accept at most +1000% in one day");
     }
   });
 
@@ -1252,8 +1252,8 @@ describe("R7 (146.2-06): date lower bound mirrors the fold's DATE '1900-01-01' f
     ).toBe(false);
     if (!result.ok) {
       expect(result.code).toBe("CSV_INVALID_FORMAT");
-      // Row-indexed, same register as the future-date arm it mirrors.
-      expect(result.message).toContain("daily_returns_series[1].date");
+      // The day is what a manager can look up in the file; the index stays for us.
+      expect(result.message).toContain("1899-12-31");
       expect(result.message).toContain("1900-01-01");
       expect(result.debug_context).toMatchObject({ row: 1, date: "1899-12-31" });
     }

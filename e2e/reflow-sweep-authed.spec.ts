@@ -53,6 +53,7 @@ import { test, expect } from "./helpers/hydration-guard";
 import {
   seedTestAllocator,
   seedStrategyWithHistory,
+  seedAumBreakdownBook,
   cleanupStrategiesByNamePrefix,
   insertApiKeyViaRpc,
 } from "./helpers/seed-test-project";
@@ -224,6 +225,55 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — authed", () => {
     });
   }
 });
+
+// Phase 289 plan 07 (BAUM-03; 288 Responsive and accessibility) — /allocations with S2
+// "AUM by strategy" on screen, for a ONE-strategy and a SEVERAL-strategy book, at the three
+// supported widths. A separate describe per fixture with its own seeded allocator, so the
+// keys and the stored curve it owns cannot change what the sweep above sees (a bare allocator
+// there renders the honest-empty card). Each row is anchored on the visible `AUM by strategy`
+// heading, which renders only when the stored curve is trustworthy and carries terminals, so a
+// login redirect, the empty card or a pre-289 payload fails loud instead of measuring nothing.
+// assertNoReflow measures `#main-content` as well as the document: S2's table sits in
+// ResponsiveTable and scrolls inside its own region, never the page.
+const AUM_BREAKDOWN_FIXTURES: { name: "one-strategy" | "several-strategy"; keyCount: 1 | 3 }[] = [
+  { name: "one-strategy", keyCount: 1 },
+  { name: "several-strategy", keyCount: 3 },
+];
+
+for (const fixture of AUM_BREAKDOWN_FIXTURES) {
+  test.describe(`reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — /allocations AUM by strategy, ${fixture.name}`, () => {
+    test.skip(
+      !HAS_SEED_ENV,
+      "reflow-sweep-authed (AUM by strategy): seed-helper env vars not wired " +
+        "(set TEST_SUPABASE_URL / TEST_SUPABASE_SERVICE_ROLE_KEY) — " +
+        "skipping prevents a false-green on an empty/404/login page (W-02).",
+    );
+
+    let owner: Awaited<ReturnType<typeof seedTestAllocator>>;
+
+    test.beforeAll(async () => {
+      owner = await seedTestAllocator();
+      await seedAumBreakdownBook({ allocatorUserId: owner.userId, keyCount: fixture.keyCount });
+    });
+
+    test.beforeEach(async ({ page }) => {
+      await loginViaForm(page, owner.email, owner.password);
+    });
+
+    for (const v of VIEWPORTS) {
+      test(`${v.id} ${fixture.name} /allocations AUM by strategy — no horizontal overflow`, async ({ page }) => {
+        await page.setViewportSize({ width: v.width, height: v.height });
+        const res = await page.goto("/allocations?tab=overview");
+        if (res && res.status() >= 400) {
+          throw new Error(`/allocations returned HTTP ${res.status()} — cannot run the ${fixture.name} reflow row`);
+        }
+        await assertNoReflow(page, 'h2:has-text("AUM by strategy")');
+        // One row per seeded key: a fixture that seeded fewer would scan a smaller table.
+        await expect(page.locator('[data-testid="aum-strategy-row"]')).toHaveCount(fixture.keyCount);
+      });
+    }
+  });
+}
 
 // Phase 199 (LEAN-01, ROUTE-11) — the merged /strategies list and its legend at the
 // supported widths. A separate describe, with its own seeded `both` account, so the

@@ -93,22 +93,18 @@ const FS_SHARE = "src/app/factsheet-share/[token]";
 /** One row per scanned file. A count moves only with its reason. */
 const SCAN_LEDGER: Record<string, LedgerRow> = {
   [DASHBOARD]: {
-    tripHits: 8,
+    tripHits: 7,
     ids: [
       "allocation.departed-history",
-      "allocation.failing-key-read-incomplete",
-      "allocation.failing-key-sync-failing",
-      "allocation.failing-key-undated",
       "allocation.holdings-unpriced-check-failed",
       "allocation.staleness",
       "allocation.staleness-never",
       "allocation.unpriced-dated",
       "allocation.unpriced-history",
       "allocation.unpriced-history-eur",
-      "allocation.unpriced-whole",
     ],
     reason:
-      "My allocation notes: the four key/day notes render registry text through DegradeLine (the history note with one registry line per price input, the euro one being 291's EUR history line), and the unpriced-check note (read_failure) renders through DegradeLine inside its role=status paragraph (Phase 235 HOLD-04); the hit count also covers the Risk loading line and the factsheet warm-up note, which are in_progress and empty states, not degrade warnings",
+      "My allocation notes: the key/day notes render registry text through DegradeLine (the history note with one registry line per price input, the euro one being 291's EUR history line; the failing-key and whole-unpriced lines moved to NotInAumList, Phase 289 plan 08), and the unpriced-check note (read_failure) renders through DegradeLine inside its role=status paragraph (Phase 235 HOLD-04); the hit count also covers the Risk loading line and the factsheet warm-up note, which are in_progress and empty states, not degrade warnings",
   },
   [HOLDINGS_PANEL]: {
     tripHits: 1,
@@ -145,6 +141,47 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     ],
     reason:
       "the Phase 198 missing-data message: every line it prints renders registry text through DegradeLine inside its own <p>, so the file has no warning styling of its own",
+  },
+  // Phase 289 plan 06 (BAUM-03, BAUM-05; 288 S2): the "AUM by strategy" table prints two registry
+  // captions under a key's label, each through DegradeLine in an amber (`text-warning`) <p>.
+  [`${A}/components/AumByStrategyTable.tsx`]: {
+    tripHits: 2,
+    ids: [
+      "allocation.aum-by-strategy.not-priced",
+      "allocation.aum-by-strategy.wallet-only",
+      "allocation.failing-key-read-incomplete",
+      "allocation.failing-key-sync-failing",
+    ],
+    reason:
+      "provenance: the S2 row captions `not priced for {day}` and `Counted as wallet balance only: ...`, each through DegradeLine; the two hits are the two amber `text-warning` class names. A key that holds a terminal and is named by a failing exit also gets the shipped failing-key sentence as a muted line (plan 289-13 q9-s2line), through DegradeLine, no warning styling",
+  },
+  // Phase 289 plan 08 (BAUM-03; 288 S3): "Not in AUM", one registry line per key through
+  // DegradeLine in a muted <p>; the file has no warning styling of its own. It also holds the
+  // moved shipped lines (G7): the whole-unpriced sentence and the three failing-key sentences.
+  [`${A}/components/NotInAumList.tsx`]: {
+    tripHits: 0,
+    ids: [
+      "allocation.failing-key-read-incomplete",
+      "allocation.failing-key-sync-failing",
+      "allocation.failing-key-undated",
+      "allocation.not-in-aum.balance-failed",
+      "allocation.not-in-aum.deleted",
+      "allocation.not-in-aum.disconnected",
+      "allocation.not-in-aum.dust",
+      "allocation.not-in-aum.history-owner-excluded",
+      "allocation.not-in-aum.history-no-returns",
+      "allocation.not-in-aum.history-same-account",
+      "allocation.not-in-aum.history-same-account-pending",
+      "allocation.not-in-aum.history-unknown",
+      "allocation.not-in-aum.no-capital",
+      "allocation.not-in-aum.not-computable",
+      "allocation.not-in-aum.revoked",
+      "allocation.not-in-aum.sign-in-failed",
+      "allocation.not-in-aum.unit",
+      "allocation.unpriced-whole",
+    ],
+    reason:
+      "degrade: every S3 line renders registry text through DegradeLine inside its own <p> (muted, not role=status), so the file has no warning styling of its own",
   },
   // 199-05 Task 3: the six files whose warning is registered, marker only (the shared
   // banners do not forward data-* props, so the marker sits on an element the file owns).

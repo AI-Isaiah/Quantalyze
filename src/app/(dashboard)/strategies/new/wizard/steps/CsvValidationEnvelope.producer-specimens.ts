@@ -74,6 +74,14 @@ export const DATE_FORMAT_AMBIGUOUS: ProducerSpecimen = {
     "Could not determine the date format — these dates are ambiguous (each could be DD/MM/YYYY or MM/DD/YYYY). Please re-upload with ISO dates in YYYY-MM-DD format.",
 };
 
+/** Phase 315: a comma that could mean two things. The cell is shown because it is a number. */
+export const NUMBER_FORMAT_UNCLEAR: ProducerSpecimen = {
+  rule: "number_format_unclear",
+  row: 3,
+  message:
+    "We cannot tell what the comma in 1,234 means. Write numbers with a point for decimals and without thousands separators, for example 1234.56.",
+};
+
 /** One specimen per emission site; `empty` has two, `parse_error` three. */
 export const BESPOKE_SPECIMENS: readonly ProducerSpecimen[] = [
   TOO_MANY_ROWS,
@@ -83,6 +91,7 @@ export const BESPOKE_SPECIMENS: readonly ProducerSpecimen[] = [
   PARSE_ERROR_LONG_ROW,
   PARSE_ERROR_DUPLICATE_HEADER,
   DATE_FORMAT_AMBIGUOUS,
+  NUMBER_FORMAT_UNCLEAR,
 ];
 
 /** The text `CsvValidationEnvelope` shows for an unknown PANDERA rule. */

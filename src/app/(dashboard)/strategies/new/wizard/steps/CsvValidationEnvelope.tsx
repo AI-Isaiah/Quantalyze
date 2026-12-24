@@ -111,6 +111,8 @@ interface CsvValidationEnvelopeProps {
          * content). Absent on envelopes persisted before the producer emitted it.
          */
         column?: string;
+        /** The refused value, when it is shaped like a number or a date. */
+        value?: string;
       }[];
     };
     correlation_id: string | null;
@@ -197,9 +199,11 @@ function composeRuleLine(e: {
   rule: string;
   row: number;
   column?: string;
+  value?: string;
 }): string {
   const raw = csvRuleLabel(e.rule);
-  const label = raw.endsWith(".") ? raw : `${raw}.`;
+  const found = e.value ? ` We read ${e.value}.` : "";
+  const label = `${raw.endsWith(".") ? raw : `${raw}.`}${found}`;
   const column = typeof e.column === "string" ? e.column.trim() : "";
   const hasRow = e.row >= 1;
   if (hasRow && column) return `Row ${e.row}, column ${column}: ${label}`;
@@ -253,6 +257,11 @@ export function CsvValidationEnvelope({
         envelope.code
       ]?.cause;
 
+  const missingColumns = errors.flatMap((e) =>
+    e.rule === "column_in_dataframe" && typeof e.column === "string"
+      ? [e.column.trim()]
+      : [],
+  );
   let causeText: string | null;
   if (ruleCount > 1) {
     // Phase 17 / DESIGN-05: "Across {n} rule categories: {labels}." — the keys
@@ -276,7 +285,9 @@ export function CsvValidationEnvelope({
     causeText =
       bespokeRuleMessage(onlyRule, byRule[onlyRule]) !== null
         ? null
-        : realRowCount > 0
+        : onlyRule === "column_in_dataframe" && missingColumns.length > 0
+          ? `Your file has no ${missingColumns.join(", ")} column.`
+          : realRowCount > 0
           ? formatCsvRuleCauseSingle(csvRuleLabel(onlyRule))
           : formatCsvRuleCauseFileLevel(csvRuleLabel(onlyRule));
   } else {
@@ -286,11 +297,6 @@ export function CsvValidationEnvelope({
   // 170.1-02 / R-2 — the format hint. The missing columns are the schema's own
   // names off the wire (never cell content); the reading of "every required
   // column missing" lives in `csvFormatHintApplies`. Once per envelope.
-  const missingColumns = errors.flatMap((e) =>
-    e.rule === "column_in_dataframe" && typeof e.column === "string"
-      ? [e.column.trim()]
-      : [],
-  );
   const showFormatHint =
     format !== undefined && csvFormatHintApplies(format, missingColumns);
 

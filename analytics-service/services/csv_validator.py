@@ -26,12 +26,13 @@ import io
 import logging
 import re
 import warnings
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 import pandas as pd
 import pandera as pa
 from pandera.errors import SchemaErrors
 
+from services.csv_fault import shown_value
 from services.dispersion import dispersion_is_residue
 
 logger = logging.getLogger("quantalyze.analytics")
@@ -45,6 +46,10 @@ DEFAULT_RISK_FREE_DAILY = 0.0
 # whatever the caller sent as `fmt`. The router's pre-check and the CSV adapter
 # send this fixed sentence instead. It is the router's long-standing wording.
 UNSUPPORTED_FMT_MESSAGE = "fmt must be one of daily_returns, daily_nav, trades."
+
+# Phase 315: the unit the manager states for a `daily_returns` file without percent signs.
+ReturnUnit = Literal["decimal", "percent"]
+RETURN_UNITS: frozenset[str] = frozenset({"decimal", "percent"})
 
 # QA report 2026-05-21 ISSUE-008: an uploaded series where the user
 # pasted raw dollar PnL into the `daily_return` column slipped through.
@@ -82,6 +87,10 @@ DAILY_RETURN_DOLLAR_FORM_MEDIAN_ABS_THRESHOLD = 0.5
 #      with the existing actionable error message.
 PERCENT_FORM_AUTO_NORM_LOWER = 0.5
 PERCENT_FORM_AUTO_NORM_UPPER = 100.0
+# Phase 315: the saved series may not move more than this in a day (`MAX_DAILY_RETURN` in
+# src/lib/csv-series.ts, and the database). A figure above it cannot be a decimal return, so
+# such a file is proposed as percent.
+MAX_DECIMAL_DAILY_RETURN = 10.0
 
 # 2026-05-27 (H1, security) — hard row ceiling enforced BEFORE the date
 # double-parse. The /process-key path has no upstream row cap (unlike the TS
@@ -139,6 +148,17 @@ def _strictly_increasing(s: pd.Series) -> bool:
     return bool(s.is_monotonic_increasing and s.is_unique)
 
 
+def _first_date_out_of_order(s: pd.Series) -> int | None:
+    """Position of the first date that is not after every readable date before it."""
+    if not pd.api.types.is_datetime64_any_dtype(s):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            s = _parse_dates(s)
+    latest = s.cummax().shift()
+    late = (s <= latest).to_numpy().nonzero()[0]
+    return int(late[0]) if len(late) else None
+
+
 SCHEMAS: dict[str, pa.DataFrameSchema] = {
     "daily_returns": pa.DataFrameSchema(
         columns={
@@ -193,10 +213,8 @@ SCHEMAS: dict[str, pa.DataFrameSchema] = {
             ),
             "nav": pa.Column(
                 float,
-                checks=pa.Check(
-                    lambda s: (s != 0).all(),
-                    error="nav_non_zero",
-                ),
+                # Phase 315: per row, so the row is named.
+                checks=pa.Check.not_equal_to(0, error="nav_non_zero"),
             ),
             "currency": pa.Column(
                 pd.StringDtype(),
@@ -381,12 +399,36 @@ def _check_dollar_form_sentinel(df: pd.DataFrame, fmt: str) -> list[dict[str, An
 #     existing actionable error.
 # ---------------------------------------------------------------------------
 
+def _apply_return_unit(
+    df: pd.DataFrame, percent_signed: pd.Series, stated: ReturnUnit | None,
+) -> tuple[str, dict[str, Any] | None]:
+    """Bring `daily_return` to decimals and say which unit the file was read in.
+
+    Phase 315: 0.30 is 30% or 0.30%, and no number in the file can tell. A quiet percent
+    file was read as decimals, 100 times too large, and nothing said so. The reading is
+    therefore always reported (`preview.return_unit`), the wizard shows what it leads to,
+    and a `stated` unit is followed without a guess. The guess is only the first proposal.
+
+    A cell written with a percent sign is already a decimal here (`_coerce_numeric_string`)
+    and is never divided again. Returns "percent_sign" when every figure has one.
+    """
+    plain = ~percent_signed & df["daily_return"].notna()
+    if not bool((plain & (df["daily_return"] != 0)).any()) and bool(percent_signed.any()):
+        return "percent_sign", None
+    if stated == "decimal":
+        return "decimal", None
+    if stated == "percent":
+        df.loc[plain, "daily_return"] = df.loc[plain, "daily_return"] / 100.0
+        return "percent", None
+    flag = _maybe_auto_normalize_percent_form(df, plain)
+    return ("percent" if flag is not None else "decimal"), flag
+
+
 def _maybe_auto_normalize_percent_form(
-    df: pd.DataFrame, fmt: str,
+    df: pd.DataFrame, plain: pd.Series,
 ) -> dict[str, Any] | None:
-    if fmt != "daily_returns" or "daily_return" not in df.columns:
-        return None
-    r = df["daily_return"].dropna()
+    """`plain` marks the figures written without a percent sign, the only ones in doubt."""
+    r = df.loc[plain, "daily_return"]
     non_zero = r[r != 0]
     if len(non_zero) < 2:
         return None
@@ -396,14 +438,14 @@ def _maybe_auto_normalize_percent_form(
         median_abs > PERCENT_FORM_AUTO_NORM_LOWER
         and median_abs <= PERCENT_FORM_AUTO_NORM_UPPER
     )
-    if not in_percent_band:
+    if not in_percent_band and max_abs <= MAX_DECIMAL_DAILY_RETURN:
         return None
     if max_abs > PERCENT_FORM_AUTO_NORM_UPPER:
         # Looks like dollar-PnL with some percent rows mixed in — let
         # the post-norm sentinel handle it instead of partial-normalizing
         # what we can't safely recover.
         return None
-    df["daily_return"] = df["daily_return"] / 100.0
+    df.loc[plain, "daily_return"] = r / 100.0
     logger.info(
         "[csv-validator] auto-normalized percent-form daily_return "
         "(median |non-zero x| = %.4f, max |x| = %.4f)",
@@ -472,38 +514,107 @@ def _redact_preview(rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
 # decimal), tolerating thousands separators and a trailing percent. The
 # percent flag is detected separately so we can divide by 100. Wrapped
 # parentheses (Excel's "(123)" for negatives) are also handled.
+# `\s*+` never gives a space back: with plain `\s*` the runs next to each other tried every
+# split of a long blank stretch.
 _CURRENCY_OR_PERCENT_RE = re.compile(
     r"""
-    ^\s*                       # leading whitespace
+    ^\s*+                       # leading whitespace
     (?P<paren>\()?             # optional opening paren (Excel negatives)
-    \s*
+    \s*+
     (?P<sign>[+-])?            # explicit sign
-    \s*
+    \s*+
     [\$€£¥]?                   # optional currency symbol
-    \s*
+    \s*+
     (?P<sign2>[+-])?           # sign can come after the symbol too
-    \s*
+    \s*+
     [\$€£¥]?                   # currency may even repeat in pasted data
-    \s*
+    \s*+
     (?P<num>[\d,]+(?:\.\d+)?)  # digits + optional decimal, allow commas
-    \s*
+    \s*+
     (?P<percent>%)?            # optional percent suffix
-    \s*
+    \s*+
     \)?                        # optional closing paren
-    \s*$
+    \s*+$
     """,
     re.VERBOSE,
 )
 
 
-def _scrub_numeric_columns(df: pd.DataFrame, fmt: str) -> None:
+_THOUSANDS_RE = re.compile(r"[1-9]\d{0,2}(?:,\d{2,3})*,\d{3}(?:\.\d+)?")
+_DECIMAL_COMMA_RE = re.compile(r"\d+,\d+")
+
+
+def _resolve_commas(col: pd.Series, *, is_nav: bool) -> dict[str, Any] | None:
+    """Settle what a comma means in `col`, for the whole column or not at all.
+
+    Phase 315: every comma was dropped as a thousands separator, so "0,8%" became 8% and a
+    NAV of 998,44 became 99844. A cell can prove one meaning ("0,8" is a decimal comma,
+    "1,234.50" is not) or neither ("1,234"). When the cells prove exactly one, the column is
+    rewritten with a decimal point and no separators; otherwise the first cell in the way is
+    returned as an error and nothing is guessed. One exception: a NAV column of "100,250"
+    and "101,000" is read as thousands, because both meanings give the same returns.
+    """
+    decimal: tuple[int, str] | None = None
+    unclear: tuple[int, str] | None = None
+    broken: tuple[int, str] | None = None
+    thousands = False
+    cells: list[tuple[int, re.Match[str]]] = []
+    for position, cell in enumerate(col):
+        match = _CURRENCY_OR_PERCENT_RE.match(cell) if isinstance(cell, str) else None
+        if match is None:
+            # A number pandas already read, or a cell the schema reports.
+            thousands = thousands or (
+                isinstance(cell, float) and not pd.isna(cell) and not cell.is_integer()
+            )
+            continue
+        num = match.group("num")
+        if "," not in num:
+            thousands = thousands or "." in num
+            continue
+        cells.append((position, match))
+        here = (position, cell.strip())
+        as_thousands = _THOUSANDS_RE.fullmatch(num) is not None
+        as_decimal = _DECIMAL_COMMA_RE.fullmatch(num) is not None
+        if as_thousands and as_decimal:
+            unclear = unclear or here
+        elif as_decimal:
+            decimal = decimal or here
+        elif as_thousands:
+            thousands = True
+        else:
+            broken = broken or here
+    if not cells:
+        return None
+    blocking = broken or (decimal if thousands else None)
+    if blocking is None and decimal is None and not thousands and not is_nav:
+        blocking = unclear
+    if blocking is not None:
+        position, text = blocking
+        return {
+            "rule": "number_format_unclear",
+            "row": position + 1,
+            "message": (
+                f"We cannot tell what the comma in {shown_value(text) or 'this number'} means. "
+                "Write numbers with a point for decimals and without thousands separators, "
+                "for example 1234.56."
+            ),
+        }
+    for position, match in cells:
+        start, end = match.span("num")
+        num = match.group("num").replace(",", "." if decimal else "")
+        col.iloc[position] = match.string[:start] + num + match.string[end:]
+    return None
+
+
+def _scrub_numeric_columns(df: pd.DataFrame, fmt: str) -> dict[str, Any] | None:
     """In-place scrub of currency/percent decoration on float-typed columns
     declared by the active schema. NO-OP for string columns (e.g. side,
     symbol, currency). Caller is `validate_csv` after lowercasing
-    headers and before `schema.validate(...)`."""
+    headers and before `schema.validate(...)`. Returns an error when a comma
+    in a column could mean two things (see `_resolve_commas`)."""
     schema = SCHEMAS.get(fmt)
     if schema is None:
-        return
+        return None
     float_cols: set[str] = set()
     for col_name, col_spec in schema.columns.items():
         # pandera Column carries a `dtype` attribute — `float` here
@@ -515,7 +626,13 @@ def _scrub_numeric_columns(df: pd.DataFrame, fmt: str) -> None:
             continue
         if pd.api.types.is_numeric_dtype(df[col]):
             continue
-        df[col] = df[col].map(_coerce_numeric_string)
+        cells = df[col].astype(object)
+        # A trade list stores no figures, so its commas are read as before.
+        error = _resolve_commas(cells, is_nav=fmt == "daily_nav") if fmt != "trades" else None
+        if error is not None:
+            return error
+        df[col] = cells.map(_coerce_numeric_string)
+    return None
 
 
 def _coerce_numeric_string(value: object) -> object:
@@ -1167,8 +1284,12 @@ def _row_longer_than_header() -> dict[str, Any]:
 # the worker. Pure logic; no I/O beyond pd.read_csv on the in-memory bytes.
 # ---------------------------------------------------------------------------
 
-def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
+def validate_csv(
+    raw_bytes: bytes, fmt: str, return_unit: ReturnUnit | None = None,
+) -> dict[str, Any]:
     """Validate a CSV upload against the per-format pandera schema.
+
+    `return_unit` is the unit the manager stated for `daily_returns`; None proposes one.
 
     Returns envelope {ok, preview | None, errors[], correlation_id: None}.
     Raises ValueError if fmt is not one of the three supported formats.
@@ -1186,6 +1307,20 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
                 "rule": "empty",
                 "row": 0,
                 "message": "No file uploaded",
+            }],
+            "correlation_id": None,
+        }
+
+    # Phase 315: a semicolon file was told that a column is missing.
+    first_line = raw_bytes.lstrip().split(b"\n", 1)[0]
+    if b";" in first_line and b"," not in first_line:
+        return {
+            "ok": False,
+            "preview": None,
+            "errors": [{
+                "rule": "parse_error",
+                "row": 0,
+                "message": "Your file separates its columns with semicolons. Save it with commas and upload it again.",
             }],
             "correlation_id": None,
         }
@@ -1328,33 +1463,8 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
         }
     df.columns = normalized_columns
 
-    # 2026-05-07 — currency / percent / thousands-separator scrub on the
-    # numeric schema columns. Excel + accounting tools love to format
-    # `nav` as "$9,994,084.29" and `daily_return` / drawdown values as
-    # "-0.06%". Pandera's `coerce=True` calls float() under the hood,
-    # which can't parse those — we'd reject otherwise-valid track records
-    # with a generic `column_in_dataframe`. Strip the cosmetic decoration
-    # off any column declared `float` in the active schema BEFORE
-    # validation, then let coerce do its job. Percent-suffix values are
-    # divided by 100 so a "5.5%" daily return becomes 0.055 — matches the
-    # decimal convention the downstream analytics service expects, and
-    # complements the wider `daily_return > -100.0` bound below.
-    _scrub_numeric_columns(df, fmt)
-
-    if len(df) == 0:
-        return {
-            "ok": False,
-            "preview": None,
-            "errors": [{
-                "rule": "empty",
-                "row": 0,
-                "message": "No data rows found",
-            }],
-            "correlation_id": None,
-        }
-
-    # 2026-05-27 (H1, security) — reject oversize row counts BEFORE the date
-    # double-parse / sentinels run, to bound worker CPU + memory on the
+    # 2026-05-27 (H1, security) — reject oversize row counts BEFORE the number
+    # scrub / date double-parse / sentinels run, to bound worker CPU + memory on the
     # /process-key path (which has no upstream row cap).
     if len(df) > MAX_INGEST_ROWS:
         return {
@@ -1371,6 +1481,55 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
             "correlation_id": None,
         }
 
+    # 2026-05-07 — currency / percent / thousands-separator scrub on the
+    # numeric schema columns. Excel + accounting tools love to format
+    # `nav` as "$9,994,084.29" and `daily_return` / drawdown values as
+    # "-0.06%". Pandera's `coerce=True` calls float() under the hood,
+    # which can't parse those — we'd reject otherwise-valid track records
+    # with a generic `column_in_dataframe`. Strip the cosmetic decoration
+    # off any column declared `float` in the active schema BEFORE
+    # validation, then let coerce do its job. Percent-suffix values are
+    # divided by 100 so a "5.5%" daily return becomes 0.055 — matches the
+    # decimal convention the downstream analytics service expects, and
+    # complements the wider `daily_return > -100.0` bound below.
+    percent_signed = (
+        df["daily_return"].astype(str).str.contains("%", regex=False)
+        if fmt == "daily_returns" and "daily_return" in df.columns
+        else None
+    )
+    returns_as_written = df["daily_return"].copy() if percent_signed is not None else None
+    number_error = _scrub_numeric_columns(df, fmt)
+    if number_error is None and percent_signed is not None and bool(percent_signed.any()):
+        # Phase 315: beside "0.30%", a plain 0.05 can mean 5% or 0.05%.
+        numbers = pd.to_numeric(df["daily_return"], errors="coerce")
+        plain = (~percent_signed & numbers.notna() & (numbers != 0)).to_numpy().nonzero()[0]
+        if len(plain):
+            position = int(plain[0])
+            cell = shown_value(cast(pd.Series, returns_as_written).iloc[position])
+            number_error = {
+                "rule": "number_format_unclear",
+                "row": position + 1,
+                "message": (
+                    f"Some returns have a percent sign and {cell or 'this one'} has none, so we "
+                    "cannot tell what it means. Write a percent sign on every return, or on none."
+                ),
+            }
+    if number_error is not None:
+        logger.warning("[csv-validator] number format unclear")
+        return {"ok": False, "preview": None, "errors": [number_error], "correlation_id": None}
+
+    if len(df) == 0:
+        return {
+            "ok": False,
+            "preview": None,
+            "errors": [{
+                "rule": "empty",
+                "row": 0,
+                "message": "No data rows found",
+            }],
+            "correlation_id": None,
+        }
+
     # 2026-05-27 — deduce the date format from the data and normalize the
     # `date` column to a single datetime64 series BEFORE pandera coercion,
     # so non-US uploads (D/M/YYYY) are parsed correctly instead of silently
@@ -1380,8 +1539,8 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
     # determined (validate_csv rejects rather than guess). See
     # _detect_and_normalize_date_column.
     # 170.1 / D-14 amendment: offsets stripped (or rejected) before any parse.
-    zone_offsets, zone_rejected, zone_named = _normalise_date_zones(df, fmt)
     date_text = df["date"].copy() if "date" in df.columns else None
+    zone_offsets, zone_rejected, zone_named = _normalise_date_zones(df, fmt)
     date_result = _detect_and_normalize_date_column(df)
     if (zone_rejected or zone_named) and pd.api.types.is_datetime64_any_dtype(df["date"]):
         # The detector rewrote the column and wrote a NaT where it could not read
@@ -1515,6 +1674,18 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
                 # check is attached to. `failure_case` (the raw cell) is never
                 # consulted here.
                 error["column"] = column_name
+            # Phase 315: name the value too, and the row of a date that breaks the order.
+            value = None if expected_column else shown_value(row.get("failure_case"))
+            if column_name == "date" and has_row:
+                # The cell as written: an unreadable date holds a placeholder by now.
+                value = shown_value(cast(pd.Series, date_text).iloc[row_idx - 1])
+            if rule_name == "monotonic_dates" and not has_row:
+                out_of_order = _first_date_out_of_order(df["date"])
+                if out_of_order is not None:
+                    error["row"] = out_of_order + 1
+                    value = shown_value(cast(pd.Series, date_text).iloc[out_of_order])
+            if value is not None:
+                error["value"] = value
             all_errors.append(error)
         df_validated = df
 
@@ -1532,17 +1703,14 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
     # On the SchemaErrors fallback `df_validated = df` (unvalidated), so the
     # /100 mutation + its info-flag would otherwise run on an already-rejected
     # file — pointless and misleading.
-    norm_flag = (
-        _maybe_auto_normalize_percent_form(df_validated, fmt)
-        if schema_validation_ok
-        else None
-    )
-    if norm_flag is not None:
-        info_flags.append(norm_flag)
+    unit_read: str | None = None
+    if schema_validation_ok and percent_signed is not None:
+        unit_read, norm_flag = _apply_return_unit(df_validated, percent_signed, return_unit)
+        if norm_flag is not None:
+            info_flags.append(norm_flag)
     # Phase 315: the -100.0 bound above lets a daily loss past 100% through on purpose
     # (leveraged accounts), so the manager is told instead of refused. Read after the
-    # percent step, so a file that step divided never trips it. A quiet percent file (median
-    # at or under the step's 0.5) is not divided and can, which is why the note names the unit.
+    # percent step, so a file read as percent trips it only on a real loss of 100%.
     if (
         schema_validation_ok
         and fmt == "daily_returns"
@@ -1621,6 +1789,8 @@ def validate_csv(raw_bytes: bytes, fmt: str) -> dict[str, Any]:
         # Phase 315: carried inside `preview`, the one object that reaches the wizard's
         # preview step whole; the top-level `info_flags` stops at the CSV adapter.
         "info_rules": [flag["rule"] for flag in info_flags],
+        # "decimal", "percent" or "percent_sign"; None when the format states no returns.
+        "return_unit": unit_read,
     }
 
     # Phase 19.1 / CSV → analytics pipeline Task 4: include the full

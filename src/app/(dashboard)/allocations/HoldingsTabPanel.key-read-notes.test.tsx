@@ -307,7 +307,7 @@ describe("HoldingsTabPanel: a stale key's spot rows say how old their read is (1
     const spotTable = within(section).getByTestId("holdings-table-stub");
     const openTable = within(section).getByTestId("open-positions-table-stub");
     expect(section.getAttribute("aria-label")).toBeNull();
-    expect(section.querySelector("h3")?.textContent).toBe("Positions");
+    expect(section.querySelector("h2")?.textContent).toBe("Positions");
     expect(spotTable.compareDocumentPosition(note) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(note.compareDocumentPosition(openTable) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });

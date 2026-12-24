@@ -54,7 +54,7 @@ class _GatedValidation:
         self.loop_was_free = False
         self.thread: threading.Thread | None = None
 
-    def validate(self, raw: bytes, fmt: str) -> dict[str, Any]:
+    def validate(self, raw: bytes, fmt: str, return_unit: str | None = None) -> dict[str, Any]:
         self.thread = threading.current_thread()
         self.started.set()
         self.loop_was_free = self.release.wait(LOOP_BLOCKED_AFTER_S)
@@ -257,7 +257,7 @@ def test_route_arm_still_answers_with_the_fixed_sentence_for_a_worker_fault() ->
 
 
 def test_adapter_arm_still_answers_with_the_fixed_sentence_for_a_worker_fault() -> None:
-    def boom(raw: bytes, fmt: str) -> dict[str, Any]:
+    def boom(raw: bytes, fmt: str, return_unit: str | None = None) -> dict[str, Any]:
         raise ValueError("could not convert string to float: 'ZXQCELL'")
 
     with patch.object(csv_validator, "validate_csv", boom):

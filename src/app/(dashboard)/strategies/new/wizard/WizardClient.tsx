@@ -27,7 +27,7 @@ import { assetClassForExchange } from "@/lib/closed-sets";
 import { SubmitStep } from "./steps/SubmitStep";
 import { ReviewStep } from "./steps/ReviewStep";
 import { CsvUploadStep } from "./steps/CsvUploadStep";
-import { CsvPreviewStep } from "./steps/CsvPreviewStep";
+import { CsvPreviewStep, type ReturnUnitRead } from "./steps/CsvPreviewStep";
 import { CsvSubmitStep } from "./steps/CsvSubmitStep";
 import { WithdrawalWarningStrip } from "./WithdrawalWarningStrip";
 import { WizardIpAllowlistHint } from "./WizardIpAllowlistHint";
@@ -181,6 +181,7 @@ interface CsvPreview {
   first_rows: Record<string, unknown>[];
   last_rows: Record<string, unknown>[];
   info_rules?: string[];
+  return_unit?: ReturnUnitRead | null;
 }
 
 export function WizardClient({
@@ -415,6 +416,7 @@ export function WizardClient({
   // the strategy name is preserved (applied via the hydration effect below).
   const [csvFmt, setCsvFmt] = useState<CsvFmt | null>(null);
   const [csvPreview, setCsvPreview] = useState<CsvPreview | null>(null);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
   // Phase 19.1 — parsed daily-return rows from the csv-validate envelope.
   // Held in component state (NOT persisted to localStorage — same reason
   // csvPreview isn't persisted: too large + resume requires re-upload).
@@ -1768,6 +1770,7 @@ export function WizardClient({
                 onSuccess={(payload) => {
                   setCsvFmt(payload.fmt);
                   setCsvPreview(payload.preview);
+                  setCsvFile(payload.file);
                   // Phase 19.1 — capture daily-return rows so CsvSubmitStep
                   // can thread them into the csv-finalize POST body.
                   setCsvDailyReturnsSeries(payload.dailyReturnsSeries);
@@ -1793,6 +1796,13 @@ export function WizardClient({
                 fmt={csvFmt}
                 strategyName={strategyName}
                 validationPassed={csvValidationPassed}
+                series={csvDailyReturnsSeries}
+                file={csvFile}
+                wizardSessionId={wizardSessionId}
+                onReread={(next) => {
+                  setCsvPreview(next.preview);
+                  setCsvDailyReturnsSeries(next.series);
+                }}
                 onBack={() => {
                   setStep("csv_upload");
                   // P473: async HMAC envelope — fire-and-forget.
