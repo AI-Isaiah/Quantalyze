@@ -1037,3 +1037,8 @@ tested is gone: the server alone writes an intro request now. `test_contact_requ
 joins: with the grant back, no row policy admits a client INSERT) and `test_profiles_and_strategy_references.sql` 14 -> 13 (`PR-INTRO-INSERT`).
 `CR-INSERT` in `test_direct_database_access.sql` now refuses any client INSERT. A DATED reading: `--parse-only` printed `coverage: files 115/142`,
 `arms: 0/1495/0`. `ARMS_FLOOR` 1505 -> 1495 (`FILES_FLOOR` 115, `WAIVED_CEILING` 0); the `sql-tests` anti-skip `ARMS_FLOOR` 943 -> 933. This entry is history, not a live constant.
+
+**2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql).** `test_internal_columns_and_unused_rules.sql` joins (5 arms): the client roles read none of eleven internal columns of
+`strategies` and `strategy_analytics` (`COLS-STRATEGY`, `COLS-ANALYTICS`), the server still reads them (`COLS-SERVER`), and two unused access rules stay gone
+(`INVITE-UPDATE`, `LEGACY-REQUESTS`). New lane fixture `57-fixture-internal-columns.sql`. A DATED reading: `--parse-only` printed `coverage: files 116/143`,
+`arms: 0/1500/0`. `FILES_FLOOR` 115 -> 116, `ARMS_FLOOR` 1495 -> 1500 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip `SENTINEL_FLOOR` 51 -> 52 and `ARMS_FLOOR` 933 -> 938. This entry is history, not a live constant.
