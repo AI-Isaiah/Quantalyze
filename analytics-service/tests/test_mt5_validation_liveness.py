@@ -455,7 +455,7 @@ async def test_307_the_validation_terminal_logs_its_build_on_each_check(
 ) -> None:
     info = _info_tuple("TerminalInfo", 22, build=6230, connected=True)
     _install_probe_client(monkeypatch, {"initialize": True, "terminal_info": info})
-    with caplog.at_level(logging.INFO):
+    with caplog.at_level(logging.INFO, logger="quantalyze.analytics.mt5_relogin"):
         await _ticks(2)
     lines = [r.getMessage() for r in caplog.records if "terminal build" in r.getMessage()]
     assert len(lines) == 2, lines

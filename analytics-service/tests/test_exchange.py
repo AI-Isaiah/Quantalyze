@@ -4843,9 +4843,6 @@ class TestClusterIBybitFundingCutoverC0319:
             }
         )
 
-        import logging as _logging
-        caplog_logger = _logging.getLogger("quantalyze.analytics")
-        caplog_logger.setLevel(logging.WARNING)
         result = await fetch_daily_pnl(mock_exchange, since_ms=None)
         bybit_rows = [r for r in result if r.get("exchange") == "bybit"]
         # The clean row survives; the NaN row is filtered.
