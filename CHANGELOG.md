@@ -1,6 +1,6 @@
 # Changelog
 
-## [0.133.162.155] - 2026-12-24 — benchmark figures cover the headline's days, S&P 500 figures count every trading session, and a EUR MT5 account counts in the book in USD
+## [0.133.162.155] - 2026-12-29 — benchmark figures cover the headline's days, S&P 500 figures count every trading session, and a EUR MT5 account counts in the book in USD
 
 Two parts. No migration, no package, and no `TODOS.md` entry is closed.
 
@@ -13,7 +13,7 @@ Two parts. No migration, no package, and no `TODOS.md` entry is closed.
 - **The first day after a break is paired with the benchmark's move of that day**, not of the whole gap. With twelve paired days and a 25% Bitcoin fall inside the gap, beta read 0.05 instead of 1.40. The benchmark column beside the headline had the same fault.
 - **A return that follows a near-empty stretch is not paired with the benchmark**, in both languages: on the factsheet, the allocator overview, the Risk tab's alpha and beta, and a scenario's benchmark and stress figures, its shared page included. A scenario reads the left-out days of the strategies that are in its figures only.
 - **S&P 500 closes run through 21 December 2026**, from Yahoo Finance daily `close` as before. The file ended on 8 May, so S&P figures stopped there or were withheld.
-- **The S&P 500 column no longer loses a trading day's move.** When a strategy had no row on a trading day and its next row fell on a day without a close, that move was in no row, so the S&P's own return, volatility and drawdown were off. The move now goes to the strategy's next day with a close. It changes five private strategies (the largest read +12.4% instead of +16.0%) and no published one.
+- **The S&P 500 column no longer loses a trading day's move.** When a strategy had no row on a trading day and its next row fell on a day without a close, that move was in no row, so the S&P's own return, volatility and drawdown were off. The move now goes to the strategy's next day with a close. It changes a few private strategies and no published one.
 - **A record with a day of -100% read "CAGR 0.00%"**, the figure of a strategy that broke even, wherever the page computes it itself: without a stored headline, inside a selected date range, and under leverage. It now reads -100.00%, and Calmar follows, as the analytics service already stores. A day below -100% reads a dash. The share card follows the same rule.
 
 ### Added
