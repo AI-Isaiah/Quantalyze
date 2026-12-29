@@ -56,6 +56,14 @@ export interface ScenarioColumn {
    */
   undecodable?: boolean;
   /**
+   * 311 D-01: a strategy in this scenario has no returns here yet, so the column
+   * carries NULL metrics. Computing without it would print the other strategies'
+   * figures, renormalised, as if they were the scenario's.
+   */
+  returnsMissing?: "loading" | "failed";
+  /** 311 D-04: selected strategies that are not in these figures (no returns, or outside the window). */
+  leftOutCount?: number;
+  /**
    * LEV-02 (round-2 H-2) — TRUE when this saved scenario carries a per-strategy
    * leverage multiplier ≠ 1 (on a toggled-on leg). The metrics ARE now computed
    * at that leverage (parity with the composer), so the column must LABEL the
@@ -175,6 +183,10 @@ function getValue(metrics: ComputedMetrics, key: keyof ComputedMetrics): number 
  * here would be the #509 heading/body conflation.
  */
 const OLDER_FORMAT_STAMP = "Saved in an older format — can't be compared";
+const RETURNS_MISSING_STAMP = {
+  loading: "Loading returns…",
+  failed: "Returns could not be loaded. Reload the page to try again.",
+} as const;
 
 /** Mirrors CompareTable.formatValue: null → "—" (em-dash honesty). */
 function formatValue(value: number | null, format: MetricRow["format"]): string {
@@ -364,6 +376,10 @@ export function ScenarioCompareTable({
                       <span className="block text-fixed-11 text-text-muted">
                         {OLDER_FORMAT_STAMP}
                       </span>
+                    ) : c.returnsMissing ? (
+                      <span className="block text-fixed-11 text-text-muted">
+                        {RETURNS_MISSING_STAMP[c.returnsMissing]}
+                      </span>
                     ) : verdict.ok ? (
                       // v1.5 PERSIST-03 — AUGMENT (do NOT replace) the day-count
                       // stamp with the column's OWN effective window, read from
@@ -398,6 +414,14 @@ export function ScenarioCompareTable({
                         </span>
                       </span>
                     )}
+                    {/* Outside the verdict: a column under the sample floor still
+                        prints Cumulative Return and Max Drawdown. */}
+                    {c.leftOutCount ? (
+                      <span className="block text-fixed-11 text-text-muted">
+                        {c.leftOutCount} selected{" "}
+                        {c.leftOutCount === 1 ? "strategy" : "strategies"} not included
+                      </span>
+                    ) : null}
                   </td>
                 );
               })}

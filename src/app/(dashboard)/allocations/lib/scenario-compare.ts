@@ -388,7 +388,10 @@ export function computeDraftColumn(
   // now derives 365 — the conservative RISK clock. An EMPTY blend still derives
   // 252 (regression-pinned, with the wiring, in scenario-compare.test.ts).
   const basis = blendPeriodsPerYear(
-    adapterOutput.strategies.filter((s) => projectionState.selected[s.id]),
+    // A leg without returns is not in the blend, so it has no say in its basis.
+    adapterOutput.strategies.filter(
+      (s) => projectionState.selected[s.id] && s.daily_returns.length > 0,
+    ),
   );
 
   // Degenerate sets (empty active set, n < 10, NaN-poisoned) return null-metric

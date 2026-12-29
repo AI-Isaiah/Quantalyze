@@ -369,12 +369,11 @@ export type OwnBookDeltaPayload = {
   max_dd: number | null;
   /**
    * Observation count of the BLEND leg (the engine's overlap-window n). Disclosed
-   * alongside `book_n` so the reader sees the two legs cover DIFFERENT windows —
-   * the delta shares the sample/252 FORMULA but NOT necessarily the same calendar
-   * window (WR-02 honesty fix). A larger gap = a coarser like-for-like.
+   * alongside `book_n`: both legs cover the scenario's window, but a weekday record
+   * holds fewer observations in it than a daily one (WR-02).
    */
   blend_n: number;
-  /** Observation count of the live book (for the basis note). */
+  /** Observation count of the current allocation over the scenario's window. */
   book_n: number;
   /**
    * 194 D-15 (2026-11-07): calendar days spanned by the SHORTER of the blend and book

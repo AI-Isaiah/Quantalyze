@@ -143,7 +143,7 @@ describe("OwnBookDeltaPanel — signed sample-basis deltas (PEER-05)", () => {
     // rendered &rsquo; apostrophe.
     expect(
       getByText(
-        `Delta = blend minus your live allocation · sample/252 basis · over each series’ own window (${(287).toLocaleString()} obs blend · ${(412).toLocaleString()} obs allocation)`,
+        `Delta = blend minus your live allocation · sample/252 basis · both over the scenario’s period (${(287).toLocaleString()} obs blend · ${(412).toLocaleString()} obs allocation)`,
       ),
     ).toBeTruthy();
   });

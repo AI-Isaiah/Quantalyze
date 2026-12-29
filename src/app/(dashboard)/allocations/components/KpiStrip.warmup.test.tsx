@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { KpiStrip } from "./KpiStrip";
-import type { ComputedMetrics } from "@/lib/scenario";
+import type { KpiStripMetrics } from "./KpiStrip";
 
 /**
  * Phase 07 / 07-03 — KpiStrip warm-up + stale rendering (Phase 176: counted on
@@ -18,16 +18,18 @@ import type { ComputedMetrics } from "@/lib/scenario";
  *   - Sufficient data (snapshotCount >= 30) → no warm-up helper.
  */
 
-// Empty ComputedMetrics skeleton — all numerics null so the KpiStrip hits
+// Empty KpiStripMetrics skeleton — all numerics null so the KpiStrip hits
 // the warm-up render branch for every annualised KPI.
-const EMPTY_METRICS: ComputedMetrics = {
+const EMPTY_METRICS: KpiStripMetrics = {
   n: 0,
   twr: null,
+  ytd_twr: null,
   cagr: null,
   volatility: null,
   sharpe: null,
   sortino: null,
   max_drawdown: null,
+  max_drawdown_12m: null,
   max_dd_days: null,
   correlation_matrix: null,
   avg_pairwise_correlation: null,
@@ -56,14 +58,16 @@ describe("KpiStrip — warm-up + stale rendering", () => {
   });
 
   it("Test C (sufficient data): snapshotCount=30 + numeric CAGR → no 'Warming up' copy anywhere", () => {
-    const metrics: ComputedMetrics = {
+    const metrics: KpiStripMetrics = {
       ...EMPTY_METRICS,
       cagr: 0.12,
       sharpe: 1.5,
       sortino: 2.0,
       volatility: 0.25,
       max_drawdown: -0.15,
+      max_drawdown_12m: -0.15,
       twr: 0.18,
+      ytd_twr: 0.18,
     };
     render(
       <KpiStrip
@@ -123,12 +127,14 @@ describe("KpiStrip — warm-up + stale rendering", () => {
   // `null < 30` is true, so an unguarded gate would print "need 30 more days"
   // over a history that may be years long and suppress the scenario primary.
   it("Test N (null count = rebuilding): snapshotCount=null → NO 'Warming up' copy, and the scenario primary shows", () => {
-    const scenario: ComputedMetrics = {
+    const scenario: KpiStripMetrics = {
       ...EMPTY_METRICS,
       n: 252,
       twr: 0.18,
+      ytd_twr: 0.18,
       sharpe: 1.51,
       max_drawdown: -0.04,
+      max_drawdown_12m: -0.04,
     };
     render(
       <KpiStrip

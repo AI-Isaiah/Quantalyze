@@ -116,6 +116,12 @@ export const keysSyncUserLimiter = makeLimiter(30, "60 s");
 // do not spend each other's budget.
 export const syncProgressLimiter = makeLimiter(60, "60 s");
 
+// 60/minute per authenticated user — GET /api/strategies/[id]/returns (311). A scenario
+// asks once per added strategy, and the compare panel asks for every selected scenario's
+// at once; the 5/min write budget answered 429 from the sixth strategy on, on every
+// reload. A cheap, idempotent, published-or-owner read, like the poll above.
+export const strategyReturnsLimiter = makeLimiter(60, "60 s");
+
 // 10/minute per IP — public GETs (PDF routes) exposed to crawlers and scrapers.
 export const publicIpLimiter = makeLimiter(10, "60 s");
 

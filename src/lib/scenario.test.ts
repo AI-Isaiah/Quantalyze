@@ -1476,3 +1476,25 @@ describe("computeScenario — [167.1.2 SC-4] zero weight mass returns the honest
     expect(curve).toEqual([]);
   });
 });
+
+// 311: without a common window every selected strategy is a member, and one without returns
+// used to stay in the divisor from its include-from date, so it halved the others' days.
+describe("computeScenario — a selected strategy without returns (311)", () => {
+  it("adds no weight and is not a member when there is no window", () => {
+    const a = constantReturnStrategy("a", buildDates("2024-01-02", 20), 0.01);
+    const b = constantReturnStrategy("b", buildDates("2025-01-02", 20), 0.02);
+    const none = constantReturnStrategy("none", [], 0);
+    const strategies = [a, b, none];
+    const m = computeScenario(
+      strategies,
+      {
+        selected: { a: true, b: true, none: true },
+        weights: { a: 1, b: 1, none: 1 },
+        startDates: { a: "2024-01-02", b: "2025-01-02", none: "2022-01-01" },
+      },
+      buildDateMapCache(strategies),
+    );
+    expect(m.member_ids).toEqual(["a", "b"]);
+    expect(m.portfolio_daily_returns?.[0].value).toBeCloseTo(0.01, 12);
+  });
+});

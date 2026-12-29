@@ -3,6 +3,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 
 import { AllocationDashboardV2 } from "../AllocationDashboardV2";
 import { bookGlanceFigures } from "../lib/book-glance";
+import { calendarFigures } from "../lib/calendar-figures";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 import type { DailyReturn, FactsheetPayload } from "@/lib/factsheet/types";
@@ -382,4 +383,14 @@ describe("the glance's states read as the factsheet's do (293 UI-SPEC S4)", () =
       expectNoTone(id);
     }
   });
+});
+
+// Scenario's strip names the same two periods, so one record prints one figure on both pages.
+it("Scenario's year to date and 12-month drawdown are the glance's for the same record", () => {
+  const glance = bookGlanceFigures(EXPECTED);
+  const strip = calendarFigures(RETURNS);
+  expect(glance.ytd).toEqual(expect.any(Number));
+  expect(strip.ytd_twr).toBe(glance.ytd);
+  expect(glance.maxDd12m).toEqual(expect.any(Number));
+  expect(strip.max_drawdown_12m).toBe(glance.maxDd12m);
 });

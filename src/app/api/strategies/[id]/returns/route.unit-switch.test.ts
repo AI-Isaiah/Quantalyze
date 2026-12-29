@@ -285,7 +285,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("@/lib/ratelimit", () => ({
-  userActionLimiter: { __mock: "userActionLimiter" },
+  strategyReturnsLimiter: { __mock: "strategyReturnsLimiter" },
   checkLimit: async (_limiter: unknown, key: string) => {
     STATE.rateLimitKey = key;
     return STATE.checkLimitResult;

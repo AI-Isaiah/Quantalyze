@@ -142,3 +142,25 @@ describe("BlendHeader — [167.1.2 SC-4] members with no weight", () => {
     },
   );
 });
+
+// 311 D-04: with no common period the engine lists a strategy that has no returns as a
+// member. It is in no figure, so it is counted once, as not included.
+it("311: a strategy with no returns is not in the count and is said to be left out", () => {
+  render(
+    <BlendHeader
+      metrics={{
+        ...EMPTY_METRICS,
+        member_count: 3,
+        effective_start: "2023-01-01",
+        effective_end: "2025-12-31",
+      }}
+      unionSpan={{ start: "2023-01-01", end: "2025-12-31" }}
+      leftOutCount={1}
+      emptyMemberCount={1}
+    />,
+  );
+  // Text matcher, not a byte compare: the dates print with no-break spaces.
+  expect(screen.getByTestId("scenario-blend-header")).toHaveTextContent(
+    "Mean of 2 strategies · Jan 1, 2023 – Dec 31, 2025 · 1 selected strategy not included",
+  );
+});

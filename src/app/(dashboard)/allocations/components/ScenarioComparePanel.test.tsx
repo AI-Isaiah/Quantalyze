@@ -304,7 +304,12 @@ describe("ScenarioComparePanel (Plan 23-05 Task 2)", () => {
           row("b", "Effective", effectiveDraft),
         ]}
         includeLiveBook={false}
-        payload={PAYLOAD}
+        payload={{
+          ...PAYLOAD,
+          strategies: [
+            { strategy: { id: "added-1", disclosure_tier: "public", strategy_analytics: null } },
+          ],
+        }}
       />,
     );
 

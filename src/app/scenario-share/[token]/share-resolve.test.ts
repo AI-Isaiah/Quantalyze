@@ -1381,3 +1381,49 @@ describe("resolveSharedScenario - a leg names the tiny-base days its series lack
     expect(dayOf(r, "2023-01-10")).toBeCloseTo(A_ON_0110 / 2, 12);
   });
 });
+
+// 311 D-04: a selected strategy that is not in the figures is reported to the page.
+describe("311 — leftOut names what the figures leave out, and discloses nothing new", () => {
+  const resolve = (draft: ScenarioDraft, series = okSeriesRows()) => {
+    const r = resolveSharedScenario({
+      name: "S",
+      draft,
+      schema_version: SCENARIO_SCHEMA_VERSION,
+      series,
+    });
+    if (r.kind !== "ok") throw new Error("expected ok");
+    return r;
+  };
+
+  it("every selected strategy in the figures: nothing is left out", () => {
+    expect(resolve(okDraft()).leftOut).toEqual({ names: [], unnamed: 0 });
+  });
+
+  it("a strategy whose series does not reach the saved window's end is named", () => {
+    const rows = okSeriesRows();
+    const short = rows[1];
+    const r = resolve({ ...okDraft(), window: { start: "2023-01-01", end: "2023-02-09" } }, [
+      rows[0],
+      { ...short, daily_returns: (short.daily_returns as DailyPoint[]).slice(0, 20) },
+    ]);
+    const name = okDraft().addedStrategies.find((a) => a.id === short.strategy_id)!.name;
+    expect(r.metrics.member_count).toBe(1);
+    expect(r.leftOut).toEqual({ names: [name], unnamed: 0 });
+  });
+
+  it("a strategy the RPC returned no series for (no longer published) is counted, never named", () => {
+    expect(resolve(okDraft(), okSeriesRows().slice(0, 1)).leftOut).toEqual({
+      names: [],
+      unnamed: 1,
+    });
+  });
+
+  it("a strategy the owner switched off is not reported as left out", () => {
+    const rows = okSeriesRows();
+    const draft = { ...okDraft(), toggleByScopeRef: { [rows[1].strategy_id]: false } };
+    expect(resolve(draft as ScenarioDraft, rows.slice(0, 1)).leftOut).toEqual({
+      names: [],
+      unnamed: 0,
+    });
+  });
+});

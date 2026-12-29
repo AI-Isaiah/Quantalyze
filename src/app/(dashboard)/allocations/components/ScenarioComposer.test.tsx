@@ -352,7 +352,7 @@ vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => parityDbClient(),
 }));
 vi.mock("@/lib/ratelimit", () => ({
-  userActionLimiter: { __mock: "userActionLimiter" },
+  strategyReturnsLimiter: { __mock: "strategyReturnsLimiter" },
   checkLimit: async () => ({ success: true, retryAfter: 0 }),
   isRateLimitMisconfigured: () => false,
 }));
@@ -480,6 +480,9 @@ import { ScenarioFactsheetChart } from "../widgets/performance/ScenarioFactsheet
 import { KpiStrip } from "./KpiStrip";
 import { gateAnnualized as gateAnnualizedSpy } from "@/lib/figure-gate";
 import { StrategyBrowseDrawer } from "./StrategyBrowseDrawer";
+// 311: the two other readers of a scenario draft, real, compared with the composer.
+import { resolveSharedScenario } from "@/app/scenario-share/[token]/share-resolve";
+import { computeMetricsForDraft } from "../lib/scenario-compare";
 import { ContributionWizardOverlay } from "./ContributionWizardOverlay";
 import { ScenarioCommitDrawer } from "./ScenarioCommitDrawer";
 // Phase 37 / DSRC-03 — the REAL per-key builder + REAL engine for the independent
@@ -3658,11 +3661,11 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
   // -------------------------------------------------------------------------
 
   // -------------------------------------------------------------------------
-  // T_C_M4_live_ssr_lifted (M4) — live baseline read from payload
+  // The live side of the comparisons is the current allocation over the scenario's own period,
+  // never the payload's whole-record figures.
   // -------------------------------------------------------------------------
-  it("T_C_M4_live_ssr_lifted KpiStrip's liveMetrics carries fields from payload.liveBaselineMetrics; adapter called once per render", () => {
-    // 198 plan 01: was pinned against the two-day default baseline (the ungated C6 Sharpe).
-    const payload = makePayload({ liveBaselineMetrics: longLiveBaseline() });
+  it("KpiStrip's liveMetrics is the current allocation over the scenario's period, not payload.liveBaselineMetrics", () => {
+    const payload = makePayload({ ...oneKeyBook(), liveBaselineMetrics: longLiveBaseline() });
     render(
       <ScenarioComposer
         payload={payload}
@@ -3670,27 +3673,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
         allocatorMandate={null}
       />,
     );
-    expect(KpiStrip).toHaveBeenCalled();
-    const kpiProps = vi.mocked(KpiStrip).mock.calls[0][0];
-    // Composer adapts liveBaselineMetrics → ComputedMetrics-shaped fields
-    // KpiStrip indexes by twr / sharpe / max_drawdown / avg_pairwise_correlation;
-    // assert the adapted shape preserves the source values.
-    expect(
-      (kpiProps.liveMetrics as unknown as { twr?: number | null })?.twr,
-    ).toBe(payload.liveBaselineMetrics.ytdTwr);
-    expect(
-      (kpiProps.liveMetrics as unknown as { sharpe?: number | null })?.sharpe,
-    ).toBe(payload.liveBaselineMetrics.sharpe);
-    expect(
-      (kpiProps.liveMetrics as unknown as { max_drawdown?: number | null })
-        ?.max_drawdown,
-    ).toBe(payload.liveBaselineMetrics.maxDd);
-    // M4 — the composer must NOT re-derive the live baseline by re-running the
-    // engine per render; it reads payload.liveBaselineMetrics (asserted above).
-    // ENGINE-01: the old "adapter called exactly once" pin on
-    // that call-count pin is retired — the holdings builder is deleted, so a
-    // second holdings-path call is now structurally impossible, not merely
-    // asserted-against.
+    expectCurrentAllocationOnStrip(payload);
   });
 
   // -------------------------------------------------------------------------
@@ -3738,10 +3721,39 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
       expect(liveMetrics.sharpe).toBeNull();
     });
 
+    // 311 D-03: `liveBaselineMetrics.ytdTwr` is a whole-period return, so the live side of
+    // the two calendar cells comes from the allocator's own daily returns, or is absent.
+    it("311: the live year-to-date comes from the own-book returns, never from the baseline's ytdTwr", () => {
+      const start = Date.parse("2025-07-01T00:00:00Z");
+      const equityDailyReturns = Array.from({ length: 400 }, (_, i) => {
+        const date = new Date(start + i * 86_400_000).toISOString().slice(0, 10);
+        return { date, value: date === "2025-08-01" ? 0.5 : date === "2026-02-01" ? 0.1 : 0 };
+      });
+      const props = (overrides: Partial<MyAllocationDashboardPayload>) => {
+        cleanup();
+        vi.mocked(KpiStrip).mockClear();
+        render(
+          <ScenarioComposer
+            payload={makePayload(overrides)}
+            allocatorId={`${ALLOCATOR_A}-311-live`}
+            allocatorMandate={null}
+          />,
+        );
+        return vi.mocked(KpiStrip).mock.calls[0][0];
+      };
+      const withBook = props({ equityDailyReturns, equityHistoryState: "ready" });
+      expect(withBook.metrics.ytd_twr).toBeCloseTo(0.1, 10);
+      // The comparison side reads the keys over the scenario's window, whatever the composed
+      // record holds: without a composed record it is still there.
+      const without = props({ ...winUnits([{ id: REF_WIN_A, dates: WIN_DATES }]), equityDailyReturns: [] });
+      expect(without.scenarioMetrics?.ytd_twr).not.toBeNull();
+      expect(without.liveMetrics?.ytd_twr).toBe(without.scenarioMetrics?.ytd_twr);
+      expect(without.liveMetrics?.max_drawdown_12m).toBe(without.scenarioMetrics?.max_drawdown_12m);
+    });
+
     it("a 400-day live record: the strip's Sharpe is the stored 1.2, and the other fields are untouched", () => {
-      const { metrics, liveMetrics } = liveStripMetrics(400);
+      const { metrics } = liveStripMetrics(400);
       expect(metrics.sharpe).toBe(1.2);
-      expect(liveMetrics.sharpe).toBe(1.2);
       expect(metrics.twr).toBe(0.05);
     });
   });
@@ -6190,17 +6202,6 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     ).toBeInTheDocument();
     // Honest absence — NOT an error. No role="alert" inside the fallback.
     expect(fallback.querySelector('[role="alert"]')).toBeNull();
-  });
-
-  it("gives the strip no days to date its return by when the accounts share none (U29)", () => {
-    renderPerKey(makePerKeyPayload());
-    expect(lastKpiScenarioMetrics()?.portfolio_daily_returns?.length).toBeGreaterThan(0);
-    cleanup();
-    const days = (year: number) =>
-      Array.from({ length: 14 }, (_, i) => ({ date: `${year}-03-${String(i + 1).padStart(2, "0")}`, value: 0.01 }));
-    renderPerKey(makePerKeyPayload({ perKeyReturnsByApiKeyId: { "key-A": days(2024), "key-B": days(2025) } }));
-    expect(lastKpiScenarioMetrics()?.twr).not.toBeNull();
-    expect(lastKpiScenarioMetrics()?.portfolio_daily_returns).toBeUndefined();
   });
 
   // Phase 199 plan 15 (D-04, UI-SPEC "Scenario per-source fallback"): the fallback
@@ -8690,6 +8691,17 @@ function unequalSpanBook(): Partial<MyAllocationDashboardPayload> {
 }
 
 /** The latest scenarioMetrics the composer passed to KpiStrip this render. */
+/** An untouched scenario IS the current allocation, so both sides of the strip agree, on
+ *  figures that are not the payload's whole-record ones. */
+function expectCurrentAllocationOnStrip(payload: MyAllocationDashboardPayload) {
+  const { liveMetrics, scenarioMetrics } = vi.mocked(KpiStrip).mock.calls.at(-1)![0];
+  for (const k of ["twr", "max_drawdown"] as const) {
+    expect(liveMetrics?.[k]).toEqual(expect.any(Number));
+    expect(liveMetrics?.[k]).toBe(scenarioMetrics?.[k]);
+  }
+  expect(liveMetrics?.twr).not.toBe(payload.liveBaselineMetrics.ytdTwr);
+}
+
 function lastScenarioMetrics(): {
   member_count?: number;
   member_ids?: string[];
@@ -10892,7 +10904,7 @@ describe("ScenarioComposer — P61-BUG-1: added strategies join the per-key book
     });
   });
 
-  it("a NON-covering added strategy surfaces in the auto-excluded accounting (not silently dropped)", async () => {
+  it("a NON-covering added strategy narrows the default window to include it; on the user's own window it surfaces in the auto-excluded accounting (never silently dropped)", async () => {
     stubLazyReturns(P61_SHORT_SERIES);
     render(
       <ScenarioComposer
@@ -19075,8 +19087,9 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     expect(screen.getByTestId("scenario-ownbook-rebuilding")).toBeInTheDocument();
   });
 
-  it("rebuilding: the live-book KPIs (liveBaselineMetrics) still reach the KPI strip (D-03)", () => {
+  it("rebuilding: the live-book KPIs still reach the KPI strip (D-03)", () => {
     const payload = makePayload({
+      ...oneKeyBook(),
       equityDailyPoints: THREE_POINT_CURVE,
       equityHistoryState: "rebuilding",
       // 198 plan 01: was pinned against the two-day default baseline (the ungated C6 Sharpe).
@@ -19089,15 +19102,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
         allocatorMandate={null}
       />,
     );
-    const kpiProps = vi.mocked(KpiStrip).mock.calls.at(-1)![0];
-    const live = kpiProps.liveMetrics as unknown as {
-      twr?: number | null;
-      sharpe?: number | null;
-      max_drawdown?: number | null;
-    };
-    expect(live.twr).toBe(payload.liveBaselineMetrics.ytdTwr);
-    expect(live.sharpe).toBe(payload.liveBaselineMetrics.sharpe);
-    expect(live.max_drawdown).toBe(payload.liveBaselineMetrics.maxDd);
+    expectCurrentAllocationOnStrip(payload);
   });
 
   // Phase 167.1.2 D-15 (2026-09-27) supersedes IN-01 (2026-09-25): under
@@ -19112,12 +19117,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
   const expectLiveBookKpis = (payload: MyAllocationDashboardPayload) => {
     // D-03: the live-book KPIs come from the per-key blend, not the withheld
     // curve, so they reach the KPI strip in every arm.
-    const live = vi.mocked(KpiStrip).mock.calls.at(-1)![0].liveMetrics as unknown as {
-      twr?: number | null;
-      sharpe?: number | null;
-    };
-    expect(live.twr).toBe(payload.liveBaselineMetrics.ytdTwr);
-    expect(live.sharpe).toBe(payload.liveBaselineMetrics.sharpe);
+    expectCurrentAllocationOnStrip(payload);
   };
 
   // Review C3 IN-03: the D-15 arms use the producer's own shape for a
@@ -19202,6 +19202,7 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     "rebuilding + %s: the disclosure renders (D-15, state-driven)",
     (_label, equityCurveSource, derivedCurveComputedAt, reason) => {
       const payload = producerRebuildingPayload({
+        ...oneKeyBook(),
         equityCurveSource,
         derivedCurveComputedAt,
         equityHistoryRebuildReason: reason,
@@ -19600,7 +19601,8 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
     const props = lastChart();
     expect(props.equityDailyPoints).toEqual(THREE_POINT_CURVE);
     expect(props.scenarioOwnBookDelta).toBeDefined();
-    expect(props.scenarioOwnBookDelta?.book_n).toBe(2);
+    // The key's days in the scenario's window, not the two days of the composed record.
+    expect(props.scenarioOwnBookDelta?.book_n).toBe(WIN_DATES.length);
     expect(screen.queryByTestId("scenario-ownbook-rebuilding")).toBeNull();
   });
 
@@ -19608,8 +19610,8 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
   // anything. The level ratio reads 201,000 / 101,000 - 1 = +99% that day and
   // feeds it into the book's Sharpe, Sortino and max drawdown; the persisted
   // flow-neutral return for that day is 0. The delta must be computed from the
-  // persisted returns, so the series handed to sampleBasisRatios is exactly
-  // them and never contains the deposit.
+  // keys' persisted returns over the scenario's window, so no series handed to
+  // sampleBasisRatios ever contains the deposit.
   it("ready + a deposit day: the own-book delta is computed from the persisted returns, not the level ratios", () => {
     const DEPOSIT_CURVE = [
       { date: "2026-01-01", value: 100_000 },
@@ -19635,18 +19637,19 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
       />,
     );
     const props = lastChart();
-    expect(props.scenarioOwnBookDelta?.book_n).toBe(3);
+    expect(props.scenarioOwnBookDelta?.book_n).toBe(WIN_DATES.length);
     const seriesSeen = vi
       .mocked(sampleBasisRatios)
       .mock.calls.map((call) => call[0]);
-    expect(seriesSeen).toContainEqual([0.01, 0, 0.005]);
+    expect(seriesSeen.some((series) => series.length === WIN_DATES.length)).toBe(true);
     for (const series of seriesSeen) {
       expect(series.some((r) => r > 0.5)).toBe(false);
     }
   });
 
-  it("ready: the live-book KPIs (liveBaselineMetrics) still reach the KPI strip (D-03)", () => {
+  it("ready: the live-book KPIs still reach the KPI strip (D-03)", () => {
     const payload = makePayload({
+      ...oneKeyBook(),
       equityDailyPoints: THREE_POINT_CURVE,
       equityDailyReturns: THREE_POINT_RETURNS,
       equityHistoryState: "ready",
@@ -19658,17 +19661,10 @@ describe("ScenarioComposer — 167.1.2 D-02 own-book comparison hidden while reb
         allocatorMandate={null}
       />,
     );
-    const kpiProps = vi.mocked(KpiStrip).mock.calls.at(-1)![0];
-    const live = kpiProps.liveMetrics as unknown as {
-      twr?: number | null;
-      sharpe?: number | null;
-      max_drawdown?: number | null;
-    };
-    expect(live.twr).toBe(payload.liveBaselineMetrics.ytdTwr);
+    expectCurrentAllocationOnStrip(payload);
     // 194 R3 WR-01: the three-point book is under D-15's minimum, so its ANNUALISED Sharpe is
     // withheld on the strip (the footer's delta already was). TWR and Max DD are not annualised.
-    expect(live.sharpe).toBeNull();
-    expect(live.max_drawdown).toBe(payload.liveBaselineMetrics.maxDd);
+    expect(vi.mocked(KpiStrip).mock.calls.at(-1)![0].liveMetrics?.sharpe).toBeNull();
   });
 });
 
@@ -20704,6 +20700,252 @@ describe("ScenarioComposer — blank slate (COPY-01)", () => {
   });
 });
 
+// ===========================================================================
+// 311 ROLEWALK — a scenario's author and the people it is shared with see one
+// set of figures. The walk's case: two strategies at 50 % each with unequal
+// histories, whose returns arrive one after the other. The composer froze its
+// default window on the first arrival, the second fell out as "outside window",
+// and the author read +22.17 % where the shared page read +6.64 %.
+// ===========================================================================
+describe("ScenarioComposer — 311 one window for the author, the saved scenario and the shared page", () => {
+  const RECENT_ID = "31100000-0000-4000-8000-00000000000a";
+  const LONG_ID = "31100000-0000-4000-8000-00000000000b";
+  const series = (from: string, days: number, cycle: number[]) => {
+    const t0 = Date.parse(`${from}T00:00:00Z`);
+    return Array.from({ length: days }, (_, i) => ({
+      date: new Date(t0 + i * 86_400_000).toISOString().slice(0, 10),
+      value: cycle[i % cycle.length],
+    }));
+  };
+  // RECENT: 2025-11-18 .. 2026-12-22. LONG: 2024-01-01 .. 2026-11-30, so neither covers the other.
+  const SERIES: Record<string, { date: string; value: number }[]> = {
+    [RECENT_ID]: series("2025-11-18", 400, [0.01, -0.008, 0.006, -0.005]),
+    [LONG_ID]: series("2024-01-01", 1065, [-0.004, 0.003, 0.002]),
+  };
+  const COMMON = { start: "2025-11-18", end: "2026-11-30" };
+  // A selected strategy that answers with no returns; set by the one test that uses it.
+  const EMPTY_ID = "31100000-0000-4000-8000-00000000000c";
+  const TRADITIONAL = { [RECENT_ID]: "traditional", [LONG_ID]: "traditional" };
+  let assetClassById: Record<string, string>;
+  let gone: Set<string>;
+
+  let arrive: Record<string, () => void>;
+
+  beforeEach(() => {
+    lsStore.clear();
+    vi.clearAllMocks();
+    browseOnAdd = null;
+    pickerOnApply = null;
+    arrive = {};
+    assetClassById = {};
+    gone = new Set();
+    vi.mocked(StrategyBrowseDrawer).mockImplementation(((props: {
+      isOpen: boolean;
+      onAdd: (s: unknown) => void;
+    }) => {
+      browseOnAdd = props.onAdd;
+      return null;
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    }) as any);
+    vi.stubGlobal(
+      "fetch",
+      vi.fn((url: string) => {
+        const id = [RECENT_ID, LONG_ID, EMPTY_ID].find((x) =>
+          String(url).includes(`/api/strategies/${x}/returns`),
+        );
+        if (id) {
+          return new Promise((resolve) => {
+            arrive[id] = () =>
+              resolve({
+                ok: !gone.has(id),
+                status: gone.has(id) ? 404 : 200,
+                json: async () => ({
+                  daily_returns: SERIES[id] ?? [],
+                  series_state: SERIES[id] ? "available" : "empty",
+                  asset_class: assetClassById[id],
+                }),
+              });
+          });
+        }
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () =>
+            String(url).startsWith("/api/benchmark/btc/prices") ? EMPTY_BTC_CLOSES : {},
+        });
+      }),
+    );
+    cleanup();
+  });
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  async function deliver(id: string) {
+    await waitFor(() => expect(arrive[id]).toBeDefined());
+    await act(async () => {
+      arrive[id]();
+      await Promise.resolve();
+    });
+  }
+
+  function renderWithBothAdded(key: string) {
+    render(
+      <ScenarioComposer
+        payload={makePayload()}
+        allocatorId={`${ALLOCATOR_A}-311-${key}`}
+        allocatorMandate={null}
+      />,
+    );
+    for (const id of [RECENT_ID, LONG_ID]) {
+      addStrategy({ id, name: `name-${id.slice(-1)}`, markets: [], strategy_types: [] });
+    }
+  }
+
+  /** The draft the composer itself persisted, i.e. what Save and Share carry. */
+  async function persistedDraft(key: string): Promise<ScenarioDraft> {
+    let raw: string | undefined;
+    await waitFor(() => {
+      raw = [...lsStore.entries()].find(([k]) => k.endsWith(`-311-${key}`))?.[1];
+      expect(raw).toContain(LONG_ID);
+    });
+    return JSON.parse(raw!) as ScenarioDraft;
+  }
+
+  type Metrics = {
+    twr: number | null;
+    sharpe: number | null;
+    max_drawdown: number | null;
+    n: number;
+    effective_start: string | null;
+    effective_end: string | null;
+    member_ids?: string[];
+  };
+  const pick = (m: Metrics) => ({
+    twr: m.twr,
+    sharpe: m.sharpe,
+    max_drawdown: m.max_drawdown,
+    n: m.n,
+    start: m.effective_start,
+    end: m.effective_end,
+    members: [...(m.member_ids ?? [])].sort(),
+  });
+
+  /** The same draft through the public page's resolver and the saved-scenario column. */
+  function otherReaders(draft: ScenarioDraft) {
+    const shared = resolveSharedScenario(
+      {
+        name: "s",
+        draft,
+        schema_version: draft.schema_version,
+        series: [RECENT_ID, LONG_ID].map((id) => ({
+          strategy_id: id,
+          daily_returns: SERIES[id],
+        })),
+      },
+      assetClassById,
+    );
+    if (shared.kind !== "ok") throw new Error(`shared page: ${shared.kind}`);
+    const saved = computeMetricsForDraft(draft, {
+      addedStrategyReturnsLookup: SERIES,
+      addedStrategyMetadataLookup: Object.fromEntries(
+        Object.entries(assetClassById).map(([id, asset_class]) => [
+          id,
+          { disclosure_tier: "public" as const, cagr: null, sharpe: null, asset_class },
+        ]),
+      ),
+    });
+    return { shared: pick(shared.metrics), saved: pick(saved), leftOut: shared.leftOut };
+  }
+
+  it.each([
+    ["recent-first", [RECENT_ID, LONG_ID]],
+    ["long-first", [LONG_ID, RECENT_ID]],
+  ])("same window, members and figures on all three, whatever arrives first (%s)", async (key, order) => {
+    renderWithBothAdded(key);
+    await deliver(order[0]);
+    await deliver(order[1]);
+    await waitFor(() => expect(lastScenarioMetrics()?.member_count).toBe(2));
+
+    const author = pick(lastScenarioMetrics() as unknown as Metrics);
+    expect(author).toMatchObject(COMMON);
+    const { shared, saved, leftOut } = otherReaders(await persistedDraft(key));
+    expect(shared).toEqual(author);
+    expect(saved).toEqual(author);
+    expect(leftOut).toEqual({ names: [], unnamed: 0 });
+    expect(screen.queryByTestId("scenario-auto-excluded-group")).not.toBeInTheDocument();
+  });
+
+  // The review of round 3: a strategy that is "not included" still set the day basis, and
+  // without a common window it also sat in the divisor.
+  it.each(["no-returns", "gone"])("a selected strategy without returns changes no figure on any of the three (%s)", async (key) => {
+    if (key === "gone") gone.add(EMPTY_ID);
+    const sharpeNow = () => (lastScenarioMetrics() as unknown as Metrics | undefined)?.sharpe;
+    assetClassById = TRADITIONAL;
+    renderWithBothAdded(key);
+    await deliver(RECENT_ID);
+    await deliver(LONG_ID);
+    await waitFor(() => expect(sharpeNow()).toEqual(expect.any(Number)));
+    const before = pick(lastScenarioMetrics() as unknown as Metrics);
+
+    addStrategy({ id: EMPTY_ID, name: "name-c", markets: [], strategy_types: [] });
+    await deliver(EMPTY_ID);
+    await waitFor(() =>
+      expect(screen.getByTestId("scenario-blend-header")).toHaveTextContent(
+        "1 selected strategy not included",
+      ),
+    );
+    await waitFor(() => expect(sharpeNow()).toBe(before.sharpe));
+    let draft = await persistedDraft(key);
+    await waitFor(async () => {
+      draft = await persistedDraft(key);
+      expect(draft.addedStrategies).toHaveLength(3);
+    });
+    const { shared, saved } = otherReaders(draft);
+    expect(shared).toEqual(before);
+    expect(saved).toEqual(before);
+  });
+
+  it("a strategy still loading is counted as not included, not listed as outside the window", async () => {
+    renderWithBothAdded("loading");
+    await deliver(RECENT_ID);
+    await waitFor(() => expect(lastScenarioMetrics()?.member_count).toBe(1));
+    expect(screen.getByTestId("scenario-blend-header")).toHaveTextContent(
+      "1 strategy — not a blend · 1 selected strategy not included",
+    );
+    expect(screen.queryByTestId("scenario-auto-excluded-group")).not.toBeInTheDocument();
+    await deliver(LONG_ID);
+    await waitFor(() =>
+      expect(screen.getByTestId("scenario-blend-header")).not.toHaveTextContent("not included"),
+    );
+  });
+
+  it("a window the user set does not move when a late series arrives, and all three readers name the one it leaves out", async () => {
+    renderWithBothAdded("own-window");
+    await deliver(RECENT_ID);
+    await waitFor(() => expect(lastScenarioMetrics()?.member_count).toBe(1));
+    const own = { start: "2026-01-01", end: "2026-12-22" };
+    fireEvent.click(screen.getByRole("button", { name: /set coverage window/i }));
+    act(() => pickerOnApply!(own));
+    await deliver(LONG_ID);
+    await waitFor(() =>
+      expect(screen.getByTestId("scenario-auto-excluded-group")).toHaveTextContent("name-b"),
+    );
+
+    const author = pick(lastScenarioMetrics() as unknown as Metrics);
+    expect(author).toMatchObject({ ...own, members: [RECENT_ID] });
+    let draft = await persistedDraft("own-window");
+    await waitFor(async () => {
+      draft = await persistedDraft("own-window");
+      expect(draft.window).toEqual(own);
+    });
+    const { shared, saved, leftOut } = otherReaders(draft);
+    expect(shared).toEqual(author);
+    expect(saved).toEqual(author);
+    expect(leftOut).toEqual({ names: ["name-b"], unnamed: 0 });
+  });
+});
+
 // The default window is the common period of what is selected NOW. A window the user set stays.
 describe("ScenarioComposer — a changed set of strategies gets its own common period", () => {
   const KEY = "win-set-key";
@@ -20813,5 +21055,136 @@ describe("ScenarioComposer — a changed set of strategies gets its own common p
     act(() => pickerOnApply!({ start: "2026-01-05", end: "2026-01-08" }));
     fireEvent.click(screen.getByRole("switch", { name: /^Include .* in projection$/ }));
     expect(windowText()).toContain(jan(5, 8));
+  });
+});
+
+// The founder's rule of 24 December: "vs current allocation" compares one period on both sides.
+describe("ScenarioComposer — the current allocation is read over the scenario's own period", () => {
+  const LATE = "one-period-late-key";
+  // The first half moves far more than the second, so a whole-record figure cannot pass for one
+  // of the second half.
+  const DAYS = Array.from({ length: 400 }, (_, i) =>
+    new Date(Date.UTC(2025, 6, 1) + i * 86_400_000).toISOString().slice(0, 10),
+  );
+  const BOOK_KEY = "one-period-key";
+  const wild = DAYS.map((date, i) => ({
+    date,
+    value: (i < 200 ? [0.03, -0.04, 0.02] : [0.004, -0.003, 0.002])[i % 3],
+  }));
+  // The strip's four cells plus the two whole-period figures the footer compares.
+  const FIGURES = ["ytd_twr", "sharpe", "max_drawdown_12m", "avg_pairwise_correlation", "twr", "max_drawdown"] as const;
+
+  beforeEach(() => {
+    lsStore.clear();
+    vi.clearAllMocks();
+    pickerOnApply = null;
+    cleanup();
+  });
+
+  function mount(test: string, lateFrom?: number) {
+    const keys = [
+      { id: BOOK_KEY, dates: DAYS },
+      ...(lateFrom === undefined ? [] : [{ id: LATE, dates: DAYS.slice(lateFrom) }]),
+    ];
+    render(
+      <ScenarioComposer
+        payload={makePayload({
+          ...winUnits(keys),
+          perKeyReturnsByApiKeyId: {
+            [BOOK_KEY]: wild,
+            ...(lateFrom === undefined
+              ? {}
+              : { [LATE]: wild.slice(lateFrom).map((d, i) => ({ ...d, value: i % 2 ? 0.002 : -0.001 })) }),
+          },
+          apiKeys: keys.map((k) => winApiKey(k.id)),
+          // What the server sends: the whole record. Nothing may be compared with it.
+          liveBaselineMetrics: {
+            aum: 1, ytdTwr: 9, sharpe: 9, maxDd: -0.9, avgRho: 0.9,
+            equity: DAYS.map((date) => ({ date, value: 1 })), drawdown: [],
+          },
+        })}
+        allocatorId={`${ALLOCATOR_A}-one-period-${test}`}
+        allocatorMandate={null}
+      />,
+    );
+  }
+  const setWindow = (start: string, end: string) => {
+    fireEvent.click(screen.getByRole("button", { name: /set coverage window/i }));
+    act(() => pickerOnApply!({ start, end }));
+  };
+  const strip = () => vi.mocked(KpiStrip).mock.calls.at(-1)![0];
+
+  it("an unchanged scenario on a shorter window differs from the current allocation by nothing", () => {
+    mount("same");
+    setWindow(DAYS[200], DAYS[399]);
+    for (const k of ["sharpe", "max_drawdown_12m", "twr", "max_drawdown"] as const) {
+      expect(strip().liveMetrics?.[k]).toEqual(expect.any(Number));
+      expect(strip().liveMetrics?.[k]).toBe(strip().scenarioMetrics?.[k]);
+    }
+  });
+
+  it("a key that does not cover the scenario's window leaves no current figure in any comparison", () => {
+    mount("late", 300);
+    setWindow(DAYS[200], DAYS[399]);
+    // The scenario itself still has figures: the late key is left out of it, and says so.
+    expect(lastScenarioMetrics()?.member_count).toBe(1);
+    expect(strip().scenarioMetrics?.twr).toEqual(expect.any(Number));
+    for (const k of FIGURES) expect(strip().liveMetrics?.[k]).toBeNull();
+  });
+
+  it("the dashes come with their reason, and an ordinary comparison without one", () => {
+    mount("reason", 300);
+    expect(strip().liveMetrics?.twr).toEqual(expect.any(Number));
+    expect(screen.queryByTestId("scenario-no-comparison-note")).not.toBeInTheDocument();
+    expect(screen.queryByTestId("scenario-comparison-gap-note")).not.toBeInTheDocument();
+    setWindow(DAYS[200], DAYS[399]);
+    expect(screen.getByTestId("scenario-no-comparison-note")).toHaveTextContent(
+      "No comparison with your current allocation: one of its keys has no returns for part of this period.",
+    );
+  });
+
+  it("a key that holds money but has no returns yet is named as missing from the comparison", () => {
+    const base = winUnits([{ id: BOOK_KEY, dates: DAYS }, { id: LATE, dates: DAYS }]);
+    render(
+      <ScenarioComposer
+        payload={makePayload({
+          ...base,
+          perKeyReturnsByApiKeyId: { [BOOK_KEY]: wild },
+          contributingApiKeyIds: [BOOK_KEY],
+          allocatorEligibleApiKeyIds: [BOOK_KEY, LATE],
+          apiKeys: [winApiKey(BOOK_KEY), winApiKey(LATE)],
+        })}
+        allocatorId={`${ALLOCATOR_A}-one-period-unread`}
+        allocatorMandate={null}
+      />,
+    );
+    expect(strip().liveMetrics?.twr).toEqual(expect.any(Number));
+    expect(strip().liveMetrics?.twr).toBe(strip().scenarioMetrics?.twr);
+    expect(screen.getByTestId("scenario-comparison-gap-note")).toHaveTextContent(
+      "Compared without 1 key of your current allocation that has no returns yet.",
+    );
+  });
+
+  // U29: without a common window the days cover every selected leg, one with no weight included.
+  it("strategies without a common period get no year-to-date, no 12-month drawdown and no comparison", () => {
+    render(
+      <ScenarioComposer
+        payload={makePayload({
+          ...winUnits([{ id: BOOK_KEY, dates: DAYS.slice(0, 150) }, { id: LATE, dates: DAYS.slice(200) }]),
+          apiKeys: [winApiKey(BOOK_KEY), winApiKey(LATE)],
+        })}
+        allocatorId={`${ALLOCATOR_A}-one-period-disjoint`}
+        allocatorMandate={null}
+      />,
+    );
+    const { scenarioMetrics, liveMetrics } = strip();
+    expect(scenarioMetrics?.twr).toEqual(expect.any(Number));
+    expect(scenarioMetrics?.ytd_twr).toBeNull();
+    expect(scenarioMetrics?.max_drawdown_12m).toBeNull();
+    expect(scenarioMetrics?.portfolio_daily_returns).toBeUndefined();
+    expect(liveMetrics?.twr).toBeNull();
+    expect(screen.getByTestId("scenario-no-comparison-note")).toHaveTextContent(
+      "the selected strategies share no common period",
+    );
   });
 });

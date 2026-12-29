@@ -1431,7 +1431,7 @@ describe("ScenarioComposer - Phase 213 decision (d): a leg with an open probe ho
     value: [0.006, -0.004, 0.009, -0.003, 0.005][i % 5],
   }));
   /** The traditional book leg PLUS a live book series, so the own-book delta exists. */
-  function mountWithBookLegAndOwnBook() {
+  function mountWithBookLegAndOwnBook(extra: Partial<MyAllocationDashboardPayload> = {}) {
     render(
       <ScenarioComposer
         payload={
@@ -1448,6 +1448,7 @@ describe("ScenarioComposer - Phase 213 decision (d): a leg with an open probe ho
               equity: bookSeries.map((p, i) => ({ date: p.date, value: 1 + i * 0.001 })),
               drawdown: bookSeries.map((p) => ({ date: p.date, value: 0 })),
             },
+            ...extra,
           } as unknown as MyAllocationDashboardPayload
         }
         allocatorId={ALLOCATOR_A}
@@ -1471,17 +1472,21 @@ describe("ScenarioComposer - Phase 213 decision (d): a leg with an open probe ho
   it("decision (d): the footer Sharpe delta, the strip's Sharpe pill and the book Sharpe in its tooltip are held while a leg's probe is open, then return once", async () => {
     const { fetchMock, answer } = deferredReturnsFetch();
     vi.stubGlobal("fetch", fetchMock);
-    mountWithBookLegAndOwnBook();
+    // The current allocation needs a key with returns to have a Sharpe at all.
+    mountWithBookLegAndOwnBook({
+      contributingApiKeyIds: [HOLDING_BTC.api_key_id],
+      perKeyReturnsByApiKeyId: { [HOLDING_BTC.api_key_id]: ownBookReturns },
+    });
 
     // Non-vacuity: the book leg alone is never pending, so all three are live.
     expect(footer().textContent).toContain("Sharpe");
     expect(sharpePill()).not.toBeNull();
-    // ... and the tooltip's book Sharpe is a real number (1.2, the fixture's).
+    // ... and the tooltip's book Sharpe is a real number.
     expect(
       (vi.mocked(KpiStrip).mock.calls.at(-1)![0] as {
         liveMetrics?: { sharpe: number | null } | null;
       }).liveMetrics?.sharpe,
-    ).toBe(1.2);
+    ).toEqual(expect.any(Number));
     const pillsSettled = screen
       .getByRole("group", { name: "Allocation KPIs" })
       .querySelectorAll('[aria-label*="delta vs current allocation"]').length;
@@ -1519,13 +1524,18 @@ describe("ScenarioComposer - Phase 213 decision (d): a leg with an open probe ho
       (vi.mocked(KpiStrip).mock.calls.at(-1)![0] as {
         liveMetrics?: { sharpe: number | null } | null;
       }).liveMetrics?.sharpe,
-    ).toBe(1.2);
+    ).toEqual(expect.any(Number));
   });
 
   it("decision (d): the own-book delta's basis-dependent slots and basis-built records are held while a leg's probe is open; max drawdown still renders", async () => {
     const { fetchMock, answer } = deferredReturnsFetch();
     vi.stubGlobal("fetch", fetchMock);
-    mountWithBookLegAndOwnBook();
+    // A traditional key, so the blend settles on the 252 clock once the drawer leg answers.
+    mountWithBookLegAndOwnBook({
+      apiKeys: [{ id: HOLDING_BTC.api_key_id, exchange: "mt5", label: "Desk" }] as never,
+      contributingApiKeyIds: [HOLDING_BTC.api_key_id],
+      perKeyReturnsByApiKeyId: { [HOLDING_BTC.api_key_id]: ownBookReturns },
+    });
 
     // Non-vacuity: with the book leg alone every slot is on offer.
     const settled = lastOwnBookDelta()!;
@@ -1559,8 +1569,7 @@ describe("ScenarioComposer - Phase 213 decision (d): a leg with an open probe ho
     const final = lastOwnBookDelta()!;
     expect(final.sortino).not.toBeNull();
     expect(final.records).toBeDefined();
-    // FINAL 252 clock: the blend Sharpe the strip shows, minus the book's.
-    expect(sharpeCell()).toBe(FINAL_252_SHARPE);
+    expect(final.records!.blend.crypto, "the FINAL clock is 252").toBe(false);
   });
 
   // The two verdict branches of the rolling panel that name a cause or a basis:

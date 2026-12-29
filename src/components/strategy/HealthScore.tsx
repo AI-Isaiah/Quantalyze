@@ -4,12 +4,12 @@ import type { StrategyAnalytics } from "@/lib/types";
 
 interface HealthScoreProps {
   analytics: StrategyAnalytics;
-  startDate: string | null;
+  recordDays: number | null;
   className?: string;
 }
 
-export function HealthScore({ analytics, startDate, className }: HealthScoreProps) {
-  const score = computeHealthScore(analytics, startDate);
+export function HealthScore({ analytics, recordDays, className }: HealthScoreProps) {
+  const score = computeHealthScore(analytics, recordDays);
 
   return (
     <span

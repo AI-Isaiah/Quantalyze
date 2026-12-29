@@ -82,6 +82,8 @@ const STATE = vi.hoisted(() => ({
   // genuinely non-existent id → the probe resolves null → 404 regardless of the
   // visibility predicate.
   publishedExists: true,
+  // A failed probe read (311): says nothing about whether the row exists.
+  probeError: null as { message: string } | null,
   // CONTRIB-03 owner-inclusive probe modelling. The strategies row's own
   // `status` and `user_id`. The mock's maybeSingle evaluates this row against
   // the predicate the route ACTUALLY applied (`.eq("status","published")` for
@@ -245,6 +247,7 @@ vi.mock("@/lib/supabase/server", () => ({
                 error: null,
               };
             }
+            if (STATE.probeError) return { data: null, error: STATE.probeError };
             // No row with this id exists at all → null (genuine 404, not a
             // visibility miss).
             if (!STATE.publishedExists) {
@@ -335,7 +338,7 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 
 vi.mock("@/lib/ratelimit", () => ({
-  userActionLimiter: { __mock: "userActionLimiter" },
+  strategyReturnsLimiter: { __mock: "strategyReturnsLimiter" },
   checkLimit: async (_limiter: unknown, key: string) => {
     STATE.rateLimitKey = key;
     return STATE.checkLimitResult;
@@ -477,6 +480,18 @@ describe("GET /api/strategies/[id]/returns", () => {
     expect(STATE.observedFilters.strategiesEqId).toBe(PUBLISHED_ID);
     // No daily_returns leaks on the 404 path.
     expect(JSON.stringify(body)).not.toContain("daily_returns");
+  });
+
+  it("R3b — a failed probe read is a 500, never a 404 that says the strategy is gone", async () => {
+    STATE.probeError = { message: "canceling statement due to statement timeout" };
+    try {
+      const { GET } = await import("./route");
+      const res = await GET(makeRequest(PUBLISHED_ID), ctx(PUBLISHED_ID));
+      expect(res.status).toBe(500);
+      expect(await res.json()).toEqual({ error: "Failed to load returns" });
+    } finally {
+      STATE.probeError = null;
+    }
   });
 
   it("R4 — published strategy with a daily_returns array → 200 + { daily_returns }", async () => {

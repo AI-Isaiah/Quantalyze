@@ -79,6 +79,8 @@ export interface ScenarioFooterProps {
   pending?: boolean;
   /** A selected strategy has no returns (a failed load, or none yet), so the result leaves it out. */
   legMissing?: boolean;
+  /** Why nothing can be compared with the current allocation, or null when it can. */
+  noComparisonReason?: string | null;
   /**
    * Why the last action was refused. It belongs in this bar: the bar stays in view while the page
    * is many screens long, so a message in the page flow was never seen after a click on Commit.
@@ -100,6 +102,7 @@ export function ScenarioFooter({
   deltaSummary,
   pending = false,
   legMissing = false,
+  noComparisonReason = null,
   error,
   onResetRequested,
   onCommitRequested,
@@ -178,13 +181,17 @@ export function ScenarioFooter({
                   ? "A strategy has no figures here, so there is no comparison."
                   : deltaSummary.length > 0
                     ? `${deltaSummary.map((d) => d.label).join(", ")}: about the same.`
-                    : "No comparison yet."
+                    : noComparisonReason
+                      ? `No comparison: ${noComparisonReason}.`
+                      : "No comparison yet."
               : summaryItems.map((item, i) => (
                   <span key={item}>
                     {i > 0 ? " · " : null}
                     <span className="whitespace-nowrap">{item}</span>
                   </span>
                 ))}
+            {/* The strip above shows the year to date and the last 12 months; these do not. */}
+            {mutedOnly ? null : " over the whole period"}
           </span>
         )}
       </div>

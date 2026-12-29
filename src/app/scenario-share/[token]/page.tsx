@@ -394,7 +394,7 @@ export default async function ScenarioSharePage({
     );
   }
 
-  const { name, metrics, portfolioDaily, strategyNames, isMixed, periodsPerYear, leveraged } =
+  const { name, metrics, portfolioDaily, strategyNames, isMixed, periodsPerYear, leveraged, leftOut } =
     resolved;
 
   // EquityChart needs cumulative-WEALTH form (start ~1.0). The engine's
@@ -436,6 +436,16 @@ export default async function ScenarioSharePage({
           ? shortTrackNote("blend", blendRecord.spanDays)
           : null;
 
+  // 311 D-04 — a selected strategy that is not in the figures is said, never silent.
+  const leftOutParts = [
+    ...leftOut.names,
+    ...(leftOut.unnamed > 0
+      ? [
+          `${leftOut.unnamed} ${leftOut.unnamed === 1 ? "strategy" : "strategies"} with no published returns`,
+        ]
+      : []),
+  ];
+
   // KPI strip — RETURN / PERCENTAGE form only. No USD, no AUM. Null/non-finite
   // metrics render the em-dash "—" via the shared formatters (never a 0).
   const kpis: Array<{ label: string; value: string; term?: TermKey }> = [
@@ -475,6 +485,11 @@ export default async function ScenarioSharePage({
         {isMixed && (
           <p data-testid="scenario-mixed-caption" className="mt-1 text-xs text-text-muted">
             computed from this scenario&apos;s catalog strategies only
+          </p>
+        )}
+        {leftOutParts.length > 0 && (
+          <p data-testid="scenario-left-out-caption" className="mt-1 text-xs text-text-muted">
+            Not included in these figures: {leftOutParts.join(", ")}
           </p>
         )}
         {/* LEV-02 (round-2 H-1) — the owner saved per-strategy leverage WITH this

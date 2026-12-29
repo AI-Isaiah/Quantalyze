@@ -2,14 +2,13 @@ import { describe, it, expect, vi, afterEach } from "vitest";
 import { render, screen, fireEvent, waitFor, cleanup } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 
-import { KpiStrip } from "@/app/(dashboard)/allocations/components/KpiStrip";
+import { KpiStrip, type KpiStripMetrics } from "@/app/(dashboard)/allocations/components/KpiStrip";
 import {
   formatDecompositionTick,
   formatDecompositionTooltip,
 } from "@/app/(dashboard)/allocations/widgets/attribution/AlphaBetaDecomposition";
 import { formatPcrPercent } from "@/app/(dashboard)/allocations/components/ScenarioComposer";
 import { ReplacementCard } from "@/components/portfolio/ReplacementCard";
-import type { ComputedMetrics } from "@/lib/scenario";
 import type { BridgeCandidate } from "@/lib/types";
 
 /**
@@ -81,9 +80,11 @@ describe("ScenarioComposer percent contribution to risk follows the rounded sign
 // Allocations: the KPI strip value colour and the delta pill at the noise floor
 // ---------------------------------------------------------------------------
 
-const EMPTY_METRICS: ComputedMetrics = {
+const EMPTY_METRICS: KpiStripMetrics = {
   n: 0,
   twr: null,
+  ytd_twr: null,
+  max_drawdown_12m: null,
   cagr: null,
   volatility: null,
   sharpe: null,
@@ -135,8 +136,8 @@ describe("KpiStrip value colour follows the rounded sign (D-03)", () => {
 // Phase 170.1 (D-11): the aria-label element holds two spans, the toned figure and the
 // untoned "vs current allocation" suffix, so the colour pins read the first span.
 describe("KpiStrip delta pill at the noise floor keeps its direction word and colour (characterization)", () => {
-  const live: ComputedMetrics = { ...EMPTY_METRICS, n: 252, sharpe: 1.2, max_drawdown: -0.08, twr: 0.15 };
-  const strip = (scenario: ComputedMetrics) =>
+  const live: KpiStripMetrics = { ...EMPTY_METRICS, n: 252, sharpe: 1.2, max_drawdown_12m: -0.08, ytd_twr: 0.15 };
+  const strip = (scenario: KpiStripMetrics) =>
     render(
       <KpiStrip
         analytics={{ ytd_twr: 0.15, sharpe: 1.2, max_drawdown_12m: -0.08 }}
@@ -172,7 +173,7 @@ describe("KpiStrip delta pill at the noise floor keeps its direction word and co
   });
 
   it("a Max DD delta of +0.04 (a shallower drawdown) is 'improved' in text-positive", () => {
-    const { container } = strip({ ...live, max_drawdown: -0.04 });
+    const { container } = strip({ ...live, max_drawdown_12m: -0.04 });
     const pill = container.querySelector('[aria-label^="Max DD 12m delta vs current allocation:"]');
     expect(pill!.getAttribute("aria-label")).toBe("Max DD 12m delta vs current allocation: +4.0% (improved)");
     expect((pill!.children[0] as HTMLElement).className).toContain("text-positive");

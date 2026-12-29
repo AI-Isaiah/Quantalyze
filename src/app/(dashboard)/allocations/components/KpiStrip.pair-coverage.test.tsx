@@ -16,11 +16,10 @@ import { render } from "@testing-library/react";
 import {
   buildDateMapCache,
   computeScenario,
-  type ComputedMetrics,
   type ScenarioState,
   type StrategyForBuilder,
 } from "@/lib/scenario";
-import { KpiStrip } from "./KpiStrip";
+import { KpiStrip, type KpiStripMetrics } from "./KpiStrip";
 
 function businessDays(n: number): string[] {
   const out: string[] = [];
@@ -50,14 +49,18 @@ function strategy(id: string, dates: string[], ret: (i: number) => number): Stra
   };
 }
 
-function scenarioOf(strategies: StrategyForBuilder[]): ComputedMetrics {
+function scenarioOf(strategies: StrategyForBuilder[]): KpiStripMetrics {
   const state: ScenarioState = { selected: {}, weights: {}, startDates: {} };
   for (const s of strategies) {
     state.selected[s.id] = true;
     state.weights[s.id] = 1;
     state.startDates[s.id] = s.start_date ?? "2024-01-02";
   }
-  return computeScenario(strategies, state, buildDateMapCache(strategies));
+  return {
+    ...computeScenario(strategies, state, buildDateMapCache(strategies)),
+    ytd_twr: null,
+    max_drawdown_12m: null,
+  };
 }
 
 const dates = businessDays(60);
@@ -65,7 +68,7 @@ const a = strategy("a", dates, i => Math.sin(i / 3) * 0.01);
 const b = strategy("b", dates, i => Math.cos(i / 5) * 0.01);
 const flat = strategy("flat", dates, () => 0.0005);
 
-function avgRhoCell(scenario: ComputedMetrics, live: ComputedMetrics): HTMLElement {
+function avgRhoCell(scenario: KpiStripMetrics, live: KpiStripMetrics): HTMLElement {
   const { getByText } = render(
     <KpiStrip mode="scenario" scenarioMetrics={scenario} liveMetrics={live} metrics={live} analytics={{}} />,
   );

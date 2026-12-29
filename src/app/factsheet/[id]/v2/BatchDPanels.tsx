@@ -227,10 +227,8 @@ export function PeerPercentilePanel() {
  * A null single-ratio delta renders "—" (insufficient data) without crashing.
  *
  * The basis note discloses BOTH observation counts (blend_n · book_n). The two
- * legs share the sample/252 FORMULA but generally span DIFFERENT calendar windows
- * (the blend's constituent-overlap window vs the allocator's full live-book
- * history), so showing both counts keeps the "vs Your Allocation" framing honest about
- * the window mismatch instead of implying full comparability (WR-02).
+ * legs share the FORMULA and the scenario's window; a weekday record holds fewer
+ * observations in it than a daily one, so both counts are shown (WR-02).
  */
 export function OwnBookDeltaPanel() {
   const payload = usePayload();
@@ -263,7 +261,7 @@ export function OwnBookDeltaPanel() {
         </tbody>
       </table>
       <p className="mt-2 text-caption text-text-muted">
-        Delta = blend minus your live allocation · sample/{basisDays} basis · over each series&rsquo; own window
+        Delta = blend minus your live allocation · sample/{basisDays} basis · both over the scenario&rsquo;s period
         ({intl(delta.blend_n)} obs blend · {intl(delta.book_n)} obs allocation)
       </p>
       {deltaNote && (

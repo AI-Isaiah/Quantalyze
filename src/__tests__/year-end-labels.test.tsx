@@ -13,6 +13,8 @@ import { buildFactsheetPayload } from "@/lib/factsheet/build-payload";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 import { FactsheetProvider } from "@/app/factsheet/[id]/v2/factsheet-context";
 import { MetricsColumn } from "@/app/factsheet/[id]/v2/MetricsColumn";
+import { KpiStrip, type KpiStripMetrics } from "@/app/(dashboard)/allocations/components/KpiStrip";
+import { calendarFigures } from "@/app/(dashboard)/allocations/lib/calendar-figures";
 import { EquityChart } from "@/app/(dashboard)/allocations/widgets/performance/EquityChart";
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
@@ -63,6 +65,18 @@ describe.each(CASES)("$name", ({ now, end, row, button, figure }) => {
       .map((tr) => [...tr.querySelectorAll("td")].slice(0, 2).map((td) => td.textContent))
       .filter(([label]) => /year-to-date|(last|final) year/i.test(label ?? ""));
     expect(rows).toEqual(Array(part === "main" ? 1 : 2).fill([row, figure]));
+  });
+
+  // 311: the scenario strip, and the live book's figures it falls back to.
+  it.each(["scenario", "live"] as const)("the allocation strip's %s cell names the year it covers", (mode) => {
+    const metrics = calendarFigures(days(end)) as KpiStripMetrics;
+    render(<KpiStrip mode={mode} analytics={{}} metrics={metrics} scenarioMetrics={mode === "scenario" ? metrics : null} liveMetrics={null} />);
+    const cell = screen.getByRole("group", { name: "Allocation KPIs" }).firstElementChild!.textContent;
+    expect(cell).toBe(
+      row === "Year-to-date"
+        ? `YTD TWR${figure}year-to-date time-weighted return`
+        : `${row}${figure}time-weighted return of ${button}`,
+    );
   });
 
   it("the equity chart's button and the return beside it name the year they show", () => {

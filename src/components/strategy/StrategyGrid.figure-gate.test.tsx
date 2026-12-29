@@ -131,4 +131,15 @@ describe("StrategyGrid CAGR follows the table's total-record verdict (194 V-a)",
     renderGrid(row({ assetClass: "crypto", days: 60, observations: 60 }));
     expect(screen.getByText("+42.00%")).toBeTruthy();
   });
+
+  it("311: the health badge counts the record's length, not the unfilled start date", () => {
+    const score = (days: number) => {
+      render(<StrategyGrid strategies={[{ ...row({ assetClass: "crypto", days, observations: days }), start_date: null }]} />);
+      const n = Number(screen.getByTitle(/^Health score:/).textContent);
+      cleanup();
+      return n;
+    };
+    // 20 points of 100 (over a year) against 5 (one month).
+    expect(score(400) - score(31)).toBe(15);
+  });
 });

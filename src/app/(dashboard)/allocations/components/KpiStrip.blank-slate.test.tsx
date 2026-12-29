@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { KpiStrip } from "./KpiStrip";
-import type { ComputedMetrics } from "@/lib/scenario";
+import type { KpiStripMetrics } from "./KpiStrip";
 
 /**
  * Phase 282 COPY-01 — a Scenario that holds no strategy says so in every blend
@@ -17,14 +17,16 @@ const WARMUP_COPY_20 = "Warming up — need 20 more days of synced data.";
 const STALE_COPY = "Last sync stale — awaiting next update";
 const AVG_RHO_PENDING = "Requires per-holding correlation data (pending)";
 
-const EMPTY_METRICS: ComputedMetrics = {
+const EMPTY_METRICS: KpiStripMetrics = {
   n: 0,
   twr: null,
+  ytd_twr: null,
   cagr: null,
   volatility: null,
   sharpe: null,
   sortino: null,
   max_drawdown: null,
+  max_drawdown_12m: null,
   max_dd_days: null,
   correlation_matrix: null,
   avg_pairwise_correlation: null,
@@ -34,23 +36,27 @@ const EMPTY_METRICS: ComputedMetrics = {
 };
 
 // A live book that has figures of its own: none of them may read as the scenario's.
-const LIVE_METRICS: ComputedMetrics = {
+const LIVE_METRICS: KpiStripMetrics = {
   ...EMPTY_METRICS,
   n: 120,
   twr: 0.18,
+  ytd_twr: 0.18,
   sharpe: 1.5,
   max_drawdown: -0.12,
+  max_drawdown_12m: -0.12,
   avg_pairwise_correlation: 0.4,
 };
 
 // The blend the engine returns for an empty set can still carry numbers if a caller
 // feeds it some; the strip must not print them while `blankSlate` is set.
-const SCENARIO_METRICS: ComputedMetrics = {
+const SCENARIO_METRICS: KpiStripMetrics = {
   ...EMPTY_METRICS,
   n: 120,
   twr: 0.5,
+  ytd_twr: 0.5,
   sharpe: 3.2,
   max_drawdown: -0.3,
+  max_drawdown_12m: -0.3,
   avg_pairwise_correlation: 0.9,
 };
 
