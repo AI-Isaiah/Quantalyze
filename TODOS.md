@@ -208,6 +208,13 @@ flipping `SMOOTHED_MTM_ENABLED` ON can never sink a healthy book's cash+MTM fact
 
 ---
 
+- [ ] **`[310-POSTHOG-NODE-6]` posthog-node 5 → 6 needs a code change first** (logged 2026-12-29, PR #1691
+  stays open; trigger: the upgrade is wanted). Version 6 ignores our 500 ms retry delay and waits for the
+  server's `Retry-After`, up to 30 s, inside requests that await the event. `captureImmediate()` also stops
+  throwing on a failed delivery, so the `catch` in `src/lib/analytics.ts` and
+  `src/lib/analytics/usage-events.ts` no longer logs a lost event. Set `captureMaxRetries: 0`, log from an
+  `error` listener, and test the real package against a server that answers 503 with `Retry-After`: the
+  current tests mock the package and stay green.
 - [ ] **[188-D14-COMPOSITE-RECOMPUTE] Recompute the two private composites that still name left-out days from the 5% rule.** Logged 2026-12-23. **Owner:** the agent of the D-14 PR (`fix/tiny-base-one-percent`), as its post-deploy step.
   - **Trigger:** that PR is deployed to the analytics service. It is held until Phase 155.2 plan 14 is done and the founder has confirmed the reading.
   - Measured 2026-12-23 in production, read-only: both were last computed on 2026-11-28 and each names 15 days. No nightly run recomputes them. Until then their factsheet note states the new limits beside a list made under the old one, and 2025-09-05, which the new rule measures, has no return.

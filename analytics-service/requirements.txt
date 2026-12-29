@@ -301,7 +301,7 @@ uvloop==0.23.0 ; (implementation_name == 'cpython' and platform_python_implement
     # via
     #   ccxt
     #   uvicorn
-vcrpy==9.2.0
+vcrpy==10.0.0
     # via -r requirements.in
 watchfiles==1.2.0
     # via uvicorn
