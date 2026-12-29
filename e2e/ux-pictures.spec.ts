@@ -92,6 +92,11 @@ async function seedFilledBook(): Promise<{ email: string; password: string }> {
     payload: {
       version: 2, is_trustworthy: true, curve, flags: [], degrade_reasons: [],
       returns: mix.slice(1).map((r, i) => ({ date: day(i + 1), r })),
+      // Each account's capital, 60/40; without it the Scenario tab does not offer the allocation.
+      key_terminals: [[first, 0.6], [second, 0.4]].map(([api_key_id, share]) => ({
+        api_key_id, level_usd: BOOK_USD * Number(share), priced_through: day(DAYS - 1),
+        reading_day: day(DAYS - 1), basis: "account_equity",
+      })),
     },
   }, { onConflict: "allocator_id,kind" }));
 
@@ -173,6 +178,7 @@ test("pictures of a filled book: Overview, Risk, Holdings, Scenario", async ({ p
 
   await page.setViewportSize(SIZES[3]);
   await page.goto("/allocations?tab=scenario");
+  await expect(page.getByRole("radio", { name: "From my allocation" })).toBeChecked({ timeout: 30_000 });
   await page.click('button:has-text("Browse strategies")');
   for (const id of added) await page.locator(`[data-testid="browse-add-${id}"]`).click({ timeout: 30_000 });
   await page.click('[aria-label="Close drawer"]');

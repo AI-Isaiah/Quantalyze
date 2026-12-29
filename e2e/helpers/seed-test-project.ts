@@ -954,7 +954,9 @@ export async function seedAllocatorBook(opts: {
   /**
    * Phase 282 COPY-04: also write the book's daily returns as the key's per-key series in
    * `csv_daily_returns` (allocator_id, api_key_id, date, daily_return; strategy_id null), so the
-   * composer's live baseline exists and the Scenario footer can print deltas. Omitted =
+   * composer's live baseline exists and the Scenario footer can print deltas. Since Phase 293 a
+   * scenario weighs a key by its capital, so this also stores the key's terminal in the curve row
+   * as the daily compose does; without one the tab does not offer the allocation. Omitted =
    * byte-identical to before: other specs call this.
    */
   perKeyDailies?: boolean;
@@ -1087,6 +1089,18 @@ export async function seedAllocatorBook(opts: {
         returns,
         flags: [],
         degrade_reasons: [],
+        // One key holds the whole book: its level is the curve's last point.
+        ...(opts.perKeyDailies && {
+          key_terminals: [
+            {
+              api_key_id: keyId,
+              level_usd: curve[curve.length - 1].equity_usd,
+              priced_through: curve[curve.length - 1].date,
+              reading_day: curve[curve.length - 1].date,
+              basis: "account_equity",
+            },
+          ],
+        }),
       },
     },
     { onConflict: "allocator_id,kind" },
