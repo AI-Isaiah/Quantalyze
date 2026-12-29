@@ -1483,20 +1483,26 @@ async def test_smoothed_composite_structural_failure_degrades() -> None:
     )
 
 
+async def _overrun_the_smoothed_bound() -> None:
+    """Called once the smoothed build has started: move the event loop's clock past the
+    real bound, so the wait_for around the build fires at the next step. A small real
+    budget would not do: a slow runner can use it up before the smoothed pass starts,
+    and the pass is then skipped instead of cut off. Without the wait_for this sleeps
+    five real seconds and returns, so the build completes and the caller's test fails."""
+    loop = asyncio.get_running_loop()
+    real_time = loop.time
+    loop.time = lambda: real_time() + _jw.TIMEOUT_PER_KIND["stitch_composite"]  # type: ignore[method-assign]
+    await asyncio.sleep(5)
+
+
 @pytest.mark.asyncio
-async def test_smoothed_composite_budget_overrun_degrades(monkeypatch) -> None:
+async def test_smoothed_composite_budget_overrun_degrades() -> None:
     """GLB-3(b): when the smoothed fan-out overruns its slice of the stitch_composite
     budget the bounded asyncio.wait_for fires and the pass DEGRADES — the composite
     completes DONE (cash headline, smoothed_mtm OMITTED), never a whole-job transient
     that retries to failed_final and sinks the healthy cash headline. Neuter (drop the
     wait_for bound on the smoothed fan-out) → RED: the 5s sleep runs to completion (or
     the OUTER dispatch wait_for fires instead → transient), never a clean DONE."""
-    # Tiny budget so the smoothed slice bounds to well under the member sleep; a 0.0
-    # floor so the else (bounded-crawl) branch is reached; an env member-cap override
-    # so the budget-derived _composite_max_members does not fail-loud on 2 members.
-    monkeypatch.setitem(_jw.TIMEOUT_PER_KIND, "stitch_composite", 1.0)
-    monkeypatch.setattr(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 0.0)
-    monkeypatch.setenv("COMPOSITE_MAX_MEMBERS", "10")
     fake = _FakeSupabase(members=[
         _member(1, "2024-01-01", "2024-02-01"),
         _member(2, "2024-02-01", None),
@@ -1511,10 +1517,10 @@ async def test_smoothed_composite_budget_overrun_degrades(monkeypatch) -> None:
     async def _build(exchange: Any, *, account_state: Any, pnl_basis: str,
                      exclude_spot_extraction: bool, nav_twin: bool = False,
                      retain_raw_rows: bool = False, report: Any = None) -> Any:
-        # The cash fan-out returns instantly; the smoothed re-crawl overruns the
-        # bounded slice (~0.7s) so the outer wait_for fires and degrades.
+        # The cash fan-out returns instantly; the smoothed re-crawl overruns its
+        # bounded slice so the outer wait_for fires and degrades.
         if pnl_basis == "smoothed_mtm":
-            await asyncio.sleep(5)
+            await _overrun_the_smoothed_bound()
         return (_stub_ledger(), _options_report)
 
     build_spy = AsyncMock(side_effect=_build)
@@ -5780,7 +5786,7 @@ async def _g252_build_slow(exchange: Any, *, account_state: Any, pnl_basis: str,
                            exclude_spot_extraction: bool, nav_twin: bool = False,
                      retain_raw_rows: bool = False, report: Any = None) -> Any:
     if pnl_basis == "smoothed_mtm":
-        await asyncio.sleep(5)
+        await _overrun_the_smoothed_bound()
     return (_stub_ledger(), _G252_OPT_REPORT)
 
 
@@ -5796,19 +5802,14 @@ async def _g252_build_retention(exchange: Any, *, account_state: Any, pnl_basis:
     return (_stub_ledger(), _G252_OPT_REPORT)
 
 
-def _g252_path(path: str, monkeypatch: pytest.MonkeyPatch) -> tuple[dict[str, Any], str]:
+def _g252_path(path: str) -> tuple[dict[str, Any], str]:
     """The run kwargs and the expected not-promoted cause for one non-promoting path."""
     nan = float("nan")
     cause = "smoothed_basis_not_computed"
     if path == "budget_refusal":
         return {"extra_patches": [patch.object(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 1e9)]}, cause
     if path == "bounded_timeout":
-        monkeypatch.setitem(_jw.TIMEOUT_PER_KIND, "stitch_composite", 1.0)
-        monkeypatch.setenv("COMPOSITE_MAX_MEMBERS", "10")
-        return {
-            "build_side_effect": _g252_build_slow,
-            "extra_patches": [patch.object(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 0.0)],
-        }, cause
+        return {"build_side_effect": _g252_build_slow}, cause
     if path == "structural_ledger_error":
         return {"build_side_effect": _g252_build_structural}, cause
     if path == "degenerate_length":
@@ -5872,7 +5873,7 @@ async def test_g252_non_promoting_path_keeps_the_cash_headline_and_the_named_wit
     equal the cash by-basis object, mtm_gated_reason is unsmoothed_options_book, no
     headline_basis, and the series-derived flags are the cash ones. If this goes red a
     cash-wallet headline ships under a smoothed marker, or a withheld row publishes."""
-    kwargs, cause = _g252_path(path, monkeypatch)
+    kwargs, cause = _g252_path(path)
     with caplog.at_level(logging.INFO, logger=_G252_LOG):
         fake, result, _ = await _g252_run(monkeypatch, **kwargs)
     assert result.outcome == DispatchOutcome.DONE, result.error_message
@@ -5912,7 +5913,7 @@ async def test_g252_honest_smoothed_derive_reinstates_a_member_guard_break(
     bridged with an invented flat 0.0 day. The break is what P4 reads, so the row is NOT
     promoted (smoothed_chain_broken). If this goes red a flat day is invented and a
     chain-broken series is promoted with no 'measured since' note."""
-    kwargs, cause = _g252_path("chain_broken", monkeypatch)
+    kwargs, cause = _g252_path("chain_broken")
     with caplog.at_level(logging.INFO, logger=_G252_LOG):
         fake, result, _ = await _g252_run(monkeypatch, **kwargs)
     assert result.outcome == DispatchOutcome.DONE
@@ -5935,7 +5936,7 @@ async def test_g252_stale_promoted_marker_heals_on_a_non_promoting_option_stitch
     """A row promoted once whose next stitch does NOT promote must lose the marker and
     regain the named reason, else a stale marker over cash figures un-withholds a
     cash-wallet headline."""
-    kwargs, _ = _g252_path("budget_refusal", monkeypatch)
+    kwargs, _ = _g252_path("budget_refusal")
     fake, result, _ = await _g252_run(
         monkeypatch, existing_flags={"headline_basis": "smoothed_mtm"}, **kwargs,
     )
@@ -6209,7 +6210,7 @@ async def test_g252_withdrawing_a_published_smoothed_headline_is_logged_and_repo
     A stitch that DOES promote reports nothing. If this goes red a published headline
     reverts to cash with only an INFO line."""
     prior = {"csv_source": True, "composite": True, "headline_basis": "smoothed_mtm"}
-    kwargs, cause = _g252_path("retention_bucketed", monkeypatch)
+    kwargs, cause = _g252_path("retention_bucketed")
     capture = MagicMock()
     with caplog.at_level(logging.INFO, logger=_G252_LOG), patch.object(
         _jw.sentry_sdk, "capture_message", new=capture,
