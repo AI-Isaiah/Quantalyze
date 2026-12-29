@@ -201,7 +201,7 @@ def test_a_key_with_nothing_priced_is_omitted_by_name_and_never_degrades_the_boo
 
 
 def test_an_unsupported_unit_key_keeps_the_native_unit_path_unchanged() -> None:
-    """EUR (no price source) stays ``native_unit``: its own token, and none of the unpriced
+    """GBP (no price source) stays ``native_unit``: its own token, and none of the unpriced
     machinery fires for it."""
     kwargs = _key_a()
     kwargs["flows_by_key"]["B"] = []
@@ -249,6 +249,260 @@ def test_reader_refuses_a_malformed_native_field_rather_than_guess(payload: dict
     """T-164.6.6.2.1-23: the JSONB is worker-written but untrusted."""
     with pytest.raises((ValueError, TypeError)):
         read_native_key_inputs(payload)
+
+
+# --- the missing price input (291 FX-06, R-3) -----------------------------------------------
+
+E_LEVEL = 54_000.0  # EUR 50,000 at 1.08
+
+
+def _with_e(
+    kwargs: dict[str, Any], e_days: list[str], *, terminal_day: str, **extra: Any
+) -> dict[str, Any]:
+    kwargs["returns_by_key"]["E"] = _flat(e_days)
+    kwargs["flows_by_key"]["E"] = []
+    kwargs["anchors_by_key"]["E"] = E_LEVEL
+    kwargs["realized_terminal_by_key"]["E"] = (terminal_day, E_LEVEL)
+    for name, value in extra.items():
+        kwargs.setdefault(name, {})["E"] = value
+    return kwargs
+
+
+def test_eur_entry_names_its_input() -> None:
+    """R-3: a EUR key's entry says its ECB rate is missing; a BTC key's entry is unchanged."""
+    p_day, c_day = DAYS[2], DAYS[3]
+    kwargs = _with_b(
+        DAYS[:3],
+        anchor=B_LEVEL,
+        terminal_day=p_day,
+        departed_end_by_key={"B": p_day},
+        unpriced_close_day_by_key={"B": c_day},
+        unpriced_input_by_key={"E": "eur_rate"},
+    )
+    payload = _compose(
+        _with_e(
+            kwargs,
+            DAYS[:3],
+            terminal_day=p_day,
+            departed_end_by_key=p_day,
+            unpriced_close_day_by_key=c_day,
+        )
+    )
+
+    assert payload["unpriced_native_keys"] == [
+        {"api_key_id": "B", "day": c_day},
+        {"api_key_id": "E", "day": c_day, "input": "eur_rate"},
+    ]
+
+
+def test_eur_hole_entry_carries_its_input() -> None:
+    d1, d2, d3, d4, d5 = DAYS
+    kwargs = _with_e(
+        _key_a(),
+        [d1, d2, d4, d5],
+        terminal_day=d5,
+        unpriced_days_by_key=[d3],
+        segment_terminals_by_key={d2: E_LEVEL},
+        unpriced_input_by_key="eur_rate",
+    )
+    payload = _compose(kwargs)
+
+    assert payload["unpriced_native_keys"] == [
+        {"api_key_id": "E", "day": None, "hole_days": [d3], "input": "eur_rate"}
+    ]
+
+
+def test_read_native_key_inputs_returns_the_unit() -> None:
+    got = read_native_key_inputs(
+        {"native_unit": "EUR", "priced_through": "2026-12-10", "unpriced_close_day": "2026-12-15"}
+    )
+    assert got is not None and got.native_unit == "EUR"
+    # The OKX unit switch: unpriced days with no unit on the row.
+    switched = read_native_key_inputs({"unpriced_days": ["2026-06-07"]})
+    assert switched is not None and switched.native_unit is None
+
+
+def test_unknown_input_token_is_refused() -> None:
+    """The closed set: an unknown token must never be stored and printed as a cause."""
+    kwargs = _key_a()
+    kwargs["unpriced_input_by_key"] = {"E": "gbp_rate"}
+    with pytest.raises(ValueError) as refused:
+        _compose(kwargs)
+    assert str(refused.value) == "unpriced_input_by_key: not a known price input token"
+
+
+# Non-zero returns, so a carried level or a return booked for the leaving key would show.
+_BOOK_RETURNS = {
+    "A": [0.0, 0.01, -0.005, 0.002, 0.01],
+    "B": [0.0, 0.02, 0.01, -0.01, 0.02],
+    "E": [0.0, 0.005, 0.003, 0.004, 0.006],
+}
+_BOOK_LEVELS = {"A": A_LEVEL, "B": B_LEVEL, "E": E_LEVEL}  # each on DAYS[-1]
+
+
+def _three_key_book(missing: str | None = None, token: str | None = None) -> dict[str, Any]:
+    """USD key A, BTC key B and EUR key E. ``missing`` names the key whose latest day has no
+    price: it arrives priced through DAYS[-2] at its realized level there, as the job sends it."""
+    last, prior = DAYS[-1], DAYS[-2]
+    kwargs: dict[str, Any] = {
+        "returns_by_key": {}, "flows_by_key": {}, "anchors_by_key": {},
+        "realized_terminal_by_key": {},
+    }
+    for key, returns in _BOOK_RETURNS.items():
+        series = pd.Series(returns, index=DAYS)
+        level = _BOOK_LEVELS[key]
+        if key == missing:
+            series = series.iloc[:-1]
+            level = level / (1.0 + returns[-1])
+            kwargs["departed_end_by_key"] = {key: prior}
+            kwargs["unpriced_close_day_by_key"] = {key: last}
+        kwargs["returns_by_key"][key] = series
+        kwargs["flows_by_key"][key] = []
+        kwargs["anchors_by_key"][key] = level
+        kwargs["realized_terminal_by_key"][key] = (str(series.index[-1]), level)
+    if token is not None and missing is not None:
+        kwargs["unpriced_input_by_key"] = {missing: token}
+    return kwargs
+
+
+def _assert_only_that_key_and_day_changed(
+    full: dict[str, Any], holed: dict[str, Any], missing: str
+) -> None:
+    last, prior = DAYS[-1], DAYS[-2]
+    stayed = [k for k in _BOOK_RETURNS if k != missing]
+    for payload in (full, holed):
+        assert payload["is_trustworthy"] is True, payload["degrade_reasons"]
+        assert "dropped_key" not in payload["degrade_reasons"]
+    # Every earlier day is the same book.
+    for day in DAYS[:-1]:
+        assert _curve(holed)[day] == pytest.approx(_curve(full)[day], rel=1e-12), day
+    # The missing day holds the other two keys at their own levels, the third not carried.
+    assert _curve(holed)[last] == pytest.approx(sum(_BOOK_LEVELS[k] for k in stayed), abs=1e-9)
+    # Its return is theirs alone: the leaving key is an exit, never a loss.
+    now = sum(_BOOK_LEVELS[k] for k in stayed)
+    before = sum(_BOOK_LEVELS[k] / (1.0 + _BOOK_RETURNS[k][-1]) for k in stayed)
+    assert _returns(holed)[last] == pytest.approx((now - before) / before, abs=1e-12)
+    assert _returns(holed)[prior] == pytest.approx(_returns(full)[prior], abs=1e-12)
+
+    def _levels(payload: dict[str, Any]) -> dict[str, float]:
+        return {t["api_key_id"]: t["level_usd"] for t in payload["key_terminals"]}
+
+    assert {k: _levels(holed)[k] for k in stayed} == {k: _levels(full)[k] for k in stayed}
+
+
+def test_eur_missing_latest_rate_changes_that_key_and_day_only() -> None:
+    """SC-3, P-9: one key, one day, named; the book is never "rebuilding"."""
+    full = _compose(_three_key_book())
+    holed = _compose(_three_key_book("E", "eur_rate"))
+
+    assert "unpriced_native_keys" not in full
+    assert holed["unpriced_native_keys"] == [
+        {"api_key_id": "E", "day": DAYS[-1], "input": "eur_rate"}
+    ]
+    _assert_only_that_key_and_day_changed(full, holed, "E")
+
+
+def test_btc_missing_close_still_changes_that_key_only() -> None:
+    """The shipped BTC case beside it: the same rule, and no ``input`` on the entry."""
+    full = _compose(_three_key_book())
+    holed = _compose(_three_key_book("B"))
+
+    assert holed["unpriced_native_keys"] == [{"api_key_id": "B", "day": DAYS[-1]}]
+    _assert_only_that_key_and_day_changed(full, holed, "B")
+
+
+def _stored_usd_member(days: list[str]) -> dict[str, Any]:
+    return {
+        "id": "A",
+        "returns": {d: 0.0 for d in days},
+        "api_key": {"exchange": "mt5"},
+        "payload": {
+            "anchor_usd": A_LEVEL, "flows": [], "venue": "mt5",
+            "realized_terminal_day": days[-1], "realized_terminal_usd": A_LEVEL,
+        },
+    }
+
+
+def _stored_unpriced_close_member(key_id: str, unit: str, level: float) -> dict[str, Any]:
+    """The key_inputs row the key-mode derive stores when the latest completed day has no
+    price (291-07): a NULL anchor ``native_unpriced``, priced through DAYS[2]."""
+    return {
+        "id": key_id,
+        "returns": {d: 0.0 for d in DAYS[:3]},
+        "api_key": {"exchange": "mt5"},
+        "payload": {
+            "anchor_usd": None, "anchor_null_reason": "native_unpriced", "flows": [],
+            "venue": "mt5", "native_unit": unit, "priced_through": DAYS[2],
+            "unpriced_close_day": DAYS[3], "unpriced_days": [], "segment_terminals": [],
+            "realized_terminal_day": DAYS[2], "realized_terminal_usd": level,
+        },
+    }
+
+
+async def _compose_job_spied(
+    monkeypatch: pytest.MonkeyPatch, members: list[dict[str, Any]]
+) -> tuple[list[Any], dict[str, Any]]:
+    import services.allocator_equity_compose as compose_module
+    from tests.test_allocator_equity_writer_basis import _compose_job
+
+    real = compose_module.compose_allocator_equity
+    seen: list[Any] = []
+
+    def _spy(*args: Any, **kwargs: Any) -> dict[str, Any]:
+        seen.append(kwargs.get("unpriced_input_by_key"))
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(compose_module, "compose_allocator_equity", _spy)
+    return seen, await _compose_job(members)
+
+
+@pytest.mark.asyncio
+async def test_the_compose_job_names_a_eur_keys_input_from_its_stored_row(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TRACER: the unit on the derive's ``key_inputs`` row reaches the payload entry."""
+    seen, payload = await _compose_job_spied(
+        monkeypatch,
+        [
+            _stored_usd_member(DAYS),
+            _stored_unpriced_close_member("B", "BTC", B_LEVEL),
+            _stored_unpriced_close_member("E", "EUR", E_LEVEL),
+        ],
+    )
+
+    assert seen == [{"E": "eur_rate"}]
+    assert payload["unpriced_native_keys"] == [
+        {"api_key_id": "B", "day": DAYS[3]},
+        {"api_key_id": "E", "day": DAYS[3], "input": "eur_rate"},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_the_compose_job_names_a_departed_eur_keys_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A departed key is read at its own site; its interior hole names its input too."""
+    d1, d2, d3, d4, d5 = DAYS
+    departed = {
+        "id": "E",
+        "returns": {d: 0.0 for d in (d1, d2, d5)},
+        "api_key": {
+            "exchange": "mt5", "venue_account_id": "acct-eur", "is_active": False,
+            "disconnected_at": f"{d5}T12:00:00+00:00",
+        },
+        "payload": {
+            "anchor_usd": E_LEVEL, "flows": [], "venue": "mt5", "native_unit": "EUR",
+            "priced_through": d5, "unpriced_days": [d3, d4],
+            "segment_terminals": [{"utc_day_iso": d2, "level_usd": E_LEVEL}],
+            "realized_terminal_day": d5, "realized_terminal_usd": E_LEVEL,
+        },
+    }
+    seen, payload = await _compose_job_spied(monkeypatch, [_stored_usd_member(DAYS), departed])
+
+    assert seen == [{"E": "eur_rate"}]
+    assert payload["unpriced_native_keys"] == [
+        {"api_key_id": "E", "day": None, "hole_days": [d3, d4], "input": "eur_rate"}
+    ]
 
 
 # --- interior holes (mechanism I2) ---------------------------------------------------------

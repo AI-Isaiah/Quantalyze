@@ -837,7 +837,7 @@ def test_a_btc_account_reconciles_green_on_its_own_floors():
         ("", "AccountCurrencyBlank", None),
         ("   ", "AccountCurrencyBlank", None),
         ("US$", "AccountCurrencyMalformed", None),
-        ("EUR", "AccountCurrencyUnsupported", "EUR"),
+        ("GBP", "AccountCurrencyUnsupported", "GBP"),
     ],
 )
 def test_an_unresolved_account_currency_is_inconclusive(raw, class_name, unit_code):
@@ -859,7 +859,7 @@ def test_an_unresolved_account_currency_is_inconclusive(raw, class_name, unit_co
 def test_an_unresolved_account_currency_exits_nonzero(tmp_path, monkeypatch):
     _set_env(monkeypatch, tmp_path)
     factory = _make_factory(
-        equity=110_500.0, balance=110_500.0, deals=_canonical_deals(), currency="EUR"
+        equity=110_500.0, balance=110_500.0, deals=_canonical_deals(), currency="GBP"
     )
     assert main([], client_factory=factory, utc_now=_UTC_NOW) == 1
     files = list(tmp_path.glob("mt5-soak-*.json"))

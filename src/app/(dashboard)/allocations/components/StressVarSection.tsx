@@ -82,6 +82,8 @@ interface StressVarSectionProps {
    * honest BTC-unavailable empty state, never an error.
    */
   btc: BtcCloses | null;
+  /** Phase 308: the selected legs' `undefined_return_days`, for the BTC pairing. */
+  tinyBaseDays?: readonly string[];
   /** The scenario N (the VaR-window overlap) — `scenarioMetrics.n`. */
   n: number;
   /**
@@ -125,6 +127,7 @@ function MetricRow({
 export function StressVarSection({
   portfolioDaily,
   btc,
+  tinyBaseDays,
   n,
   strategyCount,
 }: StressVarSectionProps) {
@@ -136,8 +139,8 @@ export function StressVarSection({
   // on the active shock (and the inputs); the lib is pure so this is cheap.
   const result = useMemo(
     () =>
-      computeScenarioStress(portfolioDaily, btc, { shock: Number(shockId) }),
-    [portfolioDaily, btc, shockId],
+      computeScenarioStress(portfolioDaily, btc, { shock: Number(shockId), tinyBaseDays }),
+    [portfolioDaily, btc, shockId, tinyBaseDays],
   );
 
   // ── Empty-state routing (FIXED order — #509; the body names the TRUE cause) ──

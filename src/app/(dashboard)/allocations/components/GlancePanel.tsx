@@ -1,7 +1,10 @@
 "use client";
 
-import { useId, type ReactNode } from "react";
-import type { MyAllocationDashboardPayload } from "@/lib/queries";
+import { Fragment, useId, type ReactNode } from "react";
+import type { MyAllocationDashboardPayload, UnpricedNativeAccount } from "@/lib/queries";
+import type { PriceInput } from "@/lib/native-price-inputs";
+import { degradeSegments } from "@/lib/degrade-warnings";
+import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { formatNumber, formatDay, formatDayTime } from "@/lib/utils";
 import { formatUsd } from "@/lib/dollar-validation";
 import { Term } from "@/components/ui/Term";
@@ -62,6 +65,8 @@ interface GlancePanelProps {
   derivedCurveComputedAt: string | null;
   /** The strategy rows (`buildStrategyRows`), or null when the stored terminals are not known. */
   strategyRows: StrategyRow[] | null;
+  /** The accounts the stored curve could not price; a dated one is named under the AUM figure. */
+  unpricedNativeAccounts: ReadonlyArray<UnpricedNativeAccount>;
 }
 
 /** 288 S4 copy (293 G6). The `Computed` sentence follows it only when there is a stored time. */
@@ -129,6 +134,28 @@ function Group({ title, children }: { title: string; children: ReactNode }) {
 }
 
 /**
+ * Phase 291 plan 13 (FX-06, P-9; UI-SPEC S1, CONTEXT R-1). The accounts left out of the curve's
+ * latest day, one group per missing price and day: the euro groups first, then the earlier day.
+ * An input outside the closed set (null) has no sentence that names its cause, so it has no
+ * group (OI-6); its S2 row still says which day is not priced.
+ */
+function incompleteDays(
+  accounts: ReadonlyArray<UnpricedNativeAccount>,
+): { input: PriceInput; day: string; labels: string[] }[] {
+  const groups = new Map<string, { input: PriceInput; day: string; labels: string[] }>();
+  for (const a of [...accounts].sort((x, y) => x.label.localeCompare(y.label))) {
+    if (a.kind !== "dated" || a.input === null) continue;
+    const key = `${a.input} ${a.day}`;
+    const group = groups.get(key) ?? { input: a.input, day: a.day, labels: [] };
+    group.labels.push(a.label);
+    groups.set(key, group);
+  }
+  return [...groups.values()].sort((x, y) =>
+    x.input === y.input ? x.day.localeCompare(y.day) : x.input === "eur_rate" ? -1 : 1,
+  );
+}
+
+/**
  * Phase 289 plan 05 (BAUM-01, EXPO-02; 288 S1). The first row of the glance: one AUM
  * figure, the accepted curve's last point, with its stamp and the strategy line. It
  * sits inside the panel's `@container` host, so the stamp wraps under the figure below
@@ -138,12 +165,15 @@ function AumRow({
   aum,
   derivedCurveComputedAt,
   strategyRows,
-}: {
-  aum: GlancePanelProps["aum"];
-  derivedCurveComputedAt: string | null;
-  strategyRows: StrategyRow[] | null;
-}) {
+  unpricedNativeAccounts,
+}: Pick<
+  GlancePanelProps,
+  "aum" | "derivedCurveComputedAt" | "strategyRows" | "unpricedNativeAccounts"
+>) {
   const stampId = useId();
+  const incompleteId = useId();
+  // 288 S1: a refused AUM prints its caption and never says what a figure leaves out.
+  const incomplete = aum === null ? [] : incompleteDays(unpricedNativeAccounts);
   const stamp =
     aum === null
       ? ""
@@ -184,7 +214,9 @@ function AumRow({
       </p>
       <p
         data-testid="glance-aum"
-        aria-describedby={stamp !== "" ? stampId : undefined}
+        aria-describedby={
+          stamp === "" ? undefined : incomplete.length > 0 ? `${stampId} ${incompleteId}` : stampId
+        }
         className="font-metric text-h2 font-semibold tabular-nums text-text-primary @lg:col-span-2 @lg:row-start-2"
       >
         {aum === null ? "—" : formatUsd(aum.usd)}
@@ -206,6 +238,25 @@ function AumRow({
           {line}
         </p>
       )}
+      {incomplete.length > 0 && (
+        <p
+          id={incompleteId}
+          data-testid="glance-aum-incomplete"
+          className="text-sm text-warning @lg:col-span-2"
+        >
+          <span aria-hidden="true">⚠</span>
+          {incomplete.map(({ input, day, labels }) => {
+            const id =
+              input === "eur_rate" ? "allocation.aum.incomplete" : "allocation.aum.incomplete-btc";
+            return (
+              <Fragment key={`${input} ${day}`}>
+                {" "}
+                <DegradeLine id={id} segments={degradeSegments(id, { day, labels })} />
+              </Fragment>
+            );
+          })}
+        </p>
+      )}
     </div>
   );
 }
@@ -219,6 +270,7 @@ export function GlancePanel({
   aum,
   derivedCurveComputedAt,
   strategyRows,
+  unpricedNativeAccounts,
 }: GlancePanelProps) {
   const titleId = useId();
   const { ytd, sharpe, sharpeState, sharpeRecord } = figures;
@@ -283,6 +335,7 @@ export function GlancePanel({
           aum={aum}
           derivedCurveComputedAt={derivedCurveComputedAt}
           strategyRows={strategyRows}
+          unpricedNativeAccounts={unpricedNativeAccounts}
         />
         <div className="grid grid-cols-1 @lg:grid-cols-3">
           <Group title="Return · USD">

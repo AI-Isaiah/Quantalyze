@@ -419,7 +419,7 @@ async def test_fetch_mt5_account_balance_read_error_is_best_effort_none(monkeypa
 # field (api_keys.account_balance_usdt). T-164.6.6.2-09.
 # ---------------------------------------------------------------------------
 @pytest.mark.asyncio
-@pytest.mark.parametrize("currency", ["BTC", "btc", "EUR", "b!tc", "", "   ", None])
+@pytest.mark.parametrize("currency", ["BTC", "btc", "EUR", "GBP", "b!tc", "", "   ", None])
 async def test_fetch_mt5_account_balance_is_none_for_a_non_usd_or_unreadable_currency(
     currency,
 ):

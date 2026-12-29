@@ -1,6 +1,6 @@
 import type { BenchmarkPricesOpt, ComputeResult, CorrelationRow, DailyReturn, FactsheetPayload, FactsheetCommon, BasisSeriesBundle, RollWindowPick, TrustTierKind, IngestSource } from "./types";
 import type { ReconstructedRange } from "./trade-fetch-provenance";
-import { alignCoveredReturns, COMPARATOR_CALENDARS } from "./align";
+import { pairedLeg, alignCoveredReturns, COMPARATOR_CALENDARS } from "./align";
 import type { CoveredAlignment } from "./align";
 import { compute, cumEq, metricsBasisSeries, worstDrawdowns } from "./compute";
 import { overlayBasisScalars, overlayStoredFigureDefs } from "./basis-metrics";
@@ -183,6 +183,7 @@ export type BuildFactsheetOpts = {
 function alignComparators(
   dates: string[],
   benchmarkPrices: BenchmarkPricesOpt,
+  tinyBaseDays?: readonly string[],
 ): {
   btc: CoveredAlignment | null;
   spx: CoveredAlignment;
@@ -193,13 +194,13 @@ function alignComparators(
   const btc =
     "unavailable" in benchmarkPrices
       ? null
-      : alignCoveredReturns(benchmarkPrices.prices, benchmarkPrices.dropped, dates, COMPARATOR_CALENDARS.btc);
+      : alignCoveredReturns(benchmarkPrices.prices, benchmarkPrices.dropped, dates, COMPARATOR_CALENDARS.btc, tinyBaseDays);
   return {
     btc,
-    spx: alignCoveredReturns(SPX_DAILY, [], dates, COMPARATOR_CALENDARS.spx),
-    eth: alignCoveredReturns(ETH_DAILY, [], dates, COMPARATOR_CALENDARS.eth),
-    gld: alignCoveredReturns(GLD_DAILY, [], dates, COMPARATOR_CALENDARS.gld),
-    ief: alignCoveredReturns(IEF_DAILY, [], dates, COMPARATOR_CALENDARS.ief),
+    spx: alignCoveredReturns(SPX_DAILY, [], dates, COMPARATOR_CALENDARS.spx, tinyBaseDays),
+    eth: alignCoveredReturns(ETH_DAILY, [], dates, COMPARATOR_CALENDARS.eth, tinyBaseDays),
+    gld: alignCoveredReturns(GLD_DAILY, [], dates, COMPARATOR_CALENDARS.gld, tinyBaseDays),
+    ief: alignCoveredReturns(IEF_DAILY, [], dates, COMPARATOR_CALENDARS.ief, tinyBaseDays),
   };
 }
 
@@ -444,11 +445,19 @@ export function deriveSeriesBundle(
     /**
      * Phase 164.6.6.3.3 plan 10 (B19): the first date of the span a Dated row's headline
      * figures cover. Passed ONLY by the cash bundle of `buildFromBuildableSeries`; each
-     * comparator block then also carries `summarySince`. The MTM and smoothed bundles
+     * comparator block then also carries `summarySince`, and its joint figures cover that
+     * span (Phase 308). The MTM and smoothed bundles
      * and `rederiveArgs` (leverage, selected range) never set it: their strategy
      * figures are whole-record, so their comparator figures are too.
      */
     headlineCoversFrom?: string;
+    /**
+     * Phase 308: the days the tiny-base rule left out (`dataQuality.tinyBaseDays`), for the
+     * pairing rule of `alignCoveredReturns`. Every bundle and every re-derive passes them.
+     */
+    tinyBaseDays?: readonly string[];
+    /** Phase 308: `dataQuality.marksCoveredFrom`. Read only beside `headlineCoversFrom`. */
+    marksCoveredFrom?: string;
     /**
      * 194 D-15 (2026-11-07): the strategy's TOTAL record, the same object at every call
      * site (the payload's `figureRecord`; `view.figureRecord` in the browser re-derives).
@@ -519,8 +528,40 @@ export function deriveSeriesBundle(
   // Benchmark alignments on THIS bundle's own date axis (169.5 D-54: one
   // coverage-aware helper for all five; BTC from the database when the route
   // passed it).
-  const al = alignComparators(dates, args.benchmarkPrices);
+  const al = alignComparators(dates, args.benchmarkPrices, args.tinyBaseDays);
   const btcAl = al.btc ?? unavailableAlignment(dates.length);
+  // Phase 308: a Dated row's headline span, aligned on its own dates, so its first day pairs
+  // with that day's own benchmark move (the engine's reading), never the move over the guard
+  // days before it, which have no row.
+  // Once marks cover absent days, the span's first return may be a mark over several of them. The
+  // span is then aligned from the day before the marks cover, as the engine does, so its first
+  // interval has its real length; a tiny-base day left out in between ends the interval before it, so
+  // the span is aligned from the last of those instead. When a later guard day hides which days are
+  // covered (more than one is absent and the marks began before the gap), that one pair is left out.
+  const from = args.headlineCoversFrom;
+  const covered = args.marksCoveredFrom;
+  const spanStart = from != null ? dates.findIndex((d) => d >= from) : -1;
+  const first = dates[spanStart];
+  const before = dates[spanStart - 1];
+  const leftOut = (args.tinyBaseDays ?? []).filter((d) => d < first).at(-1) ?? "";
+  const anchor =
+    covered != null && before < covered && covered < first
+      ? [leftOut >= covered ? leftOut : isoMinusOneDay(covered)]
+      : [];
+  const spanAl =
+    from != null
+      ? alignComparators([...anchor, ...dates.filter((d) => d >= from)], args.benchmarkPrices, args.tinyBaseDays)
+      : null;
+  for (const a of spanAl ? Object.values(spanAl) : []) {
+    if (!a) continue;
+    for (const days of [a.returns, a.paired, a.oneDay]) days.splice(0, anchor.length);
+    if (a.obsFrom) a.obsFrom = a.obsFrom.slice(anchor.length).map((i) => Math.max(i - anchor.length, 0));
+    if (covered != null && covered <= before && Date.parse(first) - Date.parse(before) > 2 * 86_400_000) {
+      // The one observation that holds the span's first return.
+      const k = a.obsFrom ? a.obsFrom.findIndex((i, at) => a.paired[at] && i === 0) : 0;
+      if (k >= 0) a.paired[k] = false;
+    }
+  }
 
   // Phase 103 (MTM-04, correction) — correlations + the pairwise matrix are
   // derived HERE, per basis, NOT top-level cash. A correlation is
@@ -543,9 +584,9 @@ export function deriveSeriesBundle(
   const correlations: CorrelationRow[] = [
     { name: "BTC", ...pairedCorr(stratAl, btcAl), through: btcAl.through },
     { name: "ETH", ...pairedCorr(stratAl, al.eth), through: al.eth.through },
-    { name: "S&P 500", ...pairedCorr(stratAl, al.spx), through: al.spx.through },
-    { name: "Gold", ...pairedCorr(stratAl, al.gld), through: al.gld.through },
-    { name: "US 10Y (IEF)", ...pairedCorr(stratAl, al.ief), through: al.ief.through },
+    { name: "S&P 500", ...pairedCorr(stratAl, al.spx), through: al.spx.through, sessions: true },
+    { name: "Gold", ...pairedCorr(stratAl, al.gld), through: al.gld.through, sessions: true },
+    { name: "US 10Y (IEF)", ...pairedCorr(stratAl, al.ief), through: al.ief.through, sessions: true },
   ];
   // Full pairwise matrix — strategy short-name on the diagonal head so the matrix
   // reads as a self-similarity heatmap with one corner for the strategy.
@@ -642,8 +683,8 @@ export function deriveSeriesBundle(
     // a weekday comparator ~252 times a year, a weekday strategy sees 7-day BTC ~252
     // times a year); the joint metrics keep the strategy's basis (166.4 D-A).
     comparators: {
-      btc: al.btc === null ? unavailableComparatorBlock("BTC-USD", "BTC") : buildComparatorBlock("BTC-USD", "BTC", al.btc, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("crypto")), args.headlineCoversFrom, args.figureRecord, rolling1y.window?.calendarDays, BENCHMARK_ROLLING_WINDOW_DAYS),
-      spx: buildComparatorBlock("S&P 500", "SPX", al.spx, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("traditional")), args.headlineCoversFrom, args.figureRecord, rolling1y.window?.calendarDays),
+      btc: al.btc === null ? unavailableComparatorBlock("BTC-USD", "BTC") : buildComparatorBlock("BTC-USD", "BTC", al.btc, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("crypto")), spanAl?.btc, args.figureRecord, rolling1y.window?.calendarDays, BENCHMARK_ROLLING_WINDOW_DAYS),
+      spx: buildComparatorBlock("S&P 500", "SPX", al.spx, stratRet, stratEquity, dates, annVol, rollWindow.window, rollBetaWindow.window, periodsPerYear, Math.min(periodsPerYear, annualizationPeriods("traditional")), spanAl?.spx, args.figureRecord, rolling1y.window?.calendarDays),
       none: noneComparatorBlock,
     },
     // Phase 169.1 (D-31): the heatmap and Calmar by Year follow the method too,
@@ -1046,6 +1087,8 @@ function buildFromBuildableSeries(
     benchmarkPrices,
     // B19: a Dated row's comparators also carry the summary over the same suffix.
     headlineCoversFrom: suffixStart,
+    tinyBaseDays: opts?.dataQuality?.tinyBaseDays,
+    marksCoveredFrom: opts?.dataQuality?.marksCoveredFrom,
     figureRecord: totalRecord,
   });
 
@@ -1071,6 +1114,7 @@ function buildFromBuildableSeries(
           // own computed vol (honest MTM; no persisted cash overlay applies).
           missingSegments: deriveSegmentMarkers({ gap_spans: opts.mtmSeries.gapSpans }).missingSegments,
           benchmarkPrices,
+          tinyBaseDays: opts.dataQuality?.tinyBaseDays,
           figureRecord: totalRecord,
           totalRecordSeries: true,
         }),
@@ -1097,6 +1141,7 @@ function buildFromBuildableSeries(
           // smoothed series' own computed vol (honest; no persisted cash overlay).
           missingSegments: deriveSegmentMarkers({ gap_spans: opts.smoothedSeries.gapSpans }).missingSegments,
           benchmarkPrices,
+          tinyBaseDays: opts.dataQuality?.tinyBaseDays,
           figureRecord: totalRecord,
           totalRecordSeries: true,
         }),
@@ -1238,19 +1283,24 @@ function buildFromBuildableSeries(
 /**
  * Phase 169.5 (D-54, D-58 amendment) — the correlation of two aligned legs over
  * the indices paired for BOTH, and how many those are. Phase 308: rho is NaN below
- * `MIN_PAIRED_OBSERVATIONS`, the floor alpha and beta already have.
+ * `MIN_PAIRED_OBSERVATIONS`, the floor alpha and beta already have. When a leg is per trading
+ * session (`obsFrom`), the daily leg is compounded over the same session, so an observation needs
+ * every day of it paired; two session legs need the same session.
  */
 function pairedCorr(a: CoveredAlignment, b: CoveredAlignment): { rho: number; paired: number } {
-  const xs: number[] = [];
-  const ys: number[] = [];
-  for (let i = 0; i < a.returns.length; i++) {
-    const x = a.returns[i];
-    const y = b.returns[i];
-    if (a.paired[i] && b.paired[i] && x != null && y != null) {
-      xs.push(x);
-      ys.push(y);
+  const obsFrom = a.obsFrom ?? b.obsFrom;
+  const idx: number[] = [];
+  for (let k = 0; k < a.returns.length; k++) {
+    if (!a.paired[k] || !b.paired[k] || a.returns[k] == null || b.returns[k] == null) continue;
+    if (obsFrom) {
+      const covers = (al: CoveredAlignment) =>
+        al.obsFrom ? al.obsFrom[k] === obsFrom[k] : al.paired.slice(obsFrom[k], k).every(Boolean);
+      if (!covers(a) || !covers(b)) continue;
     }
+    idx.push(k);
   }
+  const xs = pairedLeg(a.returns, a.obsFrom ? undefined : obsFrom, idx);
+  const ys = pairedLeg(b.returns, b.obsFrom ? undefined : obsFrom, idx);
   const rho = xs.length < MIN_PAIRED_OBSERVATIONS ? NaN : pearsonCorr(xs, ys);
   return { rho, paired: xs.length };
 }

@@ -17,6 +17,8 @@
  * Pure: no I/O.
  */
 
+import { parseReturnsUnit } from "@/lib/factsheet/returns-unit";
+import { FX_MAX_CARRY_DAYS } from "@/lib/native-price-inputs";
 import type { ApiKeyAccountShareKind } from "@/lib/types";
 import { formatDay } from "@/lib/utils";
 
@@ -423,7 +425,7 @@ export function departedHistoryInclusion(
 export type DepartedAnchor =
   | { state: "anchored" }
   | { state: "missing" }
-  | { state: "unusable"; reason: string | null };
+  | { state: "unusable"; reason: string | null; unit?: string };
 
 /** Python truthiness for a JSON value: `None`, `False`, `0`, `""`, `[]` and `{}` are all falsy. */
 function pyTruthy(value: unknown): boolean {
@@ -487,9 +489,11 @@ export function departedAnchorOf(row: { payload: unknown } | undefined): Departe
       : { state: "unusable", reason: "native_fields_unreadable" };
   }
   const reason = payload.anchor_null_reason;
+  const unit = parseReturnsUnit(payload.native_unit);
   return {
     state: "unusable",
     reason: typeof reason === "string" && reason !== "" ? reason : null,
+    ...(unit === null ? {} : { unit }),
   };
 }
 
@@ -517,6 +521,10 @@ function unavailableSentence(anchor: DepartedAnchor): string {
       // Phase 164.6.6.2.1 D-09: the derive stamps this when a native-unit account's
       // last balance has no stored close for its day. The currency is supported and
       // the read worked; what is missing is a price for that one day.
+      // 291 FX-02: a EUR account is priced at an ECB fixing; an absent unit is BTC.
+      if (anchor.unit === "EUR") {
+        return `History not available: no ECB fixing from this account's last day or the ${FX_MAX_CARRY_DAYS} days before it is stored, so its last balance cannot be priced in USD.`;
+      }
       return "History not available: no BTC close is stored for this account's last day, so its last balance cannot be priced in USD.";
     case "native_fields_unreadable":
       // 268 R2-WR-01: the key HAS a saved balance. A day or an amount stored beside it cannot be

@@ -124,6 +124,7 @@ async def _run(
     existing_flags: dict[str, Any],
     *,
     returns_denominator_config: object | None = None,
+    benchmark: Any = None,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     """Drive the REAL runner (real derive, real compute). Returns the completed
     ``strategy_analytics`` upsert payload and the cash_settlement series payload."""
@@ -138,7 +139,7 @@ async def _run(
     )
     with patch("services.analytics_runner.get_supabase", return_value=sb), \
          patch("services.analytics_runner.get_benchmark_returns",
-               new=AsyncMock(return_value=(None, True))):
+               new=AsyncMock(return_value=(benchmark, benchmark is None))):
         await run_csv_strategy_analytics("navmtm-runner-uuid")
     completed = [
         c.args[0] for c in sb.table("strategy_analytics").upsert.call_args_list

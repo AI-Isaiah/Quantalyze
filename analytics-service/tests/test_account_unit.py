@@ -86,7 +86,19 @@ def test_btc_with_whitespace_is_native_btc() -> None:
     assert unit.floors is not USD_FLOORS
 
 
-@pytest.mark.parametrize("raw", ["EUR", "ETH", "gbp", "XAU"])
+@pytest.mark.parametrize("raw", ["EUR", " eur "])
+def test_eur_is_a_native_unit_with_the_usd_row_numbers_read_as_euros(raw: str) -> None:
+    """291 A-1: the EUR row is the USD row's four numbers, read as euros. It decides
+    which small EUR accounts are dust or always measured, so a change to any of them is a decision."""
+    unit = classify_account_currency(raw)
+    assert unit.code == "EUR"
+    assert unit.native is True
+    assert unit.floors == UnitFloors(
+        dust_nav=100.0, material_equity=100.0, residual_abs_tol=1.00, tiny_base_floor=1000.0
+    )
+
+
+@pytest.mark.parametrize("raw", ["ETH", "gbp", "XAU"])
 def test_well_formed_unknown_code_is_unsupported_with_its_code(raw: str) -> None:
     """A real currency we have no floors for is its own condition, carrying the
     already-validated upper-cased code so the caller can name it."""

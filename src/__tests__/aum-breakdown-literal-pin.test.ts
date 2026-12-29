@@ -31,6 +31,8 @@ const PINNED_NO_CAPITAL = "no_capital_exited_keys";
 // writer's value is `USD_FLOORS = UnitFloors(dust_nav=...)` in account_unit.py.
 const PINNED_DUST_NAV_USD = 100;
 const PINNED_ENTRY_KEYS = ["api_key_id", "level_usd", "priced_through", "reading_day", "basis"];
+// Phase 291 (FX-02): the fields the compose adds to a native key's entry, and S2's caption reads.
+const PINNED_NATIVE_KEYS = ["native_unit", "native_level", "rate_usd", "rate_day"];
 const PINNED_BASIS_TOKENS = ["account_equity", "wallet_only"];
 
 const root = process.cwd();
@@ -83,6 +85,15 @@ describe("289 - the key_terminals names are the same literals in the writer and 
     for (const key of PINNED_ENTRY_KEYS) {
       expect(reader, `the reader never names \`${key}\``).toMatch(new RegExp(`\\b${key}\\b`));
     }
+  });
+
+  it("a native key's four extra fields are the same names in the writer and the reader (291)", () => {
+    const update = /terminal\.update\(([\s\S]*?)\n\s*\)/.exec(read(composePath));
+    expect(update, "no `terminal.update(...)` in the compose").not.toBeNull();
+    expect([...update![1].matchAll(/([a-z_]+)=/g)].map((m) => m[1])).toEqual(PINNED_NATIVE_KEYS);
+    const reader = /const NATIVE_FIELDS = \[([^\]]*)\]/.exec(read(readerPath));
+    expect(reader, "no `const NATIVE_FIELDS = [...]` in the reader").not.toBeNull();
+    expect([...reader![1].matchAll(/"([^"]+)"/g)].map((m) => m[1])).toEqual(PINNED_NATIVE_KEYS);
   });
 
   it("the basis tokens are the writer's closed set, in both languages", () => {

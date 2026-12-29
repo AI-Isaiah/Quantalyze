@@ -38,6 +38,8 @@ const gen = vi.hoisted(() => {
   return { addDays, dow, closes, SYN_SPX: closes("2025-11-03", "2026-06-05", true, 777) };
 });
 
+vi.mock("server-only", () => ({}));
+
 // The ONE seam for the synthetic SPX shape (weekday closes only): SPX_DAILY is
 // replaced, BTC_DAILY / ETH_DAILY / GLD_DAILY / IEF_DAILY stay the real fixtures.
 vi.mock("@/lib/factsheet/benchmarks", async (importOriginal) => ({
@@ -47,6 +49,7 @@ vi.mock("@/lib/factsheet/benchmarks", async (importOriginal) => ({
 
 import { buildFactsheetPayload } from "./build-payload";
 import type { BenchmarkPricesOpt } from "./build-payload";
+import { singleKeyDataQuality } from "./composite-read-path";
 import { alignCoveredReturns, CALENDAR_7D, CALENDAR_WEEKDAY } from "./align";
 import { compute } from "./compute";
 import { jointMetrics } from "./joint";
@@ -262,14 +265,15 @@ describe("169.5-01 D-54 / D-64: interval pairing by the engine's rule", () => {
     expect(block.joint!.beta).toBeCloseTo(want.beta, 12);
   });
 
-  it("D-58 weekday comparator vs a 7-day strategy: weekend null, Monday the Friday-to-Monday move, unpaired", () => {
+  it("D-58 weekday comparator vs a 7-day strategy: weekend null, Monday the Friday-to-Monday move, paired with the strategy's returns since Friday (Phase 308)", () => {
     const dates = days("2026-03-05", "2026-03-10");
     const a = alignCoveredReturns(SYN_SPX, [], dates, CALENDAR_WEEKDAY);
     expect(a.returns[dates.indexOf("2026-03-07")]).toBeNull();
     expect(a.returns[dates.indexOf("2026-03-08")]).toBeNull();
     const mon = dates.indexOf("2026-03-09");
     expect(a.returns[mon]).toBeCloseTo(0.01466199566836357, 12);
-    expect(a.paired[mon]).toBe(false);
+    expect(a.paired[mon]).toBe(true);
+    expect(a.obsFrom![mon]).toBe(mon - 2);
     expect(a.paired[dates.indexOf("2026-03-10")]).toBe(true);
   });
 });
@@ -366,5 +370,64 @@ describe("169.5-01 D-59: a comparator's summary annualizes on the smaller of the
     expect(firstClose.returns[0]).toBeNull();
     expect(firstClose.paired[0]).toBe(false);
     expect(firstClose.returns[1]).toBeCloseTo(0.040000000000000036, 12);
+  });
+});
+
+/**
+ * Phase 308. The strategy earns exactly 0.75 of BTC's move over every interval of the headline
+ * span, so beta is 0.75 by construction. Once marks cover absent days, the span's first return may
+ * cover several of them: beside BTC's one-day move it would report a beta nobody earned, and a BTC
+ * return short of the same days. Before marks, absent days are guard days.
+ */
+describe("Phase 308: the first pair of a headline span after a break", () => {
+  const before = days("2026-01-01", "2026-03-31");
+  const after = days("2026-04-05", "2026-04-25");
+
+  function btcBlock(gap: string[], first: number, marks_covered_from?: string, tiny_base_days?: string[]) {
+    const btcMove = (d: string) => (after.includes(d) && d !== after[0] ? (dow(d) % 2 ? 0.01 : -0.01) : 0.01);
+    let c = 100;
+    const btc = days("2025-12-31", "2026-04-25").map((date) => ({ date, close: (c *= 1 + btcMove(date)) }));
+    const dates = [...before, ...days("2026-04-01", "2026-04-04").filter((d) => !gap.includes(d)), ...after];
+    const rows = dates.map((date) => ({
+      date,
+      value: date < after[0] ? 0.002 : date === after[0] ? first : 0.75 * btcMove(date),
+    }));
+    const p = buildFactsheetPayload(STRATEGY, rows, {
+      benchmarkPrices: opt(btc),
+      dataQuality: { ...singleKeyDataQuality({ twr_chain_broken: true, marks_covered_from, tiny_base_days }), headlineCoversFrom: after[0] },
+    })!;
+    return p.comparators.btc;
+  }
+  const joint = (...a: Parameters<typeof btcBlock>) => btcBlock(...a).joint!;
+
+  const LONG = ["2026-04-01", "2026-04-02", "2026-04-03", "2026-04-04"];
+  /** 21 span days, 20 day-to-day moves: the odd one out shows whether the first pair counts. */
+  const odd = 0.05;
+
+  it("spans the days the marks cover, for beta and for the benchmark's own return", () => {
+    // Guard day 1 April; the mark of 5 April covers 2 to 5 April, on each of which BTC rose 1%.
+    const block = btcBlock(LONG, 0.75 * (1.01 ** 4 - 1), "2026-04-02");
+    expect(block.joint!.beta).toBeCloseTo(0.75, 10);
+    const later = after.slice(1).reduce((acc, d) => acc * (dow(d) % 2 ? 1.01 : 0.99), 1);
+    expect(block.summarySince!.cum_ret).toBeCloseTo(1.01 ** 4 * later - 1, 10);
+  });
+
+  it("starts after the last tiny-base day, whose mark the first return is measured from", () => {
+    // Guard day 1 April, the marks of 2 to 4 April left out as tiny: the 5 April return is one day's.
+    const oneDay = btcBlock(["2026-04-04"], odd).summarySince!.cum_ret;
+    const block = btcBlock(LONG, odd, "2026-04-02", ["2026-04-02", "2026-04-03", "2026-04-04"]);
+    expect(block.summarySince!.cum_ret).toBeCloseTo(oneDay, 10);
+  });
+
+  it("is left out when a guard day after the marks began hides which days are covered", () => {
+    expect(joint(LONG, odd, "2026-01-10").beta).toBeCloseTo(0.75, 10);
+  });
+
+  it("is kept after guard days alone, however many", () => {
+    const unmarked = joint(LONG, odd).beta;
+    expect(unmarked).not.toBeCloseTo(0.75, 3);
+    expect(joint(LONG, odd, "2026-04-20").beta).toBe(unmarked);
+    // One absent day is the guard day itself, marks or not.
+    expect(joint(["2026-04-04"], odd, "2026-01-10").beta).toBe(unmarked);
   });
 });

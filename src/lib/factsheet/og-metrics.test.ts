@@ -135,12 +135,12 @@ describe("computeOgHeadline — #597 OG headline metrics", () => {
     expect(cagr).toBeGreaterThan(0);
   });
 
-  it("CAGR hidden when cumulative growth is not strictly positive (cum ≤ 0)", () => {
-    // A −100% day drives cumulative product to 0 → Math.pow(0, …) guard fires.
-    const rows = consecutive(40, 0.005);
-    rows[20] = { date: rows[20].date, value: -1 }; // wipeout day
-    const { cagr } = computeOgHeadline(rows, "traditional");
-    expect(Number.isNaN(cagr)).toBe(true);
+  it("a computed CAGR is -100% after a day of exactly -100%, and hidden after a day below it (D-51)", () => {
+    // Nothing is left after a -100% day, so the yearly loss is total whatever the span.
+    const withDay20 = (value: number) =>
+      consecutive(40, 0.005).map((r, i) => (i === 20 ? { date: r.date, value } : r));
+    expect(computeOgHeadline(withDay20(-1), "traditional").cagr).toBe(-1);
+    expect(Number.isNaN(computeOgHeadline(withDay20(-1.5), "traditional").cagr)).toBe(true);
   });
 
   it("no card-only observation floor (D-06): 29 dispersing rows still show Sharpe and Max DD, and the computed CAGR is finite (no card-only span rule)", () => {
@@ -249,17 +249,16 @@ describe("computeOgHeadline — persisted scalars for a rankable row (169.4.1)",
     expect(got).toEqual({ sharpe: 1.5, cagr: 0.2, maxDd: -0.1 });
   });
 
-  it("B10: a stored CAGR shows on a 400-day row whose computed cumulative growth is not positive; a computed fallback stays NaN", () => {
+  it("B10: a stored CAGR shows on a 400-day row whose computed cumulative growth is not positive; a computed fallback is the total loss", () => {
     // A wipeout day drives the computed cumulative product to 0. The old rule hid
     // the STORED CAGR too, though the stored figure never touches that product.
     const rows = alternating(400);
     rows[200] = { date: rows[200].date, value: -1 };
     const stored = computeOgHeadline(rows, "crypto", { ...STORED, computation_status: "complete" });
     expect(stored.cagr).toBe(0.2);
-    // The positive-growth guard protects only the power of a non-positive base,
-    // which only the computed fallback (stored key absent) takes.
+    // Only the computed fallback (stored key absent) reads the series, and it lost everything.
     const fallback = computeOgHeadline(rows, "crypto", { sharpe: 1.5, computation_status: "complete" });
-    expect(Number.isNaN(fallback.cagr)).toBe(true);
+    expect(fallback.cagr).toBe(-1);
   });
 
   it.each(["failed", "computing", null, undefined])(

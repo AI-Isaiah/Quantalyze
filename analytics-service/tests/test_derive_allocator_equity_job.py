@@ -3239,6 +3239,7 @@ def test_c3r2_keyset_read_survives_a_server_cap_below_its_page_size() -> None:
 # ---------------------------------------------------------------------------
 
 from contextlib import ExitStack  # noqa: E402
+from datetime import date, datetime, timezone  # noqa: E402
 from unittest.mock import AsyncMock, MagicMock, patch  # noqa: E402
 
 from tests.test_mt5_derive_branch import (  # noqa: E402
@@ -3266,6 +3267,7 @@ async def _derive_mt5_key(
     stored: str | None = None,
     btc_closes: Any = None,
     closes_reader: AsyncMock | None = None,
+    now: datetime | None = None,
 ):
     """Run the REAL key-mode derive over the offline MT5 transport double.
 
@@ -3299,6 +3301,8 @@ async def _derive_mt5_key(
     with ExitStack() as stack:
         for p in patchers:
             stack.enter_context(p)
+        if now is not None:
+            stack.enter_context(patch("services.job_worker._utc_now", new=lambda: now))
         result = await run_derive_broker_dailies_job(_KEY_JOB)
     return result, capture
 
@@ -3642,11 +3646,11 @@ async def test_key_mode_btc_key_prices_its_balance_at_the_latest_completed_close
 async def test_key_mode_a_non_btc_native_code_is_never_priced_with_btc_closes(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """164.6.6.2.1 / plan 07 (T-164.6.6.2.1-17): a key-mode EUR key is ``native`` only
-    because it has no floors; 12345.67 EUR x a BTC close would be a confident wrong dollar
-    figure. Its USD balance stays NULL even when BTC closes exist for the completed day, and
-    the closes are not even read."""
-    account = _btc_account("EUR")
+    """164.6.6.2.1 / plan 07 (T-164.6.6.2.1-17): a balance in another unit x a BTC close
+    would be a confident wrong dollar figure. A GBP key (no price source) keeps a NULL USD
+    balance even when BTC closes exist for the completed day, and the closes are not even
+    read. A EUR key (291) is priced at the ECB rate, again with no BTC read."""
+    account = _btc_account("GBP")
     account["equity"], account["balance"] = 12_345.67, 12_345.67
     reader = AsyncMock(return_value=_btc_closes_on((_CLOSE_DAY, 61950.00)))
     result, capture = await _derive_mt5_key(
@@ -3659,15 +3663,31 @@ async def test_key_mode_a_non_btc_native_code_is_never_priced_with_btc_closes(
     assert update["account_balance_usdt_close_date"] is None
     reader.assert_not_awaited()
 
+    reader = AsyncMock(return_value=_btc_closes_on(("2026-12-20", 61950.00)))
+    with patch("services.fx_rates.read_eur_fixings", new=_eur_fixings_reader(_EUR_FIXINGS)):
+        result, capture = await _derive_mt5_key(
+            monkeypatch,
+            _eur_account(12_345.67),
+            deals=_canonical_deals(),
+            closes_reader=reader,
+            now=_EUR_NOW,
+        )
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    (update,) = _api_keys_updates(capture)
+    assert update["account_balance_usdt"] == pytest.approx(13_333.3236, abs=1e-9)
+    assert update["account_balance_usdt_close_date"] == "2026-12-18"
+    reader.assert_not_awaited()
+
 
 @pytest.mark.asyncio
 async def test_key_mode_unsupported_currency_is_skipped_like_a_native_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """D-13: any non-USD key is skipped honestly (CONTEXT 'Recorded 2026-10-07 after the
-    plan check'). EUR has no floors, so the strategy path refuses it by name; the KEY path
+    plan check'). GBP has no floors, so the strategy path refuses it by name; the KEY path
     has no series to refuse, so it stores the code and the null anchor instead."""
-    account = _btc_account("EUR")
+    account = _btc_account("GBP")
     account["equity"], account["balance"] = 12_345.67, 12_345.67
     result, capture = await _derive_mt5_key(monkeypatch, account, deals=_canonical_deals())
 
@@ -3675,7 +3695,7 @@ async def test_key_mode_unsupported_currency_is_skipped_like_a_native_one(
     assert not any(u[0] == "csv_daily_returns" for u in capture["upserts"])
     assert _api_keys_updates(capture) == [
         {
-            "account_currency": "EUR",
+            "account_currency": "GBP",
             "account_balance_native": 12_345.67,
             "account_balance_usdt": None,
             "account_balance_usdt_close_date": None,
@@ -3740,6 +3760,376 @@ async def test_key_mode_usd_key_is_unchanged(monkeypatch: pytest.MonkeyPatch) ->
     assert payload["anchor_null_reason"] is None
 
 
+# ---------------------------------------------------------------------------
+# Phase 291 plan 07 (FX-02, FX-06) - a EUR MT5 KEY is priced at the stored ECB fixings.
+#
+# WHY: a EUR balance read at a BTC close is about 60,000x too high, and a carried fixing
+# stamped with the valuation day hides the carry. MT5 reports equity "in the deposit
+# currency" (MQL5 ``AccountInfoDouble(ACCOUNT_EQUITY)`` with
+# ``AccountInfoString(ACCOUNT_CURRENCY)``), so a EUR account's equity is a number of euros.
+# ---------------------------------------------------------------------------
+
+# Monday 00:40 UTC: the latest completed day is Sunday 2026-12-20, which has no fixing of
+# its own and takes Friday's.
+_EUR_NOW = datetime(2026, 12, 21, 0, 40, tzinfo=timezone.utc)
+_EUR_FIXINGS = {
+    date(2026, 12, 14): 1.07,
+    date(2026, 12, 15): 1.07,
+    date(2026, 12, 16): 1.07,
+    date(2026, 12, 17): 1.07,
+    date(2026, 12, 18): 1.08,
+}
+
+
+# Nothing between 12-04 and 12-11: with a carry of 4 days, 12-09 and 12-10 have no rate.
+_EUR_GAP_FIXINGS = {
+    date(2026, 12, 1): 1.05,
+    date(2026, 12, 2): 1.05,
+    date(2026, 12, 3): 1.05,
+    date(2026, 12, 4): 1.06,
+    date(2026, 12, 11): 1.07,
+    date(2026, 12, 14): 1.08,
+}
+
+
+def _eur_fixings_reader(fixings: dict[date, float]) -> AsyncMock:
+    """The DB read under ``read_eur_rates``: the carry rule stays the real one."""
+
+    async def _read(since: date, until: date) -> dict[date, float]:
+        return {d: v for d, v in fixings.items() if since <= d <= until}
+
+    return AsyncMock(side_effect=_read)
+
+
+def _eur_account(equity: float) -> dict:
+    return {"equity": equity, "balance": equity, "currency": "EUR", "login": 123456}
+
+
+@pytest.mark.asyncio
+async def test_key_mode_eur_anchor_is_priced_at_the_ecb_fixing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TRACER (FX-02, R-6; T-291-23, T-291-24). EUR 50,000 at Friday's 1.08 is USD 54,000 on
+    Monday 2026-12-21, stored with the fixing's own date 2026-12-18 (never Sunday the 20th),
+    and the BTC closes are never read. The one rate read starts at the first deal day minus
+    one (2026-12-14), less the 4 carry days, and ends on the latest completed day."""
+    fixings_reader = _eur_fixings_reader(_EUR_FIXINGS)
+    btc_reader = AsyncMock(return_value=_btc_closes_on(("2026-12-20", 61950.00)))
+    deals = [
+        _btc_key_deal((2026, 12, 15), 0.0),
+        _btc_key_deal((2026, 12, 16), 0.0),
+        _btc_key_deal((2026, 12, 17), 0.0),
+        _btc_key_deal((2026, 12, 18), 500.0),
+    ]
+    with patch("services.fx_rates.read_eur_fixings", new=fixings_reader):
+        result, capture = await _derive_mt5_key(
+            monkeypatch,
+            _eur_account(50_000.0),
+            deals=deals,
+            closes_reader=btc_reader,
+            now=_EUR_NOW,
+        )
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    btc_reader.assert_not_awaited()
+    fixings_reader.assert_awaited_once_with(since=date(2026, 12, 10), until=date(2026, 12, 20))
+    payload = _persisted_ki_payload(capture)
+    assert payload["anchor_usd"] == pytest.approx(54000.0, abs=1e-9)
+    assert payload["anchor_null_reason"] is None
+    assert payload["native_unit"] == "EUR"
+    assert _api_keys_updates(capture) == [
+        {
+            "account_currency": "EUR",
+            "account_balance_native": 50_000.0,
+            "account_balance_usdt": pytest.approx(54000.0, abs=1e-9),
+            "account_balance_usdt_close_date": "2026-12-18",
+        }
+    ]
+
+
+# The exact key_inputs payloads a BTC key wrote BEFORE plan 291-07 routed its reads through
+# the price registry (recorded at commit 5b39b97c0), minus the wall-clock ``anchor_asof``.
+_BTC_PAYLOAD_AT_BASE: dict[str, dict[str, Any]] = {
+    "deposit": {
+        "anchor_null_reason": None,
+        "anchor_usd": 72600.0,
+        "aum_basis": "account_equity",
+        "aum_reading_day": "2026-10-07",
+        "composed_day_pnl": [
+            {"pnl_usd": 0.0, "utc_day_iso": "2026-10-04"},
+            {"pnl_usd": 0.0, "utc_day_iso": "2026-10-05"},
+            {"pnl_usd": 0.0, "utc_day_iso": "2026-10-06"},
+            {"pnl_usd": 9300.0, "utc_day_iso": "2026-10-07"},
+        ],
+        "composed_flows": [{"flow_usd": 3300.0, "utc_day_iso": "2026-10-07"}],
+        "dropped_day_pnl": [{"pnl_usd": 0.0, "utc_day_iso": "2026-10-04"}],
+        "flows": [{"usd_signed": 3300.0, "utc_day_iso": "2026-10-07"}],
+        "native_unit": "BTC",
+        "nav_mark": {
+            "mark_day": "2026-10-08",
+            "nav_usd": 72600.0,
+            "open_pnl_usd": 0.0,
+            "marked_at": "2026-10-09T10:00:00+00:00",
+        },
+        "priced_through": "2026-10-07",
+        "realized_terminal_day": "2026-10-07",
+        "realized_terminal_usd": 72600.0,
+        "returns_stamp": [
+            {"return": 0.0, "utc_day_iso": "2026-10-05"},
+            {"return": 0.0, "utc_day_iso": "2026-10-06"},
+            {"return": 0.15500000000000025, "utc_day_iso": "2026-10-07"},
+        ],
+        "segment_terminals": [],
+        "unpriced_days": [],
+        "venue": "mt5",
+    },
+    "hole": {
+        "anchor_null_reason": None,
+        "anchor_usd": 69120.0,
+        "aum_basis": "account_equity",
+        "aum_reading_day": "2026-10-08",
+        "dropped_day_pnl": [{"pnl_usd": 0.0, "utc_day_iso": "2026-10-04"}],
+        "flows": [{"usd_signed": 1220.0, "utc_day_iso": "2026-10-05"}],
+        "native_unit": "BTC",
+        "nav_mark": {
+            "mark_day": "2026-10-08",
+            "nav_usd": 69120.0,
+            "open_pnl_usd": 0.0,
+            "marked_at": "2026-10-09T10:00:00+00:00",
+        },
+        "priced_through": "2026-10-08",
+        "realized_terminal_day": "2026-10-08",
+        "realized_terminal_usd": 69120.0,
+        "segment_terminals": [{"level_usd": 59780.0, "utc_day_iso": "2026-10-05"}],
+        "unpriced_days": ["2026-10-06", "2026-10-07"],
+        "venue": "mt5",
+    },
+}
+
+
+# Plan 291-11 (R-2, PR-B held) ADDS one field to a BTC key's row: its anchor in BTC with the
+# close that priced it. 1.1 x 66000 = 72600 and 1.08 x 64000 = 69120.
+_BTC_NATIVE_TERMINAL: dict[str, dict[str, Any]] = {
+    "deposit": {
+        "unit": "BTC", "level_native": 1.1, "rate_usd": 66000.0, "rate_day": "2026-10-08",
+    },
+    "hole": {
+        "unit": "BTC", "level_native": 1.08, "rate_usd": 64000.0, "rate_day": "2026-10-08",
+    },
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("shape", sorted(_BTC_PAYLOAD_AT_BASE))
+async def test_key_mode_btc_payload_is_byte_identical(
+    monkeypatch: pytest.MonkeyPatch, shape: str
+) -> None:
+    """SC-1: routing a BTC key through the registry moves no stored figure. Exact equality,
+    no tolerance. ``deposit`` carries a flow and the writer basis; ``hole`` carries flows,
+    unpriced days and a segment terminal."""
+    if shape == "deposit":
+        equity = 1.1
+        deals = _four_day_btc_deals(last_profit=0.05, last_flow=0.05)
+        closes = _btc_closes_on(
+            ("2026-10-04", 60000.0), ("2026-10-05", 60000.0), ("2026-10-06", 60000.0),
+            ("2026-10-07", 66000.0), (_CLOSE_DAY, 66000.0),
+        )
+    else:
+        equity = 1.08
+        deals = _hole_deals(deposit_on_hole=0.05) + [
+            _btc_key_deal((2026, 10, 5), 0.02, flow=True)
+        ]
+        closes = _btc_closes_on(*_HOLE_CLOSES)
+    result, capture = await _derive_mt5_key(
+        monkeypatch, _btc_key_account(equity), deals=deals, btc_closes=closes
+    )
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    payload = dict(_persisted_ki_payload(capture))
+    payload.pop("anchor_asof")
+    assert payload.pop("native_terminal") == _BTC_NATIVE_TERMINAL[shape]
+    assert payload == _BTC_PAYLOAD_AT_BASE[shape]
+
+
+def _record_priced_instants(monkeypatch: pytest.MonkeyPatch) -> list:
+    """Every flow instant the derive re-priced. Only the marked-NAV apply reads them, so a
+    derive with no stored mark would leave a wrong price here unobservable."""
+    from services import job_worker
+
+    seen: list = []
+    base = job_worker.FlowInstant
+
+    class _Recording(base):  # type: ignore[misc, valid-type]
+        __slots__ = ()
+
+        def _replace(self, **kwargs: Any) -> Any:
+            priced = super()._replace(**kwargs)
+            seen.append(priced)
+            return priced
+
+    monkeypatch.setattr(job_worker, "FlowInstant", _Recording)
+    return seen
+
+
+@pytest.mark.asyncio
+async def test_key_mode_eur_flow_takes_its_days_carried_rate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FX-02. A Saturday deposit has no fixing of its own and takes Friday's 1.08. Monday's
+    deposit takes Monday's 1.09, and the same flow placed in the day BEFORE (made before that
+    day's mark was read) takes Sunday's carried 1.08.
+      1000 EUR Sat -> 1080.0        200 EUR Mon -> 218.0, prior day 216.0
+      anchor = 51,300 x 1.09 = 55,917.0 (the latest completed day is Monday the 21st)."""
+    instants = _record_priced_instants(monkeypatch)
+    deals = [
+        _btc_key_deal((2026, 12, 16), 0.0),
+        _btc_key_deal((2026, 12, 17), 0.0),
+        _btc_key_deal((2026, 12, 18), 100.0),
+        _btc_key_deal((2026, 12, 19), 1000.0, flow=True),
+        _btc_key_deal((2026, 12, 21), 200.0, flow=True),
+    ]
+    with patch(
+        "services.fx_rates.read_eur_fixings",
+        new=_eur_fixings_reader({**_EUR_FIXINGS, date(2026, 12, 21): 1.09}),
+    ):
+        result, capture = await _derive_mt5_key(
+            monkeypatch,
+            _eur_account(51_300.0),
+            deals=deals,
+            now=datetime(2026, 12, 22, 0, 40, tzinfo=timezone.utc),
+        )
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    payload = _persisted_ki_payload(capture)
+    assert payload["flows"] == [
+        {"utc_day_iso": "2026-12-19", "usd_signed": pytest.approx(1080.0, abs=1e-9)},
+        {"utc_day_iso": "2026-12-21", "usd_signed": pytest.approx(218.0, abs=1e-9)},
+    ]
+    assert [(i.day, i.amount, i.amount_prior_day) for i in instants] == [
+        ("2026-12-19", pytest.approx(1080.0, abs=1e-9), pytest.approx(1080.0, abs=1e-9)),
+        ("2026-12-21", pytest.approx(218.0, abs=1e-9), pytest.approx(216.0, abs=1e-9)),
+    ]
+    assert payload["unpriced_days"] == []
+    assert payload["anchor_usd"] == pytest.approx(55917.0, abs=1e-9)
+
+
+@pytest.mark.asyncio
+async def test_key_mode_eur_interior_gap_names_the_days(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """I2 (FX-06; T-291-25). Fixings on 12-04 and next on 12-11: the carry reaches 4 days,
+    so 12-09 and 12-10 have no rate. 12-11 pairs against 12-10, so it has no USD return
+    either (the shipped BTC hole rule). No level is carried across them.
+      native NAV: 10,000 on 12-01, 10,100 from 12-02, 10,150 from 12-09, 10,350 on 12-14
+      segment level on 12-08 = 10,100 x 1.06 = 10,706.0; anchor = 10,350 x 1.08 = 11,178.0."""
+    deals = [
+        _btc_key_deal((2026, 12, 1), 0.0),
+        _btc_key_deal((2026, 12, 2), 100.0),
+        _btc_key_deal((2026, 12, 9), 50.0),
+        _btc_key_deal((2026, 12, 14), 200.0),
+    ]
+    with patch("services.fx_rates.read_eur_fixings", new=_eur_fixings_reader(_EUR_GAP_FIXINGS)):
+        result, capture = await _derive_mt5_key(
+            monkeypatch,
+            _eur_account(10_350.0),
+            deals=deals,
+            now=datetime(2026, 12, 15, 0, 40, tzinfo=timezone.utc),
+        )
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    payload = _persisted_ki_payload(capture)
+    assert payload["unpriced_days"] == ["2026-12-09", "2026-12-10", "2026-12-11"]
+    assert payload["segment_terminals"] == [
+        {"utc_day_iso": "2026-12-08", "level_usd": pytest.approx(10706.0, abs=1e-9)}
+    ]
+    rows = _csv_rows_by_date(capture)
+    assert set(rows).isdisjoint(payload["unpriced_days"])
+    assert {"2026-12-08", "2026-12-14"} <= set(rows)
+    assert payload["priced_through"] == "2026-12-14"
+    assert payload["anchor_usd"] == pytest.approx(11178.0, abs=1e-9)
+
+
+@pytest.mark.asyncio
+async def test_key_mode_eur_flow_on_a_day_without_a_rate_is_named_and_not_persisted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """FX-06, I2: a deposit on a day with no rate is never priced at a neighbouring fixing.
+    No dollar flow is persisted for it and its day is named."""
+    deals = [
+        _btc_key_deal((2026, 12, 1), 0.0),
+        _btc_key_deal((2026, 12, 2), 100.0),
+        _btc_key_deal((2026, 12, 10), 500.0, flow=True),
+        _btc_key_deal((2026, 12, 14), 200.0),
+    ]
+    with patch("services.fx_rates.read_eur_fixings", new=_eur_fixings_reader(_EUR_GAP_FIXINGS)):
+        result, capture = await _derive_mt5_key(
+            monkeypatch,
+            _eur_account(10_800.0),
+            deals=deals,
+            now=datetime(2026, 12, 15, 0, 40, tzinfo=timezone.utc),
+        )
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    payload = _persisted_ki_payload(capture)
+    assert payload["flows"] == []
+    assert "2026-12-10" in payload["unpriced_days"]
+
+
+@pytest.mark.asyncio
+async def test_key_mode_eur_latest_day_without_a_rate_is_a_null_anchor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T1 (FX-06, D-17). The newest fixing is 12-10 and the latest completed day is 12-15,
+    five days later: a NULL anchor ``native_unpriced`` naming that day, and a NULL USD
+    balance, never 10,100 EUR priced at the older fixing."""
+    deals = [
+        _btc_key_deal((2026, 12, 8), 0.0),
+        _btc_key_deal((2026, 12, 9), 100.0),
+        _btc_key_deal((2026, 12, 10), 0.0),
+    ]
+    fixings = {date(2026, 12, d): 1.05 for d in (7, 8, 9, 10)}
+    with patch("services.fx_rates.read_eur_fixings", new=_eur_fixings_reader(fixings)):
+        result, capture = await _derive_mt5_key(
+            monkeypatch,
+            _eur_account(10_100.0),
+            deals=deals,
+            now=datetime(2026, 12, 16, 0, 40, tzinfo=timezone.utc),
+        )
+
+    assert result.outcome.name == "DONE", (result.error_kind, result.error_message)
+    payload = _persisted_ki_payload(capture)
+    assert payload["anchor_usd"] is None
+    assert payload["anchor_null_reason"] == "native_unpriced"
+    assert payload["unpriced_close_day"] == "2026-12-15"
+    assert payload["priced_through"] == "2026-12-10"
+    (update,) = _api_keys_updates(capture)
+    assert update["account_balance_usdt"] is None
+    assert update["account_balance_usdt_close_date"] is None
+
+
+@pytest.mark.asyncio
+async def test_key_mode_eur_rate_read_failure_is_transient(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """T-291-26. A failed rate READ is not "no rate": the derive retries with the euro text
+    and writes nothing, so the last good inputs stand."""
+    from services import job_worker
+    from services.fx_rates import FxFixingsReadError
+
+    failing = AsyncMock(side_effect=FxFixingsReadError("benchmark read failed"))
+    with patch("services.fx_rates.read_eur_fixings", new=failing):
+        result, capture = await _derive_mt5_key(
+            monkeypatch,
+            _eur_account(50_000.0),
+            deals=_canonical_deals(),
+            now=_EUR_NOW,
+        )
+
+    assert result.outcome.name == "FAILED" and result.error_kind == "transient"
+    assert result.error_message == job_worker._EUR_RATES_UNREADABLE_MESSAGE
+    assert capture["upserts"] == [] and capture["updates"] == []
+
+
 # --- compose: the omit rule ------------------------------------------------
 
 
@@ -3762,7 +4152,7 @@ async def test_compose_omits_a_native_unit_key_without_degrading(
     with_returns: bool,
 ) -> None:
     """D-13, the UNSUPPORTED-unit variant (164.6.6.2.1 plan 09): ``native_unit`` is the null-anchor
-    reason of a code with no price source (EUR) only. A BTC key is priced and is in the book (see
+    reason of a code with no price source (GBP) only. A BTC key is priced and is in the book (see
     the ``_btc_book`` cases below); this arm keeps its old promise for the codes that are not.
     The book stays trustworthy over the USD keys, nothing blocks, and the omission is named by a
     benign flag (T-164.6.6.2-15) so it is never silent."""
@@ -3879,6 +4269,79 @@ async def test_compose_rotates_an_unpriced_anchor_btc_key_out_after_its_last_pri
     assert "dropped_key" not in payload["degrade_reasons"]
     assert "native_unpriced_key_omitted" in payload["flags"]
     assert payload["unpriced_native_keys"] == [{"api_key_id": "key-B", "day": "2026-06-09"}]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("failure", ["sync_failing", "read_incomplete"])
+@pytest.mark.parametrize("unpriced_day", ["2026-06-09", "2026-06-10"], ids=["earlier", "latest"])
+@pytest.mark.parametrize("last_day_return", [True, False], ids=["return", "level_only"])
+async def test_compose_names_why_an_unpriced_key_that_stopped_answering_is_out(
+    failure: str, unpriced_day: str, last_day_return: bool
+) -> None:
+    """291. B missed the price of one day and then its login or read began to fail, so its row
+    still states that day. While that day is the book's last (06-10) the price is the cause. Once
+    the book runs past it, the close may be stored by now and waiting fixes nothing: the failing key
+    is the cause, and it is named with its last good day. The curve is the same either way, also when the last good
+    day has a level and no return row (a day on a nearly empty account)."""
+    last_good = _BTC_DAYS[_BTC_DAYS.index(unpriced_day) - 1]
+    b = _btc_payload(
+        anchor_usd=None, anchor_null_reason="native_unpriced", priced_through=last_good,
+        unpriced_close_day=unpriced_day, realized_terminal_day=last_good,
+        dropped_day_pnl=[] if last_day_return else [{"utc_day_iso": last_good, "pnl_usd": 0.0}],
+    )
+    seed = _btc_book(
+        b, b_days=[d for d in _BTC_DAYS if d < last_good or (last_day_return and d == last_good)]
+    )
+    if failure == "sync_failing":
+        seed["api_keys"][1]["sync_status"] = "error"
+    else:
+        seed[DERIVED_TABLE].append({
+            "allocator_id": _BTC_ALLOC, "kind": "read_incomplete:key-B",
+            "payload": {"token": "daily_pnl_truncated_okx", "error_class": None,
+                        "first_seen_day": _BTC_DAYS[-1], "last_seen_day": _BTC_DAYS[-1]},
+        })
+    payload = await _compose_btc_book(seed)
+
+    assert payload["is_trustworthy"] is True, payload["degrade_reasons"]
+    assert {r["date"]: r["equity_usd"] for r in payload["curve"]} == {
+        d: pytest.approx(160_000.0 if d <= last_good else 100_000.0, abs=1e-9) for d in _BTC_DAYS
+    }
+    if unpriced_day == _BTC_DAYS[-1]:
+        assert payload["unpriced_native_keys"] == [{"api_key_id": "key-B", "day": unpriced_day}]
+        assert "failing_key_exits" not in payload
+    else:
+        assert payload["failing_key_exits"] == [
+            {"api_key_id": "key-B", "reason": failure, "day": last_good}
+        ]
+        assert "unpriced_native_keys" not in payload
+        assert "native_unpriced_key_omitted" not in payload["flags"]
+
+
+@pytest.mark.asyncio
+async def test_compose_names_an_unreadable_unpriced_key_that_is_the_whole_book() -> None:
+    """291. B alone: the book ends on B's last good day, so no price entry is written for the
+    missing 06-09. B's reads fail since, and without this the AUM stands still with no reason."""
+    b = _btc_payload(
+        anchor_usd=None, anchor_null_reason="native_unpriced", priced_through="2026-06-08",
+        unpriced_close_day="2026-06-09", realized_terminal_day="2026-06-08",
+    )
+    seed = _btc_book(b, b_days=_BTC_DAYS[:3])
+    seed["csv_daily_returns"] = [
+        r for r in seed["csv_daily_returns"] if r["api_key_id"] == "key-B"
+    ]
+    seed["api_keys"] = seed["api_keys"][1:]
+    seed[DERIVED_TABLE] = seed[DERIVED_TABLE][1:] + [{
+        "allocator_id": _BTC_ALLOC, "kind": "read_incomplete:key-B",
+        "payload": {"token": "daily_pnl_truncated_okx", "error_class": None,
+                    "first_seen_day": _BTC_DAYS[-1], "last_seen_day": _BTC_DAYS[-1]},
+    }]
+    payload = await _compose_btc_book(seed)
+
+    assert payload["failing_key_exits"] == [
+        {"api_key_id": "key-B", "reason": "read_incomplete", "day": "2026-06-08"}
+    ]
+    assert "unpriced_native_keys" not in payload
+    assert [r["date"] for r in payload["curve"]] == _BTC_DAYS[:3]
 
 
 @pytest.mark.asyncio

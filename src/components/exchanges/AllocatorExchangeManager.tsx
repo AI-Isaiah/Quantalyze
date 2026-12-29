@@ -58,7 +58,8 @@ import {
 } from "@/lib/departed-history";
 // Phase 169 review round 1 IN-04: the balance is an amount, so it renders
 // through the ONE money module in whole dollars (DESIGN.md Currency row).
-import { formatUsd } from "@/lib/dollar-validation";
+import { formatEur, formatUsd } from "@/lib/dollar-validation";
+import { FX_MAX_CARRY_DAYS } from "@/lib/native-price-inputs";
 import { readKeyTerminals, type KeyTerminal } from "@/lib/aum-breakdown";
 import { equityHistoryReadiness } from "@/lib/equity-history-readiness";
 import { captureToSentry } from "@/lib/sentry-capture";
@@ -354,6 +355,10 @@ function balanceBearers(
  * STORED close date it was priced at are present; the date is that stored day,
  * never one computed from the viewer's clock, and without it the card renders
  * the unpriced form rather than guess one. No balance read at all is `—`.
+ *
+ * Phase 291 FXCONVERT plan 09 (FX-02, UI-SPEC §S9): a EUR key is priced at an
+ * ECB fixing, never a BTC close. Its stored date is the fixing's own day, and
+ * its amount reads in whole euros.
  */
 function balanceSegment(
   key: ExchangeConnection,
@@ -389,6 +394,23 @@ function balanceSegment(
     key.account_balance_usdt !== null &&
     closeDate !== null &&
     formatCloseDay(closeDate) !== "—";
+  if (unit === "EUR") {
+    const euros = formatEur(key.account_balance_native);
+    if (!priced) {
+      return (
+        <span
+          title={`No USD value yet: no ECB fixing from that day or the ${FX_MAX_CARRY_DAYS} days before it is stored.`}
+        >
+          {` · Balance ${euros}`}
+        </span>
+      );
+    }
+    return (
+      <span title={`Converted from EUR at the ECB fixing of ${formatCloseDay(closeDate)}.`}>
+        {` · Balance ${euros} · ≈ ${formatUsd(key.account_balance_usdt)} at the ECB fixing of ${formatCloseDay(closeDate)}`}
+      </span>
+    );
+  }
   if (!priced) {
     return (
       <span title="No USD value yet: the latest daily BTC close is not stored.">

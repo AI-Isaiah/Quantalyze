@@ -62,6 +62,7 @@ describe.each([
         aum={null}
         derivedCurveComputedAt={null}
         strategyRows={null}
+        unpricedNativeAccounts={[]}
       />,
     );
     expect(screen.getByText(tile)).toBeInTheDocument();

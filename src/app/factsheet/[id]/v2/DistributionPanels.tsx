@@ -414,10 +414,11 @@ function Kpi({ label, term, value }: { label: string; term?: TermKey; value: str
 /* -------------------- Correlation strip -------------------- */
 
 /** What a strip row rests on (Phase 308): its pair count and its benchmark's last price day. */
-function correlationCoverage({ paired, through }: CorrelationRow): string | null {
+function correlationCoverage({ paired, through, sessions }: CorrelationRow): string | null {
   if (paired === undefined || through === undefined) return null;
   if (through === null) return "no prices";
-  return `${intl(paired)} ${paired === 1 ? "day" : "days"} through ${formatDay(through)}`;
+  const unit = sessions ? "session" : "day";
+  return `${intl(paired)} ${unit}${paired === 1 ? "" : "s"} through ${formatDay(through)}`;
 }
 
 export function CorrelationStripPanel() {
@@ -543,7 +544,8 @@ export function CorrelationStripPanel() {
       </dl>
       <p className="text-caption text-text-muted">
         ρ measured over the strategy&apos;s own intervals, using only those each benchmark has every close for.
-        {` Below ${MIN_PAIRED_OBSERVATIONS} such days ρ reads "—".`}
+        S&amp;P 500, Gold and US 10Y compare one trading session at a time, with the strategy&apos;s returns since the session before.
+        {` Below ${MIN_PAIRED_OBSERVATIONS} such days or sessions ρ reads "—".`}
       </p>
     </figure>
   );
@@ -598,7 +600,7 @@ export function CorrelationsMatrixPanel() {
         </h3>
         <p className="text-micro text-text-muted">
           Pearson ρ on aligned daily returns · diagonal = 1.00 · pairwise off-diagonal ·{" "}
-          {`"—" below ${MIN_PAIRED_OBSERVATIONS} days in common`}
+          {`"—" below ${MIN_PAIRED_OBSERVATIONS} days or sessions in common`}
         </p>
       </header>
       {/* Focusable labeled scroll region (ResponsiveTable idiom): a scrollable

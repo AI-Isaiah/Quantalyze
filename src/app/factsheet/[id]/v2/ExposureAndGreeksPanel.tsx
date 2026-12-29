@@ -158,6 +158,10 @@ function GreeksFigure() {
   // dash must not stand alone here. The page's panel note, or the fixed sentence where there is none.
   const panelNote = wholeRecordWithheld ? headlineCoverageNote(payload.dataQuality, basis, "panel") : null;
 
+  // Phase 308: the span label the rail's Benchmark section prints, under the same condition.
+  const spanNote =
+    selected || cmpKey === "none" ? null : headlineCoverageNote(payload.dataQuality, basis, "benchmark");
+
   return (
     <figure data-testid="greeks-figure" className="@container flex flex-col gap-2">
       <header>
@@ -165,6 +169,11 @@ function GreeksFigure() {
       </header>
       {state ? (
         <>
+          {spanNote ? (
+            <p data-testid="greeks-span-note" className="text-micro text-text-muted">
+              {spanNote.text}
+            </p>
+          ) : null}
           {/* One definition list per cell, not one list holding every pair: the census counter reads
               `dl > dt` (scripts/factsheet-census/count.ts), and a pair wrapped in a `div` inside one
               grid list is invisible to it, so the five repeats the census pins would go uncounted. */}

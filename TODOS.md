@@ -3373,6 +3373,16 @@ A return after ordinary days without a mark is right as it is: it does span them
 
 **Owner / Trigger:** unrouted. Trigger: before the first erasure of a client.
 
+## Phase 291 (FXCONVERT) — routed items (logged 2026-12-24)
+
+### [291-BYBIT-UNPRICED-DAY] — a Bybit account whose BTC or euro price is missing does not say which day it lacks (booked 2026-12-24, Phase 291 verification gap 3)
+
+**Reading.** An MT5 account without a price is left out of that day only and named in the AUM headline. A Bybit account that holds BTC or euros is not (`_btc_close_unpriced` and `_eur_rate_unpriced` in `run_derive_broker_dailies_job`). With a stored mark it keeps that older value and nothing on the page says that the latest day has no price. Without one it is left out of the whole history, and "Not in AUM" says that it cannot be priced right now, without the day or the price. A departed Bybit account in that state is told that a BTC close is missing even when it was the ECB fixing (`unavailableSentence` in `src/lib/departed-history.ts` reads an absent unit as BTC). Read from the code and its tests; not seen on PROD, which held no euro balance on 2026-12-21.
+
+**What closes it.** The derive writes the missing price and its day on the `key_inputs` row, the compose lists the account with them, and the headline and the departed card name them. A test per price, with and without a stored mark.
+
+**Owner / Trigger:** unrouted; trigger: the first Bybit account that holds euros, or the next change to that derive.
+
 ## Phase 293 (BOOKPERF) — routed items (logged 2026-12-23)
 
 ### [293-VITEST-PARTIAL-MOCK] — vitest 5.1 can hand a test an empty `recharts`, depending on file order (booked 2026-12-23, PR #1612)

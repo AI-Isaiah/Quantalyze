@@ -192,7 +192,7 @@ def route_csv(ctx: MagicMock, db: StrategyDb) -> MagicMock:
 def seed_mark(
     db: FakeDb, day: str, nav: float, *, key: str = KEY, open_pnl: float = 0.0,
     venue: str = "okx", native_unit: str | None = "USD", nav_native: float | None = None,
-    open_pnl_native: float | None = None,
+    open_pnl_native: float | None = None, price_day: str | None = None,
 ) -> None:
     """Store a mark exactly as the table would hold it. ``marked_at`` is 00:10Z of the next day
     (the label CHECK: ``mark_day = date(marked_at at UTC) - 1``)."""
@@ -206,7 +206,7 @@ def seed_mark(
         "api_key_id": key, "allocator_id": USER, "mark_day": day, "marked_at": at.isoformat(),
         "venue": venue, "nav_usd": nav, "open_pnl_usd": open_pnl,
         "nav_native": nav_native, "open_pnl_native": open_pnl_native,
-        "native_unit": native_unit,
+        "native_unit": native_unit, "price_day": price_day,
     }
 
 

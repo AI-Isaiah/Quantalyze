@@ -239,6 +239,27 @@ describe("departedHistoryCard — the switch and the line never disagree (SFH-C4
     );
   });
 
+  it("291 FX-02: a EUR key whose last day has no ECB fixing names the fixing, and a BTC or unnamed unit keeps the BTC sentence", () => {
+    // UI-SPEC census row 5. A euro is priced at an ECB fixing, so "no BTC close"
+    // is false about it. The `4` is typed: it is the spec's carry limit, not the
+    // constant the sentence reads.
+    const sentenceFor = (native: Record<string, unknown>) =>
+      departedHistoryCard(
+        knownKey,
+        knownCase.keys,
+        departedAnchorOf({
+          payload: { anchor_usd: null, anchor_null_reason: "native_unpriced", ...native },
+        }),
+      ).sentence;
+    const btcSentence =
+      "History not available: no BTC close is stored for this account's last day, so its last balance cannot be priced in USD.";
+    expect(sentenceFor({ native_unit: "EUR" })).toBe(
+      "History not available: no ECB fixing from this account's last day or the 4 days before it is stored, so its last balance cannot be priced in USD.",
+    );
+    expect(sentenceFor({ native_unit: "BTC" })).toBe(btcSentence);
+    expect(sentenceFor({})).toBe(btcSentence);
+  });
+
   it("a bounded key with no anchor keeps its bound's own reason", () => {
     const c = spec.cases.find((row) => row.name.startsWith("13_"))!;
     const card = departedHistoryCard(c.keys.find((k) => k.id === "k-dep")!, c.keys, {

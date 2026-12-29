@@ -397,8 +397,12 @@ def test_refusal_tokens_are_the_closed_set_of_seventeen() -> None:
 def test_priced_unit_is_the_derives_btc_unit_and_bybit_binance_are_not_uniform() -> None:
     import services.job_worker as jw
 
+    from services import native_price_sources
+
     nm = _nm()
-    assert nm.PRICED_NATIVE_UNIT == jw._BTC_PRICED_UNIT
+    assert nm.PRICED_NATIVE_UNITS == native_price_sources.PRICED_NATIVE_UNITS
+    assert nm.PRICED_NATIVE_UNITS == frozenset({"BTC", "EUR"})
+    assert jw._BTC_PRICED_UNIT in nm.PRICED_NATIVE_UNITS
     assert nm.UNIFORM_READ_VENUES == frozenset({"okx", "deribit", "mt5", "sfox"})
 
 

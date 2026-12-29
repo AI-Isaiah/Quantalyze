@@ -25,7 +25,7 @@ real marked-to-market profit and not an error. The Deribit test therefore assert
 from __future__ import annotations
 
 from contextlib import ExitStack
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -35,6 +35,8 @@ import pytest
 import services.job_worker as jw
 from services.deribit_ingest import DeribitNativeAccountState
 from services.job_worker import DispatchOutcome, run_derive_broker_dailies_job
+from services.native_to_usd import UnitPrices
+from tests.test_derive_allocator_equity_job import _eur_fixings_reader
 from tests.test_mt5_derive_branch import (
     _BTC_SCALE,
     _CLOSE_DAY,
@@ -68,6 +70,22 @@ def _nm() -> Any:
 
 def _closes(*pairs: tuple[str, float]) -> pd.Series:
     return _btc_closes_on(*pairs)
+
+
+def _btc_prices(closes: pd.Series | None) -> UnitPrices | None:
+    """BTC closes as the price registry hands them to the writer: each stamped its own day."""
+    if closes is None:
+        return None
+    return UnitPrices("BTC", closes, {day: day.date() for day in closes.index})
+
+
+def _eur_prices(day: str, rate: float, fixing_day: date) -> UnitPrices:
+    """One valuation day of the EUR series, priced at ``fixing_day``'s ECB fixing."""
+    return UnitPrices(
+        "EUR",
+        pd.Series([rate], index=pd.DatetimeIndex([day]), dtype=float),
+        {pd.Timestamp(day): fixing_day},
+    )
 
 
 def _build(**kw: Any) -> Any:
@@ -139,7 +157,7 @@ def test_mt5_btc_unit_is_priced_at_the_mark_days_close_and_stores_that_day() -> 
     # equity 0.5 BTC, balance 0.45 BTC, the stored close of the closed day 60000.
     read = _build(
         venue="mt5", equity=0.5, open_pnl=0.5 - 0.45, native_unit="BTC",
-        btc_closes=_closes(("2026-03-01", 60000.0)),
+        unit_prices=_btc_prices(_closes(("2026-03-01", 60000.0))),
     )
     assert read.nav_native == 0.5 and read.native_unit == "BTC"
     assert read.open_pnl_native == pytest.approx(0.05, abs=1e-12)
@@ -161,14 +179,37 @@ def test_mt5_btc_unit_is_priced_at_the_mark_days_close_and_stores_that_day() -> 
 )
 def test_mt5_btc_without_the_mark_days_close_is_native_unpriced(closes: pd.Series | None) -> None:
     assert _build(
-        venue="mt5", equity=0.5, open_pnl=0.05, native_unit="BTC", btc_closes=closes
+        venue="mt5", equity=0.5, open_pnl=0.05, native_unit="BTC",
+        unit_prices=_btc_prices(closes),
+    ) == "native_unpriced"
+
+
+def test_mt5_eur_mark_is_priced_at_the_mark_days_rate_and_stores_its_fixing_day() -> None:
+    """FX-02, R-6. A Monday read labels Sunday the 20th, which has no fixing of its own: the
+    rate is Friday's 1.08 and the stored day says so, never the mark day."""
+    read = _build(
+        venue="mt5", marked_at=datetime(2026, 12, 21, 0, 10, tzinfo=timezone.utc),
+        equity=50_000.0, open_pnl=500.0, native_unit="EUR",
+        unit_prices=_eur_prices("2026-12-20", 1.08, date(2026, 12, 18)),
+    )
+    assert (read.nav_native, read.open_pnl_native, read.native_unit) == (50_000.0, 500.0, "EUR")
+    assert read.nav_usd == pytest.approx(54_000.0, abs=1e-9)
+    assert read.open_pnl_usd == pytest.approx(540.0, abs=1e-9)
+    assert read.mark_day == date(2026, 12, 20)
+    assert read.price_day == date(2026, 12, 18)
+
+
+def test_a_eur_account_is_never_priced_with_btc_prices() -> None:
+    assert _build(
+        venue="mt5", equity=5000.0, open_pnl=10.0, native_unit="EUR",
+        unit_prices=_btc_prices(_closes(("2026-03-01", 60000.0))),
     ) == "native_unpriced"
 
 
 def test_a_native_unit_with_no_price_source_is_refused_by_name() -> None:
     assert _build(
-        venue="mt5", equity=5000.0, open_pnl=10.0, native_unit="EUR",
-        btc_closes=_closes(("2026-03-01", 60000.0)),
+        venue="mt5", equity=5000.0, open_pnl=10.0, native_unit="GBP",
+        unit_prices=_btc_prices(_closes(("2026-03-01", 60000.0))),
     ) == "native_unit"
 
 
@@ -361,11 +402,63 @@ async def test_mt5_key_with_a_native_unit_nobody_can_price_is_refused_native_uni
     db = FakeDb()
     result, capture = await _derive_mt5(
         monkeypatch, db, key_mode=True,
-        account={"equity": 5.0, "balance": 5.0, "currency": "EUR", "login": 123456},
+        account={"equity": 5.0, "balance": 5.0, "currency": "GBP", "login": 123456},
     )
     assert result.outcome == DispatchOutcome.DONE, result.error_message
     assert db.marks == {}
     assert _key_inputs(capture)["nav_mark_refusal"] == "native_unit"
+
+
+@pytest.mark.asyncio
+async def test_mt5_eur_key_derive_marks_at_the_ecb_fixing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The wiring: the derive hands the writer the EUR series it read. 10-08 has no fixing of
+    its own, so 10-07's 1.08 is carried and stored as the price day."""
+    fixings = {date(2025, 5, 26) + timedelta(days=i): 1.08 for i in range(500)}
+    fixings = {day: rate for day, rate in fixings.items() if day <= date(2026, 10, 7)}
+    db = FakeDb()
+    with marks_not_applied(), patch(
+        "services.fx_rates.read_eur_fixings", new=_eur_fixings_reader(fixings)
+    ):
+        result, _capture = await _derive_mt5(
+            monkeypatch, db, key_mode=True,
+            account={"equity": 110_600.0, "balance": 110_500.0, "currency": "EUR", "login": 123456},
+        )
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    row = db.marks[("key-mt5", MARKS_DAY_OF_FROZEN)]
+    assert (row["native_unit"], row["nav_native"], row["open_pnl_native"]) == ("EUR", 110_600.0, 100.0)
+    assert row["nav_usd"] == pytest.approx(119_448.0, abs=1e-6)
+    assert row["open_pnl_usd"] == pytest.approx(108.0, abs=1e-9)
+    assert (row["mark_day"], row["price_day"]) == ("2026-10-08", "2026-10-07")
+
+
+@pytest.mark.asyncio
+async def test_mt5_eur_strategy_is_refused_before_any_write(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """291 A-2: a EUR account converts in the allocator book and nowhere else. A STRATEGY is
+    refused by name before the nav mark, the api_keys update and the return series, even
+    with a fixing stored for the mark day, so nothing a blend reads is ever written."""
+    fixings = {date(2025, 5, 26) + timedelta(days=i): 1.08 for i in range(500)}
+    db = FakeDb()
+    with marks_not_applied(), patch(
+        "services.fx_rates.read_eur_fixings", new=_eur_fixings_reader(fixings)
+    ):
+        result, capture = await _derive_mt5(
+            monkeypatch, db, key_mode=False,
+            account={"equity": 110_600.0, "balance": 110_500.0, "currency": "EUR", "login": 123456},
+        )
+    assert (result.outcome, result.error_kind) == (DispatchOutcome.FAILED, "permanent")
+    assert db.marks == {}
+    assert capture["updates"] == []
+    assert not any(u[0] == "csv_daily_returns" for u in capture["upserts"])
+    stamps = [
+        u[1]["computation_error"]
+        for u in capture["upserts"]
+        if u[0] == "strategy_analytics" and u[1].get("computation_error")
+    ]
+    assert stamps == ["Returns in EUR are not supported yet, so no metric is computed."]
 
 
 # ---- sFOX ----------------------------------------------------------------------------

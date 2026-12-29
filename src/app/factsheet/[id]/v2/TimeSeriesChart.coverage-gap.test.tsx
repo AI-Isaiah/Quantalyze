@@ -210,14 +210,15 @@ describe("169.5-02 D-59 (as amended): comparator rolling series on the smaller b
 });
 
 describe("169.5-02 D-60 fix and D-64: comparator rolling beta over PAIRED intervals only", () => {
-  it("a 7-day strategy against weekday SPX closes: literal beta over the paired indices; weekend and Monday null", () => {
+  it("a 7-day strategy against weekday SPX closes: literal beta over the trading sessions; weekend null, a Monday carries its weekend (Phase 308)", () => {
     const spx = bundle(A_ROWS, 365, btcOpt(days("2024-12-31", 41))).comparators.spx;
-    expect(spx.rollingBeta![36]).toBeCloseTo(0.04095991550475073, 12); // 18 paired points
+    // Computed outside the project code: each session's compounded strategy return against its S&P move.
+    expect(spx.rollingBeta![36]).toBeCloseTo(0.07092091495095748, 12); // 22 sessions
     // The window 0..29 holds index 0, paired on day one (D-64).
-    expect(spx.rollingBeta![29]).toBeCloseTo(-0.05928839938210734, 12);
+    expect(spx.rollingBeta![29]).toBeCloseTo(-0.0016567864078416866, 12);
     expect(spx.rollingBeta![38]).toBeNull(); // Saturday
     expect(spx.rollingBeta![39]).toBeNull(); // Sunday
-    expect(spx.rollingBeta![33]).toBeNull(); // Monday 2025-02-03: Friday-to-Monday is unpaired
+    expect(spx.rollingBeta![33]).toBeCloseTo(0.08647003989217059, 12); // Monday 2025-02-03
   });
 
   it("an index whose window holds fewer than 2 paired points is null", () => {

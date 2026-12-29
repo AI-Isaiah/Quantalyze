@@ -110,6 +110,10 @@ export function parseBtcCloses(body: unknown): BtcCloses | null {
  *     WR-01, 169.5 D-64(2)), so a BTC return that bridges a missing stored day
  *     is never paired as one day's move (SC11, D-66).
  *
+ * `tinyBaseDays` (Phase 308) are the days the selected legs name as left out
+ * (`undefined_return_days`): an interval with one strictly inside it is unpaired, the
+ * factsheet's own rule in `alignCoveredReturns`.
+ *
  * `portfolioDaily` must be strictly ascending by date (the order
  * `alignCoveredReturns` assumes). Returns `{ dates, p, b }`, positionally
  * aligned, ready for `computeAlphaBeta` / `computeTrackingError`.
@@ -117,6 +121,7 @@ export function parseBtcCloses(body: unknown): BtcCloses | null {
 export function pairScenarioWithBtc(
   portfolioDaily: readonly DailyPoint[],
   btcCloses: Pick<BtcCloses, "prices" | "dropped">,
+  tinyBaseDays?: readonly string[],
 ): { dates: string[]; p: number[]; b: number[] } {
   const portfolioDates = portfolioDaily.map((d) => d.date);
   const aligned = alignCoveredReturns(
@@ -124,6 +129,7 @@ export function pairScenarioWithBtc(
     btcCloses.dropped,
     portfolioDates,
     COMPARATOR_CALENDARS.btc,
+    tinyBaseDays,
   );
   const dates: string[] = [];
   const p: number[] = [];
@@ -205,9 +211,10 @@ export function computeScenarioBenchmark(
   portfolioDaily: readonly DailyPoint[],
   btcCloses: Pick<BtcCloses, "prices" | "dropped"> | null,
   periodsPerYear = 252,
+  tinyBaseDays?: readonly string[],
 ): ScenarioBenchmark {
   if (btcCloses === null) return NULL_RESULT(0);
-  const { p, b } = pairScenarioWithBtc(portfolioDaily, btcCloses);
+  const { p, b } = pairScenarioWithBtc(portfolioDaily, btcCloses, tinyBaseDays);
   const n = p.length;
   if (n < 2) return NULL_RESULT(n);
 

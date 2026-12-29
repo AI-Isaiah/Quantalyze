@@ -247,6 +247,7 @@ def derive_basis_series(
     scalar_returns: pd.Series | None = None,
     densify_policy: str | None = None,
     covered_days: Collection[str] | None = None,
+    tiny_base_days: Collection[str] | None = None,
 ) -> BasisSeriesResult:
     """Derive the persisted form + scalar cache + coverage mask from an
     already-computed daily-return series (basis-agnostic; NO new math).
@@ -275,6 +276,10 @@ def derive_basis_series(
     of `gap_spans` and out of the default scalar input (never 0.0-filled), and
     `conventions["covered_day_count"]` is set; a caller-supplied `scalar_returns` is used
     verbatim. See the module docstring (D-15: a spanning return is one observation).
+
+    `tiny_base_days` (Phase 308, additive; default None changes nothing) is the ISO days the
+    tiny-base rule left out. They go to the benchmark pairing of `compute_all_metrics` only;
+    rows, gap spans and conventions do not read them.
 
     Raises `ValueError` when `densify_policy` is outside the closed set, when
     `covered_days` holds anything but exact `YYYY-MM-DD` dates or a day that has a row,
@@ -318,6 +323,7 @@ def derive_basis_series(
         periods_per_year=periods_per_year,
         cumulative_method=cumulative_method,
         day_basis=day_basis,
+        tiny_base_days=tiny_base_days,
     )
 
     series_rows = [

@@ -1,5 +1,6 @@
 import type { DailyPrice } from "./types";
 import { pricesToDailyReturns } from "./benchmark-source";
+import { dispersion } from "@/lib/return-stats";
 
 /** One comparator aligned onto a strategy's dates by {@link alignCoveredReturns}. */
 export type CoveredAlignment = {
@@ -7,6 +8,14 @@ export type CoveredAlignment = {
   returns: Array<number | null>;
   /** Per strategy date: true when the interval is PAIRED (joint metrics, correlations). */
   paired: boolean[];
+  /**
+   * Phase 308, Monday-to-Friday calendars only (SPX, GLD, IEF): per strategy date, the first
+   * strategy index of the observation that ends there. A paired index k is then ONE trading
+   * session: `returns[k]` is the benchmark's move since the previous session, and the strategy's
+   * side is its returns `obsFrom[k]..k` compounded ({@link pairedLeg}). Absent on a seven-day
+   * calendar, where each paired index is the strategy's own interval.
+   */
+  obsFrom?: number[];
   /**
    * Phase 283 VROB-03 (CONTEXT clarification 2026-12-09 and its scope sentence): per strategy
    * date, true when the value at that index may enter the benchmark's OWN per-day statistics
@@ -179,14 +188,25 @@ function lastAtOrBefore(xs: readonly string[], x: string): number {
  *     holiday, so the day-one value and pairing stay as at HEAD, review WR-01);
  *   - index k >= 1 is the compounded product of the points dated after strategy
  *     date k-1 and on or before strategy date k, minus one (one point is used
- *     verbatim, as the engine does). It is null, never 0, when strategy date k
+ *     verbatim, as the engine does). When strategy date k-1 has no close, the points
+ *     since the last strategy date that has one (or since the first date) are included:
+ *     a strategy that skips a trading day and resumes on a weekend would otherwise lose
+ *     that day's move from the level (Phase 308). It is null, never 0, when strategy date k
  *     is after `through`, when the benchmark has no close dated strategy date k
  *     (D-58), when the interval holds no point (D-58: an empty product is null),
  *     when no close exists on or before strategy date k-1, or when a `dropped`
  *     date lies after the last close on or before strategy date k-1 and on or
  *     before strategy date k (a corrupt close is never bridged).
  *
- * PAIRING (joint metrics and correlations):
+ * PAIRING on a Monday-to-Friday calendar (SPX, GLD, IEF; Phase 308, founder 2026-12-24): one
+ * observation per trading session. `paired[k]` is true when the series value is non-null and no
+ * tiny-base day lies since the previous session; `obsFrom[k]` names the strategy returns the
+ * observation compounds, so a weekend's returns belong to the Monday. A session the strategy has
+ * no row for joins the next one, and days after the last session wait for the next. Such figures
+ * are annualized with 252. The rule below, which drops every interval next to a closed day, left
+ * a daily strategy about 200 of the year's 365 days and annualized them as 365.
+ *
+ * PAIRING on a seven-day calendar (joint metrics and correlations):
  *   - `paired[0]` is true exactly when the index-0 value is non-null (D-64: the
  *     series and the pairing agree at day one, and VROB-03 keeps them agreeing by
  *     nulling a bridged day one rather than leaving a value unpaired);
@@ -196,13 +216,18 @@ function lastAtOrBefore(xs: readonly string[], x: string): number {
  *     points in (strategy date k-1, strategy date k] equals the number of dates
  *     in that interval falling on a weekday of the benchmark's own calendar
  *     (166.4 review WR-01, d1d1fc077: the engine's `count == expected`). The
- *     calendar is an INPUT, fixed per comparator ({@link COMPARATOR_CALENDARS}:
- *     seven days for BTC and ETH, Monday to Friday for SPX, GLD and IEF). It is
+ *     calendar is an INPUT, fixed per comparator ({@link COMPARATOR_CALENDARS}). It is
  *     never inferred from `prices` (Phase 169.5 review WR-02 / SFH-M-03): the
  *     route hands in a window trimmed to the strategy's range, and a short window
  *     whose only Saturday is missing would drop Saturday from an inferred
  *     calendar and pair the very Fri-to-Mon interval the engine leaves unpaired
  *     (the engine infers `traded` from the FULL stored series).
+ *
+ * TINY-BASE DAYS (Phase 308): `tinyBaseDays` are the days the tiny-base rule left out of
+ * the strategy series. Such a day has no row, and the next return does NOT span it (it is
+ * one day's return), so an interval with one of them strictly between strategy date k-1 and
+ * strategy date k is unpaired. A covered day (inside the next return) is never listed, so
+ * its interval stays paired. The engine applies the same rule. Only `paired` reads the list.
  *
  * ONE-DAY FLAG (`oneDay`, Phase 283 VROB-03, CONTEXT clarification 2026-12-09): whether a
  * series value may enter the benchmark's OWN per-day statistics. Decided once, here, from
@@ -233,6 +258,7 @@ export function alignCoveredReturns(
   dropped: readonly string[],
   dates: readonly string[],
   calendar: WeekdayCalendar,
+  tinyBaseDays: readonly string[] = [],
 ): CoveredAlignment {
   const n = dates.length;
   const returns: Array<number | null> = new Array(n).fill(null);
@@ -263,19 +289,27 @@ export function alignCoveredReturns(
     oneDay[0] = true;
   }
 
+  // The last strategy date with a close: every later point is still owed to the series.
+  let from = dates[0];
+  let sessionIdx = closeSet.has(dates[0]) ? 0 : -1;
+  const obsFrom: number[] = new Array(n).fill(0);
   for (let k = 1; k < n; k++) {
     const prev = dates[k - 1];
     const cur = dates[k];
     if (through === null || cur > through) continue;
     if (!closeSet.has(cur)) continue;
-    const baseIdx = lastAtOrBefore(closeDates, prev);
-    if (baseIdx < 0) continue;
+    const owedFrom = from;
+    from = cur;
+    obsFrom[k] = sessionIdx + 1;
+    sessionIdx = k;
+    if (lastAtOrBefore(closeDates, prev) < 0) continue;
+    const baseIdx = Math.max(lastAtOrBefore(closeDates, owedFrom), 0);
     const base = closeDates[baseIdx];
     // A dropped date in (base, cur] means a corrupt close sits inside the move.
     const dIdx = lastAtOrBefore(dropped, cur);
     if (dIdx >= 0 && dropped[dIdx] > base) continue;
 
-    const lo = lastAtOrBefore(pointDates, prev) + 1;
+    const lo = lastAtOrBefore(pointDates, owedFrom) + 1;
     const hi = lastAtOrBefore(pointDates, cur);
     const count = hi - lo + 1;
     if (count <= 0) continue;
@@ -299,13 +333,40 @@ export function alignCoveredReturns(
     }
     oneDay[k] = oneDayMove;
 
+    if (!sevenDay) {
+      paired[k] = !tinyBaseDays.some((d) => d > owedFrom && d < cur);
+      continue;
+    }
     if (!closeSet.has(prev)) continue;
+    if (tinyBaseDays.some((d) => d > prev && d < cur)) continue;
     let expected = 0;
-    const from = utcDay(prev);
-    const to = utcDay(cur);
-    for (let day = from + 1; day <= to; day++) if (calendar[weekdayOfDay(day)]) expected++;
+    const last = utcDay(cur);
+    for (let day = utcDay(prev) + 1; day <= last; day++) if (calendar[weekdayOfDay(day)]) expected++;
     paired[k] = count === expected;
   }
 
-  return { returns, paired, oneDay, through, coveredToEnd: !isPastCoverage(through, lastStrategyDate, calendar) };
+  return {
+    returns, paired, oneDay, through,
+    coveredToEnd: !isPastCoverage(through, lastStrategyDate, calendar),
+    ...(sevenDay ? {} : { obsFrom }),
+  };
+}
+
+/**
+ * Phase 308: the daily leg of the paired observations `idx`, each compounded over its own
+ * `obsFrom[k]..k` (the value at k itself when `obsFrom` is absent). A leg whose daily returns do
+ * not vary stays a constant: a weekend would otherwise give a constant yield a beta.
+ */
+export function pairedLeg(
+  daily: ReadonlyArray<number | null>,
+  obsFrom: readonly number[] | undefined,
+  idx: readonly number[],
+): number[] {
+  const at = (i: number) => daily[i] as number;
+  if (!obsFrom || dispersion(idx.flatMap((k) => (daily as number[]).slice(obsFrom[k], k + 1)), 0).sd === 0) return idx.map(at);
+  return idx.map((k) => {
+    let g = 1;
+    for (let i = obsFrom[k]; i < k; i++) g *= 1 + at(i);
+    return obsFrom[k] === k ? at(k) : g * (1 + at(k)) - 1;
+  });
 }

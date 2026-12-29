@@ -14,7 +14,7 @@ import { FactsheetBody } from "./FactsheetView";
  * and §IV vanished while the picker and chart still showed the comparator, so
  * the absence named no cause. The Allocations widget beside it names one.
  *
- * The case is the reviewer's own: a strategy starting 2026-04-27, whose SPX
+ * The case is the reviewer's own (a day later since Phase 308): a strategy starting 2026-04-28, whose SPX
  * pairing stops at the SPX fixture's last close (2026-05-08), so it pairs fewer
  * than 10 intervals with SPX while pairing 30 with BTC. With SPX active the
  * alpha/IR cells and §IV must stay, read "—", and carry the widget's sentence
@@ -22,6 +22,11 @@ import { FactsheetBody } from "./FactsheetView";
  */
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
+// The S&P file as it stood in May 2026: this record outlives its last close.
+vi.mock("@/lib/factsheet/benchmarks", async (importActual) => {
+  const real = await importActual<typeof import("@/lib/factsheet/benchmarks")>();
+  return { ...real, SPX_DAILY: real.SPX_DAILY.filter((p) => p.date <= "2026-05-08") };
+});
 
 const lsStore = new Map<string, string>();
 beforeEach(() => {
@@ -51,7 +56,7 @@ const STRATEGY = {
   ingestSource: "api" as const,
 };
 
-const START = "2026-04-27";
+const START = "2026-04-28";
 const N_DAYS = 30;
 
 function build(start: string = START, n: number = N_DAYS): FactsheetPayload {
@@ -135,6 +140,15 @@ describe("below the paired floor the factsheet names the cause (169.4 review rou
       // 170.6 plan 11 (D-08): the record is wholly past SPX's last close, so the clause says so.
       expect(r.textContent).toBe(`Alpha and beta need at least ${MIN_PAIRED_OBSERVATIONS} days paired with SPX; this record has 0. SPX prices end May\u00a08,\u00a02026.`);
     }
+  });
+
+  it("SPX active on a longer record: the strip and §IV both name the period and the number of sessions (Phase 308)", () => {
+    const base = build("2026-01-05", 100);
+    const { count } = base.comparators.spx.jointSessions!;
+    mount({ ...base, activeComparator: "spx" });
+    const note = `SPX compared over ${count} trading sessions, Jan\u00a05,\u00a02026 – Apr\u00a014,\u00a02026.`;
+    expect(document.body.textContent!.split(note)).toHaveLength(3);
+    expect(screen.getByTestId("joint-annualization-note").textContent).toContain(note);
   });
 
   it("BTC active on the same record: the figures render and no floor reason does", () => {

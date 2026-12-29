@@ -1132,11 +1132,17 @@ export async function seedAllocatorBook(opts: {
  *
  * ⛔ The row MUST stay `is_trustworthy: true` at `version: 2`: `readKeyTerminals` returns null for
  * anything else, S2 then does not render, and the sweeps' `AUM by strategy` anchor fails loud.
+ *
+ * `incomplete` (291 plan 13) adds a EUR and a BTC MT5 key that the latest day leaves out: neither
+ * holds a terminal, the curve is unchanged, and the payload names both the way the compose does
+ * (the flag, then the list; the BTC entry carries no `input`), so the AUM headline's
+ * incomplete-day line renders. It also adds one EURC spot row priced at an ECB fixing.
  */
 export async function seedAumBreakdownBook(opts: {
   allocatorUserId: string;
   keyCount: 1 | 3;
   days?: number;
+  incomplete?: boolean;
 }): Promise<{ apiKeyIds: string[]; totalUsd: number }> {
   const admin = getAdmin();
   const days = opts.days ?? 30;
@@ -1174,6 +1180,37 @@ export async function seedAumBreakdownBook(opts: {
     }
   }
 
+  const incompleteKeys: Array<{ id: string; unit: "EUR" | "BTC" }> = [];
+  if (opts.incomplete) {
+    for (const unit of ["EUR", "BTC"] as const) {
+      const id = await insertApiKeyViaRpc(admin, {
+        userId: opts.allocatorUserId,
+        exchange: "mt5",
+        label: `e2e-aum-incomplete-${unit.toLowerCase()}-${uniqueSuffix(6)}`,
+        apiKeyEncrypted: "e2e-placeholder-ciphertext",
+        venueAccountId: `e2e-${uniqueSuffix(8)}`,
+        extras: { account_currency: unit },
+      });
+      incompleteKeys.push({ id, unit });
+    }
+    const { error: eurcErr } = await admin.from("allocator_holdings").insert({
+      allocator_id: opts.allocatorUserId,
+      api_key_id: apiKeyIds[0],
+      venue: venues[0],
+      symbol: "EURC",
+      asof: asofToday,
+      holding_type: "spot",
+      side: "long",
+      quantity: 1_000,
+      value_usd: 1_084.2,
+      mark_price: 1.0842,
+      raw_payload: { price_basis: { unit: "EUR", rate: 1.0842, fixing_day: asofToday } },
+    });
+    if (eurcErr) {
+      throw new Error(`seedAumBreakdownBook (EURC holding) failed: ${eurcErr.message}`);
+    }
+  }
+
   // The curve ends on today at exactly the terminals' sum (factor 1 on the last day).
   const curve = Array.from({ length: days }, (_, i) => ({
     date: new Date(Date.now() - (days - 1 - i) * 86_400_000).toISOString().slice(0, 10),
@@ -1193,8 +1230,16 @@ export async function seedAumBreakdownBook(opts: {
         is_trustworthy: true,
         curve,
         returns,
-        flags: [],
+        // The reader names an unpriced key only under this flag (`readUnpricedNativeAccounts`).
+        flags: opts.incomplete ? ["native_unpriced_key_omitted"] : [],
         degrade_reasons: [],
+        ...(opts.incomplete && {
+          unpriced_native_keys: incompleteKeys.map(({ id, unit }) => ({
+            api_key_id: id,
+            day: lastDay,
+            ...(unit === "EUR" && { input: "eur_rate" }),
+          })),
+        }),
         key_terminals: apiKeyIds.map((id, i) => ({
           api_key_id: id,
           level_usd: levels[i],

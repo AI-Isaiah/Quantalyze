@@ -4,7 +4,7 @@ import quantstats as qs
 import pandas as pd
 import numpy as np
 import math
-from collections.abc import Callable, ItemsView, Iterable, KeysView, ValuesView
+from collections.abc import Callable, Collection, ItemsView, Iterable, KeysView, ValuesView
 from dataclasses import dataclass, field
 from datetime import date as _Date
 from typing import Any, Literal, TypedDict
@@ -1590,7 +1590,11 @@ def _align_benchmark_like_qs(benchmark: pd.Series, period: pd.Index) -> pd.Serie
 # ---------------------------------------------------------------------------
 
 
-def _interval_matched_benchmark(index: pd.DatetimeIndex, benchmark: pd.Series) -> pd.Series:
+def _interval_matched_benchmark(
+    index: pd.DatetimeIndex,
+    benchmark: pd.Series,
+    tiny_base_days: Collection[str] | None = None,
+) -> pd.Series:
     """For each strategy date t_k, the benchmark return over (t_{k-1}, t_k]; NaN when unpaired (166.4 D-A).
 
     PAIRING RULE: interval k is paired ONLY when the benchmark has a close
@@ -1624,6 +1628,14 @@ def _interval_matched_benchmark(index: pd.DatetimeIndex, benchmark: pd.Series) -
     the base close (166.4 D-07 below). A NaN or +-inf benchmark return means no
     close at d, and an interval holding one is unpaired. Unpaired dates are NaN
     here and are excluded by ``_benchmark_pair``; nothing is ever filled.
+
+    TINY-BASE DAYS (Phase 308): ``tiny_base_days`` are the ISO days the tiny-base
+    rule left out of the strategy series. Such a day has no row, and the next
+    return does NOT span it (it is one day's return), so an interval with one of
+    them strictly between t_{k-1} and t_k is unpaired: the benchmark's move over
+    the whole stretch is not that return's counterpart. A COVERED day (inside the
+    next return) is never listed, so its interval stays paired. The TypeScript
+    twin applies the same rule.
 
     ``index`` must be sorted and free of duplicates (``_benchmark_pair``
     enforces both); ``np.searchsorted`` requires the sort.
@@ -1713,6 +1725,12 @@ def _interval_matched_benchmark(index: pd.DatetimeIndex, benchmark: pd.Series) -
     # against a business-day benchmark has no close dated Sunday, so it is
     # unpaired, exactly as a weekday strategy's Monday needs a close dated Friday.
     paired[1:] &= is_close[:-1]
+    if tiny_base_days:
+        tiny = np.sort(np.asarray(list(tiny_base_days), dtype="datetime64[D]").astype("int64"))
+        # Tiny days strictly inside (t_{k-1}, t_k): those before t_k minus those on or before t_{k-1}.
+        before = np.searchsorted(tiny, day_num, side="left")
+        through = np.searchsorted(tiny, day_num, side="right")
+        paired[1:] &= before[1:] == through[:-1]
     paired[0] = False
     values = np.where(count == 1, first, compounded)
     out.iloc[np.flatnonzero(paired)] = values[paired]
@@ -1730,7 +1748,12 @@ def _interval_matched_benchmark(index: pd.DatetimeIndex, benchmark: pd.Series) -
     return out
 
 
-def _benchmark_pair(returns: pd.Series, benchmark: pd.Series) -> tuple[pd.Series, pd.Series]:
+def _benchmark_pair(
+    returns: pd.Series,
+    benchmark: pd.Series,
+    tiny_base_days: Collection[str] | None = None,
+    since: pd.Timestamp | None = None,
+) -> tuple[pd.Series, pd.Series]:
     """The ONE (strategy, benchmark) pair every benchmark-relative metric reads (166.4 D-A, SC1).
 
     Order of operations: the day-label refusal FIRST
@@ -1755,6 +1778,11 @@ def _benchmark_pair(returns: pd.Series, benchmark: pd.Series) -> tuple[pd.Series
     rest of the fan-out as well as r_squared. Before, only the two r_squared
     helpers mapped it, and a strategy with one inf day persisted an ``ok``
     r_squared beside a None correlation and beta.
+
+    ``tiny_base_days`` is handed to ``_interval_matched_benchmark``. ``since`` (Phase
+    308) keeps only the pairs dated on or after it: the first day of the headline
+    span of a chain-broken series. The pairing itself always reads the whole record,
+    so the first day of the span keeps its real holding interval.
     """
     _refuse_mismatched_day_labels(returns, benchmark)
     r = _tz_naive_like_qs(returns).sort_index().replace([np.inf, -np.inf], np.nan)
@@ -1764,8 +1792,10 @@ def _benchmark_pair(returns: pd.Series, benchmark: pd.Series) -> tuple[pd.Series
             "the strategy or the benchmark carries a duplicated date; an interval "
             "cannot be defined twice, so the pair is refused (166.4 D-A)"
         )
-    paired_benchmark = _interval_matched_benchmark(pd.DatetimeIndex(r.index), b)
+    paired_benchmark = _interval_matched_benchmark(pd.DatetimeIndex(r.index), b, tiny_base_days)
     mask = paired_benchmark.notna().to_numpy()
+    if since is not None:
+        mask = mask & np.asarray(r.index >= since, dtype=bool)
     return r[mask], paired_benchmark[mask]
 
 
@@ -1810,7 +1840,12 @@ def strategy_calendar_is_sparse(index: pd.DatetimeIndex) -> bool:
     return bool((idx[1:] - idx[:-1]).max() > pd.Timedelta(days=1))
 
 
-def _r_squared(returns: pd.Series, benchmark: pd.Series) -> float:
+def _r_squared(
+    returns: pd.Series,
+    benchmark: pd.Series,
+    tiny_base_days: Collection[str] | None = None,
+    since: pd.Timestamp | None = None,
+) -> float:
     """quantstats 0.0.81 ``r_squared`` minus the price guess, on BOTH legs.
 
     WHY INLINE: ``r_squared(r, b, prepare_returns=False)`` closes the strategy
@@ -1849,13 +1884,18 @@ def _r_squared(returns: pd.Series, benchmark: pd.Series) -> float:
     (``_refuse_mismatched_day_labels``, reached first inside ``_benchmark_pair``,
     review round 2 IN-03).
     """
-    r, b = _benchmark_pair(returns, benchmark)
+    r, b = _benchmark_pair(returns, benchmark, tiny_base_days, since)
     pair = pd.concat([r, b], axis=1).dropna()
     _, _, r_val, _, _ = linregress(pair.iloc[:, 0], pair.iloc[:, 1])
     return float(r_val**2)
 
 
-def _r_squared_pair_varies(returns: pd.Series, benchmark: pd.Series) -> bool:
+def _r_squared_pair_varies(
+    returns: pd.Series,
+    benchmark: pd.Series,
+    tiny_base_days: Collection[str] | None = None,
+    since: pd.Timestamp | None = None,
+) -> bool:
     """True when the pair ``_r_squared`` regresses DEFINES an R^2: >= 3 rows and real dispersion on both legs.
 
     Built with the same pairing ``_r_squared`` uses (``_benchmark_pair``, then
@@ -1880,7 +1920,7 @@ def _r_squared_pair_varies(returns: pd.Series, benchmark: pd.Series) -> bool:
       250 and 1000). ``_dispersion_is_real`` is False on a NaN ``sd``, so a
       one-row pair reads "does not vary" and never "varies" (SFH R2-LOW-2).
     """
-    r, b = _benchmark_pair(returns, benchmark)
+    r, b = _benchmark_pair(returns, benchmark, tiny_base_days, since)
     pair = pd.concat([r, b], axis=1).dropna()
     p, b = pair.iloc[:, 0], pair.iloc[:, 1]
     return bool(
@@ -2002,6 +2042,7 @@ def compute_all_metrics(
     periods_per_year: int = DEFAULT_PERIODS_PER_YEAR,
     cumulative_method: str = "geometric",
     day_basis: str = "calendar",
+    tiny_base_days: Collection[str] | None = None,
 ) -> MetricsResult:  # H-0729: in-module class, no forward-ref needed.
     """Compute all analytics from a daily returns series.
 
@@ -2050,6 +2091,9 @@ def compute_all_metrics(
       rolling_volatility_3m/6m/12m, rolling_alpha, rolling_beta, log_returns_series).
       analytics_runner appends 2 more (exposure_series, turnover_series) before the
       atomic batch upsert via `upsert_strategy_analytics_series_batch` RPC.
+
+    ``tiny_base_days`` (Phase 308; ISO days, default None changes nothing): the days the
+    tiny-base rule left out of ``returns``. Only the benchmark pairing reads them.
 
     Backward-compat: `MetricsResult.__getitem__` proxies to `.metrics_json` so
     legacy `result["sharpe"]` access still works for tests that have not yet
@@ -2126,12 +2170,17 @@ def compute_all_metrics(
     # suffix is the whole valid record, `headline` stays the SAME `returns` object,
     # and every output is byte-identical. The chart objects (returns_series,
     # drawdown_series, sparklines, monthly grid, rolling, quantiles, sibling_kinds)
-    # keep the whole record on purpose; they are not headline scalars.
+    # keep the whole record on purpose; they are not headline scalars. Phase 308: the
+    # benchmark-relative scalars (alpha, beta, correlation, info_ratio, treynor,
+    # r_squared) are headline-class too and use the pairs dated from the suffix on.
     _suffix = _last_interior_break_suffix(returns)
     # The break predicate `cumulative_twr_segmented` uses: a valid day lies before
     # the retained suffix.
     _chain_broken = (not _suffix.empty) and int(returns.notna().sum()) > len(_suffix)
     headline = _suffix if _chain_broken else returns
+    _benchmark_since: pd.Timestamp | None = (
+        _tz_naive_like_qs(headline).index[0] if _chain_broken else None
+    )
     headline_since: str | None = (
         _suffix.index[0].strftime("%Y-%m-%d") if _chain_broken else None
     )
@@ -3000,7 +3049,12 @@ def compute_all_metrics(
             # The pair is built INSIDE this `try`: its day-label refusal and
             # its duplicate-date refusal degrade to the WARNING below instead
             # of escaping `compute_all_metrics`.
-            aligned_returns, aligned_benchmark = _benchmark_pair(returns, benchmark_returns)
+            #
+            # Phase 308: the scalars read the pairs of the headline span; the
+            # rolling correlation is a chart and keeps the whole record.
+            aligned_returns, aligned_benchmark = _benchmark_pair(
+                returns, benchmark_returns, tiny_base_days, _benchmark_since
+            )
             if len(aligned_returns) > 1:
                 # Phase 166 (D-05, D-15): alpha/beta are the inline mirror
                 # `_greeks_no_guess`, on this same pair. It closes the
@@ -3036,8 +3090,13 @@ def compute_all_metrics(
                 beta = metrics_json.get("beta", 0)
                 if beta and beta != 0 and cagr is not None:
                     metrics_json["treynor"] = _safe_float(cagr / beta)
-            if len(aligned_returns) >= 90:
-                metrics_json["btc_rolling_correlation_90d"] = _rolling_correlation(aligned_returns, aligned_benchmark, 90)
+            whole_returns, whole_benchmark = (
+                (aligned_returns, aligned_benchmark)
+                if _benchmark_since is None
+                else _benchmark_pair(returns, benchmark_returns, tiny_base_days)
+            )
+            if len(whole_returns) >= 90:
+                metrics_json["btc_rolling_correlation_90d"] = _rolling_correlation(whole_returns, whole_benchmark, 90)
         except Exception as exc:  # noqa: BLE001
             # audit-2026-05-07 G11.E.2: this `try` historically wrapped the entire
             # benchmark-metrics fan-out (greeks/alpha/beta/correlation/info_ratio/
@@ -3095,7 +3154,9 @@ def compute_all_metrics(
     # columns). Wired here in Phase 12 Plan 06; the helper itself shipped in
     # Plan 12-04. compute_qstats_scalars uses try/except per scalar so a
     # single qs failure can't take down the whole metrics computation.
-    qstats_scalars = compute_qstats_scalars(returns, benchmark_returns)
+    qstats_scalars = compute_qstats_scalars(
+        returns, benchmark_returns, tiny_base_days, _benchmark_since
+    )
     metrics_json.update(qstats_scalars)
 
     # All individual metrics already passed through _safe_float().
@@ -3129,7 +3190,7 @@ def compute_all_metrics(
     # H-0711: compute rolling alpha + beta from ONE _rolling_greeks pass.
     if has_benchmark:
         rolling_alpha_series, rolling_beta_series = _rolling_alpha_beta(
-            returns, benchmark_returns, 90
+            returns, benchmark_returns, 90, tiny_base_days
         )
     else:
         rolling_alpha_series, rolling_beta_series = [], []
@@ -3427,6 +3488,8 @@ def _daily_returns_grid_from_series(returns: pd.Series) -> list[SeriesPoint]:
 def compute_qstats_scalars(
     returns: pd.Series,
     benchmark: pd.Series | None,
+    tiny_base_days: Collection[str] | None = None,
+    benchmark_since: pd.Timestamp | None = None,
 ) -> QstatsScalarsResult:
     """METRICS-11: Compute the 10 new qstats scalars.
 
@@ -3472,6 +3535,9 @@ def compute_qstats_scalars(
     are ``kelly_criterion``, ``probabilistic_sharpe_ratio``,
     ``common_sense_ratio`` and ``cpc_index`` (``_kelly_criterion``,
     ``_probabilistic_sharpe_ratio``, ``_common_sense_ratio``, ``_cpc_index``).
+
+    Phase 308: ``tiny_base_days`` and ``benchmark_since`` reach ``r_squared`` only (see
+    ``_benchmark_pair``); every other scalar reads the whole of ``returns``.
     """
     result: QstatsScalarsResult = {
         "recovery_factor": None,
@@ -3513,7 +3579,7 @@ def compute_qstats_scalars(
     # not promise 'ok' when r_squared is actually None.
     if benchmark is not None and len(benchmark) > 0:
         try:
-            if not _r_squared_pair_varies(returns, benchmark):
+            if not _r_squared_pair_varies(returns, benchmark, tiny_base_days, benchmark_since):
                 # Review round 2 (WR-02): a pair that defines no R^2 (a leg with
                 # no real dispersion, or fewer than 3 rows) persists None with
                 # status `error` and no log: a legitimately undefined ratio
@@ -3522,7 +3588,7 @@ def compute_qstats_scalars(
                 # came back as a residue R^2 of about 1e-34 with status `ok`.
                 result["r_squared_status"] = "error"
             else:
-                r_squared_raw = _r_squared(returns, benchmark)
+                r_squared_raw = _r_squared(returns, benchmark, tiny_base_days, benchmark_since)
                 r_squared_val = _safe_float(r_squared_raw)
                 result["r_squared"] = r_squared_val
                 result["r_squared_status"] = "ok" if r_squared_val is not None else "error"
@@ -3924,7 +3990,10 @@ def _rolling_greeks(
 
 
 def _rolling_alpha_beta(
-    returns: pd.Series, benchmark: pd.Series, window: int = 90
+    returns: pd.Series,
+    benchmark: pd.Series,
+    window: int = 90,
+    tiny_base_days: Collection[str] | None = None,
 ) -> tuple[list[SeriesPoint], list[SeriesPoint]]:
     """Rolling (alpha, beta) projections from ONE ``_rolling_greeks`` pass.
 
@@ -3959,7 +4028,7 @@ def _rolling_alpha_beta(
     # formats `aligned_n=None` instead of raising UnboundLocalError.
     aligned_n: int | None = None
     try:
-        aligned_returns, aligned_benchmark = _benchmark_pair(returns, benchmark)
+        aligned_returns, aligned_benchmark = _benchmark_pair(returns, benchmark, tiny_base_days)
         aligned_n = len(aligned_returns)
         if aligned_n < window:
             return [], []

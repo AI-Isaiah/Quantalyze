@@ -54,7 +54,7 @@ import math
 import re
 import time
 from collections.abc import Sequence
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from typing import Any, Awaitable, Callable, ClassVar, Final, Literal, cast
 
 import ccxt.async_support as ccxt
@@ -75,7 +75,6 @@ from services.closed_sets import (
     mt5_enabled_server,
     sfox_enabled_server,
 )
-from services.benchmark import BtcClosesReadError, read_btc_closes
 from services.db import db_execute, db_read_with_retry_sync
 from services.mt5_client import (
     Mt5AccountMismatchError,
@@ -86,8 +85,21 @@ from services.mt5_client import (
 )
 from services.mt5_validation import classify_mt5_login_error, is_mt5_login_refusal
 from services.exchange import read_wallet_balance
-from services.fx_rates import FxFixingsReadError, FxRate, read_eur_rates
-from services.native_to_usd import latest_completed_close_day, price_live_balance
+from services.fx_rates import (
+    FX_MAX_CARRY_DAYS,
+    FxFixingsReadError,
+    FxRate,
+    read_eur_rates,
+)
+from services.native_price_sources import (
+    PRICE_READ_ERRORS,
+    load_unit_prices,
+    price_input_for,
+)
+from services.native_to_usd import (
+    latest_completed_close_day,
+    price_live_balance_stamped,
+)
 from services.price_rule import is_stable_value, usable_price
 # MT5CONC-02 — the ONE terminal-lock registry, imported from the leaf module
 # plan 151-01 extracted it into. NEVER re-declare a terminal-lock dict here: a
@@ -177,14 +189,20 @@ MT5_PAR_VALUED_CODES: Final[frozenset[str]] = frozenset({"USDT", "USDC"})
 # rides ``complete_with_warnings`` and is never an ``error``. Only a formatted date is
 # interpolated; no broker text and no amount ever reaches it.
 MT5_NATIVE_UNPRICED_NOTE = "No BTC close stored for {day} yet; left out of holdings."
+# Phase 291 (FX-02, A-4) -- the euro twin, under the same verbatim-copy rules: at most 60
+# characters at its longest (two two-digit days, ``Sep 26`` to ``Sep 30``: 58). ``{day}`` is
+# the latest completed UTC day and ``{start}`` is ``FX_MAX_CARRY_DAYS`` before it, the window
+# in which no ECB fixing is stored. Only formatted dates are interpolated.
+MT5_EUR_NATIVE_UNPRICED_NOTE = "No ECB fixing from {start} to {day}; left out of holdings."
 
 
 class NativeUnpricedNote(str):
-    """The ``MT5_NATIVE_UNPRICED_NOTE`` warning, typed (164.6.6.2.1 CR-01).
+    """The ``MT5_NATIVE_UNPRICED_NOTE`` or ``MT5_EUR_NATIVE_UNPRICED_NOTE`` warning, typed
+    (164.6.6.2.1 CR-01).
 
-    A native-unit poll with no stored close for the latest completed day writes NO row
-    (``allocator_holdings.value_usd`` is NOT NULL, and a zero would state a value no close
-    backs), so the key's EARLIER row, priced at an older close, stays its latest. The
+    A native-unit poll with no stored price for the latest completed day writes NO row
+    (``allocator_holdings.value_usd`` is NOT NULL, and a zero would state a value no price
+    backs), so the key's EARLIER row, priced at an older day, stays its latest. The
     poll handler must record that where the readers can trust it
     (``persist_native_unpriced_marker``). It decides that from this type and never from
     the words, which are end-user copy and get reworded. Still a ``str``: it is stored,
@@ -1359,7 +1377,7 @@ async def _fetch_mt5_account_rows(
     # USD-FAMILY code outside that set (EURR, DAI) is still skipped here, exactly as before:
     # for the family the derive treats them as USD, but pricing an EURR holding at $1.00
     # would invent data.
-    # A native unit (BTC) and an unsupported code (EUR) are skipped the same way, by name.
+    # A code with no floors (GBP) is skipped the same way, by name.
     raw_ccy = info.get("currency")
     reported_ccy = raw_ccy.strip() if isinstance(raw_ccy, str) else ""
     # The blank raise is made OUTSIDE the except arm on purpose: it has no exception worth
@@ -1506,24 +1524,31 @@ async def _fetch_mt5_account_rows(
         non_positive_note = None
     equity_usd = max(equity, 0.0)
 
-    # 164.6.6.2.1 / D-17, D-09 -- a native balance is valued at the stored close of the
-    # latest COMPLETED UTC day (``benchmark_prices`` never holds today's row), never at an
-    # older close and never at $1.00. No close for that day means NO ROW and a named,
-    # transient note: a quantity of BTC written as dollars would inflate AUM, and a carried
-    # price would state a value no stored close backs. ``price_live_balance`` owns the
-    # exact-day lookup; pricing ONE unit yields the close itself, so the row's value is
-    # ``quantity x mark_price`` by construction. The log carries the unit only, no amount.
+    # 164.6.6.2.1 / D-17, D-09 -- a native balance is valued at its unit's price for the
+    # latest COMPLETED UTC day (``benchmark_prices`` never holds today's row), never at
+    # $1.00. Phase 291 (FX-02, FX-03, A-4): the price comes from the per-unit registry
+    # (``native_price_sources``). BTC is the stored close of that day and no older one. EUR
+    # is the ECB rate the read rule gives that day, which may be an earlier day's fixing;
+    # the row stores that fixing's own date. No price for that day means NO ROW and a named,
+    # transient note: a quantity of BTC written as dollars would inflate AUM.
+    # ``price_live_balance_stamped`` owns the exact-day lookup; pricing ONE unit yields the
+    # price itself, so the row's value is ``quantity x mark_price`` by construction. The log
+    # carries the unit only, no amount. ``unit.native`` is set only by a successful
+    # classification, so no unit is priced here before it is admitted.
     #
     # ⚠️ CR-01: "no row" leaves the key's EARLIER row (priced at an older close) as its
     # latest, because ``persist_allocator_holdings`` never deletes and ``value_usd`` is
     # NOT NULL. The returned ``NativeUnpricedNote`` is how the handler knows to write the
     # service-only ``native_unpriced:<key>`` record; the readers honour it.
     native_close: float | None = None
+    price_basis: dict[str, Any] | None = None
     if unit.native:
         now = _utc_now()
+        day = latest_completed_close_day(now).date()
+        is_eur = price_input_for(unit.code) == "eur_rate"
         try:
-            closes = await read_btc_closes()
-        except BtcClosesReadError as exc:
+            prices = await load_unit_prices(unit.code, day, day)
+        except PRICE_READ_ERRORS as exc:
             if _must_reach_handler_unwrapped(exc):
                 raise
             # SFH-01: an outage is not an absence. Raising keeps it from being told to the
@@ -1535,26 +1560,36 @@ async def _fetch_mt5_account_rows(
                 unit.code,
                 exc,
             )
+            if is_eur:
+                raise AllocatorHoldingsSyncTransientError(
+                    EUR_RATES_UNREADABLE_NOTE
+                ) from exc
             raise AllocatorHoldingsSyncTransientError(
                 MT5_BTC_CLOSES_UNREADABLE_NOTE
             ) from exc
-        one_unit = price_live_balance(1.0, unit.code, closes, now)
-        if one_unit is None:
-            missing_day = latest_completed_close_day(now)
+        priced = price_live_balance_stamped(1.0, unit.code, prices, now)
+        if priced is None:
             logger.info(
                 "poll_allocator_positions: no stored %s close for the latest completed "
                 "day -- account left out of holdings",
                 unit.code,
             )
-            return (
-                [],
-                NativeUnpricedNote(
-                    MT5_NATIVE_UNPRICED_NOTE.format(
-                        day=f"{_MONTH_ABBR[missing_day.month - 1]} {missing_day.day}"
-                    )
-                ),
-            )
-        native_close = one_unit[0]
+            day_label = f"{_MONTH_ABBR[day.month - 1]} {day.day}"
+            if is_eur:
+                start = day - timedelta(days=FX_MAX_CARRY_DAYS)
+                note = MT5_EUR_NATIVE_UNPRICED_NOTE.format(
+                    start=f"{_MONTH_ABBR[start.month - 1]} {start.day}", day=day_label
+                )
+            else:
+                note = MT5_NATIVE_UNPRICED_NOTE.format(day=day_label)
+            return ([], NativeUnpricedNote(note))
+        native_close = priced.usd
+        if is_eur:
+            price_basis = {
+                "unit": unit.code,
+                "rate": priced.rate,
+                "fixing_day": priced.rate_day.isoformat(),
+            }
 
     # (h) THE row. `symbol` is ACCOUNT-SCOPED because allocator_holdings is
     # UNIQUE (allocator_id, venue, symbol, asof) with NO api_key_id in the key:
@@ -1605,10 +1640,14 @@ async def _fetch_mt5_account_rows(
     if native_close is not None:
         # A native row: quantity stays in its own unit, the stored unit rides the
         # row so the table never prints a BTC amount as dollars, and the USD value
-        # is quantity x the close of the latest completed day (D-17).
+        # is quantity x the price of the latest completed day (D-17).
         row["mark_price"] = native_close
         row["value_usd"] = equity_usd * native_close
         row["quantity_unit"] = unit.code
+        if price_basis is not None:
+            row["raw_payload"] = _cap_raw_payload(
+                {**row["raw_payload"], "price_basis": price_basis}
+            )
     elif ccy in MT5_PAR_VALUED_CODES:
         # 292 / FX-05 -- a USDT/USDC account: ACCOUNT_EQUITY is "Account equity in the
         # deposit currency" (MQL5 AccountInfo), so the equity is a number of that coin,

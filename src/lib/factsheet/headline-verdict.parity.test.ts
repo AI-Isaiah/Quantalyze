@@ -234,9 +234,9 @@ describe("252 SC-2: an options book measured on the cash wallet is withheld on t
     expect(walletCard(NO_REASON).sharpe).toBe(1.5);
   });
 
-  it("the note names the reason in muted text with no glyph, on the strip, strip-relative and Main Metrics slots", async () => {
+  it("the note names the reason in muted text with no glyph, on the strip and Main Metrics slots", async () => {
     const p = await page(STORED_ROW, EVIDENCE);
-    for (const slot of ["strip", "stripRelative", "main"] as const) {
+    for (const slot of ["strip", "main"] as const) {
       expect(headlineCoverageNote(p.dataQuality, "cash_settlement", slot), slot).toEqual({
         variant: "structural",
         text: HEADLINE_SENTENCE,

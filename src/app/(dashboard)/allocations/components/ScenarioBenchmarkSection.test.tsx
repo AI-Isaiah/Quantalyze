@@ -391,6 +391,24 @@ describe("ScenarioBenchmarkSection D-15 gate on annualized active metrics", () =
   const alt = (i: number) => (i % 2 === 0 ? 0.012 : -0.006);
   const btcAlt = (i: number) => (i % 3 === 0 ? 0.02 : -0.01);
 
+  it("the legs' left-out days reach the heading's count and the beta (Phase 308)", () => {
+    const all = denseDates("2024-01-01", 60);
+    const move = (i: number) => (i >= 30 && i <= 34 ? -0.05 : btcAlt(i));
+    const named = all.slice(30, 34);
+    const portfolioDaily = series(all, (i) => 2 * move(i)).filter((p) => !named.includes(p.date));
+    render(
+      <ScenarioBenchmarkSection
+        portfolioDaily={portfolioDaily}
+        btc={btcClosesFromReturns(series(all, move))}
+        tinyBaseDays={named}
+        periodsPerYear={365}
+      />,
+    );
+    // 56 days, less the one return that follows the stretch.
+    expect(screen.getByText("vs BTC over 55 overlapping days")).toBeTruthy();
+    expect(screen.getByTestId("benchmark-value-beta").textContent).toBe("2.00");
+  });
+
   it("crypto blend, 60 returns over 59 days: TE, IR and Alpha print the dash, Beta its value, the note is the overlap withheld reason", () => {
     const dates = denseDates("2024-01-01", 60);
     const portfolioDaily = series(dates, alt);

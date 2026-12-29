@@ -90,8 +90,13 @@ const SAMPLES = {
     labels: [KEY_A, KEY_B],
     days: [],
   },
-  "allocation.unpriced-dated": {
-    args: { groups: [{ day: FIXTURE_DAY, labels: [KEY_A, KEY_B] }] },
+  "allocation.aum.incomplete": {
+    args: { day: FIXTURE_DAY, labels: [KEY_A, KEY_B] },
+    labels: [KEY_A, KEY_B],
+    days: [FIXTURE_DAY],
+  },
+  "allocation.aum.incomplete-btc": {
+    args: { day: FIXTURE_DAY, labels: [KEY_A, KEY_B] },
     labels: [KEY_A, KEY_B],
     days: [FIXTURE_DAY],
   },

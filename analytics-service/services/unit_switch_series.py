@@ -57,7 +57,7 @@ from services.external_flows import ExternalFlow, FlowInstant
 from services.nav_marks_apply import placed_flow_instants
 from services.nav_twr import NAV_TWR_GUARD_KEYS
 from services.native_to_usd import _usable_closes, convert_native_returns_to_usd
-from services.unit_switch import SplitPnl, UnitSwitch
+from services.unit_switch import PRICED_SWITCH_COINS, SplitPnl, UnitSwitch
 
 # The latest completed day has no stored close yet: the derive retries it as transient (the MT5
 # D-17 rule), unlike every token of ``UNIT_SWITCH_REFUSALS``, which is permanent for the data read.
@@ -208,8 +208,8 @@ def build_switched_series(
     re-scale the whole stored history by the overnight move). ``latest_close_day`` (the latest
     completed UTC day) must still have a stored close, because its coin return is converted with it.
 
-    Refusals: ``coin_without_price_source`` (the coin has no floors row, checked before any
-    arithmetic), ``switch_anchor_unpriced``, ``switch_day_unpriced`` (S has no usable close, or is
+    Refusals: ``coin_without_price_source`` (the coin has no floors row or no stored closes,
+    checked before any arithmetic), ``switch_anchor_unpriced``, ``switch_day_unpriced`` (S has no usable close, or is
     later than ``latest_close_day``), ``coin_segment_unpriced`` (an external flow after S on a day
     with no usable close: it cannot be left out without shifting every earlier level). A funding row
     on such a day is left out and the day named. ``span_unpriced_days`` (strategy mode) carries the
@@ -261,6 +261,9 @@ def build_switched_series(
     except (AccountCurrencyBlank, AccountCurrencyMalformed, AccountCurrencyUnsupported):
         return "coin_without_price_source"
     if not unit.native:
+        return "coin_without_price_source"
+    # 291 A-2 (R-8), defence in depth: EUR has floors, but ``closes`` are a coin's closes.
+    if unit.code not in PRICED_SWITCH_COINS:
         return "coin_without_price_source"
 
     close_by_day = {ts.date().isoformat(): close for ts, close in _usable_closes(closes).items()}

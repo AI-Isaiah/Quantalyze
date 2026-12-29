@@ -341,6 +341,7 @@ STORED_MARK = {
     "nav_native": None,
     "native_unit": None,
     "open_pnl_native": None,
+    "price_day": None,
 }
 
 

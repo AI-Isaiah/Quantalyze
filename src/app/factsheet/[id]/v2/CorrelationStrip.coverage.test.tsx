@@ -84,7 +84,9 @@ describe("each row's coverage", () => {
   it("every row names its own days and last price day", () => {
     const p = payloadWithBtc(40);
     const strip = textOf(p, <CorrelationStripPanel />);
-    expect(strip.filter((t) => / days through \w{3} \d+, 2025$/.test(t))).toHaveLength(p.correlations.length);
+    expect(strip.filter((t) => / (days|sessions) through \w{3} \d+, 2025$/.test(t))).toHaveLength(p.correlations.length);
+    // 28 weekdays from 1 January to 7 February, less three closed days: 1, 9 (day of mourning) and 20 January.
+    expect(strip).toContain("25 sessions through Feb 7, 2025");
     // The strategy ends on Sunday 9 February 2025: weekday markets end on the Friday before.
     expect(p.correlations.map((r) => r.through)).toEqual([
       "2025-02-09",
@@ -101,6 +103,6 @@ describe("each row's coverage", () => {
 
   it("the BTC row withheld for its unit names no days: none were measured", () => {
     const strip = textOf(payloadWithBtc(40, { returnsUnit: "BTC" }), <CorrelationStripPanel />);
-    expect(strip.filter((t) => / days through /.test(t))).toHaveLength(4);
+    expect(strip.filter((t) => / (days|sessions) through /.test(t))).toHaveLength(4);
   });
 });

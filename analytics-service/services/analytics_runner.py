@@ -2901,6 +2901,9 @@ async def run_csv_strategy_analytics(
                 # cash series nor flat days in the scalar input. None (no boundary) is
                 # byte-invisible.
                 covered_days=_covered_days,
+                # Phase 308: the return after a left-out stretch is one day's return, so it is
+                # not paired with the benchmark's move over the whole stretch.
+                tiny_base_days=_navmtm.tiny_base_days,
             )
 
             # D-02 (167.1.2.2.2-07): the load boundary above reinstated NaN on every

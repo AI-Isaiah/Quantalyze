@@ -68,12 +68,24 @@ export type NoCapitalExitedKey = {
  */
 export const DUST_NAV_FLOOR_USD = 100;
 
+/** A non-USD key's capital in its own unit and the dated rate that made it `levelUsd` (291 FX-02). */
+export type KeyNative = {
+  unit: "BTC" | "EUR";
+  level: number;
+  /** USD per one unit. */
+  rateUsd: number;
+  /** The rate's own day: the BTC close's, or the ECB fixing's. */
+  rateDay: string;
+};
+
 export type KeyTerminal = {
   apiKeyId: string;
   levelUsd: number;
   pricedThrough: string;
   readingDay: string | null;
   basis: AumBasis | null;
+  /** Absent for a USD key and for a payload written before 291. */
+  native?: KeyNative;
 };
 
 const DAY_SHAPE = /^\d{4}-\d{2}-\d{2}$/;
@@ -86,6 +98,25 @@ function isCalendarDay(v: unknown): v is string {
 function isBasis(v: unknown): v is AumBasis {
   return typeof v === "string" && (AUM_BASIS_TOKENS as readonly string[]).includes(v);
 }
+
+/**
+ * Phase 291 plan 14 (UI-SPEC S2 Reads). A terminal's four native fields, or null when any is
+ * missing or malformed, or when they do not reproduce `levelUsd` (the compose writes them under
+ * the same rule: `math.isclose`, rel 1e-9, abs 1e-6). So a caption built on them can never
+ * disagree with the Capital beside it. Nothing here derives a rate.
+ */
+function readNative(entry: Record<string, unknown>, levelUsd: number): KeyNative | null {
+  const { native_unit: unit, native_level: level, rate_usd: rateUsd, rate_day: rateDay } = entry;
+  if (unit !== "BTC" && unit !== "EUR") return null;
+  if (typeof level !== "number" || !Number.isFinite(level)) return null;
+  if (typeof rateUsd !== "number" || !Number.isFinite(rateUsd) || rateUsd <= 0) return null;
+  if (!isCalendarDay(rateDay)) return null;
+  const product = level * rateUsd;
+  const tolerance = Math.max(1e-9 * Math.max(Math.abs(levelUsd), Math.abs(product)), 1e-6);
+  return Math.abs(levelUsd - product) <= tolerance ? { unit, level, rateUsd, rateDay } : null;
+}
+
+const NATIVE_FIELDS = ["native_unit", "native_level", "rate_usd", "rate_day"] as const;
 
 /**
  * The per-key terminals of the stored curve, resolved against the owner's own keys.
@@ -102,6 +133,9 @@ function isBasis(v: unknown): v is AumBasis {
  * null (T-186-19), and no key id repeats. One unreadable entry, or one repeated id,
  * makes the whole list `null`. It is reported once with counts only (T-186-20): no id,
  * label, day or amount reaches the log or Sentry.
+ *
+ * The native part (291) is outside that rule: a bad one is dropped alone and counted once, and
+ * its terminal keeps its dollar figure.
  */
 export function readKeyTerminals(
   payload: unknown,
@@ -116,6 +150,7 @@ export function readKeyTerminals(
   if (raw.length === 0) return null;
   const owned = new Set(apiKeys.map((k) => k.id));
   const out: KeyTerminal[] = [];
+  let nativeDropped = 0;
   for (const entry of raw) {
     if (entry === null || typeof entry !== "object") continue;
     const {
@@ -134,12 +169,17 @@ export function readKeyTerminals(
     // with no reading day reads as "not recorded" on both (the S2 wallet-only caption and
     // the S9 basis line each print the day, so neither can print without it).
     const recorded = readingDay !== null;
+    const native = readNative(entry as Record<string, unknown>, level);
+    if (native === null && NATIVE_FIELDS.some((f) => (entry as Record<string, unknown>)[f] !== undefined)) {
+      nativeDropped += 1;
+    }
     out.push({
       apiKeyId: id,
       levelUsd: level,
       pricedThrough,
       readingDay,
       basis: recorded ? basis : null,
+      ...(native !== null && { native }),
     });
   }
   if (out.length < raw.length || new Set(out.map((t) => t.apiKeyId)).size < out.length) {
@@ -152,6 +192,16 @@ export function readKeyTerminals(
       level: "warning",
     });
     return null;
+  }
+  if (nativeDropped > 0) {
+    const message =
+      `[aum-breakdown.readKeyTerminals] the native amount of a terminal could not be read: ` +
+      `dropped ${nativeDropped} of ${raw.length}`;
+    console.error(message);
+    captureToSentry(new Error(message), {
+      tags: { op: "readKeyTerminals" },
+      level: "warning",
+    });
   }
   return out.sort((a, b) => (a.apiKeyId < b.apiKeyId ? -1 : a.apiKeyId > b.apiKeyId ? 1 : 0));
 }
@@ -181,6 +231,8 @@ export type StrategyRow = {
   basis: KeyTerminal["basis"];
   /** The day a key was not priced (a dated unpriced entry), else null. */
   incompleteDay: string | null;
+  /** The terminal's native amount and rate, when it has one. */
+  native?: KeyNative;
 };
 
 /**
@@ -210,6 +262,7 @@ export function buildStrategyRows(
       readingDay: t.readingDay,
       basis: t.basis,
       incompleteDay: null,
+      native: t.native,
     });
   }
   const seen = new Set<string>();

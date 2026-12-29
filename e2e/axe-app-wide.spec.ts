@@ -326,8 +326,10 @@ test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key 
 
   for (const vp of VIEWPORTS) {
     for (const fixture of [
-      { name: "one-strategy", keyCount: 1 },
-      { name: "several-strategy", keyCount: 3 },
+      { name: "one-strategy", keyCount: 1, incomplete: false },
+      { name: "several-strategy", keyCount: 3, incomplete: false },
+      // 291 plan 13: a EUR and a BTC key left out of the latest day, and a EURC holding.
+      { name: "incomplete-latest-day", keyCount: 3, incomplete: true },
     ] as const) {
       // UI-SPEC: "/allocations (Overview and Holdings, one and several strategies)". The Overview
       // anchors on S2's own heading and row count; the Holdings tab has no S2, so it anchors on the
@@ -341,6 +343,7 @@ test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key 
           await seedAumBreakdownBook({
             allocatorUserId: allocator.userId,
             keyCount: fixture.keyCount,
+            incomplete: fixture.incomplete,
           });
           await loginViaForm(page, allocator.email, allocator.password);
 
@@ -353,8 +356,11 @@ test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key 
               timeout: 15_000,
             });
             await expect(page.locator('[data-testid="aum-strategy-row"]')).toHaveCount(
-              fixture.keyCount,
+              fixture.keyCount + (fixture.incomplete ? 2 : 0),
             );
+            if (fixture.incomplete) {
+              await expect(page.getByTestId("glance-aum-incomplete")).toBeVisible();
+            }
           } else {
             await expect(page.locator('h1:has-text("My allocation")')).toBeVisible({
               timeout: 15_000,
@@ -370,6 +376,12 @@ test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key 
             await expect(page.locator("#positions-spot table thead th").first()).toBeVisible({
               timeout: 15_000,
             });
+            if (fixture.incomplete) {
+              // The euro row's price basis is sr-only text: scan it, not an empty table.
+              await expect(
+                page.locator("#positions-spot tbody tr").filter({ hasText: "EURC" }),
+              ).toContainText("1 EURC counts as 1 EUR");
+            }
           }
           const results = await buildAxe(page).analyze();
           expect(results.violations).toEqual([]);

@@ -928,7 +928,7 @@ def test_material_btc_equity_with_a_never_arriving_history_raises(
     assert excinfo.value.material is True
 
 
-@pytest.mark.parametrize("currency", ["", "b!tc", "EUR"])
+@pytest.mark.parametrize("currency", ["", "b!tc", "GBP"])
 def test_an_unclassifiable_currency_skips_the_wait_like_an_absent_equity(
     currency: str, _mt5_read_never_sleeps_for_real,
 ) -> None:
