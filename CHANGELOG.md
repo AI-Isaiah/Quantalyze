@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.158] - 2026-12-29 — vcrpy 10 and pyarrow 27, both only used by the Python tests
+
+### Changed
+- **vcrpy 9.2.0 → 10.0.0 and pyarrow 26.0.1 → 27.0.0** (#1689, #1687). Only the Python tests use
+  them: vcrpy replays the recorded exchange answers, pyarrow reads the golden parquet fixture. vcrpy
+  10 tells `/items?x=` from `/items` when it matches a request. None of the recorded requests has a
+  blank query value, so no recording changes. `requirements.txt` comes from `make lock`, and vcrpy is
+  the only line that moves in it.
+
+### Notes
+- **posthog-node 6 (#1691) is not in this update.** It needs a small code change first.
+  `TODOS.md` `[310-POSTHOG-NODE-6]` carries the reasons.
+
 ## [0.133.162.157] - 2026-12-29 — nine npm and four Python packages move by a minor or patch version
 
 Nine npm and four Python packages move by a minor or patch version. No figure moves. No migration.
