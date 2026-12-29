@@ -31,7 +31,7 @@ attrs==26.1.0
     #   ccxt
 beautifulsoup4==4.15.0
     # via yfinance
-ccxt==4.5.98
+ccxt==4.5.99
     # via -r requirements.in
 certifi==2026.11.20
     # via
@@ -73,7 +73,7 @@ deprecation==2.1.0
     # via
     #   postgrest
     #   storage3
-fastapi==0.168.3
+fastapi==0.168.4
     # via
     #   -r requirements.in
     #   sentry-sdk
@@ -178,9 +178,9 @@ propcache==0.5.2
     #   yarl
 protobuf==7.35.1
     # via yfinance
-psycopg==3.3.10
+psycopg==3.3.11
     # via -r requirements.in
-psycopg-binary==3.3.10 ; implementation_name != 'pypy'
+psycopg-binary==3.3.11 ; implementation_name != 'pypy'
     # via psycopg
 pycparser==3.0
     # via
@@ -212,7 +212,7 @@ python-dotenv==1.2.4
     # via
     #   -r requirements.in
     #   uvicorn
-python-multipart==0.0.36
+python-multipart==0.0.37
     # via -r requirements.in
 pytz==2026.2
     # via yfinance

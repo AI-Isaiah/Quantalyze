@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.133.162.157] - 2026-12-29 — nine npm and four Python packages move by a minor or patch version
+
+Nine npm and four Python packages move by a minor or patch version. No figure moves. No migration.
+
+### Changed
+- **Python:** ccxt 4.5.99, fastapi 0.168.4, psycopg 3.3.11, python-multipart 0.0.37. `requirements.txt` comes from our own command, so the conditions per platform stay.
+- **npm:** `@sentry/nextjs` 11.29.0, `@supabase/supabase-js` 2.121.0, `posthog-js` 1.467.13, `resend` 6.51.2, `@sparticuz/chromium` 158.0.1, `ws` 8.23.4; for tests and checks `jsdom` 31.3.0, `knip` 6.58.0, `@vitejs/plugin-react` 6.4.0. No package joins or leaves the lockfile.
+
+### Notes
+- ccxt's balance functions for Bybit, Binance, OKX and Deribit were compared with 4.5.98 before the pin moved (`CCXT_PIN_READ`): they are identical. What changed there is order handling and a margin figure of Binance positions, and our code uses neither.
+- This replaces the dependabot PRs #1685 and #1688.
+
 ## [0.133.162.156] - 2026-12-29 — Phase 293 BOOKPERF: a scenario of your allocation weighs each account by its capital
 
 ### Root cause
