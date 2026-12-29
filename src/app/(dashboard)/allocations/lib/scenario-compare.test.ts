@@ -45,10 +45,9 @@ import {
  *      (member_count reflects window membership, distinct from the union).
  *   7. Two drafts with DIFFERENT windows compute independently (heterogeneous,
  *      never force-aligned to a shared window).
- *   8. The live-book draft (window omitted, `{ liveBook: true }`) stays on the
- *      union path (Phase-55 own-book union lock), while a windowless SAVED
- *      draft defaults to the INTERSECTION of its selected spans — the RT-1
- *      "same rule everywhere" contract (59-CONTEXT Area 3 Q4).
+ *   8. A draft without a window, saved or live-book (293 D2), defaults to the
+ *      INTERSECTION of its selected spans — the RT-1 "same rule everywhere"
+ *      contract (59-CONTEXT Area 3 Q4).
  *
  * Fixtures mirror `scenario.test.ts` style: business-day windows + a
  * constant/alternating return generator, fed through the SAME series-space
@@ -217,8 +216,7 @@ describe("computeMetricsForDraft", () => {
   // rule everywhere)"): a windowless SAVED draft now defaults to the
   // INTERSECTION of its selected spans via the shared scenario-window helpers —
   // the same rule the composer's WINDOW-01 auto-default and share-resolve
-  // apply. ONLY the live-book column (`{ liveBook: true }`, a structural
-  // compute input) stays on the union path (Phase-55 own-book lock).
+  // apply. The live-book column follows it too (293 D2).
   //
   // MEMBER-02 rebase: the SAVED-draft vehicle is now a per-key membership draft
   // (the blank/holdings-snapshot path is added-only after F5 closure), so these
@@ -327,46 +325,27 @@ describe("computeMetricsForDraft", () => {
     expect(early.effective_start! < late.effective_start!).toBe(true);
   });
 
-  it("the live-book column ({ liveBook: true }) stays on the UNION path while a windowless SAVED draft gets the intersection default (Phase-55 lock, structural exception)", () => {
-    // RT-1 re-baseline of the Phase-55 own-book union lock pin. Over a RAGGED
-    // per-key book (key-BTC full 120 days, key-ETH starting ~30 trading days
-    // later) the two rules are observably different:
-    //   - the live-book column (buildLiveBookDraft(eligible) + { liveBook: true })
-    //     is the allocator's OWN book, not a saved scenario → union-when-absent
-    //     path (full key-BTC-driven bounds, all 120 trading days);
-    //   - a windowless SAVED draft over the SAME book defaults to the
-    //     intersection (key-ETH's late start clamps it).
-    const btcDates = buildDates("2024-01-02", 120);
-    const ethDates = btcDates.slice(30);
-    const eligible = ["key-BTC", "key-ETH"];
+  it("the live-book column covers the period all its keys share, as an unchanged scenario of the allocation does (293 D2)", () => {
+    // An almost empty key doubles on its first day, 30 days before the key that holds the money
+    // starts. Weighed by today's capital that day is the whole blend, so over the whole record
+    // the column would print about +100% beside scenarios that never saw the day.
+    const dates = buildDates("2024-01-02", 60);
+    const shared = dates.slice(30);
+    const eligible = ["key-small", "key-large"];
     const inputs = perKeyLiveInputs(
       {
-        "key-BTC": altReturns(btcDates, 0.01, -0.008),
-        "key-ETH": altReturns(ethDates, 0.012, -0.009),
+        "key-small": dates.map((date, i) => ({ date, value: i === 0 ? 1 : 0 })),
+        "key-large": shared.map((date, i) => ({ date, value: i === 5 ? 0.1 : i === 9 ? -0.05 : 0 })),
       },
-      { "key-BTC": 6000, "key-ETH": 4000 },
+      { "key-small": 250, "key-large": 750 },
       eligible,
     );
-
-    // buildLiveBookDraft stamps membership = derived(gate, eligible) so the
-    // own-book column keeps selecting the per-key set (gate satisfied here);
-    // { liveBook: true } holds it on the union path (Phase-55 lock) with NO window.
-    const liveDraft = buildLiveBookDraft(true, eligible);
-    expect(liveDraft.window).toBeUndefined(); // never carries a window
-
-    const live = computeMetricsForDraft(liveDraft, inputs, { liveBook: true });
-    // Union path — the full blended span, from key-BTC's first day, all 120 days.
-    expect(live.effective_start).toBe(btcDates[0]);
-    expect(live.n).toBe(120);
-
-    // The SAME book as a windowless SAVED column → intersection default:
-    // clamped to key-ETH's late start, fewer days than the union.
-    const saved = computeMetricsForDraft(
-      draft({ memberKeyIds: eligible }),
-      inputs,
-    );
-    expect(saved.effective_start).toBe(ethDates[0]);
-    expect(saved.n).toBeLessThan(live.n);
+    const live = computeMetricsForDraft(buildLiveBookDraft(true, eligible), inputs);
+    expect(live.effective_start).toBe(shared[0]);
+    expect(live.n).toBe(30);
+    // By hand: 0.75 x 10% = 7.5%, then 0.75 x -5% = -3.75%; 1.075 x 0.9625 = 1.0346875.
+    expect(live.twr).toBeCloseTo(0.0346875, 5);
+    expect(live).toEqual(computeMetricsForDraft(draft({ memberKeyIds: eligible }), inputs));
   });
 
   it("a windowless SAVED draft defaults to the INTERSECTION of its selected spans — same rule as the composer + share (RT-1 contract correction)", () => {
@@ -509,10 +488,9 @@ describe("buildLiveBookDraft", () => {
   it("produces an all-on, equity-weight per-key draft so all six metrics populate (gate satisfied)", () => {
     // Phase 63 ENGINE-02 repoint (was: holdings-snapshot live book): with the
     // holdings path deleted the healthy live-book own-book column IS the per-key
-    // union blend (gate satisfied), the same P61-BUG-2 per-key basis as
+    // blend (gate satisfied), the same P61-BUG-2 per-key basis as
     // liveBaselineMetrics. buildLiveBookDraft(true, eligible) stamps membership =
-    // the eligible key set; { liveBook: true } holds it on the union path
-    // (Phase-55 own-book lock). All six metrics populate over a healthy book.
+    // the eligible key set. All six metrics populate over a healthy book.
     const dates = buildDates("2024-01-02", 80);
     const eligible = ["key-A", "key-B"];
     const inputs = perKeyLiveInputs(
@@ -528,7 +506,7 @@ describe("buildLiveBookDraft", () => {
     // No added strategies, no leverage on the synthetic draft.
     expect(liveDraft.addedStrategies).toHaveLength(0);
 
-    const m = computeMetricsForDraft(liveDraft, inputs, { liveBook: true });
+    const m = computeMetricsForDraft(liveDraft, inputs);
     expect(m.n).toBe(80);
     expect(m.twr).not.toBeNull();
     expect(m.cagr).not.toBeNull();
@@ -554,9 +532,7 @@ describe("buildLiveBookDraft", () => {
     );
 
     // Gate OFF ⇒ derived membership empty ⇒ added-only over an empty set ⇒ null.
-    const m = computeMetricsForDraft(buildLiveBookDraft(false, []), inputs, {
-      liveBook: true,
-    });
+    const m = computeMetricsForDraft(buildLiveBookDraft(false, []), inputs);
     expect(m.member_count).toBe(0);
     expect(m.sharpe).toBeNull();
     expect(m.twr).toBeNull();
@@ -853,16 +829,14 @@ describe("MEMBER-02 membership selector (F5 closure)", () => {
     expect(m.sharpe).toBeCloseTo(12.576, 1);
   });
 
-  it("live-book union lock: buildLiveBookDraft(eligibleApiKeyIds) with { liveBook: true } stays byte-identical on the union path", () => {
-    // The live-book column is the allocator's own book (Phase-55 union lock).
+  it("keys with the same dates: buildLiveBookDraft(eligibleApiKeyIds) stays identical to the golden blend", () => {
     // buildLiveBookDraft stamps membership = derived(gate, eligible ids) so it
-    // keeps selecting the per-key set, and { liveBook: true } holds it on the
-    // union path — effective bounds + n + twr identical to the golden blend.
+    // keeps selecting the per-key set. Both keys cover the same dates, so the
+    // period they share is the whole record: bounds + n + twr match the golden blend.
     const eligible = ["key-A", "key-B"];
     const live = computeMetricsForDraft(
       buildLiveBookDraft(true, eligible),
       perKeyInputs(eligible),
-      { liveBook: true },
     );
     expect(live.n).toBe(40);
     expect(live.member_count).toBe(2);
@@ -884,7 +858,6 @@ describe("MEMBER-02 membership selector (F5 closure)", () => {
     const gateOff = computeMetricsForDraft(
       buildLiveBookDraft(false, eligible),
       perKeyInputs(eligible),
-      { liveBook: true },
     );
     // Gate off ⇒ empty membership ⇒ added-only over an empty set ⇒ no members,
     // NULL metrics (honest em-dash), never a fabricated 0.
@@ -896,7 +869,6 @@ describe("MEMBER-02 membership selector (F5 closure)", () => {
     const gateOn = computeMetricsForDraft(
       buildLiveBookDraft(true, eligible),
       perKeyInputs(eligible),
-      { liveBook: true },
     );
     // Gate on ⇒ the per-key blend selects both eligible keys.
     expect(gateOn.member_count).toBe(2);
@@ -1246,12 +1218,10 @@ describe("computeMetricsForDraft — blend-basis annualization (BLEND-01)", () =
     // Live book with no exchange map: per-key units are class-null, which the
     // blend reads as 365 (the venue-derived 252 case is the G2 test below).
     const bookIn = perKeyLiveInputs({ "key-A": S }, { "key-A": 5000 });
-    const book = computeDraftColumn(buildLiveBookDraft(true, ["key-A"]), bookIn, {
-      liveBook: true,
-    });
+    const book = computeDraftColumn(buildLiveBookDraft(true, ["key-A"]), bookIn);
     expect(book.periodsPerYear).toBe(365);
     expect(book.metrics).toEqual(
-      computeMetricsForDraft(buildLiveBookDraft(true, ["key-A"]), bookIn, { liveBook: true }),
+      computeMetricsForDraft(buildLiveBookDraft(true, ["key-A"]), bookIn),
     );
   });
 
@@ -1322,7 +1292,7 @@ describe("computeMetricsForDraft — [167.1.2 SC-4] zero weight mass", () => {
     expect(m.member_count).toBe(2);
   });
 
-  it("the live-book column ({ liveBook: true }) over an all-zero-equity book is the same honest empty shape", () => {
+  it("the live-book column over an all-zero-equity book is the same honest empty shape", () => {
     const dates = buildDates("2024-01-02", 40);
     const eligible = ["key-A", "key-B"];
     const inputs = perKeyLiveInputs(
@@ -1333,9 +1303,7 @@ describe("computeMetricsForDraft — [167.1.2 SC-4] zero weight mass", () => {
       { "key-A": 0, "key-B": 0 },
       eligible,
     );
-    const m = computeMetricsForDraft(buildLiveBookDraft(true, eligible), inputs, {
-      liveBook: true,
-    });
+    const m = computeMetricsForDraft(buildLiveBookDraft(true, eligible), inputs);
     expect(m.n).toBe(0);
     expect(m.equity_curve).toEqual([]);
     expect(m.twr).toBeNull();

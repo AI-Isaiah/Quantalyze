@@ -37,11 +37,10 @@
  *     scenario-window helpers — the same rule the composer's WINDOW-01
  *     auto-default and share-resolve apply (ship-review RT-1; 59-CONTEXT Area 3
  *     Q4: "A windowless v2 draft in a compare set → intersection default (same
- *     rule everywhere)"). The ONE structural exception is the live-book column
- *     (`opts.liveBook`): the allocator's own book is NOT a saved scenario and
- *     stays on the engine's UNION-when-absent path — the Phase-55 own-book
- *     union lock. The window is threaded as an engine COMPUTE input, never as
- *     a factsheet view-clamp.
+ *     rule everywhere)"). The live-book column follows it too (293 D2,
+ *     2026-12-24): over the whole record, a day on which only one small old
+ *     key reports would count that key as the whole allocation. The window is
+ *     threaded as an engine COMPUTE input, never as a factsheet view-clamp.
  *
  *   - Live-book column computed through the SAME engine path over a synthetic
  *     "all live holdings, equity-weight" draft (`buildLiveBookDraft`) — NOT the
@@ -96,8 +95,8 @@ export interface ScenarioCompareInputs {
    * MEMBER-02 selector), the draft computes on PER-KEY units merged with its
    * added strategies (the same set the composer projects). Empty membership →
    * the added-only path (series-space; no holdings snapshot). Two fields come
-   * verbatim from the live payload; `equityByApiKeyId` is derived by the panel
-   * from the payload's holdings rows (mirroring the composer's memo).
+   * verbatim from the live payload; `equityByApiKeyId` is each key's
+   * capital, derived by the panel with `capitalByKeyId`, as in the composer.
    */
   perKeyReturnsByApiKeyId?: Record<string, DailyPoint[]>;
   eligibleApiKeyIds?: string[];
@@ -151,22 +150,6 @@ export interface ScenarioCompareInputs {
 }
 
 /**
- * Options for `computeMetricsForDraft`. Ship-review RT-1 — the live-book
- * exception is STRUCTURAL (an explicit compute input the caller declares),
- * never inferred from draft contents / name matching.
- */
-export interface ComputeMetricsForDraftOptions {
-  /**
-   * Phase-55 own-book union lock: the live-book column is the allocator's own
-   * book, NOT a saved scenario, so a windowless live-book draft must NOT get
-   * the saved-scenario intersection default — it stays on the engine's
-   * UNION-when-absent path. Set by ScenarioComparePanel for the
-   * `buildLiveBookDraft()` column ONLY.
-   */
-  liveBook?: boolean;
-}
-
-/**
  * Re-resolve a saved `draft`'s series from `liveInputs` and run the frozen
  * `computeScenario`, returning the SAME `ComputedMetrics` the composer shows
  * for that draft over the same live inputs.
@@ -182,9 +165,8 @@ export interface ComputeMetricsForDraftOptions {
 export function computeMetricsForDraft(
   draft: ScenarioDraft,
   liveInputs: ScenarioCompareInputs,
-  opts: ComputeMetricsForDraftOptions = {},
 ): ComputedMetrics {
-  return computeDraftColumn(draft, liveInputs, opts).metrics;
+  return computeDraftColumn(draft, liveInputs).metrics;
 }
 
 /**
@@ -196,7 +178,6 @@ export function computeMetricsForDraft(
 export function computeDraftColumn(
   draft: ScenarioDraft,
   liveInputs: ScenarioCompareInputs,
-  opts: ComputeMetricsForDraftOptions = {},
 ): { metrics: ComputedMetrics; periodsPerYear: number } {
   // v1.6 MEMBER-02 — the SAVED draft's PERSISTED membership drives per-key
   // selection, NOT the live gate (F5 closure). A blank-authored draft
@@ -237,6 +218,8 @@ export function computeDraftColumn(
     const eligibleOnly = Object.fromEntries(
       Object.entries(all).filter(([id]) => eligible.has(id)),
     );
+    // 293 (D2): no key of this scenario counts today, so its added strategies alone are not it.
+    const noMemberCounts = Object.keys(eligibleOnly).length === 0;
     adapterOutput = mergeAddedIntoPerKeySet(
       buildPerKeyStrategyForBuilderSet(
         eligibleOnly,
@@ -252,7 +235,7 @@ export function computeDraftColumn(
         // 155.2 G2: the venue decides each leg's risk clock, as in the composer.
         liveInputs.exchangeByApiKeyId ?? {},
       ),
-      draft.addedStrategies,
+      noMemberCounts ? [] : draft.addedStrategies,
       liveInputs.addedStrategyReturnsLookup as Record<
         StrategyForBuilderId,
         DailyPoint[]
@@ -269,12 +252,11 @@ export function computeDraftColumn(
     // loop). A blank-authored draft (memberKeyIds=[]) therefore renders exactly
     // as the composer does in blank mode (ScenarioComposer.tsx:708-711) — its
     // added strategies only, never the live book's holdings. The former
-    // `opts.liveBook` structural exception now degenerates: the gate=false
+    // structural exception for the live book is gone: the gate=false
     // live-book column resolves to an EMPTY added-only set → computeScenario
     // null metrics → an honest em-dash column (D1-consistent; affects only
     // gate=false books, 0 real users after GUARD-01). Membership stays the
-    // selector; `opts.liveBook` is still declared at the call site but no longer
-    // reaches a holdings source (there is none).
+    // selector.
     adapterOutput = buildAddedOnlySet(
       draft.addedStrategies,
       liveInputs.addedStrategyReturnsLookup as Record<
@@ -357,23 +339,18 @@ export function computeDraftColumn(
   //      intersection default (same rule everywhere)"). No spans / empty
   //      intersection → null → no window key (engine union guard, matching the
   //      composer's WINDOW-06 behavior).
-  //   3. `opts.liveBook` — the live-book column stays WINDOWLESS (Phase-55
-  //      own-book union lock): the allocator's own book is not a saved
-  //      scenario, so no intersection default is derived for it.
   const engineWindow =
     draft.window ??
-    (opts.liveBook
-      ? null
-      : defaultWindowFor(
-          adapterOutput.strategies.flatMap((s) => {
-            // Spans of SELECTED strategies only — the composer's
-            // `selectedSpanById` rule (`selected === false` is skipped;
-            // absent counts as selected).
-            if (projectionState.selected[s.id] === false) return [];
-            const span = coverageSpanOf(s.daily_returns);
-            return span ? [span] : [];
-          }),
-        ));
+    defaultWindowFor(
+      adapterOutput.strategies.flatMap((s) => {
+        // Spans of SELECTED strategies only — the composer's
+        // `selectedSpanById` rule (`selected === false` is skipped;
+        // absent counts as selected).
+        if (projectionState.selected[s.id] === false) return [];
+        const span = coverageSpanOf(s.daily_returns);
+        return span ? [span] : [];
+      }),
+    );
   const engineState = engineWindow
     ? { ...projectionState, window: engineWindow }
     : projectionState;
@@ -419,10 +396,8 @@ export function computeDraftColumn(
  * fall back to the adapter defaults (every engine unit selected at its natural
  * weight), which — gate ON — IS the live book's per-key blend.
  *
- * Ship-review RT-1: callers computing THIS draft must pass
- * `{ liveBook: true }` to `computeMetricsForDraft` so the own-book column stays
- * on the union path (Phase-55 lock) instead of the saved-scenario intersection
- * default — the exception is declared at the call site, never name-matched.
+ * It stores no window, so it covers the period its keys share, as a windowless
+ * saved scenario does (293 D2).
  *
  * WR-02: the live-book column respects the REAL per-key-dailies gate, exactly
  * like the composer's own baseline (ScenarioComposer.tsx:1750-1751 —
@@ -430,7 +405,7 @@ export function computeDraftColumn(
  * normalization (deriveMembershipFromGate(payload.perKeyDailiesGateSatisfied,
  * …)). The gate is threaded in as a parameter (never hardcoded true): with the
  * gate SATISFIED the derived membership is the eligible key set → the per-key
- * union own-book blend; with the gate OFF the derived membership is empty → an
+ * own-book blend; with the gate OFF the derived membership is empty → an
  * empty added-only set → `computeScenario` NULL metrics → an honest em-dash
  * column (D1-consistent, matching every sibling column's gate-off basis), NOT
  * the deleted holdings-union path.
@@ -451,9 +426,8 @@ export function buildLiveBookDraft(
     // v1.6 MEMBER-02 / WR-02 — the live-book column is the allocator's OWN book:
     // stamp membership = the gate-derived eligible set
     // (deriveMembershipFromGate(gate, eligible)) so it selects the per-key
-    // engine set (the union own-book blend) ONLY when the gate is satisfied,
-    // matching every other surface. `{ liveBook: true }` at the call site holds
-    // it on the union path (Phase-55 own-book lock). Gate OFF or an empty
+    // engine set (the own-book blend) ONLY when the gate is satisfied,
+    // matching every other surface. Gate OFF or an empty
     // eligible set → empty membership → an empty added-only set → NULL metrics
     // (an honest em-dash column), matching the sibling columns' gate-off basis.
     memberKeyIds: deriveMembershipFromGate(

@@ -35,22 +35,21 @@ vi.mock("../lib/scenario-compare", async (importOriginal) => {
     await importOriginal<typeof import("../lib/scenario-compare")>();
   return {
     ...actual,
-    // Forward the RT-1 options third arg so the liveBook structural-exception
-    // wiring is assertable below.
+    // Forward every argument, so a special rule for one column is visible below.
     computeMetricsForDraft: (
       draft: ScenarioDraft,
       inputs: ScenarioCompareInputs,
-      opts?: { liveBook?: boolean },
-    ) => mockComputeMetricsForDraft(draft, inputs, opts),
+      ...rest: unknown[]
+    ) => mockComputeMetricsForDraft(draft, inputs, ...rest),
     // 194.1 plan 03: the panel computes through computeDraftColumn (metrics plus the
     // blend basis). The stand-in routes through the same mock, so every existing
     // assertion on mockComputeMetricsForDraft keeps its meaning.
     computeDraftColumn: (
       draft: ScenarioDraft,
       inputs: ScenarioCompareInputs,
-      opts?: { liveBook?: boolean },
+      ...rest: unknown[]
     ) => ({
-      metrics: mockComputeMetricsForDraft(draft, inputs, opts),
+      metrics: mockComputeMetricsForDraft(draft, inputs, ...rest),
       periodsPerYear: 365,
     }),
     buildLiveBookDraft: () => mockBuildLiveBookDraft(),
@@ -224,16 +223,12 @@ describe("ScenarioComparePanel (Plan 23-05 Task 2)", () => {
     expect(mockBuildLiveBookDraft).toHaveBeenCalledTimes(1);
     // 1 selection + the live book = 2 compute calls.
     expect(mockComputeMetricsForDraft).toHaveBeenCalledTimes(2);
-    // Ship-review RT-1 — the STRUCTURAL live-book exception: the saved-row
-    // column is a saved scenario (no liveBook flag → a windowless draft gets
-    // the intersection default inside the engine helper), while the live-book
-    // column declares `{ liveBook: true }` so the allocator's own book stays
-    // on the Phase-55 union path. WHY this matters: without the flag the live
-    // column would silently adopt the saved-scenario divisor rule.
-    const savedCall = mockComputeMetricsForDraft.mock.calls[0];
-    const liveCall = mockComputeMetricsForDraft.mock.calls[1];
-    expect(savedCall[2]).toBeUndefined();
-    expect(liveCall[2]).toEqual({ liveBook: true });
+    // 293 D2: both columns follow one period rule, so the live column passes no
+    // option of its own. With one, it covered days its keys do not share and could
+    // not be compared with the scenario beside it.
+    for (const call of mockComputeMetricsForDraft.mock.calls) {
+      expect(call).toHaveLength(2);
+    }
     // The live-allocation column header is labeled "Live allocation".
     expect(screen.getByText("Live allocation")).toBeInTheDocument();
     expect(screen.getByText("Alpha")).toBeInTheDocument();

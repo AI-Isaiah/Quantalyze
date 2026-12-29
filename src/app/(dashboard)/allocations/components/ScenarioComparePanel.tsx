@@ -15,7 +15,8 @@ import {
   type ScenarioDraft,
 } from "../lib/scenario-state";
 import { sanitizeLeverageMap } from "@/lib/leverage";
-import { holdingEquityContribution } from "@/lib/holding-equity";
+import type { KeyTerminal } from "@/lib/aum-breakdown";
+import { capitalByKeyId } from "@/lib/holding-equity";
 import { parseReturnsUnit } from "@/lib/factsheet/returns-unit";
 import { normalizeDailyReturns } from "@/lib/portfolio-math-utils";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
@@ -93,6 +94,9 @@ export interface ScenarioComparePanelProps {
      */
     bookEntryGateSatisfied?: boolean;
     contributingApiKeyIds?: string[];
+    /** 293 D2 — each key's capital in the allocation, the weights the composer uses. Not
+     *  optional, so the compiler catches a call site that stops passing it. */
+    keyTerminals: KeyTerminal[] | null | undefined;
     /**
      * 188 D-07 — each key's tiny-base days (api_key_id → ISO days), the same field the
      * composer reads. Copied into the compare inputs so every per-key column sits a key
@@ -191,9 +195,8 @@ const NULL_METRICS: ComputedMetrics = {
  * :1710-1718 equityByApiKeyId):
  *   - addedStrategy{Returns,Metadata}Lookup keyed by strategy id (over the union
  *     of every decoded draft's added strategies);
- *   - equityByApiKeyId — per-key equity shares grouped from the live holdings
- *     (the per-key WEIGHT basis; series-space, not a holdings-snapshot engine
- *     input).
+ *   - equityByApiKeyId — each key's capital from the daily compose (the per-key
+ *     WEIGHT basis).
  * No leverage. `fetched` holds the strategies that are not in the payload.
  */
 function deriveCompareInputs(
@@ -237,18 +240,6 @@ function deriveCompareInputs(
     addedStrategyMetadataLookup[id] = f.metadata;
   }
 
-  // P61-BUG-2 — per-key equity shares, grouped by api_key_id. The panel reads
-  // the ONE shared definition (167.1.1.2 D-04): derivative → unrealized_pnl_usd
-  // (value_usd is leveraged NOTIONAL), spot → value_usd. An unreported
-  // derivative P&L is withheld (null) there and its weight stays 0 (`?? 0`),
-  // so no figure on the panel moves (UI-SPEC U-01).
-  const equityByApiKeyId: Record<string, number> = {};
-  for (const h of payload.holdingsSummary) {
-    if (!h.api_key_id) continue;
-    equityByApiKeyId[h.api_key_id] =
-      (equityByApiKeyId[h.api_key_id] ?? 0) + (holdingEquityContribution(h) ?? 0);
-  }
-
   return {
     addedStrategyReturnsLookup,
     addedStrategyMetadataLookup,
@@ -261,7 +252,8 @@ function deriveCompareInputs(
     contributingApiKeyIds: payload.contributingApiKeyIds,
     tinyBaseDaysByApiKeyId: payload.tinyBaseDaysByApiKeyId,
     exchangeByApiKeyId: payload.exchangeByApiKeyId,
-    equityByApiKeyId,
+    // Each key's capital from the daily compose (293 D2), as in the composer.
+    equityByApiKeyId: capitalByKeyId(payload.keyTerminals, payload.holdingsSummary),
     perKeyDailiesGateSatisfied: payload.perKeyDailiesGateSatisfied,
   };
 }
@@ -417,6 +409,21 @@ export function ScenarioComparePanel({
               ? ("failed" as const)
               : ("loading" as const),
           };
+        // 293 (D2): an older row stores no membership. Built on the allocation, it would derive
+        // an empty one while no key's capital is known, and print its added strategies as the
+        // scenario. The composer's rule (`noKeyCapitalKnown`).
+        const noKeyCapitalKnown =
+          payload.keyTerminals === null ||
+          (payload.bookEntryGateSatisfied === false &&
+            (payload.eligibleApiKeyIds ?? []).some(
+              (id) => (payload.perKeyReturnsByApiKeyId?.[id] ?? []).length > 0,
+            ));
+        if (
+          draft.memberKeyIds === undefined &&
+          draft.init_holdings_fingerprint !== "" &&
+          noKeyCapitalKnown
+        )
+          return { name: row.name, metrics: NULL_METRICS };
         // v1.6 MEMBER-02 — normalize UNDERIVED membership at the single
         // per-column compute seam. A codec-decoded upgraded v2/v3 draft (or a
         // round-tripped underived-v4 blob) arrives with `memberKeyIds ===
@@ -446,16 +453,19 @@ export function ScenarioComparePanel({
             liveInputs,
           );
           // The engine's own member set; on the union path it lists a unit with no
-          // returns too, so an empty series counts as left out. Book keys count as in
-          // the composer: only the ones its engine would blend.
+          // returns too, so an empty series counts as left out. A key of the allocation
+          // that has returns and no known capital is out of the blend (293 D2): count it.
           const memberIds = metrics.member_ids;
-          const contributing =
-            liveInputs.contributingApiKeyIds ?? liveInputs.eligibleApiKeyIds ?? [];
+          const contributing = liveInputs.contributingApiKeyIds ?? [];
+          const countsAsMember = (id: string) =>
+            contributing.includes(id) ||
+            ((liveInputs.eligibleApiKeyIds ?? []).includes(id) &&
+              (liveInputs.perKeyReturnsByApiKeyId?.[id] ?? []).length > 0);
           const activeIds = [
             ...activeAddedIds(normalized),
             ...(normalized.memberKeyIds ?? []).filter(
               (id) =>
-                contributing.includes(id) && normalized.toggleByScopeRef[id] !== false,
+                countsAsMember(id) && normalized.toggleByScopeRef[id] !== false,
             ),
           ];
           const leftOutCount = memberIds
@@ -487,9 +497,8 @@ export function ScenarioComparePanel({
 
   // The live-book column — synthetic all-on draft through the SAME engine path.
   // Same crash exposure as the per-selection columns above → same guard.
-  // `liveBook: true` (ship-review RT-1) declares the STRUCTURAL Phase-55
-  // own-book exception: the allocator's own book stays on the union path,
-  // while windowless SAVED columns get the intersection default.
+  // It covers the period its keys share, the rule of a saved scenario without a period of
+  // its own (293 D2), so the columns can be compared.
   const liveBook: ScenarioColumn | null = useMemo(() => {
     if (!includeLiveBook) return null;
     try {
@@ -503,7 +512,6 @@ export function ScenarioComparePanel({
           payload.contributingApiKeyIds ?? [],
         ),
         liveInputs,
-        { liveBook: true },
       );
       return { name: "Live allocation", metrics, periodsPerYear };
     } catch (err) {

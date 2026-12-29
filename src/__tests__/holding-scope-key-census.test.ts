@@ -324,6 +324,12 @@ export const CLASSIFICATION: Classification = {
       symbols: ["holdingsByRef"],
       reason: "holdingsByRef groups the toggle's scope ref to EVERY key's row and keeps them all; summarizeLiveHoldings then classifies each row by its OWN key. The grouping is key-free because the toggle is, the rows are not merged (SC 1 pins two rows per ref).",
     },
+    M3: {
+      count: 1,
+      verdict: "rekeyed",
+      symbols: ["keyCapitalRows"],
+      reason: "One row per API key, its stored capital: the ref is `holding:` plus the api_key_id itself, so two keys cannot share it. It lives only inside one summarizeLiveHoldings call and is never stored or matched to a holding.",
+    },
     M6: {
       count: 1,
       verdict: "parse-only",

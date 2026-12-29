@@ -3393,6 +3393,14 @@ A return after ordinary days without a mark is right as it is: it does span them
 
 **Owner / Trigger:** the next dependency update PR. Trigger: a stable vitest release that contains #12161.
 
+### [293-SCENARIO-NO-ROWS-BOOK] — an allocation whose accounts report no holdings rows cannot start a scenario from itself (booked 2026-12-23)
+
+**Reading.** `hasLiveBook` in `ScenarioComposer.tsx` is "there is a holdings row". An allocator with only a Deribit key has capital and returns and no rows, so "From my allocation" is not offered, and the tab says the accounts hold no open positions. The comparison's live column does show that allocation.
+
+**What closes it.** `hasLiveBook` also true when a key has known capital. That alone is not enough: a saved scenario is recognised as started from the allocation by its holdings fingerprint, and the fingerprint of no rows is the one a blank scenario has. The saved draft needs its own mark for "started from the allocation" first.
+
+**Owner / Trigger:** the next phase that changes how a scenario is saved. Trigger: an allocator whose accounts are all on Deribit.
+
 ## Phase 315 (APPPAGES) — routed items (logged 2026-12-24)
 
 - [ ] **`[315-TABLE-FOCUS-COVERED]` With the keyboard, a focused control in the Strategies, Discovery or Browse table can be covered by a fixed part of the page** (logged 2026-12-24, Phase 315 live check; MEDIUM, user-facing, WCAG 2.2 SC 2.4.11 Focus Not Obscured (Minimum), level AA; owner: unowned; trigger: the next change to `StrategyTable`'s scrolling or fixed columns, or an accessibility review)

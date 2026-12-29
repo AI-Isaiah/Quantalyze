@@ -511,6 +511,35 @@ describe("T_D10 — fetch fires the right URL/body on pre-flight Submit", () => 
     vi.unstubAllGlobals();
   });
 
+  // 293 (D2): the sizes on screen are shares of the allocation's capital. Recorded on the holdings
+  // rows, an allocation of 84,000 on Deribit (no rows) and 16,000 elsewhere stored 8,000 for a 50%
+  // add shown as 50,000. The route refuses the field beside any other kind of change.
+  it.each([
+    ["only added strategies", [VA_DIFF], "allocation_aum"],
+    ["a removal among them", [VA_DIFF, VR_DIFF], undefined],
+  ])("sizes on the allocation's capital: %s", async (_name, diffs, sent) => {
+    const fetchSpy = vi.fn(
+      async (_url: string, _init: { method: string; body: string }) =>
+        new Response(
+          JSON.stringify({ recorded: diffs.length, results: diffs.map((_, index) => ({ index })), errors: [] }),
+          { status: 200, headers: { "content-type": "application/json" } },
+        ),
+    );
+    vi.stubGlobal("fetch", fetchSpy);
+    render(
+      <ScenarioCommitDrawer isOpen onClose={NOOP} diffs={diffs} onSubmitSuccess={NOOP} sizedOnAllocationAum />,
+    );
+    fillRequiredInputs(diffs);
+    fireEvent.click(screen.getByTestId("commit-drawer-submit"));
+    const preflightBtns = screen.getAllByRole("button", { name: /^Submit$/i });
+    fireEvent.click(preflightBtns[preflightBtns.length - 1]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(JSON.parse(fetchSpy.mock.calls[0][1].body).sizing_base).toBe(sent);
+    vi.unstubAllGlobals();
+  });
+
   // B11 / NEW-C18-10: a 409 portfolio_fingerprint_stale response must render the
   // route's reload guidance (NOT a "malformed response" error), must NOT fire
   // onSubmitSuccess, and must disable the in-drawer retry (the frozen draft
@@ -557,6 +586,38 @@ describe("T_D10 — fetch fires the right URL/body on pre-flight Submit", () => 
     // Retry is futile for a stale conflict → the Submit button is disabled.
     expect(screen.getByTestId("commit-drawer-submit")).toBeDisabled();
 
+    vi.unstubAllGlobals();
+  });
+
+  // 293 (D2): the AUM became unavailable after the page loaded. The route keeps "Nothing was
+  // recorded" out of its reason on purpose (a retry of a send that landed), so the drawer must too.
+  it("prints the route's reason when the AUM is not available any more", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(
+        async () =>
+          new Response(
+            JSON.stringify({
+              error: "AUM unavailable",
+              detail: "Your AUM is not available, so this allocation cannot be sized.",
+            }),
+            { status: 422, headers: { "content-type": "application/json" } },
+          ),
+      ),
+    );
+    render(
+      <ScenarioCommitDrawer isOpen onClose={NOOP} diffs={[VA_DIFF]} onSubmitSuccess={NOOP} sizedOnAllocationAum />,
+    );
+    fillRequiredInputs([VA_DIFF]);
+    fireEvent.click(screen.getByTestId("commit-drawer-submit"));
+    const preflightBtns = screen.getAllByRole("button", { name: /^Submit$/i });
+    fireEvent.click(preflightBtns[preflightBtns.length - 1]);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    const banner = screen.getByTestId("commit-drawer-error");
+    expect(banner).toHaveTextContent("Your AUM is not available");
+    expect(banner).not.toHaveTextContent(/malformed|no decisions were recorded/i);
     vi.unstubAllGlobals();
   });
 

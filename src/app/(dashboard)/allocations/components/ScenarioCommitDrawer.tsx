@@ -159,6 +159,12 @@ export interface ScenarioCommitDrawerProps {
    * never lets it outrank a server-verified figure.
    */
   manualAumUsd?: number;
+  /**
+   * 293 (D2): the sizes on screen are shares of the allocation's capital. Sent as `sizing_base`, so
+   * the server records them on its own reading of that capital and not on the holdings rows, which
+   * a Deribit account does not have. The route takes it for added strategies only.
+   */
+  sizedOnAllocationAum?: boolean;
 }
 
 interface SubmitResponse {
@@ -216,6 +222,7 @@ export function ScenarioCommitDrawer({
   strategyNames = {},
   initHoldingsFingerprint = null,
   manualAumUsd,
+  sizedOnAllocationAum = false,
 }: ScenarioCommitDrawerProps) {
   const [state, setState] = useState<SubmitState>({ kind: "idle" });
   // M-0095: keyed by diffKey(d) (stable diff identity), NOT array index, so a
@@ -528,6 +535,8 @@ export function ScenarioCommitDrawer({
           // `client_manual_aum` in the audit trail and never lets it outrank
           // the server-recomputed size (NEW-C18-04).
           ...(manualAumUsd != null && { manual_aum_usd: manualAumUsd }),
+          ...(sizedOnAllocationAum &&
+            diffs.every((d) => d.kind === "voluntary_add") && { sizing_base: "allocation_aum" }),
         }),
         signal: controller.signal,
       });
@@ -614,6 +623,33 @@ export function ScenarioCommitDrawer({
                 body.detail ??
                 body.error ??
                 "Your holdings changed since you started this scenario. Refresh to load the latest holdings, then re-apply your changes.",
+            },
+          ],
+        },
+      });
+      return;
+    }
+
+    // 293 (D2): the allocation's AUM stopped being available after the page loaded. The route
+    // refuses with its reason and no `recorded`.
+    if (
+      res.status === 422 &&
+      raw !== null &&
+      typeof raw === "object" &&
+      (raw as { error?: unknown }).error === "AUM unavailable"
+    ) {
+      if (controller.signal.aborted) return;
+      setState({
+        kind: "failure",
+        failureReason: "generic",
+        response: {
+          recorded: 0,
+          errors: [
+            {
+              index: -1,
+              error:
+                (raw as { detail?: string }).detail ??
+                "Your AUM is not available, so this scenario cannot be sized.",
             },
           ],
         },

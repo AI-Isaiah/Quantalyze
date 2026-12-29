@@ -103,7 +103,7 @@ import type {
 } from "./types";
 import { SUPPORTED_EXCHANGES, type SupportedExchange } from "./utils";
 import { holdingScopeKey } from "./keys";
-import { holdingEquityContribution } from "@/lib/holding-equity";
+import { capitalByKeyId, holdingEquityContribution } from "@/lib/holding-equity";
 import { oneKeyPerAccountDay } from "./holdings-account-day";
 import {
   fetchLatestHoldingsPerKey,
@@ -3696,7 +3696,8 @@ export interface MyAllocationDashboardPayload {
   allocatorEligibleApiKeyIds: string[];
   /**
    * Phase 151 / AUM-04. The subset of `allocatorEligibleApiKeyIds` that has a
-   * non-empty per-key series — i.e. the keys that can actually project. The
+   * non-empty per-key series AND capital in the allocation (293 D2) — i.e. the
+   * keys that can actually project. The
    * partial-book copy ("{N} of {M} keys not yet contributing") is
    * `contributingApiKeyIds.length` of `allocatorEligibleApiKeyIds.length`.
    *
@@ -4036,8 +4037,8 @@ export function emptyLiveBaselineMetrics(
 // curve is never a mixed annualization basis.
 //
 //   D1 — one "strategy" per api_key_id from its csv_daily_returns (date,
-//        daily_return) series; weight = Σ holdingEquityContribution over the
-//        holdings carrying that api_key_id.
+//        daily_return) series; weight = the key's capital from the daily
+//        compose (293 D2, `capitalByKeyId`), never its holdings rows.
 //   D2 — AUM is unchanged: Σ holdingEquityContribution(all holdings). Only
 //        the equity-curve SHAPE + KPIs come from the per-key blend.
 //   D3 — the per-key blend is used IFF EVERY active key has a non-empty
@@ -4079,6 +4080,7 @@ export function liveBaselineMetricsFromPerKeyDailies(
   perKeyReturnsByApiKeyId: Record<string, DailyPoint[]>,
   tinyBaseDaysByApiKeyId: Readonly<Record<string, readonly string[]>> = {},
   exchangeByApiKeyId: Readonly<Record<string, string>> = {},
+  capitalUsdByKeyId: Readonly<Record<string, number>> = capitalByKeyId(undefined, holdingsSummary),
 ): MyAllocationDashboardPayload["liveBaselineMetrics"] {
   // D2: AUM is unchanged — summed from holdings equity contribution, identical
   // to the gate=false emptyDefault branch (`emptyLiveBaselineMetrics`).
@@ -4095,20 +4097,6 @@ export function liveBaselineMetricsFromPerKeyDailies(
     equity: [],
     drawdown: [],
   };
-
-  // D1: per-key WEIGHT = Σ holdingEquityContribution over holdings carrying
-  // that api_key_id. holdingsSummary already carries api_key_id (no new weight
-  // source — same grouping the dashboard already uses).
-  const equityByApiKeyId = new Map<string, number>();
-  for (const h of holdingsSummary) {
-    const keyId = h.api_key_id;
-    if (!keyId) continue;
-    equityByApiKeyId.set(
-      keyId,
-      // A key whose rows are all left out keeps weight 0, as before (D-06).
-      (equityByApiKeyId.get(keyId) ?? 0) + (holdingEquityContribution(h) ?? 0),
-    );
-  }
 
   // Build one StrategyForBuilder per api_key_id whose daily_returns is that
   // key's (date, daily_return) series. Keys with no per-key series cannot
@@ -4129,7 +4117,9 @@ export function liveBaselineMetricsFromPerKeyDailies(
       disclosure_tier: "exploratory",
       strategy_types: [],
       markets: [],
-      start_date: null,
+      // Its first return day, as in the composer's builder: without it the key counts at 0%
+      // with its full weight on the days before it existed.
+      start_date: returns[0].date,
       daily_returns: returns,
       cagr: null,
       sharpe: null,
@@ -4150,15 +4140,14 @@ export function liveBaselineMetricsFromPerKeyDailies(
         : {}),
     });
     selected[apiKeyId] = true;
-    // Clamp negative equity (deeply-losing derivative) to 0 for the weight so
-    // the composite curve isn't distorted by negative-weight slots. A key with
-    // no holdings equity share
-    // (e.g. a connected key holding nothing) gets weight 0, so it contributes
+    // The key's capital (293 D2, `capitalByKeyId`), clamped at 0 so the composite
+    // curve isn't distorted by negative-weight slots. A key with no capital in the
+    // allocation gets weight 0, so it contributes
     // nothing to the WEIGHTED return / equity curve / Sharpe. (Note: a weight-0
     // key is still `selected`, so its series still enters computeScenario's
     // avg_pairwise_correlation → avgRho — avgRho is a correlation across all
     // keys-with-a-series, not weight-filtered.)
-    weights[apiKeyId] = Math.max(0, equityByApiKeyId.get(apiKeyId) ?? 0);
+    weights[apiKeyId] = Math.max(0, capitalUsdByKeyId[apiKeyId] ?? 0);
   }
   if (strategies.length === 0) return emptyDefault;
 
@@ -6246,8 +6235,13 @@ export const getMyAllocationDashboard = cache(
     // source, where SOME-semantics would present a partial blend as the whole
     // live book (Phase 63 ENGINE-04's mixed-basis honesty invariant).
     const allocatorEligibleApiKeyIds = eligibleKeyIds;
+    // 293 (D2): and capital in the allocation. A scenario weighs its keys by capital, so a key
+    // whose capital is not known cannot be in one: at weight 0 it would drop out unsaid, and
+    // with no known capital at all an added strategy would print as the whole blend.
+    const capitalUsdByKeyId = capitalByKeyId(phase07.keyTerminals ?? null, []);
     const contributingApiKeyIds = allocatorEligibleApiKeyIds.filter(
-      (id) => (perKeyReturnsByApiKeyId[id]?.length ?? 0) > 0,
+      (id) =>
+        (perKeyReturnsByApiKeyId[id]?.length ?? 0) > 0 && (capitalUsdByKeyId[id] ?? 0) > 0,
     );
     const bookEntryGateSatisfied = contributingApiKeyIds.length > 0;
     // Phase 167.2.1.1.1 (NAVMTM) plan 10, D-08: the day recorded equity begins for
@@ -6357,6 +6351,7 @@ export const getMyAllocationDashboard = cache(
           // 155.2 G2: the venue decides each leg's risk clock. Built from the key
           // rows already loaded above; no extra read.
           Object.fromEntries(apiKeys.map((k) => [k.id, k.exchange])),
+          capitalUsdByKeyId,
         )
       : emptyLiveBaselineMetrics(phase07.holdingsSummary);
 

@@ -1,5 +1,29 @@
 # Changelog
 
+## [0.133.162.156] - 2026-12-29 — Phase 293 BOOKPERF: a scenario of your allocation weighs each account by its capital
+
+### Root cause
+- A scenario started "From my allocation" weighed each exchange key by its holdings rows. A Deribit key reports none, so it weighed 0 while its row stayed switched on. On the books this was found on, that key held most of the money.
+
+### Fixed
+- **The three places that blend your keys use each key's capital from the daily recompute** (`capitalByKeyId`): the Scenario tab, the scenario comparison and the live strip beside them. It is the level "AUM by strategy" prints. The scenario's size in dollars is the sum of the same capital, so a row's dollars and its notional agree.
+- **A key counts only once its capital is known.** A key with returns and no capital in the allocation is not in the scenario, and the note beside the size counts it. While the history is rebuilt no capital is known: the Scenario tab then does not offer "From my allocation" and says why, instead of showing one added strategy as if it were the whole scenario. A saved scenario of the allocation shows no figure then, in the tab and in the comparison, and cannot be saved or committed until the capital is known: a save would have stored it as a blank one.
+- **"Live allocation" in the scenario comparison covers the period all its accounts share**, as a saved scenario without a period of its own does. It covered the whole record, and with capital weights a day on which only one small old account reports would have counted as the whole allocation. If the accounts share no period, both still cover the whole record.
+- **The comparison says when one of a saved scenario's accounts is left out** because its capital is not known.
+- **An added strategy is recorded on the allocation's AUM.** The commit sized it on the holdings rows, so a 50% add on a 100,000 allocation with 16,000 in holdings rows was recorded as 8,000. It now asks the server to size on the allocation's AUM. The recorded percentage is now the share the row shows. It was the stored weight, which is another number on an ordinary add: one strategy added to an allocation with one account and one holding showed 33.3% and was recorded as 50%. If the AUM has become unavailable since the page loaded, the drawer prints that reason instead of "malformed response".
+- **A strategy that is switched off in a scenario is not recorded as an add on commit.** It was recorded with its stored weight, beside the strategies that are on. With no added strategy switched on, Commit is disabled.
+
+### Tests
+- Every weight, the size, the start day, the unknown-capital rule and the recorded base go red when their fix is taken out. Expected figures are worked out by hand.
+- The recorded adds and the Commit button each go red when the filter for switched-off strategies is taken out.
+
+### Notes
+- Figures of scenarios move for every allocation whose capital differs from its holdings rows, MT5 accounts included.
+- A scenario whose weights were edited by hand before this keeps the stored weights, a Deribit 0 included, until it is reset.
+- An allocation whose only accounts report no holdings rows still cannot start a scenario from itself: a saved one could not be told from a blank one. Booked as `[293-SCENARIO-NO-ROWS-BOOK]`.
+- While a key with capital has no returns yet, the AUM is larger than the size the scenario shows, and so is the recorded size. The size shown is stored beside it.
+- Typing the size by hand still compares it with the holdings rows in the record.
+
 ## [0.133.162.155] - 2026-12-29 — benchmark figures cover the headline's days, S&P 500 figures count every trading session, and a EUR MT5 account counts in the book in USD
 
 Two parts. No migration, no package, and no `TODOS.md` entry is closed.

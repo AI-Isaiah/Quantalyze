@@ -157,12 +157,11 @@ describe("Bridge → composer seam (JOURNEY-01)", () => {
     const draft = defaultDraftFromHoldings(HOLDINGS_2);
     const btcWeightBefore = draft.weightOverrides[REF_BTC];
     expect(btcWeightBefore).toBeCloseTo(0.6, 9);
-    // Phase 63 ENGINE-02 rebase (was: WR-01 `{ liveBook: true }` holdings own-book
+    // Phase 63 ENGINE-02 rebase (was: WR-01 holdings own-book
     // proxy). The holdings else-branch is deleted, so a non-degenerate live-book
     // proxy is now a PER-KEY MEMBERSHIP book: stamp membership = the two eligible
     // keys and the compare engine blends the per-key units (the same series-space
-    // basis the composer projects). `{ liveBook: true }` is no longer needed —
-    // the per-key IF-branch runs on membership alone. The draft-object weight
+    // basis the composer projects). The per-key IF-branch runs on membership alone. The draft-object weight
     // assertions (b)/(c) read holding-ref overrides and are independent of this.
     const bookDraft: ScenarioDraft = { ...draft, memberKeyIds: BOOK_KEYS };
     const baseline = computeMetricsForDraft(bookDraft, liveInputs);

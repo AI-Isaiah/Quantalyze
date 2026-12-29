@@ -1335,6 +1335,31 @@ function p7DerivedV2Row(days: number) {
   };
 }
 
+/** The daily compose of the seeded book: each key at the value of its seeded holdings, plus the
+ *  keys in `without` that report no holdings rows (293 D2). */
+function seedCapital(without: Record<string, number> = {}) {
+  const row = p7DerivedV2Row(2);
+  const levels = new Map<string, number>(Object.entries(without));
+  for (const h of state.allocatorHoldings as Array<{ api_key_id: string; value_usd: number }>) {
+    levels.set(h.api_key_id, (levels.get(h.api_key_id) ?? 0) + h.value_usd);
+  }
+  row.payload.key_terminals = [...levels].map(([api_key_id, level_usd]) => ({
+    api_key_id,
+    level_usd,
+    priced_through: "2026-03-02",
+    reading_day: null,
+    basis: null,
+  }));
+  state.allocatorEquityDerived = [row];
+  // A key whose account is not identified yet keeps the book hidden, and its capital with it.
+  state.apiKeys = state.apiKeys.map((k) => ({
+    venue_account_id: `acct-${String(k.id)}`,
+    account_share_kind: null,
+    account_shared_with_api_key_id: null,
+    ...k,
+  }));
+}
+
 describe("getMyAllocationDashboard — Phase 07 payload extensions", () => {
   beforeEach(resetState);
 
@@ -1799,6 +1824,7 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
 
     const { getMyAllocationDashboard, liveBaselineMetricsFromPerKeyDailies } =
       await import("./queries");
+    seedCapital();
     const result = await getMyAllocationDashboard("user-1");
 
     // The per-key blend computed directly from the per-key series + holdings.
@@ -1821,6 +1847,48 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
     expect(result.liveBaselineMetrics.sharpe).not.toBeNull();
     expect(result.liveBaselineMetrics.ytdTwr).not.toBeNull();
     expect(result.liveBaselineMetrics.equity.length).toBeGreaterThan(0);
+  });
+
+  it("293 D2: a key with no holdings rows weighs its capital in the live baseline", async () => {
+    // key-B is a Deribit key: 13 stored days, no holdings rows, 70,000 of the 100,000. Its
+    // days are +1% and key-A's are -1%, so by hand each day is 0.7% - 0.3% = +0.4%. The
+    // holdings weights gave key-A alone: 0.99^13 - 1.
+    activeKeyA();
+    state.apiKeys.push({ ...state.apiKeys[0], id: "key-B", exchange: "deribit", label: "key-B" });
+    seedHoldingsKeyA(30_000);
+    state.csvDailyReturns = [["key-A", -0.01] as const, ["key-B", 0.01] as const].flatMap(([id, r]) =>
+      ASOF.map((date) => ({ api_key_id: id, allocator_id: "user-1", date, daily_return: r })),
+    );
+    seedCapital({ "key-B": 70_000 });
+
+    const { getMyAllocationDashboard } = await import("./queries");
+    const result = await getMyAllocationDashboard("user-1");
+
+    expect(result.liveBaselineMetrics.ytdTwr!).toBeCloseTo(1.004 ** 13 - 1, 4);
+    expect(result.contributingApiKeyIds).toEqual(["key-A", "key-B"]);
+  });
+
+  it("293 D2: a key with returns and no known capital is not in the scenario's book, and with no capital known there is none", async () => {
+    // At weight 0 the key would leave the blend unsaid, and an added strategy beside only such
+    // keys would print as the whole scenario.
+    activeKeyA();
+    state.apiKeys.push({ ...state.apiKeys[0], id: "key-B", label: "key-B" });
+    seedHoldingsKeyA(30_000);
+    state.csvDailyReturns = ["key-A", "key-B"].flatMap((id) =>
+      ASOF.map((date) => ({ api_key_id: id, allocator_id: "user-1", date, daily_return: 0.01 })),
+    );
+    seedCapital();
+    const { getMyAllocationDashboard } = await import("./queries");
+    const one = await getMyAllocationDashboard("user-1");
+    expect(one.allocatorEligibleApiKeyIds).toEqual(["key-A", "key-B"]);
+    expect(one.contributingApiKeyIds).toEqual(["key-A"]);
+
+    state.allocatorEquityDerived = [];
+    const none = await getMyAllocationDashboard("user-1");
+    expect(none.keyTerminals).toBeNull();
+    expect(none.contributingApiKeyIds).toEqual([]);
+    expect(none.bookEntryGateSatisfied).toBe(false);
+    expect(none.liveBaselineMetrics.ytdTwr).toBeNull();
   });
 
   it("155.2 G2 SSR call site: two mt5 keys give the 252-basis live baseline, not the 365 one", async () => {
@@ -1865,6 +1933,7 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
 
     const { getMyAllocationDashboard, liveBaselineMetricsFromPerKeyDailies } =
       await import("./queries");
+    seedCapital();
     const result = await getMyAllocationDashboard("user-1");
 
     const perKey = {
@@ -1972,6 +2041,7 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
 
     const { getMyAllocationDashboard, liveBaselineMetricsFromPerKeyDailies } =
       await import("./queries");
+    seedCapital();
     const result = await getMyAllocationDashboard("user-1");
 
     // The eligible-only (key-A) blend — what the Overview MUST equal post-fix.
@@ -2097,6 +2167,7 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
 
     const { getMyAllocationDashboard, liveBaselineMetricsFromPerKeyDailies } =
       await import("./queries");
+    seedCapital();
     const result = await getMyAllocationDashboard("user-1");
 
     const aOnly = liveBaselineMetricsFromPerKeyDailies(result.holdingsSummary, {
@@ -2172,6 +2243,7 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
       emptyLiveBaselineMetrics,
       liveBaselineMetricsFromPerKeyDailies,
     } = await import("./queries");
+    seedCapital();
     const result = await getMyAllocationDashboard("user-1");
 
     // ─────────────────────────────────────────────────────────────────────
@@ -2323,6 +2395,7 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
       getMyAllocationDashboard,
       liveBaselineMetricsFromPerKeyDailies,
     } = await import("./queries");
+    seedCapital();
     const result = await getMyAllocationDashboard("user-1");
 
     // The gate's eligible set is {key-A} (key-B is revoked → excluded, matching
@@ -2400,6 +2473,7 @@ describe("getMyAllocationDashboard — Phase 36 per-key repoint (D1/D2/D3)", () 
 
     const { getMyAllocationDashboard, liveBaselineMetricsFromPerKeyDailies } =
       await import("./queries");
+    seedCapital();
     const result = await getMyAllocationDashboard("user-1");
 
     // liveBaselineMetrics is STILL the per-key blend (Phase 36 invariant held):
@@ -4515,6 +4589,8 @@ function seedSeriesFor(apiKeyIds: string[]) {
       daily_return: i % 2 === 0 ? 0.01 : -0.005,
     })),
   );
+  // Every key holds capital, so what is in the book is the rule under test and nothing else.
+  seedCapital(Object.fromEntries(state.apiKeys.map((k) => [k.id, 10_000])));
 }
 
 describe("getMyAllocationDashboard — every eligible key, linked or not, is in the owner's allocator book (D-01, founder 2026-10-31; was Phase 151 AUM-04)", () => {
@@ -4732,6 +4808,7 @@ describe("getMyAllocationDashboard — every eligible key, linked or not, is in 
       emptyLiveBaselineMetrics,
       liveBaselineMetricsFromPerKeyDailies,
     } = await import("./queries");
+    seedCapital();
     const result = await getMyAllocationDashboard("user-1");
 
     // (1) Pre-condition: this is the fixture where the two gates DISAGREE —
@@ -6839,7 +6916,8 @@ describe("getMyAllocationDashboard - the live baseline sits a key out of its tin
       ...aSeries.map((p) => ({ api_key_id: "key-a", allocator_id: "user-1", date: p.date, daily_return: p.value })),
       ...bSeries.map((p) => ({ api_key_id: "key-b", allocator_id: "user-1", date: p.date, daily_return: p.value })),
     ];
-    state.allocatorEquityDerived = [derivedRow(true), ...keyInputs];
+    seedCapital();
+    state.allocatorEquityDerived.push(...keyInputs);
   }
   async function read() {
     const { getMyAllocationDashboard } = await import("./queries");
