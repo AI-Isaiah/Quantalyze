@@ -6158,6 +6158,49 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     );
   }
 
+  // 293 (D2): key-B reports no holdings rows, as every Deribit key does, and holds 70% of
+  // the capital. By hand each day is 0.7 * 1% - 0.3 * 1% = +0.4%, over 14 days. The
+  // holdings weights gave key-B 0 and the blend was key-A alone, -1% a day.
+  it("weighs a key by its capital in the allocation, also when it reports no holdings rows", () => {
+    const flat = (value: number) => PK_DATES.map((date) => ({ date, value }));
+    const terminal = (apiKeyId: string, levelUsd: number) => ({
+      apiKeyId,
+      levelUsd,
+      pricedThrough: "2026-02-14",
+      readingDay: "2026-02-14",
+      basis: "account_equity" as const,
+    });
+    renderPerKey(
+      makePerKeyPayload({
+        holdingsSummary: [PK_HOLDING_A],
+        perKeyReturnsByApiKeyId: { "key-A": flat(-0.01), "key-B": flat(0.01) },
+        keyTerminals: [terminal("key-A", 30_000), terminal("key-B", 70_000)],
+      }),
+    );
+    expect(lastKpiScenarioMetrics()?.twr).toBeCloseTo(1.004 ** 14 - 1, 6);
+    // The size is the same dollars: 30,000 + 70,000, not key-A's holdings alone.
+    expect(screen.getByTestId("scenario-aum-input")).toHaveValue(100_000);
+  });
+
+  // While the history is rebuilt no key's capital is known. The payload then has no
+  // contributing key, so the scenario of the allocation is not offered and the reason is said.
+  it("does not offer a scenario of the allocation while the capital is not known, and says why", () => {
+    renderPerKey(
+      makePerKeyPayload({
+        holdingsSummary: [PK_HOLDING_A],
+        keyTerminals: null,
+        contributingApiKeyIds: [],
+        bookEntryGateSatisfied: false,
+        equityHistoryState: "rebuilding",
+        equityHistoryRebuildReason: "derivation_rejected",
+      }),
+    );
+    expect(screen.queryByRole("radio", { name: "From my allocation" })).toBeNull();
+    expect(screen.getByTestId("scenario-ownbook-rebuilding").textContent).not.toBe("");
+    expect(screen.queryByTestId("scenario-constituent-fallback")).toBeNull();
+    expect(screen.queryByText(/no live capital connected/)).toBeNull();
+  });
+
   // -------------------------------------------------------------------------
   // CONSTIT-01 — per-key sources render as uniform constituent rows in the ONE
   // unified list (no separate "Data sources" section / group).
@@ -6218,7 +6261,7 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
   // -------------------------------------------------------------------------
   it("DSRC-02 book mode + D3 gate NOT satisfied → no per-key rows, InfoBanner fallback note (NOT role=alert)", () => {
     renderPerKey(
-      makePerKeyPayload({ perKeyDailiesGateSatisfied: false }),
+      makePerKeyPayload({ perKeyDailiesGateSatisfied: false, perKeyReturnsByApiKeyId: {} }),
     );
     expect(
       screen.queryAllByTestId("scenario-constituent-perkey"),
@@ -6239,7 +6282,7 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
   // rows used (`{Exchange} — {nickname}`), and the shipped "One or more connected
   // keys" wording is gone.
   it("the per-source fallback names the eligible keys that have no per-key series and ends on the named wait (199-15)", () => {
-    renderPerKey(makePerKeyPayload({ perKeyDailiesGateSatisfied: false }));
+    renderPerKey(makePerKeyPayload({ perKeyDailiesGateSatisfied: false, perKeyReturnsByApiKeyId: {} }));
     const fallback = screen.getByTestId("scenario-constituent-fallback");
     const line = fallback.querySelector('[data-degrade-id="scenario.per-source-fallback"]');
     expect(line).not.toBeNull();
@@ -6257,6 +6300,7 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     renderPerKey(
       makePerKeyPayload({
         perKeyDailiesGateSatisfied: false,
+        perKeyReturnsByApiKeyId: {},
         eligibleApiKeyIds: ["key-A"],
       }),
     );
@@ -11478,6 +11522,180 @@ describe("ScenarioComposer — MEMBER-04 membership stamping + reopen derive + i
     expect(savedDraft(fetchMock).memberKeyIds).toEqual([]);
   });
 
+  // 293 (D2): the saved scenario is the allocation plus one strategy. With no key's capital
+  // known only the strategy is left, and its own figures are not the scenario's.
+  it.each([
+    ["the capital is not known", null, false],
+    ["the capital is known (the same scenario prints and saves)", undefined, true],
+  ])("a saved scenario of the allocation with an added strategy: %s", (_name, keyTerminals, shown) => {
+    const STRAT = "bbbbbbbb-1111-2222-3333-444444444444";
+    renderM4(
+      m4Payload({
+        strategies: [
+          { strategy: { id: STRAT, disclosure_tier: "verified", strategy_analytics: { daily_returns: M4_SERIES_A } } },
+        ] as unknown as MyAllocationDashboardPayload["strategies"],
+        ...(shown
+          ? {}
+          : {
+              keyTerminals,
+              contributingApiKeyIds: [],
+              bookEntryGateSatisfied: false,
+              equityHistoryState: "rebuilding",
+              equityHistoryRebuildReason: "derivation_rejected",
+            }),
+      }),
+    );
+    act(() => {
+      registeredOpen!({
+        id: "book-plus-one",
+        name: "Book plus one",
+        draft: {
+          ...defaultDraftFromHoldings(M4_HOLDINGS),
+          memberKeyIds: ["key-A", "key-B"],
+          addedStrategies: [
+            { id: STRAT as never, name: "Added", markets: ["binance"], strategy_types: ["momentum"] },
+          ],
+          weightOverrides: { [STRAT]: 0.5 },
+        },
+      });
+    });
+    const twr = vi.mocked(KpiStrip).mock.calls.at(-1)?.[0]?.scenarioMetrics?.twr ?? null;
+    expect(twr !== null).toBe(shown);
+    for (const name of [/Update scenario/i, /Save as new scenario/i]) {
+      expect((screen.getByRole("button", { name }) as HTMLButtonElement).disabled).toBe(!shown);
+    }
+    expect(screen.queryByTestId("scenario-capital-unknown") !== null).toBe(!shown);
+    if (!shown) {
+      expect(screen.getByTestId("scenario-capital-unknown").textContent).toContain("built on your allocation");
+      expect(screen.getByTestId("scenario-footer-commit")).toBeDisabled();
+    }
+  });
+
+  // 293 (D2): stored as key-A 0.3, key-B 0.4 and the strategy 0.3. The daily compose has no
+  // capital for key-B, so the blend is key-A and the strategy: by hand 0.3 / 0.6 = half each.
+  // The row says 0.5; the commit used to record the stored 0.3.
+  it("the commit records the share the row shows when a key of the scenario has no known capital", () => {
+    const STRAT = "bbbbbbbb-1111-2222-3333-444444444444";
+    renderM4(
+      m4Payload({
+        strategies: [
+          { strategy: { id: STRAT, disclosure_tier: "verified", strategy_analytics: { daily_returns: M4_SERIES_A } } },
+        ] as unknown as MyAllocationDashboardPayload["strategies"],
+        contributingApiKeyIds: ["key-A"],
+      }),
+    );
+    act(() => {
+      registeredOpen!({
+        id: "book-plus-one",
+        name: "Book plus one",
+        draft: {
+          ...defaultDraftFromHoldings(M4_HOLDINGS),
+          memberKeyIds: ["key-A", "key-B"],
+          addedStrategies: [
+            { id: STRAT as never, name: "Added", markets: ["binance"], strategy_types: ["momentum"] },
+          ],
+          weightOverrides: { "key-A": 0.3, "key-B": 0.4, [STRAT]: 0.3 },
+        },
+      });
+    });
+    expect(Number((document.getElementById(`weight-${STRAT}`) as HTMLInputElement).value)).toBeCloseTo(0.5, 3);
+    fireEvent.click(screen.getByTestId("scenario-footer-commit"));
+    const drawer = vi.mocked(ScenarioCommitDrawer).mock.calls.at(-1)![0];
+    const [diff] = drawer.diffs as Array<{ size_at_decision_usd: number }>;
+    expect(diff.size_at_decision_usd / drawer.scenarioAum!).toBeCloseTo(0.5, 6);
+  });
+
+  const NO_CAPITAL: Partial<MyAllocationDashboardPayload> = {
+    keyTerminals: null,
+    contributingApiKeyIds: [],
+    bookEntryGateSatisfied: false,
+    equityHistoryState: "rebuilding",
+    equityHistoryRebuildReason: "derivation_rejected",
+  };
+  const savedRow = (memberKeyIds: string[] | undefined) => ({
+    id: "row",
+    name: "Row",
+    draft: { ...defaultDraftFromHoldings(M4_HOLDINGS), memberKeyIds },
+  });
+
+  it.each([
+    ["a stored membership", ["key-A", "key-B"]],
+    ["no stored membership (an older row)", undefined],
+  ])("when the capital comes back without a reload, an Update keeps the keys: %s", async (_name, members) => {
+    const fetchMock = okSave();
+    vi.stubGlobal("fetch", fetchMock);
+    const at = (overrides: object) => (
+      <ScenarioComposer
+        payload={m4Payload(overrides)}
+        allocatorId={ALLOCATOR_A}
+        allocatorMandate={null}
+        onRegisterOpen={(open) => {
+          registeredOpen = open as typeof registeredOpen;
+        }}
+      />
+    );
+    const { rerender } = render(at(NO_CAPITAL));
+    act(() => registeredOpen!(savedRow(members)));
+    expect(screen.getByRole("button", { name: /Update scenario/i })).toBeDisabled();
+    rerender(at({}));
+    expect(screen.getAllByTestId("scenario-constituent-perkey")).toHaveLength(2);
+    fireEvent.click(screen.getByRole("button", { name: /Update scenario/i }));
+    await waitFor(() => expect(saveCalls(fetchMock)).toHaveLength(1));
+    expect(savedDraft(fetchMock).memberKeyIds).toEqual(["key-A", "key-B"]);
+  });
+
+  it("holds a scenario saved in this session when the capital goes missing afterwards", async () => {
+    // The save answers with an id, so the next save is an Update of the stored row.
+    const fetchMock = vi.fn(async () => new Response(JSON.stringify({ id: "new-row", name: "Mine" }), { status: 200 }));
+    vi.stubGlobal("fetch", fetchMock);
+    const at = (overrides: Partial<MyAllocationDashboardPayload>) => (
+      <ScenarioComposer payload={m4Payload(overrides)} allocatorId={ALLOCATOR_A} allocatorMandate={null} />
+    );
+    const { rerender } = render(at({}));
+    await saveNew("Mine", fetchMock);
+    expect(await screen.findByRole("button", { name: /Update scenario/i })).toBeEnabled();
+    rerender(at(NO_CAPITAL));
+    expect(screen.getByRole("button", { name: /Update scenario/i })).toBeDisabled();
+  });
+
+  it("holds a scenario of the allocation when levels are stored but none of its keys has one", () => {
+    renderM4(
+      m4Payload({
+        keyTerminals: [
+          { apiKeyId: "key-gone", levelUsd: 5_000, pricedThrough: "2026-03-01", readingDay: "2026-03-01", basis: "account_equity" },
+        ],
+        contributingApiKeyIds: [],
+        bookEntryGateSatisfied: false,
+      }),
+    );
+    act(() => registeredOpen!(savedRow(["key-A"])));
+    expect(screen.getByRole("button", { name: /Save as new scenario/i })).toBeDisabled();
+  });
+
+  // "Blank slate" on a clean allocation draft keeps the allocation's fingerprint, so an empty
+  // stored membership is what says the row is blank.
+  it("does not hold a saved blank scenario", () => {
+    renderM4(m4Payload(NO_CAPITAL));
+    act(() => registeredOpen!(savedRow([])));
+    expect(screen.getByRole("button", { name: /Update scenario/i })).toBeEnabled();
+    expect(screen.queryByText(/built on your allocation/)).toBeNull();
+  });
+
+  it("says that the capital is missing when the keys have returns and the history is ready", () => {
+    renderM4(
+      m4Payload({
+        keyTerminals: null,
+        contributingApiKeyIds: [],
+        bookEntryGateSatisfied: false,
+        perKeyDailiesGateSatisfied: false,
+        equityHistoryState: "ready",
+      }),
+    );
+    expect(screen.queryByRole("radio", { name: "From my allocation" })).toBeNull();
+    expect(screen.getByTestId("scenario-capital-unknown").textContent).toContain("known capital");
+    expect(screen.queryByTestId("scenario-constituent-fallback")).toBeNull();
+  });
+
   // --- (3) INELIGIBLE DISCLOSURE ------------------------------------------
 
   it("REOPEN ineligible: reopening a v4 draft with a persisted member no longer eligible SHOWS the membership provenance note (never silent)", () => {
@@ -13124,7 +13342,7 @@ describe("ScenarioComposer — AUM-04 split book-entry gate (partial book)", () 
   /** The UI-SPEC copy template, typed out here rather than imported — an oracle
    *  that reads the source's own string would pass against any string. */
   const PARTIAL_NOTE_COPY =
-    "2 of 4 keys not yet contributing — no per-key history yet.";
+    "2 of 4 keys not yet contributing — no per-key history or no capital in your allocation yet.";
 
   it("AUM-04 Test 5: only CONTRIBUTING keys get a toggle row — a non-contributing key renders no dead 0.000 row (Pitfall 4)", () => {
     const { payload } = partialBook({
@@ -13654,12 +13872,12 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     expect(aumInput().value).toBe("460000");
     expect(drawerAum()).toBe(460_000);
     // No divergence yet → no override note.
-    expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+    expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
 
     setAum("500000");
     expect(drawerAum()).toBe(500_000);
     expect(
-      screen.getByText("Overrides live-holdings total $460,000."),
+      screen.getByText("Overrides modelled equity $460,000."),
     ).toBeInTheDocument();
 
     // A holdings VALUE refresh (same symbol/venue/type set → SAME fingerprint,
@@ -13697,7 +13915,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     fireEvent.blur(el);
 
     // (a) No override note — the composer still considers the AUM derived.
-    expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+    expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
     // (b) No manual value reaches the commit drawer, so the commit body (and
     // with it the idempotency request_hash) is unchanged for this caller.
     expect(
@@ -13729,7 +13947,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     setAum("500000");
     expect(drawerAum()).toBe(500_000);
     expect(
-      screen.getByText("Overrides live-holdings total $460,000."),
+      screen.getByText("Overrides modelled equity $460,000."),
     ).toBeInTheDocument();
 
     // Blurring the SAME committed value again changes nothing (and must not
@@ -13739,7 +13957,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     fireEvent.blur(el);
     expect(drawerAum()).toBe(500_000);
     expect(
-      screen.getByText("Overrides live-holdings total $460,000."),
+      screen.getByText("Overrides modelled equity $460,000."),
     ).toBeInTheDocument();
   });
 
@@ -13781,7 +13999,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     // BLUR IS NEVER AN EDIT. No keystroke behind a blur ⇒ the DERIVED size is
     // never converted into a persisted manual OVERRIDE. The harm it prevents is
     // not cosmetic: an override freezes the scenario against later custody
-    // syncs, raises the "Overrides live-holdings total" note for an override
+    // syncs, raises the "Overrides modelled equity" note for an override
     // nobody made, and puts `manual_aum_usd` on the commit body — changing the
     // request bytes and therefore the idempotency `request_hash` for a caller
     // the design deliberately left unchanged (T-151-21).
@@ -13810,7 +14028,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     fireEvent.blur(el);
 
     // Still derived — no override note, no manual value on the wire.
-    expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+    expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
     expect(manualAumOnWire()).toBeUndefined();
 
     // (b) BEHAVIOURAL PROOF: the AUM still TRACKS custody. A frozen override
@@ -13847,7 +14065,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     fireEvent.focus(reseeded);
     fireEvent.blur(reseeded);
     expect(manualAumOnWire()).toBeUndefined();
-    expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+    expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
     // …and the size is still the PRECISE derived sum, not the 79926 on screen.
     expect(drawerAum()).toBeCloseTo(79_926.2152462, 6);
     expect(drawerAum()).not.toBe(79_926);
@@ -13919,7 +14137,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
     setAum("50000");
     expect(drawerAum()).toBe(50_000);
     expect(
-      screen.getByText(/Overrides live-holdings total/i),
+      screen.getByText(/Overrides modelled equity/i),
     ).toBeInTheDocument();
     // A manual value also displays whole.
     expect(aumInput().value).toBe("50000");
@@ -13936,7 +14154,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
   // full WR-04 harm reached by a second door:
   //   • the derived size freezes (a later custody sync no longer moves it),
   //   • it freezes QUANTIZED — 39963.1076231 becomes the displayed 39963,
-  //   • "Overrides live-holdings total" appears for an override nobody made,
+  //   • "Overrides modelled equity" appears for an override nobody made,
   //   • `manual_aum_usd` joins the commit body, moving the idempotency
   //     `request_hash` for a caller T-151-21 deliberately left unchanged.
   //
@@ -14092,7 +14310,7 @@ describe("ScenarioComposer — AUM-01 Scenario AUM input", () => {
       seed(corrupt);
       expect(aumInput().value).toBe("460000");
       expect(drawerAum()).toBe(460_000);
-      expect(screen.queryByText(/Overrides live-holdings total/i)).toBeNull();
+      expect(screen.queryByText(/Overrides modelled equity/i)).toBeNull();
     }
   });
 
@@ -14386,6 +14604,25 @@ describe("ScenarioComposer — AUM-01 per-strategy dollar input", () => {
     // The founder's sentence is UNCHANGED and is the load-bearing half: the
     // number the audit trail records is the number typed.
     expect(committedSizes()[D_A]).toBe(500_000);
+  });
+
+  // A commit writes one recorded add per strategy. One that is switched off is not in the
+  // scenario, so recording it would state an allocation nobody made.
+  it("a strategy that is switched off is not recorded as an add, and alone it cannot be committed", () => {
+    renderUsd(blankSlatePayload());
+    add(D_A, "Dollar Strat A");
+    add(D_B, "Dollar Strat B");
+    setAum("1000000");
+    const commit = screen.getByTestId("scenario-footer-commit") as HTMLButtonElement;
+    const off = (name: RegExp) => fireEvent.click(screen.getByRole("switch", { name }));
+
+    expect(Object.keys(committedSizes()).sort()).toEqual([D_A, D_B].sort());
+    off(/Dollar Strat B/);
+    // Strategy A is the whole scenario now, so it is recorded with the whole size.
+    expect(committedSizes()).toEqual({ [D_A]: 1_000_000 });
+    expect(commit.disabled).toBe(false);
+    off(/Dollar Strat A/);
+    expect(commit.disabled).toBe(true);
   });
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -16764,7 +17001,7 @@ describe("ScenarioComposer — review round 2: partial-book dollars (F2/F4/F5)",
     // Typed out, not imported: an oracle that reads the source's own string
     // would pass against any string.
     expect(note.textContent).toBe(
-      "Models 2 of 4 keys — the ones with a return series.",
+      "Models 2 of 4 keys — the ones with a return series and capital in your allocation.",
     );
     // Steady-state disclosure, matching the sibling partial-book note's voice:
     // muted, never amber, never an alert.
@@ -17396,7 +17633,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("75000");
     const note = screen.getByTestId("scenario-aum-override-note");
     expect(note.textContent).toBe(
-      "Overrides live-holdings total $50,000, which includes $12,345 from keys needing attention.",
+      "Overrides modelled equity $50,000, which includes $12,345 from keys needing attention.",
     );
     // D-08: exactly ONE marker for the one number, and it is the nested one.
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
@@ -17419,7 +17656,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     commitAum("75000");
 
     expect(screen.getByTestId("scenario-aum-override-note").textContent).toBe(
-      "Overrides live-holdings total $50,000.",
+      "Overrides modelled equity $50,000.",
     );
     expect(screen.queryByTestId("scenario-aum-untrusted-note")).toBeNull();
   });
@@ -17560,7 +17797,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("");
     const hint = screen.getByTestId("scenario-aum-required-note");
     expect(hint.textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention.",
+      "Required to size and commit. The modelled equity is -$4,000, which includes $1,000 from keys needing attention.",
     );
     // D-08: ONE marker, nested in the hint as a clause on the total it names.
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
@@ -17574,7 +17811,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(markers[0].hasAttribute("class")).toBe(false);
     // The blank field's accessible description is the hint that explains it.
     expect(aumField()).toHaveAccessibleDescription(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention.",
+      "Required to size and commit. The modelled equity is -$4,000, which includes $1,000 from keys needing attention.",
     );
   });
 
@@ -17820,7 +18057,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     commitAum("75000");
     expect(screen.getByTestId("scenario-aum-override-note").textContent).toBe(
-      "Overrides live-holdings total $50,000, which includes $12,345 from keys needing attention. 1 derivative without reported P&L left out.",
+      "Overrides modelled equity $50,000, which includes $12,345 from keys needing attention. 1 derivative without reported P&L left out.",
     );
     expect(screen.getAllByTestId("scenario-aum-untrusted-note")).toHaveLength(1);
     expect(screen.getAllByTestId("scenario-aum-pnl-missing-note")).toHaveLength(1);
@@ -18127,7 +18364,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     const note = screen.getByTestId("scenario-aum-override-note");
     expect(note.textContent).toBe(
-      "Overrides live-holdings total $50,000. 1 derivative without reported P&L left out.",
+      "Overrides modelled equity $50,000. 1 derivative without reported P&L left out.",
     );
     const nested = screen.getAllByTestId(MISSING_ID);
     expect(nested).toHaveLength(1);
@@ -18137,7 +18374,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     // The override note is already the field's description; the sentence is inside it.
     expect(aumField().getAttribute("aria-describedby")).toBe("scenario-aum-override-note");
     expect(aumField()).toHaveAccessibleDescription(
-      "Overrides live-holdings total $50,000. 1 derivative without reported P&L left out.",
+      "Overrides modelled equity $50,000. 1 derivative without reported P&L left out.",
     );
   });
 
@@ -18149,7 +18386,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("");
     const hint = screen.getByTestId("scenario-aum-required-note");
     expect(hint.textContent).toBe(
-      "Required to size and commit. The live-holdings total is $0. 3 derivatives without reported P&L left out.",
+      "Required to size and commit. The modelled equity is $0. 3 derivatives without reported P&L left out.",
     );
     const nested = screen.getAllByTestId(MISSING_ID);
     expect(nested).toHaveLength(1);
@@ -18157,7 +18394,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(nested[0].hasAttribute("class")).toBe(false);
     expect(aumField().getAttribute("aria-describedby")).toBe("scenario-aum-required-note");
     expect(aumField()).toHaveAccessibleDescription(
-      "Required to size and commit. The live-holdings total is $0. 3 derivatives without reported P&L left out.",
+      "Required to size and commit. The modelled equity is $0. 3 derivatives without reported P&L left out.",
     );
   });
 
@@ -18175,7 +18412,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     expect(aumField().value).toBe("");
     expect(screen.getByTestId("scenario-aum-required-note").textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$4,000, which includes $1,000 from keys needing attention. 1 derivative without reported P&L left out.",
+      "Required to size and commit. The modelled equity is -$4,000, which includes $1,000 from keys needing attention. 1 derivative without reported P&L left out.",
     );
     expect(screen.getAllByTestId(MISSING_ID)).toHaveLength(1);
     expect(screen.getAllByTestId("scenario-aum-untrusted-note")).toHaveLength(1);
@@ -18375,7 +18612,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     const note = screen.getByTestId("scenario-aum-override-note");
     expect(note.textContent).toBe(
-      "Overrides live-holdings total $39,963. 1 holding without a price left out.",
+      "Overrides modelled equity $39,963. 1 holding without a price left out.",
     );
     const nested = screen.getAllByTestId(GAP_ID);
     expect(nested).toHaveLength(1);
@@ -18384,7 +18621,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(nested[0].hasAttribute("id")).toBe(false);
     expect(aumField().getAttribute("aria-describedby")).toBe("scenario-aum-override-note");
     expect(aumField()).toHaveAccessibleDescription(
-      "Overrides live-holdings total $39,963. 1 holding without a price left out.",
+      "Overrides modelled equity $39,963. 1 holding without a price left out.",
     );
   });
 
@@ -18399,7 +18636,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("");
     const hint = screen.getByTestId("scenario-aum-required-note");
     expect(hint.textContent).toBe(
-      "Required to size and commit. The live-holdings total is $0. 2 holdings without a price left out.",
+      "Required to size and commit. The modelled equity is $0. 2 holdings without a price left out.",
     );
     const nested = screen.getAllByTestId(GAP_ID);
     expect(nested).toHaveLength(1);
@@ -18409,7 +18646,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(screen.queryByTestId(MISSING_ID)).toBeNull();
     expect(aumField().getAttribute("aria-describedby")).toBe("scenario-aum-required-note");
     expect(aumField()).toHaveAccessibleDescription(
-      "Required to size and commit. The live-holdings total is $0. 2 holdings without a price left out.",
+      "Required to size and commit. The modelled equity is $0. 2 holdings without a price left out.",
     );
   });
 
@@ -18522,7 +18759,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     // State B: the field shows the allocator's own number, and the note that
     // qualifies it (and carries the nested clause) is the description.
     expect(aumField()).toHaveAccessibleDescription(
-      "Overrides live-holdings total $50,000, which includes $12,345 from keys needing attention.",
+      "Overrides modelled equity $50,000, which includes $12,345 from keys needing attention.",
     );
   });
 
@@ -18532,7 +18769,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
 
     commitAum("75000");
     expect(aumField()).toHaveAccessibleDescription(
-      "Overrides live-holdings total $50,000.",
+      "Overrides modelled equity $50,000.",
     );
   });
 
@@ -18644,7 +18881,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     expect(aumField().value).toBe("75000");
     const note = screen.getByTestId("scenario-aum-override-note");
     expect(note.textContent).toBe(
-      "Overrides live-holdings total $50,000, which excludes $8,000 from keys needing attention.",
+      "Overrides modelled equity $50,000, which excludes $8,000 from keys needing attention.",
     );
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
     expect(markers).toHaveLength(1);
@@ -18663,7 +18900,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     commitAum("75000");
 
     expect(screen.getByTestId("scenario-aum-override-note").textContent).toBe(
-      "Overrides live-holdings total $50,000, which includes $12,345 and excludes $8,000 from keys needing attention.",
+      "Overrides modelled equity $50,000, which includes $12,345 and excludes $8,000 from keys needing attention.",
     );
     const markers = screen.getAllByTestId("scenario-aum-untrusted-note");
     expect(markers).toHaveLength(1);
@@ -18734,7 +18971,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     // Non-vacuity: before the commit the live total is named in the hint
     // (State C), and the excludes clause is there.
     expect(screen.getByTestId("scenario-aum-required-note").textContent).toBe(
-      "Required to size and commit. The live-holdings total is -$5,000, which excludes $8,000 from keys needing attention.",
+      "Required to size and commit. The modelled equity is -$5,000, which excludes $8,000 from keys needing attention.",
     );
     commitAum("75000");
     expect(atManualAumOnWire()).toBe(75_000);
@@ -18812,7 +19049,7 @@ describe("ScenarioComposer — AUMTRUST (Phase 167.1)", () => {
     commitAum("75000");
 
     expect(screen.getByTestId("scenario-aum-override-note").textContent).toBe(
-      "Overrides live-holdings total $50,000, which includes $12,345 from keys needing attention, and excludes $4,444 from keys with an unknown sync status.",
+      "Overrides modelled equity $50,000, which includes $12,345 from keys needing attention, and excludes $4,444 from keys with an unknown sync status.",
     );
     expect(screen.getAllByTestId("scenario-aum-untrusted-note")).toHaveLength(1);
   });

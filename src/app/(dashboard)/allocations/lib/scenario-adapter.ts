@@ -137,8 +137,8 @@ function buildAddedUnits(
  * @param perKeyReturnsByApiKeyId  api_key_id → that key's DailyPoint[] series
  *   (already grouped at SSR by `buildPerKeyReturnsByApiKeyId`). Keys with an
  *   empty/absent series are skipped entirely.
- * @param equityByApiKeyId  api_key_id → that key's current equity share (Σ
- *   `holdingEquityContribution` over the key's holdings, D2). Negative shares
+ * @param equityByApiKeyId  api_key_id → that key's capital in USD
+ *   (`capitalByKeyId`, 293 D2). Negative values
  *   are clamped to 0; a missing entry defaults to 0.
  * @param labelById  api_key_id → the key's display label
  *   (`<Exchange> — <nickname or masked tail>`, built by the caller from

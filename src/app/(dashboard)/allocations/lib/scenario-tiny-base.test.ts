@@ -112,7 +112,6 @@ describe("computeMetricsForDraft - every per-key column sits a key out of its ti
     const col = computeMetricsForDraft(
       buildLiveBookDraft(true, ["key-a", "key-b"]),
       inputs(true),
-      { liveBook: true },
     );
     const ssr = liveBaselineMetricsFromPerKeyDailies(holdings, returns, lists);
 
@@ -127,7 +126,6 @@ describe("computeMetricsForDraft - every per-key column sits a key out of its ti
     const without = computeMetricsForDraft(
       buildLiveBookDraft(true, ["key-a", "key-b"]),
       inputs(false),
-      { liveBook: true },
     );
     expect(without.twr).not.toBe(col.twr);
   });

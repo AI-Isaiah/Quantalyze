@@ -177,11 +177,12 @@ import {
   buildPerKeyStrategyForBuilderSet,
   mergeAddedIntoPerKeySet,
 } from "../lib/scenario-adapter";
+import { capitalByKeyId } from "@/lib/holding-equity";
 import {
   buildKeyTrustClause,
   capitalizeFirst,
-  holdingEquityContributionLocal,
   holdingsByRef,
+  keyCapitalRows,
   keyStateMapsOf,
   pnlMissingSentence,
   priceGapSentence,
@@ -1062,6 +1063,17 @@ export function ScenarioComposer({
   //   Root cause: an owner-manager's ~$460k book (8 keys, 6 strategy-linked)
   //   pinned the old gate FALSE, so blank slate was FORCED, not chosen.
   const canEnterBook = hasLiveBook && (payload.bookEntryGateSatisfied ?? false);
+  // 293 (D2): the capital of the keys is not known, so there is a book but no scenario of it.
+  const bookCapitalUnknown = hasLiveBook && payload.keyTerminals === null;
+  // 293 (D2): keys with returns and none with known capital. That, not a missing history, is why
+  // "From my allocation" is not offered; while the history is rebuilt its own line says it.
+  const capitalIsWhatIsMissing =
+    hasLiveBook &&
+    !(payload.bookEntryGateSatisfied ?? false) &&
+    (payload.allocatorEligibleApiKeyIds ?? payload.eligibleApiKeyIds ?? []).some(
+      (id) => (payload.perKeyReturnsByApiKeyId?.[id] ?? []).length > 0,
+    );
+  const noKeyCapitalKnown = bookCapitalUnknown || capitalIsWhatIsMissing;
   // Pitfall 5 (recorded asymmetry) — ⛔ SUPERSEDED by review round 2 F2. It read:
   // "AUM is CUSTODY — the holdings of every active key, manager-side included —
   // while this gate is MODELLING CAPABILITY (allocator keys that have a per-key
@@ -1985,7 +1997,8 @@ export function ScenarioComposer({
       // keys per-key. The derive must name what the engine actually blends, or
       // the reopened draft describes a portfolio it does not model.
       const hydratedValue =
-        decoded.value.memberKeyIds === undefined
+        // 293 (D2): with no capital known the derive would say "blank"; left for a later open.
+        decoded.value.memberKeyIds === undefined && !noKeyCapitalKnown
           ? setMemberKeyIds(
               decoded.value,
               deriveMembershipFromGate(
@@ -2183,6 +2196,7 @@ export function ScenarioComposer({
       holdingsSummary,
       scenario.hydrateFromSaved,
       payload.bookEntryGateSatisfied,
+      noKeyCapitalKnown,
       payload.contributingApiKeyIds,
       payload.eligibleApiKeyIds,
     ],
@@ -2472,7 +2486,7 @@ export function ScenarioComposer({
   // Submit the inline name input (first save or save-as-new fork).
   function handleNameSubmit() {
     const name = validateName(nameValue);
-    if (name === null) return;
+    if (name === null || bookDraftWithoutCapital) return;
     void postNewScenario(name);
   }
 
@@ -3042,21 +3056,13 @@ export function ScenarioComposer({
   // added-only set (blank / gate=false). The frozen computeScenario pipeline
   // below is shared by both — the engine set is series-space only (ENGINE-01).
   // -------------------------------------------------------------------------
-  // Per-key equity share (D2): Σ holdingEquityContribution grouped by
-  // api_key_id (mirror queries.ts:2207-2215). Uses the EXPORTED contribution
-  // helper — never re-derives equity from value_usd (derivative notional ≠
-  // equity). This is the RAW weight source; the engine renormalizes (Pitfall 1).
-  // 167.1.1.2 D-06: a derivative whose P&L was not reported is `null` there;
-  // its weight stays 0 (`?? 0`), because weights are not disclosed totals.
-  const equityByApiKeyId = useMemo(() => {
-    const out: Record<string, number> = {};
-    for (const h of rawHoldingsSummary) {
-      if (!h.api_key_id) continue;
-      out[h.api_key_id] =
-        (out[h.api_key_id] ?? 0) + (holdingEquityContributionLocal(h) ?? 0);
-    }
-    return out;
-  }, [rawHoldingsSummary]);
+  // Each key's capital from the daily compose (293 D2), the weights of the live
+  // strip and the compare panel too. This is the RAW weight source; the engine
+  // renormalizes (Pitfall 1).
+  const equityByApiKeyId = useMemo(
+    () => capitalByKeyId(payload.keyTerminals, rawHoldingsSummary),
+    [payload.keyTerminals, rawHoldingsSummary],
+  );
 
   // CF-05 — api_key_id → friendly exchange/account label, built from the SAME
   // `payload.apiKeys` + `dataSourceLabel` idiom the per-key constituent rows
@@ -3146,6 +3152,23 @@ export function ScenarioComposer({
   const usePerKeySources =
     entryMode === "book" && (payload.bookEntryGateSatisfied ?? false);
 
+  // 293 (D2): a scenario built on the allocation, opened while no key's capital is known. The
+  // engine would be left with its added strategies and print them as the whole scenario, and a
+  // save would store it as a blank one. So it shows no figure and cannot be saved or committed.
+  // A saved row with an explicitly empty membership is a blank one, as the comparison reads it.
+  // Not in a "book" session: a scenario saved in it keeps an empty membership in memory only.
+  const bookDraftWithoutCapital =
+    noKeyCapitalKnown &&
+    scenario.draft.init_holdings_fingerprint !== "" &&
+    !(isBlankMode && loadedScenarioId !== null && scenario.draft.memberKeyIds?.length === 0);
+  // The capital can come back without a reload. The session was forced to blank, so it goes back
+  // to the allocation; left blank, the next Update would store the scenario without its keys.
+  const [wasWithoutCapital, setWasWithoutCapital] = useState(bookDraftWithoutCapital);
+  if (wasWithoutCapital !== bookDraftWithoutCapital) {
+    setWasWithoutCapital(bookDraftWithoutCapital);
+    if (!bookDraftWithoutCapital && canEnterBook) setEntryMode("book");
+  }
+
   // The strategy set actually fed to the engine this render — the per-key units
   // (merged with added units) when the per-source path is active, else the
   // added-only units.
@@ -3157,6 +3180,7 @@ export function ScenarioComposer({
   // book mode rendered a live-looking weight row while contributing NOTHING to
   // member_count / timeline / KPIs (the CSV-strategies + API-keys blend path).
   const activeAdapterOutput = useMemo(() => {
+    if (bookDraftWithoutCapital) return buildAddedOnlySet([], {}, {});
     if (usePerKeySources) {
       return mergeAddedIntoPerKeySet(
         perKeyAdapterOutput,
@@ -3193,6 +3217,7 @@ export function ScenarioComposer({
       >,
     );
   }, [
+    bookDraftWithoutCapital,
     usePerKeySources,
     perKeyAdapterOutput,
     scenario.draft.addedStrategies,
@@ -3224,6 +3249,7 @@ export function ScenarioComposer({
   // That state is owned by the partial-book note rendered below the charts.
   const showDataSourcesFallback =
     hasLiveBook &&
+    !capitalIsWhatIsMissing &&
     !payload.perKeyDailiesGateSatisfied &&
     !(payload.bookEntryGateSatisfied ?? false) &&
     (payload.eligibleApiKeyIds ?? []).length > 0;
@@ -4724,6 +4750,10 @@ export function ScenarioComposer({
   // Blank mode is unaffected: `holdingsSummary` is `[]` there, so this is 0 by
   // construction either way.
   //
+  // 293 (D2): the value basis is each key's capital from the daily compose, here and in
+  // `totalBookEquity` alike. The holdings basis below is the reading of a payload that does
+  // not carry the capital, and the reason both must share one basis.
+  //
   // Review round 3 E1 — the VALUE basis is now `holdingEquityContributionLocal`,
   // not `value_usd`. F2 closed the key-SET divergence; this closes the
   // remaining VALUE-basis one. `totalBookEquity` — the base the NOTIONAL column
@@ -4770,8 +4800,13 @@ export function ScenarioComposer({
   const liveHoldingsSummary = useMemo(
     () =>
       summarizeLiveHoldings({
-        toggleByScopeRef: scenario.draft.toggleByScopeRef,
-        holdingsByRef: holdingsByScopeRef,
+        // 293 D2: sized by the same per-key capital as the weights.
+        ...(entryMode === "book" && payload.keyTerminals !== undefined
+          ? keyCapitalRows(payload.keyTerminals ?? [])
+          : {
+              toggleByScopeRef: scenario.draft.toggleByScopeRef,
+              holdingsByRef: holdingsByScopeRef,
+            }),
         contributingApiKeyIds: payload.contributingApiKeyIds ?? [],
         statusByKeyId: keyStates.statusByKeyId,
         disconnectedAtByKeyId: keyStates.disconnectedAtByKeyId,
@@ -4780,6 +4815,8 @@ export function ScenarioComposer({
         eligibleApiKeyIds: payload.eligibleApiKeyIds,
       }),
     [
+      entryMode,
+      payload.keyTerminals,
       scenario.draft.toggleByScopeRef,
       holdingsByScopeRef,
       payload.contributingApiKeyIds,
@@ -4956,7 +4993,7 @@ export function ScenarioComposer({
     // without touching it used to write `manualAumUsd = liveHoldingsSum` and
     // silently convert a DERIVED size into a persisted manual OVERRIDE: the AUM
     // then froze (a later holdings sync moved the live sum while the scenario
-    // stayed pinned), the "Overrides live-holdings total $X" note appeared for
+    // stayed pinned), the "Overrides modelled equity $X" note appeared for
     // an override nobody made, and the drawer started sending `manual_aum_usd`
     // — changing the commit body bytes, and therefore the idempotency
     // `request_hash`, for a caller the design deliberately left unchanged
@@ -4969,7 +5006,7 @@ export function ScenarioComposer({
     // `liveHoldingsSum = 39963.1076231` the field shows "39963", so an
     // allocator who types 39963 precisely BECAUSE they want the scenario pinned
     // to a round number — so it stops moving when custody syncs — had the write
-    // dropped. No `manualAumUsd`, no "Overrides live-holdings total" note, no
+    // dropped. No `manualAumUsd`, no "Overrides modelled equity" note, no
     // `manual_aum_usd` in the commit body, and the field snapped back to the
     // same text they typed, so it looked like it had worked.
     //
@@ -5089,6 +5126,11 @@ export function ScenarioComposer({
     return items;
   }, [currentAllocation, scenarioMetrics, sharpeDeltaState, legsPending]);
 
+  // The adds a commit records. A strategy that is switched off is not in the scenario.
+  const committableAdds = scenario.draft.addedStrategies.filter(
+    (a) => scenario.draft.toggleByScopeRef[a.id] !== false,
+  );
+
   // -------------------------------------------------------------------------
   // Build commit diffs and route to the ScenarioCommitDrawer (Plan 07).
   // -------------------------------------------------------------------------
@@ -5107,7 +5149,7 @@ export function ScenarioComposer({
     // in `audit_log.metadata` and nothing reads it after the commit, so this
     // is not guarding a downstream divide.) The setWeightOverride clamp + this
     // gate together guarantee a finite, non-negative product below.
-    const hasVoluntaryAdds = scenario.draft.addedStrategies.length > 0;
+    const hasVoluntaryAdds = committableAdds.length > 0;
     if (hasVoluntaryAdds && (!Number.isFinite(scenarioAum) || scenarioAum <= 0)) {
       // Phase 151 AUM-03 — name only affordances that EXIST on this screen. The
       // book clause is offered only when the segment genuinely renders, so the
@@ -5118,8 +5160,13 @@ export function ScenarioComposer({
       return;
     }
 
-    for (const a of scenario.draft.addedStrategies) {
-      const weight = scenario.draft.weightOverrides[a.id] ?? 0;
+    for (const a of committableAdds) {
+      // The share the row shows (`weightForRef`). The stored weight is another number: an add
+      // stores it against the holdings rows, and a key can be out of the blend (293 D2).
+      const weight =
+        (isMixedPerKeyBook ? blendShareByRef[a.id] : undefined) ??
+        scenario.draft.weightOverrides[a.id] ??
+        0;
       // NEW-C18-05: per-row size gate — reject a voluntary_add whose computed
       // size is zero or non-finite. The existing scenarioAum>0 guard does not
       // stop a weight=0 add, which would still land with size:0 (a decision
@@ -5492,6 +5539,7 @@ export function ScenarioComposer({
               type="button"
               variant="primary"
               size="sm"
+              disabled={bookDraftWithoutCapital}
               onClick={() => {
                 setNameError(null);
                 setNameValue("");
@@ -5507,7 +5555,7 @@ export function ScenarioComposer({
                   type="button"
                   variant="primary"
                   size="sm"
-                  disabled={savePending}
+                  disabled={savePending || bookDraftWithoutCapital}
                   onClick={() => {
                     void putUpdateScenario();
                   }}
@@ -5519,6 +5567,7 @@ export function ScenarioComposer({
                 type="button"
                 variant="secondary"
                 size="sm"
+                disabled={bookDraftWithoutCapital}
                 onClick={() => {
                   setNameError(null);
                   setNameValue("");
@@ -5716,7 +5765,7 @@ export function ScenarioComposer({
             Required to size and commit.
             {(showUntrustedMarker || pnlMissingCount > 0 || priceGapCount > 0) && (
               <>
-                {" "}The live-holdings total is {formatUsd(liveHoldingsSum)}
+                {" "}The modelled equity is {formatUsd(liveHoldingsSum)}
                 {showUntrustedMarker && (
                   <>
                     , which{" "}
@@ -5755,7 +5804,7 @@ export function ScenarioComposer({
             field shows the live total, so one number never carries two markers
             (D-08). The nested span has no class: it inherits this note's muted
             voice (D-09). With no untrusted holding the text is byte-identical
-            to before: `Overrides live-holdings total $X.`
+            to before: `Overrides modelled equity $X.`
 
             Phase 167.1.1.2 D-06 (UI-SPEC P1 State B): when derivatives were
             left out of the live total, `pnlMissingSentence` follows the closing
@@ -5767,7 +5816,7 @@ export function ScenarioComposer({
             data-testid="scenario-aum-override-note"
             className="text-xs text-text-muted"
           >
-            Overrides live-holdings total {formatUsd(liveHoldingsSum)}
+            Overrides modelled equity {formatUsd(liveHoldingsSum)}
             {showUntrustedMarker && (
               <>
                 , which{" "}
@@ -5813,7 +5862,7 @@ export function ScenarioComposer({
             className="text-xs text-text-muted"
           >
             Models {allocatorEligibleCount - notYetContributing} of{" "}
-            {allocatorEligibleCount} keys — the ones with a return series.
+            {allocatorEligibleCount} keys — the ones with a return series and capital in your allocation.
           </span>
         )}
       </div>
@@ -5876,6 +5925,13 @@ export function ScenarioComposer({
           accessible names) into that list. Only the book-level honest states
           re-home here: the per-key-history-missing fallback (below) and the
           all-constituents-excluded empty card (further down). */}
+      {(bookDraftWithoutCapital || (capitalIsWhatIsMissing && !isOwnBookRebuilding)) && (
+        <p data-testid="scenario-capital-unknown" className="mt-4 text-sm text-text-secondary">
+          {bookDraftWithoutCapital
+            ? "This scenario is built on your allocation, and the capital in your accounts is not known yet. Its figures return, and it can be saved again, once it is. Reset starts a blank one."
+            : "None of your accounts with returns has a known capital in your allocation yet, so a scenario cannot start from it."}
+        </p>
+      )}
       {showDataSourcesFallback && (
         <div className="mt-4" data-testid="scenario-constituent-fallback">
           <InfoBanner>
@@ -6164,7 +6220,7 @@ export function ScenarioComposer({
           analytics={{}}
           snapshotCount={snapshotCount}
           allKeysStale={allKeysStale}
-          blankSlate={isBlankSlate}
+          blankSlate={isBlankSlate && !bookDraftWithoutCapital}
         />
         {/* Phase 213 decision (d), UI-SPEC 4.3: the caption's verdict reads
             `blendRecord`, built at `blendBasis`, so while any leg's probe is open its
@@ -6246,7 +6302,7 @@ export function ScenarioComposer({
             thesis) is not mounted. The slot reads the same isBlankSlate the blend
             tiles read. Adding the first strategy mounts the chart on the next
             render. */}
-        {isBlankSlate ? (
+        {bookDraftWithoutCapital ? null : isBlankSlate ? (
           <EmptyStateCard heading={BLANK_FACTSHEET_HEADING} body={BLANK_FACTSHEET_BODY} />
         ) : (
           <ScenarioFactsheetChart
@@ -6284,11 +6340,12 @@ export function ScenarioComposer({
             with a per-key series yet, so `bookEntryGateSatisfied` is false),
             no own-book line is drawn and there is no comparison to disclose.
             That is D-15's blank-mode exception, and the Overview may still
-            show its rebuilding panel for the same book.
+            show its rebuilding panel for the same book. 293 (D2): except when
+            the rebuild itself is why "From my allocation" is not offered.
             Review C3 SFH-C3-01, Phase 199 plan 15 (D-04): the sentence is the
             registry line the Overview's missing-data message prints for the
             same reason (`OwnBookRebuildingLine`), not a string of this file's. */}
-        {isOwnBookRebuilding && !isBlankMode && (
+        {isOwnBookRebuilding && (!isBlankMode || bookCapitalUnknown) && (
           <p
             data-testid="scenario-ownbook-rebuilding"
             className="mt-2 text-fixed-11 text-text-muted"
@@ -6330,7 +6387,9 @@ export function ScenarioComposer({
             aria-live="polite"
             className="mt-2 text-center text-fixed-11 text-text-muted"
           >
-            Illustrative shape only — no live capital connected
+            {bookCapitalUnknown
+              ? "Illustrative shape only — this scenario has no size"
+              : "Illustrative shape only — no live capital connected"}
           </div>
         )}
       </div>
@@ -6883,7 +6942,7 @@ export function ScenarioComposer({
           className="mt-2 text-xs text-text-muted"
         >
           {notYetContributing} of {allocatorEligibleCount} keys not yet
-          contributing — no per-key history yet.
+          contributing — no per-key history or no capital in your allocation yet.
         </div>
       )}
 
@@ -7008,13 +7067,13 @@ export function ScenarioComposer({
         error={commitError}
         diffCount={scenario.diffCount}
         // 111-05 (red-team HIGH fix): Commit gates on COMMITTABLE diffs, not the
-        // raw dirty count. `handleCommit` emits a diff ONLY per added strategy
-        // (voluntary_add) — exclusions produce none. So the committable count is
-        // exactly `addedStrategies.length`. An exclusion-only draft is dirty
+        // raw dirty count. `handleCommit` emits a diff ONLY per added strategy that
+        // is on (voluntary_add) — exclusions produce none. So the committable count is
+        // exactly `committableAdds.length`. An exclusion-only draft is dirty
         // (diffCount>0, CF-05) but has zero committable diffs → Commit stays
         // disabled instead of advertising a change the commit path dead-ends on
         // (the F-01 "Nothing to commit" error remains as the backstop guard).
-        committableCount={scenario.draft.addedStrategies.length}
+        committableCount={bookDraftWithoutCapital ? 0 : committableAdds.length}
         deltaSummary={deltaSummary}
         pending={legsPending}
         noComparisonReason={noComparisonReason}
@@ -7135,6 +7194,12 @@ export function ScenarioComposer({
         // server-recomputed path (NEW-C18-04) instead of being re-labelled a
         // client assertion carrying the live-holdings sum.
         manualAumUsd={sanitizedManualAum}
+        // 293 (D2): the size shown rests on the allocation's capital, so the record does too. The
+        // record takes the whole AUM: it is larger than the size shown while a key with capital
+        // has no returns yet. The figure shown is stored beside it.
+        sizedOnAllocationAum={
+          entryMode === "book" && payload.keyTerminals != null && sanitizedManualAum === undefined
+        }
         // B11 / NEW-C18-10: the holdings fingerprint frozen with these diffs.
         initHoldingsFingerprint={commitFingerprint}
         onSubmitSuccess={() => {
