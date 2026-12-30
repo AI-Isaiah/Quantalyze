@@ -1,5 +1,32 @@
 # Changelog
 
+## [0.133.162.162] - 2026-12-30 — an OKX account whose coin was moved out stays a coin account; only a sale switches it back
+
+### Changed
+- **Only a sale switches an OKX account back to dollars.** An account that had switched into a coin was
+  refused for good once the coin was under half of its value for seven days, also when the coin had only
+  been moved to another account. Now the derive compares the stored daily holdings in coins. It counts
+  how many coins were sold, moved out or are still held, and refuses as `switch_back` only when the
+  sold part is the largest and the coin then stays under half for seven days in a row.
+- A price fall, or dollars paid in beside the coin, no longer counts towards a switch back.
+- A day whose holdings are missing, do not parse, or hold the coin without a price counts neither as a
+  sale nor as a move. Another token without a price does not affect the day.
+
+### Tests
+- A table of daily sequences covers sales and moves in one step and in several, buy-backs, a tie, missing
+  days, price falls and dollars paid in or withdrawn. Each condition of the rule was removed once and
+  turned a test red.
+- For accounts that still hold their coin, 120 derives write exactly what they wrote before.
+
+### Notes
+- Known limit: with no holdings reading in between, a coin moved out and about as much money paid in
+  looks like a sale, and a coin sold and its proceeds withdrawn looks moved out. A second poll on the day
+  of the sale also makes it look moved out.
+- Known limit: an account that keeps more than 5% in other money remembers an old withdrawal or sale of
+  more than half its coin, and it still counts when the rest is sold or moved later.
+- When dollars are paid in after the coin left, the coin chart still shows the days without the coin. A
+  follow-up leaves them out.
+
 ## [0.133.162.161] - 2026-12-30 — a switched OKX account whose coin was moved out derives again, and an unexplained drop refuses by name
 
 ### Fixed
