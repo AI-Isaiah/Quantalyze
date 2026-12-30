@@ -253,6 +253,22 @@ def get_and_clear_last_okx_ccy_price() -> dict[str, float] | None:
     return None
 
 
+# The coins the SAME balance response shows a non-zero ``eq`` for. OKX lists only assets with a non-zero
+# balance, so a coin that was moved out is simply missing; ``None`` means the response does not prove
+# that (see ``_okx_coins_held``), never "no coin".
+_LAST_OKX_COINS_HELD: ContextVar[frozenset[str] | None] = ContextVar(
+    "_LAST_OKX_COINS_HELD", default=None
+)
+
+
+def get_and_clear_last_okx_coins_held() -> frozenset[str] | None:
+    """Return the coins (upper-case codes) the most recent ``fetch_okx_total_equity_and_upl_usd`` on
+    this task proved held, or ``None`` when it proved nothing, then reset to ``None``."""
+    held = _LAST_OKX_COINS_HELD.get(None)
+    _LAST_OKX_COINS_HELD.set(None)
+    return held
+
+
 # 293 (D1): whether the most recent account read on this task PROVED the account empty. The readers
 # below answer ``None`` for "no USDT", "only a coin we do not price", "net negative" and "failed"
 # alike, so ``None`` never means empty. This does: every coin the venue listed is exactly 0.
@@ -4669,6 +4685,32 @@ def _okx_ccy_price(details: object) -> dict[str, float] | None:
     return prices or None
 
 
+def _okx_coins_held(row: Mapping[str, Any]) -> frozenset[str] | None:
+    """The coins an OKX balance response shows a non-zero ``eq`` for, or ``None`` when the response
+    cannot prove a coin is missing: ``details`` is absent or empty, one detail does not parse, or the
+    details' ``eqUsd`` do not add up to ``totalEq`` within 1% (a partial response)."""
+    details = row.get("details")
+    if not isinstance(details, list) or not details:
+        return None
+    held: set[str] = set()
+    listed_usd = 0.0
+    try:
+        for detail in details:
+            ccy = str(detail["ccy"])
+            eq, eq_usd = float(detail["eq"]), float(detail["eqUsd"])
+            if not _OKX_CCY_CODE_RE.fullmatch(ccy) or not math.isfinite(eq):
+                return None
+            listed_usd += eq_usd
+            if eq != 0.0:
+                held.add(ccy.upper())
+        total = float(row["totalEq"])
+    except (KeyError, TypeError, ValueError):
+        return None
+    if not (total > 0.0 and abs(listed_usd - total) <= 0.01 * total):
+        return None
+    return frozenset(held)
+
+
 async def fetch_okx_total_equity_and_upl_usd(
     exchange: ccxt.Exchange,
 ) -> tuple[float | None, float, bool]:
@@ -4699,6 +4741,7 @@ async def fetch_okx_total_equity_and_upl_usd(
     """
     _LAST_OKX_CCY_SHARE.set(None)
     _LAST_OKX_CCY_PRICE.set(None)
+    _LAST_OKX_COINS_HELD.set(None)
     _LAST_ACCOUNT_EMPTY.set(False)
     try:
         raw = await exchange.private_get_account_balance()
@@ -4717,6 +4760,7 @@ async def fetch_okx_total_equity_and_upl_usd(
     # Phase 256: the live per-ccy share of this SAME response, for the unit-switch derive.
     _LAST_OKX_CCY_SHARE.set(_okx_ccy_share(row.get("details")))
     _LAST_OKX_CCY_PRICE.set(_okx_ccy_price(row.get("details")))
+    _LAST_OKX_COINS_HELD.set(_okx_coins_held(row))
     upl, upl_unreadable = _okx_upl_or_zero(row.get("upl"))
     raw_eq = row.get("totalEq")
     if raw_eq is None:

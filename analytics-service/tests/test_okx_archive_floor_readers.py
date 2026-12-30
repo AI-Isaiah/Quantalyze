@@ -118,7 +118,8 @@ _DOCUMENTED_CENSUS: Counter[tuple[str, str]] = Counter(
         # 3 -> 2 (2026-12-10, Phase 274 review CR-01 / R2-H1): the covered-from check reads the
         # floor through ``_okx_write_floor`` (on OKX the archive floor itself since Phase 309, the
         # same verdict), so it is no longer a direct call.
-        ("services/job_worker.py", "run_derive_broker_dailies_job"): 2,
+        # 2 -> 3 (2026-12-30, Phase 308): the unexplained-outflow check of a switched account.
+        ("services/job_worker.py", "run_derive_broker_dailies_job"): 3,
         ("services/okx_archive_job.py", "_live_reference"): 1,
         ("services/okx_archive_job.py", "<module>"): 1,
     }
