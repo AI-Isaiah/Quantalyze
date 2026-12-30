@@ -5601,6 +5601,9 @@ jobs:
           set -euo pipefail
           bash scripts/ci-apt.sh install --provides psql postgresql-client
           psql --version
+      - name: Install pdftotext (e2e/factsheet-pdf.spec.ts reads the printed PDF)
+        timeout-minutes: 8
+        run: bash scripts/ci-apt.sh install --provides pdftotext poppler-utils
       - name: Boot the local-stack lane (Supabase CLI stack + committed baseline)
         # The same boot `frontend-local-stack` and `sql-tests` run, verbatim. `up`
         # refuses a non-local API URL, loads the committed baseline and the
@@ -5915,6 +5918,7 @@ jobs:
               e2e/manager-keys.spec.ts \
               e2e/wizard-key-answers.spec.ts \
               e2e/profile-eur-key-axe.spec.ts \
+              e2e/factsheet-pdf.spec.ts \
               --timeout 60000
           fi
           # Phase 228 KEYANSWERS (2026-12-15): e2e/wizard-key-answers.spec.ts is in this list
@@ -6027,6 +6031,16 @@ jobs:
           path: e2e/svg-chart-parity.spec.ts-snapshots/**/*.png
           if-no-files-found: error
           retention-days: 7
+      # One printed factsheet of a seeded strategy, for a human to look at. It holds no
+      # trace, screenshot or bundle file, so the no-playwright-report rule below stands.
+      - name: Upload the printed factsheet PDF (seed data only)
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9  # v7.0.2
+        with:
+          name: factsheet-pdf-proof
+          path: pdf-proof/factsheet.pdf
+          if-no-files-found: ignore
+          retention-days: 3
       - name: Tear down the lane (and PROVE nothing survived)
         # `if: always()`: `run.sh up` leaves the stack running on success by design,
         # so a failed spec would otherwise orphan the stack's containers.
