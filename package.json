@@ -40,7 +40,7 @@
     "next": "^16.5.3",
     "posthog-js": "^1.467.13",
     "posthog-node": "^5.57.0",
-    "puppeteer-core": "^25.16.0",
+    "puppeteer-core": "^26.3.0",
     "react": "19.3.1",
     "react-dom": "19.3.1",
     "react-markdown": "10.1.0",
@@ -83,5 +83,5 @@
     "postcss": "^8.5.23",
     "basic-ftp": "^6.2.1"
   },
-  "version": "0.133.162.159"
+  "version": "0.133.162.160"
 }

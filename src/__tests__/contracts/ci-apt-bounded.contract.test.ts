@@ -91,8 +91,8 @@ const MAX_STEP_MINUTES = 10;
 /** Slack R6 requires on top of the budget: kill-after + one retry sleep + the local unpack. */
 const R6_SLACK_SECONDS = 60;
 /** The census pins. A deliberate change to the step set moves these knowingly. */
-const EXPECTED_APT_REACHING_STEPS = 19;
-const EXPECTED_WRAPPER_CALLERS = 15;
+const EXPECTED_APT_REACHING_STEPS = 20;
+const EXPECTED_WRAPPER_CALLERS = 16;
 
 type Workflows = Record<string, string>;
 
@@ -818,8 +818,8 @@ describe("ci-apt-bounded: CALIBRATION - an in-memory mutant flips each rule", ()
     const m = mutate(WF, MUTEX_PROBE, (t) => sub(t, WRAPPER_PSQL_LINE, "$1# bash scripts/ci-apt.sh install --provides psql postgresql-client"));
     expect(census(m).aptReaching.length).toBe(EXPECTED_APT_REACHING_STEPS - 1);
     const v = censusViolations(m);
-    expect(v.join("\n")).toContain("18 apt-reaching steps");
-    expect(v.join("\n")).toContain("14 wrapper callers");
+    expect(v.join("\n")).toContain("19 apt-reaching steps");
+    expect(v.join("\n")).toContain("15 wrapper callers");
     // The silent-vanish case: every other rule stays green.
     expect(r1(m)).toEqual([]);
     expect(r2(m)).toEqual([]);
@@ -830,14 +830,14 @@ describe("ci-apt-bounded: CALIBRATION - an in-memory mutant flips each rule", ()
     const m = insertStepAfterFirst(WF, MUTEX_PROBE, "      - name: Mutant\n        run: until sudo apt-get update; do sleep 5; done");
     expect(r1(m).join("\n")).toContain("Mutant");
     expect(census(m).aptReaching.length).toBe(EXPECTED_APT_REACHING_STEPS + 1);
-    expect(censusViolations(m).join("\n")).toContain("20 apt-reaching steps");
+    expect(censusViolations(m).join("\n")).toContain("21 apt-reaching steps");
     expect(census(m).wrappers.length).toBe(EXPECTED_WRAPPER_CALLERS);
   });
 
-  it("census-up: a duplicated Playwright step block raises the count to 20", () => {
+  it("census-up: a duplicated Playwright step block raises the count to 21", () => {
     const m = duplicateStep(WF, "ci.yml", "Install Playwright Chromium");
     expect(census(m).aptReaching.length).toBe(EXPECTED_APT_REACHING_STEPS + 1);
-    expect(censusViolations(m).join("\n")).toContain("20 apt-reaching steps");
+    expect(censusViolations(m).join("\n")).toContain("21 apt-reaching steps");
     // Wrapper callers did not move.
     expect(census(m).wrappers.length).toBe(EXPECTED_WRAPPER_CALLERS);
   });

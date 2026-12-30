@@ -1,5 +1,25 @@
 # Changelog
 
+## [0.133.162.160] - 2026-12-30 — puppeteer 26 prints the factsheet PDFs, and a test now prints a real one
+
+### Changed
+- **puppeteer-core 25.16.0 → 26.3.0** (#1692). It prints the factsheet PDFs. None of the breaking
+  changes in 26.0.0 touches a function the PDF code calls. No package joins the lockfile: lighthouse
+  already brought puppeteer-core 26 in a second copy, and that copy is gone.
+
+### Tests
+- **A test prints a real factsheet PDF.** Until now every test of the PDF route used a fake browser, so
+  a broken PDF would have stayed green. `e2e/factsheet-pdf.spec.ts` runs in the seeded browser job. It
+  seeds a made-up strategy, fetches its PDF from the real route, and checks that the file is a PDF with
+  more than one page, more than 3,000 characters of text and the strategy's name. CI keeps the file for
+  three days as the artifact `factsheet-pdf-proof`.
+- `pdftotext` is installed for that job through `scripts/ci-apt.sh`, so the count of apt steps moves
+  from 19 to 20 and the count of wrapper calls from 15 to 16.
+
+### Notes
+- CI prints with the runner's Chrome. Production uses another Chromium build, so an update of
+  puppeteer or Chromium still needs a look at one production PDF.
+
 ## [0.133.162.159] - 2026-12-29 — cryptography 51 encrypts the stored exchange credentials, read back both ways with 50
 
 ### Changed
