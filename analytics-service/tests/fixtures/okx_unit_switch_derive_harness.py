@@ -103,7 +103,13 @@ def founder_holdings_rows(cal: Calendar) -> list[dict[str, Any]]:
         )
     for back in range(13, 0, -1):
         rows.append(
-            {"symbol": "BTC", "value_usd": "99700", "asof": cal.day(back), "holding_type": "spot"}
+            {
+                "symbol": "BTC",
+                "quantity": "0.997",
+                "value_usd": "99700",
+                "asof": cal.day(back),
+                "holding_type": "spot",
+            }
         )
         rows.append(
             {"symbol": "USDT", "value_usd": "300", "asof": cal.day(back), "holding_type": "spot"}

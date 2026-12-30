@@ -666,6 +666,33 @@ class TestRefusalsKeepTodaysNamedFailure:
         run = await run_switched_derive(cal=cal, holdings_rows=rows)
         _assert_refused(run, "switch_back", kind="permanent")
 
+    async def test_a_daily_price_gap_of_another_token_does_not_hide_the_sale(self) -> None:
+        """Phase 308: only the switch coin's own price gap leaves a day unread. A token with no price on
+        any day (an airdrop, a delisted coin) must not make every day unread and stop the seven days."""
+        cal = Calendar.now()
+        rows = [
+            r
+            for r in founder_holdings_rows(cal)
+            if not (r["symbol"] == "BTC" and r["asof"] >= cal.day(7))
+        ]
+        rows += [
+            {"symbol": "USDT", "value_usd": "100000", "asof": cal.day(b), "holding_type": "spot"}
+            for b in range(7, 0, -1)
+        ]
+        rows += [
+            {
+                "symbol": "XYZ",
+                "value_usd": 0.0,
+                "mark_price": 0.0,
+                "raw_payload": {"price_gap": True},
+                "asof": cal.day(b),
+                "holding_type": "spot",
+            }
+            for b in range(20, 0, -1)
+        ]
+        run = await run_switched_derive(cal=cal, holdings_rows=rows)
+        _assert_refused(run, "switch_back", kind="permanent")
+
     async def test_holdings_rows_that_mostly_do_not_parse_refuse_by_name_not_shrink_the_history(
         self,
     ) -> None:
