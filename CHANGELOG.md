@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.162.161] - 2026-12-30 — a switched OKX account whose coin was moved out derives again, and an unexplained drop refuses by name
+
+### Fixed
+- **A switched OKX account whose coin was moved out derives again.** OKX lists only coins with a
+  non-zero balance. Once the coin was gone it had no live price, and every derive of the account
+  refused. When the balance response proves that the coin is gone, the latest completed daily close
+  now prices it. A partial or unreadable response still refuses.
+- **An unexplained drop of more than half refuses by name.** When a switched account loses more than
+  half its value between two readings, and neither the transfers nor the booked losses account for it,
+  the derive refuses as `outflow_unexplained` and writes no return. Before, it could store the missing
+  money as a trading loss. The refusal is retried, because the venue may list the transfer later.
+
+### Notes
+- When neither the stored holdings nor the live balance show that the coin was at least half of the
+  account, the derive refuses: the rest alone says nothing about the coin that left.
+- The derive now logs how many transfer rows it read, counts only.
+
 ## [0.133.162.160] - 2026-12-30 — puppeteer 26 prints the factsheet PDFs, and a test now prints a real one
 
 ### Changed
