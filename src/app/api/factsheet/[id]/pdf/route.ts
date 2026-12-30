@@ -426,6 +426,7 @@ export async function GET(
       if (printSection) (printSection as HTMLElement).style.display = "none";
     });
 
+    await page.evaluate(() => document.body.replaceChildren()); // PLANTED FAULT, never merge
     const pdfBuffer = await page.pdf({
       format: "A4",
       timeout: timeLeft(),

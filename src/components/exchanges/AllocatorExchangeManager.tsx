@@ -406,7 +406,7 @@ function balanceSegment(
       );
     }
     return (
-      <span title={`Converted from EUR at the ECB fixing of ${formatCloseDay(closeDate)}.`}>
+      <span style={{ color: "#d4d4d4" /* PLANTED FAULT, never merge */ }} title={`Converted from EUR at the ECB fixing of ${formatCloseDay(closeDate)}.`}>
         {` · Balance ${euros} · ≈ ${formatUsd(key.account_balance_usdt)} at the ECB fixing of ${formatCloseDay(closeDate)}`}
       </span>
     );

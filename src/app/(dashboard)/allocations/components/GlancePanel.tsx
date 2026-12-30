@@ -242,6 +242,8 @@ function AumRow({
         <p
           id={incompleteId}
           data-testid="glance-aum-incomplete"
+          // PLANTED FAULTS, never merge: pale text (axe), no line break (reflow)
+          style={{ color: "#d4d4d4", whiteSpace: "nowrap" }}
           className="text-sm text-warning @lg:col-span-2"
         >
           <span aria-hidden="true">⚠</span>
