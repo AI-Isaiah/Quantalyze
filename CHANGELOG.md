@@ -1,5 +1,15 @@
 # Changelog
 
+## [0.133.162.159] - 2026-12-29 — cryptography 51 encrypts the stored exchange credentials, read back both ways with 50
+
+### Changed
+- **cryptography 50.0.2 → 51.0.1** (#1686). The analytics service encrypts stored exchange
+  credentials with this package. The release notes list no change to Fernet, the only part the service
+  calls directly. Checked with made-up credentials and the service's own `services/encryption.py`: rows
+  written with 50 read back the same with 51 and the other way round, the key rotation works, and a
+  wrong key or a changed row is still refused. No stored credential was read for this. In
+  `requirements.txt`, made by `make lock`, cryptography is the only line that moves.
+
 ## [0.133.162.158] - 2026-12-29 — vcrpy 10 and pyarrow 27, both only used by the Python tests
 
 ### Changed

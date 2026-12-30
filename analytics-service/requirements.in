@@ -40,7 +40,7 @@ python-dotenv==1.2.4
 httpx==0.28.1
 slowapi==0.1.10
 supabase==2.34.3
-cryptography>=50.0.2
+cryptography>=51.0.1
 # Phase 15 / CSV-01..CSV-02: pandera CSV row-schema validation +
 # python-multipart UploadFile parsing for /api/csv/validate (the only
 # multipart route in the service). pandera 0.33.x is compatible with
