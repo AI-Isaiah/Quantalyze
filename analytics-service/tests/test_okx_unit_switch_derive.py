@@ -498,7 +498,7 @@ class TestASwitchPersistsAfterItsCoinBillsAgeOutOfTheBillsWindow:
         ]
         rows += [
             {"symbol": "USDT", "value_usd": "100000", "asof": cal.day(b), "holding_type": "spot"}
-            for b in range(5, 0, -1)
+            for b in range(7, 0, -1)
         ]
         monkeypatch.setattr(ex, "OKX_BILLS_REACH_DAYS", 5)
         published = {
@@ -625,7 +625,7 @@ class TestRefusalsKeepTodaysNamedFailure:
         ]
         rows += [
             {"symbol": "USDT", "value_usd": "100000", "asof": cal.day(b), "holding_type": "spot"}
-            for b in range(5, 0, -1)
+            for b in range(7, 0, -1)
         ]
         published = {
             "computation_status": "complete",
@@ -638,6 +638,33 @@ class TestRefusalsKeepTodaysNamedFailure:
         # the job is marked so the figures stay, and nothing is deleted.
         assert run.rpc_calls == [("mark_compute_job_kept_figures", {"p_job_id": "j-sw"})]
         assert [d for d in run.deletes if d["table"] == "csv_daily_returns"] == []
+
+    @pytest.mark.parametrize(
+        "unread",
+        [
+            pytest.param(
+                {"value_usd": 0.0, "mark_price": 0.0, "raw_payload": {"price_gap": True}}, id="price-gap"
+            ),
+            pytest.param({"value_usd": "not a number"}, id="unparseable"),
+        ],
+    )
+    async def test_a_sale_right_after_a_day_whose_coin_could_not_be_read_is_still_a_sale(
+        self, unread: dict[str, Any]
+    ) -> None:
+        """Phase 308: the unread day shows only the rest of the account. Read as "the coin was moved
+        out", it would hide the sale the day after, and the account would stay a coin account."""
+        cal = Calendar.now()
+        rows = [
+            {**r, **unread} if r["symbol"] == "BTC" and r["asof"] == cal.day(8) else r
+            for r in founder_holdings_rows(cal)
+            if not (r["symbol"] == "BTC" and r["asof"] >= cal.day(7))
+        ]
+        rows += [
+            {"symbol": "USDT", "value_usd": "100000", "asof": cal.day(b), "holding_type": "spot"}
+            for b in range(7, 0, -1)
+        ]
+        run = await run_switched_derive(cal=cal, holdings_rows=rows)
+        _assert_refused(run, "switch_back", kind="permanent")
 
     async def test_holdings_rows_that_mostly_do_not_parse_refuse_by_name_not_shrink_the_history(
         self,

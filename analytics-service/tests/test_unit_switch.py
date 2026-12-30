@@ -581,6 +581,103 @@ def test_seven_consecutive_days_under_half_after_s_is_a_switch_back(prior: UnitS
     assert derive_unit_switch(census, seven, None, prior=prior) == "switch_back"
 
 
+# Phase 308 (founder ruling 2026-12-30, "new rule"): the account stays in the coin when the coin is
+# moved out, and only counts as switched back when the coin is actually sold. ``_day`` is one day's
+# holdings; the founder shape before it holds 997 of BTC and 3 of USDT.
+
+
+def _day(btc: float, usdt: float) -> dict[str, float]:
+    return {"BTC": btc, "USDT": usdt}
+
+
+def _days(*runs: tuple[int, dict[str, float] | None]) -> list[tuple[str, dict[str, float]]]:
+    """The founder shape through 2026-11-21, then each run of (number of days, holdings); ``None``
+    is a day with no stored row."""
+    shape = {day: held for day, held in _founder_shape().items() if day <= "2026-11-21"}
+    day = date(2026, 11, 22)
+    for count, held in runs:
+        for _ in range(count):
+            if held is not None:
+                shape[day.isoformat()] = held
+            day += timedelta(days=1)
+    return _eod(_rows(shape))
+
+
+REST = _day(0.0, 3.0)
+SOLD = _day(0.0, 1000.0)
+_COIN_LEAVES: dict[str, tuple[list[tuple[int, dict[str, float] | None]], bool]] = {
+    "moved out": ([(60, REST)], False),
+    "a speck left": ([(60, _day(0.001, 3.0))], False),
+    "sold": ([(7, SOLD)], True),
+    "sold six days ago": ([(6, SOLD)], False),
+    "sold after a fall of the price": ([(7, _day(0.0, 700.0))], True),
+    # B, sold and the dollars withdrawn later; A, moved out and dollars paid in later
+    "sold, then withdrawn": ([(2, SOLD), (5, REST)], True),
+    "moved out, then dollars paid in": ([(2, REST), (30, SOLD)], False),
+    # C, one day: the larger part decides
+    "mostly sold": ([(7, _day(0.0, 703.0))], True),
+    "mostly moved": ([(30, _day(0.0, 303.0))], False),
+    # several days
+    "sold in steps": ([(1, _day(700.0, 300.0)), (1, _day(450.0, 550.0)), (6, _day(50.0, 950.0))], True),
+    "sold in steps, six days": ([(1, _day(700.0, 300.0)), (1, _day(450.0, 550.0)), (5, SOLD)], False),
+    "sold in small steps": (
+        [(1, _day(1000.0 - 50.0 * n, 50.0 * n)) for n in range(1, 20)] + [(1, SOLD)], True
+    ),
+    "moved out in steps": (
+        [(1, _day(700.0, 3.0)), (1, _day(300.0, 3.0)), (1, _day(20.0, 3.0)), (30, REST)], False
+    ),
+    "moved out in small steps beside dollars": (
+        [(1, _day(500.0 - 25.0 * n, 400.0)) for n in range(20)] + [(30, _day(0.0, 400.0))], False
+    ),
+    "mostly sold, the rest moved": (
+        [(1, _day(700.0, 300.0)), (2, _day(450.0, 550.0)), (5, _day(0.0, 550.0))], True
+    ),
+    # the coin is still there
+    "dollars paid in beside the coin": ([(30, _day(980.0, 2003.0))], False),
+    "and the coin sold after that": ([(4, _day(980.0, 2003.0)), (7, _day(0.0, 2983.0))], True),
+    "and the coin moved after that": ([(4, _day(980.0, 2003.0)), (30, _day(0.0, 2003.0))], False),
+    "a price fall below half": ([(1, _day(520.0, 480.0)), (30, _day(460.0, 480.0))], False),
+    "moved out, back and sold": ([(9, REST), (2, BTC_997), (7, SOLD)], True),
+    "sold, back and moved out": ([(3, SOLD), (2, BTC_997), (30, REST)], False),
+    # a day with no stored row says nothing; the day before the gap is the one compared
+    "a gap, then sold": ([(3, None), (7, SOLD)], True),
+    "a gap, then moved out": ([(3, None), (30, REST)], False),
+    "a gap inside the seven days": ([(4, SOLD), (1, None), (6, SOLD)], False),
+}
+
+
+@pytest.mark.parametrize("prior", [STORED, None])
+@pytest.mark.parametrize("name", list(_COIN_LEAVES))
+def test_only_a_sale_of_the_coin_is_a_switch_back(name: str, prior: UnitSwitch | None) -> None:
+    runs, switched_back = _COIN_LEAVES[name]
+    result = derive_unit_switch({"BTC": ("2026-11-14", 3)}, _days(*runs), None, prior=prior)
+    assert result == ("switch_back" if switched_back else STORED)
+
+
+@pytest.mark.parametrize("then,switched_back", [(BTC_997, False), (SOLD, True), (REST, False)])
+def test_a_day_whose_coin_value_could_not_be_read_is_neither_sold_nor_moved_out(
+    then: dict[str, float], switched_back: bool
+) -> None:
+    """The coin's row is stored without a price, so the day looks like cash only."""
+    unread = ["2026-11-22", "2026-11-23"]
+    days = _days((2, REST), (7, then))
+    result = derive_unit_switch({}, days, None, prior=STORED, unread_coin_days=frozenset(unread))
+    assert result == ("switch_back" if switched_back else STORED)
+
+
+def test_unread_days_do_not_count_towards_the_seven() -> None:
+    days = _days((8, SOLD))
+    assert derive_unit_switch({}, days, None, prior=STORED) == "switch_back"
+    unread = frozenset({"2026-11-25"})
+    assert derive_unit_switch({}, days, None, prior=STORED, unread_coin_days=unread) == STORED
+
+
+def test_holdings_that_never_show_the_coin_count_as_before() -> None:
+    """A stored switch and only days without the coin: nothing says where it went."""
+    after = _eod(_rows(_span("2026-11-25", "2026-12-01", SOLD)))
+    assert derive_unit_switch({}, after, None, prior=STORED) == "switch_back"
+
+
 @pytest.mark.parametrize("prior", [STORED, None])
 def test_a_single_live_reading_under_95_percent_is_no_refusal(prior: UnitSwitch | None) -> None:
     census = {"BTC": ("2026-11-14", 3)}

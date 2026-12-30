@@ -8528,6 +8528,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         _eod_holdings = end_of_day_holdings_from_rows(holdings_rows)
         _skipped_days: set[str] = set()
         _skipped_symbol_days: set[tuple[str, str]] = set()
+        # Phase 308: days on which a held coin reads as nothing (an unparseable row, a price gap). A
+        # late snapshot is a real holding and is not one of them.
+        _unread_coin_days: set[str] = set()
         _unplaceable = False
         for _row in holdings_rows:
             if _row.get("holding_type") != "spot":
@@ -8564,6 +8567,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             if _parsed_row is not None and not _price_gap and not _late_snapshot:
                 continue
             _skipped_asof = _parse_day(_row.get("asof"))
+            if _skipped_asof is not None and (_parsed_row is None or _price_gap):
+                _unread_coin_days.add((_skipped_asof - timedelta(days=1)).isoformat())
             if _skipped_asof is None:
                 _unplaceable = True
             elif _parsed_row is None:
@@ -8580,6 +8585,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _eod_holdings,
             _okx_ccy_share,
             prior=_stored_switch,
+            unread_coin_days=frozenset(_unread_coin_days),
         )
 
     _unit_switch_resolver: UnitSwitchResolver | None = (
