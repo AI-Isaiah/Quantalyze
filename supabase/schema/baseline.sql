@@ -3115,6 +3115,52 @@ COMMENT ON FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p
 
 
 
+CREATE OR REPLACE FUNCTION "public"."clear_erased_log_details"("p_user_id" "uuid") RETURNS "void"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM auth.users
+                  WHERE id = p_user_id AND banned_until = '9999-12-31 00:00:00+00'::timestamptz) THEN
+    RAISE EXCEPTION 'clear_erased_log_details: the account is not erased' USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+
+  -- Live log first, then the archive: an entry that the nightly job moves in between is found in the archive.
+  -- Removing a key from details that are not an object raises, so those are left out.
+  UPDATE audit_log SET metadata = metadata - ARRAY['name', 'alias', 'email', 'admin_email', 'matched_user_email', 'ip', 'user_agent']
+   WHERE user_id = p_user_id AND jsonb_typeof(metadata) = 'object'
+     AND metadata ?| ARRAY['name', 'alias', 'email', 'admin_email', 'matched_user_email', 'ip', 'user_agent'];
+  UPDATE audit_log SET metadata = metadata - 'review_note'
+   WHERE entity_type = 'strategy' AND entity_id IN (SELECT id FROM strategies WHERE user_id = p_user_id)
+     AND jsonb_typeof(metadata) = 'object' AND metadata ? 'review_note';
+  UPDATE audit_log SET metadata = metadata - 'reason'
+   WHERE entity_type = 'data_deletion_request' AND entity_id IN (SELECT id FROM data_deletion_requests WHERE user_id = p_user_id)
+     AND jsonb_typeof(metadata) = 'object' AND metadata ? 'reason';
+
+  UPDATE audit_log_cold SET metadata = metadata - ARRAY['name', 'alias', 'email', 'admin_email', 'matched_user_email', 'ip', 'user_agent']
+   WHERE user_id = p_user_id AND jsonb_typeof(metadata) = 'object'
+     AND metadata ?| ARRAY['name', 'alias', 'email', 'admin_email', 'matched_user_email', 'ip', 'user_agent'];
+  UPDATE audit_log_cold SET metadata = metadata - 'review_note'
+   WHERE entity_type = 'strategy' AND entity_id IN (SELECT id FROM strategies WHERE user_id = p_user_id)
+     AND jsonb_typeof(metadata) = 'object' AND metadata ? 'review_note';
+  UPDATE audit_log_cold SET metadata = metadata - 'reason'
+   WHERE entity_type = 'data_deletion_request' AND entity_id IN (SELECT id FROM data_deletion_requests WHERE user_id = p_user_id)
+     AND jsonb_typeof(metadata) = 'object' AND metadata ? 'reason';
+
+  -- The request row holds the same reason; the row, its dates and its state stay.
+  UPDATE data_deletion_requests SET rejection_reason = NULL
+   WHERE user_id = p_user_id AND rejection_reason IS NOT NULL;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."clear_erased_log_details"("p_user_id" "uuid") OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."clear_erased_log_details"("p_user_id" "uuid") IS 'Removes the personal details of an erased account from audit_log, audit_log_cold and their erasure requests; the entries stay. service_role only. Phase 305, migration 20261224058800.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."clear_verification_credentials"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -21208,6 +21254,11 @@ GRANT ALL ON FUNCTION "public"."cleanup_abandoned_wizard_drafts"() TO "service_r
 
 REVOKE ALL ON FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p_claim_token" "uuid", "p_recorded_ms" bigint) FROM PUBLIC;
 GRANT ALL ON FUNCTION "public"."clear_compute_job_seed_hold"("p_job_id" "uuid", "p_claim_token" "uuid", "p_recorded_ms" bigint) TO "service_role";
+
+
+
+REVOKE ALL ON FUNCTION "public"."clear_erased_log_details"("p_user_id" "uuid") FROM PUBLIC;
+GRANT ALL ON FUNCTION "public"."clear_erased_log_details"("p_user_id" "uuid") TO "service_role";
 
 
 

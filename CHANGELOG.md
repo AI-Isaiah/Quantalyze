@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.179] - 2026-12-31 — BASELINE: automated re-dump after the PROD apply of aff7e6ef
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `53015284151`, after the PROD apply of merge `aff7e6ef`: sha256 `b98ed1d1…` → `851e37c7…`.
+- Shape, old → new: tables 72 → 72, policies 153 → 153, function statements 169 → 170, distinct function names 167 → 168, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224058800_clear_erased_log_details.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-31` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.178 → 0.133.162.179.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=391 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 170 — MATCH 167, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `53015284151` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `53015284151` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.178] - 2026-12-31 — Phase 305 ACCESSLOCK: after an erasure the activity log keeps its entries without the person's details
 
 **Merging applies one migration to TEST and then to PROD.** `20261224058800_clear_erased_log_details.sql` adds a function that only the service role can call. It changes no entry by itself. No figure moves (P-12).
