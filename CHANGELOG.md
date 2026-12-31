@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.162.170] - 2026-12-31 — a coin moved into or out of an OKX account kept in dollars counts at the price of its minute
+
+### Changed
+- **A coin moved into or out of an OKX account that is kept in dollars counts at the coin's price of that minute**
+  (Phase 308, founder decision of 31 December 2026). It is a deposit or a withdrawal, never a gain or a loss. Before,
+  one such transfer refused the whole account by name (`okx_transfer_non_usd`) for the three months OKX lists it. The
+  derive uses the same minute price as the switched accounts. From the first daily reading on, the price moves of a coin
+  that stays in the account are profit or loss.
+- **The days before the first daily reading of such an account are measured on that reading, not on today's balance.**
+  Rolled back from today, they would move with the coin's price every night. Bybit accounts already work this way.
+- **An emptied OKX account without any return day no longer hides the allocation.** It is left out like one that was never
+  funded, when OKX proves that it holds nothing and what came in and what went out differ by 100 dollars at most.
+
+### Tests
+- Every expected return is worked out from set amounts and prices: both directions, two coins, a coin that stays, a coin
+  price 40 % lower and higher today, a missing price, an amount whose unit is not established, and the emptied account.
+  Eighteen deliberate breaks each turn a named test red.
+
+### Notes
+- No migration.
+- Five cases still refuse by name: no candle for the minute (tried again); a coin other than the one a switched account
+  switched to; an amount whose unit is not established; a coin deposit after which a day reads -100 % or worse; and a
+  coin that came in before the first daily reading while there were trading days or money in the account before it. In the
+  last case nothing we store states the coin's price move in between.
+- On days before an account's first daily reading, the price moves of a coin it holds are still not part of the returns.
+- On a day with a reading, a result is divided by the capital before that day's deposit, on every exchange. A coin deposit
+  much larger than the account can therefore show a large percentage for the day it came in.
+- The one-off archive rebuild job still refuses a coin transfer by name.
+
 ## [0.133.162.169] - 2026-12-31 — a leverage that loses everything ends the record on that day, and OKX accounts store what each day earned in dollars
 
 ### Fixed

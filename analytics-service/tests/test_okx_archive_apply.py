@@ -1677,9 +1677,8 @@ class TestLiveFlows:
     async def test_a_coin_transfer_makes_the_live_anchor_unusable_by_name(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A BTC transfer has no price rule on the rebuild's USD roll: the nightly derive refuses
-        it by name on a path with no switch (``okx_transfer_non_usd``) and so does this job, never
-        a guess. Only a fixed reason reaches ``last_error``, never the amount."""
+        """A BTC transfer has no price rule on the rebuild's USD roll (the nightly derive reads the
+        price of its minute), so this job refuses it by name, never a guess. Only a fixed reason reaches ``last_error``, never the amount."""
         db = _db_with((STRATEGY_ID, GAP_A))
         live = _standard_live()
         live.transfers = [{"type": "deposit", "currency": "BTC", "amount": 1.2345, "id": "d9",

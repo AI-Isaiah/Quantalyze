@@ -19,9 +19,8 @@ arms pin:
   capital by a transfer bill, and an on-chain withdrawal leaves from the funding account only, so
   booking both would count one movement twice.
 * Currency rule: "a transfer follows the same currency rule as a realized bill on the same path."
-  A stable-coin transfer is valued 1.0; on the non-switched path a non-stable transfer refuses the
-  derive by name (``okx_transfer_non_usd``), as a non-USD realized bill refuses it
-  (``daily_pnl_non_usd_okx``).
+  A stable-coin transfer is valued 1.0. A coin transfer on the non-switched path counts at the price
+  of its minute (Phase 308, founder 2026-12-31): ``tests/test_okx_unswitched_coin_transfer.py``.
 
 OKX v5 docs the replace rule rests on (fetched 2026-12-06): Get balance, "Retrieve a list of assets
 (with non-zero balance), remaining balance, and available amount in the trading account."; Withdrawal,
@@ -249,6 +248,7 @@ async def run_transfer_derive(
     patch_fetch_all_trades: Callable[..., Any] | None = None,
     funding: Sequence[Mapping[str, Any]] = (),
     archive_floor_ms: int | None = None,
+    account_empty: bool = False,
 ) -> TransferDerive:
     """Run one derive end to end over the REAL bills walk and return what it wrote.
 
@@ -345,7 +345,13 @@ async def run_transfer_derive(
         ),
         patch(
             "services.exchange.fetch_account_equity_and_upnl_usd",
-            new=AsyncMock(return_value=(equity, False, 0.0, False)),
+            new=AsyncMock(
+                return_value=(None, True, 0.0, False) if account_empty else (equity, False, 0.0, False)
+            ),
+        ),
+        patch(
+            "services.job_worker.get_and_clear_last_account_empty",
+            new=MagicMock(return_value=account_empty),
         ),
         patch("services.benchmark.read_btc_closes", new=AsyncMock(side_effect=_no_closes)),
         patch("services.broker_dailies.combine_realized_and_funding", new=_spy),
@@ -484,18 +490,6 @@ class TestRefusalsByName:
         token = marker["payload"]["token"]
         assert isinstance(token, str)
         return token
-
-    @pytest.mark.asyncio
-    async def test_d4_a_non_stable_transfer_refuses_the_derive_by_its_own_token(self) -> None:
-        cal = Calendar.now()
-        bills = _no_flow_bills(cal) + [transfer_bill(6, cal, 12, "0.5", sub_type="11", ccy="BTC")]
-        run = await run_transfer_derive(cal=cal, bills=bills)
-        assert run.result is not None
-        assert run.result.outcome == DispatchOutcome.FAILED, run.result
-        assert run.result.error_kind == "permanent"
-        assert self._refusal_token(run) == "okx_transfer_non_usd"
-        assert run.csv_rows == [], "a refused derive writes no return"
-        assert run.key_inputs_payloads == [], "a refused derive writes no key_inputs"
 
     @pytest.mark.asyncio
     async def test_d4b_an_unknown_transfer_subtype_refuses_by_name(self) -> None:

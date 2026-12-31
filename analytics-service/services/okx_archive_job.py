@@ -1720,8 +1720,8 @@ async def _live_reference(
     except OkxTransferBillRefused as refused:
         raise _Stop("live_anchor_unusable", f"live_transfers={refused.reason}") from None
     if transfer_rows.coin_rows:
-        # The derive refuses a coin transfer by name on a path with no switch
-        # (``okx_transfer_non_usd``); the rebuild has no switch and no price rule, so it refuses too.
+        # The rebuild has no switch and no price rule (the derive reads the coin's price of the minute),
+        # so it refuses a coin transfer by name.
         raise _Stop("live_anchor_unusable", "live_transfers=non_usd")
     flow_rows = [*transfer_rows.stable_deposits, *transfer_rows.stable_withdrawals]
     try:
