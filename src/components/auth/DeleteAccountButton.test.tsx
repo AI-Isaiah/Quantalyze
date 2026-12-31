@@ -3,14 +3,15 @@ import { render, screen, fireEvent } from "@testing-library/react";
 import { DeleteAccountButton } from "./DeleteAccountButton";
 
 // Phase 201 plan 18 (D-05, U-25): the confirmation names what the request removes
-// with the canonical words, an allocation and scenarios, never "portfolios".
+// with the canonical words, an allocation and scenarios, never "portfolios". Phase 305: it also
+// says what stays, because an erasure keeps a strategy's track record.
 describe("DeleteAccountButton confirmation copy", () => {
   it("lists the allocation and scenarios, not portfolios", () => {
     render(<DeleteAccountButton />);
     fireEvent.click(screen.getByRole("button", { name: "Request account deletion" }));
     expect(
       screen.getByText(
-        /Your profile, strategies, allocation, scenarios, and historical match data will be removed\. Confirm to submit the request\./,
+        /Your profile, allocation, scenarios and exchange keys are removed\. The track record of your strategies stays, without your name\. Confirm to submit the request\./,
       ),
     ).toBeInTheDocument();
     expect(document.body.textContent).not.toMatch(/portfolio/i);

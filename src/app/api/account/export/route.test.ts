@@ -65,6 +65,13 @@ const STATE = vi.hoisted(() => ({
     data: { signedUrl: "https://example.com/signed" },
     error: null,
   } as { data: { signedUrl: string } | null; error: { message: string } | null },
+  // Phase 305: the profile as the route re-reads it after the upload.
+  profileAfterUpload: {
+    data: { display_name: "Alice" },
+    error: null,
+  } as { data: { display_name: string } | null; error: { message: string } | null },
+  removeError: null as null | { message: string },
+  steps: [] as string[],
   removeCalls: [] as string[][],
   rpcCalls: [] as Array<{ name: string; args: Record<string, unknown> }>,
   refundCalls: [] as string[],
@@ -112,18 +119,36 @@ vi.mock("@/lib/supabase/server", () => ({
 
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => ({
+    from: (_table: string) => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => {
+            STATE.steps.push("reread");
+            return STATE.profileAfterUpload;
+          },
+        }),
+      }),
+    }),
     storage: {
       from: (_bucket: string) => ({
-        upload: async () => STATE.uploadResult,
-        createSignedUrl: async () => STATE.signedUrlResult,
+        upload: async () => {
+          STATE.steps.push("upload");
+          return STATE.uploadResult;
+        },
+        createSignedUrl: async () => {
+          STATE.steps.push("sign");
+          return STATE.signedUrlResult;
+        },
         remove: async (paths: string[]) => {
           STATE.removeCalls.push(paths);
-          return { error: null };
+          return { error: STATE.removeError };
         },
       }),
     },
   }),
 }));
+
+vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
 
 vi.mock("@/lib/csrf", () => ({
   assertSameOrigin: () => STATE.csrfResponse,
@@ -247,6 +272,9 @@ beforeEach(() => {
     data: { signedUrl: "https://example.com/signed" },
     error: null,
   };
+  STATE.profileAfterUpload = { data: { display_name: "Alice" }, error: null };
+  STATE.removeError = null;
+  STATE.steps = [];
   STATE.removeCalls = [];
   STATE.rpcCalls = [];
   STATE.refundCalls = [];
@@ -302,6 +330,77 @@ describe("POST /api/account/export — audit-2026-05-07 cluster A", () => {
     expect(body.code).toBe("account_sanitized");
     expect(STATE.bundleSubjectId).toBeNull();
     expect(auditEmissions).toHaveLength(0);
+  });
+
+  // Phase 305: an erasure approved while the bundle is collected or uploaded lists the export folder
+  // before this file is in it, so the route has to look again after the upload. The other order, the
+  // file first and the erasure after it, is covered by the approve route's own tests.
+  it("305: checks the account again after the upload and before the link", async () => {
+    const res = await POST(buildRequest());
+    expect(res.status).toBe(200);
+    expect(STATE.steps).toEqual(["upload", "reread", "sign"]);
+    expect(STATE.removeCalls).toHaveLength(0);
+  });
+
+  it.each([
+    ["the account was erased meanwhile", { data: { display_name: "[deleted]" }, error: null }],
+    ["the profile cannot be read", { data: null, error: { message: "read failed" } }],
+    ["the profile is gone", { data: null, error: null }],
+  ])("305: %s: the file is removed and no link is made", async (_name, after) => {
+    STATE.profileAfterUpload = after;
+    const res = await POST(buildRequest());
+    expect(res.status).toBe(403);
+    const body = await res.json();
+    expect(body.code).toBe("account_sanitized");
+    expect(body.signed_url).toBeUndefined();
+    expect(STATE.steps).toEqual(["upload", "reread"]);
+    expect(STATE.removeCalls).toHaveLength(1);
+    expect(STATE.removeCalls[0][0]).toMatch(new RegExp(`^${USER_ID}/`));
+  });
+
+  it("305: a failed removal of that file is reported to Sentry as an error", async () => {
+    STATE.profileAfterUpload = { data: { display_name: "[deleted]" }, error: null };
+    STATE.removeError = { message: "storage down" };
+    const { captureToSentry } = await import("@/lib/sentry-capture");
+    const res = await POST(buildRequest());
+    expect(res.status).toBe(403);
+    expect(captureToSentry).toHaveBeenCalledWith(
+      { message: "storage down" },
+      expect.objectContaining({ level: "error" }),
+    );
+  });
+
+  it.each([
+    ["the failed read", { data: null, error: { message: "read failed" } }, null],
+    ["the failed removal", { data: null, error: null }, { message: "storage down" }],
+  ])("305: waits until %s is reported before it answers", async (_name, after, removeError) => {
+    STATE.profileAfterUpload = after;
+    STATE.removeError = removeError;
+    const { captureToSentry } = await import("@/lib/sentry-capture");
+    let sent = false;
+    vi.mocked(captureToSentry).mockImplementationOnce(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      sent = true;
+    });
+    const res = await POST(buildRequest());
+    expect(res.status).toBe(403);
+    expect(sent).toBe(true);
+  });
+
+  // Storage can keep the file although the upload reported an error, and nobody lists the folder again.
+  it("305: an upload that reports an error still removes the file, and a failed removal is reported", async () => {
+    STATE.uploadResult = { error: { message: "boom" } };
+    STATE.removeError = { message: "storage down" };
+    const { captureToSentry } = await import("@/lib/sentry-capture");
+    vi.mocked(captureToSentry).mockClear();
+    const res = await POST(buildRequest());
+    expect(res.status).toBe(500);
+    expect(STATE.removeCalls).toHaveLength(1);
+    expect(STATE.removeCalls[0][0]).toMatch(new RegExp(`^${USER_ID}/`));
+    expect(captureToSentry).toHaveBeenCalledWith(
+      { message: "storage down" },
+      expect.objectContaining({ level: "error" }),
+    );
   });
 
   it("C-0021: bundle helper called with auth-derived user id (not a request-body field)", async () => {

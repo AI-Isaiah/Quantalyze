@@ -405,17 +405,12 @@ export const SANITIZE_PARITY_ALLOWLIST: Record<
   // (a live DELETE arm over all four owner keys plus its `-- compute_job_attempt_failures |
   // PURGE` matrix row), proved by supabase/tests/test_compute_job_attempt_failures.sql arms
   // E11 to E11d against the real sanitize_user.
-  // bridge_outcomes / bridge_outcome_dismissals: cross-party bridge
-  // surfaces. Matching the contact_requests PRESERVE pattern - the
-  // anonymized profile's identity is non-resolvable once
-  // profiles.display_name is set to '[deleted]'.
-  bridge_outcomes: {
-    reason:
-      "PRESERVE-cross-party: bridge audit trail mirrors contact_requests PRESERVE pattern; anonymized profile makes allocator_id non-resolvable.",
-  },
+  // bridge_outcomes does NOT belong here (Phase 305): migration 20261224058000 deletes them, proved by
+  // the E-OUTCOME arm of supabase/tests/test_sanitize_user_personal_text.sql. A dismissal holds ids and
+  // dates only, and the anonymized profile makes its allocator_id non-resolvable.
   bridge_outcome_dismissals: {
     reason:
-      "PRESERVE-cross-party: dismissals are the allocator's own state on cross-party bridge surfaces. Mirrors bridge_outcomes policy.",
+      "PRESERVE: a dismissal holds ids and dates only; the anonymized profile makes its allocator_id non-resolvable.",
   },
   // strategy_analytics: indirect child of strategies; sanitize
   // ANONYMIZE on strategies preserves the strategy id but blanks

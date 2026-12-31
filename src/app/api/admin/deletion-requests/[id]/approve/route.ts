@@ -10,6 +10,9 @@ import {
 import { loadDeletionRequestForAction } from "../_shared";
 import { captureToSentry } from "@/lib/sentry-capture";
 
+// One page of a storage listing. An account makes one export a day.
+const EXPORT_LIST_LIMIT = 1000;
+
 /**
  * POST /api/admin/deletion-requests/[id]/approve
  *
@@ -312,6 +315,46 @@ export const POST = withRole<{ id: string }>("admin")(
         },
         level: "warning",
       });
+    }
+
+    // Phase 305: the user's data-export files hold the whole pre-erasure bundle, and SQL cannot
+    // delete from storage, so sanitize_user cannot reach them. On a failure the request stays open, so
+    // the admin can approve again: sanitize_user is safe to repeat.
+    try {
+      const bucket = admin.storage.from("gdpr-exports");
+      const { data: files, error: listErr } = await bucket.list(reqRow.user_id, {
+        limit: EXPORT_LIST_LIMIT,
+      });
+      if (listErr) throw listErr;
+      if (files && files.length > 0) {
+        const { error: removeErr } = await bucket.remove(
+          files.map((f) => `${reqRow.user_id}/${f.name}`),
+        );
+        if (removeErr) throw removeErr;
+        if (files.length === EXPORT_LIST_LIMIT) {
+          throw new Error("a full page of export files was removed; more may be left");
+        }
+      }
+    } catch (exportErr) {
+      console.error(
+        "[admin/deletion-requests/approve] export file removal failed:",
+        exportErr instanceof Error ? exportErr.message : exportErr,
+      );
+      captureToSentry(exportErr, {
+        tags: {
+          area: "admin/deletion-requests/approve",
+          gate: "export_file_removal",
+        },
+        extra: { request_id: requestId, target_user_id: reqRow.user_id },
+        level: "error",
+      });
+      return NextResponse.json(
+        {
+          error:
+            "The account is erased, but its export files could not be removed. Approve again to retry.",
+        },
+        { status: 500 },
+      );
     }
 
     // Cluster-K C-0033 / H-0217 + red-team-CRITICAL

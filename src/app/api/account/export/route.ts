@@ -10,6 +10,7 @@ import {
 } from "@/lib/ratelimit";
 import { NO_STORE_HEADERS } from "@/lib/api/headers";
 import { logAuditEvent, logAuditEventAsUser } from "@/lib/audit";
+import { captureToSentry } from "@/lib/sentry-capture";
 import {
   collectUserExportBundle,
   encodeExportBundle,
@@ -37,6 +38,16 @@ import {
  * sanitized session token is still in circulation.
  */
 const SANITIZED_DISPLAY_NAME_SENTINEL = "[deleted]";
+
+function accountSanitizedResponse(): NextResponse {
+  return NextResponse.json(
+    {
+      error: "Account sanitized — exports unavailable.",
+      code: "account_sanitized",
+    },
+    { status: 403, headers: NO_STORE_HEADERS },
+  );
+}
 
 /**
  * POST /api/account/export
@@ -270,13 +281,7 @@ async function handleExportRequest(
     typeof callerProfile.display_name === "string" &&
     callerProfile.display_name === SANITIZED_DISPLAY_NAME_SENTINEL
   ) {
-    return NextResponse.json(
-      {
-        error: "Account sanitized — exports unavailable.",
-        code: "account_sanitized",
-      },
-      { status: 403, headers: NO_STORE_HEADERS },
-    );
+    return accountSanitizedResponse();
   }
 
   // 1/day/user bucket. The Upstash sliding window covers a rolling 24h
@@ -603,6 +608,22 @@ async function handleExportRequest(
     });
   if (uploadErr) {
     console.error("[api/account/export] upload failed:", uploadErr.message);
+    // Phase 305: storage can keep the file although the upload reported an error, and an erasure
+    // approved in the same moment does not list the folder again.
+    const { error: removeErr } = await admin.storage
+      .from(EXPORTS_BUCKET)
+      .remove([objectKey]);
+    if (removeErr) {
+      console.error(
+        "[api/account/export] file removal failed after the upload error:",
+        removeErr.message,
+      );
+      await captureToSentry(removeErr, {
+        tags: { area: "api/account/export", gate: "export_file_removal" },
+        extra: { target_user_id: exportSubjectId },
+        level: "error",
+      });
+    }
     // Audit-2026-05-07 red-team R8 (MED c8): refund the 1/day token on
     // upload failure. Pre-fix, a transient storage blip consumed the
     // user's 1/day budget — equivalent to the regulator-visible lockout
@@ -632,6 +653,50 @@ async function handleExportRequest(
       { error: "Failed to upload export bundle" },
       { status: 500, headers: NO_STORE_HEADERS },
     );
+  }
+
+  // Phase 305: an erasure approved while the bundle was collected or uploaded has already cleared the
+  // export folder, so it cannot remove this file. sanitize_user commits before the approve route lists
+  // the folder: whoever comes second sees the other. No profile or a failed read counts as erased.
+  // No audit row: it would store the IP address of an account that was just erased.
+  const { data: profileNow, error: profileErr } = await admin
+    .from("profiles")
+    .select("display_name")
+    .eq("id", exportSubjectId)
+    .maybeSingle();
+  if (
+    profileErr ||
+    !profileNow ||
+    profileNow.display_name === SANITIZED_DISPLAY_NAME_SENTINEL
+  ) {
+    if (profileErr) {
+      console.error(
+        "[api/account/export] profile re-read failed:",
+        profileErr.message,
+      );
+      await captureToSentry(profileErr, {
+        tags: { area: "api/account/export", gate: "export_profile_reread" },
+        extra: { target_user_id: exportSubjectId },
+        level: "error",
+      });
+    }
+    const { error: removeErr } = await admin.storage
+      .from(EXPORTS_BUCKET)
+      .remove([objectKey]);
+    if (removeErr) {
+      console.error(
+        "[api/account/export] file removal failed after the profile re-read:",
+        removeErr.message,
+      );
+      // Awaited: nothing retries this removal, so the report must not be lost with the function.
+      await captureToSentry(removeErr, {
+        tags: { area: "api/account/export", gate: "export_file_removal" },
+        extra: { target_user_id: exportSubjectId },
+        level: "error",
+      });
+    }
+    await refundRateLimitToken("account_sanitized");
+    return accountSanitizedResponse();
   }
 
   // Sign for 1 hour. `createSignedUrl` returns `null` data on failure.

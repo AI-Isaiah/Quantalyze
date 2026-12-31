@@ -81,8 +81,8 @@ export function DeleteAccountButton() {
             This cannot be undone once completed.
           </p>
           <p className="mt-1 text-xs text-text-secondary">
-            Your profile, strategies, allocation, scenarios, and historical match data
-            will be removed. Confirm to submit the request.
+            Your profile, allocation, scenarios and exchange keys are removed. The track record
+            of your strategies stays, without your name. Confirm to submit the request.
           </p>
           {error && (
             <p className="mt-2 text-xs text-negative" role="alert">

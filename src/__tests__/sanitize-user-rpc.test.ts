@@ -324,4 +324,66 @@ describe("Migration 120 — sanitize_user hardening", () => {
     },
     45_000,
   );
+
+  // Phase 305: the identity row holds the address, and Supabase Auth reads it when somebody signs
+  // up. Only the real auth server can show that the old account stays shut, the address is free
+  // again and the admin reads still work. No early return here: a failed step fails the test.
+  it.skipIf(!HAS_LIVE_DB)(
+    "305: after an erasure the identity is gone, sign-in is refused, the address can register again and admin reads work",
+    async () => {
+      const admin = createLiveAdminClient();
+      const ts = Date.now();
+      const password = `LiveDbTest${ts}!305`;
+      const email = `identity-305-${ts}@quantalyze.test`;
+      const userIds: string[] = [];
+      const anonClient = () =>
+        createClient(
+          process.env.NEXT_PUBLIC_SUPABASE_URL!,
+          process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ??
+            process.env.SUPABASE_SERVICE_ROLE_KEY!,
+          { auth: { persistSession: false } },
+        );
+
+      try {
+        const erasedId = await createTestUser(admin, email, password);
+        userIds.push(erasedId);
+        const before = await admin.auth.admin.getUserById(erasedId);
+        expect(before.data.user?.identities).toHaveLength(1);
+
+        const { data: ran, error: rpcErr } = await admin.rpc("sanitize_user", {
+          p_user_id: erasedId,
+        });
+        expect(rpcErr).toBeNull();
+        expect(ran).toBe(true);
+
+        const after = await admin.auth.admin.getUserById(erasedId);
+        expect(after.error).toBeNull();
+        expect(after.data.user?.identities ?? []).toHaveLength(0);
+
+        const oldSignIn = await anonClient().auth.signInWithPassword({ email, password });
+        expect(oldSignIn.error).not.toBeNull();
+
+        const again = await anonClient().auth.signUp({ email, password });
+        expect(again.error).toBeNull();
+        const newId = again.data.user?.id;
+        if (newId && newId !== erasedId) userIds.push(newId);
+        expect(newId).toBeTruthy();
+        expect(newId).not.toBe(erasedId);
+        // An address that is already taken answers a user with no identity.
+        expect(again.data.user?.identities).toHaveLength(1);
+
+        const newSignIn = await anonClient().auth.signInWithPassword({ email, password });
+        expect(newSignIn.error).toBeNull();
+        expect(newSignIn.data.user?.id).toBe(newId);
+
+        // The admin pages list every user; the erased one must not break that read.
+        const list = await admin.auth.admin.listUsers({ perPage: 1000 });
+        expect(list.error).toBeNull();
+        expect(list.data.users.map((u) => u.id)).toContain(erasedId);
+      } finally {
+        await cleanupLiveDbRow(admin, { userIds });
+      }
+    },
+    60_000,
+  );
 });

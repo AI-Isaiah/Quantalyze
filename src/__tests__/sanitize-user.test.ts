@@ -147,7 +147,7 @@ describe("Migration 055 — sanitize_user RPC", () => {
     async () => {
       // H-0032: the minimal idempotency test above only seeds an
       // api_key. A regression in the re-run guard (e.g. the sentinel
-      // probe `display_name = '[deleted]'` flips to `IS DISTINCT FROM`,
+      // probe on `banned_until` is inverted,
       // or the early FALSE return is dropped) would still pass that test
       // because there's only one row and nothing left to re-mutate on
       // the second call. This test seeds across SEVERAL of the per-table
@@ -155,22 +155,13 @@ describe("Migration 055 — sanitize_user RPC", () => {
       // investor_attestations, user_app_roles) AND ANONYMIZE
       // (strategies) — then double-calls and asserts:
       //   1. First call → TRUE, profile sentinel set, PURGE tables empty.
-      //   2. Second call → FALSE (the re-run guard fires) with NO error
-      //      (the per-table DELETE/UPDATE guards are not re-entered in a
-      //      way that throws), and the state is byte-identical to after
-      //      the first call. A re-fire of the PURGE statements would
-      //      still "succeed" against empty tables, so the FALSE-return is
-      //      NOT a sufficient oracle on its own: a regression that moves
-      //      the `v_already_sanitized` short-circuit to the END of the
-      //      body (RETURN FALSE *after* re-running every UPDATE/DELETE and
-      //      re-emitting the gdpr.sanitize_user audit row) would still
-      //      satisfy `second === false`. The load-bearing oracle for "the
-      //      body did not re-enter" is therefore the audit-row count: the
-      //      migration emits exactly ONE `gdpr.sanitize_user` audit_log row
-      //      per *successful* (TRUE) run, and audit_log is PRESERVE — so a
-      //      no-op second call MUST leave the count at exactly 1. This is
-      //      the re-run audit-attribution probe H-0032 calls out as
-      //      missing.
+      //   2. Second call → FALSE with NO error, and the state is unchanged.
+      //      Since Phase 305 the per-table statements run on every call, to
+      //      clear what a still valid access token wrote after the first one.
+      //      Only the audit entry is written once: the function emits exactly
+      //      ONE `gdpr.sanitize_user` row per account, so the second call MUST
+      //      leave the count at 1. That count is the oracle here, because a
+      //      FALSE answer alone would also hold if the entry were repeated.
       const admin = createLiveAdminClient();
       const ts = Date.now();
       const cleanup: {
@@ -294,9 +285,9 @@ describe("Migration 055 — sanitize_user RPC", () => {
         for (const r of afterFirstAudit) auditIds.push(r.id);
         expect(afterFirstAudit.length).toBe(1);
 
-        // Second call — the re-run guard MUST short-circuit to FALSE with
-        // no error. If the guard regressed, the per-table mutations would
-        // re-enter; the FALSE return is the proof they did not.
+        // Second call — FALSE and no error. Since Phase 305 the per-table statements
+        // run again on purpose (they clear what a still valid access token wrote);
+        // only the audit entry is written once.
         const { data: second, error: secondErr } = await admin.rpc(
           "sanitize_user",
           { p_user_id: userId },
@@ -323,14 +314,9 @@ describe("Migration 055 — sanitize_user RPC", () => {
           .single();
         expect(profileAfter2?.display_name).toBe("[deleted]");
 
-        // The decisive H-0032 oracle: the no-op second call must NOT have
+        // The decisive H-0032 oracle: the second call must NOT have
         // re-emitted a gdpr.sanitize_user audit row. Still exactly ONE,
-        // and it is the SAME row captured after the first call. A
-        // regression where the re-run short-circuit no longer guards the
-        // body (the function re-runs every UPDATE/DELETE + re-fires the
-        // audit emission, yet still RETURNs FALSE at the end) goes
-        // undetected by the FALSE-return assertion alone but trips here:
-        // the count becomes 2.
+        // and it is the SAME row captured after the first call.
         const afterSecondAudit = await sanitizeAuditRows();
         expect(afterSecondAudit.length).toBe(1);
         expect(afterSecondAudit[0]?.id).toBe(afterFirstAudit[0]?.id);

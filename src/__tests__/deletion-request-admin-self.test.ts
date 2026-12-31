@@ -145,6 +145,8 @@ function makeAdminClient() {
         },
       };
     },
+    // Phase 305: approve lists the erased user's export files. None here.
+    storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) },
     rpc: (fn: string, args: unknown) => {
       if (fn === "sanitize_user") return sanitizeUserRpcMock(args);
       // NEW-C10-01: reject route switched to logAuditEventAsUser which calls

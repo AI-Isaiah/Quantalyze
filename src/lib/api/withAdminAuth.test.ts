@@ -159,12 +159,10 @@ describe("withAdminAuth", () => {
         action: "admin.access.denied",
         entity_type: "user",
         entity_id: adminUser.id,
-        metadata: {
-          path: "/api/admin/test",
-          method: "POST",
-          email: adminUser.email,
-        },
+        metadata: { path: "/api/admin/test", method: "POST" },
       });
+      // The log outlives an erasure, and entity_id already names the user.
+      expect(event).not.toHaveProperty("metadata.email");
     });
 
     it("Audit-2026-05-07 C-0146: returns 401 Unauthorized when caller has no JWT", async () => {
