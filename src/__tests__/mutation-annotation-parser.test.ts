@@ -1176,8 +1176,10 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 1495 -> 1500, the five twinned arms of the new test_internal_columns_and_unused_rules.sql. No `edit` step, so `stepsSeen` and `needles` stay.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql): 1500 -> 1502, arms 6 and 7 of test_get_published_trust_signals.sql.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql): 1502 -> 1503, CR-NOTE in test_direct_database_access.sql. No `edit` step, so `stepsSeen` and `needles` stay.
+    // MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
     // ⭐ CURRENCY 2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql): 1503 -> 1506, arms Q1 to Q3 of test_sync_status_marked_refresh_protected.sql.
-    expect(armsSeen).toBe(1506);
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 1503 -> 1535, +32 in the NEW test_sanitize_user_personal_text.sql.
+    expect(armsSeen).toBe(1538);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1286,8 +1288,10 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224056200_blocked_draft_does_not_stop_the_sweep.sql): 1516 -> 1527, one `edit` step per new arm and a second one for KD-SWEEP-CRON-WINDOW.
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql): 1527 -> 1538, the eleven new twins hold eleven `edit` steps.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql): 1538 -> 1540, the two new twins hold one `edit` step each.
+    // MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
     // ⭐ CURRENCY 2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql): 1540 -> 1546, two `edit` steps in each of the three new twins.
-    expect(stepsSeen).toBe(1546);
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 1540 -> 1572, its thirty-two `edit` twins.
+    expect(stepsSeen).toBe(1578);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2311,8 +2315,10 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224056200_blocked_draft_does_not_stop_the_sweep.sql): 1516 -> 1527, one `edit` step per new arm and a second one for KD-SWEEP-CRON-WINDOW.
     // ⭐ CURRENCY 2026-12-23 (Phase 309 FLOWCARRY, migration 20261224056500_outcome_batch_rescores_and_fills_windows.sql): 1527 -> 1538, the same eleven needles.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056800_upload_keeps_its_label.sql): 1538 -> 1540, the same two needles.
+    // MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
     // ⭐ CURRENCY 2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql): 1540 -> 1546, two `edit` steps in each of the three new twins.
-    expect(needles.length).toBe(1546);
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 1540 -> 1572, the same thirty-two needles.
+    expect(needles.length).toBe(1578);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });
@@ -2949,7 +2955,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 139 -> 140, the NEW test_profiles_and_strategy_references.sql.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql): 140 -> 141, test_key_link_race.sql joined.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 142 -> 143, the new test_internal_columns_and_unused_rules.sql.
-    expect(corpus.filesTotal).toBe(143);
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 143 -> 144, the NEW test_sanitize_user_personal_text.sql.
+    expect(corpus.filesTotal).toBe(144);
     // ⚠️ CURRENCY 2026-09-05 (plan 164.4.1-03, the SECOND file move): MEASURED
     // `files 42/71`, the other 29 still printed by name (`unreachable:` 27 +
     // `lane-blocked:` 2). The one added is
@@ -3067,7 +3074,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 112 -> 113, moving with `filesTotal`.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql): 113 -> 114, test_key_link_race.sql joined.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 115 -> 116.
-    expect(corpus.filesAnnotated).toBe(116);
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 116 -> 117, moving with `filesTotal`.
+    expect(corpus.filesAnnotated).toBe(117);
     expect(corpus.annotatedFiles).toEqual([
       "test_allocator_equity_derived_rls.sql",
       // ⭐ ADDED 2026-10-11 (Phase 170.4 ALLOCHOLDINGS, plan 09): the per-key unique-index gate (6 arms) for migration 20261011120000.
@@ -3231,6 +3239,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
       // ⭐ REMOVED 2026-11-02 (Phase 176 LEGACYRETIRE, plan 13, D-02): test_allocator_equity_pre_terminus_flag.sql, test_refresh_fanout_owed_key_reconstruct.sql, test_refresh_fanout_zero_snapshot_bootstrap.sql and test_replace_allocator_equity_snapshots_window.sql were retired with the legacy equity table and its functions.
       "test_resync_retry_single_job.sql",
       "test_retention_orphaned_running.sql",
+      // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): the erasure's personal-text gate (32 twinned arms).
+      "test_sanitize_user_personal_text.sql",
       "test_scenario_downgrade_sweep.sql",
       "test_scenario_shares_rls.sql",
       "test_scenarios_rls.sql",
@@ -3736,7 +3746,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 139 -> 140, the NEW test_profiles_and_strategy_references.sql.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql): 140 -> 141, test_key_link_race.sql joined.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 142 -> 143, the new test_internal_columns_and_unused_rules.sql.
-    expect(corpus.filesTotal).toBe(143);
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 143 -> 144, the NEW test_sanitize_user_personal_text.sql.
+    expect(corpus.filesTotal).toBe(144);
     expect(corpus.laneBlockedFiles).toHaveLength(0);
     // ⛔ A LENGTH beside an AIM, not instead of one. `toHaveLength(0)` on a class
     // that stopped being computed is indistinguishable from `toHaveLength(0)` on
@@ -3810,7 +3821,8 @@ describe("against the real corpus (reads via node:fs, never shell grep)", () => 
     // ⭐ CURRENCY 2026-12-23 (Phase 305 ACCESSLOCK, PR-2, migrations 20261223030000 and 20261223040000): 112 -> 113.
     // ⭐ CURRENCY 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql): 113 -> 114, test_key_link_race.sql joined.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 115 -> 116.
-    expect(corpus.annotatedFiles).toHaveLength(116);
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 116 -> 117.
+    expect(corpus.annotatedFiles).toHaveLength(117);
   });
 
   it("the five classes PARTITION the corpus, checked against an INDEPENDENT derivation", () => {

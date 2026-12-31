@@ -1,5 +1,30 @@
 # Changelog
 
+## [0.133.162.176] - 2026-12-31 — Phase 305 ACCESSLOCK: an erasure also removes the sign-in record, the person's own text and their export files
+
+**Merging applies two migrations to TEST and then to PROD.** `20261224058000_sanitize_user_erases_identity_and_text.sql` replaces the erasure function; it erases nobody by itself. `20261224058600_empty_unused_stored_login.sql` empties the stored login of one finished check from April 2026 and changes nothing unless exactly one row matches. No figure moves (P-12).
+
+### Changed
+- **Approving the erasure of an account also removes the sign-in record and the person's own text.** The address can register again, as a new account. The person's text on intro requests, the notes about them, their recorded outcomes and their portfolio positions go. Rows that another person or a published track record depends on stay, without the text. The header of the migration lists every table as removed, blanked or kept, with the reason.
+- **A repeated erasure covers every table.** It used to clear only part of what was written after the first one. The audit entry is still written once.
+- The delete-account window now says what goes and what stays: the track record of a person's strategies stays, without their name. The founder approved the sentence on 2026-12-30.
+- An account counts as erased by the ban the erasure sets, no longer by its name. Old key checks under the address go whatever its upper or lower case.
+- **The activity log keeps its entries for an erased account, without the IP address and browser of their requests.** The same holds for the log archive. The founder decided that on 2026-12-30.
+- **The person's data-export files go too.** The approve route removes them from storage. If that fails, or a full page of 1,000 files was found, the request stays open and can be approved again.
+
+### Fixed
+- **A data export that is still uploading does not outlive an erasure.** The export route reads the account again after the upload. If the account is erased or cannot be read, it removes the file and makes no link. An upload that reports an error removes its file too. A removal that fails is reported to Sentry before the route answers.
+- The log entry of a refused admin request no longer holds the e-mail address. The entry already names the user by id.
+
+### Tests
+- New gate `supabase/tests/test_sanitize_user_personal_text.sql`, 32 arms, one per statement. `FILES_FLOOR` goes from 116 to 117, `ARMS_FLOOR` from 1506 to 1538, and the `sql-tests` floors from 52/942 to 53/974.
+- A live test checks with the real sign-in service that the old account stays shut, the address registers again and the admin pages still list all users.
+
+### Notes
+- The check that guards shared scenarios lets this one erasure migration through. The founder approved that for this file on 2026-12-30. The statements on scenarios are unchanged.
+- The activity log stays for 7 years, as before (ADR-0024, which now says what an entry can hold).
+- The founder decided on 2026-12-30: an introduction counts for a portfolio whoever recorded it, and internal notes stay in a person's own data export. Neither changes.
+
 ## [0.133.162.175] - 2026-12-31 — Phase 302: the charts of a combined options strategy use market values
 
 ### Changed

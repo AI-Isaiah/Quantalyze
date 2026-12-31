@@ -113,7 +113,6 @@ export function withAdminAuth<T = Record<string, unknown>>(
         metadata: {
           path: new URL(request.url).pathname,
           method: request.method,
-          email: user.email ?? null,
         },
       });
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });

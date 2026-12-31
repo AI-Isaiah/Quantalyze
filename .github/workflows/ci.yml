@@ -4601,10 +4601,14 @@ jobs:
           #   test_internal_columns_and_unused_rules.sql       5
           # Re-measured 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql): no file
           #   joined; test_direct_database_access.sql 15 -> 16 (CR-NOTE). ARMS_FLOOR 938 -> 939 (+1).
+          # MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
           # Re-measured 2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql): no file
           #   joined; test_sync_status_marked_refresh_protected.sql 35 -> 38 (Q1 to Q3). ARMS_FLOOR 939 -> 942 (+3).
-          SENTINEL_FLOOR=52  # files declaring a sentinel
-          ARMS_FLOOR=942     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 38 + 10 + 25 + 19 + 99 + 45 + 16 + 13 + 13 + 24 + 5
+          # Re-measured 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): ONE file joined,
+          #   test_sanitize_user_personal_text.sql, NEW, 32 arms (`ALL 32 ARMS EXECUTED`). SENTINEL_FLOOR 52 -> 53, ARMS_FLOOR 939 -> 971 (+32).
+          #   test_sanitize_user_personal_text.sql             32
+          SENTINEL_FLOOR=53  # files declaring a sentinel
+          ARMS_FLOOR=974     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 38 + 10 + 25 + 19 + 99 + 45 + 16 + 13 + 13 + 24 + 5 + 32
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

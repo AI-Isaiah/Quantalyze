@@ -1202,7 +1202,8 @@ describe("lint-sql-gates: the CI invocation (mode identity)", () => {
     // MOVED 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql), 140 -> 141: supabase/tests/test_key_link_race.sql joined the corpus.
     // MOVED 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030), 141 -> 142: supabase/tests/test_strategy_owner_limits.sql joined the corpus.
     // MOVED 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql), 142 -> 143: supabase/tests/test_internal_columns_and_unused_rules.sql.
-    expect(res.out).toMatch(/scanned 143 file/);
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 143 -> 144, the NEW test_sanitize_user_personal_text.sql.
+    expect(res.out).toMatch(/scanned 144 file/);
     expect(res.status, res.out).toBe(0);
   });
 

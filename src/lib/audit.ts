@@ -542,7 +542,7 @@ export type AuditAction =
   //     /api/admin/* route. Pre-fix the 403 was issued with no audit row,
   //     making /api/admin/* privilege-probing forensically invisible. The
   //     row attributes the probe to the acting user (via
-  //     log_audit_event_service) with the path/method/email of the probe.
+  //     log_audit_event_service) with the path/method of the probe.
   //     Unauthenticated callers (no user_id) do NOT emit this — see
   //     withAdminAuth.ts for the rationale. ---
   | "admin.access.denied";

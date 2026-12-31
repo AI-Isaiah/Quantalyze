@@ -1054,3 +1054,8 @@ anti-skip `ARMS_FLOOR` 938 -> 939. This entry is history, not a live constant.
 **2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql).** Three arms join `test_sync_status_marked_refresh_protected.sql`: a composite failure
 that ended before the stored figures were computed no longer withholds the page (`Q1`), one that ended after them still does (`Q2`), and the rule reaches no other kind (`Q3`).
 A DATED reading: `--parse-only` printed `arms: 0/1506/0`. `ARMS_FLOOR` 1503 -> 1506 (`FILES_FLOOR` 116, `WAIVED_CEILING` 0); the `sql-tests` floor moves 939 -> 942. This entry is history, not a live constant.
+
+**2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql).** One new gate file, `test_sanitize_user_personal_text.sql` (26 twinned arms): one arm per statement
+that `sanitize_user` gained, plus `E-RUN`, `E-KEEP`, `E-REPEAT` and `E-FILL`. New lane fixture `54-fixture-sanitize-personal-text.sql`. The `sanitize_user` twins of
+`test_key_lifecycle_tombstone.sql` now edit this migration, which holds the newest body. A DATED reading: `--parse-only` printed `coverage: files 117/144`, `arms: 0/1529/0`.
+`FILES_FLOOR` 116 -> 117, `ARMS_FLOOR` 1503 -> 1529 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip `SENTINEL_FLOOR` 52 -> 53 and `ARMS_FLOOR` 939 -> 965. This entry is history, not a live constant.

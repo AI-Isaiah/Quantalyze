@@ -125,21 +125,33 @@ therefore holds for the full 7-year retention window: no PostgREST role
 (not even service_role) can mutate or delete an audit row from either
 table. Only superuser SQL — specifically, the `audit_log_cold_purge`
 cron running as postgres — can DELETE, and only for rows older than the
-7-year threshold.
+7-year threshold. One function changes entries: `sanitize_user`, as the
+table owner, removes two values from an erased user's own (section 5).
 
 ### 5. Interaction with `sanitize_user`
 
 When an admin approves a GDPR Art. 17 deletion request, the
 `sanitize_user` RPC (migration 055) anonymizes the user's PII across
 ~25 tables. The `audit_log` table is explicitly in the PRESERVE column
-of the matrix — migration 055 does NOT touch audit rows. The rationale:
+of the matrix — migration 055 does NOT touch audit rows, and no erasure deletes one. The rationale:
 
-- Audit rows contain `user_id` only (not PII directly). The anonymized
+- Audit rows name the user by `user_id`. A few actions also store the request's IP address and
+  browser (data exports). `sanitize_user` removes those two values from the user's entries in both
+  tables and changes nothing else in them (founder decision 2026-12-30, Phase 305). A review note,
+  and the address in a refused admin request written before 2026-12-30, stay for the retention
+  period. The anonymized
   `profiles` row makes that FK non-resolvable at the application
   layer.
-- Migration 049's deny policies would refuse the UPDATE/DELETE even if
-  `sanitize_user` tried — so the PRESERVE decision is enforced
-  structurally, not by convention.
+- Migration 049's deny policies and REVOKE keep every API role from
+  changing an entry. `sanitize_user` runs as the table owner, so there
+  the PRESERVE decision rests on its body and on the tests of it.
+
+**Changed 2026-12-30 (Phase 305, migration 20261224058000).** The original matrix preserved
+`contact_requests` and `match_decisions` whole. Both rows still stay, because the manager is the
+counterparty, but the erased user's text on them goes. Their recorded outcomes and portfolio positions
+are deleted. The sign-in identity goes too, so the address can
+register again, and the approve route deletes the user's data-export files from storage; if that
+fails, the request stays open and can be approved again. The header of that migration lists every table as removed, blanked or kept, with the reason.
 
 Retention policy applies to anonymized rows identically to non-anonymized
 rows. A deleted-at-day-30 user has their audit rows moved to cold at

@@ -71,6 +71,14 @@ function makeAdminClient() {
     // assertions observe them. (account.export_rate_limited still rides the
     // user client's log_audit_event — site 297 is a pre-mutation reject.)
     rpc: logAuditRpcMock,
+    // Phase 305: the route re-reads the profile after the upload.
+    from: () => ({
+      select: () => ({
+        eq: () => ({
+          maybeSingle: async () => ({ data: { display_name: "Alice" }, error: null }),
+        }),
+      }),
+    }),
     storage: {
       from: () => ({
         upload: (key: string, body: unknown, opts: unknown) =>

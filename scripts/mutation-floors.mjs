@@ -1429,7 +1429,8 @@
 // RAISED 113 -> 114 2026-12-23 (Phase 294 KEYREMOVAL, migration 20261224052000_cron_sweep_locks_key_first.sql): test_key_link_race.sql joins, the LANE-ONLY two-backend gate over a key removal racing a strategy link. MEASURED: `--parse-only` printed `coverage: files 114/141`, `arms: 0/1441/0`; the `--file` runs printed `biting: 8` (test_key_link_race.sql) and `biting: 83` (test_key_lifecycle_tombstone.sql).
 // RAISED 114 -> 115 2026-12-23 (Phase 305 ACCESSLOCK, migrations 20261224056010 to 20261224056030): test_strategy_owner_limits.sql joins. MEASURED: `--parse-only` printed `coverage: files 115/142`, `arms: 0/1474/0`.
 // RAISED 115 -> 116 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): test_internal_columns_and_unused_rules.sql joins. MEASURED: `--parse-only` printed `coverage: files 116/143`, `arms: 0/1500/0`; the `--file` run of the gate printed `biting: 5`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally.
-export const FILES_FLOOR = 116;
+// RAISED 116 -> 117 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): test_sanitize_user_personal_text.sql joins. MEASURED: `--parse-only` printed `coverage: files 117/144`, `arms: 0/1535/0`.
+export const FILES_FLOOR = 117;
 
 // ARMS_FLOOR — PINNED 2026-08-29 BY MEASUREMENT (plan 164.3-08), not chosen.
 //
@@ -3701,9 +3702,12 @@ export const FILES_FLOOR = 116;
 // MEASURED: `--parse-only` printed `coverage: files 116/143`, `arms: 0/1502/0`; the `--file` run of the gate printed `biting: 7`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
 // RAISED 1502 -> 1503 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql): +1 twinned arm, CR-NOTE, in test_direct_database_access.sql (15 -> 16); FILES_FLOOR stays 116.
 // MEASURED: `--parse-only` printed `arms: 0/1503/0`; the `--file` run of the gate printed `biting: 16`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
+// MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
 // RAISED 1503 -> 1506 2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql): +3 twinned arms, Q1 to Q3, in test_sync_status_marked_refresh_protected.sql (1 -> 4); FILES_FLOOR stays 116.
 // MEASURED: `--parse-only` printed `arms: 0/1506/0`; the `--file` run of the gate printed `biting: 4`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
-export const ARMS_FLOOR = 1506;
+// RAISED 1503 -> 1535 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): +32 twinned arms in the NEW test_sanitize_user_personal_text.sql.
+// MEASURED: `--parse-only` printed `coverage: files 117/144`, `arms: 0/1535/0`; the `--file` run of the new gate printed `biting: 32`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
+export const ARMS_FLOOR = 1538;
 // RAISED 1100 -> 1109 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): +9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) in the NEW test_strategy_analytics_unit_segments.sql (FILES_FLOOR 99 -> 100, see its block above).
 // MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the DIAGNOSTIC run of the file printed `arms: 9/9/0   (executed/annotated/waived)`, `biting: 9`, `lane-invocations: 9`, every arm `RED (identity ok)`. WAIVED_CEILING stays 0. CI `sql-mutation` FULL on the PR is the run that compares against a real biting count.
 // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: RAISED 1110 -> 1117 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): +7 twinned arms, GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2 and KEEP 1 in the NEW test_strategy_analytics_anon_grants.sql (FILES_FLOOR 99 -> 100, see its block above).
