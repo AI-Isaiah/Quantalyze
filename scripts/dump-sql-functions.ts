@@ -392,15 +392,8 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
-  {
-    name: "clear_erased_log_details",
-    side: "snapshot-only",
-    capturedAt: "2026-12-30",
-    clearedBy:
-      "a re-dump of supabase/schema/baseline.sql taken after its migration applied to PROD",
-    reason:
-      "Phase 305 ACCESSLOCK defines the function that removes an erased account's personal details from the activity log in migration 20261224058800_clear_erased_log_details.sql, which is not on PROD yet, so the function is in the generated snapshots and not in supabase/schema/baseline.sql.",
-  },
+  // ⭐ 2026-12-31: the Phase 305 ACCESSLOCK row (`clear_erased_log_details`, `snapshot-only`, captured 2026-12-30) is DELETED:
+  // the re-dump taken after 20261224058800 applied to PROD is on main, so the function is in supabase/schema/baseline.sql.
   // ⭐ 2026-12-24: the Phase 305 ACCESSLOCK row (`guard_upload_label`, `snapshot-only`, captured the same day) is DELETED:
   // the re-dump taken after 20261224056800 applied to PROD is on main, so the function is in supabase/schema/baseline.sql.
   // ⭐ 2026-12-23: the three Phase 305 ACCESSLOCK PR-2 rows (`clear_verification_credentials`,
