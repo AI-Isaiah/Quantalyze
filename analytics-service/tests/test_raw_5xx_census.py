@@ -338,7 +338,9 @@ EXPECTED_HTTPEXCEPTION_SUBCLASSES = 1
 #: or incomplete realized read (a Binance non-USD refusal, a ceiling prefix, the spot fallback) with
 #: a ``VenueTransientHTTPException(424)`` whose code is the closed refusal token, where they used to
 #: read it as a complete read. A 4xx, so blind spot (b) stays LATENT, and the status set stays {400, 424}.
-EXPECTED_SUBCLASS_CONSTRUCTION_SITES = 31
+#: 31 -> 32 (2026-12-31, Phase 308): ``validate_key`` refuses a new Bybit account held mostly in a coin the
+#: figures do not count (``COIN_NOT_COUNTED``, 424). A 4xx, so blind spot (b) stays LATENT.
+EXPECTED_SUBCLASS_CONSTRUCTION_SITES = 32
 
 #: Vacuity fence. A scanner that matched nothing would report agreement with the
 #: quarantine forever, so the scan must prove it saw the tree. Loose floors on

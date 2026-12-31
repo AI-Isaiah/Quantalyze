@@ -940,6 +940,11 @@ export type FactsheetCommon = {
    */
   missingSegments?: { start: string; end: string; kind: "gap"; days: number }[];
   /**
+   * D-51: set only on a leveraged browser view whose record lost everything: the ISO day it ends.
+   * The strategy arrays are NaN / null after it. Never on a stored or served payload.
+   */
+  wipedOutOn?: string;
+  /**
    * Phase 167.2.1.1.1 (NAVMTM) plan 10, D-08 / D-12: the first day recorded
    * (marked-to-market) equity begins, `YYYY-MM-DD`, parsed once by
    * `parseMarksStart` (`src/lib/nav-marks-start.ts`, the only reader) from the

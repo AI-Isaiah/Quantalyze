@@ -11,6 +11,7 @@ import {
 import type { FactsheetPayload, ComputeSummary, ComparatorBlock } from "@/lib/factsheet/types";
 import { overlayBasisScalars, BASIS_KPI_MAP } from "@/lib/factsheet/basis-metrics";
 import { deriveSeriesBundle } from "@/lib/factsheet/build-payload";
+import { deriveWipedOutBundle, wipeoutIndex } from "@/lib/factsheet/wipeout";
 import { sanitizeLeverage } from "@/lib/leverage";
 import { LeverageContext } from "./leverage-context";
 import { ActiveBasisContext, useXRange } from "./factsheet-context";
@@ -409,7 +410,10 @@ export function useBasisSeriesView(payload: FactsheetPayload): FactsheetPayload 
     // Phase 169.1 (D-27): the argument object comes from the ONE builder the window
     // arm also calls, so the two re-derives cannot drift.
     // CR-01: the levered series is the whole record, so it carries the total-record CVaR floor.
-    const lb = deriveSeriesBundle(levered, { ...rederiveArgs(base), totalRecordSeries: true });
+    const args = { ...rederiveArgs(base), totalRecordSeries: true } as const;
+    // D-51: a leveraged day of -100% or worse ends the record that day.
+    const wipedAt = wipeoutIndex(levered.map((d) => d.value));
+    const lb = wipedAt < 0 ? deriveSeriesBundle(levered, args) : deriveWipedOutBundle(levered, wipedAt, args);
     // WR-02 (Phase 107 review): Sharpe and Sortino are LEVERAGE-INVARIANT at rf=0 —
     // r→L·r cancels in `mean·√P/sd` and `mean·P/ddDev` (compute.ts:41,45). At L=1 the
     // MTM strip shows the PERSISTED dense-Python scalars (the F3 overlay that makes the
@@ -472,7 +476,7 @@ export function useBasisSeriesView(payload: FactsheetPayload): FactsheetPayload 
           // withhold: NaN → "—" via the formatters. (cum_ret is invariance-critical and
           // always finite in an admitted cache, so it is never withheld in practice.)
           out[tsKey] = NaN;
-        } else if (tsKey === "sharpe" || tsKey === "sortino") {
+        } else if (wipedAt < 0 && (tsKey === "sharpe" || tsKey === "sortino")) {
           // WR-02: Sharpe/Sortino are leverage-invariant at rf=0 (r→L·r cancels in
           // mean·√P/sd and mean·P/ddDev), so re-pin the FINITE persisted value → the
           // L=1 ↔ L≠1 boundary is continuous for them.
@@ -530,7 +534,7 @@ export const WINDOW_FOLLOW_FIELDS = [
 ] as const satisfies ReadonlyArray<keyof FactsheetPayload>;
 
 /** Why a window shows no figures (D-27 "Short slices"; D-82 the fail-closed guard). */
-export type WindowWithheld = "short-slice" | "no-annualization-basis";
+export type WindowWithheld = "short-slice" | "no-annualization-basis" | "after-total-loss";
 
 /** The active view, re-derived over a window; `withheld` set when it shows no figure. */
 export type WindowedView = FactsheetPayload & { withheld?: WindowWithheld };
@@ -654,6 +658,9 @@ function withheldWindowView(
  * Scenario's inert blocks, an unavailable BTC) stays the base block: a window never
  * fills a block the full history holds unavailable (W2).
  *
+ * D-51: on a view that ends in a total loss (`wipedOutOn`), a window holding that day ends there
+ * through the same helper, and one that starts on it or later has no strategy to show.
+ *
  * Withholds (see `withheldWindowView`) below 2 observations, and when the view has
  * no `periodsPerYear` (the leverage arm's fail-closed rule: never annualize on a
  * guessed basis; D-82 keeps it for a hand-built or pre-bump cached payload).
@@ -662,10 +669,15 @@ export function windowView(view: FactsheetPayload, startIdx: number, endIdx: num
   const last = Math.max(0, view.dates.length - 1);
   const s = Math.min(Math.max(0, startIdx), last);
   const e = Math.min(Math.max(s, endIdx), last);
+  const wipedAt = view.wipedOutOn != null ? view.dates.indexOf(view.wipedOutOn) : -1;
+  if (wipedAt >= 0 && s >= wipedAt) return withheldWindowView(view, s, e, "after-total-loss");
   if (e - s + 1 < 2) return withheldWindowView(view, s, e, "short-slice");
   if (view.periodsPerYear == null) return withheldWindowView(view, s, e, "no-annualization-basis");
   const slice = view.strategyReturns.slice(s, e + 1).map((value, i) => ({ date: view.dates[s + i], value }));
-  const wb = deriveSeriesBundle(slice, rederiveArgs(view));
+  const wb =
+    wipedAt >= 0 && wipedAt <= e
+      ? deriveWipedOutBundle(slice, wipedAt - s, rederiveArgs(view))
+      : deriveSeriesBundle(slice, rederiveArgs(view));
   const keepBase = (b: ComparatorBlock) => b.summary == null && b.joint == null;
   // Phase 213 decision (d), SC-4 (CR-01): the composer preview sets `basisPending` while a
   // leg's asset-class probe is open, so `periodsPerYear` is the interim basis. The slice's

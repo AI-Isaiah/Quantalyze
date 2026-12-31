@@ -311,6 +311,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
   const plotW = width - padLeft - PAD.right;
 
   const n = view.dates.length;
+  const wipedAt = view.wipedOutOn != null ? indexOfDate(view.dates, view.wipedOutOn) : -1;
   // Defensive clamp (T-103-08): the frozen xRange is maintained in cash-index
   // space (context length = cash dates). Under a SHORTER MTM axis the persisted
   // window end can exceed the MTM series bounds for the render BEFORE the
@@ -1449,7 +1450,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
             : series.map((s, idx) => {
                 if (muted.has(idx)) return null;
                 const useLog = config.scalable && scale === "log";
-                const d = buildPath(s.values, X, Y, useLog, s.bridgeAt);
+                const d = buildPath(s.values, X, Y, useLog, s.bridgeAt, wipedAt);
                 if (s.fill && config.baseline != null) {
                   const baselineY = Y(config.baseline);
                   const filled = closePathToBaseline(d, X, baselineY, xStart, xEnd, s.values);
@@ -1482,6 +1483,30 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
                 );
               })}
         </g>
+
+        {/* D-51: where a leveraged record that lost everything ends. */}
+        {config.valueFormat === "growth" && wipedAt >= xStart && wipedAt <= xEnd &&
+          series.map((s, idx) => {
+            if (muted.has(idx) || s.values[wipedAt] !== 0) return null;
+            return (
+              <g key={`wiped-${idx}`} pointerEvents="none">
+                <title>{`Total loss on ${formatDay(view.dates[wipedAt])}`}</title>
+                <circle data-testid="total-loss-mark" cx={X(wipedAt)} cy={Y(0)} r={3.5} fill="var(--color-negative)" />
+                {/* The bottom edge is no -100% on a log scale, so the mark says it. The side without the line. */}
+                <text
+                  {...(X(wipedAt) + 7 + estLabelWidth("-100%", 10) <= padLeft + plotW
+                    ? { x: X(wipedAt) + 7, textAnchor: "start" as const }
+                    : { x: X(wipedAt) - 7, textAnchor: "end" as const })}
+                  y={Y(0) - 5}
+                  fontSize={10}
+                  fontFamily="var(--font-mono)"
+                  fill="var(--color-negative)"
+                >
+                  -100%
+                </text>
+              </g>
+            );
+          })}
 
         {crossIdx != null && (
           <g pointerEvents="none">
@@ -1889,7 +1914,7 @@ function ariaLabel(cfg: ChartConfig, strategyName: string, cmpName: string, hasC
  * `through`), and why a no-dispersion null (founder D7: no Sharpe exists for that
  * window) is not bridged: its mask entry is false. The leading warm-up stays a gap
  * (nothing is drawn before the first finite value), trailing nulls draw nothing,
- * and a non-positive value under log scale still breaks the line.
+ * and a non-positive value under log scale still breaks the line, except on `wipedAt`.
  */
 function buildPath(
   values: ReadonlyArray<number | null>,
@@ -1897,6 +1922,7 @@ function buildPath(
   Y: (v: number) => number,
   useLog: boolean,
   bridgeAt?: ReadonlyArray<boolean>,
+  wipedAt = -1,
 ): string {
   const parts: string[] = [];
   let prevValid = false;
@@ -1906,7 +1932,8 @@ function buildPath(
       if (!bridgeAt?.[i]) prevValid = false;
       continue;
     }
-    if (useLog && v <= 0) {
+    // D-51: the day of a total loss is drawn down to the bottom edge (`Y` puts 0 there).
+    if (useLog && v <= 0 && !(v === 0 && i === wipedAt)) {
       prevValid = false;
       continue;
     }

@@ -94,6 +94,7 @@ from services.mt5_probe import (
     report_park_skipped,
     run_probe,
 )
+from services import ops_alert
 from services.db import get_supabase, db_execute, one, rows
 # PYAPI-05 — the status-attributability contract. Every deliberate 5xx/424 in
 # this file goes through service_error so the five classes cannot drift apart
@@ -110,7 +111,7 @@ from services.error_contract import VenueTransientHTTPException
 # own isolated ``memory://`` storage (G-3), so its counters were invisible to
 # ``app.state.limiter``. Same repair, same reasoning as the Phase-19/API-5 fix
 # documented in services/rate_limit.py's own docstring.
-from services.rate_limit import limiter, tenant_or_platform_key
+from services.rate_limit import limiter, tenant_or_platform_key, verify_tenant_claim
 from pydantic import BaseModel
 
 router = APIRouter(prefix="/api", tags=["exchange"])
@@ -1794,6 +1795,29 @@ async def _validate_mt5_key_probe(
 _INVALID_REQUEST_FALLBACK_DETAIL = "Unsupported exchange."
 
 
+async def _is_connected_account(request: Request, exchange: str, account_id: str | None) -> bool:
+    """Does the caller already have a key on this exchange account? The filter is that of
+    ``readLiveSameLoginKeys`` (``src/lib/venue-identity.ts``), which then swaps the keys.
+
+    True, with an error in the log, when it cannot be told: a connected account must not be lost."""
+    user_id = verify_tenant_claim(request)
+    try:
+        if user_id is None or account_id is None:
+            raise LookupError("no caller or no account id")
+        found = await db_execute(
+            lambda: get_supabase().table("api_keys").select("id")
+            .eq("user_id", user_id).eq("exchange", exchange).eq("venue_account_id", account_id)
+            .is_("disconnected_at", "null").limit(1).execute()
+        )
+        return bool(found.data)
+    except Exception as exc:  # noqa: BLE001
+        logger.error(
+            "validate_key: uncounted coin not judged, the caller's own keys are unknown (exc_class=%s)",
+            type(exc).__name__,
+        )
+        return True
+
+
 @router.post("/validate-key")
 @limiter.limit(
     "100/hour", key_func=partial(tenant_or_platform_key, scope="validate_key")
@@ -1973,6 +1997,22 @@ async def validate_key(request: Request, req: ValidateKeyRequest) -> dict[str, A
             code=result["error_code"],
             detail=result["error"],
             recoverable=result["error_code"] not in PERMANENT_VALIDATION_ERROR_CODES,
+        )
+
+    # 308 (founder 2026-12-30): a Bybit account held mostly in a coin our figures leave out would show
+    # wrong returns. Refused here, where a key is new; a connected account is never refused for it,
+    # also not when its owner replaces the key.
+    coin = result.get("coin_not_counted")
+    if coin is not None and not await _is_connected_account(request, req.exchange, result.get("account_id")):
+        await ops_alert.page(
+            "coin_not_counted", f"bybit:{coin.lower()}",
+            detail=f"A new Bybit account was refused: it is held mostly in coins we do not count, the largest is {coin}.",
+        )
+        raise VenueTransientHTTPException(
+            status_code=424,
+            code="COIN_NOT_COUNTED",
+            detail="This Bybit account is held mostly in a coin we cannot calculate with yet.",
+            recoverable=False,
         )
 
     # Phase 167.1.2 (D-01): the ccxt success path also carries the venue

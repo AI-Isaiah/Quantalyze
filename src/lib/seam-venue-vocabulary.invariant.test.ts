@@ -836,6 +836,8 @@ const EXPECTED_EMITTED_CODES: readonly string[] = [
   "KEY_UNDECRYPTABLE",
   "KILL_SWITCH_UNAVAILABLE",
   "MISSING_SCOPE",
+  // 308 - `validate_key` refuses a Bybit account held mostly in an uncounted coin.
+  "COIN_NOT_COUNTED",
   "MT5_GATEWAY_UNCONFIGURED",
   "MT5_GATEWAY_UNREACHABLE",
   "MT5_MASTER_PASSWORD",
@@ -1030,8 +1032,10 @@ const EXPECTED_EMITTED_CODES: readonly string[] = [
  * set-equality assertion below agrees with the derived emitter set at 54 (read off that
  * assertion's own failure, which listed 54 derived against 53 typed, not a hand tally).
  * 0.6 x 54 = 32.4, floored to 32 - the rule MOVES the floor this time.
+ *
+ * 32 -> 33 (2026-12-30, Phase 308): `COIN_NOT_COUNTED` arrives; 55 codes, 0.6 x 55 = 33.0.
  */
-const DERIVED_FLOOR = 32;
+const DERIVED_FLOOR = 33;
 
 /**
  * ⭐ THE REACH PIN — hand-typed, because today nothing else asserts WHERE the

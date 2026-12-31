@@ -83,6 +83,7 @@ export function MasterBrush() {
 
   const n = payload.dates.length;
   const eq = payload.strategyEquity;
+  const wipedAt = payload.wipedOutOn != null ? payload.dates.indexOf(payload.wipedOutOn) : -1;
 
   // Sparkline path on log y-scale — equity growth is multiplicative so log
   // keeps early-period detail visible alongside late-period gains.
@@ -103,13 +104,15 @@ export function MasterBrush() {
     const parts: string[] = [];
     for (let i = 0; i < eq.length; i++) {
       const v = eq[i];
-      if (!Number.isFinite(v) || v <= 0) continue;
+      // D-51: a total loss has no logarithm; its line drops to the bottom edge that day.
+      const lost = v === 0 && i === wipedAt;
+      if (!Number.isFinite(v) || (v <= 0 && !lost)) continue;
       const x = PAD.left + (i / (eq.length - 1)) * plotW;
-      const y = PAD.top + (1 - (Math.log(v) - lo) / (hi - lo)) * PLOT_H;
+      const y = lost ? PAD.top + PLOT_H : PAD.top + (1 - (Math.log(v) - lo) / (hi - lo)) * PLOT_H;
       parts.push(`${parts.length === 0 ? "M" : "L"} ${x.toFixed(1)} ${y.toFixed(1)}`);
     }
     return parts.join(" ");
-  }, [eq, plotW]);
+  }, [eq, plotW, wipedAt]);
 
   const idxToX = useCallback(
     (i: number) => PAD.left + (n > 1 ? i / (n - 1) : 0) * plotW,

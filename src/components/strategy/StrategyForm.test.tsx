@@ -611,6 +611,7 @@ describe("StrategyForm — 212-08 validate-and-encrypt renders from code", () =>
     [424, "AUTH_FAILED", "KEY_AUTH_FAILED"],
     [400, "KEY_AUTH_FAILED", "KEY_AUTH_FAILED"],
     [424, "MISSING_SCOPE", "KEY_MISSING_READ_SCOPE"],
+    [424, "COIN_NOT_COUNTED", "KEY_COIN_NOT_COUNTED"],
     [424, "WITHDRAW_SCOPE", "KEY_HAS_WITHDRAW_PERMS"],
   ])("(h) a %i %s renders %s, not the UNKNOWN shell", async (status, wire, expected) => {
     submitWith(jsonResponse(status, { error: "CURATED-DETAIL", code: wire }));

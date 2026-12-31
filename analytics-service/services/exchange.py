@@ -18,6 +18,7 @@ from typing import Any, Final, Literal, NamedTuple, TypedDict
 from supabase import Client
 
 from services.account_identity import VENUES_WITH_ACCOUNT_ID, venue_account_id_from
+from services.account_unit import USD_FLOORS
 from services.binance_income import (
     BINANCE_INCOME_REACH_DAYS,
     BinanceIncomeCeilingExceeded,
@@ -342,6 +343,53 @@ def get_and_clear_last_account_empty() -> bool:
     empty = _LAST_ACCOUNT_EMPTY.get()
     _LAST_ACCOUNT_EMPTY.set(False)
     return empty
+
+
+class UncountedCoin(NamedTuple):
+    """The largest coin a Bybit account holds that our figures leave out."""
+
+    code: str
+    mostly: bool  #: such coins together are worth more than everything we count
+
+
+# 308 (founder 2026-12-30): what the derive's last Bybit wallet read held beside the counted coins.
+_LAST_UNCOUNTED_COIN: ContextVar[UncountedCoin | None] = ContextVar("_LAST_UNCOUNTED_COIN", default=None)
+
+
+def get_and_clear_last_uncounted_coin() -> UncountedCoin | None:
+    """Return what the most recent Bybit wallet read on this task held uncounted, then reset."""
+    coin = _LAST_UNCOUNTED_COIN.get()
+    _LAST_UNCOUNTED_COIN.set(None)
+    return coin
+
+
+def bybit_uncounted_coin(balance: Any) -> UncountedCoin | None:
+    """The coins of one Bybit ``fetch_balance`` reply that ``fetch_bybit_anchor_with_btc`` leaves out,
+    sized by Bybit's own dollar value per coin (``usdValue``).
+
+    ``None`` when they are worth no more than dust, and when the reply cannot be read (logged): a key
+    is never refused on a guess. A coin with a negative value (borrowed) counts on neither side."""
+    counted = uncounted = largest = 0.0
+    code = ""
+    try:
+        for row in balance["info"]["result"]["list"][0]["coin"]:
+            coin, usd = str(row["coin"]), float(row["usdValue"] or 0.0)
+            if not math.isfinite(usd):
+                raise ValueError("usdValue is not finite")
+            if usd <= 0.0:
+                continue
+            if coin == "BTC" or is_stable_value(coin) or coin in EUR_PEGGED:
+                counted += usd
+                continue
+            uncounted += usd
+            if usd > largest:
+                code, largest = coin, usd
+    except (IndexError, KeyError, TypeError, ValueError) as exc:
+        logger.warning(
+            "bybit: coin values unreadable, uncounted coins not judged (exc_class=%s)", type(exc).__name__
+        )
+        return None
+    return UncountedCoin(code, uncounted > counted) if uncounted > USD_FLOORS.dust_nav else None
 
 
 def _holds_nothing(totals: object) -> bool:
@@ -1736,6 +1784,9 @@ async def validate_key_permissions(
         "read_only": False,
         "error": None,
         "error_code": None,
+        # 308: the coin's code when a Bybit account is held mostly in one our figures leave out.
+        # No error: only a NEW connection is refused for it (``routers.exchange.validate_key``).
+        "coin_not_counted": None,
         # Defense-in-depth markers: callers (e.g. trade fetch) can correlate
         # later failures back to a load_markets that didn't actually load.
         "markets_loaded": False,
@@ -1821,6 +1872,10 @@ async def validate_key_permissions(
             balance_account_id = venue_account_id_from(exchange.id, balance_info)
         else:
             balance_account_id = None
+        if exchange.id == "bybit":
+            uncounted = bybit_uncounted_coin(balance)
+            if uncounted is not None and uncounted.mostly:
+                result["coin_not_counted"] = uncounted.code
         result["valid"] = True
     # IMPORTANT: order matters. ccxt's hierarchy is:
     #   PermissionDenied ⊂ AuthenticationError ⊂ ExchangeError
@@ -4467,6 +4522,7 @@ async def _fetch_bybit_stable_sum(
     ANY stable quantity is ``None``. The ``None`` return has already been logged.
     """
     _LAST_ACCOUNT_EMPTY.set(False)
+    _LAST_UNCOUNTED_COIN.set(None)
     try:
         balance = await read_wallet_balance(exchange)
     except Exception as e:
@@ -4512,6 +4568,8 @@ async def _fetch_bybit_stable_sum(
         )
         return None
     _LAST_ACCOUNT_EMPTY.set(_holds_nothing(totals))
+    if getattr(exchange, "id", None) == "bybit":
+        _LAST_UNCOUNTED_COIN.set(bybit_uncounted_coin(balance))
     return stable_sum, totals
 
 

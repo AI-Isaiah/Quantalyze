@@ -44,11 +44,15 @@ import {
  * another broker server, or none, used to render the network card, and without the row both
  * forms would render UNKNOWN. Inserted in sorted position in both arrays; the vacuity floors
  * below did not move.
+ *
+ * +1 each at 2026-12-30 (Phase 308): `KEY_COIN_NOT_COUNTED` (wire `COIN_NOT_COUNTED`), a Bybit
+ * account held mostly in a coin our figures do not count. Deliberate: founder decision.
  */
 const FROZEN_CREATE_WITH_KEY_215: readonly string[] = [
   "DRAFT_ALREADY_EXISTS",
   "DRAFT_SESSION_COLLISION",
   "KEY_AUTH_FAILED",
+  "KEY_COIN_NOT_COUNTED",
   "KEY_EXCHANGE_UNAVAILABLE",
   "KEY_HAS_TRADING_PERMS",
   "KEY_HAS_WITHDRAW_PERMS",
@@ -94,6 +98,7 @@ const FROZEN_ADD_KEY_215: readonly string[] = [
   "COMPOSITE_MT5_UNSUPPORTED",
   "DRAFT_ALREADY_EXISTS",
   "KEY_AUTH_FAILED",
+  "KEY_COIN_NOT_COUNTED",
   "KEY_EXCHANGE_UNAVAILABLE",
   "KEY_HAS_TRADING_PERMS",
   "KEY_HAS_WITHDRAW_PERMS",

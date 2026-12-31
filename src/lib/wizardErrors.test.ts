@@ -2370,8 +2370,9 @@ describe("[140.3-10 / TRAP-4] the whole copy table, scanned for destructive-only
    * with the new entry present). The value was READ OFF THIS GUARD'S OWN FAILURE MESSAGE
    * ("expected 106 to be 105"), never counted, and it moves in lockstep with the
    * declaration in the SEAMUX-04 block.
+   * 106 → 107 (2026-12-30, Phase 308): `KEY_COIN_NOT_COUNTED`, no destructive action.
    */
-  const EXPECTED_TABLE_SIZE = 106;
+  const EXPECTED_TABLE_SIZE = 107;
 
   it("the scan actually covers the table — hand-typed size guard", () => {
     expect(
@@ -3206,8 +3207,10 @@ describe("[140.3-12 / SEAMUX-04] no entry in the copy table makes a claim we can
    * notification and no alert. The value was READ OFF THIS GUARD'S OWN FAILURE MESSAGE
    * ("expected 106 to be 105"), never counted, and it moves in lockstep with the
    * declaration in the TRAP-4 block.
+   * 106 → 107 (2026-12-30, Phase 308): `KEY_COIN_NOT_COUNTED`. Its stored-state claim, "The key
+   * was not saved", is true: `/api/validate-key` answers before any write.
    */
-  const EXPECTED_TABLE_SIZE = 106;
+  const EXPECTED_TABLE_SIZE = 107;
 
   it("the scan actually covers the table — hand-typed size guard", () => {
     expect(
@@ -7234,6 +7237,7 @@ describe("[212-04] recogniseValidateAndEncryptCode — status decides who thrott
     ["AUTH_FAILED", 424, "KEY_AUTH_FAILED"],
     ["AUTH_FAILED", 400, "KEY_AUTH_FAILED"],
     ["MISSING_SCOPE", 424, "KEY_MISSING_READ_SCOPE"],
+    ["COIN_NOT_COUNTED", 424, "KEY_COIN_NOT_COUNTED"],
     ["PERMISSION_DENIED", 424, "KEY_PERMISSION_DENIED"],
     ["WITHDRAW_SCOPE", 424, "KEY_HAS_WITHDRAW_PERMS"],
     ["TRADE_SCOPE", 424, "KEY_HAS_TRADING_PERMS"],
