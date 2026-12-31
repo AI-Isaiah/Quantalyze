@@ -8471,7 +8471,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             for _page in range(_UNIT_SWITCH_HOLDINGS_MAX_PAGES):
                 res = (
                     ctx.supabase.table("allocator_holdings")
-                    .select("symbol, value_usd, mark_price, raw_payload, asof, holding_type, updated_at")
+                    .select("symbol, quantity, value_usd, mark_price, raw_payload, asof, holding_type, updated_at")
                     .eq("api_key_id", key_id)
                     .order("asof")
                     .order("id")
@@ -8528,6 +8528,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         _eod_holdings = end_of_day_holdings_from_rows(holdings_rows)
         _skipped_days: set[str] = set()
         _skipped_symbol_days: set[tuple[str, str]] = set()
+        # Phase 308: the switch coin's quantity per end of day, and the days on which it may read as
+        # nothing (an unparseable row, that coin's own price gap). Another token's gap says nothing
+        # about it, and a late snapshot is a real holding.
+        _unread_coin_days: set[str] = set()
+        _coin_quantities: dict[str, float] = {}
+        _switch_coins = {_stored_switch.coin} if _stored_switch else {c.upper() for c in census}
         _unplaceable = False
         for _row in holdings_rows:
             if _row.get("holding_type") != "spot":
@@ -8561,6 +8567,13 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     + _UNIT_SWITCH_HOLDINGS_LATEST_SNAPSHOT
                 )
             _parsed_row = _parse_holdings_row(_row)
+            if _parsed_row is not None and _parsed_row[1] in _switch_coins:
+                _eod_iso = (_parsed_row[0] - timedelta(days=1)).isoformat()
+                _quantity = _parse_value(_row.get("quantity"))
+                if _quantity is None or _price_gap:
+                    _unread_coin_days.add(_eod_iso)
+                else:
+                    _coin_quantities[_eod_iso] = _coin_quantities.get(_eod_iso, 0.0) + _quantity
             if _parsed_row is not None and not _price_gap and not _late_snapshot:
                 continue
             _skipped_asof = _parse_day(_row.get("asof"))
@@ -8568,6 +8581,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _unplaceable = True
             elif _parsed_row is None:
                 _skipped_days.add((_skipped_asof - timedelta(days=1)).isoformat())
+                _unread_coin_days.add((_skipped_asof - timedelta(days=1)).isoformat())
             else:
                 _skipped_symbol_days.add(
                     ((_skipped_asof - timedelta(days=1)).isoformat(), _parsed_row[1])
@@ -8580,6 +8594,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _eod_holdings,
             _okx_ccy_share,
             prior=_stored_switch,
+            coin_quantities=_coin_quantities,
+            unread_coin_days=frozenset(_unread_coin_days),
         )
 
     _unit_switch_resolver: UnitSwitchResolver | None = (

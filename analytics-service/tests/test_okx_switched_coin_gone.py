@@ -137,6 +137,18 @@ async def test_a_coin_that_left_with_its_transfer_row_is_a_normal_day(
         ]
 
 
+@BOTH_MODES
+async def test_an_account_whose_coin_was_moved_out_nine_days_ago_still_derives(key_mode: bool) -> None:
+    """A coin that was moved out, not sold, is no switch back, however long ago: the seven-day rule
+    refused this account for good (founder ruling 2026-12-30)."""
+    cal = Calendar.now()
+    run = await _run(cal, key_mode=key_mode, out_back=9, transfer=True)
+    assert run.result is not None and run.result.outcome == DispatchOutcome.DONE, run.result
+    before, close = QTY * _close(cal, 10) + CASH, _close(cal, 9)
+    assert _returns(run)[cal.day(9)] == pytest.approx(QTY * (close - _close(cal, 10)) / before, rel=1e-9)
+    assert max(_returns(run)) == cal.day(9), "the days with only the rest left carry no return"
+
+
 async def test_the_coin_coming_back_does_not_publish_the_unexplained_day() -> None:
     """The coin is held again tonight, so the balance is fine; the gap is in the stored marks."""
     cal = Calendar.now()

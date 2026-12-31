@@ -66,6 +66,7 @@ COIN_SWITCH_SHARE: Final[float] = 0.95
 # end-of-day value on ``SWITCH_BACK_DAYS`` consecutive days (founder ruling 2026-11-27, R3-03,
 # "<50% for 7 days"). ``COIN_SWITCH_SHARE`` decides only WHEN the switch happens: a night under 95 %
 # after S, or a short stretch under 50 %, changes nothing, and neither does a single live reading.
+# Since the founder ruling of 2026-12-30 the days count only once the coin was SOLD (``_switched_back``).
 SWITCH_BACK_SHARE: Final[float] = 0.5
 SWITCH_BACK_DAYS: Final[int] = 7
 
@@ -193,12 +194,13 @@ def end_of_day_holdings_from_rows(rows: Iterable[Mapping[str, object]]) -> EndOf
 
 @dataclass(frozen=True, slots=True)
 class _Shares:
-    """One observation's value shares: the census coin, the stable symbols together, and whether a
-    DIFFERENT non-stable symbol is itself a majority."""
+    """One observation's value shares: the census coin, the stable symbols together, whether a
+    DIFFERENT non-stable symbol is itself a majority, and the total ``value`` they are shares of."""
 
     coin: float
     stable: float
     other_coin_majority: bool
+    value: float
 
 
 def _shares(values: Mapping[str, float], coin: str) -> _Shares | None:
@@ -220,6 +222,7 @@ def _shares(values: Mapping[str, float], coin: str) -> _Shares | None:
         coin=by_symbol.get(coin, 0.0) / total,
         stable=stable / total,
         other_coin_majority=other / total >= COIN_MAJORITY_SHARE,
+        value=total,
     )
 
 
@@ -231,23 +234,61 @@ def _switch_at(coin: str, last_usd_day: date) -> UnitSwitch:
     )
 
 
-def _switched_back(observed: Sequence[tuple[date, _Shares]], switch_day: date) -> bool:
-    """True when, after ``switch_day``, the coin is under ``SWITCH_BACK_SHARE`` on
-    ``SWITCH_BACK_DAYS`` consecutive calendar days (R3-03). A day with no observation, or a day at or
-    over the share, ends the stretch."""
+def _switched_back(
+    observed: Sequence[tuple[date, _Shares]],
+    switch_day: date,
+    coin_quantities: Mapping[str, float],
+    unread_coin_days: frozenset[str],
+) -> bool:
+    """True when, after ``switch_day``, the coin was sold and then stayed under ``SWITCH_BACK_SHARE`` on
+    ``SWITCH_BACK_DAYS`` consecutive calendar days (R3-03; founder ruling 2026-12-30: a coin that is
+    moved out is not a switch back). A day with no observation, or a day at or over the share, ends
+    the stretch.
+
+    Every reading is compared with the one before it, in COINS, so a price move or money paid in
+    beside the coin sells nothing. Coins that are gone were SOLD as far as the rest of the account grew
+    by their value, else they were MOVED OUT; coins that come back undo that. A day counts when, since
+    the coin last was ``COIN_SWITCH_SHARE`` of the account, more of it was sold than was moved out and
+    than is still held (a tie is no switch back). When no reading shows the coin, nothing says where it went, and the
+    days count.
+
+    Known limit, both ways: with no holdings reading in between, a coin moved out and about as much
+    money paid in looks like a sale, and a coin sold and its proceeds withdrawn looks moved out. That
+    is normally the same day, but also several days when the account was completely empty in between,
+    because an empty account stores no holdings. A second poll on the day of the sale has the same
+    effect: it writes the proceeds and leaves that day's earlier row of the coin in place.
+
+    Known limit of the memory: an account that keeps more than 5% in other money never gets back to
+    ``COIN_SWITCH_SHARE``, so an old withdrawal or sale of more than half its coin still counts later.
+
+    ``unread_coin_days`` are days whose coin value could not be read: they say nothing, like a day
+    with no observation."""
     streak = 0
     previous: date | None = None
+    sold = moved = held = price = rest = 0.0
     for day, shares in sorted(observed, key=lambda entry: entry[0]):
-        if day <= switch_day:
+        if day.isoformat() in unread_coin_days:
             continue
-        if shares.coin < SWITCH_BACK_SHARE:
-            streak = streak + 1 if previous is not None and day - previous == timedelta(days=1) else 1
-            previous = day
-            if streak >= SWITCH_BACK_DAYS:
-                return True
+        before, rest_before = held, rest
+        held = coin_quantities.get(day.isoformat(), 0.0)
+        rest = shares.value * (1.0 - shares.coin)
+        price = shares.value * shares.coin / held if held > 0.0 else price
+        if held >= before:
+            back = held - before
+            sold, moved = max(sold - back, 0.0), max(moved - max(back - sold, 0.0), 0.0)
         else:
-            streak = 0
-            previous = None
+            gone = before - held
+            bought = max(rest - rest_before, 0.0) / price if price > 0.0 else 0.0
+            sold, moved = sold + min(gone, bought), moved + max(gone - bought, 0.0)
+        if shares.coin >= COIN_SWITCH_SHARE:
+            sold = moved = 0.0
+        if day <= switch_day or shares.coin >= SWITCH_BACK_SHARE or 0.0 < max(moved, held) >= sold:
+            streak, previous = 0, None
+            continue
+        streak = streak + 1 if previous is not None and day - previous == timedelta(days=1) else 1
+        previous = day
+        if streak >= SWITCH_BACK_DAYS:
+            return True
     return False
 
 
@@ -256,6 +297,8 @@ def _confirm_stored_switch(
     census: CoinBillCensus,
     end_of_day_holdings: EndOfDayHoldings,
     live_share: Mapping[str, float] | None,
+    coin_quantities: Mapping[str, float],
+    unread_coin_days: frozenset[str],
 ) -> UnitSwitch | str:
     """The stored switch ``prior`` while the evidence still agrees with it, else a refusal token.
 
@@ -263,8 +306,8 @@ def _confirm_stored_switch(
     coin bills that showed the switch age out and an empty census is no evidence of "no switch".
     S is never re-derived and never moves as bills age out. Newer evidence can still contradict the
     switch: a census coin other than the stored one, another coin that is a majority (``two_coins``),
-    or the coin under half of the end-of-day value for seven days running after S (``switch_back``,
-    R3-03). The live balance never refuses on its own."""
+    or the coin sold and under half of the end-of-day value for seven days running after S
+    (``switch_back``, R3-03). The live balance never refuses on its own."""
     if any(code.upper() != prior.coin for code in census):
         return "two_coins"
     observed: list[tuple[date, _Shares]] = []
@@ -276,7 +319,9 @@ def _confirm_stored_switch(
     live = _shares(live_share, prior.coin) if live_share is not None else None
     if any(s.other_coin_majority for _, s in observed) or (live is not None and live.other_coin_majority):
         return "two_coins"
-    if _switched_back(observed, date.fromisoformat(prior.last_usd_day)):
+    if _switched_back(
+        observed, date.fromisoformat(prior.last_usd_day), coin_quantities, unread_coin_days
+    ):
         return "switch_back"
     return prior
 
@@ -286,6 +331,8 @@ def derive_unit_switch(
     end_of_day_holdings: EndOfDayHoldings,
     live_share: Mapping[str, float] | None,
     prior: UnitSwitch | None = None,
+    coin_quantities: Mapping[str, float] | None = None,
+    unread_coin_days: frozenset[str] = frozenset(),
 ) -> UnitSwitch | str:
     """The account's switch into a coin, or a token of ``UNIT_SWITCH_REFUSALS``. Never a guess.
 
@@ -300,7 +347,7 @@ def derive_unit_switch(
     (``holdings_unavailable``), a different coin that is itself a majority (``two_coins``), no
     observed holdings (``holdings_unavailable``, or ``coin_bills_without_majority`` when the live
     balance is not the coin either), no observed day at the switch share
-    (``coin_bills_without_majority``), a coin under ``SWITCH_BACK_SHARE`` on ``SWITCH_BACK_DAYS``
+    (``coin_bills_without_majority``), a coin sold and under ``SWITCH_BACK_SHARE`` on ``SWITCH_BACK_DAYS``
     consecutive days after S (``switch_back``; R3-03), a first coin bill more than
     ``COIN_LEAD_TOLERANCE_DAYS`` before S (``bills_precede_majority_beyond_tolerance``), and an S
     with no observation of the day before it (``ambiguous_boundary``).
@@ -308,8 +355,11 @@ def derive_unit_switch(
     ``prior`` is the switch an earlier derive stored for this account (CR-02). When given, the switch
     persists: the result is ``prior`` itself unless the evidence now contradicts it, whatever the
     census (the bills window may no longer show the coin bills) and however old the bills are."""
+    coin_quantities = coin_quantities or {}
     if prior is not None:
-        return _confirm_stored_switch(prior, census, end_of_day_holdings, live_share)
+        return _confirm_stored_switch(
+            prior, census, end_of_day_holdings, live_share, coin_quantities, unread_coin_days
+        )
     if not census:
         return "no_coin_evidence"
     if len(census) > 1:
@@ -353,7 +403,7 @@ def derive_unit_switch(
     # refuses on its own.
     run_start = next(i for i, (_, s) in enumerate(observed) if s.coin >= COIN_SWITCH_SHARE)
     switch_day = observed[run_start][0]
-    if _switched_back(observed, switch_day):
+    if _switched_back(observed, switch_day, coin_quantities, unread_coin_days):
         return "switch_back"
     if (switch_day - first_bill).days > COIN_LEAD_TOLERANCE_DAYS:
         return "bills_precede_majority_beyond_tolerance"
