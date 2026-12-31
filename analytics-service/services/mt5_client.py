@@ -2450,6 +2450,75 @@ def _parse_server_tick_times(raw: Any) -> Mt5ServerTickTimes:
     raise Mt5ClientError(0, "MT5 server tick times returned a malformed shape")
 
 
+#: The rpyc limit of the ONE call below (seconds), far under ``MT5_REQUEST_TIMEOUT_S``.
+MT5_POSITION_SHAPE_TIMEOUT_S: Final[float] = 5.0
+
+# Phase 292 (founder decision 2026-12-30) - the SHAPE of the open positions, for the one-time read
+# in `mt5_position_read`. One crossing, and the arithmetic stays on the far side: no ticket,
+# symbol, volume, price or amount is sent back. A committed literal, like the sources above.
+# The account is read before and after, because a price can move between two calls: the sum is
+# right when it fits either reading. Open profit is a position's profit plus its swap, which MT5
+# reports apart, and a broker's credit counts with the balance. Two shapes:
+#   ("refused", <last_error code>)
+#   ("allowed", rows, ((field name, type name), ...) of the first row, True | False | None)
+_REMOTE_POSITION_SHAPE_SRC = """
+(lambda before, positions:
+    ("refused", int(mt5.last_error()[0]))
+    if positions is None
+    else (
+        "allowed",
+        len(positions),
+        tuple([(str(name), type(value).__name__)
+               for name, value in positions[0]._asdict().items()]) if len(positions) else (),
+        (lambda accounts, profit:
+            any([round(abs(a.balance + a.credit + profit - a.equity), 6) <= 0.01 for a in accounts])
+            if accounts else None
+        )(
+            [a for a in (before, mt5.account_info()) if a is not None],
+            sum([p.profit + p.swap for p in positions]),
+        ),
+    )
+)(mt5.account_info(), mt5.positions_get())
+"""
+
+
+class Mt5PositionShape(NamedTuple):
+    """What ``Mt5Client.open_position_shape`` read. ⛔ NO VALUE of the account or a position.
+
+    ``refused_code`` is the terminal's error code, or None when the read was allowed.
+    ``adds_up`` is whether balance plus the positions' open profit equals equity to the cent, or None
+    when the account could not be read beside them.
+    """
+
+    refused_code: int | None
+    rows: int
+    fields: tuple[tuple[str, str], ...]
+    adds_up: bool | None
+
+
+def _parse_position_shape(raw: Any) -> Mt5PositionShape:
+    """Validate the far-side tuple. Field and type names must be plain identifiers, so nothing
+    else can reach a log line."""
+    if type(raw) is tuple and len(raw) == 2 and raw[0] == "refused" and _is_plain_int(raw[1]):
+        return Mt5PositionShape(raw[1], 0, (), None)
+    if (
+        type(raw) is tuple
+        and len(raw) == 4
+        and raw[0] == "allowed"
+        and _is_plain_int(raw[1])
+        and type(raw[2]) is tuple
+        and all(
+            type(pair) is tuple
+            and len(pair) == 2
+            and all(isinstance(part, str) and part.isidentifier() for part in pair)
+            for pair in raw[2]
+        )
+        and (raw[3] is None or isinstance(raw[3], bool))
+    ):
+        return Mt5PositionShape(None, raw[1], raw[2], raw[3])
+    raise Mt5ClientError(0, "MT5 position shape returned a malformed shape")
+
+
 class Mt5Client:
     """Read-only narrowing facade over `mt5linux.MetaTrader5` (RPyC). Synchronous
     by construction — rpyc classic is blocking. See module docstring."""
@@ -3350,6 +3419,30 @@ class Mt5Client:
 
         raw = self._guarded_read(_remote_call, stage="server_tick_times")
         return _parse_server_tick_times(raw)
+
+    def open_position_shape(self) -> Mt5PositionShape:
+        """The SHAPE of the open positions, in one crossing with its own short limit (Phase 292,
+        one-time read; see ``mt5_position_read``). Whether the read was allowed, the row count,
+        the field names and types, and whether the account adds up: never a value.
+        """
+        # Ahead of `_guarded_read` and `_timed`, like every read.
+        self._assert_live("open_position_shape")
+        conn = getattr(self._mt5, "_MetaTrader5__conn", None)
+        if conn is None:
+            raise Mt5ClientError(
+                0, "MT5 rpyc transport is not reachable for the position shape"
+            )
+
+        def _remote_call() -> Any:
+            # The knob `_default_connect` sets; put back for whoever uses the session next.
+            usual = conn._config["sync_request_timeout"]
+            conn._config["sync_request_timeout"] = MT5_POSITION_SHAPE_TIMEOUT_S
+            try:
+                return conn.eval(_REMOTE_POSITION_SHAPE_SRC)
+            finally:
+                conn._config["sync_request_timeout"] = usual
+
+        return _parse_position_shape(self._guarded_read(_remote_call, stage="open_position_shape"))
 
     def history_deals_get(self, from_ts: Any, to_ts: Any) -> list[dict[str, Any]]:
         """Deals in [from_ts, to_ts) as native dicts. `None` is an ERROR -> typed

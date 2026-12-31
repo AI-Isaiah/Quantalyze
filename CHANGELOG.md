@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.162.163] - 2026-12-31 — Phase 292: open positions of one MT5 account are read once, to see whether the read-only login may
+
+### Added
+- **One read of one MT5 account's open positions, once, inside the nightly poll** (Phase 292). It answers
+  whether the read-only login may read open positions, which the later capital figures need. It uses the
+  session the poll has just used, after the poll has its own numbers, so there is no extra login and no
+  stored figure changes. The log gets only: allowed or refused, the number of rows, the field names and
+  types, and whether balance plus open profit equals equity.
+- It runs on one night only and does nothing before or after it. The module is temporary and goes with the
+  real read or without it.
+
+### Tests
+- A refusal, a silent gateway, a late poll, an account with nothing open and a second call are each covered.
+  None of them may change the poll's own rows.
+
+### Notes
+- "Once" is kept in the running process. A restart during that night could allow a second read.
+
 ## [0.133.162.162] - 2026-12-30 — an OKX account whose coin was moved out stays a coin account; only a sale switches it back
 
 ### Changed
