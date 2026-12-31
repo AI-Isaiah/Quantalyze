@@ -45,7 +45,7 @@ DEAL_ENTRY enum (FLOWTIMING D-10; closes RESEARCH assumption A1):
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from datetime import datetime, timedelta, timezone
 from fractions import Fraction
 from typing import Any, Literal
@@ -183,6 +183,16 @@ def deal_cash_effect(deal: Mapping[str, Any]) -> float:
             continue
         total += _coerce_money(raw, field=field)
     return total
+
+
+def ledger_explains_balance(deals: Sequence[Mapping[str, Any]], *, balance: float) -> bool:
+    """293: whether the deals add up to the balance the terminal reports.
+
+    A terminal that is logged out, or whose history has not arrived, returns no deals or too few,
+    and those never add up to a funded balance. When they do, a short record is the whole record."""
+    if not deals or not math.isfinite(balance) or balance <= 0.0:
+        return False
+    return math.isclose(math.fsum(deal_cash_effect(d) for d in deals), balance, rel_tol=1e-6)
 
 
 def _server_clock(server_utc_offset_s: Any) -> Mt5ServerClock:

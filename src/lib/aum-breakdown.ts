@@ -32,6 +32,23 @@ export type AumBasis = (typeof AUM_BASIS_TOKENS)[number];
 
 /** Phase 289 plan 08 (BAUM-03): the payload field the compose writes a no-capital exit list under. */
 export const NO_CAPITAL_EXITED_FIELD = "no_capital_exited_keys";
+/** 293: why a new account could not be valued. The twin of Python's `NOT_VALUED_REASONS`. */
+export const NOT_VALUED_REASONS = [
+  "wallet_basis_mismatch",
+  "wallet_unpriced",
+  "option_value_unverified",
+  "account_mode_unsupported",
+  "isolated_margin_unsupported",
+  "borrow_present",
+  "uta_wallet_mismatch",
+  "positions_unreadable",
+  "upnl_unreadable",
+  "option_value_unreadable",
+  "uta_totals_unreadable",
+  "balance_unread",
+] as const;
+export type NotValuedReason = (typeof NOT_VALUED_REASONS)[number];
+
 /**
  * The closed reasons a key left out of AUM by its anchor can carry in `key_omissions`
  * (`KEY_OMISSION_REASONS` in `allocator_equity_compose.py`; `NotInAumList.test.tsx` reads the
@@ -39,20 +56,32 @@ export const NO_CAPITAL_EXITED_FIELD = "no_capital_exited_keys";
  */
 export const KEY_OMISSION_REASONS = [
   "dust",
+  "too_short",
   "nonpositive",
   "balance_error",
   "nonfinite",
   "flow_drop",
   "native_unit",
   "native_unpriced",
+  ...NOT_VALUED_REASONS,
 ] as const;
 export type KeyOmissionReason = (typeof KEY_OMISSION_REASONS)[number];
 /** The closed reasons a no-capital exit carries (`no_capital_exit_by_key`: a NULL live anchor, dust or nonpositive). */
 export const NO_CAPITAL_EXIT_REASONS = ["dust", "nonpositive"] as const;
 export type NoCapitalExitReason = (typeof NO_CAPITAL_EXIT_REASONS)[number];
 
+/** 293: a new account that is not in the AUM: too short a history, or no valuation. */
+export function isNotCountedYet(o: { reason: KeyOmissionReason }): boolean {
+  return o.reason === "too_short" || (NOT_VALUED_REASONS as readonly string[]).includes(o.reason);
+}
+
 /** One key the compose left out of AUM by its anchor, with the closed reason. No amount ever travels with it. */
-export type KeyOmission = { apiKeyId: string; reason: KeyOmissionReason };
+export type KeyOmission = {
+  apiKeyId: string;
+  reason: KeyOmissionReason;
+  /** `nonpositive` only (Phase 302): the ISO day the account first had no capital, null when not known. */
+  day?: string | null;
+};
 /** One key whose live read found no capital after `day` (the last day the book counts it). */
 export type NoCapitalExitedKey = {
   apiKeyId: string;

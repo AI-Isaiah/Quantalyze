@@ -34,7 +34,7 @@ export { computeTabStripScroll } from "@/lib/tab-strip-scroll";
 import { AddAllocationFlow } from "./components/AddAllocationFlow";
 import type { DeepLinkInvalidReason } from "./components/AddAllocationFlow";
 import { heldStrategyIdsFrom } from "./lib/add-allocation";
-import { allocationAum } from "@/lib/aum-breakdown";
+import { allocationAum, isNotCountedYet } from "@/lib/aum-breakdown";
 // Phase 11 / 11-05 — onboarding nudge surfaces (S1 + S2). Both render
 // above the existing tab nav when apiKeysCount === 0. Light client
 // components — kept as direct imports rather than next/dynamic so they
@@ -1052,6 +1052,7 @@ export function AllocationsTabs(
         heldStrategyIds={heldStrategyIds}
         ownCapitalStrategyIds={ownCapitalStrategyIds}
         aumUsd={aumUsd}
+        uncountedAccounts={(props.keyOmissions ?? []).filter(isNotCountedYet).length}
         allKeysStale={props.allKeysStale}
         onRecorded={handleFlowRecorded}
         onClose={handleFlowClose}

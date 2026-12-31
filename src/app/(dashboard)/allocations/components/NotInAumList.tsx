@@ -5,6 +5,7 @@ import {
   type KeyOmission,
   type KeyOmissionReason,
   type NoCapitalExitedKey,
+  type NotValuedReason,
 } from "@/lib/aum-breakdown";
 import {
   departedHistoryInclusion,
@@ -33,7 +34,8 @@ import type { FailingKeyExit, UnpricedNativeAccount } from "@/lib/queries";
  *   1. a key in AUM (`inAumKeyIds`: a key holding a terminal, or a S2 row for a key not priced
  *      on the latest day) has NO line, whatever else the compose says of it (orchestrator
  *      amendment, 2026-12-20: `failing_key_exits` and `no_capital_exited_keys` can name a key
- *      that also holds a terminal);
+ *      that also holds a terminal). One exception (302, founder ruling 2026-12-30): an account that
+ *      left at zero is named with its day although its $0 row is still in S2;
  *   2. a departed key (`disconnected_at` set), by its `departedHistoryInclusion` decision;
  *   3. `sync_status` revoked, then sign_in_failed;
  *   4. the compose's own record: a failing exit, a no-capital exit, a whole-unpriced key, then
@@ -95,31 +97,63 @@ const DEPARTED_LINE: Record<DepartedHistoryReason, DepartedLineId | "awaiting"> 
 };
 
 /**
- * What a `key_omissions` reason prints. `nonpositive` needs a `{day}` the omission does not carry:
- * founder ruling q2-backend (2026-12-21) holds it in the awaiting set until the backend writes
- * that day, then 288's no-capital line is used verbatim. No UI copy is invented for it.
+ * What a `key_omissions` reason prints. `nonpositive` prints 288's no-capital line with the day the
+ * compose wrote (Phase 302, founder ruling q2-backend), and the undated line when it is null.
  */
 type OmissionLine =
   | "allocation.not-in-aum.dust"
+  | "allocation.not-in-aum.too-short"
+  | "allocation.not-in-aum.not-valued"
+  | "allocation.not-in-aum.not-read"
+  | "allocation.not-in-aum.no-capital"
   | "allocation.not-in-aum.unit"
   | "allocation.not-in-aum.balance-failed"
   | "allocation.not-in-aum.not-computable"
   | "allocation.unpriced-whole";
 
+/** 293: the reason a new account could not be valued, in the reader's words. */
+const NOT_VALUED_CLAUSE: Record<NotValuedReason, string> = {
+  wallet_basis_mismatch: "it holds coins our figures do not count",
+  wallet_unpriced: "we have no price for a coin it holds",
+  option_value_unverified: "it holds options we cannot value",
+  account_mode_unsupported: "we could not confirm that it is a Bybit Unified Trading Account 2.0",
+  isolated_margin_unsupported: "it uses isolated margin, which we cannot value",
+  borrow_present: "it has borrowed funds, which we cannot value",
+  uta_wallet_mismatch: "the total Bybit reports differs from our own count of its coins",
+  positions_unreadable: "we could not read its open positions",
+  upnl_unreadable: "we could not read its open profit",
+  option_value_unreadable: "we could not read its options",
+  uta_totals_unreadable: "we could not read its totals",
+  balance_unread: "we could not read its balance",
+};
+
 const OMISSION_LINE: Record<KeyOmissionReason, OmissionLine | "awaiting"> = {
   dust: "allocation.not-in-aum.dust",
-  nonpositive: "awaiting",
+  too_short: "allocation.not-in-aum.too-short",
+  nonpositive: "allocation.not-in-aum.no-capital",
   balance_error: "allocation.not-in-aum.balance-failed",
   nonfinite: "allocation.not-in-aum.not-computable",
   flow_drop: "allocation.not-in-aum.not-computable",
   native_unit: "allocation.not-in-aum.unit",
   native_unpriced: "allocation.unpriced-whole",
+  wallet_basis_mismatch: "allocation.not-in-aum.not-valued",
+  wallet_unpriced: "allocation.not-in-aum.not-valued",
+  option_value_unverified: "allocation.not-in-aum.not-valued",
+  account_mode_unsupported: "allocation.not-in-aum.not-valued",
+  isolated_margin_unsupported: "allocation.not-in-aum.not-valued",
+  borrow_present: "allocation.not-in-aum.not-valued",
+  uta_wallet_mismatch: "allocation.not-in-aum.not-valued",
+  positions_unreadable: "allocation.not-in-aum.not-read",
+  upnl_unreadable: "allocation.not-in-aum.not-read",
+  option_value_unreadable: "allocation.not-in-aum.not-read",
+  uta_totals_unreadable: "allocation.not-in-aum.not-read",
+  balance_unread: "allocation.not-in-aum.not-read",
 };
 
 /**
- * The reasons a reachable decision or omission can carry that render NO line yet (plan 289-13:
- * the departed reasons were ruled, only the `nonpositive` omission still awaits the backend's
- * day): they are named here so a test can enumerate them, never a silent blank.
+ * The reasons a reachable decision or omission can carry that render NO line yet. Empty since Phase
+ * 302 gave the `nonpositive` omission its day. A reason added without a line is named here, so a
+ * test can enumerate it, never a silent blank.
  * Derived from the two tables above, so the set cannot drift from the mapping.
  */
 export const S3_AWAITING_RULING = {
@@ -221,7 +255,7 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
 
   const lines: NotInAumLine[] = [];
   for (const id of candidates) {
-    if (inAumKeyIds.has(id)) continue;
+    if (inAumKeyIds.has(id) && noCapital.get(id)?.reason !== "nonpositive") continue;
     if (membershipUnknownAsOf !== null && mayHoldTerminal(id, membershipUnknownAsOf)) continue;
     const label = labels.get(id) ?? failing.get(id)?.label ?? whole.get(id)?.label;
     if (label === undefined) continue;
@@ -332,6 +366,13 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
         return null;
       case "allocation.not-in-aum.dust":
         return dustLine(label);
+      case "allocation.not-in-aum.no-capital":
+        return omission.day
+          ? { id: lineId, segments: degradeSegments(lineId, { label, day: omission.day }) }
+          : {
+              id: "allocation.not-in-aum.no-capital-undated",
+              segments: degradeSegments("allocation.not-in-aum.no-capital-undated", { label }),
+            };
       case "allocation.not-in-aum.unit": {
         const unit = key?.account_currency?.trim();
         // A unit the key list does not carry cannot be printed; the honest line that needs none.
@@ -342,6 +383,16 @@ export function notInAumLines(input: NotInAumInput): NotInAumLine[] {
               segments: degradeSegments("allocation.not-in-aum.not-computable", { label }),
             };
       }
+      case "allocation.not-in-aum.not-valued":
+      case "allocation.not-in-aum.not-read":
+        return {
+          id: lineId,
+          segments: degradeSegments(lineId, {
+            label,
+            because: NOT_VALUED_CLAUSE[omission.reason as NotValuedReason],
+          }),
+        };
+      case "allocation.not-in-aum.too-short":
       case "allocation.not-in-aum.balance-failed":
       case "allocation.not-in-aum.not-computable":
         return { id: lineId, segments: degradeSegments(lineId, { label }) };

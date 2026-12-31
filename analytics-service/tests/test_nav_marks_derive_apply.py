@@ -776,6 +776,23 @@ async def test_a_large_flow_on_a_marked_mt5_day_reaches_the_stamped_flags(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(("btc", "since"), [(True, "2026-10-06"), (False, "2026-10-07")])
+async def test_a_funded_mt5_strategy_whose_marks_stop_says_so_in_either_unit(
+    monkeypatch: pytest.MonkeyPatch, btc: bool, since: str
+) -> None:
+    """302: an emptied account does not say that its marks have stopped. A funded one must, and 0.1115
+    BTC is not "under 100": the floor is the one of the account's own unit."""
+    from services.nav_marks_apply import apply_marks as real_apply_marks
+
+    def first_mark_only(returns: Any, flows: Any, marks: Any, **kwargs: Any) -> Any:
+        return real_apply_marks(returns, flows, marks[:1], **kwargs)
+
+    with patch("services.job_worker.apply_marks", new=first_mark_only):
+        run = await run_mt5(monkeypatch, btc=btc)
+    assert prestamp(run.capture)["marks_trailing_since"] == since
+
+
+@pytest.mark.asyncio
 async def test_mt5_deposit_made_before_the_read_is_counted_in_the_mark_day(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

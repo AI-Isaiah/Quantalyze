@@ -330,3 +330,32 @@ describe("AllocationDashboardV2: the key the total stopped counting is named in 
     expect(screen.queryByTestId(TID)).toBeNull();
   });
 });
+
+describe("AllocationDashboardV2: the only account lost everything (302, founder ruling 2026-12-30)", () => {
+  afterEach(() => cleanup());
+
+  it("AUM reads $0, the account keeps its row, and it is named with the day", () => {
+    const { container } = render(
+      <AllocationDashboardV2
+        {...baseProps}
+        equityHistoryState="ready"
+        equityDailyPoints={[
+          { date: "2026-06-04", value: 21_000 },
+          { date: "2026-06-05", value: 0 },
+        ]}
+        equityDailyReturns={[
+          { date: "2026-06-04", value: 0 },
+          { date: "2026-06-05", value: -1 },
+        ]}
+        keyTerminals={[
+          { apiKeyId: "k1", levelUsd: 0, pricedThrough: "2026-06-05", readingDay: null, basis: null },
+        ]}
+        noCapitalExitedKeys={[{ apiKeyId: "k1", reason: "nonpositive", day: "2026-06-05" }]}
+      />,
+    );
+    expect(linesOf().map((l) => l.textContent)).toEqual([
+      "OKX — OKX Key: no capital since Jun\u00a05,\u00a02026: the account's equity is zero or below. Check it on the Exchanges page.",
+    ]);
+    expect(container.textContent).not.toMatch(/NaN|Infinity/);
+  });
+});

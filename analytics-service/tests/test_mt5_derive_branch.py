@@ -57,7 +57,7 @@ import logging
 import threading
 import time
 from contextlib import ExitStack
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pandas as pd
@@ -2626,6 +2626,95 @@ async def test_material_btc_equity_with_no_usable_days_fails_loud_in_btc(
     msg = result.error_message or ""
     assert "material equity" in msg and "BTC" in msg and "USD" not in msg, msg
     assert capture["updates"] == [], "a refused account's unit is not persisted"
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("deposited_days_ago", "deposit", "key_mode", "new"),
+    [
+        (0, 50_000.0, True, True),
+        (1, 50_000.0, True, True),
+        # It has not traded since: the key is new, and so far nothing could give it a return day.
+        (9, 50_000.0, True, True),
+        # A ledger that does not add up to the balance, a strategy's own derive.
+        (0, 20_000.0, True, False),
+        (0, 50_000.0, False, False),
+    ],
+    ids=["today", "yesterday", "nine_days_ago", "ledger_incomplete", "strategy"],
+)
+async def test_a_funded_account_is_stored_as_new_only_when_its_deals_explain_the_balance(
+    monkeypatch, deposited_days_ago: int, deposit: float, key_mode: bool, new: bool
+) -> None:
+    """293: a funded account with under two return days fails loud, because a terminal that lost its
+    login reads the same way. Deals that add up to the balance are what it cannot return."""
+    monkeypatch.setenv("MT5_ENABLED", "true")
+    now = datetime(2025, 6, 11, 12, 0, tzinfo=timezone.utc)
+    day = now - timedelta(days=deposited_days_ago)
+    transport = _FakeMt5Transport(
+        account={"equity": 50_000.0, "balance": 50_000.0, "currency": "USD", "login": 123456},
+        deals=[
+            {"type": 2, "entry": 0, "profit": deposit, "swap": 0.0, "commission": 0.0,
+             "fee": 0.0, "time": _epoch(day.year, day.month, day.day, 9)},
+        ],
+    )
+    ctx, capture = _build_ctx(transport)
+    job = (
+        {"id": "j-mt5-key", "kind": "derive_broker_dailies", "api_key_id": "key-mt5"}
+        if key_mode
+        else _job()
+    )
+    with _apply(
+        _patches(ctx)
+        + [
+            patch("services.job_worker._allocator_key_preflight", new=AsyncMock(return_value=ctx)),
+            patch("services.job_worker._utc_now", new=lambda: now),
+        ]
+    ):
+        result = await run_derive_broker_dailies_job(job)
+
+    stored = [
+        u[1]["payload"] for u in capture["upserts"]
+        if u[0] == "allocator_equity_derived" and u[1]["kind"] == "key_inputs:key-mt5"
+    ]
+    if new:
+        assert result.outcome == DispatchOutcome.DONE, result.error_message
+        assert [(p["anchor_usd"], p.get("returns_too_short")) for p in stored] == [(50_000.0, True)]
+    else:
+        assert result.outcome == DispatchOutcome.FAILED
+        assert "material equity" in (result.error_message or "")
+        assert stored == []
+
+
+@pytest.mark.asyncio
+async def test_a_long_mt5_record_without_a_usable_day_still_fails_loud(monkeypatch) -> None:
+    """293: the deals explain the balance, but 300 days whose returns were all refused are no new
+    account."""
+    monkeypatch.setenv("MT5_ENABLED", "true")
+    transport = _FakeMt5Transport(
+        account={"equity": 50_000.0, "balance": 50_000.0, "currency": "USD", "login": 123456},
+        deals=[
+            {"type": 2, "entry": 0, "profit": 50_000.0, "swap": 0.0, "commission": 0.0,
+             "fee": 0.0, "time": _epoch(2025, 6, 2)},
+        ],
+    )
+    ctx, _capture = _build_ctx(transport)
+    refused = pd.Series(float("nan"), index=pd.date_range("2024-08-01", periods=300))
+    with _apply(
+        _patches(ctx)
+        + [
+            patch("services.job_worker._allocator_key_preflight", new=AsyncMock(return_value=ctx)),
+            patch(
+                "services.broker_dailies.combine_mt5_deal_ledger",
+                new=lambda *a, **k: (refused, {"series_completeness": "complete"}),
+            ),
+        ]
+    ):
+        result = await run_derive_broker_dailies_job(
+            {"id": "j-mt5-key", "kind": "derive_broker_dailies", "api_key_id": "key-mt5"}
+        )
+
+    assert result.outcome == DispatchOutcome.FAILED
+    assert "material equity" in (result.error_message or "")
 
 
 def test_every_new_derive_message_is_blame_free_for_the_mt5_classifier() -> None:

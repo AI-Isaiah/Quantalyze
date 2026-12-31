@@ -78,6 +78,8 @@ export interface AddAllocationFlowProps {
   ownCapitalStrategyIds?: ReadonlySet<string>;
   /** The allocation's AUM in USD (the curve's last point), or null when it is a dash. */
   aumUsd: number | null;
+  /** 293 (D1): funded accounts too new to be in `aumUsd`; the share line says so. */
+  uncountedAccounts?: number;
   allKeysStale: boolean;
   /** Test seam; defaults to `GET /api/strategies/browse`. */
   fetchStrategies?: () => Promise<{
@@ -179,6 +181,7 @@ function AddAllocationPanel({
   heldStrategyIds,
   ownCapitalStrategyIds,
   aumUsd,
+  uncountedAccounts = 0,
   allKeysStale,
   fetchStrategies,
 }: AddAllocationFlowProps) {
@@ -530,7 +533,11 @@ function AddAllocationPanel({
     Number.isFinite(aumUsd) &&
     aumUsd > 0 &&
     parsedAmount.ok
-      ? `≈ ${formatPercent(parsedAmount.value / aumUsd, 1, { signed: false })} of your AUM (${formatUsd(aumUsd)}).`
+      ? `≈ ${formatPercent(parsedAmount.value / aumUsd, 1, { signed: false })} of your AUM (${formatUsd(aumUsd)}).${
+          uncountedAccounts > 0
+            ? ` ${uncountedAccounts} ${uncountedAccounts === 1 ? "account is" : "accounts are"} not counted in it yet.`
+            : ""
+        }`
       : null;
 
   function retryRead() {

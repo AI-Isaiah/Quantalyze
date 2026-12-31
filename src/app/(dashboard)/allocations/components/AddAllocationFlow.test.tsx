@@ -546,6 +546,14 @@ describe("step 2: the form", () => {
     expect(screen.getByText("≈ 25.0% of your AUM ($100,000).")).toBeInTheDocument();
   });
 
+  it("says when the AUM leaves out an account that is too new (293 D1)", async () => {
+    const { user, amountInput } = await atStep2(ID_A, { uncountedAccounts: 1 });
+    await user.type(amountInput, "25000");
+    expect(
+      screen.getByText("≈ 25.0% of your AUM ($100,000). 1 account is not counted in it yet."),
+    ).toBeInTheDocument();
+  });
+
   it.each([
     ["AUM is unknown", { aumUsd: null }, "25000"],
     ["AUM is zero", { aumUsd: 0 }, "25000"],

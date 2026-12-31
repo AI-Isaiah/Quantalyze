@@ -526,28 +526,6 @@ def test_key_omissions_never_repeats_a_named_list() -> None:
     assert held.isdisjoint(o["api_key_id"] for o in both["key_omissions"])
 
 
-def test_a_no_capital_candidate_taken_back_out_is_not_named_in_key_omissions() -> None:
-    """DESIGN FINDING, pinned as it stands. A candidate the compose takes back out (its replay
-    refuses) is left out of AUM with a blocking ``dropped_key`` and is named by no list. Naming it
-    here would make the fallback payload differ from the payload composed without the rule, and
-    the existing ``no_capital_exit`` fallback pins say that payload is byte-equal. Its anchor is
-    not NULL when it reaches the compose, so ``key_omissions`` (anchor reasons only) skips it."""
-    payload = compose_allocator_equity(
-        {"A": _flat(DAYS), "B": _flat(DAYS[:3])},
-        {"A": [], "B": [ExternalFlow(utc_day_iso=DAYS[2], usd_signed=-1_050.0)]},
-        {"A": A_LEVEL, "B": -50.0},
-        {},
-        realized_terminal_by_key={"A": (LAST, A_LEVEL), "B": (DAYS[2], -50.0)},
-        departed_end_by_key={"B": DAYS[2]},
-        no_capital_exit_by_key={"B": ("nonpositive", DAYS[2])},
-    )
-    assert "dropped_key" in payload["degrade_reasons"]
-    assert "no_capital_exited_keys" not in payload
-    assert "key_omissions" not in payload
-    assert [t["api_key_id"] for t in payload["key_terminals"]] == ["A"]
-    assert _sums_to_curve_last(payload)
-
-
 def _marked_failing_key_at_the_last_day() -> dict[str, Any]:
     """A MARKED (read_incomplete) counted key whose last return day is the curve's last day stays in
     the book (no departed end) and is named by ``failing_key_exits`` with that day."""
@@ -606,7 +584,7 @@ def test_an_exit_list_can_name_a_key_that_also_holds_a_terminal(
     assert "key_omissions" not in payload
 
 
-def _no_capital_candidate_taken_back_out() -> dict[str, Any]:
+def _no_capital_candidate_taken_back_out(reason: str = "nonpositive") -> dict[str, Any]:
     return compose_allocator_equity(
         {"A": _flat(DAYS), "B": _flat(DAYS[:3])},
         {"A": [], "B": [ExternalFlow(utc_day_iso=DAYS[2], usd_signed=-1_050.0)]},
@@ -614,7 +592,8 @@ def _no_capital_candidate_taken_back_out() -> dict[str, Any]:
         {},
         realized_terminal_by_key={"A": (LAST, A_LEVEL), "B": (DAYS[2], -50.0)},
         departed_end_by_key={"B": DAYS[2]},
-        no_capital_exit_by_key={"B": ("nonpositive", DAYS[2])},
+        no_capital_exit_by_key={"B": (reason, DAYS[2])},
+        no_capital_since_by_key={"B": DAYS[2]},
     )
 
 
@@ -623,26 +602,53 @@ def _anchored_without_returns() -> dict[str, Any]:
     return compose_allocator_equity({"A": _flat(DAYS)}, {"A": []}, {"A": A_LEVEL, "IDLE": 50_000.0}, {})
 
 
-@pytest.mark.parametrize(
-    ("build", "dropped"),
-    [
-        pytest.param(_no_capital_candidate_taken_back_out, "B", id="no_capital_candidate_fallback"),
-        pytest.param(_anchored_without_returns, "IDLE", id="anchored_without_returns"),
-    ],
-)
-def test_a_key_named_by_no_list_always_blocks_the_book(build: Any, dropped: str) -> None:
-    """SF-01 (BAUM-03). Two shapes leave a key out of AUM and name it in NO list (IN-03): its
-    anchor is not null, so ``key_omissions`` skips it, and it is no exit. The only thing that keeps
-    that gap off a ready book is that each makes the compose blocking: ``dropped_key`` among the
-    reasons and ``is_trustworthy`` False. A reader gates S1, S2 and S3 on ``is_trustworthy``, never
-    on ``key_terminals`` being present, so a drift of either shape to a benign reason would show a
-    breakdown that silently lacks the key's capital. The key holds no terminal and is in no list."""
-    payload = build()
+def test_a_key_named_by_no_list_always_blocks_the_book() -> None:
+    """SF-01 (BAUM-03). A funded key without a return series is left out of AUM and named in NO list
+    (IN-03): its anchor is not null, so ``key_omissions`` skips it, and it is no exit. The only thing
+    that keeps that gap off a ready book is that it makes the compose blocking: ``dropped_key`` among
+    the reasons and ``is_trustworthy`` False. A drift to a benign reason would show a breakdown that
+    silently lacks the key's capital. The key holds no terminal and is in no list."""
+    payload = _anchored_without_returns()
     assert "dropped_key" in payload["degrade_reasons"]
     assert payload["is_trustworthy"] is False
-    assert dropped not in {t["api_key_id"] for t in payload["key_terminals"]}
+    assert "IDLE" not in {t["api_key_id"] for t in payload["key_terminals"]}
     assert "key_omissions" not in payload
     assert _sums_to_curve_last(payload)
+
+
+def test_a_no_capital_candidate_taken_back_out_is_named_and_nothing_else_moves() -> None:
+    """302 (founder ruling 2026-12-30). Until now this key was the second shape no list named, on
+    purpose, so that its payload stayed equal to the one before 289. That silence hid the account that
+    lost everything, so the key is named now, with the reason it was offered with and the caller's day.
+    Naming is ALL it gets: the oracle is the same book with B read as a plain unanchored key, which
+    never enters the candidate path. Every other field is equal, so no AUM figure, return, flag or
+    degrade reason moves, and the book stays blocked."""
+    payload = _no_capital_candidate_taken_back_out()
+    assert payload["key_omissions"] == [{"api_key_id": "B", "reason": "nonpositive", "day": DAYS[2]}]
+    assert "dropped_key" in payload["degrade_reasons"]
+    assert payload["is_trustworthy"] is False
+    assert {t["api_key_id"]: t["level_usd"] for t in payload["key_terminals"]} == {"A": A_LEVEL}
+    assert _sums_to_curve_last(payload)
+
+    unanchored = compose_allocator_equity(
+        {"A": _flat(DAYS), "B": _flat(DAYS[:3])},
+        {"A": [], "B": []},
+        {"A": A_LEVEL, "B": None},
+        {"B": "nonpositive"},
+        realized_terminal_by_key={"A": (LAST, A_LEVEL)},
+        no_capital_since_by_key={"B": DAYS[2]},
+    )
+    assert payload["inputs"].pop("no_capital_exit_refused") == {"replay_refused": 1}
+    for p in (payload, unanchored):
+        del p["inputs"]["composed_at"]  # the wall clock
+    assert payload == unanchored
+
+
+def test_a_dust_candidate_taken_back_out_is_named_as_dust_without_a_day() -> None:
+    """302. The reason is the candidate's own: an account under the dust floor still holds up to that
+    much, so naming it ``nonpositive`` would be false."""
+    payload = _no_capital_candidate_taken_back_out("dust")
+    assert payload["key_omissions"] == [{"api_key_id": "B", "reason": "dust"}]
 
 
 def test_key_omissions_is_absent_when_empty() -> None:

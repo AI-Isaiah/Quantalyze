@@ -85,7 +85,7 @@ from typing import TYPE_CHECKING, Any, Final, TypeVar
 import pandas as pd
 
 from services.external_flows import ExternalFlow
-from services.nav_twr import NavReconstructionError
+from services.nav_twr import DUST_NAV_FLOOR, NavReconstructionError
 
 if TYPE_CHECKING:  # annotation only: this module stays free of the exchange adapter at runtime
     from services.deribit_ingest import DeribitNativeAccountState
@@ -312,6 +312,7 @@ def refusal_payload(
     extra_reasons: Sequence[str] = (),
     no_capital_exit_refused: Mapping[str, int] | None = None,
     lifecycle_watermark: str | None = None,
+    key_omissions: Sequence[Mapping[str, Any]] = (),
 ) -> dict[str, Any]:
     """167.1.2.1.1 SC-1 (D-04): the ``equity_curve`` row payload for a derive REFUSAL.
 
@@ -327,7 +328,9 @@ def refusal_payload(
     compose's own blocking tokens on ``compose_empty_blocked``), so the reader's
     token precedence reads one list. ``refusal`` repeats the token as a string, which is
     also how a test tells a refusal row from a curve row. Counts and closed-enum tokens
-    only: no key id, venue id or USD figure (T-167.1.2-22, D-09).
+    only: no venue id or USD figure (T-167.1.2-22, D-09), and no key id but the owner's own in
+    ``key_omissions``, the list a curve row carries too (293): it says which account cannot be
+    valued when no other is left. Absent when empty.
 
     ``lifecycle_watermark`` (294 [C3]) is the newest disconnect / delete / reconnect
     stamp over the keys the pass loaded: one timestamp, never a key id or a figure.
@@ -356,6 +359,8 @@ def refusal_payload(
             payload["inputs"]["no_capital_exit_refused"] = field
     if lifecycle_watermark is not None:
         payload["lifecycle_watermark"] = lifecycle_watermark
+    if key_omissions:
+        payload["key_omissions"] = [dict(o) for o in key_omissions]
     return payload
 
 
@@ -1556,7 +1561,9 @@ def replay_key_equity(
     the dropped-day map and the stored returns, never W (W covers every NAV day, so reading it
     would explain every collapse). A stretch must still begin on a withdrawal, a stored
     dropped-day P&L or a stored non-zero return that left a positive level (an ordinary
-    trading loss, CR-01 of the PR-2 review).
+    trading loss, CR-01 of the PR-2 review). 302: a loss that leaves exactly nothing counts too, but
+    only when the writer's own flows and day P&L start from an empty account (``from_nothing``). A deposit after the last return day into an account that stood
+    empty is that account coming back and is not counted in ``out_of_window_flows``.
 
     234 founder ruling 2026-11-24 — STATED TAIL DAYS. ``tiny_base_days`` is the key's own stored
     ``key_inputs.tiny_base_days`` (the days the derive stated it left out of the returns). A flow
@@ -1755,6 +1762,18 @@ def replay_key_equity(
     # A non-positive level with no prior peak is not emptied and still refuses below, and
     # neither is a level more than EMPTIED_NEGATIVE_FRACTION of the prior peak below zero
     # (CR-02).
+    #
+    # 302: ``from_nothing`` is the proof a loss of everything needs: the writer's own flows and day
+    # P&L lead back to an account that began empty, within the band the inception check uses. A
+    # balance wrongly read as zero moves every level down by what the account really holds, so a
+    # losing day can look like a -100% day, but then the record does not start from nothing. With the
+    # proof, a level down to ``-DUST_NAV_FLOOR`` is an emptied account too: a broker's stop-out can end
+    # a little below zero.
+    from_nothing = writer_mode and (
+        abs(equity[0] - fbd.get(days[0], 0.0) - roll_pnl.get(days[0], 0.0))
+        <= _INCEPTION_ZERO_START_BAND * max(equity)
+    )
+    debit_floor = DUST_NAV_FLOOR if from_nothing else 0.0
     emptied = [False] * n
     peak: float | None = None
     peak_at_last_day: float | None = None
@@ -1774,11 +1793,28 @@ def replay_key_equity(
                 peak = e
         elif (
             peak is not None
-            and -EMPTIED_NEGATIVE_FRACTION * peak <= e < _emptied_ceiling(peak)
+            and -max(EMPTIED_NEGATIVE_FRACTION * peak, debit_floor) <= e < _emptied_ceiling(peak)
         ):
             emptied[t] = True
         elif e > 0.0:
             peak = e if peak is None else max(peak, e)
+
+    # 302: money put back into an emptied account after its last return day. That day can have no
+    # return (nothing was in the account before it), so on the writer's basis the deposit is the
+    # account coming back, not a flow outside the window. Nor is taking out the few dollars that were
+    # left: a withdrawal no larger than the level before it.
+    if writer_mode and out_of_window_flows:
+        out_of_window_flows -= sum(
+            1
+            for t in range(1, n)
+            if days[t] > ret_days[-1]
+            and days[t] not in stated
+            and emptied[t - 1]
+            and (
+                fbd.get(days[t], 0.0) > 0.0
+                or 0.0 < -fbd.get(days[t], 0.0) <= equity[t - 1] + _SELF_CHECK_ABS
+            )
+        )
 
     bad = sum(1 for e, m in zip(equity, emptied) if not m and not (e > 0.0))
     if bad:
@@ -1808,6 +1844,7 @@ def replay_key_equity(
                 fbd.get(day, 0.0) < 0.0
                 or day in pnl_by_day
                 or (t > 0 and _loss_accounts_for_drop(equity[t - 1], equity[t], r.get(day, 0.0)))
+                or (from_nothing and r.get(day, 0.0) <= -1.0 + _EMPTIED_LOSS_REL_TOL)
             )
             if not explained:
                 raise NavReconstructionError(
