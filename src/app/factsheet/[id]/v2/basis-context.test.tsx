@@ -141,7 +141,7 @@ describe("basis-context", () => {
     // names no flag, job or chain wording.
     expect(mtmDisabledReasonCopy("unsmoothed_options_book")).not.toMatch(/unsmoothed|mtm_|_/);
     expect(mtmDisabledReasonCopy("unsmoothed_options_book")).toBe(
-      "Mark-to-market unavailable: this strategy's open option positions are not valued at market prices, so its headline figures measured on the cash wallet are withheld.",
+      "Mark-to-market unavailable: this strategy's headline figures are measured on the cash wallet, which leaves out the market value of open option positions, so they are withheld.",
     );
     // Unchanged — the venue reason keeps its byte-identical copy.
     expect(mtmDisabledReasonCopy("mtm_basis_unavailable_for_venue")).toBe(

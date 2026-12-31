@@ -367,7 +367,7 @@ export const VAR_METHOD_LINE =
 export function withheldReason(scope: "record" | "blend", record: FigureRecord): string {
   const blend = scope === "blend";
   if (record.withheldBy) {
-    return `Annualized figures are not shown: ${blend ? "the blend's" : "this"} record is measured on the cash wallet, which leaves out the market value of open option positions.`;
+    return `Annualized figures are not shown: ${blend ? "the blend holds a strategy whose stored figures" : "this strategy's stored figures"} are measured on the cash wallet, which leaves out the market value of open option positions.`;
   }
   if (record.unreadable) {
     return `Annualized figures are not shown: ${blend ? "the blend's" : "this record's"} dates could not be read.`;
@@ -484,7 +484,7 @@ const WIDENED_SUBJECT: Record<Exclude<WidenedKind, "rolling-record">, string> = 
 export function widenedWithheldReason(kind: WidenedKind, record: FigureRecord): string {
   if (record.withheldBy) {
     const subject = kind === "rolling-record" ? "Rolling annualized figures" : WIDENED_SUBJECT[kind];
-    return `${subject} are not shown: the record is measured on the cash wallet, which leaves out open option positions.`;
+    return `${subject} are not shown: the stored figures are measured on the cash wallet, which leaves out open option positions.`;
   }
   if (record.unreadable) {
     const subject = kind === "rolling-record" ? "Rolling annualized figures" : WIDENED_SUBJECT[kind];

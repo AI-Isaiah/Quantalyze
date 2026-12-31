@@ -407,7 +407,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
   const segmentMarkers = useMemo(() => {
     if (!config.segmentMarkers) return null;
     const boundaries = view.segmentBoundaries ?? [];
-    const gaps = (view.missingSegments ?? []).filter((g) => switchLastDay === null || g.start <= switchLastDay);
+    const gaps = (view.chartGaps ?? view.missingSegments ?? []).filter((g) => switchLastDay === null || g.start <= switchLastDay);
     if (boundaries.length === 0 && gaps.length === 0) return null;
 
     const dates = view.dates;
@@ -460,8 +460,11 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     // flat-zero line. Hatched sliver + neutral "{days}d — no data" label.
     // A label that would touch the last one drawn is left out; its hatched sliver stays.
     const labelEnds: number[] = [];
-    const placeGapLabel = (g: { end: string; days: number }) => {
-      const x = Math.max(padLeft, Math.min(plotRight, X(firstIndexAfter(dates, g.end))));
+    // A gap that starts after the last day has no day behind it: its seam sits on that last day.
+    const seamIndex = (g: { start: string; end: string }) =>
+      g.start > dates[dates.length - 1] ? dates.length - 1 : firstIndexAfter(dates, g.end);
+    const placeGapLabel = (g: { start: string; end: string; days: number }) => {
+      const x = Math.max(padLeft, Math.min(plotRight, X(seamIndex(g))));
       const text = `${g.days}d — no data`;
       const w = estLabelWidth(text, 10);
       const place = fitTickLabel(x, text, 10, padLeft, plotRight);
@@ -469,7 +472,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
       return { ...place, text, x0, x1: x0 + w };
     };
     const gapNodes = gaps.flatMap((g, i) => {
-      const seamIdx = firstIndexAfter(dates, g.end);
+      const seamIdx = seamIndex(g);
       if (seamIdx >= dates.length || seamIdx < xStart || seamIdx > xEnd) return [];
       const x = Math.max(padLeft, Math.min(plotRight, X(seamIdx)));
       // Unique pattern id per config key + segment index avoids <defs> collisions.
@@ -523,6 +526,7 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
     config.key,
     view.segmentBoundaries,
     view.missingSegments,
+    view.chartGaps,
     switchLastDay,
     view.dates,
     xStart,

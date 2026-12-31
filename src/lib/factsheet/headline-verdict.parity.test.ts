@@ -175,9 +175,9 @@ describe("252 SC-2: an options book measured on the cash wallet is withheld on t
     computeOgHeadline(WALLET_SERIES, "crypto", { ...STORED_ROW, data_quality_flags: dqf });
 
   const HEADLINE_SENTENCE =
-    "Headline figures withheld: this strategy trades options, and its returns are measured on the cash wallet, which leaves out the market value of open option positions.";
+    "Headline figures withheld: this strategy trades options, and these figures are measured on the cash wallet, which leaves out the market value of open option positions.";
   const PANEL_SENTENCE =
-    "Withheld: this panel is measured on the cash wallet, which leaves out the market value of open option positions.";
+    "Withheld with the headline figures, which are measured on the cash wallet and leave out the market value of open option positions.";
 
   it("anti-vacuity: the same series and stored row WITHOUT the reason give finite card figures and a finite page cumulative_return", async () => {
     const noReasonIntact = { composite: true };

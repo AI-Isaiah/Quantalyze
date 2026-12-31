@@ -92,6 +92,7 @@ export type BuildFactsheetOpts = {
   dayBasis?: "calendar" | "active";
   segmentBoundaries?: FactsheetCommon["segmentBoundaries"];
   missingSegments?: FactsheetCommon["missingSegments"];
+  chartGaps?: FactsheetCommon["chartGaps"];
   metricsByBasis?: FactsheetCommon["metricsByBasis"];
   dataQuality?: FactsheetCommon["dataQuality"];
   mtmGate?: FactsheetCommon["mtmGate"];
@@ -1178,6 +1179,7 @@ function buildFromBuildableSeries(
     // single-key payloads stay byte-identical.
     segmentBoundaries: opts?.segmentBoundaries,
     missingSegments: opts?.missingSegments,
+    chartGaps: opts?.chartGaps,
     metricsByBasis: opts?.metricsByBasis,
     mtmGate: opts?.mtmGate,
     // Phase 133 (SMTM-01) — additive smoothed gate passthrough (undefined dropped

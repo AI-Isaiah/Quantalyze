@@ -1302,7 +1302,7 @@ function PerformanceCharts({ variant = "all" }: { variant?: PerformanceVariant }
         const nKeys = nBoundaries + 1;
         // Count the ACTIVE view's gaps — MTM gaps ≠ cash gaps (an MTM axis carries
         // its own coverage mask), so the AT summary matches the rendered charts.
-        const nGaps = view.missingSegments?.length ?? 0;
+        const nGaps = (view.chartGaps ?? view.missingSegments)?.length ?? 0;
         return (
           <span className="sr-only">
             Stitched from {nKeys} key{nKeys === 1 ? "" : "s"}.
@@ -1339,7 +1339,9 @@ function PerformanceCharts({ variant = "all" }: { variant?: PerformanceVariant }
               ? smoothedBundlePresent
                 ? "Charts show the smoothed mark-to-market series."
                 : "Charts show the cash-settlement series. Smoothed mark-to-market applies to summary metrics only."
-              : ""}
+              : payload.dataQuality?.chartsAtMarketValue
+                ? "Charts show market values, including open option positions."
+                : ""}
         </p>
       )}
       {variant === "all" && (!roll.enough || rollWithheld) && (

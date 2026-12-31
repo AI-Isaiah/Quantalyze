@@ -44,6 +44,7 @@ import { deriveShareToken } from "@/lib/strategy-share-token";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 import { byBasisAliasRow } from "@/lib/test-helpers/by-basis-alias-row";
 import { withPublishedOrOwner } from "@/lib/visibility";
+import { compute } from "@/lib/factsheet/compute";
 import { FactsheetProvider } from "@/app/factsheet/[id]/v2/factsheet-context";
 import { FactsheetBody } from "@/app/factsheet/[id]/v2/FactsheetView";
 import { mtmDisabledReasonCopy } from "@/app/factsheet/[id]/v2/basis-context";
@@ -171,8 +172,6 @@ const OPTIONS_REASON = "unsmoothed_options_book";
 const WITHHELD_REASON = "smoothed_basis_withheld";
 const WITHHELD_SENTENCE =
   "Smoothed mark-to-market unavailable: the smoothed valuation of this strategy's open option positions could not be confirmed across its whole record, so its figures are withheld.";
-const NOT_COMPUTED_SENTENCE =
-  "Smoothed mark-to-market unavailable: this basis has not been computed for this strategy.";
 const SEGMENT = "Smoothed mark-to-market";
 
 /** Distinctive figures that occur nowhere else in the fixture. */
@@ -341,8 +340,8 @@ function expectPayloadWithheld(payload: FactsheetPayload) {
   const wire = JSON.stringify(payload);
   expect(wire).not.toContain(String(SM_SHARPE));
   expect(wire).not.toContain(String(SM_CUM));
-  // The series row is never read for a withheld basis: no roundtrip, nothing to leak.
-  expect(fake.seriesKinds).not.toContain(SMOOTHED_KIND);
+  // Founder 2026-12-30: the CHARTS are drawn from the stored market-value series; its figures stay out.
+  expect(fake.seriesKinds).toContain(SMOOTHED_KIND);
 }
 
 function expectDomWithheld(container: HTMLElement) {
@@ -413,17 +412,12 @@ describe("G252-SMOOTHED-SEGMENT C1-C4 — the controls that pin what does NOT ch
     cleanup();
   });
 
-  it("C2 not computed: the reason with no stored smoothed object keeps the 'has not been computed' sentence", async () => {
-    // Pins the founder's "stored smoothed series" wording: nothing stored, nothing withheld.
-    seed(PROD_FLAGS, { cash_settlement: CASH });
-    const payload = await ownerPayload();
-    expect(payload.smoothedGate).toEqual({ available: false, reason: "smoothed_basis_unavailable" });
-    const { container } = renderBody(payload, false);
-    expect(segment(container, SEGMENT).getAttribute("title")).toBe(NOT_COMPUTED_SENTENCE);
-    const para = within(container).getAllByText(NOT_COMPUTED_SENTENCE).find((el) => el.tagName === "P");
-    expect(para, "the muted not-computed paragraph").toBeDefined();
-    expect(container.textContent ?? "").not.toContain(WITHHELD_SENTENCE);
-    cleanup();
+  it("C2 not computed: with no stored market values there is nothing to draw, and the cash curve is no stand-in", async () => {
+    // Founder 2026-12-30: an options composite's charts are market values or nothing.
+    seed(PROD_FLAGS, { cash_settlement: CASH }, { smoothedSeries: false });
+    const out = await fetchAndBuildPayloadWithReason(STRATEGY_ID, (q) => withPublishedOrOwner(q, OWNER_ID));
+    expect(out.payload).toBeNull();
+    expect(out.reason).toBe("composite_unbuildable");
   });
 
   it("C3 fail-safe: the reason AND the marker AND a stored smoothed object is withheld, with no headline basis", async () => {
@@ -460,4 +454,126 @@ describe("G252-SMOOTHED-SEGMENT C1-C4 — the controls that pin what does NOT ch
       expect(payload.metricsByBasis?.smoothed_mtm).toEqual(SMOOTHED);
     },
   );
+});
+
+/**
+ * Founder 2026-12-30: "May the charts use market values?" "Yes". The charts of an options composite
+ * whose headline is withheld are drawn from the stored market-value series. The numbers are typed by
+ * hand from the fixture: +1.13%, -1.27%, (22 Dec has no value), +1.91%.
+ */
+describe("market-value charts of a withheld options composite", () => {
+  const CAPTION = "Charts show market values, including open option positions.";
+
+  it("the shared link draws the market days, and the cash days never appear", async () => {
+    seed(PROD_FLAGS, { cash_settlement: CASH, smoothed_mtm: SMOOTHED });
+    const { payload } = await shareRoutePayload();
+    expect(payload.dates).toEqual(["2025-12-20", "2025-12-21", "2025-12-23"]);
+    expect(payload.strategyReturns).toEqual([0.0113, -0.0127, 0.0191]);
+    // 1.0113 x 0.9873 x 1.0191
+    expect(payload.strategyEquity.at(-1)).toBeCloseTo(1.017527, 6);
+    // The headline is as withheld as before.
+    expect(payload.metricsByBasis?.cash_settlement?.cumulative_return).toBeNull();
+    expect(payload.dataQuality?.headlineWithheldCause).toBe("options_cash_wallet");
+  });
+
+  it("every day the market values do not cover is named: inside, before and after the series", async () => {
+    // The cash record runs 1 Dec 2025 to 9 Jan 2026 (40 days); market values cover 20 to 23 Dec.
+    seed(PROD_FLAGS, { cash_settlement: CASH, smoothed_mtm: SMOOTHED });
+    const { payload } = await shareRoutePayload();
+    expect(payload.chartGaps).toEqual([
+      { start: "2025-12-01", end: "2025-12-19", kind: "gap", days: 19 },
+      { start: "2025-12-22", end: "2025-12-22", kind: "gap", days: 1 },
+      { start: "2025-12-24", end: "2026-01-09", kind: "gap", days: 17 },
+    ]);
+    const { container } = renderBody(payload, true);
+    const titles = [...container.querySelectorAll("title")].map((t) => t.textContent);
+    expect(titles).toContain("No data 2025-12-01 \u2192 2025-12-19 (19 days)");
+    expect(titles).toContain("No data 2025-12-22 \u2192 2025-12-22 (1 days)");
+    expect(titles).toContain("No data 2025-12-24 \u2192 2026-01-09 (17 days)");
+    expect(container.textContent).toContain(CAPTION);
+    cleanup();
+  });
+
+  it("a day missing from the stored rows is named even when the stored gap list does not have it", async () => {
+    seed(PROD_FLAGS, { cash_settlement: CASH, smoothed_mtm: SMOOTHED });
+    fake.smoothedPayload = { ...SMOOTHED_SERIES_PAYLOAD, gap_spans: [] };
+    const { payload } = await shareRoutePayload();
+    expect(payload.chartGaps).toContainEqual({ start: "2025-12-22", end: "2025-12-22", kind: "gap", days: 1 });
+  });
+
+  it("a promoted row whose market figures are unusable draws the market days, never the cash ones", async () => {
+    seed(
+      { composite: true, headline_basis: "smoothed_mtm" },
+      { cash_settlement: CASH, smoothed_mtm: { ...SMOOTHED, cumulative_return: null } },
+    );
+    const payload = await ownerPayload();
+    expect(payload.dates).toEqual(["2025-12-20", "2025-12-21", "2025-12-23"]);
+    expect(payload.dataQuality?.headlineWithheld).toBe(true);
+  });
+
+  it("a promoted row with no market series is refused, not drawn from cash", async () => {
+    seed(
+      { composite: true, headline_basis: "smoothed_mtm" },
+      { cash_settlement: CASH, smoothed_mtm: SMOOTHED },
+      { smoothedSeries: false },
+    );
+    const out = await fetchAndBuildPayloadWithReason(STRATEGY_ID, (q) => withPublishedOrOwner(q, OWNER_ID));
+    expect(out.reason).toBe("composite_unbuildable");
+  });
+
+  it("only the days between two keys enter a figure; near-empty and guard days are named, never counted", async () => {
+    // 1 Dec +2%, then -1% on 2, 4, 7 and 9 Dec. 3 Dec is a guard day, 8 Dec a near-empty account,
+    // 5 and 6 Dec lie between two keys.
+    const days: [string, number][] = [
+      ["2025-12-01", 0.02], ["2025-12-02", -0.01], ["2025-12-04", -0.01], ["2025-12-07", -0.01], ["2025-12-09", -0.01],
+    ];
+    const between = { start: "2025-12-05", end: "2025-12-06" };
+    seed(
+      { ...PROD_FLAGS, cumulative_method: "simple", gap_spans: [between], tiny_base_days: ["2025-12-08"] },
+      { cash_settlement: CASH, smoothed_mtm: SMOOTHED },
+    );
+    fake.csv = days.map(([date]) => ({ date, daily_return: 0.5 }));
+    fake.smoothedPayload = {
+      ...SMOOTHED_SERIES_PAYLOAD,
+      rows: days.map(([date, value]) => ({ date, return: value })),
+      gap_spans: [{ start: "2025-12-03", end: "2025-12-03" }, between, { start: "2025-12-08", end: "2025-12-08" }],
+      nan_dates: ["2025-12-03", "2025-12-08"],
+    };
+    const { payload } = await shareRoutePayload();
+    // Under water on 4 rows plus the 2 days between the keys.
+    expect(payload.strategyMetrics.longest_dd).toBe(6);
+    // The CAGR is withheld on the page. Its calculation reads the same list: the returns sum to -2%
+    // over 5 rows plus those 2 days, times 365.
+    const { cagr } = compute(payload.strategyReturns, payload.dates, 0, 365, {
+      cumulativeMethod: "arithmetic",
+      missingSegments: payload.missingSegments,
+    });
+    expect(cagr).toBeCloseTo((-0.02 / 7) * 365, 9);
+    expect(payload.missingSegments).toEqual([{ ...between, kind: "gap", days: 2 }]);
+    // The page names every one of the four days.
+    const { container } = renderBody(payload, true);
+    const titles = [...container.querySelectorAll("title")].map((t) => t.textContent);
+    expect(titles).toContain("No data 2025-12-03 \u2192 2025-12-03 (1 days)");
+    expect(titles).toContain("No data 2025-12-05 \u2192 2025-12-06 (2 days)");
+    expect(titles).toContain("No data 2025-12-08 \u2192 2025-12-08 (1 days)");
+    expect(container.textContent).toContain("3 gaps shown as breaks");
+    cleanup();
+  });
+
+  it("CONTROL: a composite without the options reason keeps its cash days, its own gaps and no caption", async () => {
+    seed(
+      { composite: true, gap_spans: [{ start: "2025-12-05", end: "2025-12-05" }] },
+      { cash_settlement: CASH },
+    );
+    const payload = await ownerPayload();
+    expect(payload.dates).toHaveLength(40);
+    expect(payload.strategyReturns[0]).toBe(-0.003);
+    expect(payload.missingSegments).toEqual([{ start: "2025-12-05", end: "2025-12-05", kind: "gap", days: 1 }]);
+    expect(payload.dataQuality).not.toHaveProperty("chartsAtMarketValue");
+    expect(payload.chartGaps).toBeUndefined();
+    expect(fake.seriesKinds).not.toContain(SMOOTHED_KIND);
+    const { container } = renderBody(payload, false);
+    expect(container.textContent).not.toContain(CAPTION);
+    cleanup();
+  });
 });

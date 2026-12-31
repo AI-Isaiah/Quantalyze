@@ -806,6 +806,11 @@ async def test_g252_unpromoted_headline_equals_cash_settlement(
     dq = headline["data_quality_flags"]
     assert "headline_basis" not in dq
     assert dq.get("mtm_gated_reason") == "unsmoothed_options_book"
-    assert _g252_headline_equals(headline, by_basis["cash_settlement"])
+    # Founder 2026-12-30: the chart columns are on market values; every figure stays cash.
+    from services.job_worker import _COMPOSITE_CHART_COLUMNS as _charts
+
+    cash_figures = {k: v for k, v in by_basis["cash_settlement"].items() if k not in _charts}
+    assert _g252_headline_equals(headline, cash_figures)
+    assert all(headline[k] == by_basis["smoothed_mtm"][k] for k in _charts)
     assert "smoothed_mtm" in by_basis
     assert not _g252_headline_equals(headline, by_basis["smoothed_mtm"])

@@ -208,7 +208,7 @@ describe("FactsheetBody — Phase 90 FS-03 basis toggle (RED until 90-05)", () =
     const bMtm = within(b.container).getByText("Mark-to-market");
     expect(bMtm.getAttribute("aria-disabled")).toBe("true");
     expect(bMtm.getAttribute("title")).toBe(
-      "Mark-to-market unavailable: this strategy's open option positions are not valued at market prices, so its headline figures measured on the cash wallet are withheld.",
+      "Mark-to-market unavailable: this strategy's headline figures are measured on the cash wallet, which leaves out the market value of open option positions, so they are withheld.",
     );
 
     // (d) gated with no reason: the basis-agnostic default fallback copy (Phase 102

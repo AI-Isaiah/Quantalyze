@@ -17202,6 +17202,18 @@ def _composite_max_members() -> int:
     return max(1, int((budget * 0.8) / (2 * _COMPOSITE_PER_CRAWL_SECONDS)))
 
 
+# The ``strategy_analytics`` columns a chart is drawn from, all keys of ``metrics_json``'s result.
+_COMPOSITE_CHART_COLUMNS = (
+    "returns_series",
+    "drawdown_series",
+    "sparkline_returns",
+    "sparkline_drawdown",
+    "monthly_returns",
+    "rolling_metrics",
+    "return_quantiles",
+)
+
+
 async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     """Phase 86 (COMP-02 / COMP-04) — the production multi-key composite stitch.
 
@@ -19656,6 +19668,15 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         and isinstance(_sm_max_attempts, int)
         and _sm_attempts >= _sm_max_attempts
     )
+    # Founder 2026-12-30: this pass is what an options composite's charts are drawn from, so one slow
+    # run retries, like a network error does, instead of erasing them.
+    _smoothed_too_slow = DispatchResult(
+        outcome=DispatchOutcome.FAILED,
+        error_message=(
+            "run_stitch_composite_job: the market-value pass did not fit the time budget; retry"
+        ),
+        error_kind="transient",
+    )
     if smoothed_ok:
         # GLB-3(b): bound the smoothed fan-out to its slice of the REMAINING
         # stitch_composite budget so an at-cap options composite degrades gracefully
@@ -19682,6 +19703,8 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             # no by-basis key; cash/MTM composite ships unaffected. The kept cash-pass
             # crawls are released: nothing will use them.
             _release_cash_crawl()
+            if not _smoothed_final_attempt:
+                return _smoothed_too_slow
             logger.warning(
                 "run_stitch_composite_job: skipping smoothed_mtm third pass for "
                 "strategy %s — only %.0fs of the %.0fs stitch budget remained "
@@ -19711,9 +19734,11 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
                         _smoothed_pass_timeout, strategy_id,
                     )
             except asyncio.TimeoutError:
-                # GLB-3(b): the bounded fan-out overran its slice. DEGRADE (never let
-                # it escape to the outer dispatch wait_for, which retries the WHOLE
+                # GLB-3(b): the bounded fan-out overran its slice. Retry, and on the last
+                # attempt DEGRADE (never let it escape to the outer dispatch wait_for, which retries the WHOLE
                 # composite to failed_final and sinks the cash headline).
+                if not _smoothed_final_attempt:
+                    return _smoothed_too_slow
                 smoothed_result = None
                 logger.warning(
                     "run_stitch_composite_job: smoothed_mtm third pass exceeded its "
@@ -19814,6 +19839,26 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
                 )
             try:
                 stitched_smoothed = stitch_clipped_series(clipped_smoothed)
+                # An option whose marks aged out is booked at cash inside this series. Up to the
+                # last day it was held the series is a mix of the two bases, so it starts after it.
+                # Only the option's trade and expiry days are listed: one past the member's window
+                # means it was still held on the window's last day.
+                _cash_valued: list[pd.Timestamp] = []
+                for (_seq, _), _sm_meta in zip(
+                    clipped_smoothed, smoothed_member_metas, strict=True
+                ):
+                    _lo, _hi = _window_by_seq[_seq]
+                    for _entry in _sm_meta.get("pre_mark_retention_option_dailies") or ():
+                        _day = _entry.rsplit(":", 1)[-1]
+                        if _day >= _lo:
+                            _held = pd.Timestamp(_day)
+                            if _hi is not None:
+                                _held = min(_held, pd.Timestamp(_hi) - pd.Timedelta(days=1))
+                            _cash_valued.append(_held)
+                if _cash_valued:
+                    stitched_smoothed = stitched_smoothed[
+                        stitched_smoothed.index > max(_cash_valued)
+                    ]
                 if int(stitched_smoothed.notna().sum()) < 2:
                     # GLB-3(a): a degenerate-length smoothed series DEGRADES (single-
                     # key parity — the identical book's smoothed compute raises on
@@ -19910,6 +19955,10 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         assert _smoothed_basis_result is not None and smoothed_metrics_json is not None
         _headline_result = _smoothed_basis_result
         _headline_metrics = smoothed_metrics_json
+    # Founder 2026-12-30: an options composite's CHARTS use the market values, promoted or not. An
+    # unpromoted row keeps the cash scalars and their named withhold; only its chart columns, and the
+    # notes that describe the drawn series, follow the smoothed result.
+    _charts_on_market = smoothed_ok and _smoothed_basis_result is not None
 
     # 7. PERSIST (OQ-3 ordering): (1) csv_daily_returns, (2) headline CSV analytics,
     # (3) additive metrics_json_by_basis + merged DQ flags.
@@ -20262,20 +20311,20 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     # stale start date or gap list would outlive the stitch that computed it. Annotation only:
     # neither is a NAV_TWR_GUARD_KEYS member, so none promotes computation_status.
     #
-    # Phase 252: on a PROMOTED row these two (and marks_trailing_since below) are POPPED:
-    # they describe stored marks that were applied to the CASH basis only, and the
-    # smoothed headline was derived with no marks applied.
-    if _mark_summary.marks_since is not None and not smoothed_promoted:
+    # Phase 252: where the charts are on market values these two (and marks_trailing_since
+    # below) are POPPED: they describe stored marks that were applied to the CASH basis only,
+    # and the smoothed series was derived with no marks applied.
+    if _mark_summary.marks_since is not None and not _charts_on_market:
         merged_flags["marks_since"] = _mark_summary.marks_since
     else:
         merged_flags.pop("marks_since", None)
-    if _mark_summary.mark_gap_days and not smoothed_promoted:
+    if _mark_summary.mark_gap_days and not _charts_on_market:
         merged_flags["mark_gap_days"] = list(_mark_summary.mark_gap_days)
     else:
         merged_flags.pop("mark_gap_days", None)
     # A member's marked day measured across a flow at least as large as its base can read as
     # extreme; the factsheet says so, as it does for a single key.
-    if _mark_summary.large_flow and not smoothed_promoted:
+    if _mark_summary.large_flow and not _charts_on_market:
         merged_flags["flow_timing_day_level_large"] = True
     else:
         merged_flags.pop("flow_timing_day_level_large", None)
@@ -20288,10 +20337,10 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     # ``marks_since`` cut: a closed member's W2 tail keeps its NaN days after its first mark.
     from services.tiny_base import tiny_base_day_list
 
-    # Phase 252: on a PROMOTED row the same rule reads the SMOOTHED pass: its metas, its
+    # Phase 252: where the charts are on market values the same rule reads the SMOOTHED pass: its metas, its
     # clipped series and the NaN days of ``stitched_smoothed``, with the marked-era
     # ``_mark_summary`` days NOT added (marks apply to the cash basis only).
-    if smoothed_promoted:
+    if _charts_on_market:
         _tiny_stitched = stitched_smoothed
         _tiny_clipped = clipped_smoothed
         _tiny_metas = smoothed_member_metas
@@ -20316,7 +20365,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         merged_flags.pop("tiny_base_days", None)
     # SFH round 2 N2: the earliest day any still-open member's rows stop before the day this run
     # labels. A note like the two above (not a NAV_TWR_GUARD_KEYS member), popped when current.
-    if member_trailing and not smoothed_promoted:
+    if member_trailing and not _charts_on_market:
         merged_flags["marks_trailing_since"] = min(member_trailing.values())
     else:
         merged_flags.pop("marks_trailing_since", None)
@@ -20528,6 +20577,24 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     # top-level series shows the curve that matches the promoted figures. The marker
     # and the dropped reason rode the same payload (merged_flags above).
     headline_payload.update(_headline_metrics)
+    if smoothed_ok:
+        # Never the cash curve on an options book: with no market values there is nothing to draw.
+        for _key in _COMPOSITE_CHART_COLUMNS:
+            headline_payload[_key] = (
+                smoothed_metrics_json[_key] if smoothed_metrics_json is not None else None
+            )
+        if smoothed_metrics_json is None:
+            logger.warning(
+                "run_stitch_composite_job: strategy %s stores no chart series, its market "
+                "values were not computed",
+                strategy_id,
+            )
+            with sentry_sdk.new_scope() as scope:
+                scope.set_tag("strategy_id", strategy_id)
+                sentry_sdk.capture_message(
+                    "run_stitch_composite_job: an options composite stores no chart series",
+                    level="warning",
+                )
 
     # Phase 105 (SC-5 / D5): ORDERED-IDEMPOTENT finalize. BOTH basis series (cash +
     # MTM below) land BEFORE the DONE-bearing headline/by-basis scalar flip — together

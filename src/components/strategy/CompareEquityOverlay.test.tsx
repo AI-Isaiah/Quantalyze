@@ -502,7 +502,7 @@ describe("C-5(b), C-7: a row with nothing to draw is never silently dropped", ()
 describe("Phase 252: an options book's column draws no curve and the note names the cash wallet", () => {
   // Hand-typed: the sentence is the contract, not the implementation's string.
   const OPTIONS_NOTE = (name: string) =>
-    `${name}: measured on the cash wallet, which leaves out open option positions, so no curve is drawn.`;
+    `${name}: its figures are measured on the cash wallet, which leaves out open option positions, so no curve is drawn.`;
 
   /** The item as the compare page hands it for a withheld column: the marker, even with a series on it. */
   const markedItem = (id: string) => {

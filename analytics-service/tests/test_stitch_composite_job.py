@@ -1531,7 +1531,8 @@ async def test_smoothed_composite_budget_overrun_degrades() -> None:
         has_option_activity=True,
     )
     with _apply(patches), _dual_patches(build_spy, options_spy):
-        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+        # Founder 2026-12-30: earlier attempts retry (the charts come from this pass); the last degrades.
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID, **_LAST_ATTEMPT})
     assert result.outcome == DispatchOutcome.DONE, (
         "a smoothed budget overrun must DEGRADE (cash composite ships DONE), never a "
         "transient that retries to failed_final"
@@ -5515,6 +5516,7 @@ _G252_OPT_REPORT = CompletenessReport(
     total_return_rows=2, indexable_currencies=frozenset({"BTC"}),
     has_option_activity=True,
 )
+_LAST_ATTEMPT = {"attempts": 3, "max_attempts": 3}
 _G252_STRATEGY_ROW = {"id": _STRATEGY_ID, "asset_class": "crypto"}
 
 
@@ -5639,8 +5641,15 @@ def _g252_sibling_kinds(fake: _FakeSupabase) -> Any:
     return None
 
 
+# The stored columns a chart is drawn from (founder 2026-12-30: market values, never the cash wallet).
+_CHART_KEYS = frozenset({
+    "returns_series", "drawdown_series", "sparkline_returns", "sparkline_drawdown",
+    "monthly_returns", "rolling_metrics", "return_quantiles",
+})
+
+
 def _g252_equal_on_keys(headline: dict[str, Any], basis_obj: dict[str, Any]) -> bool:
-    return all(headline.get(k) == v for k, v in basis_obj.items())
+    return all(headline.get(k) == v for k, v in basis_obj.items() if k not in _CHART_KEYS)
 
 
 def _g252_assert_exactly_one_marker(fake: _FakeSupabase) -> str:
@@ -5715,7 +5724,8 @@ async def test_g252_promoted_options_composite_stores_smoothed_headline_with_fla
     assert _g252_assert_exactly_one_marker(fake) == "smoothed_mtm"
     # Siblings stay cash: identical to an unpromoted run over the same cash input.
     ref_fake, _, _ = await _g252_run(
-        monkeypatch, extra_patches=[patch.object(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 1e9)],
+        monkeypatch, job_extra=_LAST_ATTEMPT,
+        extra_patches=[patch.object(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 1e9)],
     )
     assert _g252_sibling_kinds(fake) == _g252_sibling_kinds(ref_fake)
     assert _g252_sibling_kinds(fake) is not None
@@ -5806,9 +5816,10 @@ def _g252_path(path: str) -> tuple[dict[str, Any], str]:
     nan = float("nan")
     cause = "smoothed_basis_not_computed"
     if path == "budget_refusal":
-        return {"extra_patches": [patch.object(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 1e9)]}, cause
+        return {"job_extra": _LAST_ATTEMPT, "extra_patches": [
+            patch.object(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 1e9)]}, cause
     if path == "bounded_timeout":
-        return {"build_side_effect": _g252_build_slow}, cause
+        return {"job_extra": _LAST_ATTEMPT, "build_side_effect": _g252_build_slow}, cause
     if path == "structural_ledger_error":
         return {"build_side_effect": _g252_build_structural}, cause
     if path == "degenerate_length":
@@ -5897,10 +5908,156 @@ async def test_g252_non_promoting_path_keeps_the_cash_headline_and_the_named_wit
     ]
     # Siblings are the cash ones: the same cash input through the budget refusal path.
     ref, _, _ = await _g252_run(
-        monkeypatch,
+        monkeypatch, job_extra=_LAST_ATTEMPT,
         extra_patches=[patch.object(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 1e9)],
     )
     assert _g252_sibling_kinds(fake) == _g252_sibling_kinds(ref)
+
+
+@pytest.mark.asyncio
+async def test_unpromoted_options_composite_stores_market_value_charts_beside_the_cash_figures(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Founder 2026-12-30: the charts use market values; the withheld headline stays cash.
+
+    By hand, market values: 1 Jan +7%, 2 Jan no value (a guard day), 3 Jan +4%, then
+    1 Feb +2%, 2 Feb -3%, 3 Feb +5%. The stored curve is 1.07, then level on 2 Jan, 1.07 x 1.04
+    on 3 Jan. The cash days are +10%, +5%, -2%: 1.10, 1.155 and 1.1319. None of them may appear."""
+    kwargs, _ = _g252_path("chain_broken")
+    fake, result, _ = await _g252_run(monkeypatch, **kwargs)
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    headline = _headline_row(fake)
+    assert headline is not None
+    curve = {p["date"]: p["value"] for p in headline["returns_series"]}
+    assert curve["2024-01-01"] == pytest.approx(1.07, abs=1e-4)
+    assert curve["2024-01-02"] == pytest.approx(1.07, abs=1e-4)
+    assert curve["2024-01-03"] == pytest.approx(1.07 * 1.04, abs=1e-4)
+    assert curve["2024-02-03"] == pytest.approx(1.07 * 1.04 * 1.02 * 0.97 * 1.05, abs=1e-4)
+    by_basis = headline["metrics_json_by_basis"]
+    for key in _CHART_KEYS:
+        assert headline[key] == by_basis["smoothed_mtm"][key], key
+    assert headline["returns_series"] != by_basis["cash_settlement"]["returns_series"]
+    # The figures and their reason are untouched.
+    assert _g252_equal_on_keys(headline, by_basis["cash_settlement"])
+    dq = headline["data_quality_flags"]
+    assert dq["mtm_gated_reason"] == MTM_REASON_OPTIONS
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("path", ["budget_refusal", "bounded_timeout"])
+async def test_a_slow_market_value_pass_retries_before_it_costs_the_page_its_charts(
+    path: str, monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The charts come from this pass only. One slow run must not erase them: before the last
+    attempt nothing is written or deleted and the job runs again."""
+    kwargs, _ = _g252_path(path)
+    fake, result, _ = await _g252_run(
+        monkeypatch, **{**kwargs, "job_extra": {"attempts": 1, "max_attempts": 3}})
+    assert result.outcome == DispatchOutcome.FAILED
+    assert result.error_kind == "transient"
+    assert not [u for u in fake.upserts if u[0] in ("strategy_analytics", "csv_daily_returns")]
+    assert not fake.deletes
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(("listed", "first_days"), [
+    # Closed inside key 1's window: the series starts the day after.
+    (["BTC:2024-01-02"], ["2024-01-03", "2024-02-01"]),
+    # Only the days an option trades or expires are listed. One bought on 2 Jan that expires on
+    # 5 Feb was still held when key 1 ended on 1 Feb, so none of key 1's days is a market value.
+    (["BTC:2024-01-02", "BTC:2024-02-05"], ["2024-02-01", "2024-02-02"]),
+    # Closed before the window began: nothing to leave out.
+    (["BTC:2023-12-20"], ["2024-01-01", "2024-01-02"]),
+])
+async def test_days_valued_at_cash_inside_the_market_series_are_left_out(
+    listed: list[str], first_days: list[str], monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An option whose marks aged out is booked at cash inside the smoothed series. Up to the last
+    day it was held the series is a mix of the two bases, so it starts after that day."""
+    c1, c2 = _g252_cash()
+    s1, s2 = _g252_smoothed()
+    fake, result, _ = await _g252_run(monkeypatch, combine_seq=[
+        (c1, {}), (c2, {}), (s1, {"pre_mark_retention_option_dailies": listed}), (s2, {}),
+    ])
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    headline = _headline_row(fake)
+    assert headline is not None
+    assert headline["data_quality_flags"]["mtm_gated_reason"] == MTM_REASON_OPTIONS
+    from services.basis_series import KIND_SMOOTHED_MTM
+
+    rows = _g252_series_rpc(fake)[KIND_SMOOTHED_MTM]["rows"]
+    assert [r["date"] for r in rows][:2] == first_days
+    # The days that stay keep their value: +4% on 3 Jan, +2% on 1 Feb.
+    kept = {r["date"]: r["return"] for r in rows}
+    assert kept.get("2024-01-03", 0.04) == 0.04 and kept["2024-02-01"] == 0.02
+    assert headline["returns_series"][0]["date"] == first_days[0]
+
+
+@pytest.mark.asyncio
+async def test_notes_about_the_drawn_series_follow_the_market_values(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The scenario leg readers sit out the listed near-empty days of the curve they blend, so the
+    list must be the market series' own (2 Jan here), not the cash series' (3 Jan). The stored marks
+    were applied to the cash series only, which no chart draws, so no note names them."""
+    nan = float("nan")
+    c1 = _returns([("2024-01-01", 0.10), ("2024-01-02", 0.05), ("2024-01-03", nan)])
+    s1 = _returns([("2024-01-01", 0.07), ("2024-01-02", nan), ("2024-01-03", 0.04)])
+    c2, s2 = _g252_cash()[1], _g252_smoothed()[1]
+    marked = SimpleNamespace(
+        covered_days=(), tiny_base_days=(), marks_since="2024-01-02",
+        mark_gap_days=("2024-01-03",), large_flow=True,
+    )
+    fake, result, _ = await _g252_run(monkeypatch, combine_seq=[
+        (c1, {"tiny_base_days": ["2024-01-03"]}), (c2, {}),
+        (s1, {"tiny_base_days": ["2024-01-02"]}), (s2, {}),
+    ], extra_patches=[patch.object(_jw, "_composite_mark_summary", return_value=marked)])
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    headline = _headline_row(fake)
+    assert headline is not None
+    dq = headline["data_quality_flags"]
+    assert dq["mtm_gated_reason"] == MTM_REASON_OPTIONS
+    assert dq["tiny_base_days"] == ["2024-01-02"]
+    for note in ("marks_since", "mark_gap_days", "flow_timing_day_level_large"):
+        assert note not in dq, note
+
+
+@pytest.mark.asyncio
+async def test_options_composite_without_market_values_stores_no_chart_never_the_cash_one(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
+) -> None:
+    """No market-value series at all: nothing to draw, and the cash curve is not a stand-in."""
+    kwargs, _ = _g252_path("structural_ledger_error")
+    sentry = MagicMock()
+    monkeypatch.setattr(_jw.sentry_sdk, "capture_message", sentry)
+    with caplog.at_level(logging.WARNING, logger=_G252_LOG):
+        fake, result, _ = await _g252_run(monkeypatch, **kwargs)
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    headline = _headline_row(fake)
+    assert headline is not None
+    for key in _CHART_KEYS:
+        assert key in headline and headline[key] is None, key
+    assert _g252_equal_on_keys(headline, headline["metrics_json_by_basis"]["cash_settlement"])
+    assert any("stores no chart series" in r.getMessage() for r in caplog.records)
+    # The page loses its charts, so somebody has to hear of it.
+    assert [c.args[0] for c in sentry.call_args_list] == [
+        "run_stitch_composite_job: an options composite stores no chart series"]
+
+
+@pytest.mark.asyncio
+async def test_composite_without_options_keeps_its_own_chart_columns(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Control: no options, one basis. By hand 1.10, 1.155, 1.1319 and the whole row is that object."""
+    fake, result, _ = await _g252_run(monkeypatch, has_option_activity=False)
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    headline = _headline_row(fake)
+    assert headline is not None
+    cash = headline["metrics_json_by_basis"]["cash_settlement"]
+    assert all(headline[k] == v for k, v in cash.items())
+    curve = {p["date"]: p["value"] for p in headline["returns_series"]}
+    assert [curve[d] for d in ("2024-01-01", "2024-01-02", "2024-01-03")] == pytest.approx(
+        [1.10, 1.155, 1.1319], abs=1e-4)
 
 
 @pytest.mark.asyncio
@@ -6605,6 +6762,7 @@ async def test_g252_crawl_once_unused_retained_rows_are_released(
         ],
     }
     if case == "budget_refusal":
+        kwargs["job_extra"] = _LAST_ATTEMPT
         kwargs["extra_patches"].append(
             patch.object(_jw, "_MTM_SECOND_PASS_MIN_SECONDS", 1e9)
         )

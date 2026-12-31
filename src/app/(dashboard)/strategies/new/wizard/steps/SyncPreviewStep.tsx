@@ -67,6 +67,7 @@ import { parseIsoDay, utcEpoch } from "@/lib/dateday";
 import { drainById } from "@/lib/drain-by-id";
 import { venueLabel } from "@/lib/display-labels";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
+import { isOptionsCashWalletBook, isOptionsCashWalletReason } from "@/lib/factsheet/headline-basis";
 import type {
   SyncProgressResponse,
   MemberProgressStatus,
@@ -1769,8 +1770,15 @@ export function SyncPreviewStep({
 
             // 194.1 B6 (D-15): one verdict on the composite's total record gates the
             // four annualised tiles; Max DD and Cumulative are never gated.
+            // An options composite without stored market values has no chart and no dated
+            // record: its figures are withheld by name, and cash is no stand-in for the chart.
+            const noMarketValues =
+              isOptionsCashWalletBook(dq) &&
+              !Array.isArray(analyticsRow?.sparkline_returns);
             const compositeVerdict = draftFigureVerdict(
-              analyticsRow as RecordScalarRow | null,
+              (noMarketValues
+                ? { ...analyticsRow, mtm_gated_reason: dq.mtm_gated_reason }
+                : analyticsRow) as RecordScalarRow | null,
               (stratRes.data as { asset_class?: string | null } | null)
                 ?.asset_class,
             );
@@ -1840,7 +1848,9 @@ export function SyncPreviewStep({
               analyticsRow?.sparkline_returns,
             )
               ? (analyticsRow!.sparkline_returns as number[])
-              : series.map((d) => d.daily_return);
+              : noMarketValues
+                ? null
+                : series.map((d) => d.daily_return);
 
             const compositeSnapshot: SyncPreviewSnapshot = {
               tradeCount: 0,
@@ -3012,7 +3022,10 @@ export function SyncPreviewStep({
                   {hasMtmCaveat && (
                     <p>
                       Mark-to-market view unavailable — {composite.mtmGatedReason}
-                      . Cash-settlement basis shown.
+                      .{" "}
+                      {isOptionsCashWalletReason(composite.mtmGatedReason)
+                        ? "The figures are on the cash-settlement basis."
+                        : "Cash-settlement basis shown."}
                     </p>
                   )}
                   {hasBenchmarkCaveat && (

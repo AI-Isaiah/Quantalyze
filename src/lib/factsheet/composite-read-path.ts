@@ -483,11 +483,16 @@ export async function readCompositeFactsheet(
   // It never throws: a failed read degrades to the config tier, and is returned
   // as `conventionsReadFailure` beside `buildOpts` (SFH HIGH-1) so the resolve
   // stage can capture it for a build and keep that build out of the public cache.
-  const [mtmSeries, smoothedSeries, cashRead] = await Promise.all([
+  // Founder 2026-12-30: an options composite whose headline is withheld draws its CHARTS from this same
+  // stored series (its figures stay out of the payload, above), so the row is read for it too.
+  const optionsBook = isOptionsCashWalletBook(dqf);
+  const promotedMarker = isSmoothedHeadlineRow(dqf);
+  const [mtmSeries, storedSmoothed, cashRead] = await Promise.all([
     mtmAvailable ? readMtmSeries(admin, strategyId) : Promise.resolve(null),
-    smoothedAvailable ? readSmoothedSeries(admin, strategyId) : Promise.resolve(null),
+    smoothedAvailable || optionsBook || promotedMarker ? readSmoothedSeries(admin, strategyId) : Promise.resolve(null),
     readCashConventions(admin, strategyId),
   ]);
+  const smoothedSeries = smoothedAvailable ? storedSmoothed : null;
   const { cumulativeMethod, dayBasis } = resolveMetricsConventions({
     dqf,
     cashConventions: cashRead.conventions,
@@ -500,7 +505,6 @@ export async function readCompositeFactsheet(
   // `build-payload` emits `seriesByBasis.smoothed_mtm` only from such a series. Without it the basis
   // view falls back to the cash payload, which would put cash-wallet charts under smoothed KPIs. A
   // marker without both leaves the cash basis withheld and does not switch the basis.
-  const promotedMarker = isSmoothedHeadlineRow(dqf);
   const smoothedHeadline = promotedMarker && smoothedAvailable && smoothedSeries !== null;
   if (promotedMarker && !smoothedHeadline) {
     // SFH-R2-2: a promoted row whose smoothed object or series is not usable stays cash-withheld, and
@@ -511,15 +515,26 @@ export async function readCompositeFactsheet(
       level: "warning",
     });
   }
+  // Never the cash curve as a stand-in: without market values there is nothing to draw. A promoted row
+  // that opens on its own smoothed bundle keeps its payload; one that cannot is drawn like a withheld one.
+  const drawsMarket = optionsBook || (promotedMarker && !smoothedHeadline);
+  if (drawsMarket && (storedSmoothed === null || dailyReturns.length === 0)) {
+    console.error("[factsheet] options composite has no stored market-value series — nothing to draw", { strategyId });
+    return null;
+  }
+  const chartSeries = drawsMarket ? storedSmoothed : null;
 
   return {
-    dailyReturns,
+    dailyReturns: chartSeries?.dailyReturns ?? dailyReturns,
     ...(cashRead.failed ? { conventionsReadFailure: { code: cashRead.code, message: cashRead.message } } : {}),
     buildOpts: {
       cumulativeMethod,
       dayBasis,
       segmentBoundaries: markers.segmentBoundaries,
+      // 309: only the days between two keys enter a figure. Every day without a market value is
+      // named on the charts, through its own list.
       missingSegments: markers.missingSegments,
+      ...(chartSeries ? { chartGaps: uncoveredSegments(chartSeries, dailyReturns) } : {}),
       metricsByBasis: effectiveMetricsByBasis,
       ...(smoothedHeadline ? { headlineBasis: HEADLINE_BASIS_SMOOTHED } : {}),
       ...(mtmSeries ? { mtmSeries } : {}),
@@ -529,6 +544,7 @@ export async function readCompositeFactsheet(
       // caveat (T-92-05).
       dataQuality: {
         composite: true,
+        ...(chartSeries ? { chartsAtMarketValue: true as const } : {}),
         insufficientWindow: dqf?.insufficient_window === true,
         // HARD-05 (Phase 93): strict-coerce the degraded-member records. Malformed
         // jsonb (string / non-object entries / missing seq/venue) yields [] so junk
@@ -562,6 +578,29 @@ export async function readCompositeFactsheet(
       },
     },
   };
+}
+
+/**
+ * The days a market-value series does not cover, named on the charts: every day without a value, from
+ * the record's first day to its last. Read off the days themselves, never off the stored gap list.
+ * `record` is the cash series, ascending; it only says which days exist, no value of it is used.
+ */
+function uncoveredSegments(series: ParsedMtmSeries, record: DailyReturn[]) {
+  const DAY = 86_400_000;
+  const covered = new Set(series.dailyReturns.map((d) => Date.parse(d.date)));
+  const ends = [...covered, Date.parse(record[0].date), Date.parse(record[record.length - 1].date)];
+  const spans: Array<{ start: string; end: string }> = [];
+  let start: number | null = null;
+  // One day past the end, so an open span closes there.
+  const stop = Math.max(...ends) + DAY;
+  for (let t = Math.min(...ends); t <= stop; t += DAY) {
+    if (t < stop && !covered.has(t)) start ??= t;
+    else if (start !== null) {
+      spans.push({ start: new Date(start).toISOString().slice(0, 10), end: new Date(t - DAY).toISOString().slice(0, 10) });
+      start = null;
+    }
+  }
+  return deriveSegmentMarkers({ gap_spans: spans }).missingSegments;
 }
 
 /**

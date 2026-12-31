@@ -668,7 +668,7 @@ describe("252: an options book inside a selected range (the rail's one gate)", (
   const OPTIONS_DQ: DQ = { composite: true, headlineWithheld: true, headlineWithheldCause: "options_cash_wallet" };
   /** HAND-TYPED options panel sentence (muted, no glyph). */
   const PANEL_OPTIONS =
-    "Withheld: this panel is measured on the cash wallet, which leaves out the market value of open option positions.";
+    "Withheld with the headline figures, which are measured on the cash wallet and leave out the market value of open option positions.";
   const ZOOM: [number, number] = [100, 299];
   const optionsRow = () => withHeadlineNaN(payloadWith(OPTIONS_DQ));
 

@@ -243,6 +243,17 @@ ALLOWED_RETURNS_SERIES_REFS: dict[str, _Allowance] = {
             "curve."
         ),
     ),
+    "services/job_worker.py": _Allowance(
+        selects=0,
+        logs=0,
+        sites={"<module>": 1},
+        reason=(
+            "302: the WRITER side of a composite stitch. One module constant names the "
+            "chart columns that run_stitch_composite_job copies from the result "
+            "compute_all_metrics just produced into the row it upserts. It picks which "
+            "computed columns are stored; it reads no stored curve."
+        ),
+    ),
     "services/metrics.py": _Allowance(
         selects=0,
         logs=0,

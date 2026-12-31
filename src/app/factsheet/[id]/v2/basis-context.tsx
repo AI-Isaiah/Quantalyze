@@ -945,7 +945,7 @@ export function mtmDisabledReasonCopy(reason?: string, degradeReason?: string): 
       // only when the book carries no degrade cause (a succeeded pass, or a composite). The copy
       // below stays as it is: it is true for a single-key options book too. The audit text is
       // kept as lineage.
-      return "Mark-to-market unavailable: this strategy's open option positions are not valued at market prices, so its headline figures measured on the cash wallet are withheld.";
+      return "Mark-to-market unavailable: this strategy's headline figures are measured on the cash wallet, which leaves out the market value of open option positions, so they are withheld.";
     case "mtm_basis_unavailable_for_venue":
       return "Mark-to-market unavailable for this venue.";
     case "mtm_summary_coverage_incomplete":

@@ -686,6 +686,35 @@ describe("[89-03] SyncPreviewStep — composite branch", () => {
     expect(snap.sparkline).toEqual(DEFAULT_SERIES.map((d) => d.daily_return));
   });
 
+  it("an options composite without stored market values shows no chart and withholds its figures, never the cash ones", async () => {
+    const row = defaultAnalyticsRow({ sparkline_returns: null });
+    installCompositeSupabaseMock({
+      analyticsRow: {
+        ...row,
+        data_quality_flags: {
+          ...(row.data_quality_flags as Record<string, unknown>),
+          mtm_gated_reason: "unsmoothed_options_book",
+        },
+      },
+      pollOutcome: () => ({ kind: "row", status: "complete_with_warnings" }),
+    });
+    render(<SyncPreviewStep {...baseProps} />);
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(6000);
+    });
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: /use this composite and continue/i }));
+    });
+    const snap = baseProps.onComplete.mock.calls[0][0];
+    expect(snap.sparkline).toBeNull();
+    const value = (label: string) => snap.metrics.find((m: { label: string }) => m.label === label).value;
+    expect(["CAGR", "Sharpe", "Sortino", "Volatility"].map(value)).toEqual(["\u2014", "\u2014", "\u2014", "\u2014"]);
+    expect(snap.figureNote).toContain("stored figures are measured on the cash wallet");
+  });
+
   // R2-2 (freshness-skip resume) — a FRESH (complete <5min) composite resume
   // skips the kickoff POST, so the discriminator comes from the persisted
   // data_quality_flags.composite marker via a SEPARATE read (NOT a re-derive).
@@ -1027,7 +1056,7 @@ describe("[89-04] SyncPreviewStep — composite passed render", () => {
 
     expect(
       screen.getByText(
-        /Mark-to-market view unavailable — unsmoothed_options_book\. Cash-settlement basis shown\./,
+        /Mark-to-market view unavailable — unsmoothed_options_book\. The figures are on the cash-settlement basis\./,
       ),
     ).toBeInTheDocument();
     expect(
@@ -1075,7 +1104,7 @@ describe("[89-04] SyncPreviewStep — composite passed render", () => {
     // The existing MTM copy stays byte-identical…
     expect(
       screen.getByText(
-        /Mark-to-market view unavailable — unsmoothed_options_book\. Cash-settlement basis shown\./,
+        /Mark-to-market view unavailable — unsmoothed_options_book\. The figures are on the cash-settlement basis\./,
       ),
     ).toBeInTheDocument();
     // …and no promise of a smoothed view, because the factsheet withholds it.

@@ -161,7 +161,7 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
             : resolved.why === "read_failed"
               ? `${name}: its measured span could not be loaded, so no curve is drawn.`
               : resolved.why === "options_cash_wallet"
-                ? `${name}: measured on the cash wallet, which leaves out open option positions, so no curve is drawn.`
+                ? `${name}: its figures are measured on the cash wallet, which leaves out open option positions, so no curve is drawn.`
                 : `${name}: the span of its cumulative return cannot be dated, so no curve is drawn.`,
         );
         return;
