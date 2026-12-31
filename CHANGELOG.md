@@ -1,5 +1,22 @@
 # Changelog
 
+## [0.133.162.173] - 2026-12-31 — packages with known weaknesses move to their fixed versions
+
+### Security
+- **Packages with known weaknesses move to their fixed versions.** `cross-spawn` 7.0.6 to 7.1.2, `body-parser` 1.20.8 to
+  1.20.9, `qs` 6.16.0 to 6.16.3, `semver` to 6.3.2 and 7.8.6, `minimatch` to 11.0.27. None of them is a direct dependency
+  of the app; `minimatch` and one copy of `semver` are also installed in production, the others only for development.
+
+### Changed
+- `typescript-eslint` moves from 8.58.0 to 8.77.0, because its older version held an affected `minimatch`.
+
+### Notes
+- `npm audit` goes from 17 findings to 6, and from one critical to none. Left are `js-yaml` (high; only the linter and the
+  Lighthouse tool use it) and `glob` with the four Sentry packages that need it (moderate). Both were reported after this
+  change was prepared; a follow-up takes them.
+- Only `package-lock.json` changes. `minimatch` stays on 11.0.27 on purpose: a newer release was less than three days old,
+  and a release that young is not installed here.
+
 ## [0.133.162.172] - 2026-12-31 — a nearly empty account stays out of the returns for as long as it is nearly empty
 
 The founder decided on 31 December 2026, with a start date of 28 January 2027.
