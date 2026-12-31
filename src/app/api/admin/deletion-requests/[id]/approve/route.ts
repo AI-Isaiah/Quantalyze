@@ -357,6 +357,30 @@ export const POST = withRole<{ id: string }>("admin")(
       );
     }
 
+    // Phase 305: the activity log keeps its entries without the person's details. Same rule as above:
+    // on a failure the request stays open, and both functions are safe to repeat.
+    const { error: logErr } = await admin.rpc("clear_erased_log_details", {
+      p_user_id: reqRow.user_id,
+    });
+    if (logErr) {
+      console.error(
+        "[admin/deletion-requests/approve] clear_erased_log_details failed:",
+        logErr.message,
+      );
+      await captureToSentry(logErr, {
+        tags: { area: "admin/deletion-requests/approve", gate: "log_details" },
+        extra: { request_id: requestId, target_user_id: reqRow.user_id },
+        level: "error",
+      });
+      return NextResponse.json(
+        {
+          error:
+            "The account is erased, but its details in the activity log could not be cleared. Approve again to retry.",
+        },
+        { status: 500 },
+      );
+    }
+
     // Cluster-K C-0033 / H-0217 + red-team-CRITICAL
     // (cas-misses-rejected-at): compare-and-swap UPDATE on the
     // completed_at marker. Without the `completed_at IS NULL` predicate

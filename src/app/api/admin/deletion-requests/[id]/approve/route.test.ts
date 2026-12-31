@@ -84,6 +84,7 @@ const state = vi.hoisted(() => ({
   // Default = no error.
   updateError: false as false | { message: string },
   sanitizeRpcError: false as false | { message: string },
+  logDetailsError: null as null | { message: string },
 }));
 
 // Track call ORDER so we can assert requireRole (and thus the rate-limit
@@ -121,6 +122,7 @@ const { buildDefaultAdminMock, buildDefaultRateLimitMock } = vi.hoisted(
         exportRemoved: (paths: string[]) => void;
         updateError: false | { message: string };
         sanitizeRpcError: false | { message: string };
+        logDetailsError: null | { message: string };
       },
       order: string[],
       testRequestId: string,
@@ -181,6 +183,9 @@ const { buildDefaultAdminMock, buildDefaultRateLimitMock } = vi.hoisted(
           // CAS UPDATE, and signOut (testing-MED + C-0022/C-0023).
           if (s.sanitizeRpcError) {
             return { data: null, error: s.sanitizeRpcError };
+          }
+          if (name === "clear_erased_log_details" && s.logDetailsError) {
+            return { data: null, error: s.logDetailsError };
           }
           return { data: true, error: null };
         },
@@ -436,6 +441,7 @@ describe("POST /api/admin/deletion-requests/[id]/approve (P452)", () => {
     state.rateLimitResult = { success: true };
     state.updateError = false;
     state.sanitizeRpcError = false;
+    state.logDetailsError = null;
     rateLimitRecorder.mockReset();
     vi.resetModules();
     reapplyDefaultMocks();
@@ -489,7 +495,7 @@ describe("POST /api/admin/deletion-requests/[id]/approve (P452)", () => {
       target_user_id: TEST_TARGET_USER_ID,
     });
 
-    expect(state.sanitizeRpc).toHaveBeenCalledTimes(1);
+    expect(callOrder.filter((c) => c === "rpc:sanitize_user")).toHaveLength(1);
     expect(state.sanitizeRpc).toHaveBeenCalledWith("sanitize_user", {
       p_user_id: TEST_TARGET_USER_ID,
     });
@@ -617,7 +623,7 @@ describe("POST /api/admin/deletion-requests/[id]/approve (P452)", () => {
 
     // sanitize_user STILL ran (idempotent — safe). Audit must reflect
     // the call BUT must NOT claim this admin approved the request.
-    expect(state.sanitizeRpc).toHaveBeenCalledTimes(1);
+    expect(callOrder.filter((c) => c === "rpc:sanitize_user")).toHaveLength(1);
 
     const actions = state.auditLog.mock.calls.map(
       (call) => (call[0] as { action: string }).action,
@@ -664,7 +670,7 @@ describe("POST /api/admin/deletion-requests/[id]/approve (P452)", () => {
     // though the downstream UPDATE failed. Pre-fix, the audit would
     // have been gated on UPDATE success and we'd have an un-audited
     // anonymize.
-    expect(state.sanitizeRpc).toHaveBeenCalledTimes(1);
+    expect(callOrder.filter((c) => c === "rpc:sanitize_user")).toHaveLength(1);
     const actions = state.auditLog.mock.calls.map(
       (call) => (call[0] as { action: string }).action,
     );
@@ -777,7 +783,7 @@ describe("POST /api/admin/deletion-requests/[id]/approve (P452)", () => {
 
     // sanitize_user STILL ran (TOCTOU residual the route docstring
     // calls out — without a row lock, the RPC fires in this window).
-    expect(state.sanitizeRpc).toHaveBeenCalledTimes(1);
+    expect(callOrder.filter((c) => c === "rpc:sanitize_user")).toHaveLength(1);
 
     // account.sanitize fires (honest forensic signal: destruction
     // happened or was attempted) WITH acting_admin metadata.
@@ -1119,6 +1125,43 @@ describe("POST /api/admin/deletion-requests/[id]/approve (P452)", () => {
       );
     },
   );
+
+  // Phase 305: the log keeps its entries without the erased person's details.
+  it.each([
+    ["cleared", null, 200],
+    ["not cleared", { message: "log failed" }, 500],
+  ] as const)("305 — log details %s after the erasure", async (_name, failure, status) => {
+    state.authedUser = TEST_ADMIN;
+    state.userRoles = ["admin"];
+    state.deletionRow = {
+      id: TEST_REQUEST_ID,
+      user_id: TEST_TARGET_USER_ID,
+      requested_at: "2026-05-01T00:00:00Z",
+      completed_at: null,
+      rejected_at: null,
+    };
+    state.logDetailsError = failure;
+    const { captureToSentry } = await import("@/lib/sentry-capture");
+
+    const { POST } = await import("./route");
+    const res = await POST(makeReq(), makeCtx());
+    expect(res.status).toBe(status);
+    expect(state.sanitizeRpc).toHaveBeenCalledWith("clear_erased_log_details", {
+      p_user_id: TEST_TARGET_USER_ID,
+    });
+    expect(callOrder.indexOf("rpc:clear_erased_log_details")).toBeGreaterThan(
+      callOrder.indexOf("rpc:sanitize_user"),
+    );
+    expect(state.updateCompleted).toHaveBeenCalledTimes(failure ? 0 : 1);
+    if (failure) {
+      expect(captureToSentry).toHaveBeenCalledWith(
+        failure,
+        expect.objectContaining({
+          tags: expect.objectContaining({ gate: "log_details" }),
+        }),
+      );
+    }
+  });
 
   /**
    * C-0022 / C-0023: signOut failure (e.g., transient Supabase auth-

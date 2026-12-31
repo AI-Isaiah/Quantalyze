@@ -80,3 +80,5 @@ CREATE TABLE IF NOT EXISTS public.audit_log (
 CREATE TABLE IF NOT EXISTS public.audit_log_cold (
   id UUID PRIMARY KEY, user_id UUID NOT NULL, action TEXT NOT NULL,
   entity_type TEXT NOT NULL, entity_id UUID NOT NULL, metadata JSONB, created_at TIMESTAMPTZ NOT NULL);
+CREATE TABLE IF NOT EXISTS public.data_deletion_requests (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(), user_id UUID, rejected_at TIMESTAMPTZ, rejection_reason TEXT);

@@ -704,24 +704,14 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Audit the approve/reject decision. review_note is truncated to bound the
-  // audit row size (capAuditMetadata in emit() also caps at 1024, but this
-  // ad-hoc 2000-char slice pre-dates the central cap and is kept as an
-  // explicit belt-and-suspenders marker for reviewers).
+  // Audit the approve/reject decision. The note itself is on the strategy and goes with it. The log
+  // outlives both the strategy and its owner's account, so it gets the length only (Phase 305).
   //
   // NEW-C10-01 (audit-2026-05-26 security): switched from logAuditEvent
   // (user-scoped, deferred after()) to logAuditEventAsUser (service-role,
   // JWT-immune) so a strategy approve/reject audit row cannot be lost to
   // an admin JWT expiring between response flush and after() settle.
   // strategy.approve / strategy.reject are security-critical writes.
-  const REVIEW_NOTE_AUDIT_CAP = 2000;
-  const rawReviewNote = (review_note as string) || null;
-  const reviewNoteForAudit =
-    rawReviewNote !== null
-      ? rawReviewNote.slice(0, REVIEW_NOTE_AUDIT_CAP)
-      : null;
-  const reviewNoteTruncated =
-    rawReviewNote !== null && rawReviewNote.length > REVIEW_NOTE_AUDIT_CAP;
   logAuditEventAsUser(admin, user.id, {
     action: action === "approve" ? "strategy.approve" : "strategy.reject",
     entity_type: "strategy",
@@ -731,8 +721,7 @@ export async function POST(req: NextRequest) {
         ? { new_status: "published" }
         : {
             new_status: "draft",
-            review_note: reviewNoteForAudit,
-            review_note_truncated: reviewNoteTruncated,
+            review_note_length: review_note?.length ?? 0,
           },
   });
 

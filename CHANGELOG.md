@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.133.162.178] - 2026-12-31 — Phase 305 ACCESSLOCK: after an erasure the activity log keeps its entries without the person's details
+
+**Merging applies one migration to TEST and then to PROD.** `20261224058800_clear_erased_log_details.sql` adds a function that only the service role can call. It changes no entry by itself. No figure moves (P-12).
+
+### Changed
+- **After an erasure, the activity log keeps its entries without the person's details.** Strategy names, the names they gave their investments and the address leave the person's own entries. The review note leaves the entries about their strategies, and the reason leaves the entries about their erasure requests, whoever wrote them. That reason is also cleared in the requests themselves. The same holds for the log archive. No entry is deleted. The founder decided on 2026-12-30 that these details leave the log; the request row and the shorter log entry below follow from that answer.
+- The approve route calls the function after the erasure. If it fails, the request stays open and can be approved again.
+- **A rejection is logged without the text of its note.** The log keeps the event, who and when, and the note's length. The note itself stays with the strategy.
+
+### Tests
+- Eight arms join `supabase/tests/test_sanitize_user_personal_text.sql` (now 40). One of them pins that entries about somebody else's strategy or request keep their text. `ARMS_FLOOR` goes from 1538 to 1546, and the `sql-tests` arm floor from 974 to 982.
+
+### Notes
+- The shortened error texts of failed syncs stay. Checked by pattern on 2026-12-30: none of 703 names a person or an account.
+- A review note that the log already holds stays there if its strategy was deleted before the erasure. PROD has none today.
+
 ## [0.133.162.177] - 2026-12-31 — BASELINE: automated re-dump after the PROD apply of cc3bbf66
 
 ### Changed

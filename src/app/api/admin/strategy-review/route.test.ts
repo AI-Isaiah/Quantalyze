@@ -997,6 +997,13 @@ describe("POST /api/admin/strategy-review — C-0060 TOCTOU re-check", () => {
       if (!shown) expect(tracker.publishUpdateIssued).toBe(false);
     } else {
       expect(logAuditEventAsUser).toHaveBeenCalledTimes(1);
+      // The log outlives the strategy and its owner's account, so it holds no note text.
+      expect(logAuditEventAsUser.mock.calls[0][2]).toEqual({
+        action: "strategy.reject",
+        entity_type: "strategy",
+        entity_id: "strat-1",
+        metadata: { new_status: "draft", review_note_length: 1 },
+      });
     }
   });
 
