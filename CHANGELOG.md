@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.180] - 2026-12-31 — js-yaml moves to its fixed version, and a spent list row goes
+
+### Security
+- `js-yaml` 4.3.2 moves to 4.3.3, its fixed version. Only the linter uses this copy. `npm audit` then reports no high finding.
+
+### Changed
+- The row for `clear_erased_log_details` leaves the list of functions that wait for a re-dump. The re-dump after `20261224058800` is on
+  main, so the list no longer describes a difference, and the function snapshot check would refuse the next change of a SQL file.
+
+### Notes
+- Five moderate findings stay: `glob`, which the Sentry build package needs, and four Sentry packages that depend on it. `glob` is fixed
+  only from version 15, and Sentry accepts version 14 only.
+
 ## [0.133.162.179] - 2026-12-31 — BASELINE: automated re-dump after the PROD apply of aff7e6ef
 
 ### Changed
