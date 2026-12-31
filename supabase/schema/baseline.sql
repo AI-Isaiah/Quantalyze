@@ -14273,6 +14273,20 @@ BEGIN
             AND d.status = 'done'
             AND d.created_at > f.created_at
        )
+       -- 20261224057500: a composite failure that ENDED before the stored figures were computed is
+       -- superseded too. The 'done' job that proves it above is purged after about 30 days, a
+       -- failure after 90; the figures' date outlives both and only a successful computation
+       -- writes it. f.updated_at is when the job ended: a job created before the figures but
+       -- failing after them still counts, and a later touch of the row only makes it louder.
+       -- stitch_composite only: it is the one step of a composite, so newer figures prove it
+       -- succeeded. For any other kind they do not.
+       AND NOT EXISTS (
+         SELECT 1
+           FROM strategy_analytics sa
+          WHERE sa.strategy_id = f.strategy_id
+            AND f.kind = 'stitch_composite'
+            AND sa.computed_at > f.updated_at
+       )
   )
   SELECT
     count(*) FILTER (WHERE NOT is_protected),

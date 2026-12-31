@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.168] - 2026-12-31 — BASELINE: automated re-dump after the PROD apply of 3cef8b0a
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `52975779796`, after the PROD apply of merge `3cef8b0a`: sha256 `ed85b0fb…` → `2ff4fd5d…`.
+- Shape, old → new: tables 72 → 72, policies 153 → 153, function statements 169 → 169, distinct function names 167 → 167, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224057500_old_composite_failure_superseded.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-31` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.167 → 0.133.162.168.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=388 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 169 — MATCH 166, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `52975779796` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `52975779796` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.167] - 2026-12-31 — an old composite failure no longer hides a page whose figures are newer
 
 ### Fixed
