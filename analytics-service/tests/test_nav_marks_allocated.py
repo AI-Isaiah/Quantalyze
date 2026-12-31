@@ -347,6 +347,24 @@ async def test_allocated_moved_btc_flow_priced_at_the_instant_price() -> None:
 
 
 @pytest.mark.asyncio
+async def test_allocated_btc_flow_on_a_marked_day_counts_at_its_minute() -> None:
+    """Phase 308 on the allocated twin. 0.0002 BTC arrive at 14:05:20Z on 03-07, after the 03-06 mark's
+    read. The day aggregate holds 0.0002 x 100000.0 = 20.0; the 14:05 candle opens at 110000.0, so
+    22.0 counts. A flow of a marked day is not in that day's base:
+      r(03-07) = (1930.1 - 1900.0 - 22.0) / 1900.0."""
+    minute = utc_ms(2026, 3, 7, 14, 5)
+    run = await derive_allocated(
+        seeded(ALLOC_BTC_MARKS), cfg=config(), now_day="2026-03-08",
+        twin=Levels(("2026-03-07", 2000.0), {"2026-03-06": 20.0, "2026-03-07": 5.0},
+                    {"2026-03-06": 100.0, "2026-03-07": 20.0}),
+        twin_instants=(FlowInstant(minute + 20_000, "2026-03-07", 0.0002, "BTC"),),
+        ledger_marks=ALLOC_BTC_LEDGER, chart=scripted_chart(candles((minute, 110_000.0))),
+    )
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    assert run.rows["2026-03-07"] == pytest.approx(8.1 / 1900.0, abs=1e-12)
+
+
+@pytest.mark.asyncio
 async def test_allocated_moved_flow_no_data_refuses_by_name(caplog: pytest.LogCaptureFixture) -> None:
     """D-05 on the allocated seam. The oracle's scenario with the chart answering ``no_data``, and
     the csv pre-seeded so that "nothing written" is checked against a non-empty table. FAILED

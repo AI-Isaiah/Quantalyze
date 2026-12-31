@@ -197,7 +197,7 @@ describe("UnitSwitchDisclosure — the masthead switch sentence", () => {
       switched(sw("BTC", "2026-11-14", "2026-11-15"), segmentsWithUnpriced([], ["2026-11-10", "2026-11-11"])),
     );
     const note = (container.querySelector('[data-testid="factsheet-unit-switch-withheld-note"]') as HTMLElement).textContent ?? "";
-    expect(note).toContain("No stored USD value for 2 days around the move into BTC:");
+    expect(note).toContain("No stored USD value for 2 days:");
     expect(note).toContain("The USD figures leave those days out.");
     expect(note).not.toContain("close");
     expect(container.querySelector('[data-testid="factsheet-unit-switch-unpriced-note"]')).toBeNull();

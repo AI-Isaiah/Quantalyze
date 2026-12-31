@@ -255,8 +255,7 @@ def _switched_back(
     Known limit, both ways: with no holdings reading in between, a coin moved out and about as much
     money paid in looks like a sale, and a coin sold and its proceeds withdrawn looks moved out. That
     is normally the same day, but also several days when the account was completely empty in between,
-    because an empty account stores no holdings. A second poll on the day of the sale has the same
-    effect: it writes the proceeds and leaves that day's earlier row of the coin in place.
+    because an empty account stores no holdings.
 
     Known limit of the memory: an account that keeps more than 5% in other money never gets back to
     ``COIN_SWITCH_SHARE``, so an old withdrawal or sale of more than half its coin still counts later.

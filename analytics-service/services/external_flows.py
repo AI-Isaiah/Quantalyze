@@ -93,13 +93,18 @@ class FlowInstant(NamedTuple):
     It is also set for a Deribit flow that rule 10 moves into a mark day: the quantity valued at
     the open of the ``{CCY}_USDC-PERPETUAL`` 1-minute candle that contains the flow (D-04,
     Phase 177), while ``amount`` stays the own-day value that leaves the read day. It stays
-    ``None`` for a USD-family flow, which has one value on both days."""
+    ``None`` for a USD-family flow, which has one value on both days.
+
+    ``amount_at_minute`` (Phase 308, founder 2026-12-30) is a Deribit BTC flow valued at the open of the
+    same 1-minute candle, for a flow that stays on its own day: a day the marks measure counts it at
+    this price. ``None`` means ``amount`` stands."""
 
     at_ms: int
     day: str
     amount: float
     currency: str = "USD"
     amount_prior_day: float | None = None
+    amount_at_minute: float | None = None
 
 
 def validate_flow_shape(flow: ExternalFlow) -> ExternalFlow:

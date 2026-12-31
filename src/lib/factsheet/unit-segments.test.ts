@@ -251,10 +251,10 @@ describe("copy templates", () => {
 
   it("R3-06: the withheld note names its own cause, never a missing close, and agrees with the count", () => {
     expect(unitSwitchWithheldNote(SW, ["2026-11-12"])).toBe(
-      `No stored USD value for 1 day around the move into BTC: ${formatCloseDay("2026-11-12")}. The USD figures leave that day out.`,
+      `No stored USD value for 1 day: ${formatCloseDay("2026-11-12")}. The USD figures leave that day out.`,
     );
     const several = unitSwitchWithheldNote(SW, ["2026-11-12", "2026-11-13", "2026-11-20"]);
-    expect(several).toContain("for 3 days around the move into BTC:");
+    expect(several).toContain("for 3 days:");
     expect(several).toContain("leave those days out.");
     expect(several).not.toContain("close");
     expect(unitSwitchWithheldNote(SW, [])).toBe("");

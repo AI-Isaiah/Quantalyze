@@ -80,6 +80,10 @@ Further rules
     amount that leaves ``d + 1`` is always the ``amount`` the day aggregate stored there, reported
     as ``flow_moves_out``. For a USD flow the two are equal. A mark with no ``read_at``, or a
     flow with no instant, is not moved.
+    A flow that is not moved and carries ``amount_at_minute`` is counted at that amount on every day
+    after the first mark through the last one (Phase 308). ``flow_repriced`` names the difference per
+    day, so a caller that stores the flows states the same amounts. The writer's own chain keeps
+    ``amount``, and so does the first marked day, which it states.
     This replaces the round-1 rule that skipped such a mark (review round 2 CR-01, CR-02, WR-01).
     ``placed_flow_instants`` is the one statement of which flows a mark moves: ``apply_marks``
     calls it, and so do the prefetch and the coverage check that price a moved Deribit flow at its
@@ -233,6 +237,8 @@ class MarkedSeries(NamedTuple):
     # at least its base. A mark's return places a flow at a day's edge on every venue, so it can read
     # as extreme (nav_twr's D-15 condition).
     large_flow_days: tuple[str, ...] = ()
+    # Rule 10: day -> what counting its flows at their minute added to the stored day amount.
+    flow_repriced: dict[str, float] = {}
 
 
 def _input_days(returns: pd.Series) -> list[tuple[date, float]]:
@@ -533,8 +539,10 @@ def apply_marks(
     # one) and the ``amount`` the day aggregate stored on ``md + 1`` is what leaves it.
     moves: dict[date, float] = {}
     moves_out: dict[date, float] = {}
+    moved: set[FlowInstant] = set()
     for mark, md in zip(marks, mark_days):
         placed = placed_flow_instants(flow_instants, md, mark.read_at)
+        moved.update(placed)
         moved_out = sum(_finite(fi.amount) for fi in placed)
         moved_in = sum(
             _finite(fi.amount if fi.amount_prior_day is None else fi.amount_prior_day)
@@ -546,6 +554,15 @@ def apply_marks(
     for md, amount in moves.items():
         flows[md] = flows.get(md, 0.0) + amount
         flows[md + timedelta(days=1)] = flows.get(md + timedelta(days=1), 0.0) - moves_out[md]
+    repriced: dict[date, float] = {}
+    for fi in flow_instants:
+        if fi.amount_at_minute is None or fi in moved:
+            continue
+        own_day = _parse_day(fi.day, "mark_input_nonfinite")
+        if mark_days[0] < own_day <= mark_days[-1]:
+            repriced[own_day] = repriced.get(own_day, 0.0) + _finite(fi.amount_at_minute) - _finite(fi.amount)
+    for own_day, amount in repriced.items():
+        flows[own_day] = flows.get(own_day, 0.0) + amount
 
     start = mark_days[0]
     last_mark = mark_days[-1]
@@ -681,6 +698,7 @@ def apply_marks(
         flow_moves_out={d.isoformat(): amount for d, amount in moves_out.items()},
         tiny_base_days=tuple(d.isoformat() for d in tiny),
         large_flow_days=tuple(large_flow),
+        flow_repriced={d.isoformat(): amount for d, amount in repriced.items()},
     )
 
 

@@ -198,14 +198,14 @@ export function unitSwitchUnpricedNote(sw: UnitSwitchView, days: readonly string
 
 /**
  * Masthead line 3 (R3-06): the days the USD figures leave out although a close exists, for want of a
- * stored USD value around the move into the coin. Worded apart from the no-close note, because the
+ * stored USD value: days of the move into the coin, and days without the coin. Worded apart from the no-close note, because the
  * cause is not a missing close. Empty when none.
  */
 export function unitSwitchWithheldNote(sw: UnitSwitchView, days: readonly string[]): string {
   const m = days.length;
   if (m === 0) return "";
   return (
-    `No stored ${sw.fromUnit} value for ${m} ${m === 1 ? "day" : "days"} around the move into ${sw.toUnit}: ` +
+    `No stored ${sw.fromUnit} value for ${m} ${m === 1 ? "day" : "days"}: ` +
     `${formatUnpricedDays(days)}. The ${sw.fromUnit} figures leave ${m === 1 ? "that day" : "those days"} out.`
   );
 }

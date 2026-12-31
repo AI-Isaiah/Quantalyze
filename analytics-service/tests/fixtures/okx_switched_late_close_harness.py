@@ -44,6 +44,7 @@ from tests.fixtures.okx_unit_switch_derive_harness import (
     FakeOkx,
     SwitchedDeriveCapture,
     _build_ctx,
+    consistent_quantities,
     founder_balance_details,
     founder_bills,
     founder_closes,
@@ -297,7 +298,11 @@ async def run_claim(
     )
     ctx = _build_ctx(
         key_mode=key_mode,
-        holdings=founder_holdings_rows(cal),
+        holdings=consistent_quantities(
+            founder_holdings_rows(cal),
+            bills if bills is not None else founder_bills(cal),
+            founder_balance_details(),
+        ),
         capture=capture,
     )
     recorder = ctx.supabase.rpc.side_effect

@@ -119,7 +119,8 @@ _DOCUMENTED_CENSUS: Counter[tuple[str, str]] = Counter(
         # floor through ``_okx_write_floor`` (on OKX the archive floor itself since Phase 309, the
         # same verdict), so it is no longer a direct call.
         # 2 -> 3 (2026-12-30, Phase 308): the unexplained-outflow check of a switched account.
-        ("services/job_worker.py", "run_derive_broker_dailies_job"): 3,
+        # 3 -> 4 (2026-12-31, Phase 308): the first evening on which stored holdings are held against the bills.
+        ("services/job_worker.py", "run_derive_broker_dailies_job"): 4,
         ("services/okx_archive_job.py", "_live_reference"): 1,
         ("services/okx_archive_job.py", "<module>"): 1,
     }

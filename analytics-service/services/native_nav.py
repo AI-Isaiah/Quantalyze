@@ -1140,7 +1140,8 @@ def native_flow_instants(
     ``{CCY}_USDC-PERPETUAL`` 1-minute candle that contains the flow. That is the perpetual's
     traded price, not Deribit's index. An INDEXED instant with a key gets
     ``amount_prior_day = qty x price``; ``amount`` stays ``qty x`` the own-day ledger mark, the
-    amount the day aggregate stored and so the amount that leaves the read day. A USD-family
+    amount the day aggregate stored and so the amount that leaves the read day. A BTC instant gets the
+    same value as ``amount_at_minute``, for a flow that stays on its own day (Phase 308). A USD-family
     instant never gets one, and a call without the keyword is unchanged. This function does not
     check that every moved instant has a price: that coverage check is the caller's, because only
     the caller knows the marks that decide which instants move."""
@@ -1155,6 +1156,9 @@ def native_flow_instants(
             if at_instant_index is not None:
                 price = at_instant_index.get((fi.currency.upper(), fi.at_ms))
                 if price is not None:
-                    valued = valued._replace(amount_prior_day=fi.amount * price)
+                    valued = valued._replace(
+                        amount_prior_day=fi.amount * price,
+                        amount_at_minute=fi.amount * price if fi.currency.upper() == "BTC" else None,
+                    )
             out.append(valued)
     return out

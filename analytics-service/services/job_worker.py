@@ -142,12 +142,15 @@ from services.exchange import (
     daily_pnl_read_verdict,
     get_and_clear_last_dq_flags,
     get_and_clear_last_okx_ccy_price,
+    get_and_clear_last_okx_coin_trades,
     get_and_clear_last_okx_coins_held,
     get_and_clear_last_account_empty,
     get_and_clear_last_okx_ccy_share,
     get_and_clear_last_okx_transfer_read,
     get_and_clear_last_unit_switch_read,
     UnitSwitchRead,
+    OkxCoinTrade,
+    OkxCoinsHeld,
     OKX_FILLS_REACH_DAYS,
     parse_since_ms,
 )
@@ -5852,6 +5855,8 @@ READ_INCOMPLETE_TOKENS: Final[frozenset[str]] = frozenset(
         # Phase 264 plan 05 (plan check W2): a switch-coin transfer served by an endpoint whose
         # ``balChg`` is not established as an amount in the bill's own currency. Permanent.
         "okx_transfer_coin_amount_unestablished",
+        # Phase 308: no price for the minute of a Bybit or Binance BTC transfer. Transient.
+        "btc_transfer_price_unread",
         # Phase 309: a Binance key holds BTC or euro and the day's stored price is not there yet.
         "btc_close_missing",
         "eur_rate_missing",
@@ -5929,6 +5934,15 @@ _UNIT_SWITCH_STORED_RETURNS_READ_FAILED: Final[str] = "stored_returns_read_faile
 #: The account lost more than half its value between two readings and neither a transfer nor a booked loss
 #: accounts for it (``_unexplained_drop``). Transient: the venue may list the transfer bill later.
 _UNIT_SWITCH_OUTFLOW_UNEXPLAINED: Final[str] = "outflow_unexplained"
+#: OKX gave no price for the minute in which the switch coin left or arrived (Phase 308). The day's
+#: close is never used instead: the same day would then change from one night to the next.
+_UNIT_SWITCH_TRANSFER_PRICE_UNREAD: Final[str] = "transfer_price_unread"
+_MINUTE_PRICE_TIMEOUT_S: Final[float] = 15.0
+#: Phase 308: a spot trade bill does not state how much coin it moved, so the split of every earlier day
+#: into coin and dollars is unknown.
+_UNIT_SWITCH_COIN_TRADE_UNREADABLE: Final[str] = "coin_trade_unreadable"
+#: How far the coin balance rolled back from the bills may lie from the stored holdings of an evening.
+_COIN_BALANCE_TOLERANCE: Final[float] = 0.1
 #: ``stored_segments_malformed`` (SF2-01): a stored ``unit_segments`` record exists but cannot be read.
 #: It is refused rather than dropped, because dropping it would overwrite the stored two-unit history.
 #: Permanent (SF3-02): only a refused derive could rewrite the record, so a retry reads the same bytes.
@@ -5940,11 +5954,13 @@ _UNIT_SWITCH_STORED_MALFORMED: Final[str] = "stored_segments_malformed"
 #: anchor cannot be priced into the coin either, and the next read may succeed.
 _UNIT_SWITCH_TRANSIENT_TOKENS: Final[frozenset[str]] = frozenset(
     {
+        _UNIT_SWITCH_TRANSFER_PRICE_UNREAD,
         _UNIT_SWITCH_HOLDINGS_READ_FAILED,
         _UNIT_SWITCH_CLOSES_READ_FAILED,
         _UNIT_SWITCH_MARKS_READ_FAILED,
         _UNIT_SWITCH_STORED_RETURNS_READ_FAILED,
         _UNIT_SWITCH_OUTFLOW_UNEXPLAINED,
+        _UNIT_SWITCH_COIN_TRADE_UNREADABLE,
         SWITCH_ANCHOR_UNPRICED,
     }
 )
@@ -6017,6 +6033,72 @@ def _unexplained_drop(
         if missing > max(0.5 * before.usd, 0.25 * (before.usd + max(net, 0.0))):
             return True
     return False
+
+
+async def _minute_open(candles: Awaitable[Any], minute: int) -> float | None:
+    """The open of the 1-minute candle that opens at ``minute`` (epoch ms), or ``None`` when the venue
+    does not give one. Never another minute's price; the caller refuses by name where it needs it."""
+    try:
+        (candle,) = await asyncio.wait_for(candles, timeout=_MINUTE_PRICE_TIMEOUT_S)
+        price = float(candle[1]) if int(candle[0]) == minute else math.nan
+    except ccxt.RateLimitExceeded:
+        raise
+    except Exception as exc:  # noqa: BLE001 - named refusal at the caller, class name only
+        logger.warning("minute price not read (%s)", type(exc).__name__)
+        return None
+    return price if math.isfinite(price) and price > 0.0 else None
+
+
+async def _okx_minute_open(exchange: Any, coin: str, at: object) -> float | None:
+    from services.deribit_txn import _row_utc_instant
+
+    minute = int(_row_utc_instant(at)) // 60_000 * 60_000
+
+    async def _candles() -> Any:
+        # ``after`` asks for candles that open BEFORE the given instant, newest first.
+        answer = await exchange.public_get_market_history_candles(
+            {"instId": f"{coin}-USDT", "bar": "1m", "after": str(minute + 60_000), "limit": "1"}
+        )
+        return answer["data"]
+
+    return await _minute_open(_candles(), minute)
+
+
+class TransferPriceUnreadError(RuntimeError):
+    """The venue gave no price for the minute of a BTC transfer. Retryable; the day's close is never
+    used instead, or the same day would change from one night to the next."""
+
+
+async def _btc_rows_at_their_minute(
+    exchange: Any, supabase: Any, key_id: str, rows: list[dict[str, Any]], *, before: str | None = None
+) -> list[dict[str, Any]] | None:
+    """``rows`` with the price of its minute (``minute_price``) on every BTC transfer that the key's
+    stored marks measure, or ``None`` when there is none (Phase 308, founder ruling 2026-12-30:
+    Bybit and Binance as on OKX).
+
+    The days up to the first mark are stated by the writer at the day's close, so their transfers keep
+    it. ``before`` is a composite member's window end: a mark on or after it is not that member's."""
+    from services.deribit_txn import _row_utc_day, _row_utc_instant
+
+    if not any(str(row.get("currency", "")).upper() == "BTC" for row in rows):
+        return None
+    marks = await db_execute(lambda: read_key_marks(supabase, key_id))
+    first_mark = min((m.mark_day for m in marks if before is None or m.mark_day < before), default=None)
+    if first_mark is None:
+        return None
+    out: list[dict[str, Any]] = []
+    for row in rows:
+        if (
+            str(row.get("currency", "")).upper() == "BTC"
+            and _row_utc_day(row.get("timestamp")) > first_mark
+        ):
+            minute = int(_row_utc_instant(row.get("timestamp"))) // 60_000 * 60_000
+            price = await _minute_open(exchange.fetch_ohlcv("BTC/USDT", "1m", minute, 1), minute)
+            if price is None:
+                raise TransferPriceUnreadError("btc_transfer_price_unread: no price for that minute")
+            row = {**row, "minute_price": price}
+        out.append(row)
+    return out if any("minute_price" in row for row in out) else None
 
 
 def _switch_close_cutoff(latest_close_day: str) -> datetime:
@@ -6226,6 +6308,9 @@ _UNIT_SWITCH_HOLDINGS_PAGE: Final[int] = 1000
 #: normal window with margin; a row written later was overwritten by a later same-day poll.
 _UNIT_SWITCH_HOLDINGS_LATEST_SNAPSHOT: Final[timedelta] = timedelta(hours=6)
 _UNIT_SWITCH_HOLDINGS_MAX_PAGES: Final[int] = 100
+#: Phase 308: an end of day whose holdings show less than this share of the switch coin is an end of
+#: day without the coin (a leftover speck is not the coin).
+_UNIT_SWITCH_COINLESS_SHARE: Final[float] = 0.01
 
 #: A recorded exception class name is kept only when it is a plain identifier (never venue text).
 _READ_INCOMPLETE_CLASS_RE: Final[re.Pattern[str]] = re.compile(r"^[A-Za-z_][A-Za-z0-9_]{0,63}$")
@@ -7063,6 +7148,7 @@ def _okx_archive_floor_day(now_utc: datetime) -> str:
       (``_okx_archive_floor``, then ``_okx_write_floor`` and ``coin_floor=``);
     - the unexplained-outflow check of a switched account in the same function
       (``_unexplained_drop``): a level older than the floor has no bills to explain it;
+    - ``_first_evening`` in the same function: stored holdings are held against the bills from there on;
     - the covered-from check in the same function, through ``_okx_write_floor`` (not a direct call
       since Phase 274, and since 309 with no marks carve-out: a marks-owned day is bound by it too);
     - the archive job seam: ``okx_archive_job`` imports this name and ``_live_reference`` sets
@@ -7711,6 +7797,24 @@ def _carry_older_points(
     return [*older, *fresh]
 
 
+def _coinless_days(switched: SwitchedSeries | None, switch: UnitSwitch | None) -> list[str]:
+    """Phase 308: the return days that started without the coin, ascending. The builder withholds only
+    days through S, so a withheld day after S is one of these."""
+    if switched is None or switch is None:
+        return []
+    return [day for day in switched.withheld_days if day > switch.last_usd_day]
+
+
+def _stated_left_out_days(payload: Mapping[str, Any]) -> frozenset[str]:
+    """The days a ``key_inputs`` row states it left out of its returns: ``tiny_base_days``, and the days
+    a switched key withheld (Phase 308). A flow on such a day is not outside the key's window."""
+    from services.allocator_equity_derive import read_tiny_base_days
+
+    segments = payload.get("unit_segments")
+    withheld = segments.get("withheld_days") if isinstance(segments, dict) else None
+    return read_tiny_base_days(payload) | read_tiny_base_days({"tiny_base_days": withheld})
+
+
 def _fresh_coin_start(switched: SwitchedSeries) -> str:
     """The first coin return day this derive rebuilt (the day after the coin base)."""
     return (date.fromisoformat(switched.coin_base_day) + timedelta(days=1)).isoformat()
@@ -8343,7 +8447,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # WR-01: the live USD price per coin from the same response, the price the coin anchor is
     # converted at (the live equity is a live-price figure; yesterday's close is not its price).
     _okx_ccy_price: dict[str, float] | None = None
-    _okx_coins_held: frozenset[str] | None = None
+    _okx_coins_held: OkxCoinsHeld | None = None
+    _okx_coin_trades: tuple[OkxCoinTrade, ...] | None = ()
     # CR-02: the two-unit record an earlier derive stored for this account (strategy row's
     # ``unit_segments``, or the key's ``key_inputs`` payload) and the switch it states. A switch,
     # once derived, persists: the bills read reaches back a fixed window, so the coin bills that
@@ -8355,10 +8460,13 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # cannot be dated). ``_switch_skipped_eod_days`` are the end-of-day days a skipped (unparseable)
     # spot row would have belonged to; the builder must see them as missing, never as a zero.
     _switch_eod_holdings: EndOfDayHoldings | None = None
+    _switch_coin_quantities: dict[str, float] = {}
     _switch_skipped_eod_days: frozenset[str] = frozenset()
     # R2-WR-01: the (end-of-day day, SYMBOL) pairs a price-gap or late-snapshot row marked missing.
     # The estimate reads only the switch coin's value, so only a pair naming that coin drops a day.
     _switch_skipped_symbol_days: frozenset[tuple[str, str]] = frozenset()
+    # Phase 308: the end-of-day days whose coin value says nothing (``unread_coin_days``).
+    _switch_unread_eod_days: frozenset[str] = frozenset()
 
     async def _read_stored_unit_segments() -> dict[str, Any] | str | None:
         def _read() -> object:
@@ -8530,13 +8638,17 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # snapshot (below) are kept PER SYMBOL, because the estimate reads only the switch coin's
         # value: they drop a day only when they name that coin. An unparseable row stays day-wide.
         nonlocal _switch_eod_holdings, _switch_skipped_eod_days, _switch_skipped_symbol_days
+        nonlocal _switch_unread_eod_days, _switch_coin_quantities
         _eod_holdings = end_of_day_holdings_from_rows(holdings_rows)
         _skipped_days: set[str] = set()
         _skipped_symbol_days: set[tuple[str, str]] = set()
         # Phase 308: the switch coin's quantity per end of day, and the days on which it may read as
         # nothing (an unparseable row, that coin's own price gap). Another token's gap says nothing
-        # about it, and a late snapshot is a real holding.
+        # about it, and a late snapshot is a real holding. A day whose spot rows were not all written
+        # together is unread too: a second poll does not delete the row of a coin that is gone by then,
+        # so the day would show the coin AND what it was sold for.
         _unread_coin_days: set[str] = set()
+        _day_written: dict[str, object] = {}
         _coin_quantities: dict[str, float] = {}
         _switch_coins = {_stored_switch.coin} if _stored_switch else {c.upper() for c in census}
         _unplaceable = False
@@ -8571,6 +8683,10 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     >= datetime.combine(_row_asof, datetime.min.time(), tzinfo=timezone.utc)
                     + _UNIT_SWITCH_HOLDINGS_LATEST_SNAPSHOT
                 )
+            if _row_asof is not None:
+                _row_eod = (_row_asof - timedelta(days=1)).isoformat()
+                if _day_written.setdefault(_row_eod, _row.get("updated_at")) != _row.get("updated_at"):
+                    _unread_coin_days.add(_row_eod)
             _parsed_row = _parse_holdings_row(_row)
             if _parsed_row is not None and _parsed_row[1] in _switch_coins:
                 _eod_iso = (_parsed_row[0] - timedelta(days=1)).isoformat()
@@ -8594,6 +8710,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         _switch_eod_holdings = None if _unplaceable else _eod_holdings
         _switch_skipped_eod_days = frozenset(_skipped_days)
         _switch_skipped_symbol_days = frozenset(_skipped_symbol_days)
+        _switch_unread_eod_days = frozenset(_unread_coin_days)
+        _switch_coin_quantities = _coin_quantities
         return derive_unit_switch(
             census,
             _eod_holdings,
@@ -9296,6 +9414,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # Phase 301 UTAMARK: the Bybit BTC close source, built in the ccxt branch below. Defined here
         # so the key_inputs anchor ladder can read its state on every venue (``None`` off Bybit).
         _btc_close_source: _BybitBtcCloseSource | None = None
+        # Phase 308: the flows at the day's close, set only when ``external_flows`` holds BTC transfers at
+        # the price of their minute. The writer's own chain is built from these.
+        _writer_flows: list[ExternalFlow] | None = None
         # Phase 291 FX-03: the Bybit EUR rate source, built beside it (``None`` off Bybit).
         _eur_rate_source: _BybitEurRateSource | None = None
         # Plan 15 (L4, D-16): Bybit/Binance only. ``read_marked_equity_usd``'s result, a tuple
@@ -12365,6 +12486,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # Phase 256: the unit-switch side channel is drained on the same statement run, for
                 # the same reason (the funding crawl below runs on this task and must not see it).
                 _unit_switch_read = get_and_clear_last_unit_switch_read()
+                _okx_coin_trades = get_and_clear_last_okx_coin_trades()
                 # Phase 264 D-02: the transfer bills the same walk read, drained at once for the
                 # same reason (the funding and flow crawls below run on this task). ``None`` means
                 # the read was not asked for them (any non-OKX venue), read as "no transfer bills".
@@ -12669,6 +12791,12 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                                 "okx_transfer_non_usd", None, permanent=True, read="flows"
                             )
                         _okx_switch_coin_rows = [dict(_r) for _r in _okx_transfer_rows.coin_rows]
+                        for _coin_row in _okx_switch_coin_rows:
+                            _coin_row["minute_price"] = await _okx_minute_open(
+                                ctx.exchange,
+                                str(_unit_switch_read.switch.coin),
+                                _coin_row["timestamp"],
+                            )
                     _deposits = list(_okx_transfer_rows.stable_deposits)
                     _withdrawals = list(_okx_transfer_rows.stable_withdrawals)
                 else:
@@ -12760,6 +12888,24 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     venue=venue,
                     price_index=_price_index,
                     instants=_event_flow_instants,
+                )
+                _minute_rows = await _btc_rows_at_their_minute(
+                    ctx.exchange, ctx.supabase, ctx.key_row["id"], _flow_rows
+                )
+                if _minute_rows is not None:
+                    # The marks and every stored flow take the price of the minute; the writer's own
+                    # chain keeps the close it always had (``_writer_flows``).
+                    _writer_flows = external_flows
+                    _event_flow_instants.clear()
+                    external_flows = ccxt_rows_to_dated_flows(
+                        _minute_rows,
+                        venue=venue,
+                        price_index=_price_index,
+                        instants=_event_flow_instants,
+                    )
+            except TransferPriceUnreadError:
+                return await _refuse_incomplete_read(
+                    "btc_transfer_price_unread", None, permanent=False, read="flows"
                 )
             except NavReconstructionError as exc:
                 # Phase 291 FX-03: a euro flow whose day has no fixing yet is not a structural
@@ -12903,7 +13049,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _anchor_price = (_okx_ccy_price or {}).get(switch.coin)
             # The balance proves the coin is gone: it has no live price, and what is left of the equity
             # is not in the coin, so the latest completed close prices it (set below, once read).
-            _coin_gone = _okx_coins_held is not None and switch.coin not in _okx_coins_held
+            _coin_gone = _okx_coins_held is not None and switch.coin not in _okx_coins_held.cash
             if not _coin_gone and (
                 _anchor_price is None or not math.isfinite(_anchor_price) or _anchor_price <= 0.0
             ):
@@ -13000,6 +13146,41 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         else "coin_segment_unpriced"
                     )
                 _held_booked.append(ExternalFlow(_held_day, _held_signed(_r) * _held_close))
+            # Phase 308: the coin side of every spot trade after S. The coin balance is rolled back through
+            # it, and the day's result is the difference between the trade's price and the day's close.
+            _coin_change: dict[str, float] = {}
+            _trade_result: dict[str, float] = {}
+            if _okx_coins_held is None:
+                return SWITCH_ANCHOR_UNPRICED  # the balance does not state how much is the coin
+            if _okx_coin_trades is None:
+                return _UNIT_SWITCH_COIN_TRADE_UNREADABLE
+            _coin_held = _okx_coins_held.cash.get(switch.coin, 0.0)
+            # What came in and what left per day, today included: the poll may read any moment of it.
+            _coin_in: dict[str, float] = {}
+            _dollars_in = dict(read.stable_by_day)
+            for _flow in external_flows or []:
+                _dollars_in[str(_flow[0])[:10]] = _dollars_in.get(str(_flow[0])[:10], 0.0) + float(_flow[1])
+            for _trade in _okx_coin_trades:
+                if _trade.ccy == switch.coin:
+                    _dollars_in[_trade.day] = _dollars_in.get(_trade.day, 0.0) - _trade.amount * (
+                        _trade.price_usd or closes_by_day.get(_trade.day, _anchor_price)
+                    )
+            _coin_out: dict[str, float] = {}
+            for _day, _amount, _price in [
+                *((t.day, t.amount, t.price_usd) for t in _okx_coin_trades if t.ccy == switch.coin),
+                *((_row_utc_day(_r["timestamp"]), _held_signed(_r), None) for _r in _held_rows),
+                *((d, v, None) for d, v in read.coin_by_day.items()),
+            ]:
+                _side = _coin_in if _amount > 0.0 else _coin_out
+                _side[_day] = _side.get(_day, 0.0) + abs(_amount)
+                if _day > latest_close_day:
+                    _coin_held -= _amount
+                elif _day > switch.last_usd_day:
+                    _coin_change[_day] = _coin_change.get(_day, 0.0) + _amount
+                    if _price is not None and _day in closes_by_day:
+                        _trade_result[_day] = _trade_result.get(_day, 0.0) + _amount * (
+                            1.0 - _price / closes_by_day[_day]
+                        )
             split = split_daily_pnl_at_switch(
                 {d: v for d, v in read.stable_by_day.items() if d <= latest_close_day},
                 {d: v for d, v in read.coin_by_day.items() if d <= latest_close_day},
@@ -13014,6 +13195,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ]
             if isinstance(split, str):
                 return split
+            for _day, _amount in _trade_result.items():
+                split.coin_by_day[_day] = split.coin_by_day.get(_day, 0.0) + _amount
             try:
                 _stored_marks = await db_execute(
                     lambda: read_key_marks(ctx.supabase, ctx.key_row["id"])
@@ -13079,9 +13262,23 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         by_day[day] = by_day.get(day, 0.0) + float(flow[1])
                     return [ExternalFlow(day, value) for day, value in sorted(by_day.items())]
 
+                # Phase 308 (founder rulings 2026-12-30): a coin transfer counts at the price of its
+                # minute, wherever the marks measure the day: the account earns the price's move only
+                # while it holds the coin. Both directions, or a coin that leaves and returns, or moves
+                # between two switched accounts, would not cancel. The builder keeps the day's close, which it divides by to get the
+                # coin amount back, and so does a day it states itself: one up to the first mark.
+                _first_mark = min((m.mark_day for m in _stored_marks), default=None)
+                _held_measured: list[ExternalFlow] = []
                 for _r, _held_flow in zip(
                     [*_held_to_book, *_held_after_close], [*_held_booked, *_held_after_flows]
                 ):
+                    if _first_mark is not None and str(_held_flow[0]) > _first_mark:
+                        if _r["minute_price"] is None:
+                            return _UNIT_SWITCH_TRANSFER_PRICE_UNREAD
+                        _held_flow = ExternalFlow(
+                            str(_held_flow[0]), _held_signed(_r) * float(_r["minute_price"])
+                        )
+                    _held_measured.append(_held_flow)
                     _event_flow_instants.append(
                         FlowInstant(
                             int(_row_utc_instant(_r["timestamp"])),
@@ -13090,7 +13287,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         )
                     )
                 _booked_flows = _one_per_day([*_booked_flows, *_held_booked])
-                external_flows = _one_per_day([*(external_flows or []), *_held_booked, *_held_after_flows])
+                external_flows = _one_per_day([*(external_flows or []), *_held_measured])
             # The live equity is a level of its own: a derive that runs again after today's mark was
             # stored anchors on it too.
             _levels = [
@@ -13150,6 +13347,82 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 ],
             ):
                 return _UNIT_SWITCH_OUTFLOW_UNEXPLAINED
+            _first_evening = max(switch.last_usd_day, _okx_archive_floor_day(_now_utc))
+
+            def _stored_against(evening: str, walked: float) -> bool | None:
+                """Whether the stored holdings of ``evening`` contradict ``walked``; ``None`` without any.
+                The poll reads an evening after midnight, so moves of the next day may be in it."""
+                stored = _switch_coin_quantities.get(evening)
+                if (
+                    evening < _first_evening
+                    or stored is None
+                    or evening in _switch_unread_eod_days
+                    or (evening, switch.coin) in _switch_skipped_symbol_days
+                ):
+                    return None
+                next_day = (date.fromisoformat(evening) + timedelta(days=1)).isoformat()
+                slack = _COIN_BALANCE_TOLERANCE * max(abs(walked), stored)
+                low, high = walked - _coin_out.get(next_day, 0.0), walked + _coin_in.get(next_day, 0.0)
+                return not low - slack <= stored <= high + slack
+
+            # A conversion outside the spot market leaves no bill in this read. The stored holdings show it:
+            # two evenings in a row say another coin balance, and the dollars changed the other way. Their
+            # balance then counts, and the difference is dollars at the day's close. In every other case (one
+            # odd evening, no second reading, a coin that left without dollars for it) the bills stand.
+            _dollars_beside = {
+                day: sum(values.values()) - values.get(switch.coin, 0.0)
+                for day, values in _switch_eod_holdings or ()
+            }
+            _dollars_beside[_now_utc.date().isoformat()] = (
+                float(equity)
+                - _okx_coins_held.open_usd
+                - _okx_coins_held.cash.get(switch.coin, 0.0) * _anchor_price
+            )
+
+            def _dollars_moved(evening: str, later: str, amount: float) -> bool:
+                """Whether the dollars changed by ``amount`` from ``evening`` to ``later``, beside what the
+                bills explain."""
+                if evening not in _dollars_beside or later not in _dollars_beside:
+                    return False
+                explained = sum(usd for day, usd in _dollars_in.items() if evening < day <= later)
+                moved = _dollars_beside[later] - _dollars_beside[evening] - explained
+                return abs(moved - amount) <= 0.5 * abs(amount)
+
+            # ``_read`` is the nearest later evening with a usable reading. A second sync on the day of a
+            # conversion makes the evening before it unusable, so the conversion is booked on ``_read``. After
+            # more than one unusable evening its day is unknown, and the bills stand.
+            _walked, _evening, _read = _coin_held, latest_close_day, _now_utc.date().isoformat()
+            _converted = _unconfirmed = 0
+            while _evening >= _first_evening:
+                _before = (date.fromisoformat(_evening) - timedelta(days=1)).isoformat()
+                _change = _coin_change.get(_evening, 0.0)
+                _contradicted = _stored_against(_evening, _walked)
+                if _contradicted and _stored_against(_before, _walked - _change):
+                    _missing = _switch_coin_quantities[_evening] - _walked
+                    _gap = (date.fromisoformat(_read) - date.fromisoformat(_evening)).days
+                    if _gap <= 2 and _dollars_moved(
+                        _evening, _read, _missing * closes_by_day.get(_read, _anchor_price)
+                    ):
+                        if _read > latest_close_day:
+                            _coin_held += _missing
+                        else:
+                            _coin_change[_read] = _coin_change.get(_read, 0.0) - _missing
+                        _walked += _missing
+                        _converted += 1
+                    else:
+                        _unconfirmed += 1
+                if _contradicted is not None:
+                    _read = _evening
+                _walked -= _change
+                _evening = _before
+            if _converted or _unconfirmed:
+                logger.warning(
+                    "derive_broker_dailies: the stored holdings differ from the bills: %d conversion(s) "
+                    "without a bill taken from them, %d evening(s) left to the bills (label=%s)",
+                    _converted,
+                    _unconfirmed,
+                    funding_label,
+                )
             built = build_switched_series(
                 switch=switch,
                 split=split,
@@ -13157,7 +13430,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 external_flows=_booked_flows,
                 anchor_usd=_anchor_usd,
                 anchor_price=_anchor_price,
-                open_unrealized_usd=float(open_unrealized_usd),
+                open_unrealized_usd=_okx_coins_held.open_usd,
                 closes=closes,
                 latest_close_day=latest_close_day,
                 usd_full_history=_ccxt_full_history_verdict(venue, realized, funding, _now_utc),
@@ -13174,6 +13447,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 coin_value_by_eod=coin_value_by_eod,
                 flow_instants=_event_flow_instants,
                 usd_marks_read_at=_usd_marks_read_at,
+                coin_held=_coin_held,
+                coin_change_by_day=_coin_change,
             )
             if is_key_mode and not isinstance(built, str):
                 # Plan 09: a key states its whole-history USD inputs beside the headline (the
@@ -13186,7 +13461,29 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     external_flows=_booked_flows,
                     closes=closes,
                 )
-            return built
+            if isinstance(built, str):
+                return built
+            # Phase 308: a day that starts without the coin has no return in the coin, and the
+            # converted one is the coin's price move on money that was not in it. Left out by name,
+            # like a withheld mixed day; a stored mark still gives the day its USD return.
+            _coinless = {
+                (date.fromisoformat(day) + timedelta(days=1)).isoformat()
+                for day, values in _switch_eod_holdings or ()
+                if day not in _switch_unread_eod_days
+                # A late poll shows the day itself, not the end of the day before it.
+                and (day, switch.coin) not in _switch_skipped_symbol_days
+                and values.get(switch.coin, 0.0) < _UNIT_SWITCH_COINLESS_SHARE * sum(values.values())
+            }
+            _left_out = [ts for ts in built.coin_returns.index if ts.date().isoformat() in _coinless]
+            if not _left_out:
+                return built
+            return built._replace(
+                headline=built.headline.mask(built.headline.index.isin(_left_out)),
+                coin_returns=built.coin_returns.mask(built.coin_returns.index.isin(_left_out)),
+                withheld_days=(
+                    *built.withheld_days, *(ts.date().isoformat() for ts in _left_out)
+                ),
+            )
 
         if venue == "binance" and external_flows:
             # 274 gap closure (CONTEXT [Gap closure, 2026-12-10], recorded decision 3): Binance flows
@@ -13280,7 +13577,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 # key_inputs anchor). They are never rebound or mutated here.
                 _combine_realized = realized
                 _combine_funding = funding
-                _combine_flows = external_flows
+                _combine_flows = external_flows if _writer_flows is None else _writer_flows
                 _combine_balance = equity
                 _combine_balance_error = balance_error
                 _combine_upnl = open_unrealized_usd
@@ -14158,6 +14455,18 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                             _placed_moves.append(
                                 _StoredFlow(_ExternalFlowMv(_mv_own_day, -_mv_out), _mv_own_day)
                             )
+            if _applied_marks.flow_repriced:
+                # Phase 308: the marks count these days' BTC flows at the price of their minute.
+                assert _composed_flows_usd is not None  # only the Deribit writer basis prices a minute
+                _composed_flows_usd = _composed_flows_usd.add(
+                    _pandas.Series(
+                        list(_applied_marks.flow_repriced.values()),
+                        index=_pandas.DatetimeIndex(list(_applied_marks.flow_repriced)).as_unit(
+                            _composed_flows_usd.index.unit
+                        ),
+                    ),
+                    fill_value=0.0,
+                )
             if _applied_marks.held_out_flow_days:
                 # A flow dated after the last mark day is in no base and no numerator, so it
                 # is left out of this derive's stored flows and enters the next derive's
@@ -14552,8 +14861,24 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         if _day_pnl_usd is not None:
             from services.allocator_equity_derive import dropped_day_pnl_payload
 
+            _dropped_from = returns
+            if (
+                _applied_marks is not None
+                and _applied_marks.marks_since in _coinless_days(_switched, _unit_switch)
+                and _applied_marks.marks_since not in _applied_marks.tiny_base_days  # listed below
+                and _applied_marks.marks_since
+                not in {_ts.date().isoformat() for _ts in returns.index}
+            ):
+                # Phase 308: the first mark has no base when its own day started without the coin, so
+                # the day has no row at all; its P&L is still inside the marked level.
+                import pandas as _pandas_first
+
+                _first_mark = _pandas_first.DatetimeIndex([_applied_marks.marks_since])
+                _dropped_from = returns.reindex(
+                    returns.index.union(_first_mark.as_unit(returns.index.unit))
+                )
             _key_inputs_payload["dropped_day_pnl"] = dropped_day_pnl_payload(
-                returns, _day_pnl_usd
+                _dropped_from, _day_pnl_usd
             )
         if _applied_marks is not None and _applied_marks.tiny_base_days:
             # 188 D-02 — the marked days measured against a near-empty account have no return
@@ -15872,6 +16197,14 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     if _applied_marks is not None:
         _prestamp_flags["marks_since"] = _applied_marks.marks_since
         _prestamp_flags["marks_covered_from"] = _applied_marks.covered_from
+        # Phase 308: the days without the coin before the first mark are named, not a chain break. Read
+        # from the record, which keeps them once they are older than the bills window (as above).
+        if _applied_marks.covered_from is not None and _unit_segments_record is not None:
+            assert _unit_switch is not None
+            _prestamp_flags["marks_covered_from"] = min([
+                _applied_marks.covered_from,
+                *(d for d in _unit_segments_record["withheld_days"] if d > _unit_switch.last_usd_day),
+            ])
         if _applied_marks.mark_gap_days:
             _prestamp_flags["mark_gap_days"] = list(_applied_marks.mark_gap_days)
         if _marks_trailing_since is not None:
@@ -18059,6 +18392,18 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             price_index=_price_index,
             instants=_flow_instants,
         )
+        # Phase 308: the member's marks take the price of the minute, its own chain keeps the close.
+        _mark_flows: list[ExternalFlow] | None = None
+        if mark_seq is not None:
+            _minute_rows = await _btc_rows_at_their_minute(
+                ctx.exchange, ctx.supabase, ctx.key_row["id"], _flow_rows,
+                before=_window_by_seq[mark_seq][1],
+            )
+            if _minute_rows is not None:
+                _flow_instants.clear()
+                _mark_flows = ccxt_rows_to_dated_flows(
+                    _minute_rows, venue=venue, price_index=_price_index, instants=_flow_instants
+                )
         if venue == "binance" and external_flows:
             # The second guard, on the converted flows and instants (the same clip day, from the
             # same helper). ``or []``: the converter returns a list here, never None (the helper's
@@ -18157,7 +18502,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
                 tuple[str, float] | None,
             ]:
                 _flows: dict[str, float] = {}
-                for _xf in external_flows or []:
+                for _xf in (external_flows if _mark_flows is None else _mark_flows) or []:
                     _flows[_xf.utc_day_iso] = _flows.get(_xf.utc_day_iso, 0.0) + float(
                         _xf.usd_signed
                     )
@@ -22176,7 +22521,6 @@ async def run_derive_allocator_equity_job(
         read_dropped_day_pnl,
         read_realized_terminal,
         read_returns_stamp,
-        read_tiny_base_days,
         read_writer_basis,
         read_writer_basis_withheld,
         refusal_payload,
@@ -22974,7 +23318,7 @@ async def run_derive_allocator_equity_job(
                     ]
                     anchors_by_key[api_key_id] = float(departed_payload["anchor_usd"])
                     dropped_pnl_by_key[api_key_id] = read_dropped_day_pnl(departed_payload)
-                    tiny_base_days_by_key[api_key_id] = read_tiny_base_days(departed_payload)
+                    tiny_base_days_by_key[api_key_id] = _stated_left_out_days(departed_payload)
                     _departed_terminal = read_realized_terminal(departed_payload)
                     if _departed_terminal is not None:
                         realized_terminal_by_key[api_key_id] = _departed_terminal
@@ -23092,7 +23436,7 @@ async def run_derive_allocator_equity_job(
                 for _f in (payload.get("flows") or [])
             ]
             dropped_pnl_by_key[api_key_id] = read_dropped_day_pnl(payload)
-            tiny_base_days_by_key[api_key_id] = read_tiny_base_days(payload)
+            tiny_base_days_by_key[api_key_id] = _stated_left_out_days(payload)
             _terminal = read_realized_terminal(payload)
             if _terminal is not None:
                 realized_terminal_by_key[api_key_id] = _terminal

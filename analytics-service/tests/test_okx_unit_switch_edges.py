@@ -447,6 +447,8 @@ def _pure_estimated_headline(cal: Calendar) -> SwitchedSeries:
         funding_rows=[],
         external_flows=[],
         anchor_usd=EQUITY_USD,
+        coin_held=199_400.0 / 119_500.0,
+        coin_change_by_day={cal.day(8): -0.0009},
         anchor_price=float(closes.iloc[-1]),
         open_unrealized_usd=0.0,
         closes=closes,

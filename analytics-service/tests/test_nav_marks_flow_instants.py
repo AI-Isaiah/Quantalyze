@@ -130,6 +130,8 @@ def test_at_instant_index_prices_only_a_moved_indexed_instant() -> None:
     ]
     assert got[0].amount == pytest.approx(26_000.0)
     assert got[0].amount_prior_day == pytest.approx(25_500.0)
+    assert got[0].amount_at_minute == pytest.approx(25_500.0), "Phase 308"
+    assert (got[1].amount_at_minute, got[2].amount_at_minute) == (None, None)
     assert got[1].amount == pytest.approx(10_400.0)
     assert got[1].amount_prior_day is None
     assert got[2].amount == pytest.approx(100.0)
@@ -187,3 +189,38 @@ def test_sfox_instants_add_up_to_the_day_and_change_nothing_else() -> None:
     assert float(series.loc[pd.Timestamp("2026-03-04")]) == pytest.approx(
         sum(fi.amount for fi in instants)
     )
+
+
+def test_only_bitcoin_needs_a_minute_price_on_every_marked_day() -> None:
+    """Phase 308 (founder 2026-12-30, "Bitcoin"). Marks 03-06 .. 03-08, each read 00:10Z the next day.
+    A BTC flow needs a price on 03-07 and 03-08 at any hour. An ETH flow needs one only when a mark
+    moves it (00:05Z), as before, and its at-instant price never becomes ``amount_at_minute``."""
+    from services.deribit_flow_prices import wanted_moved_flows
+    from services.native_nav import NativeLedger, native_flow_instants
+
+    def flow(day: int, hour: int, minute: int, ccy: str) -> FlowInstant:
+        return FlowInstant(_ms(2026, 3, day, hour, minute), f"2026-03-{day:02d}", 1.0, ccy)
+
+    marks = [
+        (f"2026-03-{d:02d}", dt.datetime(2026, 3, d + 1, 0, 10, tzinfo=_UTC)) for d in (6, 7, 8)
+    ]
+    flows = [
+        flow(d, h, m, c) for c in ("BTC", "ETH", "USDC") for d in (6, 7, 8, 9) for h, m in ((0, 5), (14, 0))
+    ]
+    got = wanted_moved_flows(flows, marks, frozenset({"BTC", "ETH"}))
+    assert sorted((f.currency, f.day, f.at_ms % 86_400_000 // 60_000) for f in got) == [
+        ("BTC", "2026-03-07", 5), ("BTC", "2026-03-07", 840), ("BTC", "2026-03-08", 5),
+        ("BTC", "2026-03-08", 840), ("BTC", "2026-03-09", 5),
+        ("ETH", "2026-03-07", 5), ("ETH", "2026-03-08", 5), ("ETH", "2026-03-09", 5),
+    ]
+    days = pd.date_range("2026-03-07", "2026-03-07", freq="D")
+    eth = flow(7, 0, 5, "ETH")
+    ledger = NativeLedger(
+        native_pnl={"ETH": pd.Series([0.0], index=days)}, terminal_native_equity={"ETH": 1.0},
+        marks={"ETH": pd.Series([3_000.0], index=days)}, native_flows=[], terminal_upnl_native={},
+        full_history=False, flow_instants=(eth,),
+    )
+    (valued,) = native_flow_instants(
+        ledger, indexable_currencies=frozenset({"ETH"}), at_instant_index={("ETH", eth.at_ms): 3_100.0},
+    )
+    assert (valued.amount, valued.amount_prior_day, valued.amount_at_minute) == (3_000.0, 3_100.0, None)

@@ -196,6 +196,8 @@ def build_switched_series(
     coin_value_by_eod: Mapping[str, float] | None = None,
     flow_instants: Sequence[FlowInstant] = (),
     usd_marks_read_at: Mapping[str, datetime] | None = None,
+    coin_held: float | None = None,
+    coin_change_by_day: Mapping[str, float] | None = None,
 ) -> SwitchedSeries | str:
     """Build the whole-history USD headline and the native coin segment, or return a refusal token.
 
@@ -255,7 +257,13 @@ def build_switched_series(
 
     R3-05: ``flow_instants`` and ``usd_marks_read_at`` (the read instant of each mark) let the early
     run count a flow that ``apply_marks`` moves into the first mark as a flow ON that mark's day.
-    ``mixed_from_day`` is echoed on the result (SF3-01)."""
+    ``mixed_from_day`` is echoed on the result (SF3-01).
+
+    Phase 308 (founder 2026-12-30, "count as dollars, not as Bitcoin"): ``coin_held`` is how much of the
+    anchor is the coin itself, ``coin_change_by_day`` what the coin balance gained or lost per day
+    (P&L, transfers and trades in the coin). The rest of the account is dollars: each day counts them
+    at its own close, and the coin's price move is a return on the coin only. The native return
+    stays the day's result over the whole account. ``None`` takes the whole account as the coin."""
     try:
         unit = classify_account_currency(switch.coin)
     except (AccountCurrencyBlank, AccountCurrencyMalformed, AccountCurrencyUnsupported):
@@ -336,11 +344,36 @@ def build_switched_series(
     anchor_coin = anchor_usd / anchor_price
     upl_coin = open_unrealized_usd / anchor_price
     terminal_coin = anchor_coin - upl_coin
+    revaluation: list[ExternalFlow] = []
+    dollar_share: dict[str, float] = {}
+    if coin_held is not None:
+        flowed: dict[str, float] = {}
+        for flow in coin_flows:
+            flowed[flow[0]] = flowed.get(flow[0], 0.0) + flow[1]
+        # The dollars of the anchor, first priced live, are priced at the latest completed close.
+        price = close_by_day[latest_close_day]
+        terminal_coin += (terminal_coin - coin_held) * (anchor_price / price - 1.0)
+        anchor_coin = terminal_coin + upl_coin
+        level, held, day = terminal_coin, coin_held, latest_close_day
+        while day > coin_base_day:
+            dollar_share[day] = 1.0 - held / level if level != 0.0 else 0.0
+            before = (date.fromisoformat(day) - timedelta(days=1)).isoformat()
+            held -= (coin_change_by_day or {}).get(day, 0.0)
+            # The dollars at the start of the day, in the coin: first at this day's close, then at the
+            # close of the day before. The difference moves the level and is nobody's return. A day
+            # without a close has no price of its own: the dollars keep the price of the day after it.
+            price_before = close_by_day.get(before, price)
+            dollars = level - coin_pnl.get(day, 0.0) - flowed.get(day, 0.0) - held
+            moved = dollars * (1.0 - price / price_before)
+            revaluation.append(ExternalFlow(day, moved))
+            level = held + dollars - moved
+            price, day = price_before, before
+        dollar_share[day] = 1.0 - held / level if level != 0.0 else 0.0
     coin_full, coin_meta = combine_realized_and_funding(
         _daily_records(coin_pnl),
         [],
         account_balance=anchor_coin,
-        external_flows=coin_flows,
+        external_flows=[*coin_flows, *revaluation],
         open_unrealized_usd=upl_coin,
         floors=unit.floors,
         full_history=False,
@@ -355,12 +388,18 @@ def build_switched_series(
     for flow in coin_flows:
         flow_by_day[flow[0]] = flow_by_day.get(flow[0], 0.0) + flow[1]
 
+    moved_by_day: dict[str, float] = {flow[0]: flow[1] for flow in revaluation}
     # The NAV identity from the terminal: L(d - 1) = L(d) - P_d - F_d.
     levels = [0.0] * len(coin_days)
     level = terminal_coin
     for k in range(len(coin_days) - 1, -1, -1):
         levels[k] = level
-        level = level - float(coin_day_pnl_all.iloc[k]) - flow_by_day.get(coin_days[k], 0.0)
+        level = (
+            level
+            - float(coin_day_pnl_all.iloc[k])
+            - flow_by_day.get(coin_days[k], 0.0)
+            - moved_by_day.get(coin_days[k], 0.0)
+        )
     coin_nav_levels = pd.Series(levels, index=coin_index, dtype="float64", name="coin_nav")
     coin_base_level = float(coin_nav_levels.iloc[0])
 
@@ -531,6 +570,12 @@ def build_switched_series(
         else convert_native_returns_to_usd(coin_full, switch.coin, closes)
     )
     converted = converted.copy()
+    # The conversion gave the dollars the coin's price move too: take it back out.
+    for ts in converted.index if dollar_share else ():
+        base = max(d for d in close_by_day if d < ts.date().isoformat())
+        converted[ts] -= dollar_share.get(base, 0.0) * (
+            close_by_day[ts.date().isoformat()] / close_by_day[base] - 1.0
+        )
     converted.index = pd.DatetimeIndex(converted.index).as_unit("us")
     if set(usd_returns.index) & set(converted.index):
         raise ValueError("the USD and coin return days overlap")

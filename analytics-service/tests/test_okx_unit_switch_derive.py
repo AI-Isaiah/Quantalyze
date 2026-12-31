@@ -81,6 +81,8 @@ def _expected_headline(cal: Calendar, *, funding_rows: list[dict[str, object]] |
         funding_rows=funding_rows or [],
         external_flows=[],
         anchor_usd=EQUITY_USD,
+        coin_held=199_400.0 / 119_500.0,
+        coin_change_by_day={cal.day(8): -0.0009},
         anchor_price=float(closes.iloc[-1]),
         open_unrealized_usd=0.0,
         closes=closes,
@@ -319,6 +321,9 @@ class TestADayWithNoCloseIsWithheldByNameAndTheAccountIsKept:
             (1.0 + native[cal.day(10)]) * (1.0 + native[cal.day(9)]) * by_day[cal.day(9)] / by_day[cal.day(11)]
             - 1.0
         )
+        # The 600 dollars beside the coin do not take part in its price move (Phase 308).
+        worth = (199_400.0 / 119_500.0 + 0.0009) * by_day[cal.day(11)] + 600.0
+        expected -= 600.0 / worth * (by_day[cal.day(9)] / by_day[cal.day(11)] - 1.0)
         assert cal.day(10) not in rows
         assert rows[cal.day(9)] == pytest.approx(expected, abs=1e-12)
         # The runner's dense reindex stops at the first covered day instead of NaN-ing the hole.
@@ -971,6 +976,8 @@ class TestRowsDatedAfterTheLatestCompletedDay:
             funding_rows=[],
             external_flows=[],
             anchor_usd=EQUITY_USD - 5000.0,
+            coin_held=199_400.0 / 119_500.0,
+            coin_change_by_day={cal.day(8): -0.0009},
             anchor_price=float(closes.iloc[-1]),
             open_unrealized_usd=0.0,
             closes=closes,
