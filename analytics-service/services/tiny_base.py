@@ -19,6 +19,14 @@ inclusive. A calendar day with no level of its own carries the last level before
 level in force at the window's first day counts. The window always contains ``t-1``, so a
 series' first measured day has a ratio of at most 1 and is never tiny.
 
+From ``TINY_BASE_ALL_TIME_FROM`` on (founder 2026-12-31) the peak is the highest level the account had
+on ANY earlier day, so an account that was emptied stays out for as long as it is this small, and
+counts again on the first day that starts at the floor or above. A day before that date keeps the
+30-day window, so no stored day changes. An account that was always small never had a high to be
+under 1% of, and keeps counting. "Any earlier day" is any day the caller has a level for; OKX, Bybit
+and Binance stop serving old days, so the derive stores the highest level before the first mark
+(``key_inputs.high_before_marks``) and hands it back.
+
 Purity
 ------
 Standard library only: no I/O, no logging, no pandas. Every refusal raises ``ValueError`` with
@@ -37,6 +45,8 @@ from typing import Final
 TINY_BASE_FRACTION: Final[float] = 0.01
 # D-03: the window length in calendar days, t-30 through t-1 inclusive. The only home of this number.
 TINY_BASE_WINDOW_DAYS: Final[int] = 30
+# Founder 2026-12-31: the first day judged against the highest level ever. The only home of this date.
+TINY_BASE_ALL_TIME_FROM: Final[str] = "2027-01-28"
 # Levels are rolled backward in floats, so exactly 1000.00 left can read 999.9999999999999. A base
 # within this share of the peak of a limit is ON it, so not under it; far below a cent.
 _LEVEL_NOISE_REL: Final[float] = 1e-12
@@ -55,8 +65,11 @@ def _parse_day(value: object) -> date:
     raise ValueError("tiny_base: day must be a canonical YYYY-MM-DD")
 
 
-def window_peaks(levels: Mapping[str, float], days: Iterable[str]) -> dict[str, float]:
-    """The 30-day peak for each requested day.
+def window_peaks(
+    levels: Mapping[str, float], days: Iterable[str], earlier_high: float | None = None
+) -> dict[str, float]:
+    """The peak for each requested day: over 30 days, and from ``TINY_BASE_ALL_TIME_FROM`` on over
+    every earlier day, with ``earlier_high`` as one more: a level that lies before every requested day.
 
     ``levels`` is {ISO day: end-of-day level}. For each day ``d`` in ``days`` the result holds
     the maximum level over the calendar days ``d-30`` through ``d-1`` inclusive, where a day
@@ -85,7 +98,11 @@ def window_peaks(levels: Mapping[str, float], days: Iterable[str]) -> dict[str, 
             continue
         # The last entry at or before the window's first day is carried into the window.
         start = max(bisect_right(keys, window_first) - 1, 0)
+        if day_iso >= TINY_BASE_ALL_TIME_FROM:
+            start = 0
         out[day_iso] = max(values[start:end])
+        if day_iso >= TINY_BASE_ALL_TIME_FROM and earlier_high is not None:
+            out[day_iso] = max(out[day_iso], earlier_high)
     return out
 
 
@@ -150,6 +167,7 @@ def realized_tiny_base_pnl(
 
 
 __all__ = [
+    "TINY_BASE_ALL_TIME_FROM",
     "TINY_BASE_FRACTION",
     "TINY_BASE_WINDOW_DAYS",
     "is_tiny_base",

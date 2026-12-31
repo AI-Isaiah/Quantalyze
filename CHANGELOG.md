@@ -1,5 +1,44 @@
 # Changelog
 
+## [0.133.162.172] - 2026-12-31 — a nearly empty account stays out of the returns for as long as it is nearly empty
+
+The founder decided on 31 December 2026, with a start date of 28 January 2027.
+
+### Changed
+- **From 28 January 2027 on, a day is left out when it starts under 1,000 dollars (0.02 BTC) and under 1% of the highest
+  level the account ever had before that day.** Until then the highest level of the previous 30 days decides, as it did.
+  With that window an account that was emptied counts again a month later, on what was left: a move of 14 dollars on 280
+  reads as 5%. The record now stays at its last full day and continues on the first day that starts at 1,000 dollars or more.
+- An account that was always small keeps counting: it never had a high to be under 1% of.
+- **This rule changes no day before 28 January 2027.** An account that has been nearly empty for longer keeps the days it has,
+  losses included, and pauses on that date.
+- **A paused MT5, Deribit or sFOX strategy is still recomputed every night.** Its left-out days count as measured, so it no
+  longer waits a week for the next run and reads "stale" in between.
+- **A paused OKX, Bybit or Binance strategy keeps its published numbers.** Once the exchange serves only left-out days, the
+  nightly job ends normally. It would otherwise mark the strategy as failed for "insufficient broker history".
+- A day left out before an account's first daily reading stays out when the exchange stops serving the high it was judged against.
+- The note under the chart names the new rule as soon as a day from the start date on is left out. Before that its text is unchanged.
+
+### Tests
+- `test_tiny_base_all_time.py`: 40 random histories, emptied and refilled around the date and with missing readings, give
+  the same returns, results and levels before 28 January under both rules. An account emptied on 29 December stays out
+  across 28 January until money comes back; one emptied in October pauses on the date; one with 500 dollars keeps counting.
+- Two nights of a made-up account through the real nightly job, the second after the exchange stopped serving the old days, on OKX and Bybit, for a key and its
+  strategy, after a withdrawal and after a trading loss: the days stay out. Sixteen deliberate breaks each turn a test red.
+- The date is pinned across the analytics service, the site and the MT5 soak's own copy of the rule.
+
+### Notes
+- A day without a reading right before the start date is listed with 28 January when that day is left out: its result was
+  part of that day. It has no return of its own under either rule.
+- OKX, Bybit and Binance stop serving old days. So that the high is not forgotten, the first nightly run
+  stores the highest level before an account's first daily reading and every later one reuses it. A high that was out of reach on that run
+  is unknown (OKX: three months, Bybit: one year). A combined strategy with a still open OKX, Bybit or Binance
+  account does not read the stored high yet; there is none today. Nor is there a high for an account that never traded
+  before its first reading, or on nights after the exchange stops serving it for an account without any reading.
+- A paused OKX, Bybit or Binance strategy whose exchange serves only left-out days gets nothing new stored, so its list of
+  left-out days stops growing and it reads as old after a week. This needs a first daily reading about 28 January or
+  later, after the account was emptied; there is none today.
+
 ## [0.133.162.171] - 2026-12-31 — CI: sql-mutation loads a gate's shared files once, and the test stack's gateway no longer answers 502 on a closed connection
 
 ### Fixed

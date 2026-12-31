@@ -1141,7 +1141,8 @@ export type FactsheetCommon = {
     /**
      * Phase 188 (TINYBASE) D-02, D-06 (founder 2026-11-03: "A short muted note under the chart
      * naming the near-empty days") - the days the tiny-base rule left out because the account
-     * was nearly empty (under 1% of its highest balance over the previous 30 days and under $1,000): ascending
+     * was nearly empty (under 1% of its highest balance over the previous 30 days, from
+     * `TINY_BASE_ALL_TIME_FROM` on of its highest balance ever, and under $1,000): ascending
      * distinct `YYYY-MM-DD` days, present only when non-empty. DAYS ONLY, never an amount or the
      * peak. Single-key: `data_quality_flags.tiny_base_days` through `readTinyBaseDays`
      * (`src/lib/tiny-base-flag.ts`, the strict reader); the allocator book feeds the same field

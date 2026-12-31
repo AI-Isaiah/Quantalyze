@@ -2719,6 +2719,7 @@ def test_the_walk_tiny_base_constants_match_production():
     # red and forces a conscious soak update.
     assert _soak._WALK_TINY_BASE_FRACTION == tiny_base.TINY_BASE_FRACTION
     assert _soak._WALK_TINY_BASE_WINDOW_DAYS == tiny_base.TINY_BASE_WINDOW_DAYS
+    assert _soak._WALK_TINY_BASE_ALL_TIME_FROM.isoformat() == tiny_base.TINY_BASE_ALL_TIME_FROM
 
 
 _RETURN_READING_SOURCES = ("services.nav_twr", "services.broker_dailies", "services.mt5_deals")

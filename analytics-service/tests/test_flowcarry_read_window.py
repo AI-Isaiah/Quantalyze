@@ -228,9 +228,10 @@ def _record(day: str, amount: float) -> dict[str, Any]:
 
 async def night(
     book: Book, today: str, *, key_mode: bool = True, clock: tuple[int, int] = (0, 45),
-    trades: bool = True,
+    trades: bool = True, analytics: dict[str, Any] | None = None,
 ) -> Any:
-    """One nightly derive with every clock the derive reads frozen at ``today`` 00:45Z."""
+    """One nightly derive with every clock the derive reads frozen at ``today`` 00:45Z. ``analytics`` is
+    the strategy's stored ``strategy_analytics`` row, read and updated in place."""
     now, world = _at(today, *clock), book.world
     last = _next(today, -1)
     if world.first_mark is not None:
@@ -275,6 +276,15 @@ async def night(
     ctx.supabase.table.side_effect = lambda name: (
         _Table(book, name) if name in ("csv_daily_returns", "allocator_equity_derived") else inner(name)
     )
+    if analytics is not None:
+        stored = inner("strategy_analytics")
+        chain = stored.select.return_value.eq.return_value.maybe_single.return_value
+        chain.execute.return_value = MagicMock(data=analytics)
+        stored.upsert.side_effect = lambda payload, **_k: (analytics.update(payload), MagicMock())[1]
+        route = ctx.supabase.table.side_effect
+        ctx.supabase.table.side_effect = lambda name: (
+            stored if name == "strategy_analytics" else route(name)
+        )
     # The live wallet, with the P&L and flows since the last closed day.
     wallet = world.levels(last)[last] + by_day.get(today, 0.0) + sum(
         a for at, a in world.flows if at.date() == now.date() and at <= now and not world.marked(last)

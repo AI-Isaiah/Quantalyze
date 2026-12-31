@@ -2,7 +2,7 @@
  * Phase 188 (TINYBASE) plan 06, D-02 and D-03: the near-empty-account day, shared with TypeScript.
  *
  * A day measured against a near-empty account (a base under 1% of the highest level over the
- * previous 30 calendar days and under $1,000) does not read as the strategy's performance: the analytics service
+ * previous 30 calendar days, from `TINY_BASE_ALL_TIME_FROM` on the highest level ever, and under $1,000) does not read as the strategy's performance: the analytics service
  * leaves it out of the returns and names it (D-02). The worker stores the named days as an
  * ascending list of `YYYY-MM-DD` strings, in the key's `key_inputs` payload and in the strategy's
  * `data_quality_flags` (`job_worker.py`, `run_derive_broker_dailies_job`; carried by
@@ -51,6 +51,14 @@ export const TINY_BASE_FLOOR_BTC = 0.02;
  * literal-pin test.
  */
 export const TINY_BASE_WINDOW_DAYS = 30;
+
+/**
+ * Founder 2026-12-31: from this day on the peak is the highest balance the account ever had, so an
+ * emptied account stays out for as long as it is this small. Earlier days keep the window. Python
+ * home: `TINY_BASE_ALL_TIME_FROM` in `analytics-service/services/tiny_base.py`. Pinned by the
+ * literal-pin test.
+ */
+export const TINY_BASE_ALL_TIME_FROM = "2027-01-28";
 
 /**
  * Strict read of the stored day list (188 D-02, D-06, SC-5).

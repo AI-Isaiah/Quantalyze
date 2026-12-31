@@ -841,7 +841,7 @@ def chain_linked_twr(
     flags: dict[str, Any] = {}
     returns = np.full(n, np.nan)
 
-    # 188 D-02/D-03 (the tiny-base guard): the 30-day peak each day is judged against, computed
+    # 188 D-02/D-03 (the tiny-base guard): the peak each day is judged against (``window_peaks``), computed
     # ONCE here, never per row. The level map is every FINITE NAV level (an unobserved sFOX day
     # is NaN and stays out: the peak helper refuses a non-finite level) plus the day-0 base on
     # the calendar day before the first index entry, which is the capital the account held
