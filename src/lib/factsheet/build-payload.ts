@@ -184,6 +184,7 @@ function alignComparators(
   dates: string[],
   benchmarkPrices: BenchmarkPricesOpt,
   tinyBaseDays?: readonly string[],
+  gaps?: FactsheetCommon["missingSegments"],
 ): {
   btc: CoveredAlignment | null;
   spx: CoveredAlignment;
@@ -194,13 +195,13 @@ function alignComparators(
   const btc =
     "unavailable" in benchmarkPrices
       ? null
-      : alignCoveredReturns(benchmarkPrices.prices, benchmarkPrices.dropped, dates, COMPARATOR_CALENDARS.btc, tinyBaseDays);
+      : alignCoveredReturns(benchmarkPrices.prices, benchmarkPrices.dropped, dates, COMPARATOR_CALENDARS.btc, tinyBaseDays, gaps);
   return {
     btc,
-    spx: alignCoveredReturns(SPX_DAILY, [], dates, COMPARATOR_CALENDARS.spx, tinyBaseDays),
-    eth: alignCoveredReturns(ETH_DAILY, [], dates, COMPARATOR_CALENDARS.eth, tinyBaseDays),
-    gld: alignCoveredReturns(GLD_DAILY, [], dates, COMPARATOR_CALENDARS.gld, tinyBaseDays),
-    ief: alignCoveredReturns(IEF_DAILY, [], dates, COMPARATOR_CALENDARS.ief, tinyBaseDays),
+    spx: alignCoveredReturns(SPX_DAILY, [], dates, COMPARATOR_CALENDARS.spx, tinyBaseDays, gaps),
+    eth: alignCoveredReturns(ETH_DAILY, [], dates, COMPARATOR_CALENDARS.eth, tinyBaseDays, gaps),
+    gld: alignCoveredReturns(GLD_DAILY, [], dates, COMPARATOR_CALENDARS.gld, tinyBaseDays, gaps),
+    ief: alignCoveredReturns(IEF_DAILY, [], dates, COMPARATOR_CALENDARS.ief, tinyBaseDays, gaps),
   };
 }
 
@@ -372,31 +373,6 @@ export function hasBuildableSeries(rows: DailyReturn[]): rows is BuildableSeries
 }
 
 /**
- * 194 D-14 (2026-11-07): the date of every entry of a `metricsBasisSeries` series.
- * `positions[i]` is the index of `dates[i]` in the series (null when the basis excludes
- * that day), so a kept day takes its own date; an entry no date maps to is a zero-filled
- * calendar day of a composite, which sits between two present days, so it is the previous
- * entry's date plus one day.
- */
-function seriesDatesFor(positions: Array<number | null>, dates: string[], length: number): string[] {
-  const out: Array<string | null> = new Array(length).fill(null);
-  positions.forEach((pos, i) => {
-    if (pos !== null) out[pos] = dates[i];
-  });
-  const filled: string[] = [];
-  for (let j = 0; j < length; j++) {
-    const d = out[j];
-    if (d !== null) {
-      filled.push(d);
-    } else {
-      const next = new Date(Date.parse(`${filled[j - 1]}T00:00:00Z`) + 86_400_000);
-      filled.push(next.toISOString().slice(0, 10));
-    }
-  }
-  return filled;
-}
-
-/**
  * Phase 103 (MTM-04) — the ONE per-basis series derivation. Both the cash series
  * and the persisted MTM series flow through THIS function, so every dailies-
  * derivable panel (chart tracks + rolling + worst-10 + comparators + heatmaps +
@@ -427,15 +403,16 @@ export function deriveSeriesBundle(
     isArithmetic: boolean;
     /** Phase 169.1 (D-30): the day basis; absent is calendar. */
     dayBasis?: "calendar" | "active";
-    /**
-     * Phase 169.1 (D-30): the series stands for every calendar day (a composite),
-     * so a calendar-basis arithmetic CAGR divides by the calendar-day count.
-     */
-    calendarDense?: boolean;
     markets: string[];
     strategyName: string;
     comparatorAnnVol?: number;
     missingSegments?: FactsheetCommon["missingSegments"];
+    /**
+     * Phase 309: a composite, whose `missingSegments` are days between two keys and enter the
+     * figures (`ComputeConventions.missingSegments`). A single key's spans are its own guard or
+     * unpriced days: chart markers only, as in the engine (`gaps_between_keys`).
+     */
+    composite?: boolean;
     /**
      * Phase 169.5 (SC3, D-09) — the BTC prices this bundle aligns BTC from (the
      * payload's own `benchmarkPrices`), or the unavailable marker. Required: the
@@ -477,7 +454,8 @@ export function deriveSeriesBundle(
     totalRecordSeries?: true;
   },
 ): BasisSeriesBundle {
-  const { periodsPerYear, isArithmetic, dayBasis, calendarDense, markets, strategyName } = args;
+  const { periodsPerYear, isArithmetic, dayBasis, markets, strategyName } = args;
+  const keyGaps = args.composite ? args.missingSegments : undefined;
   const dates = clipped.map(d => d.date);
   const stratRet = clipped.map(d => d.value);
 
@@ -495,8 +473,7 @@ export function deriveSeriesBundle(
   const fullMetrics = compute(stratRet, dates, 0, periodsPerYear, {
     cumulativeMethod: isArithmetic ? "arithmetic" : "geometric",
     dayBasis,
-    calendarDense,
-    missingSegments: args.missingSegments,
+    missingSegments: keyGaps,
   });
   const stratEquity = fullMetrics.eq;
   const stratDd = fullMetrics.dd;
@@ -504,31 +481,21 @@ export function deriveSeriesBundle(
   // Phase 169.1 (D-33, D-39): the rolling statistics run over the days the
   // engine runs them over. `compute_all_metrics` computes its rolling Sharpe on
   // `_rolling_basis` (`stat_returns` under the active basis, else `returns`) and
-  // its rolling volatility and Sortino on `returns`, which for a composite is the
-  // zero-filled calendar series. `metricsBasisSeries` is the one helper that
-  // chooses that series (the same one compute() just used): the non-zero days
-  // under active, the zero-filled calendar series on a calendar composite, and
-  // `stratRet` itself with identity positions otherwise (byte-identical). The
-  // volatility and Sortino run on `dense`, the engine's `returns` under EVERY day
-  // basis: the zero-filled calendar series on a composite (`derive_basis_series`
-  // gap-fills it before `compute_all_metrics`, which rolls vol and Sortino on
-  // `returns`, metrics.py `sibling_kinds`), `stratRet` otherwise. The day basis
-  // moves only the rolling Sharpe, as the engine's `_rolling_basis` does
-  // (169.1 review MD-02: D-39's "under active they stay on `stratRet`" held for a
-  // single-key strategy only). Each result is mapped back through `positions`
-  // (null on an excluded day; a filled calendar day has no date and is dropped),
-  // so every array stays index-aligned with `dates` and plan 169.1-02's window
-  // restriction and `rollingStats`' "Now" hold unchanged. The window stays picked
-  // on `stratRet.length`; a basis series shorter than it is all null (D-33).
-  const basis = metricsBasisSeries(stratRet, dates, { dayBasis, calendarDense, missingSegments: args.missingSegments });
+  // its rolling volatility and Sortino on `returns`, the stored rows, under EVERY
+  // day basis. `metricsBasisSeries` is the one helper that chooses the Sharpe's
+  // series (the same one compute() just used): the non-zero days under active, and
+  // `stratRet` itself with identity positions otherwise. Each Sharpe is mapped back
+  // through `positions` (null on an excluded day), so every array stays index-aligned
+  // with `dates` and plan 169.1-02's window restriction and `rollingStats`' "Now" hold
+  // unchanged. The window stays picked on `stratRet.length`; a basis series shorter
+  // than it is all null (D-33).
+  const basis = metricsBasisSeries(stratRet, { dayBasis });
   const onBasis = (rolled: Array<number | null>) => basis.positions.map((pos) => (pos === null ? null : rolled[pos]));
-  const dense = metricsBasisSeries(stratRet, dates, { calendarDense, missingSegments: args.missingSegments });
-  const onDense = (rolled: Array<number | null>) => dense.positions.map((pos) => (pos === null ? null : rolled[pos]));
 
   // Benchmark alignments on THIS bundle's own date axis (169.5 D-54: one
   // coverage-aware helper for all five; BTC from the database when the route
   // passed it).
-  const al = alignComparators(dates, args.benchmarkPrices, args.tinyBaseDays);
+  const al = alignComparators(dates, args.benchmarkPrices, args.tinyBaseDays, keyGaps);
   const btcAl = al.btc ?? unavailableAlignment(dates.length);
   // Phase 308: a Dated row's headline span, aligned on its own dates, so its first day pairs
   // with that day's own benchmark move (the engine's reading), never the move over the guard
@@ -550,7 +517,7 @@ export function deriveSeriesBundle(
       : [];
   const spanAl =
     from != null
-      ? alignComparators([...anchor, ...dates.filter((d) => d >= from)], args.benchmarkPrices, args.tinyBaseDays)
+      ? alignComparators([...anchor, ...dates.filter((d) => d >= from)], args.benchmarkPrices, args.tinyBaseDays, keyGaps)
       : null;
   for (const a of spanAl ? Object.values(spanAl) : []) {
     if (!a) continue;
@@ -637,16 +604,14 @@ export function deriveSeriesBundle(
     sortino: Array<number | null> | null;
   } = { window: null, vol: null, sharpe: null, sortino: null };
   if (spans1y) {
-    // Each series' own dates: identity for the plain case, the kept days under the active
-    // basis, the zero-filled calendar days of a composite. Same split as the row windows.
-    const calOn = (series: { returns: number[]; positions: Array<number | null> }) => {
-      const sDates = seriesDatesFor(series.positions, dates, series.returns.length);
-      return rollingCalendarStats(series.returns, sDates, ROLL_WINDOW_1Y_DAYS, periodsPerYear);
-    };
-    const calBasis = calOn(basis);
-    const calDense = calOn(dense);
+    // The Sharpe rolls over the basis series' own dates (the kept days under active), the
+    // other two over every row. Same split as the row windows.
+    const basisDates = dates.filter((_, i) => basis.positions[i] !== null);
+    const calBasis = rollingCalendarStats(basis.returns, basisDates, ROLL_WINDOW_1Y_DAYS, periodsPerYear, keyGaps);
+    const calAll = rollingCalendarStats(stratRet, dates, ROLL_WINDOW_1Y_DAYS, periodsPerYear, keyGaps);
     const first = dates.findIndex((d) => coveredDays(dates[0], d) >= ROLL_WINDOW_1Y_DAYS);
-    rolling1y = {
+    // 309: a long gap between two keys can leave no window with enough returns; none is offered then.
+    if (!keyGaps || calAll.vol.some((v) => v !== null)) rolling1y = {
       window: {
         window: first + 1,
         label: "1y",
@@ -656,9 +621,9 @@ export function deriveSeriesBundle(
           ? { annualization: gateRollingWindow(args.figureRecord, dates, { calendarDays: ROLL_WINDOW_1Y_DAYS }, true) }
           : {}),
       },
-      vol: onDense(calDense.vol),
+      vol: calAll.vol,
       sharpe: onBasis(calBasis.sharpe),
-      sortino: onDense(calDense.sortino),
+      sortino: calAll.sortino,
     };
   }
 
@@ -667,9 +632,9 @@ export function deriveSeriesBundle(
     strategyReturns: stratRet,
     strategyEquity: stratEquity,
     strategyDrawdowns: stratDd,
-    strategyRollingVol: onDense(rollingVol(dense.returns, rollWindow.window, periodsPerYear)),
+    strategyRollingVol: rollingVol(stratRet, rollWindow.window, periodsPerYear),
     strategyRollingSharpe: onBasis(rollingSharpe(basis.returns, rollWindow.window, periodsPerYear)),
-    strategyRollingSortino: onDense(rollingSortino(dense.returns, rollWindow.window, periodsPerYear)),
+    strategyRollingSortino: rollingSortino(stratRet, rollWindow.window, periodsPerYear),
     rollingWindow: rollingPick,
     rollingWindow1y: rolling1y.window,
     strategyRollingVol1y: rolling1y.vol,
@@ -705,8 +670,7 @@ export function deriveSeriesBundle(
     calmarByYear: calmarByYear(stratRet, dates, isArithmetic ? "arithmetic" : "geometric"),
     // Phase 169.1 (D-34, D-27): the resample is drawn from the series the
     // headline's risk statistics run over (the one `basis` result above: the
-    // non-zero days under active, the zero-filled calendar series on a calendar
-    // composite, `stratRet` otherwise) and scored under the headline's method, so
+    // non-zero days under active, `stratRet` otherwise) and scored under the headline's method, so
     // the point Sharpe, Sortino and Max DD equal the headline beside them. `n` is
     // that series' length, the count the panel says the resamples are drawn from.
     bootstrapCI: bootstrapCI(basis.returns, 2000, 5, 42, periodsPerYear, isArithmetic ? "arithmetic" : "geometric"),
@@ -876,7 +840,6 @@ function withSuffixWindows<T extends WindowFields>(
     periodsPerYear: number;
     isArithmetic: boolean;
     dayBasis: "calendar" | "active" | undefined;
-    calendarDense: boolean;
     headlineCoversFrom: string | null | undefined;
     headlineWithheld?: boolean;
   },
@@ -891,7 +854,6 @@ function withSuffixWindows<T extends WindowFields>(
   const s = compute(a.stratRet.slice(idx), a.dates.slice(idx), 0, a.periodsPerYear, {
     cumulativeMethod: a.isArithmetic ? "arithmetic" : "geometric",
     dayBasis: a.dayBasis,
-    calendarDense: a.calendarDense,
   });
   return { ...metrics, mtd: s.mtd, ytd: s.ytd, p3m: s.p3m, p6m: s.p6m, p1y: s.p1y, p3y: s.p3y, p5y: s.p5y };
 }
@@ -924,16 +886,15 @@ function buildFromBuildableSeries(
   // Arithmetic for a composite's "simple" method and, since Phase 169 review
   // round 1 (SFH H-2), a single-key `simple` returns_denominator_config.
   // Phase 169.1 (D-28, D-30): the same conventions reach compute() here and in
-  // every bundle, with the day basis and, on a composite (zero-filled every
-  // calendar day by the stitch), calendar density.
+  // every bundle, with the day basis.
   const isArithmetic = opts?.cumulativeMethod === "arithmetic";
   const dayBasis = opts?.dayBasis;
-  const calendarDense = opts?.dataQuality?.composite === true;
+  const composite = opts?.dataQuality?.composite === true;
+  const keyGaps = composite ? opts?.missingSegments : undefined;
   const { eq: _eq, dd: _dd, ...computedMetrics } = compute(stratRet, dates, 0, periodsPerYear, {
     cumulativeMethod: isArithmetic ? "arithmetic" : "geometric",
     dayBasis,
-    calendarDense,
-    missingSegments: opts?.missingSegments,
+    missingSegments: keyGaps,
   });
 
   // Phase 90 (D3) — cash-scalar overlay. The KpiStrip's seven headline scalars
@@ -980,7 +941,6 @@ function buildFromBuildableSeries(
     periodsPerYear,
     isArithmetic,
     dayBasis,
-    calendarDense,
     headlineCoversFrom: suffixStart,
     headlineWithheld: opts?.dataQuality?.headlineWithheld === true,
   });
@@ -1078,8 +1038,8 @@ function buildFromBuildableSeries(
   const cashBundle = deriveSeriesBundle(clipped, {
     periodsPerYear,
     isArithmetic,
+    composite,
     dayBasis,
-    calendarDense,
     markets: strategy.markets,
     strategyName: strategy.name,
     comparatorAnnVol: strategyMetrics.ann_vol,
@@ -1106,8 +1066,8 @@ function buildFromBuildableSeries(
         mark_to_market: deriveSeriesBundle(mtmClipped, {
           periodsPerYear,
           isArithmetic,
+          composite,
           dayBasis,
-          calendarDense,
           markets: strategy.markets,
           strategyName: strategy.name,
           // comparatorAnnVol omitted → the MTM comparator uses the MTM series'
@@ -1133,8 +1093,8 @@ function buildFromBuildableSeries(
         smoothed_mtm: deriveSeriesBundle(smoothedClipped, {
           periodsPerYear,
           isArithmetic,
+          composite,
           dayBasis,
-          calendarDense,
           markets: strategy.markets,
           strategyName: strategy.name,
           // comparatorAnnVol omitted → the smoothed comparator vol-matches the

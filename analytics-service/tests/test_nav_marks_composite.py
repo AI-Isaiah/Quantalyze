@@ -337,8 +337,8 @@ async def test_covered_days_are_not_composite_gaps_but_inter_member_gaps_are() -
 @pytest.mark.asyncio
 async def test_covered_day_is_not_zero_filled_in_the_headline_scalar_input() -> None:
     """The scalar input the headline is computed on has no row on 03-08 (a covered day is not a
-    flat day) and still carries 0.0 rows on every day of the inter-member gap (a real hole stays
-    0.0-filled, exactly as today)."""
+    flat day) and none on the days between the two members (309: no key traded, so no
+    observation)."""
     run = await run_ccxt_composite(
         windows=_GAP_WINDOWS, series=[_GAP_M1, M2_FULL], marks={"key-2": MARKS_KEY2},
         spy_scalar=True,
@@ -349,7 +349,7 @@ async def test_covered_day_is_not_zero_filled_in_the_headline_scalar_input() -> 
     days = {ts.date().isoformat(): float(v) for ts, v in scalar.items()}
     assert "2026-03-08" not in days
     gap_days = [f"2026-02-{d:02d}" for d in range(20, 29)]
-    assert [days[d] for d in gap_days] == [0.0] * 9
+    assert not days.keys() & set(gap_days)
     assert days["2026-03-09"] == pytest.approx(R_0309, abs=1e-12)
     assert days["2026-03-06"] == pytest.approx(0.05, abs=1e-12)
 
@@ -390,6 +390,28 @@ async def test_a_marked_era_tiny_day_is_neither_a_flat_day_nor_unnamed_in_a_comp
     # Phase 308: the benchmark pairing is told which days were left out.
     assert run.scalar_inputs[0].attrs["tiny_base_days"] == ("2026-03-03", "2026-03-04")
     assert run.flags()["tiny_base_days"] == ["2026-03-03", "2026-03-04"]
+
+
+@pytest.mark.asyncio
+async def test_a_marked_era_tiny_day_is_no_day_between_two_keys() -> None:
+    """309. One member, no day without a key, calendar basis, simple method. Its three tiny-base days
+    (03-03 .. 03-05) are inside its own window, so no figure counts them: not the CAGR's day count,
+    not the longest drawdown, not a level point of the stored curve, not a gap span."""
+    run = await run_ccxt_composite(
+        windows=[("2026-01-01", None)], series=[M1_FULL],
+        marks={"key-1": [*MARKS_KEY1_TINY, stored("2026-03-05", 105000.0), stored("2026-03-06", 106050.0)]},
+        equity=(101000.0, False, 1000.0, False),
+        strategy_row=dict(_CONFIGURED_STRATEGY),
+    )
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    assert run.flags()["tiny_base_days"] == ["2026-03-03", "2026-03-04", "2026-03-05"]
+    assert run.flags()["gap_spans"] == []
+    rows = run.csv_rows()
+    head = run.headline()
+    assert head is not None
+    assert head["cagr"] == pytest.approx(sum(rows.values()) / len(rows) * 365, rel=1e-9)
+    assert head["max_drawdown_duration_days"] == 2, "under water on 03-02 and 03-06 only"
+    assert [p["date"] for p in head["returns_series"]] == list(rows)
 
 
 @pytest.mark.asyncio

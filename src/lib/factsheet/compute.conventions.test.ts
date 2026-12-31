@@ -430,9 +430,6 @@ import { arithmeticUnderwater, metricsBasisSeries, type ComputeConventions } fro
 import { BASIS_KPI_MAP } from "./basis-metrics";
 
 const sumOf = (xs: number[]) => xs.reduce((a, x) => a + x, 0);
-const DAY_MS = 86_400_000;
-const calendarDaysInclusive = (dates: string[]) =>
-  Math.round((Date.parse(dates[dates.length - 1]) - Date.parse(dates[0])) / DAY_MS) + 1;
 const withConv = (rets: number[], dates: string[], c: ComputeConventions) => compute(rets, dates, 0, P, c);
 
 /** The zero-days fixture's non-zero returns and their dates. */
@@ -441,7 +438,7 @@ const ACTIVE_DATES = ZERO_DATES.filter((_, i) => ZERO_RETS[i] !== 0);
 
 describe("metricsBasisSeries: the series the headline risk statistics run over (D-30, D-36)", () => {
   it("under the active basis: exactly the non-zero finite returns, with null positions on the zero days", () => {
-    const b = metricsBasisSeries(ZERO_RETS, ZERO_DATES, { dayBasis: "active" });
+    const b = metricsBasisSeries(ZERO_RETS, { dayBasis: "active" });
     expect(b.returns).toEqual(ACTIVE_RETS);
     expect(b.returns.length).toBe(24);
     ZERO_RETS.forEach((r, i) => {
@@ -453,7 +450,7 @@ describe("metricsBasisSeries: the series the headline risk statistics run over (
 
   it("with no conventions (and on the calendar basis): rets itself, identity positions", () => {
     for (const c of [undefined, { dayBasis: "calendar" } as const]) {
-      const b = metricsBasisSeries(ZERO_RETS, ZERO_DATES, c);
+      const b = metricsBasisSeries(ZERO_RETS, c);
       expect(b.returns).toBe(ZERO_RETS);
       expect(b.positions).toEqual(ZERO_RETS.map((_, i) => i));
     }
@@ -551,26 +548,27 @@ describe("the arithmetic method rides the running-sum curves (D-28)", () => {
 });
 
 describe("the arithmetic calendar-basis CAGR divides by the right day count (D-30)", () => {
-  it("calendarDense: the sum over the CALENDAR-day count times P", () => {
-    const r = withConv(GAP_RETS, GAP_DATES, { cumulativeMethod: "arithmetic", calendarDense: true });
-    const days = calendarDaysInclusive(GAP_DATES);
-    expect(days).toBe(36);
-    expect(r.cagr).toBeCloseTo((sumOf(GAP_RETS) / days) * P, 12);
+  it("a composite's gap between two keys: +2% on two days, five days apart, is 4% over six calendar days", () => {
+    const rets = [0.02, 0.02];
+    const dates = ["2024-01-01", "2024-01-06"];
+    const missingSegments = [{ start: "2024-01-02", end: "2024-01-05" }];
+    const c = { cumulativeMethod: "arithmetic", missingSegments } as const;
+    expect(withConv(rets, dates, c).cagr).toBeCloseTo((0.04 / 6) * P, 12);
+    expect(withConv(rets, dates, { ...c, dayBasis: "active" }).cagr).toBeCloseTo((0.04 / 2) * P, 12);
+    // A listed gap day that kept its stored row (3 January, flat) is not counted twice.
+    const kept = withConv([0.02, 0, 0.02], ["2024-01-01", "2024-01-03", "2024-01-06"], c);
+    expect(kept.cagr).toBeCloseTo((0.04 / 6) * P, 12);
   });
 
-  it("calendarDense: a sparse series equals its twin with every missing day filled with 0.0 (gap-day invariance)", () => {
-    const dense = isoDays(calendarDaysInclusive(GAP_DATES));
-    const byDate = new Map(GAP_DATES.map((d, i) => [d, GAP_RETS[i]]));
-    const denseRets = dense.map((d) => byDate.get(d) ?? 0);
-    const c = { cumulativeMethod: "arithmetic", calendarDense: true } as const;
-    const sparse = withConv(GAP_RETS, GAP_DATES, c);
-    const twin = withConv(denseRets, dense, c);
-    expect(sparse.cagr).toBeCloseTo(twin.cagr, 14);
-    expect(sparse.cum_ret).toBeCloseTo(twin.cum_ret, 14);
-    expect(sparse.max_dd).toBeCloseTo(twin.max_dd, 14);
+  it("a drawdown runs on through the gap: one day down, four days without a key, one day down is six days", () => {
+    const rets = [0.01, -0.02, -0.01, 0.05];
+    const dates = ["2024-01-01", "2024-01-02", "2024-01-07", "2024-01-08"];
+    const missingSegments = [{ start: "2024-01-03", end: "2024-01-06" }];
+    expect(withConv(rets, dates, { missingSegments }).longest_dd).toBe(6);
+    expect(withConv(rets, dates, {}).longest_dd).toBe(2);
   });
 
-  it("not calendarDense (a single-key series): the sum over the OBSERVATION count times P", () => {
+  it("a single-key series: the sum over the OBSERVATION count times P", () => {
     const r = withConv(GAP_RETS, GAP_DATES, { cumulativeMethod: "arithmetic" });
     expect(r.cagr).toBeCloseTo((sumOf(GAP_RETS) / GAP_RETS.length) * P, 12);
   });

@@ -114,6 +114,11 @@ function buildComposite(
   const payload = buildFactsheetPayload(STRATEGY, rows, {
     benchmarkPrices,
     dataQuality: { composite: true },
+    missingSegments: dates.slice(1).flatMap((d, i) =>
+      Date.parse(d) - Date.parse(dates[i]) > DAY
+        ? [{ start: addDays(dates[i], 1), end: addDays(d, -1), kind: "gap" as const, days: (Date.parse(d) - Date.parse(dates[i])) / DAY - 1 }]
+        : [],
+    ),
     metricsByBasis: { cash_settlement: STORED_CASH },
     ...opts,
   } as BuildFactsheetOpts);
@@ -303,7 +308,7 @@ describe("an active-day-basis strategy's selected range excludes the zero days t
     expect(railRow("Returns", "Win Rate (days)")[1]).toBe(railPct(plain.win_rate));
     expect(railRow("Returns", "Profit Factor")[1]).toBe(railNum(plain.profit_factor));
 
-    const conv = { cumulativeMethod: "arithmetic", dayBasis: "active", calendarDense: true } as const;
+    const conv = { cumulativeMethod: "arithmetic", dayBasis: "active" } as const;
     const withConv = (compute as (...a: unknown[]) => ReturnType<typeof compute>)(
       slice,
       sliceDates,
@@ -319,10 +324,7 @@ describe("an active-day-basis strategy's selected range excludes the zero days t
 
 describe("a payload without conventions is unchanged (D-28)", () => {
   it("the same composite built WITHOUT conventions shows the geometric compute() of the slice in every windowed cell", async () => {
-    // GAPLESS (plan 169.1-06, D-32): on a gapped composite the engine's windowed
-    // Ann. Vol, Sharpe and Sortino are those of the zero-filled calendar series,
-    // pinned in basis-context.window-density.test.tsx; zero-filling a gapless
-    // series is the identity, so every cell here is compute() of the slice.
+    // The gapped case is pinned in basis-context.window-density.test.tsx.
     const payload = buildComposite({ gapped: false });
     const m = compute(
       payload.strategyReturns.slice(LO, HI + 1),

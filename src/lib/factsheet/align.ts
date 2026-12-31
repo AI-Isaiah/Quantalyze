@@ -43,6 +43,13 @@ export type CoveredAlignment = {
    * strategy leg of a correlation, both `through: null`) states `false` itself.
    */
   coveredToEnd: boolean;
+  /**
+   * Phase 309, composites only: the benchmark's own closes on days between two keys, one span per
+   * day, with its move since the last strategy date (null when an unusable close lies in the gap).
+   * No strategy row holds them, so its longest drawdown reads them here, and its 1y windows ask for
+   * as many returns as the strategy's.
+   */
+  gapCloses?: Array<{ start: string; end: string; move: number | null }>;
 };
 
 /**
@@ -72,6 +79,20 @@ const DAY_MS = 86_400_000;
 
 function utcDay(iso: string): number {
   return Math.round(Date.parse(`${iso}T00:00:00Z`) / DAY_MS);
+}
+
+/** Days of `gaps` (spans, inclusive both ends) strictly between two dates (Phase 309). */
+export function gapDaysBetween(
+  gaps: ReadonlyArray<{ start: string; end: string }> | undefined,
+  after: string,
+  before: string,
+): number {
+  let days = 0;
+  for (const g of gaps ?? []) {
+    if (g.end <= after || g.start >= before) continue;
+    days += Math.max(0, Math.min(utcDay(g.end), utcDay(before) - 1) - Math.max(utcDay(g.start), utcDay(after) + 1) + 1);
+  }
+  return days;
 }
 
 /** Weekday (0 = Sunday) of a UTC day number; day 0 (1970-01-01) is a Thursday. */
@@ -229,6 +250,11 @@ function lastAtOrBefore(xs: readonly string[], x: string): number {
  * strategy date k is unpaired. A covered day (inside the next return) is never listed, so
  * its interval stays paired. The engine applies the same rule. Only `paired` reads the list.
  *
+ * DAYS BETWEEN TWO KEYS (Phase 309): `gaps` are a composite's days no key covers. The next return
+ * does not span them either, so such an interval is never paired. It is never `oneDay` either:
+ * the benchmark's move over the whole gap is not one day's move. A listed day that has a strategy
+ * row is no gap, so the days are counted between adjacent rows.
+ *
  * ONE-DAY FLAG (`oneDay`, Phase 283 VROB-03, CONTEXT clarification 2026-12-09): whether a
  * series value may enter the benchmark's OWN per-day statistics. Decided once, here, from
  * the calendar handed in. On a seven-day calendar it is true when every point compounded
@@ -259,6 +285,7 @@ export function alignCoveredReturns(
   dates: readonly string[],
   calendar: WeekdayCalendar,
   tinyBaseDays: readonly string[] = [],
+  gaps?: ReadonlyArray<{ start: string; end: string }>,
 ): CoveredAlignment {
   const n = dates.length;
   const returns: Array<number | null> = new Array(n).fill(null);
@@ -293,13 +320,18 @@ export function alignCoveredReturns(
   let from = dates[0];
   let sessionIdx = closeSet.has(dates[0]) ? 0 : -1;
   const obsFrom: number[] = new Array(n).fill(0);
+  let gapOwed = 0;
+  const gapCloses: NonNullable<CoveredAlignment["gapCloses"]> = [];
   for (let k = 1; k < n; k++) {
     const prev = dates[k - 1];
     const cur = dates[k];
     if (through === null || cur > through) continue;
+    gapOwed += gapDaysBetween(gaps, prev, cur);
     if (!closeSet.has(cur)) continue;
     const owedFrom = from;
     from = cur;
+    const spansGap = gapOwed > 0;
+    gapOwed = 0;
     obsFrom[k] = sessionIdx + 1;
     sessionIdx = k;
     if (lastAtOrBefore(closeDates, prev) < 0) continue;
@@ -307,10 +339,16 @@ export function alignCoveredReturns(
     const base = closeDates[baseIdx];
     // A dropped date in (base, cur] means a corrupt close sits inside the move.
     const dIdx = lastAtOrBefore(dropped, cur);
-    if (dIdx >= 0 && dropped[dIdx] > base) continue;
-
+    const corrupt = dIdx >= 0 && dropped[dIdx] > base;
     const lo = lastAtOrBefore(pointDates, owedFrom) + 1;
     const hi = lastAtOrBefore(pointDates, cur);
+    for (let i = lo, level = 1; spansGap && i < hi; i++) {
+      const day = pointDates[i];
+      level *= 1 + points[i].value;
+      if (gaps?.some((g) => g.start <= day && day <= g.end)) gapCloses.push({ start: day, end: day, move: corrupt ? null : level - 1 });
+    }
+    if (corrupt) continue;
+
     const count = hi - lo + 1;
     if (count <= 0) continue;
     let value: number;
@@ -331,10 +369,10 @@ export function alignCoveredReturns(
         }
       }
     }
-    oneDay[k] = oneDayMove;
+    oneDay[k] = oneDayMove && !spansGap;
 
     if (!sevenDay) {
-      paired[k] = !tinyBaseDays.some((d) => d > owedFrom && d < cur);
+      paired[k] = !spansGap && !tinyBaseDays.some((d) => d > owedFrom && d < cur);
       continue;
     }
     if (!closeSet.has(prev)) continue;
@@ -342,13 +380,14 @@ export function alignCoveredReturns(
     let expected = 0;
     const last = utcDay(cur);
     for (let day = utcDay(prev) + 1; day <= last; day++) if (calendar[weekdayOfDay(day)]) expected++;
-    paired[k] = count === expected;
+    paired[k] = count === expected && !spansGap;
   }
 
   return {
     returns, paired, oneDay, through,
     coveredToEnd: !isPastCoverage(through, lastStrategyDate, calendar),
     ...(sevenDay ? {} : { obsFrom }),
+    ...(gapCloses.length > 0 ? { gapCloses } : {}),
   };
 }
 

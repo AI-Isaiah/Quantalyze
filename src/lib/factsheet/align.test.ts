@@ -115,6 +115,34 @@ describe("alignCoveredReturns", () => {
     expect(a.paired[1]).toBe(false);
   });
 
+  it("309: an interval holding a composite's days between two keys keeps its value and is NOT paired", () => {
+    const prices = ["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-04"].map((date, i) => ({ date, close: 100 + i }));
+    const dates = ["2024-01-01", "2024-01-04"];
+    const gap = [{ start: "2024-01-02", end: "2024-01-03" }];
+    const a = alignCoveredReturns(prices, [], dates, CALENDAR_7D, [], gap);
+    expect(a.returns[1]).toBeCloseTo(0.03, 12);
+    expect(a.paired[1]).toBe(false);
+    expect(a.oneDay[1]).toBe(false);
+    const noGap = alignCoveredReturns(prices, [], dates, CALENDAR_7D);
+    expect([noGap.paired[1], noGap.oneDay[1]]).toEqual([true, true]);
+    // The same on a Monday-to-Friday calendar, whose pairing has its own branch.
+    expect(alignCoveredReturns(prices, [], dates, COMPARATOR_CALENDARS.spx, [], gap).paired[1]).toBe(false);
+    expect(alignCoveredReturns(prices, [], dates, COMPARATOR_CALENDARS.spx).paired[1]).toBe(true);
+  });
+
+  it("309: a listed gap day that still has a row is no gap, on a Monday-to-Friday calendar too", () => {
+    // Fri 5 Jan to Tue 9 Jan with a row on every day; the spans list the weekend, whose rows were kept.
+    const dates = ["2024-01-05", "2024-01-06", "2024-01-07", "2024-01-08", "2024-01-09"];
+    const prices = ["2024-01-04", "2024-01-05", "2024-01-08", "2024-01-09"].map((date, i) => ({ date, close: 100 + i }));
+    const weekend = [{ start: "2024-01-06", end: "2024-01-07" }];
+    const spx = COMPARATOR_CALENDARS.spx;
+    expect(alignCoveredReturns(prices, [], dates, spx, [], weekend).paired).toEqual([true, false, false, true, true]);
+    // Sunday's row gone: Monday's return covers one day, the close moved over a day no key covers.
+    // Tuesday starts from Monday's close and is paired again.
+    const noSunday = dates.filter((d) => d !== "2024-01-07");
+    expect(alignCoveredReturns(prices, [], noSunday, spx, [], weekend).paired).toEqual([true, false, false, true]);
+  });
+
   it("review WR-02 / SFH-M-03: the calendar is BTC's seven days even when the window's only Saturday is missing", () => {
     // Weekday strategy Thu 2025-01-02, Fri 01-03, Mon 01-06, Tue 01-07. BTC closes daily
     // from 2025-01-01 with Saturday 01-04 missing, and the window holds no other Saturday.

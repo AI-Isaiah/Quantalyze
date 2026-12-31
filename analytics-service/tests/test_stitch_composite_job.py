@@ -1121,7 +1121,7 @@ async def test_cash_series_persists_before_done_scalar_write() -> None:
     # The persisted cash payload carries the schema-2 shape + the D1/LOW-2 conventions.
     cash_payload = fake.call_order[series_idx][2]["p_kinds"]["cash_settlement"]
     assert cash_payload["schema"] == 2
-    assert cash_payload["conventions"]["densify"] == "zero_fill"
+    assert cash_payload["conventions"]["densify"] == "sparse"
     assert cash_payload["conventions"]["benchmark"] == "BTC"
 
 
@@ -4911,7 +4911,7 @@ async def test_member_progress_fence_false_latches_off_and_logs_once(
 async def test_composite_mtm_routes_through_shared_derive_and_persists() -> None:
     """WIRING: an MTM-admitted composite derives its mark_to_market scalars via
     derive_basis_series (the MTM call — cash also routes through the helper now, so we
-    isolate the MTM call by the absence of the cash-only zero_fill bridge) with the
+    isolate the MTM call by its position, the second) with the
     stitched MTM series, benchmark_rets=None, and the composite conventions
     (√365 blend / simple / active) — and persists the SAME BasisSeriesResult via
     persist_basis_series(basis='mark_to_market'). Neuter (revert MTM to a bespoke
@@ -4949,13 +4949,9 @@ async def test_composite_mtm_routes_through_shared_derive_and_persists() -> None
         result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
     assert result.outcome == DispatchOutcome.DONE
     # Collapse #1: cash ALSO routes through derive_basis_series now, so the helper is
-    # called TWICE (cash then MTM). Isolate the MTM call — it's the one WITHOUT the
-    # cash-only densify_policy/scalar_returns zero_fill bridge.
-    mtm_derives = [
-        c for c in derive_spy.call_args_list if "densify_policy" not in c.kwargs
-    ]
-    assert len(mtm_derives) == 1, "MTM derive must be called exactly once"
-    _args, _kw = mtm_derives[0]
+    # called TWICE (cash then MTM).
+    assert len(derive_spy.call_args_list) == 2, "MTM derive must be called exactly once"
+    _args, _kw = derive_spy.call_args_list[1]
     assert isinstance(_args[0], pd.Series), "derive must receive the stitched MTM series"
     assert _args[1] is None, "benchmark_rets is None in this offline harness"
     assert _kw["periods_per_year"] == 365, "crypto/Deribit composite blends on √365"
@@ -5078,7 +5074,7 @@ async def test_composite_mtm_gated_heals_series_row() -> None:
 async def test_composite_mtm_helper_valueerror_permanent() -> None:
     """EXCEPTION PARITY: a ValueError from the shared helper still hits the EXISTING
     MTM ValueError arm → permanent _stamp_failed (unchanged stamp/DispatchResult). The
-    cash derive succeeds (it carries the zero_fill bridge); ONLY the MTM derive raises,
+    cash derive (the first call) succeeds; ONLY the MTM derive raises,
     isolating the MTM arm now that cash also routes through the helper. Neuter (drop
     the MTM except ValueError arm) → the ValueError escapes → reddens."""
     import services.basis_series as _bs
@@ -5095,9 +5091,12 @@ async def test_composite_mtm_helper_valueerror_permanent() -> None:
     )))
     _real_derive = _bs.derive_basis_series
 
+    _calls: list[int] = []
+
     def _derive_side(*a: Any, **k: Any) -> Any:
-        # Only the MTM call (no cash-only densify_policy bridge) raises.
-        if "densify_policy" not in k:
+        # Only the MTM call (the second; cash is the first) raises.
+        _calls.append(1)
+        if len(_calls) == 2:
             raise ValueError("interior chain-break")
         return _real_derive(*a, **k)
 
@@ -5909,7 +5908,7 @@ async def test_g252_honest_smoothed_derive_reinstates_a_member_guard_break(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture,
 ) -> None:
     """T-252-26: an interior member-guard NaN day in a SMOOTHED member series is
-    reinstated as a chain break (scalar input zero_fill, NaN surfaced as nan_dates), not
+    reinstated as a chain break (NaN kept in the scalar input and surfaced as nan_dates), not
     bridged with an invented flat 0.0 day. The break is what P4 reads, so the row is NOT
     promoted (smoothed_chain_broken). If this goes red a flat day is invented and a
     chain-broken series is promoted with no 'measured since' note."""
@@ -5920,7 +5919,7 @@ async def test_g252_honest_smoothed_derive_reinstates_a_member_guard_break(
     from services.basis_series import KIND_SMOOTHED_MTM
 
     smoothed_row = _g252_series_rpc(fake)[KIND_SMOOTHED_MTM]
-    assert smoothed_row["conventions"].get("densify") == "zero_fill"
+    assert smoothed_row["conventions"].get("densify") == "sparse"
     assert "2024-01-02" in smoothed_row["nan_dates"], "the guard day must be reinstated"
     headline = _headline_row(fake)
     assert headline is not None

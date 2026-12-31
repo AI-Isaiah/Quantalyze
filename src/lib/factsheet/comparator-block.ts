@@ -142,6 +142,7 @@ export function buildComparatorBlock(
   // one-day values only (per-day statistics). `compute` throws on an empty input.
   const levelSummary =
     coveredReturns.length > 0 ? compute(coveredReturns, coveredDates, 0, benchPeriodsPerYear) : null;
+  if (levelSummary && aligned.gapCloses) levelSummary.longest_dd = longestDdThroughGaps(coveredReturns, coveredDates, aligned.gapCloses);
   const daySummary =
     oneDayReturns.length > 0 ? compute(oneDayReturns, oneDayDates, 0, benchPeriodsPerYear) : null;
   // Phase 169.5 review WR-01: past coverage on the comparator's OWN calendar
@@ -278,7 +279,7 @@ export function buildComparatorBlock(
   let rolling1y: Pick<ComparatorBlock, "rollingVol1y" | "rollingSharpe1y" | "rollingSortino1y"> | undefined;
   if (rollCalendarDays != null) {
     // Phase 283 VROB-03: per-day statistics, so over the one-day values, on `oneDaySeries`.
-    const cal = rollingCalendarStats(oneDayReturns, oneDayDates, rollCalendarDays, benchPeriodsPerYear);
+    const cal = rollingCalendarStats(oneDayReturns, oneDayDates, rollCalendarDays, benchPeriodsPerYear, aligned.gapCloses);
     rolling1y = {
       rollingVol1y: scatterCovered(oneDaySeries, cal.vol),
       rollingSharpe1y: scatterCovered(oneDaySeries, cal.sharpe),
@@ -472,6 +473,30 @@ function rollingCorrOverPaired(
     out[i] = pearson(ws, wb);
   }
   return out;
+}
+
+/**
+ * Phase 309: the longest drawdown over the covered values and, between them, the benchmark's own
+ * closes on a composite's days between two keys. It moved on those days, so a recovery there ends
+ * a run (the strategy's own curve is level through them).
+ */
+function longestDdThroughGaps(returns: number[], dates: string[], gapCloses: NonNullable<CoveredAlignment["gapCloses"]>): number {
+  const all: number[] = [];
+  const allDates: string[] = [];
+  let g = 0;
+  returns.forEach((r, i) => {
+    let level = 1;
+    for (; g < gapCloses.length && gapCloses[g].start < dates[i]; g++) {
+      const { start, move } = gapCloses[g];
+      if (move === null) continue;
+      all.push((1 + move) / level - 1);
+      allDates.push(start);
+      level = 1 + move;
+    }
+    all.push((1 + r) / level - 1);
+    allDates.push(dates[i]);
+  });
+  return compute(all, allDates).longest_dd;
 }
 
 /** A plain array is its own coverage: null uncovered, non-null covered and paired. */

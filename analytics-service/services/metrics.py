@@ -1823,8 +1823,8 @@ def strategy_calendar_is_sparse(index: pd.DatetimeIndex) -> bool:
     series with NaN guard days is dense. An index of fewer than two dates is
     not sparse.
 
-    Broker and composite series are densified before compute, so in production
-    only user CSV series can be sparse (166.4 RESEARCH Q2, Q9). The read-only
+    Broker series are densified before compute, so in production only user CSV
+    series and a composite's gap or mark-covered days are sparse (Phase 309). The read-only
     SQL Phase 166.3 runs applies the same definition: consecutive
     ``csv_daily_returns.date`` values more than one day apart.
 
@@ -2042,6 +2042,7 @@ def compute_all_metrics(
     periods_per_year: int = DEFAULT_PERIODS_PER_YEAR,
     cumulative_method: str = "geometric",
     day_basis: str = "calendar",
+    gap_days: pd.DatetimeIndex | None = None,
     tiny_base_days: Collection[str] | None = None,
 ) -> MetricsResult:  # H-0729: in-module class, no forward-ref needed.
     """Compute all analytics from a daily returns series.
@@ -2092,6 +2093,13 @@ def compute_all_metrics(
       analytics_runner appends 2 more (exposure_series, turnover_series) before the
       atomic batch upsert via `upsert_strategy_analytics_series_batch` RPC.
 
+    ``gap_days`` (Phase 309, composites only): the days between two keys. They have no row in
+    `returns`, so no volatility, Sharpe or Sortino counts them. Three figures still need them: the
+    simple calendar-basis CAGR (its mean runs over calendar days), the drawdown duration (in days;
+    the stored curves keep a level point on each of them), and the benchmark pairing (the first
+    return after a gap covers one day, not BTC's move over the whole gap, so that day is unpaired).
+    Default None changes nothing.
+
     ``tiny_base_days`` (Phase 308; ISO days, default None changes nothing): the days the
     tiny-base rule left out of ``returns``. Only the benchmark pairing reads them.
 
@@ -2101,6 +2109,11 @@ def compute_all_metrics(
     """
     if len(returns) < 2:
         raise ValueError("Insufficient trade history. At least 2 trading days required.")
+
+    # No return covers a day between two keys either, so the pairing treats it like a tiny-base day.
+    unpaired_days = tiny_base_days
+    if gap_days is not None:
+        unpaired_days = [*(tiny_base_days or ()), *gap_days.strftime("%Y-%m-%d")]
 
     # Audit 2026-05-07 M-0693: fail-loud input-shape precondition (Rule 12).
     # The body below assumes a DatetimeIndex (returns.index[-1].replace(day=1),
@@ -2243,6 +2256,12 @@ def compute_all_metrics(
     # No-op for normal data (every value > -1), so golden/parity fixtures are
     # unaffected.
     returns_for_chart = returns.fillna(0).clip(lower=_LOG_RETURN_FLOOR)
+    if gap_days is not None:
+        # The stored curve stays level through the days between two keys, a point a day: a blend
+        # of strategies reads its daily returns from it, and money that no key traded earned 0%.
+        returns_for_chart = returns_for_chart.reindex(
+            returns_for_chart.index.union(gap_days), fill_value=0.0
+        )
 
     # Core metrics (safe_float handles NaN/Inf from quantstats)
     # NEW-C02-05 / DQ-03 (§6.2): the headline cumulative_return NO LONGER bridges
@@ -2299,6 +2318,8 @@ def compute_all_metrics(
             if len(_cagr_basis) >= 1
             else _safe_float(float("nan"))
         )
+        if cagr is not None and gap_days is not None and day_basis != "active":
+            cagr *= len(_cagr_basis) / (len(_cagr_basis) + len(gap_days))
         if cagr is not None:
             _cagr_start_iso = _cagr_basis.index[0].strftime("%Y-%m-%d")
             _cagr_end_iso = _cagr_basis.index[-1].strftime("%Y-%m-%d")
@@ -2531,6 +2552,11 @@ def compute_all_metrics(
         else _safe_float(float("nan"))
     )
 
+    if gap_days is not None:
+        # An underwater run goes on through the days between two keys.
+        headline_dd_series = headline_dd_series.reindex(
+            headline_dd_series.index.union(gap_days)
+        ).ffill()
     dd_duration = None if _headline_too_short else _max_dd_duration(headline_dd_series)
 
     # Monthly returns (computed once, reused for grid + best/worst + VaR)
@@ -2575,9 +2601,11 @@ def compute_all_metrics(
     # are untouched). Sharpe rides `_rolling_basis` and volatility / Sortino ride
     # `returns`, exactly as the row windows do (`sharpe_30d` vs the sibling kinds).
     _sharpe_1y = _rolling_calendar_stats(
-        _rolling_basis, ROLLING_1Y_WINDOW_DAYS, periods_per_year
+        _rolling_basis, ROLLING_1Y_WINDOW_DAYS, periods_per_year, gap_days
     )["sharpe"]
-    _vol_sortino_1y = _rolling_calendar_stats(returns, ROLLING_1Y_WINDOW_DAYS, periods_per_year)
+    _vol_sortino_1y = _rolling_calendar_stats(
+        returns, ROLLING_1Y_WINDOW_DAYS, periods_per_year, gap_days
+    )
     rolling["volatility_1y"] = _finalize_rolling_calendar(
         _vol_sortino_1y["vol"], ROLLING_1Y_WINDOW_DAYS
     )
@@ -3053,7 +3081,7 @@ def compute_all_metrics(
             # Phase 308: the scalars read the pairs of the headline span; the
             # rolling correlation is a chart and keeps the whole record.
             aligned_returns, aligned_benchmark = _benchmark_pair(
-                returns, benchmark_returns, tiny_base_days, _benchmark_since
+                returns, benchmark_returns, unpaired_days, _benchmark_since
             )
             if len(aligned_returns) > 1:
                 # Phase 166 (D-05, D-15): alpha/beta are the inline mirror
@@ -3093,7 +3121,7 @@ def compute_all_metrics(
             whole_returns, whole_benchmark = (
                 (aligned_returns, aligned_benchmark)
                 if _benchmark_since is None
-                else _benchmark_pair(returns, benchmark_returns, tiny_base_days)
+                else _benchmark_pair(returns, benchmark_returns, unpaired_days)
             )
             if len(whole_returns) >= 90:
                 metrics_json["btc_rolling_correlation_90d"] = _rolling_correlation(whole_returns, whole_benchmark, 90)
@@ -3155,7 +3183,7 @@ def compute_all_metrics(
     # Plan 12-04. compute_qstats_scalars uses try/except per scalar so a
     # single qs failure can't take down the whole metrics computation.
     qstats_scalars = compute_qstats_scalars(
-        returns, benchmark_returns, tiny_base_days, _benchmark_since
+        returns, benchmark_returns, unpaired_days, _benchmark_since
     )
     metrics_json.update(qstats_scalars)
 
@@ -3190,7 +3218,7 @@ def compute_all_metrics(
     # H-0711: compute rolling alpha + beta from ONE _rolling_greeks pass.
     if has_benchmark:
         rolling_alpha_series, rolling_beta_series = _rolling_alpha_beta(
-            returns, benchmark_returns, 90, tiny_base_days
+            returns, benchmark_returns, 90, unpaired_days
         )
     else:
         rolling_alpha_series, rolling_beta_series = [], []
@@ -3845,7 +3873,10 @@ def _rolling_volatility(
 
 
 def _rolling_calendar_stats(
-    returns: pd.Series, window_days: int, periods_per_year: int
+    returns: pd.Series,
+    window_days: int,
+    periods_per_year: int,
+    gap_days: pd.DatetimeIndex | None = None,
 ) -> dict[str, pd.Series]:
     """Rolling annualized volatility, Sharpe and Sortino over a CALENDAR window (194 D-14).
 
@@ -3865,6 +3896,10 @@ def _rolling_calendar_stats(
     deviation reads exactly 0 for volatility, as the TS twin's ``dispersion`` does.
     TS twin: ``rollingCalendarStats`` in src/lib/factsheet/rolling.ts; both are proven
     equal on tests/fixtures/rolling_1y_vectors.json.
+
+    ``gap_days`` (Phase 309) are a composite's days between two keys. A window that holds one
+    of them is NaN below ``MIN_ANNUALIZATION_OBS`` returns: after a gap of a year it would
+    hold a handful.
     """
     roll = returns.rolling(f"{window_days}D")
     mean = roll.mean()
@@ -3887,6 +3922,15 @@ def _rolling_calendar_stats(
         warm = returns.index >= first_full
         for key in out:
             out[key] = out[key].where(warm)
+    if gap_days is not None and len(gap_days) > 0:
+        days = returns.index.union(gap_days)
+        gaps_held = (
+            pd.Series(days.isin(gap_days).astype("float64"), index=days)
+            .rolling(f"{window_days}D").sum().reindex(returns.index)
+        )
+        thin = (gaps_held > 0) & (count < MIN_ANNUALIZATION_OBS)
+        for key in out:
+            out[key] = out[key].mask(thin)
     return out
 
 

@@ -10,20 +10,14 @@ import { FactsheetBody } from "./FactsheetView";
 import { pct, pctSigned, ratio as num } from "./format";
 
 /**
- * Phase 169.1 plan 06 (SC10, D-27, D-32, D-36) — a gapped composite's selected
- * range shows the ENGINE's Ann. Vol, Sharpe and Sortino.
+ * Phase 309 (first pinned the other way by 169.1 plan 06, D-32): a gapped composite's
+ * selected range shows the ENGINE's Ann. Vol, Sharpe and Sortino, and the engine runs them
+ * over the stored rows. A day between two keys has no row and is not a 0% day, as the wizard
+ * tells the owner.
  *
- * The engine computes a composite's headline risk statistics over the series
- * `run_stitch_composite_job` hands `compute_all_metrics`: `gap_fill_daily_returns`
- * of the stitched series (densify_policy "zero_fill"), every calendar day from
- * the first to the last, an absent day as 0.0. Until this plan the browser ran
- * them over the PRESENT days, so on a composite with interior gaps a selected
- * range's three risk cells disagreed with the engine's figure for the same days.
- *
- * The truth here is `compute()` with NO conventions over a zero-filled twin built
- * in this file, never the helper under test. The fixture is chosen so the
- * zero-filled and the present-day figures differ at the strip's precision, and
- * each case asserts both.
+ * The truth here is `compute()` with NO conventions over the slice's own days. The twin with
+ * a 0.0 on every absent day is built in this file as the WRONG answer: the fixture is chosen
+ * so the two differ at the strip's precision, and each case asserts both.
  *
  * Harness and fixture copied from `basis-context.window-arithmetic.test.tsx`
  * (plan 169.1-03): the REAL FactsheetBody inside the REAL FactsheetProvider, the
@@ -86,6 +80,13 @@ const DATES = (() => {
 /** 30 zero-return days, all inside the window (105, 111, ..., 279), for the active case. */
 const ZERO_AT = new Set(Array.from({ length: 30 }, (_, k) => 105 + 6 * k));
 
+/** The gap spans a stored composite carries. */
+const MISSING = DATES.slice(1).flatMap((d, i) =>
+    Date.parse(d) - Date.parse(DATES[i]) > DAY
+      ? [{ start: addDays(DATES[i], 1), end: addDays(d, -1), kind: "gap" as const, days: (Date.parse(d) - Date.parse(DATES[i])) / DAY - 1 }]
+      : [],
+  );
+
 function build(
   { composite = true, zeros = false }: { composite?: boolean; zeros?: boolean },
   opts: Partial<BuildFactsheetOpts> = {},
@@ -105,7 +106,9 @@ function build(
   // windowed cells are what this file reads.
   const payload = buildFactsheetPayload(STRATEGY, rows, {
     benchmarkPrices,
-    ...(composite ? { dataQuality: { composite: true } } : {}),
+    ...(composite
+      ? { dataQuality: { composite: true }, missingSegments: MISSING }
+      : {}),
     ...opts,
   } as BuildFactsheetOpts);
   if (!payload) throw new Error("fixture must build a payload");
@@ -179,24 +182,22 @@ function expectAllThreeDiffer(a: Risk, b: Risk) {
 
 const sum = (xs: number[]) => xs.reduce((a, x) => a + x, 0);
 
-describe("a gapped composite's selected range: Ann. Vol, Sharpe and Sortino over the zero-filled calendar series, as the engine computes them (D-32, D-27)", () => {
+describe("a gapped composite's selected range: Ann. Vol, Sharpe and Sortino over the days a key traded, as the engine computes them (309, D-27)", () => {
   for (const method of ["geometric", "arithmetic"] as const) {
-    it(`calendar basis, ${method}: the three cells are compute() of the slice's zero-filled twin, not of its present days`, async () => {
+    it(`calendar basis, ${method}: the three cells are compute() of the slice's own days, not of its zero-filled twin`, async () => {
       const payload = build({}, { cumulativeMethod: method });
       const twin = zeroFilledTwin(payload);
       expect(twin.rets.length).toBe(220); // 200 present + 20 absent days
-      const engine = riskText(compute(twin.rets, twin.dates, 0, payload.periodsPerYear!));
+      const zeroFilled = riskText(compute(twin.rets, twin.dates, 0, payload.periodsPerYear!));
       const slice = payload.strategyReturns.slice(LO, HI + 1);
       const presentDays = riskText(compute(slice, payload.dates.slice(LO, HI + 1), 0, payload.periodsPerYear!));
-      expectAllThreeDiffer(engine, presentDays);
+      expectAllThreeDiffer(zeroFilled, presentDays);
 
       mount(payload);
       await click("zoom");
       const cells = stripCells();
-      expect(riskCells(cells)).toEqual(engine);
+      expect(riskCells(cells)).toEqual(presentDays);
       if (method === "geometric") {
-        // The density moves ONLY the three risk cells (D-36): the compounded
-        // figures stay compute() of the present-day slice.
         const m = compute(slice, payload.dates.slice(LO, HI + 1), 0, payload.periodsPerYear!);
         expect(cells["Cum. Return"]).toBe(pctSigned(m.cum_ret, 1));
         expect(cells.CAGR).toBe(pctSigned(m.cagr, 1));
@@ -219,15 +220,12 @@ describe("a gapped composite's selected range: Ann. Vol, Sharpe and Sortino over
     expect(riskCells(ari)).toEqual(riskCells(geo));
 
     const payload = build({}, { cumulativeMethod: "arithmetic" });
-    const twin = zeroFilledTwin(payload);
     const slice = payload.strategyReturns.slice(LO, HI + 1);
-    const cagr = (sum(slice) / twin.rets.length) * payload.periodsPerYear!;
-    // 14b's value equals the zero-filled twin's mean times periodsPerYear.
-    expect(cagr).toBeCloseTo((sum(twin.rets) / twin.rets.length) * payload.periodsPerYear!, 15);
+    const cagr = (sum(slice) / zeroFilledTwin(payload).rets.length) * payload.periodsPerYear!;
     expect(ari.CAGR).toBe(pctSigned(cagr, 1));
   });
 
-  it("active basis: the three cells are compute() of the slice's non-zero returns (a filled 0.0 day is excluded anyway), unchanged from plan 169.1-03", async () => {
+  it("active basis: the three cells are compute() of the slice's non-zero returns", async () => {
     const payload = build({ zeros: true }, { cumulativeMethod: "arithmetic", dayBasis: "active" } as Partial<BuildFactsheetOpts>);
     const slice = payload.strategyReturns.slice(LO, HI + 1);
     const sliceDates = payload.dates.slice(LO, HI + 1);
@@ -239,7 +237,7 @@ describe("a gapped composite's selected range: Ann. Vol, Sharpe and Sortino over
     expect(riskCells(stripCells())).toEqual(riskText(active));
   });
 
-  it("a single-key payload with the same gaps: the three cells are compute() of the present-day slice (the single-key engine does not zero-fill)", async () => {
+  it("a single-key payload with the same gaps: the three cells are compute() of the present-day slice too", async () => {
     const payload = build({ composite: false });
     const presentDays = riskText(
       compute(payload.strategyReturns.slice(LO, HI + 1), payload.dates.slice(LO, HI + 1), 0, payload.periodsPerYear!),

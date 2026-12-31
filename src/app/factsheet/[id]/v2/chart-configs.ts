@@ -398,7 +398,7 @@ export function resolveSeries(
         // the mask is all false (the line draws exactly as before).
         ...(cfg.bridgeBasisExcludedDays
           ? {
-              bridgeAt: metricsBasisSeries(payload.strategyReturns, payload.dates, {
+              bridgeAt: metricsBasisSeries(payload.strategyReturns, {
                 dayBasis: payload.dayBasis,
               }).positions.map((pos) => pos === null),
             }

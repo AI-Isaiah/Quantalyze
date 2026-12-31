@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
 import { buildFactsheetPayload } from "./build-payload";
 import type { BuildFactsheetOpts } from "./build-payload";
-import { compute } from "./compute";
 import { rollingSharpe, rollingSortino, rollingVol } from "./rolling";
 import type { DailyReturn, FactsheetPayload } from "./types";
+import { windowView } from "@/app/factsheet/[id]/v2/basis-context";
 
 /**
  * Phase 169.1 plan 06 (D-33, D-39, D-36) — the rolling statistics run over the
@@ -11,14 +11,10 @@ import type { DailyReturn, FactsheetPayload } from "./types";
  *
  * `compute_all_metrics` computes its rolling Sharpe on
  * `_rolling_basis = stat_returns if day_basis == "active" else returns`, and its
- * rolling volatility and rolling Sortino on `returns`. For a composite, `returns`
- * is `gap_fill_daily_returns` of the stitched series: every calendar day, an
- * absent day 0.0. Until this plan the browser ran all three over every present
- * day, so:
- *   - under the active basis the rolling Sharpe was diluted by the zero days the
- *     headline Sharpe excludes, and the two disagreed at a full-length window;
- *   - on a gapped calendar composite all three ran over the present days, not the
- *     zero-filled series (D-33's reported residual, closed by D-39).
+ * rolling volatility and rolling Sortino on `returns`, the stored rows. Until this
+ * plan the browser ran all three over every present day, so under the active basis
+ * the rolling Sharpe was diluted by the zero days the headline Sharpe excludes, and
+ * the two disagreed at a full-length window.
  *
  * Every expected value is computed here from the rolling functions and from
  * `compute()` with NO conventions over a series built in this file, never from
@@ -66,19 +62,6 @@ function gappedRows(): DailyReturn[] {
   return out;
 }
 
-/** The zero-filled calendar twin and each present day's offset in it, built independently of compute.ts. */
-function zeroFill(p: FactsheetPayload): { rets: number[]; dates: string[]; offsetOf: number[] } {
-  const byDate = new Map(p.dates.map((d, i) => [d, p.strategyReturns[i]]));
-  const rets: number[] = [];
-  const dates: string[] = [];
-  for (let d = p.dates[0]; d <= p.dates[p.dates.length - 1]; d = addDays(d, 1)) {
-    dates.push(d);
-    rets.push(byDate.get(d) ?? 0);
-  }
-  const offsetOf = p.dates.map((d) => dates.indexOf(d));
-  return { rets, dates, offsetOf };
-}
-
 const relClose = (a: number, b: number, tol = 1e-12) => Math.abs(a - b) <= tol * Math.max(1, Math.abs(b));
 
 describe("the rolling Sharpe runs on the headline's day basis (D-33)", () => {
@@ -98,87 +81,6 @@ describe("the rolling Sharpe runs on the headline's day basis (D-33)", () => {
     p.strategyReturns.forEach((r, i) => {
       if (r === 0) expect(p.strategyRollingSharpe[i], `day ${i}`).toBeNull();
     });
-  });
-
-  it("calendar composite with interior gaps: at the last date it is compute()'s Sharpe of the last `window` days of the zero-filled series; warm-up counts calendar days", () => {
-    const p = build(gappedRows(), { dataQuality: { composite: true } } as Partial<BuildFactsheetOpts>);
-    const w = p.rollingWindow.window;
-    expect(w).toBe(126);
-    const z = zeroFill(p);
-    expect(z.rets.length).toBe(220);
-    expect(p.strategyRollingSharpe.length).toBe(p.dates.length);
-
-    const want = compute(z.rets.slice(-w), z.dates.slice(-w), 0, p.periodsPerYear!).sharpe;
-    const last = p.strategyRollingSharpe[p.dates.length - 1] as number;
-    expect(relClose(last, want), `${last} vs ${want}`).toBe(true);
-
-    // The last present day whose calendar offset is inside the warm-up (< w - 1) is null.
-    const inWarmup = z.offsetOf.map((o, i) => (o < w - 1 ? i : -1)).filter((i) => i >= 0);
-    expect(inWarmup.length).toBeGreaterThan(0);
-    for (const i of inWarmup) expect(p.strategyRollingSharpe[i], `day ${i}`).toBeNull();
-  });
-});
-
-describe("a gapped calendar composite's rolling volatility and Sortino run over the zero-filled series (D-39)", () => {
-  it("at the last date each equals the rolling function over the zero-filled series, and differs from its value over the present days", () => {
-    const p = build(gappedRows(), { dataQuality: { composite: true } } as Partial<BuildFactsheetOpts>);
-    const w = p.rollingWindow.window;
-    const ppy = p.periodsPerYear!;
-    const z = zeroFill(p);
-    const lastOff = z.rets.length - 1;
-    const lastIdx = p.dates.length - 1;
-
-    for (const [name, fn, got] of [
-      ["rollingVol", rollingVol, p.strategyRollingVol],
-      ["rollingSortino", rollingSortino, p.strategyRollingSortino],
-    ] as const) {
-      expect(got.length, name).toBe(p.dates.length);
-      const engine = fn(z.rets, w, ppy)[lastOff] as number;
-      const presentDays = fn(p.strategyReturns, w, ppy)[lastIdx] as number;
-      expect(Number.isFinite(engine) && Number.isFinite(presentDays), name).toBe(true);
-      expect(relClose(engine, presentDays, 1e-6), `${name}: the fixture must tell the two apart`).toBe(false);
-      expect(relClose(got[lastIdx] as number, engine), `${name}: ${got[lastIdx]} vs ${engine}`).toBe(true);
-
-      for (let i = 0; i < p.dates.length; i++) {
-        if (z.offsetOf[i] < w - 1) expect(got[i], `${name} day ${i}`).toBeNull();
-      }
-    }
-  });
-});
-
-describe("an ACTIVE-day-basis gapped composite's rolling volatility and Sortino still run over the zero-filled series (169.1 review MD-02)", () => {
-  // The engine rolls vol and Sortino on `returns`, which for a composite is the
-  // gap-filled calendar series under EVERY day basis; the day basis moves only
-  // `_rolling_basis`, the rolling Sharpe. Before MD-02 the active arm rolled vol
-  // and Sortino over the present days, so this composite's rolling charts and
-  // the Rolling Metrics table disagreed with the engine at full history.
-  it("at the last date each equals the rolling function over the zero-filled twin and differs from its present-days value; the rolling Sharpe stays on the active days", () => {
-    const p = build(gappedRows(), { dataQuality: { composite: true }, dayBasis: "active" } as Partial<BuildFactsheetOpts>);
-    expect(p.dayBasis).toBe("active");
-    const w = p.rollingWindow.window;
-    const ppy = p.periodsPerYear!;
-    const z = zeroFill(p);
-    const lastOff = z.rets.length - 1;
-    const lastIdx = p.dates.length - 1;
-
-    for (const [name, fn, got] of [
-      ["rollingVol", rollingVol, p.strategyRollingVol],
-      ["rollingSortino", rollingSortino, p.strategyRollingSortino],
-    ] as const) {
-      expect(got.length, name).toBe(p.dates.length);
-      const engine = fn(z.rets, w, ppy)[lastOff] as number;
-      const presentDays = fn(p.strategyReturns, w, ppy)[lastIdx] as number;
-      expect(Number.isFinite(engine) && Number.isFinite(presentDays), name).toBe(true);
-      expect(relClose(engine, presentDays, 1e-6), `${name}: the fixture must tell the two apart`).toBe(false);
-      expect(relClose(got[lastIdx] as number, engine), `${name}: ${got[lastIdx]} vs ${engine}`).toBe(true);
-    }
-
-    // The day basis still moves the rolling Sharpe: the active days (here every
-    // present day is non-zero), never the zero-filled series.
-    const active = p.strategyReturns.filter((r) => r !== 0);
-    expect(active.length).toBe(p.strategyReturns.length);
-    const wantSharpe = rollingSharpe(active, w, ppy)[active.length - 1] as number;
-    expect(relClose(p.strategyRollingSharpe[lastIdx] as number, wantSharpe)).toBe(true);
   });
 });
 
@@ -201,7 +103,10 @@ describe("where the engine's `returns` is every given day, the rolling statistic
     same(build(dailyRows(200, (i) => i % 5 === 0)), ["vol", "sharpe", "sortino"]);
   });
 
-  it("a single-key payload with interior gaps (no dataQuality.composite): all three over the present days (the single-key engine does not zero-fill)", () => {
+  it("interior gaps, a composite's and a single key's alike: all three over the days that have a return (309: a day between two keys is not a 0% day)", () => {
+    const composite = { dataQuality: { composite: true } } as Partial<BuildFactsheetOpts>;
+    same(build(gappedRows(), composite), ["vol", "sharpe", "sortino"]);
+    same(build(gappedRows(), { ...composite, dayBasis: "active" } as Partial<BuildFactsheetOpts>), ["vol", "sortino"]);
     same(build(gappedRows()), ["vol", "sharpe", "sortino"]);
   });
 });
@@ -221,5 +126,84 @@ describe("a basis series shorter than the picked window (recorded behaviour, D-3
     });
     expect(p.strategyRollingSharpe.length).toBe(140);
     expect(p.strategyRollingSharpe.every((v) => v === null)).toBe(true);
+  });
+});
+
+/**
+ * Phase 309 — the wizard says of a gap between two keys: "Your composite shows this as a break,
+ * not zero returns." By hand, returns +2%, -1%, +2%, -1% with seven days between the keys: mean
+ * 0.005, sample variance 4 * 0.015^2 / 3 = 0.0003, so volatility = sqrt(0.0003 * 365) = 0.330908
+ * and Sharpe = 1.825 / 0.330908 = 5.515131; downside = sqrt(0.0002 / 4 * 365), so Sortino =
+ * 13.509256. `test_composite_headline_parity.py` pins the same numbers on the stored row. With
+ * seven 0% days added the volatility would read 0.187544.
+ */
+describe("a composite's days between two keys are not zero returns (309)", () => {
+  it("volatility, Sharpe and Sortino run over the four days a key traded", () => {
+    const rows = [
+      { date: "2024-01-01", value: 0.02 },
+      { date: "2024-01-02", value: -0.01 },
+      { date: "2024-01-10", value: 0.02 },
+      { date: "2024-01-11", value: -0.01 },
+    ];
+    const p = build(rows, {
+      dataQuality: { composite: true },
+      missingSegments: [{ start: "2024-01-03", end: "2024-01-09", days: 7, kind: "gap" }],
+    } as Partial<BuildFactsheetOpts>);
+    expect(p.periodsPerYear).toBe(365);
+    for (const m of [p.strategyMetrics, windowView(p, 0, 3).strategyMetrics]) {
+      expect(m.ann_vol).toBeCloseTo(0.330908, 6);
+      expect(m.sharpe).toBeCloseTo(5.515131, 5);
+      expect(m.sortino).toBeCloseTo(13.509256, 5);
+      // Down on 2 January, back up on the 10th.
+      expect(m.longest_dd).toBe(8);
+    }
+  });
+
+  it("the 1y lines start again 60 returns after a gap of a year, on a composite only", () => {
+    const rows = [
+      ...dailyRows(396),
+      ...Array.from({ length: 70 }, (_, i) => ({ date: addDays(START, 766 + i), value: value(i) })),
+    ];
+    const gap = { start: addDays(START, 396), end: addDays(START, 765), days: 370, kind: "gap" as const };
+    const lines = (dataQuality?: { composite: true }) => {
+      const p = build(rows, { ...(dataQuality ? { dataQuality } : {}), missingSegments: [gap] } as Partial<BuildFactsheetOpts>);
+      return [p.strategyRollingVol1y!, p.strategyRollingSharpe1y!, p.strategyRollingSortino1y!];
+    };
+    for (const line of lines({ composite: true })) {
+      expect(line[395]).not.toBeNull();
+      expect(line.slice(396, 455).every((v) => v === null)).toBe(true);
+      expect(line[455]).not.toBeNull();
+    }
+    for (const line of lines()) expect(line[430]).not.toBeNull();
+  });
+
+  it("no 1y window is offered when a gap leaves no day with 60 returns in its year", () => {
+    const rows = [
+      ...dailyRows(30),
+      ...Array.from({ length: 32 }, (_, i) => ({ date: addDays(START, 366 + i), value: value(i) })),
+    ];
+    const missingSegments = [{ start: addDays(START, 30), end: addDays(START, 365), days: 336, kind: "gap" as const }];
+    const p = build(rows, { dataQuality: { composite: true }, missingSegments } as Partial<BuildFactsheetOpts>);
+    expect([p.rollingWindow1y, p.strategyRollingVol1y, p.strategyRollingSharpe1y, p.strategyRollingSortino1y]).toEqual([null, null, null, null]);
+    // A single key keeps the window it had.
+    expect(build(rows, { missingSegments } as Partial<BuildFactsheetOpts>).rollingWindow1y).not.toBeNull();
+  });
+
+  it("a single key's own missing days are chart markers only: no figure moves", () => {
+    const rows = gappedRows();
+    const gapSpans = rows.slice(1).flatMap((r, i) =>
+      r.date > addDays(rows[i].date, 1) ? [{ start: addDays(rows[i].date, 1), end: addDays(r.date, -1) }] : [],
+    );
+    expect(gapSpans.length).toBe(20);
+    const bundle = (spans: typeof gapSpans, rest: object = {}) =>
+      build(rows, { mtmSeries: { dailyReturns: rows, gapSpans: spans }, ...rest } as Partial<BuildFactsheetOpts>)
+        .seriesByBasis!.mark_to_market!;
+    const marked = bundle(gapSpans);
+    const plain = bundle([]);
+    expect(marked.strategyMetrics).toEqual(plain.strategyMetrics);
+    expect(marked.comparators).toEqual(plain.comparators);
+    // The same spans on a composite do count.
+    const composite = bundle(gapSpans, { dataQuality: { composite: true } });
+    expect(composite.strategyMetrics.longest_dd).toBeGreaterThan(plain.strategyMetrics.longest_dd);
   });
 });

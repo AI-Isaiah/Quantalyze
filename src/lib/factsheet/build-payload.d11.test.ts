@@ -275,7 +275,7 @@ describe("the 1y series ride the same day basis as the row windows", () => {
     expect(p.strategyRollingSharpe1y!.some((v) => v !== null)).toBe(true);
   });
 
-  it("calendar composite with interior gaps: all three run over the zero-filled calendar series", () => {
+  it("calendar composite with interior gaps: all three run over the days that have a return (309)", () => {
     // 400 present days with one calendar day absent before every 40th observation.
     const rows: DailyReturn[] = [];
     let offset = 0;
@@ -284,18 +284,10 @@ describe("the 1y series ride the same day basis as the row windows", () => {
       rows.push({ date: addDays(START, i + offset), value: value(i) });
     }
     const p = build(rows, { observations: 400, rest: { dataQuality: { composite: true } } as Partial<BuildFactsheetOpts> });
-    const byDate = new Map(rows.map((r) => [r.date, r.value]));
-    const zr: number[] = [];
-    const zd: string[] = [];
-    for (let d = rows[0].date; d <= rows[rows.length - 1].date; d = addDays(d, 1)) {
-      zd.push(d);
-      zr.push(byDate.get(d) ?? 0);
-    }
-    const want = rollingCalendarStats(zr, zd, 365, 365);
-    const at = (arr: Array<number | null>) => rows.map((r) => arr[zd.indexOf(r.date)]);
-    expect(p.strategyRollingVol1y).toEqual(at(want.vol));
-    expect(p.strategyRollingSharpe1y).toEqual(at(want.sharpe));
-    expect(p.strategyRollingSortino1y).toEqual(at(want.sortino));
+    const want = rollingCalendarStats(rows.map((r) => r.value), rows.map((r) => r.date), 365, 365);
+    expect(p.strategyRollingVol1y).toEqual(want.vol);
+    expect(p.strategyRollingSharpe1y).toEqual(want.sharpe);
+    expect(p.strategyRollingSortino1y).toEqual(want.sortino);
     expect(p.strategyRollingVol1y!.some((v) => v !== null)).toBe(true);
   });
 });

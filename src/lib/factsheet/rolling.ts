@@ -17,7 +17,8 @@
 
 import type { RollWindowPick } from "./types";
 import { SD_DDOF } from "@/lib/figure-conventions";
-import { ONE_YEAR_DAYS, coveredDays, spanDays } from "@/lib/figure-gate";
+import { MIN_ANNUALIZATION_OBS, ONE_YEAR_DAYS, coveredDays, spanDays } from "@/lib/figure-gate";
+import { gapDaysBetween } from "./align";
 import { mean } from "@/lib/portfolio-math-utils";
 import { beta, dispersion, sharpe } from "@/lib/return-stats";
 
@@ -163,12 +164,16 @@ export const ROLL_WINDOW_1Y_DAYS = ONE_YEAR_DAYS;
  * read the same sd on the same returns (A-194-D14-02, closed by Phase 236). Sharpe is null
  * where the standard deviation does not clear the residue floor; Sortino is null where no
  * return is below 0 (MAR).
+ *
+ * Phase 309: `gaps` are a composite's days between two keys. A window that holds one of them has no
+ * point below `MIN_ANNUALIZATION_OBS` returns: after a gap of a year it would hold a handful.
  */
 export function rollingCalendarStats(
   rets: number[],
   dates: string[],
   windowDays: number,
   periodsPerYear: number,
+  gaps?: ReadonlyArray<{ start: string; end: string }>,
 ): {
   vol: Array<number | null>;
   sharpe: Array<number | null>;
@@ -192,6 +197,10 @@ export function rollingCalendarStats(
     if (!Number.isFinite(spanDays(dates[start], dates[i]))) continue;
     const w = rets.slice(start, i + 1).filter(Number.isFinite);
     if (w.length < 2) continue;
+    if (gaps && w.length < MIN_ANNUALIZATION_OBS) {
+      const before = new Date(Date.parse(dates[i]) - windowDays * 86_400_000).toISOString().slice(0, 10);
+      if (gapDaysBetween(gaps, before, dates[i]) > 0) continue;
+    }
     const { sd } = dispersion(w, SD_DDOF);
     vol[i] = sd * sqrtN;
     sharpeOut[i] = sharpe(w, { periodsPerYear, ddof: SD_DDOF });

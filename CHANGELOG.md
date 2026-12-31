@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.133.162.174] - 2026-12-31 — Phase 309 FLOWCARRY: a day without data between two keys of a strategy is missing, not 0%
+
+A strategy joined from several exchange keys can have days on which no key traded. Each of them counted as a day with a 0% return, which made the record look calmer than it was.
+
+### Changed
+- **Such a day is no return.** Volatility, Sharpe, Sortino, the rolling figures and the resampled ranges leave it out, in the engine and on the factsheet. The simple yearly return and the longest drawdown still count it as a calendar day, and the stored curve stays level through it.
+- **The first return after such a gap is not compared with a benchmark.** It covers one day, and the benchmark's move covers the whole gap.
+- **A one-year line needs 60 returns after such a gap.** The year before a day can lie mostly in the gap; the line starts again once 60 returns are in it, for the strategy and the benchmark beside it. With no such day, no one-year view is offered.
+- **The benchmark's longest drawdown reads its own closes in the gap**, so a recovery or a fall there counts.
+- **A day on a nearly empty account is no such gap.** It lies inside a key's own period, so no figure counts it. The factsheet counted it as 0% before.
+
+### Notes
+- Single-key strategies do not change, and no MT5 figure moves. A joined strategy's stored figures change at its next stitch, its headline volatility, Sharpe and Sortino included when the gap lies in the headline period; its factsheet changes with the deploy (cache key v41 → v42).
+- A portfolio or scenario that holds such a strategy still counts those days as 0%, because the money lay idle there.
+
 ## [0.133.162.173] - 2026-12-31 — packages with known weaknesses move to their fixed versions
 
 ### Security

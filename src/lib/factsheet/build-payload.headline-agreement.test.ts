@@ -15,8 +15,7 @@ vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
  * Until this plan `deriveSeriesBundle` resampled every present day and scored
  * each resample with a GEOMETRIC drawdown, whatever the headline ran on. So on
  * an active-day-basis strategy its point Sharpe and Sortino were diluted by the
- * zero days the headline excludes, on a gapped calendar composite they ran over
- * the present days instead of the zero-filled calendar series, and on an
+ * zero days the headline excludes, and on an
  * arithmetic composite its point Max DD was the geometric trough beside an
  * arithmetic headline. D-27: every figure beside a headline agrees with it.
  *
@@ -96,14 +95,14 @@ describe("the Bootstrap CI's point figures equal the headline beside them (D-34,
     expect(p.bootstrapCI.max_dd.point).toBe(p.strategyMetrics.max_dd);
   });
 
-  it("gapped calendar composite: the point Sharpe and Sortino are the headline's zero-filled values, and n is the calendar-day count", () => {
+  it("gapped calendar composite: the point Sharpe and Sortino are the headline's, and n is the count of days a key traded (309)", () => {
     const p = build(gappedRows(), { dataQuality: { composite: true } } as Partial<BuildFactsheetOpts>);
     const calendarDays = Math.round((Date.parse(p.dates[p.dates.length - 1]) - Date.parse(p.dates[0])) / DAY) + 1;
     expect(calendarDays).toBe(320);
     expect(p.dates.length).toBe(300);
     expect(relClose(p.bootstrapCI.sharpe.point, p.strategyMetrics.sharpe)).toBe(true);
     expect(relClose(p.bootstrapCI.sortino.point, p.strategyMetrics.sortino)).toBe(true);
-    expect(p.bootstrapCI.n).toBe(calendarDays);
+    expect(p.bootstrapCI.n).toBe(300);
     expect(p.bootstrapCI.max_dd.point).toBe(p.strategyMetrics.max_dd);
   });
 

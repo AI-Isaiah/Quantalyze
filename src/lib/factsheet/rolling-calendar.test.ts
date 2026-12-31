@@ -17,6 +17,7 @@ interface Vector {
   derivation: string;
   dates: string[];
   returns: number[];
+  gaps?: Array<{ start: string; end: string }>;
   expected: {
     vol: Array<number | null>;
     sharpe: Array<number | null>;
@@ -28,7 +29,7 @@ const FIXTURE = resolve(process.cwd(), "analytics-service/tests/fixtures/rolling
 const vectors = (JSON.parse(readFileSync(FIXTURE, "utf8")) as { vectors: Vector[] }).vectors;
 
 describe("rollingCalendarStats against the shared fixture (D-14)", () => {
-  it("has the seven closed-form vectors", () => {
+  it("has the eight closed-form vectors", () => {
     expect(vectors.map((v) => v.name)).toEqual([
       "daily-alternating-400",
       "daily-constant-400",
@@ -37,13 +38,14 @@ describe("rollingCalendarStats against the shared fixture (D-14)", () => {
       "daily-364",
       "daily-gap",
       "weekday-alternating",
+      "composite-year-gap",
     ]);
     for (const v of vectors) expect(v.derivation.length).toBeGreaterThan(0);
   });
 
   for (const v of vectors) {
     it(`equals the closed form within 1e-12 and is null exactly where there is no point: ${v.name}`, () => {
-      const got = rollingCalendarStats(v.returns, v.dates, ROLL_WINDOW_1Y_DAYS, v.periods_per_year);
+      const got = rollingCalendarStats(v.returns, v.dates, ROLL_WINDOW_1Y_DAYS, v.periods_per_year, v.gaps);
       for (const key of ["vol", "sharpe", "sortino"] as const) {
         expect(got[key]).toHaveLength(v.returns.length);
         v.expected[key].forEach((want, i) => {
@@ -71,6 +73,19 @@ describe("the D-21 boundary: 365 daily returns fill the 365-day window", () => {
       expect(nonNull(got.sortino)).toEqual(points);
     });
   }
+});
+
+describe("a window that starts in the days between two keys (309)", () => {
+  it("only a composite's listed gap days ask for 60 returns: the same dates without them keep their points", () => {
+    const v = vectors.find((x) => x.name === "composite-year-gap")!;
+    const got = rollingCalendarStats(v.returns, v.dates, ROLL_WINDOW_1Y_DAYS, v.periods_per_year);
+    expect(got.sharpe[397]).not.toBeNull(); // two returns, a single key's record as before
+    // A gap that no window holds asks for nothing either.
+    const after = rollingCalendarStats(v.returns, v.dates, ROLL_WINDOW_1Y_DAYS, v.periods_per_year, [
+      { start: "2025-06-01", end: "2025-06-30" },
+    ]);
+    expect(after).toEqual(got);
+  });
 });
 
 describe("the 365-day window constant pair", () => {
