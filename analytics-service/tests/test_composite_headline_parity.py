@@ -30,7 +30,6 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pandas as pd
 import pytest
 
-from services.broker_dailies import gap_fill_daily_returns
 from services.deribit_ingest import CompletenessReport
 from services.job_worker import DispatchOutcome, run_stitch_composite_job
 from services.metrics import PERIODS_PER_YEAR_CRYPTO, compute_all_metrics
@@ -275,6 +274,7 @@ def _patches(
     fake: _StatefulSupabase,
     *,
     combine_returns: list[tuple[pd.Series, dict[str, Any]]],
+    has_option_activity: bool = True,
 ) -> list:
     """Patch set driving run_stitch_composite_job over stubbed per-key ledgers,
     with the REAL compute_all_metrics exercised. The SAME stateful fake backs both
@@ -282,7 +282,7 @@ def _patches(
     report = CompletenessReport(
         total_return_rows=2,
         indexable_currencies=frozenset({"BTC"}),
-        has_option_activity=True,  # gate CLOSED → single cash pass (simpler)
+        has_option_activity=has_option_activity,  # True: MTM gate CLOSED (simpler)
     )
     preflight = AsyncMock(return_value=_ctx())
     return [
@@ -384,22 +384,21 @@ async def test_gapped_composite_headline_equals_by_basis_cash_settlement() -> No
     headline = _headline_metrics(fake)
     cash = _by_basis_cash(fake)
 
-    # Independently confirm the by-basis reference IS the dense 0.0-gap-filled
-    # metric object (the honest composite convention) so the parity assertion
-    # pins the RIGHT number, not two identically-wrong sparse ones.
+    # Independently confirm the by-basis reference IS the metric object of the stitched
+    # days alone (309: a day between two keys is not an observation), so the parity
+    # assertion pins the RIGHT number, not two identically-wrong 0.0-filled ones.
     stitched = _returns([
         ("2024-01-01", 0.02), ("2024-01-02", 0.01),
         ("2024-01-10", 0.03), ("2024-01-11", -0.05),
     ])
-    dense = gap_fill_daily_returns(stitched)
     reference = compute_all_metrics(
-        dense, None,
+        stitched, None,
         periods_per_year=PERIODS_PER_YEAR_CRYPTO,
         cumulative_method="geometric",
         day_basis="calendar",
     ).metrics_json
     for key in ("cumulative_return", "volatility", "sharpe", "max_drawdown"):
-        assert cash[key] == pytest.approx(reference[key]), f"by-basis {key} not dense"
+        assert cash[key] == pytest.approx(reference[key]), f"by-basis {key} is not the stitched days alone"
         assert headline[key] == pytest.approx(cash[key]), (
             f"F1 divergence: headline {key}={headline[key]} != "
             f"by-basis cash_settlement {key}={cash[key]} on a gapped composite"
@@ -447,6 +446,48 @@ async def test_shrinking_rederive_deletes_stale_out_of_span_rows() -> None:
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("has_options", "second_basis"), [(False, "mark_to_market"), (True, "smoothed_mtm")]
+)
+async def test_days_between_two_keys_are_not_zero_returns_in_volatility_and_sharpe(
+    has_options: bool, second_basis: str
+) -> None:
+    """The wizard says of a gap between two keys: "Your composite shows this as a break, not zero
+    returns." So the ratios run over the four days a key traded, on every stored basis.
+
+    By hand, returns +2%, -1%, +2%, -1% with seven days between the keys:
+      mean = 0.02 / 4 = 0.005; every deviation is 0.015, so the sample variance is
+      4 * 0.000225 / 3 = 0.0003 and volatility = sqrt(0.0003 * 365) = 0.330908.
+      Sharpe = 0.005 * 365 / 0.330908 = 5.515131.
+      Downside = sqrt((0.0001 + 0.0001) / 4 * 365) = 0.135093, Sortino = 1.825 / 0.135093 = 13.509256.
+    With seven 0.0 days added, the volatility would read 0.187544."""
+    fake = _StatefulSupabase(members=[
+        _member(1, "2024-01-01", "2024-01-03"),
+        _member(2, "2024-01-10", None),
+    ])
+    m1 = _returns([("2024-01-01", 0.02), ("2024-01-02", -0.01)])
+    m2 = _returns([("2024-01-10", 0.02), ("2024-01-11", -0.01)])
+    with _apply(_patches(
+        fake, combine_returns=[(m1, {}), (m2, {})], has_option_activity=has_options
+    )):
+        result = await run_stitch_composite_job({"strategy_id": _STRATEGY_ID})
+    assert result.outcome == DispatchOutcome.DONE
+
+    headline = _headline_metrics(fake)
+    by_basis = headline["metrics_json_by_basis"]
+    assert set(by_basis) == {"cash_settlement", second_basis}
+    for name, got in (("headline", headline), *by_basis.items()):
+        assert got["volatility"] == pytest.approx(0.330908, abs=1e-6), name
+        assert got["sharpe"] == pytest.approx(5.515131, abs=2e-6), name
+        assert got["sortino"] == pytest.approx(13.509256, abs=1e-5), name
+        # The return and the span are untouched: 1.02^2 * 0.99^2 over ten elapsed days.
+        assert got["cumulative_return"] == pytest.approx(1.02**2 * 0.99**2 - 1, abs=1e-12), name
+        assert got["cagr"] == pytest.approx((1.02**2 * 0.99**2) ** (365 / 10) - 1, abs=1e-9), name
+        # Down on 2 January, back up on the 10th: the loss lasted that day and the seven after it.
+        assert got["max_drawdown_duration_days"] == 8, name
+
+
+@pytest.mark.asyncio
 async def test_composite_headline_equals_by_basis_with_interior_guard_day() -> None:
     """ROOT CAUSE regression (collapses F1/F2/F7). A composite (asset_class='crypto'
     — the value finalize-wizard force-derives for a composite, F-1a) with an
@@ -490,25 +531,21 @@ async def test_composite_headline_equals_by_basis_with_interior_guard_day() -> N
     headline = _headline_metrics(fake)
     cash = _by_basis_cash(fake)
 
-    # (c) pin the reference to the honest venue-blend √365 dense series with the
-    # guard day left as a chain break (NaN survives gap_fill; stats skip it).
+    # (c) pin the reference to the honest venue-blend √365 stitched series with the
+    # guard day left as a chain break (stats skip the NaN).
     stitched = _returns([
         ("2024-01-01", 0.02), ("2024-01-02", float("nan")), ("2024-01-03", 0.01),
         ("2024-01-10", 0.03), ("2024-01-11", -0.05),
     ])
-    dense = gap_fill_daily_returns(stitched)
     reference = compute_all_metrics(
-        dense, None,
+        stitched, None,
         periods_per_year=PERIODS_PER_YEAR_CRYPTO,  # venue blend √365
         cumulative_method="geometric",
         day_basis="calendar",
     ).metrics_json
-    # A guard NaN must survive gap_fill (chain break), not become a 0.0 day.
-    assert bool(dense.isna().any()), "guard day must remain NaN in the honest series"
-
     for key in ("cumulative_return", "volatility", "sharpe", "max_drawdown"):
         assert cash[key] == pytest.approx(reference[key]), (
-            f"by-basis {key} is not the honest venue-blend √365 dense number"
+            f"by-basis {key} is not the honest venue-blend √365 number"
         )
         # (a) headline == by-basis byte-for-byte — the root-cause parity.
         assert headline[key] == pytest.approx(cash[key]), (
@@ -521,11 +558,10 @@ async def test_composite_headline_equals_by_basis_with_interior_guard_day() -> N
 async def test_composite_sc4_flagship_member_guard_nan_dual_run_dict_equal() -> None:
     """SC-4 FLAGSHIP (collapse #1): on a composite whose stitch carries BOTH an
     in-index member-guard NaN (Jan-02) AND an inter-member absent gap (Jan-04..09),
-    the new-route cash_settlement scalars are DICT-EQUAL to the legacy oracle computed
-    in-test — compute_all_metrics(gap_fill_daily_returns(stitch), None, same
-    conventions).metrics_json (the EXACT input the deleted closure fed). Byte-identity,
-    never a weakened tolerance. The captured cash BasisSeriesResult carries
-    densify='zero_fill', conventions.benchmark == 'BTC', and nan_dates == the guard
+    the cash_settlement scalars are DICT-EQUAL to the oracle computed in-test —
+    compute_all_metrics(stitch, None, same conventions).metrics_json: the stitched days
+    as they are, no 0.0 day in the gap (309). Byte-identity, never a weakened tolerance.
+    The captured cash BasisSeriesResult carries densify='sparse', conventions.benchmark == 'BTC', and nan_dates == the guard
     date. Neuters: omit scalar_returns → the guard-NaN scalar 0.0-bridges (the dropped
     NaN day gap-fills to 0.0) → DICT-EQUAL RED; drop nan_dates emission → the round-
     trip guard can't reinstate the break → the nan_dates assertion RED."""
@@ -548,7 +584,7 @@ async def test_composite_sc4_flagship_member_guard_nan_dual_run_dict_equal() -> 
 
     def _derive_spy(*a: Any, **k: Any) -> Any:
         r = _real_derive(*a, **k)
-        if "densify_policy" in k:  # the cash derive (carries the zero_fill bridge)
+        if "densify_policy" in k:  # the cash derive (the only one that names a policy)
             _cash["result"] = r
         return r
 
@@ -562,30 +598,31 @@ async def test_composite_sc4_flagship_member_guard_nan_dual_run_dict_equal() -> 
     headline = _headline_metrics(fake)
     cash = _by_basis_cash(fake)
 
-    # Legacy oracle: the deleted closure's EXACT compute over the stitched cash series
-    # (gap_fill preserves the in-index guard NaN as a chain break, 0.0-fills the gap).
+    # Oracle: the stitched cash series as it is (the in-index guard NaN is a chain break,
+    # the gap days are absent).
     stitched = _returns([
         ("2024-01-01", 0.02), ("2024-01-02", float("nan")), ("2024-01-03", 0.01),
         ("2024-01-10", 0.03), ("2024-01-11", -0.05),
     ])
     oracle = compute_all_metrics(
-        gap_fill_daily_returns(stitched), None,
+        stitched, None,
         periods_per_year=PERIODS_PER_YEAR_CRYPTO,
         cumulative_method="geometric",
         day_basis="calendar",
+        gap_days=pd.date_range("2024-01-04", "2024-01-09"),
     ).metrics_json
 
-    # DICT-EQUAL byte-identity — the new-route cash scalars ARE the legacy oracle.
+    # DICT-EQUAL byte-identity.
     assert cash == oracle, (
-        "new-route cash scalars must be DICT-EQUAL to the legacy closure oracle "
-        "(gap_fill(stitch) → compute_all_metrics), never a weakened tolerance"
+        "cash scalars must be DICT-EQUAL to compute_all_metrics of the stitched days, "
+        "never a weakened tolerance"
     )
     # headline == by-basis cash_settlement preserved (the SAME object spread).
     assert headline["metrics_json"] == cash["metrics_json"]
 
     # The captured cash BasisSeriesResult payload conventions (D1 + LOW-2).
     _cash_result = _cash["result"]
-    assert _cash_result.conventions["densify"] == "zero_fill"
+    assert _cash_result.conventions["densify"] == "sparse"
     assert _cash_result.conventions["benchmark"] == "BTC"
     assert _cash_result.nan_dates == ["2024-01-02"], (
         "the in-index member-guard NaN must surface as nan_dates so the round-trip "

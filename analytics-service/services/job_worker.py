@@ -17260,7 +17260,6 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     )
     from services.broker_dailies import (
         combine_native_ledger,
-        gap_fill_daily_returns,
         native_ledger_composed_flows,
         native_ledger_day_pnl,
         native_ledger_realized_terminal,
@@ -17294,6 +17293,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
     from services.metrics import (
         DEFAULT_PERIODS_PER_YEAR,
         PERIODS_PER_YEAR_CRYPTO,
+        _drop_nonfinite,
         compute_all_metrics,
         periods_per_year_for_asset_class,
     )
@@ -19226,7 +19226,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
 
     # F2 (Phase 86): a near-fully-clipped or ≤1-day-history composite yields a
     # stitched series with <2 PRESENT days. compute_all_metrics (invoked just
-    # below via _metrics_json_for → gap_fill → compute) raises a BARE
+    # below via derive_basis_series) raises a BARE
     # ValueError("...2 trading days...") on such a series; classify_exception maps
     # that to RETRYABLE → retry-forever, so the wizard poller spins and the row
     # never reaches terminal 'failed'. Hoist the terminal <2-day guard ABOVE the
@@ -19255,14 +19255,17 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         (int(d["seq"]), pd.Series(dtype="float64")) for d in degraded_members
     ]
     # NAVMTM plan 09 (D-05, D-12): what the members' applied marks say about the stitched series.
-    # A day a member's mark return covers is neither a gap span nor a flat day; a real hole
-    # between members is not in this set, so it stays a gap span and stays 0.0-filled below. A
+    # A day a member's mark return covers is not a gap span; a real hole between members is not
+    # in this set, so it stays one. A
     # degraded member never recorded marks (the seam runs after its degrade checks), and
     # ``member_marked`` is empty when no member had a stored mark, which keeps every value below
-    # at today's.
+    # at today's. A tiny-base day (188 D-02) is inside its member's window, so it is not a gap
+    # either; ``tiny_base_days`` names it.
     _mark_summary = _composite_mark_summary(member_marked, _window_by_seq)
     _covered = _mark_summary.covered_days
-    mask = coverage_mask(_coverage_input, covered_days=_covered)
+    mask = coverage_mask(
+        _coverage_input, covered_days=(*_covered, *_mark_summary.tiny_base_days)
+    )
 
     # 5. #5 collapse (D4): asset_class is THE annualization clock selector — the ONE
     # rule, periods_per_year_for_asset_class(strategies.asset_class) (√365 crypto /
@@ -19371,20 +19374,6 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
         persist_basis_series,
     )
 
-    def _scalar_input_without_covered_days(
-        filled: pd.Series, covered: Sequence[str]
-    ) -> pd.Series:
-        """The densified scalar input minus the covered days (NAVMTM plan 09, D-05, D-15): a
-        covered day is inside the next mark's single return, so it is one observation with that
-        return and never a 0.0 observation of its own. Only covered days are removed; every other
-        absent day was 0.0-filled by ``gap_fill_daily_returns`` and stays so (a real hole). The
-        caller also passes the members' tiny-base days (188 D-02): a left-out day is not an
-        observation either, and 0.0-filling it would count it as a flat day."""
-        if not covered:
-            return filled
-        covered_idx = pd.DatetimeIndex([pd.Timestamp(d) for d in covered]).as_unit("us")
-        return filled[~filled.index.isin(covered_idx)]
-
     # Collapse #1 (SC-1): the composite cash basis routes through the SAME shared
     # derive_basis_series as the single-key seam and the MTM arm — the bespoke
     # composite cash closure is DELETED (grep-gate). `stitched_cash` exists (:4206).
@@ -19398,18 +19387,13 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
             # LOW-2: carry the BTC benchmark IDENTITY into the payload conventions
             # (payload-only; no reader consumes conventions.benchmark this phase).
             benchmark_symbol="BTC",
-            # Collapse #1 (D1): the scalar input is `gap_fill_daily_returns(stitched_
-            # cash)` — the EXACT input the deleted closure fed compute_all_metrics
-            # (verbatim), so the cash scalar is byte-identical to the legacy oracle BY
-            # CONSTRUCTION. densify='zero_fill' echoes that the composite densifies
-            # absent inter-member days to 0.0 (flat) while an in-index member-guard NaN
-            # is surfaced as `nan_dates` so the round-trip guard reinstates the chain
-            # break rather than 0.0-bridging it.
-            scalar_returns=_scalar_input_without_covered_days(
-                gap_fill_daily_returns(stitched_cash),
-                (*_covered, *_mark_summary.tiny_base_days),
-            ),
-            densify_policy="zero_fill",
+            # 309: the ratios run over the stitched days as they are. A day no member covers
+            # (between two keys, inside a mark's return, on a near-empty base) is not an
+            # observation, so it is not filled with 0.0. A member's guard day stays a NaN
+            # (the chain break) and is echoed as `nan_dates`.
+            scalar_returns=stitched_cash,
+            gaps_between_keys=True,
+            densify_policy="sparse",
             # NAVMTM plan 09: None (byte-invisible) unless a member's marks applied.
             covered_days=_covered if member_marked else None,
             # Phase 308: the left-out days are absent from the scalar input above, so the
@@ -19557,6 +19541,11 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
                 # is consumed by no reader this phase — byte-visible solely in the
                 # persisted MTM series payload, mirroring the cash derive above).
                 benchmark_symbol="BTC",
+                # 309: the persisted rows verbatim. The default input fills every absent day,
+                # the days between two keys included, with 0.0.
+                scalar_returns=_drop_nonfinite(stitched_mtm),
+                gaps_between_keys=True,
+                densify_policy="sparse",
             )
             mtm_metrics_json = dict(_mtm_basis_result.metrics_json)
         except CompositeOverlapError as exc:
@@ -19839,8 +19828,7 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
                     )
                 else:
                     # Phase 252 (T-252-26): the cash derive's arguments minus the
-                    # covered-day and tiny-day exclusion (this pass runs with
-                    # apply_member_marks False, so it has neither). Without
+                    # covered days (this pass runs with apply_member_marks False). Without
                     # scalar_returns the default scalar input drops a member-guard NaN
                     # day and fills it with 0.0: an invented flat day that hides the
                     # chain break the promotion decision (P4) reads.
@@ -19851,8 +19839,9 @@ async def run_stitch_composite_job(job: dict[str, Any]) -> DispatchResult:
                         cumulative_method=cumulative_method,
                         day_basis=day_basis,
                         benchmark_symbol="BTC",
-                        scalar_returns=gap_fill_daily_returns(stitched_smoothed),
-                        densify_policy="zero_fill",
+                        scalar_returns=stitched_smoothed,
+                        gaps_between_keys=True,
+                        densify_policy="sparse",
                     )
                     smoothed_metrics_json = dict(_smoothed_basis_result.metrics_json)
             except CompositeOverlapError as exc:

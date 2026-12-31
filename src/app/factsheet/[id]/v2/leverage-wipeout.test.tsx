@@ -184,7 +184,7 @@ describe("a record that does not lose everything is untouched", () => {
     const plain = deriveSeriesBundle(
       RECORD.strategyReturns.map((r, i) => ({ date: RECORD.dates[i], value: leverage * r })),
       {
-        periodsPerYear: RECORD.periodsPerYear!, isArithmetic: false, dayBasis: RECORD.dayBasis, calendarDense: false,
+        periodsPerYear: RECORD.periodsPerYear!, isArithmetic: false, dayBasis: RECORD.dayBasis,
         markets: RECORD.markets, strategyName: RECORD.strategyName, missingSegments: RECORD.missingSegments,
         benchmarkPrices: RECORD.benchmarkPrices!, tinyBaseDays: RECORD.dataQuality?.tinyBaseDays,
         figureRecord: RECORD.figureRecord ?? null, totalRecordSeries: true,

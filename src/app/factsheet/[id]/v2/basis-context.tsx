@@ -277,7 +277,7 @@ function rederiveArgs(view: FactsheetPayload): Parameters<typeof deriveSeriesBun
     // 169.1-04 keeps that flag, D-83).
     isArithmetic: view.cumulativeMethod === "arithmetic",
     dayBasis: view.dayBasis,
-    calendarDense: view.dataQuality?.composite === true,
+    composite: view.dataQuality?.composite === true,
     markets: view.markets,
     strategyName: view.strategyName,
     // comparatorAnnVol OMITTED — a re-derived bundle vol-matches its OWN vol

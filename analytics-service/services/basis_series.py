@@ -29,7 +29,9 @@ legacy-conditioned series) instead of `gap_fill_daily_returns(sparse)`, so a cas
 composite caller reproduces its legacy scalar byte-identically BY CONSTRUCTION.
 `densify_policy` echoes HOW that scalar input was conditioned
 ({"sparse","broker_nan","zero_fill"}) so the round-trip guard can reconstruct it
-from the rows: `sparse` → rows verbatim; `broker_nan` → reindex to the dense
+from the rows: `sparse` → rows verbatim, NaN reinstated at `nan_dates` when present (a
+user CSV, and since Phase 309 a composite: a day between two keys is not an observation);
+`broker_nan` → reindex to the dense
 calendar (every in-span absence is a guard NaN); `zero_fill` → `gap_fill(rows)` then
 reinstate NaN at the additive `nan_dates` payload key (so a member-guard NaN break is
 never silently 0.0-bridged). Default (both params None) is byte-invisible: today's
@@ -206,8 +208,9 @@ class BasisSeriesResult:
         — HOW the caller conditioned `scalar_returns` — present ONLY when the caller
         passed `densify_policy`. Absent (byte-invisible) by default.
     nan_dates:
-        Composite `zero_fill` ONLY (else None): sorted ISO dates of the in-index NaN
-        positions of the caller's `scalar_returns`. Carried as an ADDITIVE JSONB
+        Composite only (`sparse`, and `zero_fill` in payloads stored before 309; else
+        None): sorted ISO dates of the in-index NaN positions of the caller's
+        `scalar_returns`. Carried as an ADDITIVE JSONB
         payload key so the round-trip guard reinstates a member-guard NaN break
         rather than 0.0-bridging it. Never populated for any other policy.
     insufficient_window:
@@ -247,6 +250,7 @@ def derive_basis_series(
     scalar_returns: pd.Series | None = None,
     densify_policy: str | None = None,
     covered_days: Collection[str] | None = None,
+    gaps_between_keys: bool = False,
     tiny_base_days: Collection[str] | None = None,
 ) -> BasisSeriesResult:
     """Derive the persisted form + scalar cache + coverage mask from an
@@ -266,9 +270,9 @@ def derive_basis_series(
 
     `densify_policy` (∈ {"sparse","broker_nan","zero_fill"}) echoes into
     `conventions["densify"]` so the round-trip guard can reconstruct the scalar input
-    from the rows. Under `zero_fill` with a NaN-carrying `scalar_returns`, the in-index
-    NaN dates are surfaced as `nan_dates` (an additive payload key) so a member-guard
-    NaN break is reinstated rather than 0.0-bridged. Both params default None →
+    from the rows. Under `sparse` or `zero_fill` with a NaN-carrying `scalar_returns`, the
+    in-index NaN dates are surfaced as `nan_dates` (an additive payload key) so a
+    member-guard NaN break is reinstated rather than 0.0-bridged. Both params default None →
     byte-invisible (today's behavior; no `densify` echo, `nan_dates` None).
 
     `covered_days` (NAVMTM, additive; default None is byte-invisible) is a collection of
@@ -277,9 +281,13 @@ def derive_basis_series(
     `conventions["covered_day_count"]` is set; a caller-supplied `scalar_returns` is used
     verbatim. See the module docstring (D-15: a spanning return is one observation).
 
+    `gaps_between_keys` (Phase 309, composites only) hands the absent, uncovered days to
+    `compute_all_metrics` as `gap_days`. Default False is byte-invisible.
+
     `tiny_base_days` (Phase 308, additive; default None changes nothing) is the ISO days the
-    tiny-base rule left out. They go to the benchmark pairing of `compute_all_metrics` only;
-    rows, gap spans and conventions do not read them.
+    tiny-base rule left out. They go to the benchmark pairing of `compute_all_metrics`, and
+    they are inside a key's window, so they are never `gap_days`; rows, gap spans and
+    conventions do not read them.
 
     Raises `ValueError` when `densify_policy` is outside the closed set, when
     `covered_days` holds anything but exact `YYYY-MM-DD` dates or a day that has a row,
@@ -317,12 +325,24 @@ def derive_basis_series(
         if covered_idx is not None:
             # NAVMTM: a covered day is inside the next mark's return, not a flat day.
             scalar_input = scalar_input[~scalar_input.index.isin(covered_idx)]
+    full_idx = pd.date_range(
+        sparse.index.min(), sparse.index.max(), freq="D"
+    ).as_unit("us")
+    absent_idx = full_idx.difference(sparse.index)
+    if covered_idx is not None:
+        absent_idx = absent_idx[~absent_idx.isin(covered_idx)]
     metrics = compute_all_metrics(
         scalar_input,
         benchmark_rets,
         periods_per_year=periods_per_year,
         cumulative_method=cumulative_method,
         day_basis=day_basis,
+        # A guard day is a NaN row of the scalar input, not a gap.
+        gap_days=(
+            absent_idx.difference(scalar_input.index).difference(_parse_covered_days(tiny_base_days or ()))
+            if gaps_between_keys
+            else None
+        ),
         tiny_base_days=tiny_base_days,
     )
 
@@ -331,12 +351,6 @@ def derive_basis_series(
         for ts, val in sparse.items()
     ]
 
-    full_idx = pd.date_range(
-        sparse.index.min(), sparse.index.max(), freq="D"
-    ).as_unit("us")
-    absent_idx = full_idx.difference(sparse.index)
-    if covered_idx is not None:
-        absent_idx = absent_idx[~absent_idx.isin(covered_idx)]
     absent_days = list(absent_idx)
     gap_spans = _consecutive_spans(absent_days)
 
@@ -362,15 +376,17 @@ def derive_basis_series(
     if covered_idx is not None:
         conventions["covered_day_count"] = len(covered_idx.unique())
 
-    # Phase 105 (D1): under `zero_fill` ONLY, surface the in-index NaN dates of the
-    # caller's scalar input (a preserved member-guard NaN break) so the round-trip
-    # guard reinstates the NaN rather than 0.0-bridging it. Any other policy (or no
-    # scalar_returns) → None (byte-invisible).
+    # Phase 105 (D1): surface the in-index NaN dates of the caller's scalar input (a
+    # composite member's guard day, a chain break), which the rows cannot carry, so the
+    # round-trip guard reinstates them. Under `broker_nan` every absent day is one, so
+    # nothing is echoed; no scalar_returns → None (byte-invisible).
     nan_dates: list[str] | None = None
-    if densify_policy == "zero_fill" and scalar_returns is not None:
+    if densify_policy in ("sparse", "zero_fill") and scalar_returns is not None:
         nan_dates = sorted(
             ts.date().isoformat() for ts in scalar_returns.index[scalar_returns.isna()]
         )
+        if densify_policy == "sparse":
+            nan_dates = nan_dates or None  # a CSV series has none: its payload is unchanged
 
     return BasisSeriesResult(
         metrics_json=metrics.metrics_json,

@@ -36,6 +36,11 @@ def _expected(vec: dict[str, Any], key: str) -> np.ndarray:
     return np.array([np.nan if x is None else x for x in vec["expected"][key]], dtype="float64")
 
 
+def _gap_days(vec: dict[str, Any]) -> pd.DatetimeIndex | None:
+    (gap,) = vec.get("gaps") or (None,)
+    return None if gap is None else pd.date_range(gap["start"], gap["end"])
+
+
 def test_window_is_one_year_of_calendar_days() -> None:
     assert ROLLING_1Y_WINDOW_DAYS == ONE_YEAR_DAYS == 365
 
@@ -43,7 +48,9 @@ def test_window_is_one_year_of_calendar_days() -> None:
 @pytest.mark.parametrize("vec", _VECTORS, ids=lambda v: v["name"])
 @pytest.mark.parametrize("key", ["vol", "sharpe", "sortino"])
 def test_helper_matches_closed_form(vec: dict[str, Any], key: str) -> None:
-    got = _rolling_calendar_stats(_series(vec), ROLLING_1Y_WINDOW_DAYS, vec["periods_per_year"])
+    got = _rolling_calendar_stats(
+        _series(vec), ROLLING_1Y_WINDOW_DAYS, vec["periods_per_year"], _gap_days(vec)
+    )
     out = got[key].to_numpy()
     want = _expected(vec, key)
     assert len(out) == len(want)
@@ -56,7 +63,7 @@ def test_helper_matches_closed_form(vec: dict[str, Any], key: str) -> None:
 @pytest.mark.parametrize("vec", _VECTORS, ids=lambda v: v["name"])
 def test_stored_rolling_metrics_equal_closed_form_rounded_to_4dp(vec: dict[str, Any]) -> None:
     rolling = compute_all_metrics(
-        _series(vec), periods_per_year=vec["periods_per_year"]
+        _series(vec), periods_per_year=vec["periods_per_year"], gap_days=_gap_days(vec)
     ).metrics_json["rolling_metrics"]
     dates = vec["dates"]
     for stored_key, key in (

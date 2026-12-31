@@ -42,7 +42,7 @@ dense daily index: every calendar day in [first, last], with NaN on guard days
 because the two cash derives differ. The single-key broker cash derive in
 ``job_worker.py`` passes ``None`` as the benchmark, so no benchmark metric
 exists on that basis. ``run_stitch_composite_job``'s composite cash derive
-passes ``benchmark_rets`` with ``scalar_returns=gap_fill_daily_returns(stitched_cash)``
+passed (until Phase 309, which hands the stitched rows over as they are) ``benchmark_rets`` with ``scalar_returns=gap_fill_daily_returns(stitched_cash)``
 and ``densify_policy="zero_fill"``: benchmarked, zero_fill-densified and dense
 (the path the zero_fill test below exercises). ``stitch_composite`` hands every
 basis a dense gap-filled index. Against a contiguous BTC series every interval
@@ -610,7 +610,7 @@ def test_benchalign_derive_basis_broker_nan_benchmark_family_is_the_inner_join(c
 def test_benchalign_derive_basis_zero_fill_benchmark_family_is_the_inner_join(caplog):
     """SC5 / SC4 (166.4 D-A): the stitch_composite cash path keeps a benchmark family bit-identical to the inner join.
 
-    ``run_stitch_composite_job``'s composite cash derive passes
+    ``run_stitch_composite_job``'s composite cash derive passed, until Phase 309,
     ``scalar_returns=gap_fill_daily_returns(stitched_cash)`` with
     ``densify_policy="zero_fill"``. The fixture is composite-shaped: stitched
     member returns with absent days (no member covered them) and one in-index

@@ -80,7 +80,8 @@ def _roundtrip_recompute(r: BasisSeriesResult) -> dict:
     D1 reconstruction per `r.conventions.get("densify")`:
       * absent/None  → today's gap_fill(rebuilt) (MTM/default — byte-identical to the
                        pre-D1 guard so the existing round-trip tests pass unmodified);
-      * "sparse"     → rebuilt VERBATIM (user-CSV: scalar computed on the sparse rows);
+      * "sparse"     → rebuilt VERBATIM, NaN reinstated at r.nan_dates (user CSV, and a
+                       composite: its guard days are the only NaN);
       * "broker_nan" → rebuilt.reindex(date_range(min,max)) (every in-span absence was
                        a NaN guard day);
       * "zero_fill"  → gap_fill(rebuilt) THEN reinstate NaN at r.nan_dates, union-
@@ -95,7 +96,9 @@ def _roundtrip_recompute(r: BasisSeriesResult) -> dict:
     if densify is None:
         redense = gap_fill_daily_returns(rebuilt)
     elif densify == "sparse":
-        redense = rebuilt
+        redense = pd.concat([
+            rebuilt, pd.Series(float("nan"), index=pd.DatetimeIndex(r.nan_dates or []).as_unit("us")),
+        ]).sort_index() if r.nan_dates else rebuilt
     elif densify == "broker_nan":
         full = pd.date_range(
             rebuilt.index.min(), rebuilt.index.max(), freq="D"
@@ -554,9 +557,28 @@ def test_nan_dates_under_zero_fill() -> None:
     assert r.nan_dates == ["2024-06-04"]
 
 
-def test_nan_dates_none_under_non_zero_fill_policy() -> None:
-    """nan_dates is emitted ONLY for zero_fill — a NaN-carrying scalar under any other
-    policy yields None. Neuter (emit nan_dates under a non-zero_fill policy) → RED."""
+def test_a_sparse_composite_with_a_guard_day_and_a_gap_round_trips() -> None:
+    """309: a composite hands its stitched days over as they are. The rows lose the guard day, so
+    nan_dates must bring its chain break back, and the gap stays absent. A CSV series has no NaN
+    and its payload gains no key."""
+    idx = pd.DatetimeIndex(["2024-01-01", "2024-01-02", "2024-01-03", "2024-01-10", "2024-01-11"])
+    stitched = pd.Series([0.02, float("nan"), 0.01, 0.03, -0.05], index=idx.as_unit("us"))
+
+    def derive(series: pd.Series) -> BasisSeriesResult:
+        return derive_basis_series(
+            series, None, periods_per_year=365, cumulative_method="geometric",
+            day_basis="calendar", scalar_returns=series, densify_policy="sparse",
+        )
+
+    r = derive(stitched)
+    assert r.nan_dates == ["2024-01-02"]
+    assert _roundtrip_recompute(r) == r.metrics_json
+    assert derive(stitched.dropna()).nan_dates is None
+
+
+def test_nan_dates_none_under_broker_nan() -> None:
+    """Under broker_nan every absent day is a NaN already, so nothing is echoed. Neuter (emit
+    nan_dates there) → RED."""
     r = derive_basis_series(
         _fixture_cash(), None,
         periods_per_year=365, cumulative_method="geometric", day_basis="calendar",
@@ -874,4 +896,51 @@ def test_every_pnl_basis_has_a_kind_map_entry() -> None:
     assert missing == [], (
         f"basis enum members with no _KIND_BY_BASIS entry: {missing} — add a "
         f"KIND_* constant + map entry in basis_series.py"
+    )
+
+
+def test_a_gap_between_two_keys_still_counts_as_days_in_the_simple_cagr() -> None:
+    """Phase 309. +2% on 1 January and +2% on 6 January is 4% over six calendar days, not over
+    two: 0.04 / 6 * 365. The active-day basis counts traded days on purpose and does not move."""
+    returns = pd.Series([0.02, 0.02], index=pd.DatetimeIndex(["2024-01-01", "2024-01-06"]))
+
+    def _cagr(day_basis: str, gaps: bool) -> float:
+        return derive_basis_series(
+            returns, None, periods_per_year=365, cumulative_method="simple", day_basis=day_basis,
+            scalar_returns=returns, densify_policy="sparse", gaps_between_keys=gaps,
+        ).metrics_json["cagr"]
+
+    assert _cagr("calendar", True) == pytest.approx(0.04 / 6 * 365, abs=1e-12)
+    assert _cagr("active", True) == pytest.approx(0.04 / 2 * 365, abs=1e-12)
+    assert _cagr("calendar", False) == pytest.approx(0.04 / 2 * 365, abs=1e-12)
+
+
+def test_a_gap_between_two_keys_does_not_move_beta() -> None:
+    """Phase 309. The strategy earns exactly half of BTC's day on every day a key traded, so beta
+    is 0.5 and the correlation 1. BTC gains 1% on each of 60 days without a key. Paired with the
+    one return after the gap, that 82% move alone would pull beta far below 0.5."""
+    days = pd.date_range("2024-01-01", periods=100, freq="D")
+    btc = pd.Series([0.02, -0.015, 0.01, -0.02, 0.005] * 20, index=days)
+    btc.iloc[20:80] = 0.01
+    strategy = (btc * 0.5).drop(days[20:80])
+    metrics = derive_basis_series(
+        strategy, btc, periods_per_year=365, cumulative_method="geometric", day_basis="calendar",
+        scalar_returns=strategy, densify_policy="sparse", gaps_between_keys=True,
+    ).metrics_json
+    assert metrics["metrics_json"]["beta"] == pytest.approx(0.5, abs=1e-9)
+    assert metrics["metrics_json"]["correlation"] == pytest.approx(1.0, abs=1e-9)
+    assert metrics["metrics_json"]["r_squared"] == pytest.approx(1.0, abs=1e-9)
+
+
+def test_the_stored_curve_stays_level_through_a_gap_between_two_keys() -> None:
+    """Phase 309. Portfolio and scenario blends read a strategy's daily returns from this curve and
+    pair them with BTC day by day, so it keeps one point a day, level where no key traded."""
+    returns = pd.Series([0.02, -0.01, 0.03], index=pd.DatetimeIndex(["2024-01-01", "2024-01-02", "2024-01-05"]))
+    curve = derive_basis_series(
+        returns, None, periods_per_year=365, cumulative_method="geometric", day_basis="calendar",
+        scalar_returns=returns, densify_policy="sparse", gaps_between_keys=True,
+    ).metrics_json["returns_series"]
+    assert [p["date"] for p in curve] == [f"2024-01-0{d}" for d in range(1, 6)]
+    assert [p["value"] for p in curve] == pytest.approx(
+        [1.02, 1.02 * 0.99, 1.02 * 0.99, 1.02 * 0.99, 1.02 * 0.99 * 1.03], abs=1e-12
     )

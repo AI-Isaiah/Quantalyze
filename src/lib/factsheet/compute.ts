@@ -1,4 +1,5 @@
 import type { ComputeResult } from "./types";
+import { gapDaysBetween } from "./align";
 import { CALENDAR_DAYS_PER_YEAR, SD_DDOF, wholeCalendarDays } from "@/lib/figure-conventions";
 import { dispersion, historicalVarCvar, sharpe as sharpeRatio } from "@/lib/return-stats";
 
@@ -157,10 +158,8 @@ export function compute(
   // series, with its OWN mean and deviation; skew and kurt keep the all-returns
   // `m` / `s` above, and var95, cvar95, win_rate, profit_factor and every other
   // figure keep all returns, as the engine's do. On the calendar basis the basis
-  // series IS `rets`, so every figure is the one this function always returned,
-  // except on a calendar-dense series (a composite), where it is the zero-filled
-  // calendar series the engine computes them over (D-32; see metricsBasisSeries).
-  const basisReturns = metricsBasisSeries(rets, dates, conventions).returns;
+  // series IS `rets`, so every figure is the one this function always returned.
+  const basisReturns = metricsBasisSeries(rets, conventions).returns;
   const basisN = basisReturns.length;
   const { mean: basisMean, sd: basisSd } = dispersion(basisReturns, SD_DDOF);
 
@@ -168,16 +167,19 @@ export function compute(
   // Geometric: a calendar-span compound, on either day basis (the engine's is).
   // Arithmetic: the mean daily return times periodsPerYear, the engine's
   // `mean(stat_returns) * periods_per_year`, over the basis series: the non-zero
-  // days on the active basis, the calendar days from the first to the last date
-  // inclusive on a calendar-dense series (a composite, zero-filled by the stitch;
-  // the filled 0.0 days add nothing to the sum, so this is the sum over the
-  // calendar-day count), and the observations otherwise. An active basis with no
+  // days on the active basis, otherwise the observations plus the days between two keys
+  // of a composite (309: the mean runs over calendar days). An active basis with no
   // non-zero day has no mean: NaN, as the engine's None.
   let cagr: number;
   if (!(Number.isFinite(years) && years > 0)) {
     cagr = NaN;
   } else if (arithmetic) {
-    cagr = basisN > 0 ? (sumOf(basisReturns) / basisN) * periodsPerYear : NaN;
+    // Between adjacent rows: a listed gap day that has a stored row is already an observation.
+    let gapDays = 0;
+    for (let i = 1; i < n && conventions.dayBasis !== "active"; i++) {
+      gapDays += gapDaysBetween(conventions.missingSegments, dates[i - 1], dates[i]);
+    }
+    cagr = basisN > 0 ? (sumOf(basisReturns) / (basisN + gapDays)) * periodsPerYear : NaN;
   } else {
     // D-51: a day of exactly -100% leaves nothing, and nothing compounds to -100% a year, as the
     // engine stores it. A day below -100% is no return a record can have: NaN, never a measured 0.
@@ -225,13 +227,12 @@ export function compute(
 
   let longestDd = 0;
   let curRun = 0;
-  for (const v of dd) {
-    if (v < 0) {
-      curRun += 1;
-      if (curRun > longestDd) longestDd = curRun;
-    } else {
-      curRun = 0;
-    }
+  for (let i = 0; i < n; i++) {
+    // An underwater run goes on through the days between two keys (309).
+    if (curRun > 0) curRun += gapDaysBetween(conventions.missingSegments, dates[i - 1], dates[i]);
+    if (dd[i] < 0) curRun += 1;
+    if (curRun > longestDd) longestDd = curRun;
+    if (!(dd[i] < 0)) curRun = 0;
   }
 
   // Win/loss + tail-risk extras + period buckets.
@@ -417,28 +418,21 @@ export function compute(
 /**
  * Phase 169.1 (D-28, D-30) — the conventions a strategy's metrics were computed
  * under, as `compute_all_metrics` takes them. Every field is optional; absent
- * means geometric, calendar, not calendar-dense, so a caller passing nothing
+ * means geometric, calendar, so a caller passing nothing
  * gets exactly the figures it always got.
  *
  *   - `cumulativeMethod`: "arithmetic" is the engine's `"simple"` (Σr, capital
  *     reset); "geometric" compounds.
  *   - `dayBasis`: "active" runs the headline risk statistics over the non-zero
  *     days only (the engine's `stat_returns`); "calendar" over every day.
- *   - `calendarDense`: the series stands for every calendar day (a composite,
- *     zero-filled by the stitch), so on the calendar basis ann_vol, sharpe,
- *     sortino and the arithmetic CAGR run over the zero-filled calendar series,
- *     not over the observations (D-32; `metricsBasisSeries`).
  */
 export type ComputeConventions = {
   cumulativeMethod?: "geometric" | "arithmetic";
   dayBasis?: "calendar" | "active";
-  calendarDense?: boolean;
   /**
-   * 167.2.1.1.1 (D-15, review WR-01) — the composite's persisted gap spans
-   * (inclusive both ends). With `calendarDense`, only an absent day INSIDE one
-   * is zero-filled, as the server's scalar input does; any other absent day is a
-   * day a mark's single return covers and is dropped, not counted as a flat
-   * observation. Absent means no span information: every absent day is filled.
+   * Phase 309: a composite's days between two keys (spans, inclusive both ends). They have no
+   * row and no risk statistic counts them; the arithmetic calendar-basis CAGR and the longest
+   * drawdown do, as `compute_all_metrics`' `gap_days`.
    */
   missingSegments?: ReadonlyArray<{ start: string; end: string }>;
 };
@@ -451,48 +445,18 @@ export type ComputeConventions = {
  * `stat_returns` over the series the engine is handed:
  *
  *   - active day basis: the non-zero finite returns (the engine's
- *     `stat_returns`); a zero or non-finite day is null. Density does not matter
- *     here: a zero-filled 0.0 day would be excluded anyway.
- *   - calendar basis with `calendarDense` (a composite): the zero-filled calendar
- *     series from `dates[0]` to the last date inclusive, as
- *     `gap_fill_daily_returns` (densify_policy "zero_fill" in
- *     `run_stitch_composite_job`) hands it to the engine. Each present day keeps
- *     its return, every absent calendar day is 0.0, and `positions[i]` is the day
- *     offset of `dates[i]` from `dates[0]` (D-32). The dates must strictly
- *     increase: the engine's index is sorted and unique, so anything else throws.
- *   - otherwise: `rets` itself with the identity positions (byte-identical).
+ *     `stat_returns`); a zero or non-finite day is null.
+ *   - otherwise: `rets` itself with the identity positions (byte-identical). A
+ *     composite is no exception (Phase 309): a day between two keys has no row and
+ *     is not an observation, and `run_stitch_composite_job` hands the engine the
+ *     same rows.
  */
 export function metricsBasisSeries(
   rets: number[],
-  dates: string[],
   conventions: ComputeConventions = {},
 ): { returns: number[]; positions: Array<number | null> } {
   if (conventions.dayBasis !== "active") {
-    if (!conventions.calendarDense) {
-      return { returns: rets, positions: rets.map((_, i) => i) };
-    }
-    const returns: number[] = [];
-    const positions: Array<number | null> = [];
-    const gapOffsets = conventions.missingSegments?.map((g) => [
-      calendarDayOffset(dates[0], g.start),
-      calendarDayOffset(dates[0], g.end),
-    ]);
-    let day = 0; // calendar offset of the next day to place
-    for (let i = 0; i < rets.length; i++) {
-      const offset = calendarDayOffset(dates[0], dates[i]);
-      if (!Number.isFinite(offset) || offset < day) {
-        throw new Error(
-          `metricsBasisSeries(): a calendar-dense series needs strictly increasing dates (got ${dates[i]} at index ${i}, after ${dates[i - 1] ?? "the start"})`,
-        );
-      }
-      for (; day < offset; day++) {
-        if (!gapOffsets || gapOffsets.some(([from, to]) => day >= from && day <= to)) returns.push(0);
-      }
-      positions.push(returns.length);
-      returns.push(rets[i]);
-      day = offset + 1;
-    }
-    return { returns, positions };
+    return { returns: rets, positions: rets.map((_, i) => i) };
   }
   const returns: number[] = [];
   const positions: Array<number | null> = [];
@@ -505,11 +469,6 @@ export function metricsBasisSeries(
     }
   }
   return { returns, positions };
-}
-
-/** Whole UTC days from the ISO date `from` to the ISO date `to` (NaN on an unparseable date). */
-function calendarDayOffset(from: string, to: string): number {
-  return Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 }
 
 function sumOf(xs: number[]): number {
