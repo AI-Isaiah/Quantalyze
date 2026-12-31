@@ -301,6 +301,8 @@ _WALK_PNL_DOM_RATIO = 10.0
 # ``_WALK_TINY_BASE_WINDOW_DAYS`` calendar days. COPIES of ``services.tiny_base``' constants, pinned equal by a test, for the same reason as the ratio above.
 _WALK_TINY_BASE_FRACTION = 0.01
 _WALK_TINY_BASE_WINDOW_DAYS = 30
+# The first day judged against the highest level ever instead (founder 2026-12-31).
+_WALK_TINY_BASE_ALL_TIME_FROM = date(2027, 1, 28)
 # A base within this share of the peak of a tiny-base limit is ON it (the reason is at
 # ``_LEVEL_NOISE_REL``).
 _WALK_LEVEL_NOISE_REL = 1e-12
@@ -653,7 +655,8 @@ def _walk_tiny_base_days(
 ) -> set[str]:
     """The days the soak's OWN reading names tiny-base: ``0 < base < _WALK_TINY_BASE_FRACTION *
     peak`` and ``base < floor`` (the unit's), where ``base`` is the level before the day and
-    ``peak`` the highest level over the calendar days ``d-30 .. d-1``.
+    ``peak`` the highest level over the calendar days ``d-30 .. d-1``, from
+    ``_WALK_TINY_BASE_ALL_TIME_FROM`` on over every earlier day.
 
     SPEC ONLY: ``services.tiny_base`` (``window_peaks`` / ``is_tiny_base``), ``broker_dailies``'
     leave-out of quiet gap-filled days and ``nav_twr``'s timed-day test, re-implemented with the
@@ -679,7 +682,7 @@ def _walk_tiny_base_days(
             continue
         window_first = parsed - timedelta(days=_WALK_TINY_BASE_WINDOW_DAYS)
         start = max(bisect.bisect_right(keys, window_first) - 1, 0)
-        peak = max(values[start:end])
+        peak = max(values[0 if parsed >= _WALK_TINY_BASE_ALL_TIME_FROM else start:end])
         base = values[end - 1]
         # On a limit up to float noise is not under it: the soak rolls forward, production backward.
         limit = min(floor, _WALK_TINY_BASE_FRACTION * peak) - _WALK_LEVEL_NOISE_REL * peak

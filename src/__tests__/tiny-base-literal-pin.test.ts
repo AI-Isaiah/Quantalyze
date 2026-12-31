@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
+  TINY_BASE_ALL_TIME_FROM,
   TINY_BASE_DAYS_FLAG,
   TINY_BASE_FLOOR_BTC,
   TINY_BASE_FLOOR_USD,
@@ -33,6 +34,7 @@ import {
 const PINNED_KEY = "tiny_base_days";
 const PINNED_PERCENT = 1;
 const PINNED_WINDOW_DAYS = 30;
+const PINNED_ALL_TIME_FROM = "2027-01-28";
 const PINNED_FLOOR_USD = 1000;
 const PINNED_FLOOR_BTC = 0.02;
 
@@ -144,6 +146,13 @@ describe("188 D-03 - the threshold is the same number in the rule's one home and
     expect(match, 'no `"BTC": UnitFloors(... tiny_base_floor=<number>` in account_unit.py').not.toBeNull();
     expect(Number(match![1])).toBe(PINNED_FLOOR_BTC);
     expect(TINY_BASE_FLOOR_BTC).toBe(PINNED_FLOOR_BTC);
+  });
+
+  it("the start of the all-time rule, parsed from the raw Python source, is the pinned day and the reader's", () => {
+    const match = /^TINY_BASE_ALL_TIME_FROM:\s*Final\[str\]\s*=\s*"([^"]+)"\s*$/m.exec(read(rulePath));
+    expect(match, 'no `TINY_BASE_ALL_TIME_FROM: Final[str] = "..."` line in tiny_base.py').not.toBeNull();
+    expect(match![1]).toBe(PINNED_ALL_TIME_FROM);
+    expect(TINY_BASE_ALL_TIME_FROM).toBe(PINNED_ALL_TIME_FROM);
   });
 
   it("the imported constants equal the independent literals", () => {

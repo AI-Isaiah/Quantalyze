@@ -104,7 +104,8 @@ Further rules
 15. TINY BASE (188 TINYBASE, founder 2026-11-03: D-02 "Leave out, show the day flagged", D-03 the
     threshold, D-05 a base at or below zero is never tiny). A mark whose usable ``base`` is tiny
     by ``services.tiny_base.is_tiny_base`` (positive, under the unit's floor and under the fraction of the
-    highest level over the previous 30 days) gets NO return row. "Starting NAV" is the ``base`` of rule 5, so a
+    highest level over the previous 30 days, from ``TINY_BASE_ALL_TIME_FROM`` on over every earlier day)
+    gets NO return row. "Starting NAV" is the ``base`` of rule 5, so a
     gap-day deposit counts in it (T-A1). The day's real P&L ``M_d - base - F_d`` is kept in
     ``writer_day_pnl`` (rule 8), its level is still pinned so the next mark chains from it, and
     it is listed in ``tiny_base_days``. It is neither in ``covered_days`` nor in
@@ -239,6 +240,9 @@ class MarkedSeries(NamedTuple):
     large_flow_days: tuple[str, ...] = ()
     # Rule 10: day -> what counting its flows at their minute added to the stored day amount.
     flow_repriced: dict[str, float] = {}
+    # Phase 308: the highest level before the first mark, the caller's stored one included. The caller
+    # stores it, because the venue stops serving the days it was rolled from.
+    high_before_marks: float | None = None
 
 
 def _input_days(returns: pd.Series) -> list[tuple[date, float]]:
@@ -476,6 +480,40 @@ def emptied_day_marks(
     return sorted([*marks, *(m for m in added if m.day <= confirmed)], key=lambda m: m.day)
 
 
+def _high_before(
+    start: date,
+    level: float,
+    returns_by_day: Mapping[date, float],
+    flows: Mapping[date, float],
+    pnl: Mapping[date, float] | None,
+) -> float:
+    """The highest level before the first mark (Phase 308), rolled back from ``level``, the first
+    mark's day being ``start``, to the oldest input. By day P&L when the caller has it (an absent day
+    0.0), else by the returns, and then no further than the first of them: an older flow is still
+    handed over when the return that paid for it is no longer served.
+
+    Unlike ``_pre_start_levels`` it goes on past a day without a return, which it takes as 0: after a
+    near-total withdrawal every day up to the first mark is one, and stopping there would hide the
+    level the account fell from. The error is that day's own result, never a flow. Only days from
+    ``TINY_BASE_ALL_TIME_FROM`` on are judged against it."""
+    oldest = min([start, *returns_by_day] if pnl is None else [start, *flows, *pnl])
+    high, day = -math.inf, start
+    while day >= oldest:
+        if pnl is not None:
+            level -= pnl.get(day, 0.0) + flows.get(day, 0.0)
+        else:
+            r_d = returns_by_day.get(day, 0.0)
+            factor = 1.0 if math.isnan(r_d) else 1.0 + r_d
+            if not factor > 0.0:
+                break
+            level = (level - flows.get(day, 0.0)) / factor
+        if not math.isfinite(level):
+            break
+        high = max(high, level)
+        day -= timedelta(days=1)
+    return high
+
+
 def apply_marks(
     returns: pd.Series,
     flows_by_day: Mapping[str, float],
@@ -487,6 +525,7 @@ def apply_marks(
     tiny_base_floor: float = USD_FLOORS.tiny_base_floor,
     flow_instants: Sequence[FlowInstant] = (),
     writer_terminal: tuple[str, float] | None = None,
+    high_before_marks: float | None = None,
 ) -> MarkedSeries:
     """Apply ``marks`` to ``returns``; see the module docstring for the rule.
 
@@ -500,7 +539,10 @@ def apply_marks(
     unit)``, given only by callers whose ``day_pnl`` and ``flows_by_day`` are the writer chain from
     the account's inception (MT5 and Deribit). With it the first mark's base is the writer's own
     level at the end of ``S-1`` (rule 3, G-01, D-25, D-26); without it the mark's wallet is the base
-    (CR-01). It needs ``day_pnl``: giving one without is a programming error (``ValueError``)."""
+    (CR-01). It needs ``day_pnl``: giving one without is a programming error (``ValueError``).
+
+    ``high_before_marks`` is the highest level before the first mark an earlier derive found
+    (``MarkedSeries.high_before_marks``). Rule 15 reads it from ``TINY_BASE_ALL_TIME_FROM`` on only."""
     if roll_basis not in ("returns", "day_pnl"):
         raise ValueError("apply_marks: unknown roll_basis")
     if writer_terminal is not None and day_pnl is None:
@@ -600,8 +642,8 @@ def apply_marks(
             base0 = None
 
     # Rule 15 (188 D-03, T-LM): each mark's base is judged against the highest level of the
-    # previous 30 days, from the level map of EVERY mark's level plus the S-1 level whenever it
-    # was computed and is finite, usable as a base or not. The map is never gated on ``base0``:
+    # previous 30 days (every earlier day from ``TINY_BASE_ALL_TIME_FROM`` on), from the level map
+    # of EVERY mark's level plus the S-1 level whenever it was computed and is finite, usable as a base or not. The map is never gated on ``base0``:
     # a marks-only series and one whose S-1 base is unusable must still be judged.
     level_map: dict[str, float] = {
         md.isoformat(): nav for md, nav in zip(mark_days, navs)
@@ -615,7 +657,15 @@ def apply_marks(
             start, level_s1, pre, flows, pnl, roll_basis, parsed_terminal, writer_flows
         ).items()
     })
-    peaks = window_peaks(level_map, [md.isoformat() for md in mark_days])
+    high = -math.inf if high_before_marks is None else _finite(high_before_marks)
+    if pre and (parsed_terminal is not None or roll_basis == "day_pnl"):
+        if level_s1 is not None:
+            by_day = flows if parsed_terminal is None else writer_flows
+            before_s1 = _high_before(start - timedelta(days=1), level_s1, {}, by_day, pnl)
+            high = max(high, level_s1, before_s1)
+    elif pre and high_before_marks is None:  # a stored one saw at least as many days as tonight
+        high = max(high, _high_before(start, navs[0] - open_pnls[0], dict(in_days), flows, None))
+    peaks = window_peaks(level_map, [md.isoformat() for md in mark_days], high)
 
     covered_from = (pre[-1][0] + timedelta(days=1)) if pre else start
     level_prev: float | None = base0
@@ -699,6 +749,7 @@ def apply_marks(
         tiny_base_days=tuple(d.isoformat() for d in tiny),
         large_flow_days=tuple(large_flow),
         flow_repriced={d.isoformat(): amount for d, amount in repriced.items()},
+        high_before_marks=high if math.isfinite(high) else None,
     )
 
 

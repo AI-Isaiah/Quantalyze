@@ -94,6 +94,16 @@ describe("188 D-02, D-06 - the factsheet names the days left out on a nearly emp
       ["2026-10-27", "2026-10-28", "2026-11-02"],
       "We leave out 3 days on which an account was nearly empty (under 1% of its highest balance over the previous 30 days, and under $1,000, or 0.02 BTC on an account kept in BTC): Oct\u00a027,\u00a02026 – Oct\u00a028,\u00a02026; Nov\u00a02,\u00a02026.",
     ],
+    [
+      "a day from the start date on names the all-time rule too",
+      ["2027-01-27", "2027-01-28"],
+      "We leave out 2 days on which an account was nearly empty (under 1% of its highest balance over the previous 30 days, or, from Jan\u00a028,\u00a02027 on, of its highest balance ever, and under $1,000, or 0.02 BTC on an account kept in BTC): Jan\u00a027,\u00a02027 – Jan\u00a028,\u00a02027.",
+    ],
+    [
+      "the day before the start date does not",
+      ["2027-01-27"],
+      "We leave out 1 day on which an account was nearly empty (under 1% of its highest balance over the previous 30 days, and under $1,000, or 0.02 BTC on an account kept in BTC): Jan\u00a027,\u00a02027.",
+    ],
   ])("%s", (_name, days, expected) => {
     const { container } = renderBody(tinyBasePayload(days));
     const notes = container.querySelectorAll<HTMLElement>(NOTE);

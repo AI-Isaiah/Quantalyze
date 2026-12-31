@@ -44,6 +44,7 @@ import {
   TINY_BASE_FLOOR_BTC,
   TINY_BASE_FLOOR_USD,
   TINY_BASE_PERCENT,
+  TINY_BASE_ALL_TIME_FROM,
   TINY_BASE_WINDOW_DAYS,
 } from "@/lib/tiny-base-flag";
 // Phase 164 (SHARE-04) — THE ONE SHARE PREDICATE, shared with the other two
@@ -2777,7 +2778,10 @@ function KpiStrip({
         >
           We leave out {payload.dataQuality!.tinyBaseDays!.length}{" "}
           {payload.dataQuality!.tinyBaseDays!.length === 1 ? "day" : "days"} on which an account was nearly empty (under{" "}
-          {TINY_BASE_PERCENT}% of its highest balance over the previous {TINY_BASE_WINDOW_DAYS} days, and under ${TINY_BASE_FLOOR_USD.toLocaleString("en-US")}, or {TINY_BASE_FLOOR_BTC} BTC on an account kept in BTC):{" "}
+          {TINY_BASE_PERCENT}% of its highest balance over the previous {TINY_BASE_WINDOW_DAYS} days,{" "}
+          {payload.dataQuality!.tinyBaseDays!.some((day) => day >= TINY_BASE_ALL_TIME_FROM) &&
+            `or, from ${formatUnpricedDays([TINY_BASE_ALL_TIME_FROM])} on, of its highest balance ever, `}
+          and under ${TINY_BASE_FLOOR_USD.toLocaleString("en-US")}, or {TINY_BASE_FLOOR_BTC} BTC on an account kept in BTC):{" "}
           {formatUnpricedDays(payload.dataQuality!.tinyBaseDays!)}.
         </p>
       )}

@@ -8340,6 +8340,28 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             )
         return marked
 
+    # Review R3-01: "published numbers exist" is a success status, or a 'computing' row
+    # (the sync_trades job that queued this derive bounced it there) with its headline
+    # ``metrics_json``. NEVER the by-basis column: the prestamp writes it NULL on every path
+    # but a Deribit options book, so a perp-only, ccxt or key-mode strategy has it NULL over
+    # published figures. The status bridge reads the same test (migration 20261105120000).
+    def _published_numbers_exist() -> bool:
+        res = (
+            ctx.supabase.table("strategy_analytics")
+            .select("computation_status, metrics_json")
+            .eq("strategy_id", strategy_id)
+            .maybe_single()
+            .execute()
+        )
+        row = getattr(res, "data", None) or {}
+        return isinstance(row, dict) and (
+            row.get("computation_status") in STRATEGY_ANALYTICS_TERMINAL_SUCCESS_STATUSES
+            or (
+                row.get("computation_status") == "computing"
+                and row.get("metrics_json") is not None
+            )
+        )
+
     async def _refuse_incomplete_read(
         token: str,
         error_class: str | None,
@@ -8383,29 +8405,6 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             # untouched, as the marked refresh already does); where none exist the failed stamp
             # carries NO sentence, because the approved one would promise numbers that were never
             # there. A read that fails here propagates and nothing is written; the queue retries.
-            #
-            # Review R3-01: "published numbers exist" is a success status, or a 'computing' row
-            # (the sync_trades job that queued this derive bounced it there) with its headline
-            # ``metrics_json``. NEVER the by-basis column: the prestamp writes it NULL on every path
-            # but a Deribit options book, so a perp-only, ccxt or key-mode strategy has it NULL over
-            # published figures. The status bridge reads the same test (migration 20261105120000).
-            def _published_numbers_exist() -> bool:
-                res = (
-                    ctx.supabase.table("strategy_analytics")
-                    .select("computation_status, metrics_json")
-                    .eq("strategy_id", strategy_id)
-                    .maybe_single()
-                    .execute()
-                )
-                row = getattr(res, "data", None) or {}
-                return isinstance(row, dict) and (
-                    row.get("computation_status") in STRATEGY_ANALYTICS_TERMINAL_SUCCESS_STATUSES
-                    or (
-                        row.get("computation_status") == "computing"
-                        and row.get("metrics_json") is not None
-                    )
-                )
-
             _has_numbers = await db_read_with_retry(_published_numbers_exist)
             # Review PR3-01: the job marker means a FINAL refusal. A retryable one (a transient
             # token, a first-attempt deadline) writes the sentence only, which the bridge's branch
@@ -13985,6 +13984,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # until a later mark, when the venue may no longer serve them, and those before the first return.
     _held_out_flows: list[_StoredFlow] = []
     _apart_flows: list[_StoredFlow] = []
+    # Phase 308: the highest level before the first mark, which these venues stop serving.
+    _high_before_marks: float | None = None
     if _okx_write_floor is not None:
         _flow_key_id = str(ctx.key_row["id"])
 
@@ -14023,6 +14024,32 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 stamp_detail="This account's stored deposits and withdrawals could not be read.",
                 result_detail="derive_broker_dailies: stored flows unreadable — ",
             )
+        if isinstance(_stored_inputs, dict):
+            _high_before_marks = _stored_inputs.get("high_before_marks")
+            # Phase 308: a day before the first mark that an earlier derive left out stays out. Tonight's
+            # window may no longer hold the level it was judged against. Its stored P&L comes with it.
+            from services.allocator_equity_derive import read_dropped_day_pnl, read_tiny_base_days
+            from services.tiny_base import TINY_BASE_ALL_TIME_FROM
+
+            _left_out_pnl = read_dropped_day_pnl(_stored_inputs)
+            _marks_begin = _stored_inputs.get("marks_since") or _LAST_ISO_DAY
+            _still_out = {
+                _d for _d in read_tiny_base_days(_stored_inputs)
+                if TINY_BASE_ALL_TIME_FROM <= _d < _marks_begin and _d in _left_out_pnl
+            }
+            _still_out_at = [
+                _ts for _ts in returns.dropna().index if _ts.date().isoformat() in _still_out
+            ]
+            if _still_out_at:
+                returns = returns.copy()
+                returns.loc[_still_out_at] = float("nan")
+                _still_out_days = [_ts.date().isoformat() for _ts in _still_out_at]
+                meta["tiny_base_guard"] = True
+                meta["tiny_base_days"] = sorted({*meta.get("tiny_base_days", []), *_still_out_days})
+                meta["tiny_base_day_pnl"] = {
+                    **meta.get("tiny_base_day_pnl", {}),
+                    **{_d: _left_out_pnl[_d] for _d in _still_out_days},
+                }
         if any(_s.own_day < _okx_write_floor for _s in _stored_flows):
             _carried_flows, _apart_flows = _flows_to_carry(
                 _stored_flows,
@@ -14379,6 +14406,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         tiny_base_floor=_apply_floors.tiny_base_floor,
                         flow_instants=_apply_instants,
                         writer_terminal=_apply_writer_terminal,
+                        high_before_marks=_high_before_marks,
                     )
                 except MarkApplyRefusal as _apply_exc:
                     _marks_refusal = _apply_exc.token
@@ -15262,6 +15290,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _key_inputs_payload["held_out_flows"] = _held_out_payload
         if _applied_marks is not None:
             _key_inputs_payload["marks_since"] = _applied_marks.marks_since
+            if _okx_write_floor is not None and _applied_marks.high_before_marks is not None:
+                _key_inputs_payload["high_before_marks"] = _applied_marks.high_before_marks
             if _applied_marks.mark_gap_days:
                 _key_inputs_payload["mark_gap_days"] = list(_applied_marks.mark_gap_days)
             if _marks_trailing_since is not None:
@@ -15592,6 +15622,18 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 await _run_key_mode_compose_epilogue()
             except NavReconstructionError as exc:
                 return await _dispose_key_inputs_nav_error(exc)
+            return DispatchResult(outcome=DispatchOutcome.DONE)
+
+        # Phase 308: a nearly empty account serves only left-out days once its counted ones are older
+        # than the venue's window. A strategy with published numbers is then paused, not broken:
+        # there is nothing new to store and nothing to take down.
+        _is_paused = bool(_tiny_base_days_stored(meta, returns, _applied_marks, key_mode=False))
+        if _is_paused and await db_read_with_retry(_published_numbers_exist):
+            logger.info(
+                "derive_broker_dailies: strategy %s is paused, every day the venue still serves is "
+                "left out as nearly empty; its published numbers stay",
+                strategy_id,
+            )
             return DispatchResult(outcome=DispatchOutcome.DONE)
 
         # Strategy-mode: stamp a TERMINAL 'failed' status so the wizard's
@@ -15960,7 +16002,15 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _enqueue_linked_strategy_recompute(
                     ctx.supabase,
                     api_key_id=api_key_id,
-                    per_key_last_day=max((str(r["date"]) for r in rows_payload), default=None),
+                    # A day left out as nearly empty is a day this derive measured (Phase 302): without
+                    # it a strategy on such an account is recomputed weekly and reads as stale.
+                    per_key_last_day=max(
+                        [
+                            *(str(r["date"]) for r in rows_payload),
+                            *_tiny_base_days_stored(meta, returns, _applied_marks, key_mode=True),
+                        ],
+                        default=None,
+                    ),
                 ),
                 timeout=_LINKED_RECOMPUTE_TIMEOUT_S,
             )
