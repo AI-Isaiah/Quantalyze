@@ -205,9 +205,11 @@ const PY_CENSUS: CensusMap = {
   },
   "analytics-service/services/allocator_positions.py": {
     cls: "writer",
-    calls: 1,
+    calls: 2,
     names: 0,
-    reason: "the holdings upsert (_upsert on HOLDINGS_CONFLICT_TARGET); it writes today's rows and reads nothing",
+    reason:
+      "the holdings upsert (_upsert on HOLDINGS_CONFLICT_TARGET), and day_has_position_rows (Phase 292), which selects id with limit 1 to learn whether today already holds a position; no level is read",
+    breakdown: { writer: 1, "existence-or-count": 1 },
   },
   "analytics-service/services/mt5_parity_capture.py": {
     cls: "export",

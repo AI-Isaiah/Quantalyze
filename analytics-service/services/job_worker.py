@@ -20236,6 +20236,9 @@ async def run_poll_allocator_positions_job(job: dict[str, Any]) -> DispatchResul
         AllocatorHoldingsSyncTransientError,
         AllocatorHoldingsTerminalWaitError,
         NativeUnpricedNote,
+        OkxPositionsUnreadNote,
+        POSITIONS_UNREAD_EARLIER_KEPT_NOTE,
+        day_has_position_rows,
         fetch_allocator_holdings,
         persist_allocator_holdings,
         persist_native_unpriced_marker,
@@ -20294,6 +20297,14 @@ async def run_poll_allocator_positions_job(job: dict[str, Any]) -> DispatchResul
             rows, warning = await fetch_allocator_holdings(
                 venue, ctx.exchange, api_key_id=api_key_id
             )
+            # Phase 292: these rows do not fit beside the positions of an earlier poll today, so
+            # that complete reading stays and the job retries.
+            if isinstance(warning, OkxPositionsUnreadNote) and await day_has_position_rows(
+                ctx.supabase, api_key_id, today_str
+            ):
+                raise AllocatorHoldingsSyncTransientError(
+                    POSITIONS_UNREAD_EARLIER_KEPT_NOTE.format(venue="OKX")
+                )
         except ccxt.RateLimitExceeded as exc:
             await _stamp_429(ctx.supabase, ctx.key_row, exc)
             error_kind, msg = classify_exception(exc)
