@@ -5842,8 +5842,8 @@ READ_INCOMPLETE_KIND_PREFIX: Final[str] = "read_incomplete:"
 #: ``daily_pnl_non_usd_binance``, both permanent), the three funding reasons and the Bybit Unified
 #: flow read (plan 186-10; the exception CLASS NAME rides beside it). Phase 264 D-02 adds the OKX
 #: transfer-bill pair: ``okx_transfer_bill_unreadable`` (the classifier refused a bill; its class
-#: name rides beside it) and ``okx_transfer_non_usd`` (a transfer in a non-stable currency on the
-#: non-switched path, the counterpart of ``daily_pnl_non_usd_okx``). A token outside the
+#: name rides beside it) and ``okx_transfer_non_usd`` (a transfer in a coin we have no price for:
+#: the venue gave none for its minute, or the account switched to another coin). A token outside the
 #: set is never written, so a venue message cannot reach the row.
 READ_INCOMPLETE_TOKENS: Final[frozenset[str]] = frozenset(
     {
@@ -8584,6 +8584,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # switched builder (empty on every other path). They are checked and valued inside
     # ``_book_switched_series``, the one place the stored closes are read.
     _okx_switch_coin_rows: list[dict[str, Any]] = []
+    # Phase 308: when a coin came into an account that never switched, at the price of its minute.
+    _okx_coins_in: list[float] = []  # epoch ms
+    _okx_coin_moved = False
 
     async def _resolve_unit_switch(census: CoinBillCensus) -> UnitSwitch | str:
         key_id = ctx.key_row["id"]
@@ -12797,35 +12800,53 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         + len(_okx_transfer_rows.stable_withdrawals),
                         len(_okx_transfer_rows.coin_rows),
                     )
-                    if _okx_transfer_rows.coin_rows:
-                        # The currency rule (CONTEXT "Planning decisions"): "a transfer follows the
-                        # same currency rule as a realized bill on the same path." Where the derive
-                        # values a non-USD bill (the switched unit's coin), it values a transfer of
-                        # that coin the same way, so those rows are HELD for the switched builder
-                        # (plan 264-05); where it refuses one by name (``two_coins``,
-                        # ``daily_pnl_non_usd_okx``), a transfer in another coin, or in a coin on an
-                        # account with no switch, refuses by its own token.
-                        if (
-                            _unit_switch_read is None
-                            or _unit_switch_read.switch is None
-                            or any(
-                                str(_coin_row["currency"]).upper()
-                                != str(_unit_switch_read.switch.coin).upper()
-                                for _coin_row in _okx_transfer_rows.coin_rows
-                            )
-                        ):
-                            return await _refuse_incomplete_read(
-                                "okx_transfer_non_usd", None, permanent=True, read="flows"
-                            )
-                        _okx_switch_coin_rows = [dict(_r) for _r in _okx_transfer_rows.coin_rows]
-                        for _coin_row in _okx_switch_coin_rows:
-                            _coin_row["minute_price"] = await _okx_minute_open(
-                                ctx.exchange,
-                                str(_unit_switch_read.switch.coin),
-                                _coin_row["timestamp"],
-                            )
+                    from services.deribit_txn import _row_utc_instant
+
                     _deposits = list(_okx_transfer_rows.stable_deposits)
                     _withdrawals = list(_okx_transfer_rows.stable_withdrawals)
+                    _okx_switch = None if _unit_switch_read is None else _unit_switch_read.switch
+                    # On an account that switched, a transfer of the switch coin is HELD for the
+                    # switched builder (plan 264-05); one in another coin has no unit there and
+                    # refuses by its own token (the counterpart of ``two_coins``).
+                    if _okx_switch is not None and any(
+                        str(_coin_row["currency"]).upper() != str(_okx_switch.coin).upper()
+                        for _coin_row in _okx_transfer_rows.coin_rows
+                    ):
+                        return await _refuse_incomplete_read(
+                            "okx_transfer_non_usd", None, permanent=True, read="flows"
+                        )
+                    for _coin_row in _okx_transfer_rows.coin_rows:
+                        _minute_price = await _okx_minute_open(
+                            ctx.exchange, str(_coin_row["currency"]), _coin_row["timestamp"]
+                        )
+                        if _okx_switch is not None:
+                            _okx_switch_coin_rows.append({**_coin_row, "minute_price": _minute_price})
+                            continue
+                        # Phase 308 (founder 2026-12-31): on a dollar account the move counts at the
+                        # coin's price of that minute. Stated in USD like a USDE row, so the valuer
+                        # takes it at par and reads no second price.
+                        if _coin_row.get("amount_established") is not True:
+                            return await _refuse_incomplete_read(
+                                "okx_transfer_coin_amount_unestablished",
+                                None,
+                                permanent=True,
+                                read="flows",
+                            )
+                        if _minute_price is None:
+                            return await _refuse_incomplete_read(
+                                "okx_transfer_non_usd", "price_unread", permanent=False, read="flows"
+                            )
+                        _okx_coin_moved = True
+                        if _coin_row["type"] == "deposit":
+                            _okx_coins_in.append(_row_utc_instant(_coin_row["timestamp"]))
+                        (_deposits if _coin_row["type"] == "deposit" else _withdrawals).append(
+                            {
+                                **_coin_row,
+                                "currency": "USD",
+                                "source_currency": _coin_row["currency"],
+                                "amount": float(_coin_row["amount"]) * _minute_price,
+                            }
+                        )
                 else:
                     _deposits = await asyncio.wait_for(
                         fetch_ccxt_transfers(
@@ -13609,7 +13630,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 _combine_balance_error = balance_error
                 _combine_upnl = open_unrealized_usd
                 _era_frozen = False
-                if venue == "bybit":
+                _freeze_applied: list[AppliedMark] | None = None
+                if venue == "bybit" or _okx_coin_moved:
                     # Once a Bybit key has a stored mark, ``nav_marks_apply`` rule 3 says the first
                     # marked day's base is final and cannot move between derives, so the realized
                     # era through the first mark day ``S`` is rolled from that mark's own wallet and
@@ -13634,7 +13656,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         )
                         if isinstance(_freeze_era, str):
                             logger.warning(
-                                "derive_broker_dailies: bybit realized era not frozen, the live "
+                                f"derive_broker_dailies: {venue} realized era not frozen, the live "
                                 "call runs (reason=%s first_mark_day=%s)",
                                 _freeze_era, _freeze_first.day,
                             )
@@ -13655,7 +13677,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                             # Counts and the ISO first-mark day only: no amount, wallet, key id or
                             # strategy id reaches a log line (T-73-02).
                             logger.info(
-                                "derive_broker_dailies: bybit realized era frozen at the first mark "
+                                f"derive_broker_dailies: {venue} realized era frozen at the first mark "
                                 "(first_mark_day=%s records_kept=%d records_after=%d flows_kept=%d)",
                                 _freeze_era.first_mark_day,
                                 len(_freeze_era.realized),
@@ -13666,6 +13688,40 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                                 ),
                                 len(_freeze_era.external_flows),
                             )
+                if _okx_coins_in:
+                    # Phase 308: the levels before a coin came in are rolled back from a level that
+                    # holds it at a later price, and no bill states the move between the two. The
+                    # first mark ends that roll for a coin that came in after its read. For one that
+                    # came in before, a trading day up to then has no true base, and money already in the
+                    # account stands at a level that can be below zero: refused by name.
+                    from services.broker_dailies import _funding_iso_day
+                    from services.deribit_txn import _row_utc_day
+
+                    _mark_1 = _freeze_applied[0].day if _freeze_applied else "9999-12-31"
+                    _read_1 = _freeze_applied[0].read_at if _era_frozen and _freeze_applied else None
+                    _last_in = max(
+                        (
+                            _row_utc_day(_at)
+                            for _at in _okx_coins_in
+                            if _read_1 is None or _at / 1000.0 <= _read_1.timestamp()
+                        ),
+                        default="",
+                    )
+                    _cut = min(_last_in, _mark_1)
+                    # No reading and no trading day: no level is built, so nothing can be wrong.
+                    if _last_in and (
+                        any(
+                            (_funding_iso_day(_rec.get("timestamp")) or "") <= _cut
+                            for _rec in [*realized, *funding]
+                        )
+                        or (
+                            (_freeze_applied or realized or funding)
+                            and any(_f.utc_day_iso < _cut for _f in external_flows or [])
+                        )
+                    ):
+                        return await _refuse_incomplete_read(
+                            "okx_transfer_non_usd", "price_move_unread", permanent=True, read="flows"
+                        )
                 if (
                     (not is_key_mode or venue == "binance")
                     and _btc_close_source is not None
@@ -14357,6 +14413,13 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 error_kind="permanent",
             )
         assert _applied_marks is not None
+        if _okx_coins_in and bool((_applied_marks.returns <= -1.0).any()):
+            # Phase 308: a day's result is divided by the capital before that day's deposit, so a
+            # coin much larger than the account loses more than all of it on an ordinary price
+            # fall. No allocation can be rolled back through such a day: the key is left out by name.
+            return await _refuse_incomplete_read(
+                "okx_transfer_non_usd", "day_below_zero", permanent=True, read="flows"
+            )
         if _applied_marks.terminal is not None:
             # CR-03 / D-05: "the next mark covers it" holds only if a next mark comes. Once the
             # last applied mark is older than the day this derive labels, every realized row after
@@ -14767,12 +14830,25 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         elif (
             _account_empty
             and _anchor_mark is None
-            and not external_flows
             and not returns.notna().any()
+            and (
+                not external_flows
+                or (
+                    abs(
+                        math.fsum(
+                            float(_e["usd_signed"]) for _e in [*_flows_payload, *_held_out_payload]
+                        )
+                    )
+                    <= DUST_NAV_FLOOR
+                    and not await db_execute(lambda: _has_stored_return(ctx.supabase, api_key_id))
+                )
+            )
         ):
             # 293 (D1): a new account nobody has funded: it holds nothing, no money ever moved
             # and it has no return day. It is left out by name, like dust, and does not hide the
-            # book. An account that was funded and emptied keeps the reasons below.
+            # book. Phase 308: so is one whose money came in and left again, with less than the dust
+            # floor between the two and no return day stored. An account that was funded and emptied
+            # with more to tell keeps the reasons below.
             _anchor_null_reason = "dust"
         elif _anchor_basis is None or (_anchor_mark is None and balance_error):
             # (A stored-mark anchor skips the read-failure arms: ``balance_error`` and

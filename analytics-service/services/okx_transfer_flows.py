@@ -29,8 +29,8 @@ The rules (CONTEXT "Planning decisions", orchestrator 2026-12-06, quoted)
   ``closed_sets.STABLECOINS`` plus USDE, PYUSD and USDB) is valued at 1.0 like a stable realized
   bill; this module keeps those rows (``stable_deposits``, ``stable_withdrawals``) apart from every
   other currency (``coin_rows``), because what to do with a coin row depends on the path (the
-  non-switched derive refuses it by name, ``okx_transfer_non_usd``; the switched unit values a
-  switch-coin transfer, plan 264-05).
+  switched unit values a switch-coin transfer, plan 264-05; since Phase 308 the non-switched derive
+  counts it at the coin's price of that minute, founder 2026-12-31).
   Stable set for transfers (CONTEXT "Planning decisions", orchestrator 2026-12-06, after plan
   264-03, which had shipped the narrower ``STABLECOINS`` test): the set is the realized read's, so a
   USDE, PYUSD or USDB transfer is a stable row, not a refused coin row. ``ccxt_rows_to_dated_flows``
