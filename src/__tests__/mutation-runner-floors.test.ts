@@ -1726,7 +1726,7 @@ describe("164.3.1-10 — the runner's absurdity floor (D-09): two INDEPENDENT ta
 
   it("SFH-01: runLane classifies with it after laneSpawnFailure, and run.sh still prints the lines it matches", () => {
     const runner = readFileSync(RUNNER_PATH, "utf8");
-    expect(runner).toContain("const measureFail = laneSpawnFailure(proc) ?? lanePortCollision(proc);");
+    expect(runner).toContain("const measureFail = laneSpawnFailure(proc) ?? lanePortCollision(proc) ?? laneCopyFailure(proc);");
     const lane = readFileSync(join(REPO_ROOT, "scripts", "pg-lane", "run.sh"), "utf8");
     expect(lane).toContain('port_occupied="something is already listening on 127.0.0.1:$PORT (measured by trying to bind it)"');
     expect(lane).toContain('port_occupied="a PostgreSQL server on 127.0.0.1:$PORT is accepting connections"');
@@ -4445,7 +4445,10 @@ describe("164.4.2-07 (D-D) — a SUBSET run never compares a narrowed tally agai
     const calls = mainBody.match(/runCorpus\(\{[^}]*\}\)/g) ?? [];
     // ⭐ 2026-10-03 (Phase 164.9.6 D-12): `scopeReason` joined the call — a
     // string the runner prints, never a floor, a ceiling or a lane runner.
-    expect(calls).toEqual(["runCorpus({ scopeDir, onlyFile, onlyArm, subsetFiles, scopeReason })"]);
+    // ⭐ 2026-12-30: `progress` joined it — a print sink, one stderr line per finished file.
+    expect(calls).toEqual([
+      "runCorpus({ scopeDir, onlyFile, onlyArm, subsetFiles, scopeReason, progress: (s) => console.error(s) })",
+    ]);
   });
 });
 

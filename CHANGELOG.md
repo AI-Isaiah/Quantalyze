@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.133.162.171] - 2026-12-31 — CI: sql-mutation loads a gate's shared files once, and the test stack's gateway no longer answers 502 on a closed connection
+
+### Fixed
+- **The CI database stack no longer answers an occasional 502 of its own making.** Its gateway kept an
+  idle connection to PostgREST for 60 seconds, but PostgREST closes one after 30. A POST sent on a
+  connection closed in that moment got "An invalid response was received from the upstream server", and
+  `frontend-live-db-lane` went red without a fault in the change. The gateway now gives idle connections
+  up after 20 seconds, and the boot fails if it does not. Nothing is repeated, so a real 502 still fails.
+  This closes `[CI-LIVE-DB-LANE-GATEWAY-502]` in `TODOS.md`.
+
+### Changed
+- **`sql-mutation` loads the shared SQL files of a gate once instead of once per arm.** Every arm used
+  to build a database from zero and load all files of its gate: 1,503 arms, more than 44,000 file loads
+  per run, and up to 1,134 of the 1,200 seconds on a slow runner. Now the runner loads a gate's
+  unchanged files once, stops that cluster cleanly and saves its data directory. An arm starts from its
+  own copy of it and loads only the rest.
+- **The longest gate files start first**, so no long file is left over at the end while the other workers
+  wait. The log keeps its order.
+- The limit of 20 minutes, the floors, the waivers and the number of arms are unchanged. The nightly run
+  uses the same runner.
+
+### Tests
+- **What keeps a copy honest.** The first, unchanged run of every gate still builds from zero. An arm
+  uses the copy only if every file in it is byte-identical to the arm's own; the self-test shows that
+  without this check an arm that changes such a file would pass unnoticed.
+- **Copies are separate clusters.** The self-test leaves a role, a pg_cron job and a server setting
+  behind in one arm and fails if a later arm sees any of them.
+- **A broken copy fails the run.** Nothing falls back to building from zero. Each run prints one
+  `lane-copies:` line with the number of arms that used a copy and the number built from zero. The number
+  is counted where the clusters are started, and the run fails if the verdict loop counted another one.
+- **A run that is cut off keeps its results.** Each gate file prints one line, with its defects, the
+  moment it finishes. An interrupted run also deletes its saved copies.
+
 ## [0.133.162.170] - 2026-12-31 — a coin moved into or out of an OKX account kept in dollars counts at the price of its minute
 
 ### Changed

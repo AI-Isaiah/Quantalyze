@@ -30,6 +30,8 @@ bash scripts/pg-lane/run.sh \
 | `--workdir <dir>` | scratch dir. The cluster lives at `<dir>/pgd` and is removed on exit; **the workdir itself belongs to the caller** and is never removed. |
 | `--apply <f...>` | SQL files applied in order, quietly, before the gate — **the order given is the order applied**. Stand-in fixtures usually come first, then migrations, but that is a default and not an invariant: a stand-in that PATCHES a table a migration creates must follow that migration. Live example: `fixtures/04-fixture-compute-jobs-targets.sql` adds columns to `compute_jobs`, so it is applied *after* `20260411144407_compute_jobs_queue.sql`. |
 | `--post-apply <f>` | optional, runs after `--apply` and before `--gate`. This hook exists for the mutation runner's **live-DB `GRANT`-shape mutations** (D-14 shape 2), which are not file edits. |
+| `--save-copy <dir>` | instead of `--gate`: apply the files, stop the cluster cleanly and leave its whole data directory at `<dir>`. Used by the mutation runner to load a gate's shared files once |
+| `--from-copy <dir>` | start from a private copy of that directory instead of `initdb`; `--apply` then lists only the files it does not carry yet. The whole data directory is copied, so no role, cron job or setting of one lane reaches another. A copy that cannot be saved, copied or started exits 4 with `LANE-COPY-FAILED` |
 | `--gate <g>` | the file under test. Its psql output streams to stdout/stderr. |
 
 Exit codes:

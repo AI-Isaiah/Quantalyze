@@ -1,0 +1,1 @@
+CREATE TABLE lane_copy_b (id BIGINT PRIMARY KEY);

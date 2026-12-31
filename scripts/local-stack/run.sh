@@ -850,6 +850,28 @@ log_port_holders() {
   echo "${held:-  nothing}" >&2
 }
 
+# --- gateway idle connections ---------------------------------------------------
+# `[CI-LIVE-DB-LANE-GATEWAY-502]`: Kong keeps an idle connection to PostgREST for 60 s
+# (its default), but PostgREST's web server closes one after 30 s. A POST that Kong sends
+# on a connection closed in that moment is reset, Kong may not repeat a POST, and the
+# caller gets a 502. So Kong gives idle connections up first.
+GATEWAY_IDLE_S=20
+
+shorten_gateway_idle() {
+  local c="supabase_kong_${PROJECT_ID}" got
+  docker exec -e "KONG_UPSTREAM_KEEPALIVE_IDLE_TIMEOUT=${GATEWAY_IDLE_S}" "$c" kong reload >/dev/null || {
+    echo "FATAL: the gateway did not reload with an idle limit of ${GATEWAY_IDLE_S} s." >&2
+    exit 1
+  }
+  # Read back from the running gateway's own effective config, never assumed.
+  got="$(docker exec "$c" sh -c 'sed -n "s/^upstream_keepalive_idle_timeout *= *//p" "${KONG_PREFIX:-/usr/local/kong}/.kong_env"')"
+  if [ "$got" != "$GATEWAY_IDLE_S" ]; then
+    echo "FATAL: the gateway keeps idle connections for '${got}' s, not ${GATEWAY_IDLE_S} s." >&2
+    exit 1
+  fi
+  log "gateway gives up idle connections after ${got} s"
+}
+
 # --- commands -----------------------------------------------------------------
 cmd_up() {
   local with_schema=1
@@ -888,6 +910,7 @@ cmd_up() {
     log_port_holders
     exit "$rc"
   fi
+  shorten_gateway_idle
   write_env_handoff
   assert_lane_pg_image
   probe_function_denial_survives
