@@ -150,7 +150,7 @@
 --
 -- The gate stays CONDITIONAL, which is what separates it from a blanket abort:
 -- with the migration applied it falls through and the arms decide the verdict.
--- The final 'ALL 35 ARMS EXECUTED (A, B, C, …, P12)' notice is the sentinel CI's
+-- The final 'ALL 38 ARMS EXECUTED (A, B, C, …, Q3)' notice is the sentinel CI's
 -- loop reads the arm count off — if you add or remove an arm, update BOTH N and
 -- the roster on that line. The roster is not decoration: `sql-tests` in
 -- .github/workflows/ci.yml counts its entries and fails the job when they
@@ -189,7 +189,7 @@
 -- [REDUNDER-SAVEPOINT] migrations and aborts any lane. Nothing is lost —
 -- 20260510175507 is the repair migration and registers `process_key_long` on
 -- its own.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260515114555_compute_jobs_claim_token_fencing.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261125212222_computation_error_copy_contact_form.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260515114555_compute_jobs_claim_token_fencing.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261125212222_computation_error_copy_contact_form.sql","supabase/migrations/20261224057500_old_composite_failure_superseded.sql"]}
 
 BEGIN;
 
@@ -1494,7 +1494,66 @@ BEGIN
     RAISE EXCEPTION 'ARM P12 FAILED (PR3-01): the bridge claimed writer provenance for a sentence no writer stamped for this job.';
   END IF;
 
-  RAISE NOTICE 'ALL 35 ARMS EXECUTED (A, B, C, D, E, F, G, H, H2, I, I2, I3, I4, J, J2, K, L, L2, M, M2, M3, O, O2, P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12): sync_strategy_analytics_status protects a MARKED ledger refresh (A single-key, B composite, G no branch-(c) fall-through) IDEMPOTENT across a branch-(a) bounce (I, discriminated by I2) with the branch-(a) hold SCOPED to the jobs it is about (I3 releases it for a same-kind unmarked resync and lands that resync on branch (c); I4 refuses to release it for the recurring arm''s own marked retry) and KIND-SCOPED (J2 keeps the chain hop) — and stays LOUD everywhere else (C unmarked, D foreign source, E unpublished row, F unprotected sibling, H/H2 supersession same-kind and cross-kind, J foreign kind) — and is UNREACHABLE by anon/authenticated (K). Phase 164.2 / criterion 2: a PROVENANCE marker cannot outlive the sentence it describes (L the trigger fires on a blanked sentence, L2 it does not fire when the sentence is untouched, M the end-to-end consequence — a ''failed'' row must never render with NO sentence), the bridge''s keep arm survives it on BOTH write branches (M2 branch (b), M3 branch (b-prime)), and a half-stamped marker is a 23514 at the writer rather than a silent generic at the reader (O source-only, O2 id-only). Phase 186 round 2 / D-11: a derive that refused an incomplete read over a row WITH figures keeps them (P1 the real shape, a bounced computing row, idempotent; P2 a warned row stays warned; P3 a row that never left complete; P7 an in-flight job decides first), and stays LOUD for anything else (P4 a sentence with no marker on the job, P5 another kind, P6 no figures and no sentence, P8 a marker over no headline figures, P9 a retracted marked refresh that was not a refusal). Round 3: the figures are the headline metrics_json (every P arm seeds the production row shape, by-basis NULL), and the protection is a property of the failing JOB, so a second consecutive refusal stays protected (P10), and so does a refusal on a job a user''s Sync now took over (P11). Round 4: a marked job that ends failed_final with no sentence naming it still returns the row from computing (P12).';
+  -- ----- Q1..Q3 (mig 20261224057500) — an old composite failure against newer figures -----
+  -- Observed on PROD 2026-12-30: a failure from October outlived the purged 'done' job that had
+  -- replaced it, so a MARKED refresh that failed over intact figures set the row to 'failed'.
+
+  -- Q1: the old failure ended before the figures were computed, no 'done' job is left, and the
+  -- marked refresh fails. The page keeps its status.
+  INSERT INTO strategies (user_id, name) VALUES (uid, 'ssr Q1') RETURNING id INTO s_p;
+  INSERT INTO strategy_analytics (strategy_id, computation_status, computation_warned, metrics_json, computed_at)
+  VALUES (s_p, 'complete_with_warnings', TRUE, c_figures, now() - interval '1 day');
+  INSERT INTO compute_jobs (strategy_id, kind, status, attempts, max_attempts, last_error, error_kind, created_at, updated_at)
+  VALUES (s_p, 'stitch_composite', 'failed_final', 3, 3, 'old failure', 'permanent', now() - interval '3 days', now() - interval '2 days');
+  tok_p := gen_random_uuid();
+  INSERT INTO compute_jobs (strategy_id, kind, status, claim_token, attempts, max_attempts, metadata)
+  VALUES (s_p, 'stitch_composite', 'running', tok_p, 1, 3, jsonb_build_object('source', 'ledger-refresh-composite'))
+  RETURNING id INTO j_p;
+  PERFORM mark_compute_job_failed(j_p, 'stitch_composite: member read failed', 'permanent', tok_p);
+  SELECT computation_status INTO v_status FROM strategy_analytics WHERE strategy_id = s_p;
+  -- RED-UNDER: drop the clause, so the old failure counts again.
+  -- RED-UNDER-M: {"arm":"Q1","apply":[{"kind":"edit","file":"supabase/migrations/20261224057500_old_composite_failure_superseded.sql","find":"            AND sa.computed_at > f.updated_at","replace":"            AND FALSE","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261224057500_old_composite_failure_superseded.sql","find":"  IF NOT ((SELECT count(*) FROM regexp_matches(v_body, 'computed_at', 'g')) = 1","replace":"  IF FALSE AND NOT ((SELECT count(*) FROM regexp_matches(v_body, 'computed_at', 'g')) = 1","occurrences":1}]}
+  IF v_status IS DISTINCT FROM 'complete_with_warnings' THEN
+    RAISE EXCEPTION 'TEST FAILED (Q1): a marked composite refresh failed over figures newer than the only other failure, and the row reads % instead of complete_with_warnings. The old failure withholds a page whose figures are intact.', COALESCE(v_status, 'NULL');
+  END IF;
+
+  -- Q2: an unmarked composite job CREATED before the figures but failing after them is newer than
+  -- the last success. It must show as failed.
+  INSERT INTO strategies (user_id, name) VALUES (uid, 'ssr Q2') RETURNING id INTO s_p;
+  INSERT INTO strategy_analytics (strategy_id, computation_status, computation_warned, metrics_json, computed_at)
+  VALUES (s_p, 'complete_with_warnings', TRUE, c_figures, now() - interval '1 day');
+  tok_p := gen_random_uuid();
+  INSERT INTO compute_jobs (strategy_id, kind, status, claim_token, attempts, max_attempts, created_at)
+  VALUES (s_p, 'stitch_composite', 'running', tok_p, 1, 3, now() - interval '2 days')
+  RETURNING id INTO j_p;
+  PERFORM mark_compute_job_failed(j_p, 'stitch_composite: member read failed', 'permanent', tok_p);
+  SELECT computation_status INTO v_status FROM strategy_analytics WHERE strategy_id = s_p;
+  -- RED-UNDER: compare the job's creation instead of its end.
+  -- RED-UNDER-M: {"arm":"Q2","apply":[{"kind":"edit","file":"supabase/migrations/20261224057500_old_composite_failure_superseded.sql","find":"            AND sa.computed_at > f.updated_at","replace":"            AND sa.computed_at > f.created_at","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261224057500_old_composite_failure_superseded.sql","find":"  IF NOT ((SELECT count(*) FROM regexp_matches(v_body, 'computed_at', 'g')) = 1","replace":"  IF FALSE AND NOT ((SELECT count(*) FROM regexp_matches(v_body, 'computed_at', 'g')) = 1","occurrences":1}]}
+  IF v_status IS DISTINCT FROM 'failed' THEN
+    RAISE EXCEPTION 'TEST FAILED (Q2): a composite failure that ended AFTER the figures were computed left the row at % instead of failed. A real new failure is hidden.', COALESCE(v_status, 'NULL');
+  END IF;
+
+  -- Q3: the same old failure of ANOTHER kind still counts. Newer figures do not prove that a
+  -- failed step of a chain was repaired.
+  INSERT INTO strategies (user_id, api_key_id, name) VALUES (uid, k_mt5, 'ssr Q3') RETURNING id INTO s_p;
+  INSERT INTO strategy_analytics (strategy_id, computation_status, computation_warned, metrics_json, computed_at)
+  VALUES (s_p, 'complete', FALSE, c_figures, now() - interval '1 day');
+  INSERT INTO compute_jobs (strategy_id, kind, status, attempts, max_attempts, last_error, error_kind, created_at, updated_at)
+  VALUES (s_p, 'derive_broker_dailies', 'failed_final', 3, 3, 'old failure', 'permanent', now() - interval '3 days', now() - interval '2 days');
+  tok_p := gen_random_uuid();
+  INSERT INTO compute_jobs (strategy_id, kind, status, claim_token, attempts, max_attempts, metadata)
+  VALUES (s_p, 'derive_broker_dailies', 'running', tok_p, 1, 3, jsonb_build_object('source', 'ledger-refresh'))
+  RETURNING id INTO j_p;
+  PERFORM mark_compute_job_failed(j_p, 'derive_broker_dailies: read failed', 'permanent', tok_p);
+  SELECT computation_status INTO v_status FROM strategy_analytics WHERE strategy_id = s_p;
+  -- RED-UNDER: drop the kind scope of the clause.
+  -- RED-UNDER-M: {"arm":"Q3","apply":[{"kind":"edit","file":"supabase/migrations/20261224057500_old_composite_failure_superseded.sql","find":"            AND f.kind = 'stitch_composite'\n            AND sa","replace":"            AND sa","occurrences":1},{"kind":"edit","file":"supabase/migrations/20261224057500_old_composite_failure_superseded.sql","find":"  IF NOT ((SELECT count(*) FROM regexp_matches(v_body, 'computed_at', 'g')) = 1","replace":"  IF FALSE AND NOT ((SELECT count(*) FROM regexp_matches(v_body, 'computed_at', 'g')) = 1","occurrences":1}]}
+  IF v_status IS DISTINCT FROM 'failed' THEN
+    RAISE EXCEPTION 'TEST FAILED (Q3): an unprotected derive_broker_dailies failure older than the figures no longer counts (row reads %). The composite rule leaked onto another kind.', COALESCE(v_status, 'NULL');
+  END IF;
+
+  RAISE NOTICE 'ALL 38 ARMS EXECUTED (A, B, C, D, E, F, G, H, H2, I, I2, I3, I4, J, J2, K, L, L2, M, M2, M3, O, O2, P1, P2, P3, P4, P5, P6, P7, P8, P9, P10, P11, P12, Q1, Q2, Q3): sync_strategy_analytics_status protects a MARKED ledger refresh (A single-key, B composite, G no branch-(c) fall-through) IDEMPOTENT across a branch-(a) bounce (I, discriminated by I2) with the branch-(a) hold SCOPED to the jobs it is about (I3 releases it for a same-kind unmarked resync and lands that resync on branch (c); I4 refuses to release it for the recurring arm''s own marked retry) and KIND-SCOPED (J2 keeps the chain hop) — and stays LOUD everywhere else (C unmarked, D foreign source, E unpublished row, F unprotected sibling, H/H2 supersession same-kind and cross-kind, J foreign kind) — and is UNREACHABLE by anon/authenticated (K). Phase 164.2 / criterion 2: a PROVENANCE marker cannot outlive the sentence it describes (L the trigger fires on a blanked sentence, L2 it does not fire when the sentence is untouched, M the end-to-end consequence — a ''failed'' row must never render with NO sentence), the bridge''s keep arm survives it on BOTH write branches (M2 branch (b), M3 branch (b-prime)), and a half-stamped marker is a 23514 at the writer rather than a silent generic at the reader (O source-only, O2 id-only). Phase 186 round 2 / D-11: a derive that refused an incomplete read over a row WITH figures keeps them (P1 the real shape, a bounced computing row, idempotent; P2 a warned row stays warned; P3 a row that never left complete; P7 an in-flight job decides first), and stays LOUD for anything else (P4 a sentence with no marker on the job, P5 another kind, P6 no figures and no sentence, P8 a marker over no headline figures, P9 a retracted marked refresh that was not a refusal). Round 3: the figures are the headline metrics_json (every P arm seeds the production row shape, by-basis NULL), and the protection is a property of the failing JOB, so a second consecutive refusal stays protected (P10), and so does a refusal on a job a user''s Sync now took over (P11). Round 4: a marked job that ends failed_final with no sentence naming it still returns the row from computing (P12).';
 END $$;
 
 ROLLBACK;

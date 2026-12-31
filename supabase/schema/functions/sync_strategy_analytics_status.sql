@@ -2,7 +2,7 @@
 -- Canonical current body of this function, replayed from supabase/migrations/**.
 -- Regenerate with `npm run schema:functions`. See tech-debt #2.
 
--- source migration: 20261105120000_sync_status_protect_refused_derive.sql
+-- source migration: 20261224057500_old_composite_failure_superseded.sql
 CREATE OR REPLACE FUNCTION sync_strategy_analytics_status(
   p_strategy_id    UUID,
   p_trigger_job_id UUID DEFAULT NULL
@@ -464,6 +464,20 @@ BEGIN
             AND d.kind = f.kind
             AND d.status = 'done'
             AND d.created_at > f.created_at
+       )
+       -- 20261224057500: a composite failure that ENDED before the stored figures were computed is
+       -- superseded too. The 'done' job that proves it above is purged after about 30 days, a
+       -- failure after 90; the figures' date outlives both and only a successful computation
+       -- writes it. f.updated_at is when the job ended: a job created before the figures but
+       -- failing after them still counts, and a later touch of the row only makes it louder.
+       -- stitch_composite only: it is the one step of a composite, so newer figures prove it
+       -- succeeded. For any other kind they do not.
+       AND NOT EXISTS (
+         SELECT 1
+           FROM strategy_analytics sa
+          WHERE sa.strategy_id = f.strategy_id
+            AND f.kind = 'stitch_composite'
+            AND sa.computed_at > f.updated_at
        )
   )
   SELECT

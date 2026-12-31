@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.167] - 2026-12-31 — an old composite failure no longer hides a page whose figures are newer
+
+### Fixed
+- **An old composite failure no longer withholds a page whose figures are newer.** A strategy combined from several keys
+  could turn to "failed" and hide intact figures: finished jobs are deleted after about 30 days but failures after 90, so
+  an old failed calculation outlived the success that replaced it, and the next failed refresh counted it again. A failed
+  calculation of such a record that ended before the stored figures were computed no longer counts. One that ended after
+  them still does, and nothing changes for any other kind of job.
+
+### Tests
+- Three arms in `test_sync_status_marked_refresh_protected.sql`: the older failure is passed over, the newer one still
+  withholds the page, and the rule reaches no other kind. Each was seen red with its own part of the rule changed.
+  `ARMS_FLOOR` moves from 1503 to 1506.
+
+### Notes
+- One migration, `20261224057500_old_composite_failure_superseded.sql`: `sync_strategy_analytics_status` with one added
+  condition; signature, rights and search path are unchanged. It reads and rewrites no rows. A strategy keeps its status
+  until its next job ends. The manual rollback is in `supabase/migrations/down/`.
+
 ## [0.133.162.166] - 2026-12-31 — Bitcoin moved in or out counts at the price of its minute, and dollars beside a switched account's coin count as dollars
 
 ### Changed
