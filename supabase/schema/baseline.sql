@@ -12088,6 +12088,7 @@ CREATE OR REPLACE FUNCTION "public"."sanitize_user"("p_user_id" "uuid") RETURNS 
 DECLARE
   v_already_sanitized BOOLEAN;
   v_target_email      TEXT;
+  v_target_name       TEXT;
   v_orphan_count      INTEGER := 0;
   v_orphan_org_id     UUID;
 BEGIN
@@ -12103,21 +12104,72 @@ BEGIN
   -- mig 120 P911 (preserved): signal the sentinel-rejection triggers.
   PERFORM set_config('quantalyze.sanitize_in_progress', 'on', true);
 
-  SELECT (display_name = '[deleted]') INTO v_already_sanitized
-  FROM profiles WHERE id = p_user_id;
+  -- Phase 305: the ban this function sets says that an account was erased. A name does not: a signup can carry any.
+  SELECT (u.banned_until IS NOT DISTINCT FROM '9999-12-31 00:00:00+00'::timestamptz) INTO v_already_sanitized
+  FROM profiles p LEFT JOIN auth.users u ON u.id = p.id WHERE p.id = p_user_id;
 
   IF v_already_sanitized IS NULL THEN
     RETURN FALSE;
   END IF;
 
-  IF v_already_sanitized THEN
-    -- Phase 303 ERASEBOOK: a repeat call also removes a scenario or a derived row that got in after the first erasure.
-    DELETE FROM scenarios WHERE allocator_id = p_user_id;
-    DELETE FROM allocator_equity_derived WHERE allocator_id = p_user_id;
-    RETURN FALSE;
-  END IF;
+  -- Phase 305: personal text, raw payloads and the sign-in identity. On every call, because an access token outlives the
+  -- erasure by up to an hour and could write some of it again; a second call then removes it. A row another person or a
+  -- published track record depends on stays and loses its text; a row that is only about the subject goes. The migration
+  -- header lists what is kept.
+  -- The manager is the counterparty, so the row stays with its strategy, status and dates.
+  UPDATE contact_requests SET
+    message            = NULL,
+    admin_note         = NULL,
+    founder_notes      = NULL,
+    allocation_amount  = NULL,
+    partner_tag        = NULL,
+    mandate_context    = NULL,
+    portfolio_snapshot = NULL
+  WHERE allocator_id = p_user_id;
+  -- Their own record of what they did with a suggestion.
+  DELETE FROM bridge_outcomes WHERE allocator_id = p_user_id;
+  UPDATE match_decisions SET founder_note = NULL
+   WHERE allocator_id = p_user_id AND founder_note IS NOT NULL;
+  DELETE FROM scenario_commit_idempotency WHERE allocator_id = p_user_id;
+  -- Deleted, so the daily sync has no portfolio left to compute figures for.
+  DELETE FROM portfolio_strategies WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);
+  UPDATE allocation_events SET notes = NULL
+   WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id) AND notes IS NOT NULL;
+  DELETE FROM portfolio_alerts WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);
+  DELETE FROM portfolio_analytics WHERE portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);
+  DELETE FROM relationship_documents
+   WHERE uploaded_by = p_user_id OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id);
+  UPDATE funding_fees SET raw_data = NULL
+   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND raw_data IS NOT NULL;
+  UPDATE reconciliation_reports SET discrepancies = '[]'::jsonb
+   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND discrepancies <> '[]'::jsonb;
+  UPDATE compute_jobs SET last_error = NULL
+   WHERE last_error IS NOT NULL
+     AND (allocator_id = p_user_id
+          OR strategy_id  IN (SELECT id FROM strategies WHERE user_id = p_user_id)
+          OR portfolio_id IN (SELECT id FROM portfolios WHERE user_id = p_user_id));
+  UPDATE strategy_verifications SET errors = NULL
+   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND errors IS NOT NULL;
+  -- Also cleared when a strategy stops using a key; this reaches a copy whose strategy no key feeds any more.
+  UPDATE strategy_verifications SET encrypted_credentials = NULL
+   WHERE strategy_id IN (SELECT id FROM strategies WHERE user_id = p_user_id) AND encrypted_credentials IS NOT NULL;
+  -- Supabase Auth does not need these for a banned account, and while the identity stays the address cannot be
+  -- registered again. The auth.users row stays for the foreign keys.
+  DELETE FROM auth.identities WHERE user_id = p_user_id;
+  DELETE FROM auth.one_time_tokens WHERE user_id = p_user_id;
+  DELETE FROM auth.flow_state WHERE user_id = p_user_id;
+  DELETE FROM auth.mfa_factors WHERE user_id = p_user_id;
+  UPDATE auth.users SET email_change = '', phone_change = ''
+   WHERE id = p_user_id AND (email_change <> '' OR phone_change <> '');
+  -- The log entry stays; only the IP address and the browser of the request go.
+  -- Details that are not an object hold neither, and removing a key from a bare value raises.
+  UPDATE audit_log SET metadata = metadata - 'ip' - 'user_agent'
+   WHERE user_id = p_user_id AND jsonb_typeof(metadata) = 'object' AND metadata ?| ARRAY['ip', 'user_agent'];
+  UPDATE audit_log_cold SET metadata = metadata - 'ip' - 'user_agent'
+   WHERE user_id = p_user_id AND jsonb_typeof(metadata) = 'object' AND metadata ?| ARRAY['ip', 'user_agent'];
 
-  SELECT email INTO v_target_email FROM profiles WHERE id = p_user_id;
+  -- Everything below runs on a repeat call too, for the same reason; only the audit entry at the end is written once.
+  SELECT email, display_name INTO v_target_email, v_target_name FROM profiles WHERE id = p_user_id;
 
   -- audit-2026-05-07 H-0908 + H-0909 (preserved): sole-admin organization
   -- detection with audit emission.
@@ -12170,8 +12222,7 @@ BEGIN
     years_trading = NULL,
     aum_range     = NULL,
     partner_tag   = NULL
-  WHERE id = p_user_id
-    AND display_name IS DISTINCT FROM '[deleted]';
+  WHERE id = p_user_id;
 
   -- GDPR-ERASE (Phase 227 JOBLEDGER review): compute_job_attempt_failures keeps error_text
   -- that can name a broker account. Its owner FKs cascade only when the OWNER ROW IS DELETED,
@@ -12210,8 +12261,7 @@ BEGIN
     public_contact_email = NULL,
     partner_tag          = NULL,
     review_note          = NULL
-  WHERE user_id = p_user_id
-    AND name IS DISTINCT FROM '[deleted strategy]';
+  WHERE user_id = p_user_id;
 
   UPDATE trades SET
     raw_data          = NULL,
@@ -12255,7 +12305,7 @@ BEGIN
     -- TODOS.md. Corrected 2026-08-27 against PROD's live pg_get_functiondef
     -- (md5 2f4ccf13db95b93464e028e5bce1e0f4) — the diff proved this identifier
     -- was the ONLY substantive drift in the whole 193-line body.
-    DELETE FROM verification_requests_legacy WHERE email = v_target_email;
+    DELETE FROM verification_requests_legacy WHERE LOWER(email) = LOWER(v_target_email);
 
     -- audit-2026-05-07 M-0796 + PR #182 retro audit (Task #57): purge
     -- notification_dispatches rows keyed to the target user's email. The
@@ -12274,13 +12324,24 @@ BEGIN
     -- invariant this DELETE upholds.
     DELETE FROM notification_dispatches
      WHERE LOWER(recipient_email) = LOWER(v_target_email);
+
+    -- Phase 305: rows kept under the address, or that name the subject in someone else's email log.
+    DELETE FROM organization_invites WHERE LOWER(email) = LOWER(v_target_email);
+    DELETE FROM for_quants_leads WHERE LOWER(email) = LOWER(v_target_email);
+    -- The address matches as a whole cc value, alone or in a list. A name matches only in the two emails whose subject carries one. A
+    -- founder alert names nobody, and its subject and metadata drive its re-send.
+    UPDATE notification_dispatches SET subject = NULL, metadata = NULL, error = NULL
+     WHERE notification_type <> 'founder_alert'
+       AND (position('"' || LOWER(v_target_email) || '"' IN LOWER((metadata->'cc')::text)) > 0
+            OR (notification_type IN ('allocator_admin_intro', 'manager_admin_intro')
+                AND (starts_with(subject, 'Introduction: ' || v_target_name || ' — ')
+                     OR starts_with(subject, 'Allocator introduction: ' || v_target_name || ' → '))));
   END IF;
 
   UPDATE portfolios SET
     name        = '[deleted portfolio]',
     description = NULL
-  WHERE user_id = p_user_id
-    AND name IS DISTINCT FROM '[deleted portfolio]';
+  WHERE user_id = p_user_id;
 
   DELETE FROM allocator_preferences WHERE user_id = p_user_id;
   DELETE FROM user_favorites        WHERE user_id = p_user_id;
@@ -12314,6 +12375,10 @@ BEGIN
     phone               = NULL,
     phone_confirmed_at  = NULL
   WHERE id = p_user_id;
+
+  IF v_already_sanitized THEN
+    RETURN FALSE;
+  END IF;
 
   -- audit-2026-05-07 H-0899 + H-0905 (preserved): emit the audit-of-the-sanitize.
   BEGIN

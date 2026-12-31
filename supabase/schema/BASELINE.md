@@ -86,8 +86,8 @@ replay it, and boot green on a schema missing it. A full list cannot make that m
 |---|---|
 | Taken | 2026-12-31 |
 | Source | production catalogue, read-only `supabase db dump --linked` |
-| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `52975779796`) |
-| sha256 | `2ff4fd5d40798d2e75a110172e920f52d96eb39515554e931f8e3c293d0a2657` |
+| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `53011367969`) |
+| sha256 | `b98ed1d153a2e3c3fd85d3582dffe204327d07daa510919f9885d35c691c236e` |
 | Shape | 72 tables, 153 policies, 169 function statements (167 distinct names), **0 data statements** |
 
 Secret-scanned before commit with the exact pattern recorded in
@@ -95,6 +95,27 @@ Secret-scanned before commit with the exact pattern recorded in
 no project ref. The only matches for the words `SECRET` / `PASSWORD` / `api_key` are inside
 documentation comments that already ship publicly in `supabase/migrations/**`, so this file
 discloses nothing that the migration history did not already.
+
+### Regenerated 2026-12-31 — automated re-dump after Supabase Migrate run 53011367969
+
+Taken read-only by the `redump-dump` job of Supabase Migrate run `53011367969`, after that run's `apply` job applied merge `cc3bbf66` to PRODUCTION, and composed and pushed straight to `main` by the `redump-push` job. Every value below is measured.
+
+**Which migrations the new dump now carries** — from the marker diff:
+
+- `20261224058000_sanitize_user_erases_identity_and_text.sql`
+- `20261224058600_empty_unused_stored_login.sql`
+
+**MEASURED:**
+
+| | |
+|---|---|
+| Taken | 2026-12-31 |
+| Supabase CLI | 2.98.2 |
+| Shape | tables 72 → 72, policies 153 → 153, function statements 169 → 169, distinct function names 167 → 167 |
+| Data statements | 0 → 0 |
+| sha256 | `2ff4fd5d…` → `b98ed1d1…` |
+| Currency gate | `baseline-currency: carried=390 replay=0 marker-sha=match defects=0` |
+| Body drift | `baseline-content-drift: functions compared 169 — MATCH 166, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`; `baseline-content-drift: findings 0` |
 
 ### Regenerated 2026-12-31 — automated re-dump after Supabase Migrate run 52975779796
 

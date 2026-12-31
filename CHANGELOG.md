@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.177] - 2026-12-31 — BASELINE: automated re-dump after the PROD apply of cc3bbf66
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `53011367969`, after the PROD apply of merge `cc3bbf66`: sha256 `2ff4fd5d…` → `b98ed1d1…`.
+- Shape, old → new: tables 72 → 72, policies 153 → 153, function statements 169 → 169, distinct function names 167 → 167, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224058000_sanitize_user_erases_identity_and_text.sql`, `20261224058600_empty_unused_stored_login.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2026-12-31` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.176 → 0.133.162.177.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=390 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 169 — MATCH 166, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `53011367969` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `53011367969` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.176] - 2026-12-31 — Phase 305 ACCESSLOCK: an erasure also removes the sign-in record, the person's own text and their export files
 
 **Merging applies two migrations to TEST and then to PROD.** `20261224058000_sanitize_user_erases_identity_and_text.sql` replaces the erasure function; it erases nobody by itself. `20261224058600_empty_unused_stored_login.sql` empties the stored login of one finished check from April 2026 and changes nothing unless exactly one row matches. No figure moves (P-12).
