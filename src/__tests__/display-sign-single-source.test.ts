@@ -935,8 +935,8 @@ export const ALLOWLIST: Allowlist = {
   },
   "src/app/factsheet/[id]/v2/TimeSeriesChart.tsx": {
     R5: {
-      count: 3,
-      reason: "The worst-drawdown highlight band's shading rect behind the line: a category band; the pit label's text takes drawdownTone. The 'down day' key of the daily bars in a saved image (313), a legend swatch. The export menu's role=alert failure line (313), error styling.",
+      count: 5,
+      reason: "The worst-drawdown highlight band's shading rect behind the line: a category band; the pit label's text takes drawdownTone. The 'down day' key of the daily bars in a saved image (313), a legend swatch. The export menu's role=alert failure line (313), error styling. The circle and the -100% text of the total-loss mark (308): both are drawn only where a leveraged record has lost everything, so the figure they mark is always -100%.",
     },
     R6: {
       count: 5,

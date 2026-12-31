@@ -1486,8 +1486,9 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
 
         {/* D-51: where a leveraged record that lost everything ends. */}
         {config.valueFormat === "growth" && wipedAt >= xStart && wipedAt <= xEnd &&
-          series.map((s, idx) =>
-            muted.has(idx) || s.values[wipedAt] !== 0 ? null : (
+          series.map((s, idx) => {
+            if (muted.has(idx) || s.values[wipedAt] !== 0) return null;
+            return (
               <g key={`wiped-${idx}`} pointerEvents="none">
                 <title>{`Total loss on ${formatDay(view.dates[wipedAt])}`}</title>
                 <circle data-testid="total-loss-mark" cx={X(wipedAt)} cy={Y(0)} r={3.5} fill="var(--color-negative)" />
@@ -1504,8 +1505,8 @@ function TimeSeriesChartInner({ config }: { config: ChartConfig }) {
                   -100%
                 </text>
               </g>
-            ),
-          )}
+            );
+          })}
 
         {crossIdx != null && (
           <g pointerEvents="none">
