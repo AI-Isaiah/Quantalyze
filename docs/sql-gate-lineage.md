@@ -1050,3 +1050,7 @@ when a newer verification row is written (`6`) and when its own row is rewritten
 **2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql).** One arm, `CR-NOTE`, joins `test_direct_database_access.sql` (15 -> 16): the client roles read only the intro request columns the
 app shows them. A DATED reading: `--parse-only` printed `arms: 0/1503/0`. `ARMS_FLOOR` 1502 -> 1503 (`FILES_FLOOR` 116, `WAIVED_CEILING` 0); the `sql-tests`
 anti-skip `ARMS_FLOOR` 938 -> 939. This entry is history, not a live constant.
+
+**2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql).** Three arms join `test_sync_status_marked_refresh_protected.sql`: a composite failure
+that ended before the stored figures were computed no longer withholds the page (`Q1`), one that ended after them still does (`Q2`), and the rule reaches no other kind (`Q3`).
+A DATED reading: `--parse-only` printed `arms: 0/1506/0`. `ARMS_FLOOR` 1503 -> 1506 (`FILES_FLOOR` 116, `WAIVED_CEILING` 0); the `sql-tests` floor moves 939 -> 942. This entry is history, not a live constant.

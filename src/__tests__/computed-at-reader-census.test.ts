@@ -249,6 +249,7 @@ const SQL_CENSUS: CensusMap = {
   "supabase/schema/functions/get_latest_portfolio_analytics_for_user.sql::computed_at": { count: 1, class: "other-table", reason: "portfolio_analytics order; not strategy_analytics" },
   "supabase/schema/functions/reset_stalled_portfolio_analytics.sql::computed_at": { count: 1, class: "other-table", reason: "portfolio_analytics staleness filter; not strategy_analytics" },
   "supabase/schema/functions/strategy_analytics_hold_computed_at_until_success.sql::computed_at": { count: 2, class: "writer-stamp", reason: "the hold trigger body `NEW.computed_at := OLD.computed_at`: it writes nothing new, and with OLD NULL it holds NULL, so a first-ever failed row stays never-computed (238-05 proved it on a throwaway cluster)" },
+  "supabase/schema/functions/sync_strategy_analytics_status.sql::computed_at": { count: 1, class: "reader-evidence", reason: "migration 20261224057500: a stitch_composite failure that ended before the figures were computed no longer counts. It reads the date and never writes it. NULL arm: `sa.computed_at > f.updated_at` is NULL for a never-computed row, so NOT EXISTS keeps the failure counting", arm: "AND sa.computed_at > f.updated_at" },
   "supabase/schema/functions/upsert_strategy_analytics_series_batch.sql::computed_at": { count: 3, class: "other-table", reason: "strategy_analytics_series upsert stamp; not strategy_analytics" },
 };
 
