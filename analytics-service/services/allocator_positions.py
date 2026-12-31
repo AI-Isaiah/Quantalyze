@@ -213,6 +213,14 @@ class NativeUnpricedNote(str):
     __slots__ = ()
 
 
+class OkxPositionsUnreadNote(str):
+    """Phase 292. The warning of an OKX poll that read the balances but not the positions. Its spot
+    rows carry the open profit, so they do not fit beside position rows an earlier poll of the day
+    stored. The poll handler decides on this type, never on the words (as ``NativeUnpricedNote``)."""
+
+    __slots__ = ()
+
+
 # 164.6.6.2.1 CR-01. The ``allocator_equity_derived.kind`` prefix of the poll's record that a
 # native account's latest completed day was unpriced. The table is written by the service
 # role only (its sole policy for writes is ``allocator_equity_derived_service_all``), so an
@@ -272,6 +280,11 @@ _SFOX_MAX_NAMED_ASSETS = 6
 DERIVATIVE_FETCH_FAILED_NOTE = (
     "Couldn't read open positions from {venue} — spot balances synced and "
     "positions will retry automatically."
+)
+# Phase 292: the same failure when the day already holds a reading with positions, which is kept.
+POSITIONS_UNREAD_EARLIER_KEPT_NOTE = (
+    "Couldn't read open positions from {venue}. Today's earlier reading is kept and "
+    "sync will retry automatically."
 )
 # Phase 167.2.1.1.1.1 (MARKSOURCE) D-02 / AUM-02 — the ccxt SPOT price-gap warning. A held
 # non-stable asset whose ticker gave no usable ``last`` is stored as a named gap row
@@ -2049,14 +2062,34 @@ async def fetch_allocator_holdings(
         warning = DERIVATIVE_FETCH_FAILED_NOTE.format(
             venue=_venue_display(exchange_name)
         )
+        if getattr(exchange, "id", None) == "okx":
+            warning = OkxPositionsUnreadNote(warning)
 
     # MARKSOURCE D-02: a spot price gap is told to the user in fixed copy. When the
     # derivative arm also failed, both sentences survive, the derivative note first.
     if any(r.get("raw_payload", {}).get("price_gap") for r in spot_rows):
         gap_note = SPOT_PRICE_GAP_NOTE.format(venue=_venue_display(exchange_name))
-        warning = gap_note if warning is None else f"{warning} {gap_note}"
+        warning = gap_note if warning is None else type(warning)(f"{warning} {gap_note}")
 
     return (spot_rows + deriv_rows, warning)
+
+
+async def day_has_position_rows(supabase_client: Client, api_key_id: str, asof_date: str) -> bool:
+    """Whether an earlier poll of ``asof_date`` stored a position of this key."""
+
+    def _read() -> bool:
+        res = (
+            supabase_client.table("allocator_holdings")
+            .select("id")
+            .eq("api_key_id", api_key_id)
+            .eq("asof", asof_date)
+            .eq("holding_type", "derivative")
+            .limit(1)
+            .execute()
+        )
+        return bool(res.data)
+
+    return await db_execute(_read)
 
 
 # 170.4 D-10 (founder 2026-10-11): D-08 ("One Key is One Strategy") holds end to end, so

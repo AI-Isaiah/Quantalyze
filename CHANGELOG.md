@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.165] - 2026-12-31 — an OKX sync without its positions keeps the day's earlier reading, and a dead Deribit page is asked again
+
+### Fixed
+- **An OKX sync that cannot read the open positions no longer counts open profit twice** (Phase 292). When
+  the balances arrive, the positions do not, and the day already holds a reading with positions, nothing is
+  written: the earlier reading stays whole, the page says "Couldn't read open positions from OKX. Today's
+  earlier reading is kept and sync will retry automatically.", and the job retries. The first sync of a day
+  and all other venues behave as before.
+- **A Deribit transaction-log page that times out or loses its connection is requested again**, up to four
+  times with growing waits, instead of failing the whole history crawl. The repeated request is unchanged,
+  and tests pin that no row is skipped or counted twice. If the page stays unreachable, the job still fails
+  with the network error and the queue retries it.
+
+### Tests
+- The kept reading and the retry go red on the old code. The holdings reader census counts the new check.
+
+### Notes
+- No migration. No stored figure was found to be affected.
+
 ## [0.133.162.164] - 2026-12-31 — Phases 293 and 302: an empty or not yet countable account is named instead of hiding the whole allocation
 
 ### Changed

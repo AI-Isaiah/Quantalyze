@@ -83,6 +83,10 @@ LEDGER_PACE_SECONDS: float = 1.0
 LEDGER_BACKOFF_BASE_SECONDS: float = 1.0
 # Max consecutive 10028 retries for a single page before failing loud.
 LEDGER_MAX_RETRIES: int = 8
+# The same for a network fault, kept shorter: the mark-to-market and smoothed passes crawl
+# inside a slice of the job budget and drop their stored figures when the slice ends first,
+# so a dead page must surface as a network error before that (15 s of waits, not 255 s).
+LEDGER_NETWORK_MAX_RETRIES: int = 4
 
 # A TRANSIENT public-read blip (network/timeout/5xx → ccxt.NetworkError) on a
 # settlement-index or index-price probe is RETRYABLE: retry with backoff, then
@@ -391,12 +395,16 @@ async def paginate_txn_log(
     ~1 req/s (``sleep`` awaited between pages — injected for CI) and exponential-
     backoff on 10028 up to ``max_retries``. If the budget is exhausted before
     ``continuation=null`` → raise ``LedgerTruncatedError`` (scope + currency +
-    last continuation). NEVER returns a partial page set: a structurally-degraded
+    last continuation). A network fault (``ccxt.NetworkError``) backs off the same
+    way, up to ``LEDGER_NETWORK_MAX_RETRIES``, and is re-raised as itself when that
+    runs out. The retry repeats the request unchanged: ``continuation`` is a
+    log id asking for the next older page, and rows are added only from an answered
+    request, so no page is skipped or counted twice. NEVER returns a partial page set: a structurally-degraded
     200 (non-Mapping body/result or non-list ``logs``) raises rather than being
     read as end-of-history (F-1). A FIRST-page ``-32602`` (no wallet for this
     currency, authoritative ``.code`` only) returns ``[]``; a ``-32602`` after
     rows were fetched propagates (fail loud — never drop real rows, F-3). Every
-    other non-10028 error propagates. All ccxt errors are scrubbed before logging.
+    other error propagates. All ccxt errors are scrubbed before logging.
     """
     rows: list[Mapping[str, Any]] = []
     continuation: Any = None
@@ -435,17 +443,28 @@ async def paginate_txn_log(
                     and not rows
                 ):
                     return []
-                if _deribit_error_code(exc) != _RATE_LIMIT_CODE:
-                    # Non-rate-limit error: surface it (scrubbed) to the caller.
+                rate_limited = _deribit_error_code(exc) == _RATE_LIMIT_CODE
+                if not rate_limited and not _is_transient_read_error(exc):
+                    # Neither a rate limit nor a network fault: surface it to the caller.
                     raise
                 retries += 1
-                if retries > max_retries:
+                budget = max_retries if rate_limited else min(max_retries, LEDGER_NETWORK_MAX_RETRIES)
+                if retries > budget:
+                    if not rate_limited:
+                        # The network error itself, so the dispatcher files it transient.
+                        raise
                     raise LedgerTruncatedError(
                         f"ledger crawl truncated for scope={scope_label!r} "
                         f"currency={currency!r} at continuation={continuation!r}: "
                         f"10028 retry budget ({max_retries}) exhausted — refusing "
                         f"a silently-partial ledger"
                     ) from None
+                if not rate_limited:
+                    logger.warning(
+                        "deribit get_transaction_log transient fault (%s) for scope=%s "
+                        "currency=%s; retry %d/%d of the same page",
+                        type(exc).__name__, scope_label, currency, retries, budget,
+                    )
                 await sleep(LEDGER_BACKOFF_BASE_SECONDS * (2 ** (retries - 1)))
 
         is_first_page = False

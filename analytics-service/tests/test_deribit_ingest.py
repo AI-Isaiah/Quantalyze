@@ -147,6 +147,89 @@ async def test_paginate_txn_log_non_10028_error_propagates() -> None:
     assert exc.value.code == 13004
 
 
+class _TxnLogServer:
+    """Answers by ``continuation`` like the venue (docs: a log id asking for the next OLDER
+    page), so a request that skips or repeats a page changes the rows. ``faults`` maps a
+    request number to the error raised AFTER the server served it (a lost response)."""
+
+    def __init__(self, n_rows: int, page: int, faults: dict[int, Exception]) -> None:
+        self._ids = list(range(n_rows, 0, -1))
+        self._page = page
+        self._faults = faults
+        self.calls: list[dict[str, Any]] = []
+
+    async def private_get_get_transaction_log(self, params: dict[str, Any]) -> Any:
+        self.calls.append(dict(params))
+        fault = self._faults.get(len(self.calls))
+        if fault is not None:
+            raise fault
+        after = params.get("continuation")
+        older = [i for i in self._ids if after is None or i < after]
+        logs = older[: self._page]
+        return _txn_page(
+            [{"id": i} for i in logs], logs[-1] if len(older) > len(logs) else None
+        )
+
+
+@pytest.mark.parametrize(
+    "fault", [ccxt.RequestTimeout, ccxt.ExchangeNotAvailable, ccxt.NetworkError]
+)
+@pytest.mark.parametrize("failing", [(1,), (2,), (3,), (2, 3), (1, 3, 5)])
+async def test_paginate_txn_log_network_fault_loses_and_repeats_no_row(
+    fault: type[Exception], failing: tuple[int, ...]
+) -> None:
+    # The money figures sum this log, so a retried page must land exactly once: first,
+    # middle, last page, twice in a row, and on several pages of one crawl.
+    url = "deribit GET https://www.deribit.com/api/v2/private/get_transaction_log"
+    server = _TxnLogServer(8, 3, {n: fault(url) for n in failing})
+    spy = _SleepSpy()
+    rows = await di.paginate_txn_log(server, "main", "BTC", 0, 100, {}, sleep=spy)
+    assert [r["id"] for r in rows] == [8, 7, 6, 5, 4, 3, 2, 1]
+    # Every retry repeated the failed request unchanged.
+    for n in failing:
+        assert server.calls[n] == server.calls[n - 1]
+    assert len(server.calls) == 3 + len(failing)
+
+
+async def test_paginate_txn_log_network_fault_backs_off_and_fails_loud() -> None:
+    # A venue that stays unreachable mid-crawl: bounded attempts with growing waits, then
+    # the network error itself, so the dispatcher still reads it as transient. Never the
+    # page already fetched.
+    faults: dict[int, Exception] = {n: ccxt.RequestTimeout("deribit GET x") for n in range(2, 50)}
+    server = _TxnLogServer(8, 3, faults)
+    spy = _SleepSpy()
+    with pytest.raises(ccxt.RequestTimeout):
+        await di.paginate_txn_log(
+            server, "main", "BTC", 0, 100, {}, sleep=spy, max_retries=3, pace_seconds=0.0
+        )
+    assert len(server.calls) == 1 + 1 + 3  # page 1, page 2, three retries of page 2
+    assert spy.waits == [0.0, 1.0, 2.0, 4.0]
+
+
+async def test_paginate_txn_log_dead_page_gives_up_before_a_basis_pass_times_out() -> None:
+    # The mark-to-market and smoothed passes crawl inside a slice of the job budget (floor
+    # 60 s) and drop their stored figures when the SLICE ends first. A dead page must
+    # therefore surface as a network error soon; the job retry takes over. The rate-limit
+    # budget stays longer, because the venue asks for that wait.
+    dead: dict[int, Exception] = {n: ccxt.RequestTimeout("x") for n in range(1, 50)}
+    server, spy = _TxnLogServer(8, 3, dead), _SleepSpy()
+    with pytest.raises(ccxt.RequestTimeout):
+        await di.paginate_txn_log(server, "main", "BTC", 0, 100, {}, sleep=spy)
+    assert spy.waits == [1.0, 2.0, 4.0, 8.0]
+
+    stub, spy = _TxnLogStub([_DeribitError(10028)] * 8 + [_txn_page([{"id": 1}], None)]), _SleepSpy()
+    assert len(await di.paginate_txn_log(stub, "main", "BTC", 0, 100, {}, sleep=spy)) == 1
+
+
+async def test_paginate_txn_log_retry_budget_is_per_page() -> None:
+    # A long crawl meets several unrelated faults; they must not add up across pages.
+    server = _TxnLogServer(8, 3, {1: ccxt.RequestTimeout("x"), 3: ccxt.RequestTimeout("x")})
+    rows = await di.paginate_txn_log(
+        server, "main", "BTC", 0, 100, {}, sleep=_SleepSpy(), max_retries=1
+    )
+    assert len(rows) == 8
+
+
 async def test_paginate_txn_log_merges_scope_auth_into_params() -> None:
     stub = _TxnLogStub([_txn_page([{"id": 1}], None)])
     spy = _SleepSpy()
