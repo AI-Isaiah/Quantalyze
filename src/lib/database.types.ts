@@ -3923,6 +3923,7 @@ export type Database = {
               isSetofReturn: true
             }
           }
+      clear_erased_log_details: { Args: { p_user_id: string }; Returns: undefined }
       cleanup_abandoned_wizard_drafts: {
         Args: never
         Returns: {

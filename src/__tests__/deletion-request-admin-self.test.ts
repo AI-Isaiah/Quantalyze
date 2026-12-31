@@ -149,6 +149,7 @@ function makeAdminClient() {
     storage: { from: () => ({ list: async () => ({ data: [], error: null }) }) },
     rpc: (fn: string, args: unknown) => {
       if (fn === "sanitize_user") return sanitizeUserRpcMock(args);
+      if (fn === "clear_erased_log_details") return { data: null, error: null };
       // NEW-C10-01: reject route switched to logAuditEventAsUser which calls
       // adminClient.rpc("log_audit_event_service"). Route it to logAuditRpcMock
       // so existing rejection-audit assertions can find the call.

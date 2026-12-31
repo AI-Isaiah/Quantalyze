@@ -125,8 +125,9 @@ therefore holds for the full 7-year retention window: no PostgREST role
 (not even service_role) can mutate or delete an audit row from either
 table. Only superuser SQL — specifically, the `audit_log_cold_purge`
 cron running as postgres — can DELETE, and only for rows older than the
-7-year threshold. One function changes entries: `sanitize_user`, as the
-table owner, removes two values from an erased user's own (section 5).
+7-year threshold. Two functions change entries, as the table owner, and
+only for an erased user: `sanitize_user` and `clear_erased_log_details`
+(section 5).
 
 ### 5. Interaction with `sanitize_user`
 
@@ -137,14 +138,17 @@ of the matrix — migration 055 does NOT touch audit rows, and no erasure delete
 
 - Audit rows name the user by `user_id`. A few actions also store the request's IP address and
   browser (data exports). `sanitize_user` removes those two values from the user's entries in both
-  tables and changes nothing else in them (founder decision 2026-12-30, Phase 305). A review note,
-  and the address in a refused admin request written before 2026-12-30, stay for the retention
-  period. The anonymized
+  tables and changes nothing else in them (founder decision 2026-12-30, Phase 305). After it
+  the approve route calls `clear_erased_log_details` (migration 20261224058800, same decision). It
+  removes strategy names, the names of their investments and the address from the user's own entries, the review note from entries
+  about their strategies, and the reason from entries about their erasure requests and from those requests themselves. The founder's answer named the log; clearing the request row and logging only a note's length were derived from it the same day. Entries about
+  somebody else keep their text. A review is logged with the length of its note only, since the same change. An old note about a strategy that was deleted before the erasure stays,
+  and so do the shortened error texts, which name nobody. The anonymized
   `profiles` row makes that FK non-resolvable at the application
   layer.
 - Migration 049's deny policies and REVOKE keep every API role from
-  changing an entry. `sanitize_user` runs as the table owner, so there
-  the PRESERVE decision rests on its body and on the tests of it.
+  changing an entry. The two erasure functions run as the table owner, so there
+  the PRESERVE decision rests on their bodies and on the tests of them.
 
 **Changed 2026-12-30 (Phase 305, migration 20261224058000).** The original matrix preserved
 `contact_requests` and `match_decisions` whole. Both rows still stay, because the manager is the

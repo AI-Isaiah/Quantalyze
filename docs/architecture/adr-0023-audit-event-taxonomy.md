@@ -161,7 +161,7 @@ action doesn't belong in audit_log — it belongs in product analytics
 | `match.decision_delete` | `match_decision` | `match_decisions.id` of the removed row | allocator_id, strategy_id, decision |
 | `strategy.delete` | `strategy` | `strategies.id` | source, status_before_delete |
 | `strategy.approve` | `strategy` | `strategies.id` | new_status |
-| `strategy.reject` | `strategy` | `strategies.id` | new_status, review_note |
+| `strategy.reject` | `strategy` | `strategies.id` | new_status, review_note_length (the text itself until 2026-12-30) |
 | `api_key.revoke` | `api_key` | `api_keys.id` | reason, strategy_id? |
 | `admin.partner_import` | `partner_import` | deterministic hash UUID of `partner_tag` + timestamp (no DB row for the import batch) | partner_tag, managers_created, strategies_created, allocators_created |
 | `lead.process` | `for_quants_lead` | `for_quants_leads.id` of the lead being marked processed | — |

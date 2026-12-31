@@ -3707,7 +3707,9 @@ export const FILES_FLOOR = 117;
 // MEASURED: `--parse-only` printed `arms: 0/1506/0`; the `--file` run of the gate printed `biting: 4`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
 // RAISED 1503 -> 1535 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): +32 twinned arms in the NEW test_sanitize_user_personal_text.sql.
 // MEASURED: `--parse-only` printed `coverage: files 117/144`, `arms: 0/1535/0`; the `--file` run of the new gate printed `biting: 32`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
-export const ARMS_FLOOR = 1538;
+// RAISED 1535 -> 1543 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058800_clear_erased_log_details.sql): +8 twinned arms (the L arms) in test_sanitize_user_personal_text.sql.
+// MEASURED: `--parse-only` printed `coverage: files 117/144`, `arms: 0/1543/0`; the `--file` run of that gate printed `biting: 40`. The FULL corpus run is CI's `sql-mutation` on the PR; it was not run locally. WAIVED_CEILING stays 0.
+export const ARMS_FLOOR = 1546;
 // RAISED 1100 -> 1109 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): +9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) in the NEW test_strategy_analytics_unit_segments.sql (FILES_FLOOR 99 -> 100, see its block above).
 // MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the DIAGNOSTIC run of the file printed `arms: 9/9/0   (executed/annotated/waived)`, `biting: 9`, `lane-invocations: 9`, every arm `RED (identity ok)`. WAIVED_CEILING stays 0. CI `sql-mutation` FULL on the PR is the run that compares against a real biting count.
 // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: RAISED 1110 -> 1117 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): +7 twinned arms, GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2 and KEEP 1 in the NEW test_strategy_analytics_anon_grants.sql (FILES_FLOOR 99 -> 100, see its block above).

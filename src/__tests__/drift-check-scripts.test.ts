@@ -4818,9 +4818,11 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
-  it("ci.yml still declares SENTINEL_FLOOR=53 and ARMS_FLOOR=974 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=53 and ARMS_FLOOR=982 at HEAD", () => {
+    // MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
     // MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
     // ⭐ CURRENCY 2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql): 52/939 -> 52/942. No file joined; test_sync_status_marked_refresh_protected.sql, `ALL 38 ARMS EXECUTED` (35 -> 38, arms Q1 to Q3).
+    // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058800_clear_erased_log_details.sql): 53/971 -> 53/979. test_sanitize_user_personal_text.sql grew by eight arms.
     // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 52/939 -> 53/971. ONE file joined, test_sanitize_user_personal_text.sql (32).
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056900_intro_request_reads.sql): 52/938 -> 52/939. No file joined; test_direct_database_access.sql 15 -> 16.
     // ⭐ CURRENCY 2026-12-24 (Phase 305 ACCESSLOCK, migration 20261224056700_internal_columns_and_unused_rules.sql): 51/933 -> 52/938. ONE file joined, test_internal_columns_and_unused_rules.sql (5).
@@ -5196,7 +5198,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=974", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=982", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

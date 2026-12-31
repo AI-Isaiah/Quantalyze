@@ -5,11 +5,12 @@
 -- it holds. One arm per statement: the erased user's rows no longer hold the text, and the same rows
 -- of another user still do.
 --
--- THE 32 ARMS: E-RUN (the erasure runs and answers true), one per statement, E-KEEP (an intro
+-- THE 40 ARMS: E-RUN (the erasure runs and answers true), one per statement, E-KEEP (an intro
 -- request keeps its row and status, a request that somebody else sent to the erased user's strategy
 -- keeps its message, and an email log row that is not about them keeps its text), and E-REPEAT (a second call removes what
 -- was written after the first), and E-FILL (so does a call for the copy of a fill on a funding row),
 -- E-BARE (a log entry with bare details stops nothing), E-LATER (a second call covers every table), and E-NAME (a live account is erased whatever its name).
+-- The eight L arms guard migration 20261224058800_clear_erased_log_details.sql: the personal details in the activity log.
 --
 -- pgTAP is NOT installed (CLAUDE.md): plain PL/pgSQL with RAISE. One transaction, ending in ROLLBACK,
 -- so nothing is left behind.
@@ -17,7 +18,7 @@
 -- Usage: psql "$DB_URL" -v ON_ERROR_STOP=1 -f supabase/tests/test_sanitize_user_personal_text.sql
 --
 -- Twin schema: scripts/mutation-runner/GRAMMAR.md.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/08-fixture-scenario-shares.sql","supabase/migrations/20260621120000_scenarios_table_and_rls.sql","supabase/migrations/20260622120000_scenario_shares_and_read_rpc.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","scripts/pg-lane/fixtures/41-fixture-api-keys-user-id-fk.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","scripts/pg-lane/fixtures/26-fixture-strategies-api-key-fk.sql","scripts/pg-lane/fixtures/51-fixture-verification-credentials.sql","supabase/migrations/20261223040000_clear_stored_credential_copies.sql","scripts/pg-lane/fixtures/54-fixture-sanitize-personal-text.sql","supabase/migrations/20261224058000_sanitize_user_erases_identity_and_text.sql"]}
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","scripts/pg-lane/fixtures/07-fixture-supabase-default-privileges.sql","scripts/pg-lane/fixtures/11-fixture-api-keys-created-at.sql","scripts/pg-lane/fixtures/15-fixture-auth-role.sql","scripts/pg-lane/fixtures/20-fixture-app-role-helper.sql","scripts/pg-lane/fixtures/21-fixture-api-keys-credential-columns.sql","scripts/pg-lane/fixtures/23-fixture-contact-requests.sql","scripts/pg-lane/fixtures/24-fixture-enqueue-compute-job-chain.sql","scripts/pg-lane/fixtures/27-fixture-strategy-analytics-computation-error.sql","supabase/migrations/20260410225609_strategy_api_key_tenant_check.sql","supabase/migrations/20260410225610_sec005_follow_ups.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","scripts/pg-lane/fixtures/37-fixture-side-compute-job-kinds.sql","scripts/pg-lane/fixtures/36-fixture-compute-jobs-claim-token.sql","scripts/pg-lane/fixtures/44-fixture-compute-jobs-reclaim-count.sql","supabase/migrations/20260416125430_contact_request_metadata.sql","supabase/migrations/20260418194206_scoring_weight_overrides.sql","supabase/migrations/20260420073003_allocator_holdings.sql","supabase/migrations/20260420213754_allocator_equity_snapshots.sql","supabase/migrations/20260422101911_api_keys_disconnected_at.sql","supabase/migrations/20260510175507_process_key_long_compute_job_kinds_repair.sql","supabase/migrations/20260513094906_enable_pg_cron.sql","supabase/migrations/20260515210300_scoring_weight_overrides_high_hardening.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260525074649_compute_jobs_kind_check_extend_csv.sql","supabase/migrations/20260527102050_replace_allocator_equity_snapshots.sql","supabase/migrations/20260529160000_allocator_equity_pre_terminus_flag.sql","supabase/migrations/20260602183000_b5b_api_key_delete_atomicity.sql","supabase/migrations/20260602190000_f6_wizard_session_idempotency.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/08-fixture-scenario-shares.sql","supabase/migrations/20260621120000_scenarios_table_and_rls.sql","supabase/migrations/20260622120000_scenario_shares_and_read_rpc.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260708120000_sync_status_failed_final_bounce.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","scripts/pg-lane/fixtures/05-fixture-wizard-composite.sql","scripts/pg-lane/fixtures/13-fixture-csv-finalize-fold.sql","supabase/migrations/20260710180000_wizard_composite.sql","supabase/migrations/20260716090000_retire_compute_analytics_kind_rpc_guard.sql","supabase/migrations/20260717233529_allocator_equity_derived_surface.sql","supabase/migrations/20260811210000_api_keys_attested_venue.sql","supabase/migrations/20260812083206_api_keys_venue_account_id.sql","supabase/migrations/20260825150000_sync_status_protect_marked_refresh.sql","supabase/migrations/20260826120000_computation_error_curated_copy.sql","supabase/migrations/20260826150000_destrict_enqueue_internal_10param.sql","supabase/migrations/20260906120000_computation_error_provenance.sql","supabase/migrations/20260922120000_api_keys_sync_status_sign_in_failed.sql","supabase/migrations/20260924230827_fanin_initial_status_10param.sql","scripts/pg-lane/fixtures/29-fixture-compute-jobs-priority.sql","supabase/migrations/20260925120000_api_keys_account_identity.sql","supabase/migrations/20260927120000_claim_pair_pre_rank_exclusion.sql","supabase/migrations/20260927180000_working_holder_rule_d18.sql","supabase/migrations/20261003120000_sync_status_bridge_residues.sql","supabase/migrations/20261009120000_sync_status_analytics_scope.sql","scripts/pg-lane/fixtures/40-fixture-match-decisions-bridge-outcomes.sql","supabase/migrations/20261023120000_sync_status_runner_stamps_computed_at.sql","supabase/migrations/20261029120000_api_key_nav_marks.sql","supabase/migrations/20261101120000_api_key_flow_prices.sql","supabase/migrations/20261105120000_sync_status_protect_refused_derive.sql","supabase/migrations/20261024120000_fan_in_graph_and_decision_cascade.sql","supabase/migrations/20261117120000_mt5_server_clock_readings.sql","supabase/migrations/20261123180000_api_keys_venue_server.sql","supabase/migrations/20261124120000_jobledger_attempt_failures.sql","supabase/migrations/20261124120100_jobledger_reset_ledger_and_bridge.sql","supabase/migrations/20260827120000_strategy_shares_generation_model.sql","supabase/migrations/20260827130000_sanitize_user_revoke_strategy_shares.sql","supabase/migrations/20261124120700_sanitize_user_attempt_failures.sql","supabase/migrations/20261126140500_api_keys_venue_server_index.sql","supabase/migrations/20261201150000_sanitize_user_finite_ban.sql","scripts/pg-lane/fixtures/41-fixture-api-keys-user-id-fk.sql","supabase/migrations/20261221120000_key_lifecycle_tombstone.sql","supabase/migrations/20261222010000_draft_sweep_keeps_key_with_holdings.sql","supabase/migrations/20261222230000_sanitize_user_erases_derived_book.sql","scripts/pg-lane/fixtures/26-fixture-strategies-api-key-fk.sql","scripts/pg-lane/fixtures/51-fixture-verification-credentials.sql","supabase/migrations/20261223040000_clear_stored_credential_copies.sql","scripts/pg-lane/fixtures/54-fixture-sanitize-personal-text.sql","supabase/migrations/20261224058000_sanitize_user_erases_identity_and_text.sql","supabase/migrations/20261224058800_clear_erased_log_details.sql"]}
 
 BEGIN;
 
@@ -136,6 +137,22 @@ LANGUAGE sql AS $f$
   END
 $f$;
 
+-- One entry in the live log and the same in the archive.
+CREATE FUNCTION pg_temp.es_log(p_actor uuid, p_action text, p_type text, p_id uuid, p_meta jsonb) RETURNS void
+LANGUAGE sql AS $f$
+  INSERT INTO public.audit_log (user_id, action, entity_type, entity_id, metadata) VALUES (p_actor, p_action, p_type, p_id, p_meta);
+  INSERT INTO public.audit_log_cold (id, user_id, action, entity_type, entity_id, metadata, created_at) VALUES (gen_random_uuid(), p_actor, p_action, p_type, p_id, p_meta, now());
+$f$;
+
+-- Both logs, only this test's users: nobody else's entries are counted.
+CREATE FUNCTION pg_temp.es_logs() RETURNS TABLE (user_id uuid, action text, entity_id uuid, metadata jsonb)
+LANGUAGE sql AS $f$
+  SELECT l.user_id, l.action, l.entity_id, l.metadata
+    FROM (SELECT a.user_id, a.action, a.entity_id, a.metadata FROM public.audit_log a
+          UNION ALL SELECT c.user_id, c.action, c.entity_id, c.metadata FROM public.audit_log_cold c) l
+   WHERE l.user_id IN (SELECT id FROM auth.users WHERE created_at = now());
+$f$;
+
 DO $$
 DECLARE
   u_gone   uuid := pg_temp.es_user();
@@ -145,6 +162,8 @@ DECLARE
   s_other  uuid;
   s_gone   uuid;
   s_name   uuid;
+  d_gone   uuid;
+  d_other  uuid;
   v_org    uuid := gen_random_uuid();
   v_res    boolean;
   v_err    text;
@@ -438,7 +457,100 @@ BEGIN
     RAISE EXCEPTION 'TEST FAILED (E-NAME): the erasure of a live account named [deleted] answered % (expected true) and left % rows as they were (expected 0)', v_res, v_n;
   END IF;
 
-  RAISE NOTICE 'ALL 32 ARMS EXECUTED (E-RUN, E-INTRO, E-OUTCOME, E-DECISION, E-IDEMPOTENCY, E-POSITION, E-EVENT, E-ALERTS, E-ANALYTICS, E-DOCS, E-FUNDING, E-RECON, E-JOBS, E-VERIFY, E-CREDS, E-INVITES, E-LEADS, E-CHECKS, E-MAILLOG, E-IDENTITY, E-TOKENS, E-FLOW, E-MFA, E-CHANGE, E-LOG, E-ARCHIVE, E-KEEP, E-REPEAT, E-FILL, E-BARE, E-LATER, E-NAME)';
+  -- ===== Phase 305, migration 20261224058800: the personal details in the activity log ==================
+  -- u_other plays the admin. Every entry is written to the live log and to the archive.
+  INSERT INTO public.data_deletion_requests (user_id, rejected_at, rejection_reason) VALUES (u_gone, now(), 'words') RETURNING id INTO d_gone;
+  INSERT INTO public.data_deletion_requests (user_id, rejected_at, rejection_reason) VALUES (u_other, now(), 'words') RETURNING id INTO d_other;
+  PERFORM pg_temp.es_log(u_gone, 'strategy.rename', 'strategy', s_gone, '{"name":"words","kept":1}');
+  PERFORM pg_temp.es_log(u_gone, 'allocation.update', 'portfolio_strategy', s_other, '{"alias":"words","kept":1}');
+  PERFORM pg_temp.es_log(u_gone, 'admin.access.denied', 'user', u_gone, '{"email":"words","ip":"192.0.2.1","kept":1}');
+  PERFORM pg_temp.es_log(u_other, 'strategy.reject', 'strategy', s_gone, '{"review_note":"words","kept":1}');
+  PERFORM pg_temp.es_log(u_other, 'deletion.request.reject', 'data_deletion_request', d_gone, '{"reason":"words","kept":1}');
+  -- These stay as they are: they concern somebody else, although the erased person wrote two of them.
+  PERFORM pg_temp.es_log(u_gone, 'strategy.reject', 'strategy', s_other, '{"review_note":"words","other":1}');
+  PERFORM pg_temp.es_log(u_gone, 'deletion.request.reject', 'data_deletion_request', d_other, '{"reason":"words","other":1}');
+  PERFORM pg_temp.es_log(u_other, 'strategy.rename', 'strategy', s_other, '{"name":"words","other":1}');
+
+  -- ===== ARM L-LIVE - an account that is not erased is refused =====
+  -- RED-UNDER: remove the check for the erasure's ban in migration 20261224058800.
+  -- RED-UNDER-M: {"arm": "L-LIVE", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224058800_clear_erased_log_details.sql", "find": "  IF NOT EXISTS (SELECT 1 FROM auth.users\n                  WHERE id = p_user_id AND banned_until = '9999-12-31 00:00:00+00'::timestamptz) THEN", "replace": "  IF false THEN", "occurrences": 1}]}
+  v_err := NULL;
+  BEGIN
+    PERFORM public.clear_erased_log_details(u_other);
+  EXCEPTION WHEN object_not_in_prerequisite_state THEN
+    v_err := SQLSTATE;
+  END;
+  IF v_err IS DISTINCT FROM '55000' THEN
+    RAISE EXCEPTION 'TEST FAILED (L-LIVE): the log details of an account that is not erased were cleared (error %, expected 55000)', COALESCE(v_err, 'none');
+  END IF;
+
+  -- ===== ARM L-BARE - an entry whose details are a bare value stops nothing =====
+  -- RED-UNDER: remove the type check from every statement in migration 20261224058800.
+  -- RED-UNDER-M: {"arm": "L-BARE", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224058800_clear_erased_log_details.sql", "find": "jsonb_typeof(metadata) = 'object'", "replace": "true", "occurrences": 6}]}
+  PERFORM pg_temp.es_log(u_gone, 'bare', 'user', u_gone, '"email"');
+  PERFORM pg_temp.es_log(u_other, 'bare', 'strategy', s_gone, '"review_note"');
+  PERFORM pg_temp.es_log(u_other, 'bare', 'data_deletion_request', d_gone, '"reason"');
+  v_err := NULL;
+  BEGIN
+    PERFORM public.clear_erased_log_details(u_gone);
+  EXCEPTION WHEN OTHERS THEN
+    v_err := SQLSTATE || ' ' || SQLERRM;
+  END;
+  IF v_err IS NOT NULL THEN
+    RAISE EXCEPTION 'TEST FAILED (L-BARE): clearing the log details stopped: %', v_err;
+  END IF;
+
+  -- ===== ARM L-OWN - names, address and request details leave the person's own entries =====
+  -- RED-UNDER: remove only the browser from the person's own entries in migration 20261224058800.
+  -- RED-UNDER-M: {"arm": "L-OWN", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224058800_clear_erased_log_details.sql", "find": "metadata - ARRAY['name', 'alias', 'email', 'admin_email', 'matched_user_email', 'ip', 'user_agent']", "replace": "metadata - ARRAY['user_agent']", "occurrences": 2}]}
+  SELECT count(*) INTO v_n FROM pg_temp.es_logs() WHERE action IN ('strategy.rename', 'allocation.update', 'admin.access.denied') AND user_id = u_gone AND metadata = '{"kept":1}';
+  IF v_n <> 6 THEN
+    RAISE EXCEPTION 'TEST FAILED (L-OWN): % of the 6 own entries (three in each log) stayed with only the rest of their details', v_n;
+  END IF;
+
+  -- ===== ARM L-NOTE - a review note about their strategy goes, whoever wrote it =====
+  -- RED-UNDER: keep the review note in migration 20261224058800.
+  -- RED-UNDER-M: {"arm": "L-NOTE", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224058800_clear_erased_log_details.sql", "find": "metadata - 'review_note'", "replace": "metadata", "occurrences": 2}]}
+  SELECT count(*) INTO v_n FROM pg_temp.es_logs() WHERE action = 'strategy.reject' AND entity_id = s_gone AND metadata = '{"kept":1}';
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION 'TEST FAILED (L-NOTE): % of the 2 entries about their strategy (one in each log) stayed without the review note', v_n;
+  END IF;
+
+  -- ===== ARM L-REASON - the reason for refusing their erasure request goes =====
+  -- RED-UNDER: keep the reason in migration 20261224058800.
+  -- RED-UNDER-M: {"arm": "L-REASON", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224058800_clear_erased_log_details.sql", "find": "metadata - 'reason'", "replace": "metadata", "occurrences": 2}]}
+  SELECT count(*) INTO v_n FROM pg_temp.es_logs() WHERE action = 'deletion.request.reject' AND entity_id = d_gone AND metadata = '{"kept":1}';
+  IF v_n <> 2 THEN
+    RAISE EXCEPTION 'TEST FAILED (L-REASON): % of the 2 entries about their request (one in each log) stayed without the reason', v_n;
+  END IF;
+
+  -- ===== ARM L-REQUEST - the reason leaves their request row too, and the row stays =====
+  -- RED-UNDER: remove that statement in migration 20261224058800.
+  -- RED-UNDER-M: {"arm": "L-REQUEST", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224058800_clear_erased_log_details.sql", "find": "  UPDATE data_deletion_requests SET rejection_reason = NULL\n   WHERE user_id = p_user_id AND rejection_reason IS NOT NULL;\n", "replace": "", "occurrences": 1}]}
+  SELECT count(*) INTO v_n FROM public.data_deletion_requests WHERE id = d_gone AND rejection_reason IS NULL AND rejected_at IS NOT NULL;
+  SELECT count(*) INTO v_m FROM public.data_deletion_requests WHERE id = d_other AND rejection_reason = 'words';
+  IF v_n <> 1 OR v_m <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (L-REQUEST): % refused request of the erased person stayed without its reason (expected 1), and % of another person kept it (expected 1)', v_n, v_m;
+  END IF;
+
+  -- ===== ARM L-OTHERS - entries about somebody else's strategy or request keep their text =====
+  -- RED-UNDER: clear the review note on every strategy in migration 20261224058800.
+  -- RED-UNDER-M: {"arm": "L-OTHERS", "apply": [{"kind": "edit", "file": "supabase/migrations/20261224058800_clear_erased_log_details.sql", "find": " AND entity_id IN (SELECT id FROM strategies WHERE user_id = p_user_id)", "replace": "", "occurrences": 2}]}
+  SELECT count(*) INTO v_n FROM pg_temp.es_logs() WHERE metadata ->> 'other' = '1' AND metadata ?| ARRAY['review_note', 'reason', 'name'];
+  IF v_n <> 6 THEN
+    RAISE EXCEPTION 'TEST FAILED (L-OTHERS): % of the 6 entries about somebody else (three in each log) kept their text', v_n;
+  END IF;
+
+  -- ===== ARM L-ACL - only the service role may call it =====
+  -- RED-UNDER: let a signed-in user call the function.
+  -- RED-UNDER-M: {"arm": "L-ACL", "apply": [{"kind": "sql", "stmt": "GRANT EXECUTE ON FUNCTION public.clear_erased_log_details(uuid) TO authenticated"}]}
+  IF has_function_privilege('authenticated', 'public.clear_erased_log_details(uuid)', 'EXECUTE')
+     OR has_function_privilege('anon', 'public.clear_erased_log_details(uuid)', 'EXECUTE')
+     OR NOT has_function_privilege('service_role', 'public.clear_erased_log_details(uuid)', 'EXECUTE') THEN
+    RAISE EXCEPTION 'TEST FAILED (L-ACL): clear_erased_log_details is not callable by the service role alone';
+  END IF;
+
+  RAISE NOTICE 'ALL 40 ARMS EXECUTED (E-RUN, E-INTRO, E-OUTCOME, E-DECISION, E-IDEMPOTENCY, E-POSITION, E-EVENT, E-ALERTS, E-ANALYTICS, E-DOCS, E-FUNDING, E-RECON, E-JOBS, E-VERIFY, E-CREDS, E-INVITES, E-LEADS, E-CHECKS, E-MAILLOG, E-IDENTITY, E-TOKENS, E-FLOW, E-MFA, E-CHANGE, E-LOG, E-ARCHIVE, E-KEEP, E-REPEAT, E-FILL, E-BARE, E-LATER, E-NAME, L-LIVE, L-BARE, L-OWN, L-NOTE, L-REASON, L-REQUEST, L-OTHERS, L-ACL)';
 END $$;
 
 ROLLBACK;
