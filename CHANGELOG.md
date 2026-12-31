@@ -1,5 +1,34 @@
 # Changelog
 
+## [0.133.162.175] - 2026-12-31 — Phase 302: the charts of a combined options strategy use market values
+
+### Changed
+- **The charts of a combined strategy that trades options are drawn from its stored market values**,
+  no longer from the cash wallet, which counts an option only when cash moves. This covers the
+  factsheet, its shared link, the tear sheet, the PDF, the Scenario and the 30, 90 and 180 day
+  outcomes. The headline figures stay withheld with their reason. The page says what the charts show.
+- **A day without a market value is missing and named on the chart**, before, inside and after the
+  series. It is never filled from the cash wallet, and one chart never holds both. Days on which an old
+  option could only be booked at cash are left out for the same reason.
+  Only the days between two keys enter a figure. A day that merely lacks a market value is a mark on
+  the chart.
+- **No market values, no chart.** Such a strategy shows the "cannot be built" page, and the wizard
+  preview shows no chart and withholds the annualized figures. The worker reports it to Sentry.
+- **Sentences that named the cash wallet as the basis of the whole record** now name it as the basis of
+  the figures (factsheet, Compare, Scenario, wizard).
+
+### Fixed
+- **One slow run no longer costs the market values.** When the market-value pass does not fit the time
+  budget, the job now retries before its last attempt. Before, it gave up at once and deleted the series.
+
+### Notes
+- Other strategies do not change: rows and factsheets with and without the change are byte-identical.
+- The factsheet reads the stored market values at once. The Scenario and the outcomes read the stored
+  curve, which holds the cash wallet until the strategy is stitched again. A strategy whose key windows
+  have all ended is never stitched by the schedule, so it needs one manual stitch.
+- Compare, the strategy lists and the link card still draw no curve for such a strategy.
+- A finished strategy that has no market values at all reads as stale and is stitched again daily.
+
 ## [0.133.162.174] - 2026-12-31 — Phase 309 FLOWCARRY: a day without data between two keys of a strategy is missing, not 0%
 
 A strategy joined from several exchange keys can have days on which no key traded. Each of them counted as a day with a 0% return, which made the record look calmer than it was.

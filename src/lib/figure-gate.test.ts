@@ -452,28 +452,28 @@ describe("252 withheldBy: the options-book marker never clears", () => {
 
   it("names the cash-wallet measurement in every reason sentence", () => {
     expect(withheldReason("record", marked)).toBe(
-      "Annualized figures are not shown: this record is measured on the cash wallet, which leaves out the market value of open option positions.",
+      "Annualized figures are not shown: this strategy's stored figures are measured on the cash wallet, which leaves out the market value of open option positions.",
     );
     expect(withheldReason("blend", marked)).toBe(
-      "Annualized figures are not shown: the blend's record is measured on the cash wallet, which leaves out the market value of open option positions.",
+      "Annualized figures are not shown: the blend holds a strategy whose stored figures are measured on the cash wallet, which leaves out the market value of open option positions.",
     );
     expect(withheldCellTitle(marked)).toBe(
       "Withheld: measured on the cash wallet, which leaves out open option positions.",
     );
     expect(widenedWithheldReason("delta", marked)).toBe(
-      "Changes in annualized figures are not shown: the record is measured on the cash wallet, which leaves out open option positions.",
+      "Changes in annualized figures are not shown: the stored figures are measured on the cash wallet, which leaves out open option positions.",
     );
     expect(widenedWithheldReason("overlap", marked)).toBe(
-      "Alpha, information ratio, Treynor and tracking error are not shown: the record is measured on the cash wallet, which leaves out open option positions.",
+      "Alpha, information ratio, Treynor and tracking error are not shown: the stored figures are measured on the cash wallet, which leaves out open option positions.",
     );
     expect(widenedWithheldReason("rolling", marked)).toBe(
-      "Rolling annualized figures are not shown: the record is measured on the cash wallet, which leaves out open option positions.",
+      "Rolling annualized figures are not shown: the stored figures are measured on the cash wallet, which leaves out open option positions.",
     );
     expect(widenedWithheldReason("rolling-record", marked)).toBe(
-      "Rolling annualized figures are not shown: the record is measured on the cash wallet, which leaves out open option positions.",
+      "Rolling annualized figures are not shown: the stored figures are measured on the cash wallet, which leaves out open option positions.",
     );
     expect(widenedWithheldReason("half", marked)).toBe(
-      "Half-record annualized figures are not shown: the record is measured on the cash wallet, which leaves out open option positions.",
+      "Half-record annualized figures are not shown: the stored figures are measured on the cash wallet, which leaves out open option positions.",
     );
   });
 

@@ -945,6 +945,12 @@ export type FactsheetCommon = {
    */
   wipedOutOn?: string;
   /**
+   * The days the charts name as missing, when they are more than {@link missingSegments}: a market-value
+   * series also lacks near-empty and guard days, and days before or after it. Chart marks only: no
+   * figure reads this list. Absent means the charts name {@link missingSegments}.
+   */
+  chartGaps?: { start: string; end: string; kind: "gap"; days: number }[];
+  /**
    * Phase 167.2.1.1.1 (NAVMTM) plan 10, D-08 / D-12: the first day recorded
    * (marked-to-market) equity begins, `YYYY-MM-DD`, parsed once by
    * `parseMarksStart` (`src/lib/nav-marks-start.ts`, the only reader) from the
@@ -1060,6 +1066,11 @@ export type FactsheetCommon = {
    */
   dataQuality?: {
     composite: boolean;
+    /**
+     * Founder 2026-12-30: an options composite whose headline is withheld. The payload's own series
+     * is the stored market-value one, not the cash wallet; the charts say so. Present only when true.
+     */
+    chartsAtMarketValue?: true;
     insufficientWindow?: boolean;
     degradedMembers?: Array<{ seq: number; venue: string }>;
     /**

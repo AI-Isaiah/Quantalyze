@@ -552,8 +552,17 @@ describe("252 — the options-book composite through the read path", () => {
     calmar: 2.2,
   };
 
+  const SMOOTHED_ROW = {
+    basis: "smoothed_mtm",
+    rows: [
+      { date: "2025-08-01", return: 0.03 },
+      { date: "2025-08-02", return: -0.01 },
+    ],
+    gap_spans: [],
+  };
+
   async function readWithSmoothed(dqf: Record<string, unknown>) {
-    const out = await readCompositeFactsheet(mockAdmin(), {
+    const out = await readCompositeFactsheet(mockAdmin(SMOOTHED_ROW), {
       strategyId: "s1",
       dqf,
       metricsJsonByBasis: { cash_settlement: LEGACY_CASH, smoothed_mtm: SMOOTHED },
@@ -758,16 +767,15 @@ describe("G252-MTM-PROMOTION — a promoted composite through the read path and 
   it.each([
     ["the series row is missing", null],
     ["the series has a single valid row", { basis: "smoothed_mtm", rows: [{ date: "2026-01-01", return: 0.01 }], gap_spans: [] }],
-  ])("(c2) a marker and smoothed scalars but %s: no headlineBasis, cash withheld", async (_label, series) => {
-    const { opts, payload } = await run(
-      PROMOTED_DQF,
-      { cash_settlement: CASH_ARTEFACT, smoothed_mtm: SMOOTHED_OBJ },
-      series,
-    );
-    expect("headlineBasis" in opts).toBe(false);
-    expect(payload).not.toHaveProperty("headlineBasis");
-    expect(payload.seriesByBasis?.smoothed_mtm).toBeUndefined();
-    expectCashWithheldWithTheOptionsSentence(payload);
+  ])("(c2) a marker and smoothed scalars but %s: nothing to draw, never the cash curve", async (_label, series) => {
+    // Founder 2026-12-30: an options composite's charts are market values or nothing.
+    const out = await readCompositeFactsheet(mockAdmin(series), {
+      strategyId: "s1",
+      dqf: PROMOTED_DQF,
+      metricsJsonByBasis: { cash_settlement: CASH_ARTEFACT, smoothed_mtm: SMOOTHED_OBJ },
+      returnsDenominatorConfig: null,
+    });
+    expect(out).toBeNull();
   });
 
   /**
@@ -782,7 +790,12 @@ describe("G252-MTM-PROMOTION — a promoted composite through the read path and 
       sentry.mockClear();
       const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
       try {
-        await run(PROMOTED_DQF, byBasis, series);
+        await readCompositeFactsheet(mockAdmin(series), {
+          strategyId: "s1",
+          dqf: PROMOTED_DQF,
+          metricsJsonByBasis: byBasis,
+          returnsDenominatorConfig: null,
+        });
         const reported = sentry.mock.calls.filter(
           ([, opts]) => (opts as { tags?: { stage?: string } } | undefined)?.tags?.stage === "factsheet-promoted-headline",
         );

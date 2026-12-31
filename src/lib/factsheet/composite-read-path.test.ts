@@ -1894,7 +1894,9 @@ describe("SMTM-01 readCompositeFactsheet — smoothed gate + gated series read",
     // The smoothed basis is closed with the withheld reason, not opened.
     expect(out!.buildOpts.smoothedGate).toEqual({ available: false, reason: "smoothed_basis_withheld" });
     expect("smoothedSeries" in out!.buildOpts).toBe(false);
-    expect(smoothedReads()).toBe(0);
+    // Founder 2026-12-30: its series is read once, for the charts.
+    expect(smoothedReads()).toBe(1);
+    expect(out!.buildOpts.dataQuality?.chartsAtMarketValue).toBe(true);
   });
 });
 

@@ -549,9 +549,9 @@ describe("the Withheld note in the strip and Main Metrics (D-03, UI-SPEC 1.3)", 
  */
 describe("252 — the options-book note (structural variant: muted, no glyph)", () => {
   const OPTIONS_HEADLINE =
-    "Headline figures withheld: this strategy trades options, and its returns are measured on the cash wallet, which leaves out the market value of open option positions.";
+    "Headline figures withheld: this strategy trades options, and these figures are measured on the cash wallet, which leaves out the market value of open option positions.";
   const OPTIONS_PANEL =
-    "Withheld: this panel is measured on the cash wallet, which leaves out the market value of open option positions.";
+    "Withheld with the headline figures, which are measured on the cash wallet and leave out the market value of open option positions.";
   // An intact chain: no `twrChainBroken` key, exactly what `applyHeadlineBasis` now returns.
   const OPTIONS_DQ: DQ = { composite: true, headlineWithheld: true, headlineWithheldCause: "options_cash_wallet" };
   const OPTIONS_CHAIN_DQ: DQ = { ...OPTIONS_DQ, twrChainBroken: true };

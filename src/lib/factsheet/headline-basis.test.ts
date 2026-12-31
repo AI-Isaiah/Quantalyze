@@ -534,11 +534,11 @@ describe("252 the options-book withhold", () => {
     it("pins the four sentences verbatim (typed by hand) and none names a flag, a job or a chain break", () => {
       const expected = {
         headline:
-          "Headline figures withheld: this strategy trades options, and its returns are measured on the cash wallet, which leaves out the market value of open option positions.",
+          "Headline figures withheld: this strategy trades options, and these figures are measured on the cash wallet, which leaves out the market value of open option positions.",
         panel:
-          "Withheld: this panel is measured on the cash wallet, which leaves out the market value of open option positions.",
+          "Withheld with the headline figures, which are measured on the cash wallet and leave out the market value of open option positions.",
         range:
-          "Figures for this range are withheld: the record is measured on the cash wallet, which leaves out the market value of open option positions.",
+          "Figures for this range are withheld with the headline figures, which are measured on the cash wallet and leave out the market value of open option positions.",
         card: "Figures withheld: measured on the cash wallet, which leaves out open option positions.",
       };
       expect(OPTIONS_CASH_WALLET_PHRASES).toEqual(expected);

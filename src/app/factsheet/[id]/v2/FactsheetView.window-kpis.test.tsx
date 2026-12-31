@@ -710,7 +710,7 @@ describe("252: a selected range on an options book withholds its figures with th
   const OPTIONS_DQ = { composite: true, headlineWithheld: true, headlineWithheldCause: "options_cash_wallet" } as const;
   /** HAND-TYPED: the range sentence (muted, no glyph). */
   const RANGE_SENTENCE =
-    "Figures for this range are withheld: the record is measured on the cash wallet, which leaves out the market value of open option positions.";
+    "Figures for this range are withheld with the headline figures, which are measured on the cash wallet and leave out the market value of open option positions.";
   const optionsRow = () => build400(400, 399, { dataQuality: OPTIONS_DQ, metricsByBasis: { cash_settlement: NULL_SEVEN } });
   const paragraphsWith = (container: HTMLElement, text: string) =>
     [...container.querySelectorAll<HTMLElement>("p")].filter((p) => (p.textContent ?? "").trim() === text);

@@ -60,7 +60,7 @@ const PANEL_WITHHELD = `⚠ Withheld: this panel covers earlier history, which i
 const PANEL_RECOMPUTING = "⚠ Withheld while the headline figures are recomputed.";
 /** Phase 252 DERIBITOPTIONS: the options panel sentence, muted and with NO glyph. HAND-TYPED. */
 const PANEL_OPTIONS =
-  "Withheld: this panel is measured on the cash wallet, which leaves out the market value of open option positions.";
+  "Withheld with the headline figures, which are measured on the cash wallet and leave out the market value of open option positions.";
 
 const DAY = 86_400_000;
 const START = Date.UTC(2024, 0, 1);
