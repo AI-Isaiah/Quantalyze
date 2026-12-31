@@ -200,8 +200,12 @@ def _hole_candidate_book(
 
 def _today(kwargs: dict[str, Any]) -> dict[str, Any]:
     """The same book as it composes TODAY: B is an unanchored key with returns (no candidacy, no
-    segmentation, nothing the hole machinery sends)."""
+    segmentation, nothing the hole machinery sends). It carries the anchor reason the candidate was
+    offered with: since 302 (founder ruling 2026-12-30) a candidate taken back out is named in
+    ``key_omissions`` like any unanchored key. Before that it was named nowhere, and this book
+    carried no reason so that both payloads stayed silent."""
     today = dict(kwargs)
+    today["null_anchor_reasons"] = {"B": kwargs["no_capital_exit_by_key"]["B"][0]}
     today["anchors_by_key"] = {**kwargs["anchors_by_key"], "B": None}
     today["realized_terminal_by_key"] = {
         k: v for k, v in kwargs["realized_terminal_by_key"].items() if k != "B"

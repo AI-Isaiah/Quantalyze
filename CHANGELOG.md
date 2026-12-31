@@ -1,5 +1,47 @@
 # Changelog
 
+## [0.133.162.164] - 2026-12-31 — Phases 293 and 302: an empty or not yet countable account is named instead of hiding the whole allocation
+
+### Changed
+- **One account without figures no longer hides the whole allocation** (Phases 293 and 302, founder decisions
+  of 30 December 2026). Three cases now leave the account out and name it with its reason; before, the page
+  showed no figure at all:
+  - **A new account with money and fewer than two days of returns** is "not counted yet". A new MT5 account
+    passes when its deals add up to the balance the terminal reports.
+  - **A new account whose daily valuation is refused** is named with one of twelve reasons, for example that
+    it holds coins the figures do not count. An account that already has a stored return day keeps the old
+    rule, so the AUM cannot drop in silence.
+  - **An MT5 account that is empty** leaves the allocation on the day it reached 0, whether by a loss or by a
+    withdrawal. A loss stays in the past returns; a withdrawal books none. The nightly job ends its record on
+    the day on which the account's own deals add up to nothing. A later deposit brings it back without a jump.
+- **The page names an account whose equity is zero or below, with the day.** When the day is not known it says
+  "No capital. We don't know since when." An empty account whose sync also fails is named too.
+- **"Add allocation" says how many accounts its AUM does not count yet.**
+- **A day never loses more than everything.** When money is paid in and lost on the same day and the loss is
+  larger than the capital the day began with, the day is measured on both. A day that lost over $100 more than
+  all the money there was withholds the figures.
+
+### Fixed
+- A withdrawal made after the last stored balance of an emptied MT5 account is now stored. It was read but
+  missing from the stored flows.
+
+### Tests
+- Made-up MT5 deals run through the real key job and the real allocator job against figures worked out by hand.
+  Each rule goes red when taken out. A new refusal reason without a sentence fails a test.
+
+### Notes
+- No migration. An allocation that such an account was hiding shows its figures again after the next nightly
+  run. The returns before the exit day do not move. A withdrawal made on the day of the run itself is taken up
+  one night later.
+- **A balance wrongly read as zero does not remove an account.** The deals must add up to zero, and their sum
+  must equal a balance read separately. When they disagree, the account is named and the figures stay withheld.
+- A balance up to $100 below zero counts as empty.
+- Not covered, and booked in `TODOS.md`: an empty account on a crypto exchange, one funded and lost within a day
+  or two, and one more than $100 below zero (`[302-ZERO-EQUITY-REST]`); a result made on the day money comes back
+  (`[302-REFILL-DAY-RESULT]`); a new sFOX account (`[293-NEW-SFOX-ACCOUNT-HIDES-BOOK]`); a new MT5 account that has
+  not traded since an older deposit (`[293-UNTRADED-ACCOUNT-OLD-DEPOSIT]`).
+- Contains #1591.
+
 ## [0.133.162.163] - 2026-12-31 — Phase 292: open positions of one MT5 account are read once, to see whether the read-only login may
 
 ### Added

@@ -324,6 +324,7 @@ from services.nav_marks_apply import (
     MarkedSeries,
     _writer_level_before,
     apply_marks,
+    emptied_day_marks,
     placed_flow_instants,
 )
 from services.sfox_factory import make_sfox_client
@@ -5750,6 +5751,10 @@ async def _clear_nav_mark_refusal(
         )
 
 
+#: 293: the venues whose refused valuation can leave a NEW account out of the book by name. Not MT5
+#: or sFOX: an empty read from a logged-out terminal must never pass as a new account.
+_NOT_VALUED_VENUES: Final[frozenset[str]] = frozenset({"binance", "bybit", "deribit", "okx"})
+
 #: Phase 301 UTAMARK (Q2, P-7 / FX-07): the ``allocator_equity_derived`` row family that dates a
 #: change of basis. ``kind = BASIS_CHANGE_KIND_PREFIX + <rule word>``, one row per allocator. The
 #: ``kind`` column has no CHECK, so this family needs no migration, and the compose's orphan sweep
@@ -10973,6 +10978,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 classify_deal,
                 deal_utc_day,
                 deal_utc_instant_ms,
+                ledger_explains_balance,
             )
             from services.mt5_validation import classify_mt5_login_error
             from services.nav_twr import UNREALIZED_MATERIALITY_RATIO
@@ -11987,6 +11993,13 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 not _native_unit_key_skip
                 and abs(_mt5_equity) > _mt5_unit.floors.material_equity
                 and _mt5_usable_days < 2
+                # 293: a key-mode account whose own deals prove it is new goes on to the short
+                # exit below, which stores its inputs, so the book can name it.
+                and not (
+                    is_key_mode
+                    and len(returns) <= 2
+                    and ledger_explains_balance(_mt5_deals, balance=_mt5_balance)
+                )
             ):
                 await _stamp_strategy_analytics_failed(
                     "MT5 account holds material equity but produced no "
@@ -13959,6 +13972,23 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                         if _series_unit is not None and _mt5_unit is not None
                         else USD_FLOORS
                     )
+                    from services.allocator_equity_derive import LEDGER_PROOF_VENUES
+
+                    if (
+                        venue in LEDGER_PROOF_VENUES
+                        and _key_writer_basis_pnl is not None
+                        and _apply_day_pnl is not None
+                        and _apply_writer_terminal is not None
+                    ):
+                        _marks_in = emptied_day_marks(
+                            _apply_day_pnl,
+                            _apply_flows,
+                            _marks_in,
+                            balance=_apply_writer_terminal[1],
+                            last_day=mark_day_for(_utc_now()).isoformat(),
+                            dust_floor=USD_FLOORS.dust_nav,
+                            tolerance=USD_FLOORS.residual_abs_tol,
+                        )
                     _applied_marks = apply_marks(
                         returns,
                         _apply_flows,
@@ -14017,7 +14047,11 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 and denominator_config.mandate_end < _label_day
             )
             _last_applied = date.fromisoformat(_applied_marks.terminal[0])
-            if not _mandate_closed and _last_applied < _label_day:
+            # 302: an emptied account ends on the day it was emptied; no later mark is missing. Money
+            # paid in since would carry the series on (``emptied_day_marks``). The floor is in the
+            # unit of the marks.
+            _emptied = _applied_marks.terminal[1] <= _apply_floors.dust_nav
+            if not _mandate_closed and not _emptied and _last_applied < _label_day:
                 _marks_trailing_since = (_last_applied + timedelta(days=1)).isoformat()
         _returns_before_marks = returns
         returns = _applied_marks.returns
@@ -14244,6 +14278,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # "Derived" curve that understates its capital). The anchor + flows are
         # already fetched above, so this is I/O-cheap.
         import math
+
+        from services.allocator_equity_compose import NOT_VALUED_REASONS
 
         # M1: Postgres JSONB rejects NaN/Inf, so a non-finite float would fail the
         # key_inputs upsert and bubble as a transient error → re-crawl loop. These
@@ -14475,6 +14511,38 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             ),
             "venue": venue,
         }
+        _short_series = (
+            int(returns.notna().sum()) < 2 and len(returns) <= 2 and not _daily_pnl_malformed
+        )
+        if (
+            _short_series
+            and venue in _NOT_VALUED_VENUES
+            and _anchor_null_reason in (None, "balance_error")
+        ):
+            # 293: why tonight's valuation was refused. The compose leaves the account out under
+            # this reason, and only if it never counted.
+            _not_valued = _nav_mark_refusal
+            if _nav_mark_refusal == "balance_error":
+                # The mark uses one token for "the read failed" and "no coin we count is there".
+                if balance_error or _marked_equity_read == "balance_error":
+                    _not_valued = "balance_unread"
+                elif (
+                    isinstance(_marked_equity_read, tuple)
+                    and _marked_equity_read[2] > 0.0
+                ):
+                    _not_valued = "wallet_basis_mismatch"
+            if _not_valued in NOT_VALUED_REASONS:
+                _key_inputs_payload["not_valued"] = _not_valued
+                # Its own time: ``anchor_asof`` is the older mark's when one stands in tonight.
+                _key_inputs_payload["not_valued_at"] = datetime.now(timezone.utc).isoformat()
+        if _short_series and _nav_mark_refusal is None:
+            # 293 (D1): this derive stores no return series, so the compose can tell a new
+            # account from a series that went missing. A longer series whose days were refused,
+            # or a read that dropped rows, is not a new account: it gets no mark and still
+            # blocks. Nor is one whose daily valuation was refused: it would stay short every
+            # night, so "not counted yet" would stand for good. Two days: the day it was funded,
+            # which has no return, and one more.
+            _key_inputs_payload["returns_too_short"] = True
         # 167.1.2.2 D-15 — ADDITIVE optional fields; a reader that does not know them, and
         # a row written before them, are both fine (the compose reads a missing field as no
         # dropped-day P&L and composes as before). No payload version exists on this row,
@@ -21898,6 +21966,20 @@ def _no_capital_level_on_last_return_day(
     return level
 
 
+def _no_capital_rest_returns(
+    level: float, flow_by_day: Mapping[str, float], pnl_by_day: Mapping[str, float]
+) -> dict[str, float]:
+    """302: ``{day: P&L / the level the day began with}`` for each day with a P&L on capital, forward
+    from ``level`` on the last return day over the writer's own flows and day P&L after it."""
+    returns: dict[str, float] = {}
+    for day in sorted({*flow_by_day, *pnl_by_day}):
+        pnl = pnl_by_day.get(day, 0.0)
+        if pnl != 0.0 and level >= _NO_CAPITAL_LEVEL_USD:
+            returns[day] = pnl / level
+        level += pnl + flow_by_day.get(day, 0.0)
+    return returns
+
+
 def _no_capital_exit_consumes_only_dust(
     terminal_day: str,
     last_return_day: str,
@@ -21980,6 +22062,7 @@ def _no_capital_since(
     basis: tuple[Mapping[str, float], Mapping[str, float]] | None,
     later_days: Iterable[str],
     terminal_is_live_read: bool,
+    capital: float = _NO_CAPITAL_LEVEL_USD,
 ) -> str | None:
     """302 NOCAPDAY: the ISO day a ``nonpositive`` key's account first had no capital, or None when
     its own stored row does not prove one. The founder reads it as "no capital since", so it is
@@ -21994,10 +22077,14 @@ def _no_capital_since(
     event flows, dropped-day P&L and last return day); the terminal day or a flow day has no stored
     P&L (the roll-back is not the writer's); a later day of the run booked a withdrawal or a
     P&L (the levels are realized balances at the end of a day, so the account still held something;
-    a deposit that leaves the level at or below zero, a broker clearing a debit, does not); no stored day shows capital before the run; or
+    a deposit that leaves the level at or below zero, a broker clearing a debit, does not. Money paid in
+    and lost on that same day proves the day itself); no stored day shows capital before the run; or
     ``terminal_is_live_read`` (``LEDGER_PROOF_VENUES``) and the key's own ledger does not sum to
-    the terminal, which is then no evidence. Pure over values the readers already validated."""
-    if terminal is None or basis is None or terminal[1] >= _NO_CAPITAL_LEVEL_USD:
+    the terminal, which is then no evidence. A level under ``capital`` is none: a cent, or the dust
+    limit for an account that keeps a few dollars. Pure over values the readers already validated."""
+    from services.nav_twr import DUST_NAV_FLOOR
+
+    if terminal is None or basis is None or terminal[1] >= capital:
         return None
     terminal_day, level = terminal
     flows, pnl = basis
@@ -22012,9 +22099,10 @@ def _no_capital_since(
     for day in sorted(pnl, reverse=True):
         flow = flows.get(day, 0.0)
         level = level - flow - pnl[day]
-        if level >= _NO_CAPITAL_LEVEL_USD:
+        if level >= capital or min(flow, -pnl[day]) > DUST_NAV_FLOOR:
+            # Capital the day before, or money paid in and lost on that day.
             return day
-        if -flow >= _NO_CAPITAL_LEVEL_USD or abs(pnl[day]) >= _NO_CAPITAL_LEVEL_USD:
+        if -flow >= capital or abs(pnl[day]) >= capital:
             return None
     return None
 
@@ -22047,6 +22135,9 @@ async def run_derive_allocator_equity_job(
     import pandas as pd
 
     from services.allocator_equity_compose import (
+        LEFT_OUT_BY_NAME_REASONS,
+        NOT_A_WAIT_REASONS,
+        NOT_VALUED_REASONS,
         NativeKeyInputs,
         NativeTerminal,
         compose_allocator_equity,
@@ -22099,6 +22190,7 @@ async def run_derive_allocator_equity_job(
         *,
         extra_reasons: Sequence[str] = (),
         no_capital_exit_refused: Mapping[str, int] | None = None,
+        key_omissions: Sequence[Mapping[str, Any]] = (),
     ) -> None:
         # 167.1.2.1.1 SC-1 (D-04): a refusal REPLACES the (allocator_id,
         # 'equity_curve') row with a version-2 payload that names why, in ONE atomic
@@ -22116,6 +22208,7 @@ async def run_derive_allocator_equity_job(
                 extra_reasons=extra_reasons,
                 no_capital_exit_refused=no_capital_exit_refused,
                 lifecycle_watermark=_lifecycle_watermark(key_rows),
+                key_omissions=key_omissions,
             ),
             "computed_at": datetime.now(timezone.utc).isoformat(),
         }
@@ -22714,6 +22807,8 @@ async def run_derive_allocator_equity_job(
     # returns axis is gated dust-omit vs real-failure-degrade (never silently
     # omitted → a trustworthy partial curve).
     null_anchor_reasons: dict[str, str] = {}
+    # 293: the accounts that never counted, with the reason the page prints.
+    never_counted: dict[str, str] = {}
     key_inputs_ids: set[str] = set()
     # SFH-R2-03: a stitch source's flows, when its key_inputs row is usable.
     source_flows: dict[str, list[ExternalFlow]] = {}
@@ -22813,6 +22908,9 @@ async def run_derive_allocator_equity_job(
     # 302 NOCAPDAY: the day a ``nonpositive`` key's account first had no capital, where its own row
     # proves one. Read-only context for the name in ``key_omissions``; no input is built from it.
     no_capital_since_by_key: dict[str, str] = {}
+    # 302: the keys whose own row proves a day their capital ended, a small rest under the dust limit
+    # included.
+    no_capital_proved: set[str] = set()
     # 166.3.1 plan 09: the keys that qualify for that rule, mapped to ``(token, (terminal day,
     # terminal level))`` as stored. Filled in the loop below, applied after the stitch.
     no_capital_candidates: dict[str, tuple[str, tuple[str, float]]] = {}
@@ -23006,6 +23104,19 @@ async def run_derive_allocator_equity_job(
             if _withheld is not None:
                 withheld_by_key[api_key_id] = _withheld
             _compare_returns_stamp(api_key_id, payload, returns_by_key, _basis is not None)
+            # 293 (D1): two days old at most. A key whose derive has failed since keeps this
+            # row, and "not counted yet" must not stand for good.
+            _two_days_ago = (datetime.now(timezone.utc) - timedelta(days=2)).isoformat()
+            if (
+                payload.get("returns_too_short") is True
+                and str(payload.get("anchor_asof") or "") >= _two_days_ago
+            ):
+                never_counted[api_key_id] = "too_short"
+            elif (
+                payload.get("not_valued") in NOT_VALUED_REASONS
+                and str(payload.get("not_valued_at") or "") >= _two_days_ago
+            ):
+                never_counted[api_key_id] = str(payload["not_valued"])
             _anchor = payload.get("anchor_usd")
             anchors_by_key[api_key_id] = None if _anchor is None else float(_anchor)
             if _anchor is None:
@@ -23089,7 +23200,7 @@ async def run_derive_allocator_equity_job(
             # compose today's inputs untouched if the candidate is refused, stitched keys included.
             _nc_reason = null_anchor_reasons.get(api_key_id)
             _nc_terminal = realized_terminal_by_key.get(api_key_id)
-            if _nc_reason == "nonpositive":
+            if _nc_reason in _NO_CAPITAL_ANCHOR_REASONS:
                 _nc_since = _no_capital_since(
                     _nc_terminal,
                     _basis,
@@ -23100,9 +23211,12 @@ async def run_derive_allocator_equity_job(
                     ],
                     str(rows_by_id[api_key_id].get("exchange") or "").strip().lower()
                     in LEDGER_PROOF_VENUES,
+                    capital=_NO_CAPITAL_LEVEL_USD if _nc_reason == "nonpositive" else DUST_NAV_FLOOR,
                 )
                 if _nc_since is not None:
-                    no_capital_since_by_key[api_key_id] = _nc_since
+                    no_capital_proved.add(api_key_id)
+                    if _nc_reason == "nonpositive":
+                        no_capital_since_by_key[api_key_id] = _nc_since
             if (
                 anchors_by_key.get(api_key_id) is None
                 and _nc_reason in _NO_CAPITAL_ANCHOR_REASONS
@@ -23462,17 +23576,34 @@ async def run_derive_allocator_equity_job(
                         _nc_flow_by_day.get(_f.utc_day_iso, 0.0) + _f.usd_signed
                     )
                 _nc_pnl_by_day = dropped_pnl_by_key[_k]
-            if not _no_capital_exit_consumes_only_dust(
+            _nc_only_dust = _no_capital_exit_consumes_only_dust(
                 _nc_p,
                 _nc_last,
                 (_f.utc_day_iso for _f in flows_by_key[_k]),
                 dropped_pnl_by_key[_k],
                 _nc_flow_by_day,
                 _nc_pnl_by_day,
-            ):
+            )
+            if not _nc_only_dust and _k not in no_capital_proved:
                 _nc_loop_refusals["consumes_more_than_dust"] += 1
                 continue
-            if _nc_p > _nc_last:
+            if not _nc_only_dust:
+                # 302: a few hundred dollars left of a large account are too little for a return
+                # (``tiny_base_days``), so their loss has a stored P&L and no return, and the book
+                # return skips such a day. With the day the capital ended proved, the key is composed
+                # through its terminal and each of those days gets the return its P&L states.
+                _nc_rest = _no_capital_rest_returns(
+                    _no_capital_level_on_last_return_day(
+                        _nc_p, _nc_p_level, _nc_last, _nc_flow_by_day, _nc_pnl_by_day
+                    ),
+                    {_d: _v for _d, _v in _nc_flow_by_day.items() if _d > _nc_last},
+                    {_d: _v for _d, _v in _nc_pnl_by_day.items() if _d > _nc_last},
+                )
+                returns_by_key[_k] = pd.concat([returns_by_key[_k], pd.Series(_nc_rest, dtype=float)])
+                dropped_pnl_by_key[_k] = {
+                    _d: _v for _d, _v in dropped_pnl_by_key[_k].items() if _d not in _nc_rest
+                }
+            elif _nc_p > _nc_last:
                 _nc_end = _nc_last
                 _nc_level = _no_capital_level_on_last_return_day(
                     _nc_p, _nc_p_level, _nc_last, _nc_flow_by_day, _nc_pnl_by_day
@@ -23480,8 +23611,11 @@ async def run_derive_allocator_equity_job(
             anchors_by_key[_k] = _nc_level
             null_anchor_reasons.pop(_k, None)
             realized_terminal_by_key[_k] = (_nc_end, _nc_level)
-            departed_end_by_key[_k] = _nc_end
-            no_capital_exit_by_key[_k] = (_nc_token, _nc_end)
+            # 302: the writer keeps storing flat days for an empty account, so its last day moves on
+            # every night. It leaves the book on the day its capital ended, when its row proves one.
+            _nc_out = min(_nc_end, no_capital_since_by_key.get(_k, _nc_end))
+            departed_end_by_key[_k] = _nc_out
+            no_capital_exit_by_key[_k] = (_nc_token, _nc_out)
             flows_by_key[_k] = [_f for _f in flows_by_key[_k] if _f.utc_day_iso <= _nc_end]
             dropped_pnl_by_key[_k] = {
                 _d: _v for _d, _v in dropped_pnl_by_key[_k].items() if _d <= _nc_end
@@ -23621,6 +23755,14 @@ async def run_derive_allocator_equity_job(
             if _member_last is None:
                 continue
             _unpriced_day = unpriced_close_day_by_key.get(_member_id)
+            if _member_id in no_capital_exit_by_key and (
+                _member_id in marked_ids or not working_holder_predicate(_member)
+            ):
+                # 302: the account left at zero, and its reads have failed since. The zero may be old,
+                # so the failure is named too; the exit itself does not change.
+                failing_key_exit_by_key[_member_id] = (
+                    "read_incomplete" if _member_id in marked_ids else "sync_failing", _member_last
+                )
             if _member_id in departed_end_by_key and (
                 _unpriced_day is None or _unpriced_day >= _book_last_day > _member_last
             ):
@@ -23754,7 +23896,42 @@ async def run_derive_allocator_equity_job(
     # Each is named with ``day: None`` (SC-6: no day is invented). Counts only in the log.
     _no_history_exempt = 0
     _no_history_dropped = 0
+    # 293 (D1): the accounts some key of the owner has a return day on, by identity token.
+    _accounts_with_history = {
+        identity_tokens.get(str(_id)) for _id in first_return_day
+    } - {None}
+    _exchanges_with_unknown_history = {
+        rows_by_id[_id].get("exchange")
+        for _id in first_return_day
+        if _id in rows_by_id and identity_tokens.get(str(_id)) is None
+    }
+    _not_counted_yet = 0
     for _k in sorted(counted_ids - set(returns_by_key)):
+        _new_reason = never_counted.get(_k)
+        if (
+            _new_reason is not None
+            and identity_tokens.get(str(_k)) not in _accounts_with_history
+            # An account nobody could value may be an old one under a new key. It is left out only
+            # when we know which account it is, and which one every old key of that exchange read.
+            and (
+                anchors_by_key.get(_k) is not None
+                if _new_reason == "too_short"
+                else identity_tokens.get(str(_k)) is not None
+                and rows_by_id.get(_k, {}).get("exchange") not in _exchanges_with_unknown_history
+            )
+        ):
+            # 293 (D1): the writer says why there is no series: the account is new. It is not
+            # counted yet and is named, so nothing about it may block the keys that are. A new
+            # KEY on an account that already has history is not that: until it has returns the
+            # old key's history is left out too, and the whole account would be gone.
+            _not_counted_yet += 1
+            anchors_by_key[_k] = None
+            null_anchor_reasons[_k] = _new_reason
+            withheld_by_key.pop(_k, None)
+            stamp_mismatch_days_by_key.pop(_k, None)
+            if no_capital_stored is not None:
+                no_capital_stored.anchors[_k] = None
+                no_capital_stored.null_reasons[_k] = _new_reason
         _row_k = rows_by_id.get(_k)
         if _row_k is None or (working_holder_predicate(_row_k) and _k not in marked_ids):
             continue
@@ -23779,6 +23956,13 @@ async def run_derive_allocator_equity_job(
         else:
             _no_history_exempt += 1
         failing_key_exit_by_key[_k] = (_reason_k, None)
+    if _not_counted_yet:
+        logger.warning(
+            "derive_allocator_equity: allocator %s has %d new account(s) with fewer than two days "
+            "of returns or without a valuation - left out of the book and named until they count",
+            allocator_id,
+            _not_counted_yet,
+        )
     if _no_history_exempt or _no_history_dropped:
         logger.warning(
             "derive_allocator_equity: allocator %s has %d failing or refused key(s) with no "
@@ -24155,20 +24339,28 @@ async def run_derive_allocator_equity_job(
     #      extractTrustworthyDerivedCurve is the paired last-line defense (B2a). ──
     if not (payload.get("curve") or []):
         _blocking = blocking_degrade_tokens(payload.get("degrade_reasons") or [])
-        if payload.get("is_trustworthy") or (
+        _omitted = payload.get("key_omissions") or []
+        # 293: waiting helps when at least one account can get its first day by itself.
+        _not_a_wait = (
+            any(o["reason"] in NOT_A_WAIT_REASONS for o in _omitted)
+            and all(o["reason"] in NOT_A_WAIT_REASONS | {"dust"} for o in _omitted)
+            and all(a is None for a in anchors_by_key.values())
+        )
+        if not _not_a_wait and (payload.get("is_trustworthy") or (
             _blocking == [DegradeReason.DROPPED_KEY.value]
             and all(
                 (a is not None and k not in returns_by_key)
                 or (a is None and null_anchor_reasons.get(k) in ("native_unit", "native_unpriced"))
-                or (a is None and k not in returns_by_key and null_anchor_reasons.get(k) == "dust")
+                or (a is None and k not in returns_by_key and null_anchor_reasons.get(k) in LEFT_OUT_BY_NAME_REASONS)
                 for k, a in anchors_by_key.items()
             )
-        ):
+        )):
             if (redo := await _lifecycle_recheck()) is not None:
                 return redo
             await _persist_refusal(
                 DeriveRefusal.COMPOSE_EMPTY.value,
                 no_capital_exit_refused=no_capital_refused_field or None,
+                key_omissions=_omitted,
             )
         else:
             if (redo := await _lifecycle_recheck()) is not None:
@@ -24177,6 +24369,7 @@ async def run_derive_allocator_equity_job(
                 DeriveRefusal.COMPOSE_EMPTY_BLOCKED.value,
                 extra_reasons=_blocking,
                 no_capital_exit_refused=no_capital_refused_field or None,
+                key_omissions=_omitted,
             )
         logger.info(
             "derive_allocator_equity: empty compose for allocator %s "

@@ -166,6 +166,11 @@ const SAMPLES = {
     labels: [KEY_A],
     days: [FIXTURE_DAY],
   },
+  "allocation.not-in-aum.no-capital-undated": {
+    args: { label: KEY_A },
+    labels: [KEY_A],
+    days: [],
+  },
   "allocation.not-in-aum.unit": {
     args: { label: KEY_A, unit: "EUR" },
     labels: [KEY_A],
@@ -173,6 +178,21 @@ const SAMPLES = {
   },
   "allocation.not-in-aum.balance-failed": {
     args: { label: KEY_A },
+    labels: [KEY_A],
+    days: [],
+  },
+  "allocation.not-in-aum.too-short": {
+    args: { label: KEY_A },
+    labels: [KEY_A],
+    days: [],
+  },
+  "allocation.not-in-aum.not-valued": {
+    args: { label: KEY_A, because: "it holds coins our figures do not count" },
+    labels: [KEY_A],
+    days: [],
+  },
+  "allocation.not-in-aum.not-read": {
+    args: { label: KEY_A, because: "we could not read its open positions" },
     labels: [KEY_A],
     days: [],
   },

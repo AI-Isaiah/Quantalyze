@@ -198,8 +198,8 @@ async def test_only_an_empty_account_that_never_held_money_is_dust(
 
 
 def _what_the_book_says(book: Any) -> str:
-    """What the composed book tells its owner about key-A, which holds money. The page reads both
-    lists below; it does not read ``key_omissions``."""
+    """What the composed book tells its owner about key-A, which holds money. The page reads all
+    three lists. "dust" is not an answer here: it says the account holds nothing."""
     refused = _refusal_upserts(book)
     if refused:
         return "held: " + refused[0][1]["payload"]["refusal"]
@@ -209,6 +209,9 @@ def _what_the_book_says(book: Any) -> str:
     for named in ("failing_key_exits", "unpriced_native_keys"):
         if any(entry["api_key_id"] == "key-A" for entry in payload.get(named, [])):
             return "named: " + named
+    for entry in payload.get("key_omissions", []):
+        if entry["api_key_id"] == "key-A" and entry["reason"] != "dust":
+            return "named: " + entry["reason"]
     return "silent"
 
 
@@ -229,7 +232,8 @@ STORED_AS_EMPTY = {
         "anchor_asof": "2026-06-04", "venue": "binance",
     },
 }
-NO_VALUE = "held: d3_missing_series,dropped_key"
+# 293: the account never counted, and this fixture's positions cannot be read.
+NEW_UNREAD = "named: positions_unreadable"
 NAMED = "named: failing_key_exits"
 
 
@@ -237,8 +241,8 @@ NAMED = "named: failing_key_exits"
 @pytest.mark.parametrize(
     ("venue", "coin", "price", "was_empty", "says"),
     [
-        # The price is there: 2 x 50,000 USD are stored. The book waits for the first return day.
-        pytest.param("binance", "BTC", "read", False, NO_VALUE, id="btc_priced"),
+        # The price is there: 2 x 50,000 USD are stored. The account waits for its first return day.
+        pytest.param("binance", "BTC", "read", False, NEW_UNREAD, id="btc_priced"),
         # Nothing was ever stored for the key.
         pytest.param("binance", "BTC", "down", False, "held: compose_incomplete", id="btc_down_new"),
         pytest.param("binance", "EUR", "down", False, "held: compose_incomplete", id="eur_down_new"),
@@ -257,7 +261,7 @@ NAMED = "named: failing_key_exits"
         # The deposit itself has no price, so the derive refuses.
         pytest.param("binance", "ETH", "deposit_unpriced", True, NAMED, id="deposit_unpriced_was_empty"),
         # The derive stores balance_error over the old row.
-        pytest.param("binance", "ETH", "read", True, NO_VALUE + ",no_anchor", id="eth_was_empty"),
+        pytest.param("binance", "ETH", "read", True, NEW_UNREAD, id="eth_was_empty"),
     ],
 )
 async def test_an_account_that_holds_money_never_leaves_the_book_in_silence(
@@ -422,6 +426,46 @@ async def test_a_small_balance_is_dust_only_when_nothing_says_the_account_holds_
         ]
     await _run_gate(book, _SC2_ALLOC)
     assert _what_the_book_says(book).startswith(says)
+
+
+@pytest.mark.asyncio
+async def test_a_new_account_valued_once_and_refused_since_stays_named() -> None:
+    """293: the older valuation stands in for tonight's, with its own old time. The reason is
+    tonight's, so the account is named, not the book withheld."""
+    from datetime import timedelta
+    from unittest.mock import MagicMock, patch
+
+    from services.nav_marks import write_nav_mark
+    from tests.test_nav_marks_l4_read import _MAKE, KEY, T_0010, FakeDb, _derive
+
+    db = FakeDb()
+    meta = {"used_heuristic_capital": False, "series_completeness": "fill_derived_unproven"}
+    extra = [
+        patch(
+            "services.broker_dailies.combine_realized_and_funding",
+            new=MagicMock(return_value=(_no_returns(), meta)),
+        ),
+        patch("services.job_worker.write_nav_mark", new=write_nav_mark),  # conftest replaces it
+    ]
+    capture: dict[str, Any] = {}
+    for nights_ago, wallet in [(1, {"USDT": 10_000.0}), (0, {"USDT": 10_000.0, "ETH": 2.0})]:
+        _result, capture, _combine = await _derive(
+            db,
+            _MAKE["binance"](positions=[], wallet=wallet, tickers={"ETH": 3000.0}),
+            venue="binance",
+            derive_usdt=10_000.0,
+            now=T_0010 - timedelta(days=nights_ago),
+            extra_patches=extra,
+        )
+    payload = next(
+        u[1]["payload"] for u in capture["upserts"]
+        if u[0] == "allocator_equity_derived" and u[1]["kind"] == "key_inputs:" + KEY
+    )
+    assert payload["anchor_asof"] == next(iter(db.marks.values()))["marked_at"]
+
+    book = _book_beside({**STORED_AS_EMPTY, "payload": payload})
+    await _run_gate(book, _SC2_ALLOC)
+    assert _what_the_book_says(book) == "named: wallet_basis_mismatch"
 
 
 @pytest.mark.asyncio

@@ -1044,6 +1044,43 @@ export const DEGRADE_WARNINGS = [
     ],
   },
   {
+    id: "allocation.not-in-aum.too-short",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-WAIT-SYNC",
+    text: (a: { label: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      ": not counted yet, because it has fewer than two days of returns. ",
+      { action: "A-WAIT-SYNC" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.not-valued",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-CONTACT-CHECK",
+    /** `because` is one clause of `NOT_VALUED_CLAUSE` (NotInAumList). */
+    text: (a: { label: string; because: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: not counted, because ${a.because}. `,
+      { action: "A-CONTACT-CHECK" },
+    ],
+  },
+  {
+    id: "allocation.not-in-aum.not-read",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-WAIT-SYNC",
+    text: (a: { label: string; because: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      `: not counted yet, because ${a.because}. `,
+      { action: "A-WAIT-SYNC" },
+    ],
+  },
+  {
     id: "allocation.not-in-aum.no-capital",
     surface: "my-allocation",
     class: "degrade",
@@ -1052,6 +1089,19 @@ export const DEGRADE_WARNINGS = [
     text: (a: { label: string; day: string }): DegradeSegment[] => [
       ...labelSegments([a.label]),
       `: no capital since ${formatCloseDay(a.day)}: the account's equity is zero or below. `,
+      { action: "A-CHECK-IT" },
+    ],
+  },
+  {
+    // Founder ruling 2026-12-30: the wording when the day the capital ended is not known.
+    id: "allocation.not-in-aum.no-capital-undated",
+    surface: "my-allocation",
+    class: "degrade",
+    scope: "key",
+    action: "A-CHECK-IT",
+    text: (a: { label: string }): DegradeSegment[] => [
+      ...labelSegments([a.label]),
+      ": No capital. We don't know since when. ",
       { action: "A-CHECK-IT" },
     ],
   },

@@ -2303,6 +2303,11 @@ or the first new credential field added to any `/process-key` body.
 - [ ] **[309-TINY-BASE-AT-THE-READ-EDGE] — MEDIUM, data integrity, no PROD key has the shape. A day left out as measured on a near-empty account can come back as a return once the peak before it leaves the venue's read window.** Logged 2026-12-23 (Phase 309 FLOWCARRY). The tiny-base rule judges a day against the highest level of the 30 days before it (`services/tiny_base.py`). A Bybit, OKX or Binance derive rebuilds the realized days inside its window only, so for the first 30 days of the window that peak may not be read. The day is then measured and written as a return, and its stated P&L (`key_inputs.dropped_day_pnl`, `tiny_base_days`) leaves the row because every derive replaces it. Marked days are not affected, their levels are all stored. Measured on PROD 2026-12-22: no OKX or Bybit key states a tiny-base day, and there is no Binance key. Owner: the first such key that states one. Done when a day the stored row states as left out stays left out after its peak ages out, with a replay test across the edge.
 - [ ] **[274-CLUSTERED-FILLS-DEADLINE] — MEDIUM, named limit (Phase 274 R3-M1, booked rather than fixed by the coordinator's gap-closure decision).** Logged 2026-12-10. A Binance account whose fills cluster at about 950 or more a day makes the bisecting income walk reach its 397 s deadline, so the night is refused as transient `read_deadline` and recurs while the density lasts. Nothing is mis-booked, but no Binance day refreshes on such an account. Named in `tests/test_binance_income_walk.py`. Owner: the first Binance key on PROD with that density. Done when such an account derives inside the deadline, or the limit is surfaced to its owner by name.
 
+## Phase 302 (NOCAPDAY) — routed items (logged 2026-12-30)
+
+- [ ] **[302-ZERO-EQUITY-REST] — MEDIUM, user-facing. Three kinds of account that lost everything still hide the whole allocation.** Logged 2026-12-30. The founder ruled that an account that lost everything leaves the allocation on the day it reached 0 and keeps its loss in the returns; that is built for MT5. Left: (1) an account funded and lost within a day or two (on the day of the funding, or without stored daily balances): no stored return can carry the loss, so the founder has to say whether it is left out by name with a note that its loss is not in the returns; (2) a Binance, OKX, Bybit or sFOX account at zero: its row carries no daily profit and loss, and a Deribit account with stored daily balances ends on the last one; both need a proof like `emptied_day_marks`, which adds up the MT5 deals; (3) an account more than $100 below zero. Also not covered: the factsheet of a strategy on such an MT5 key still ends on the last stored balance before the loss, so the loss is not in it. Owner / Trigger: the first such account, or the next phase that touches `emptied_day_marks` in `services/nav_marks_apply.py`.
+- [ ] **[302-REFILL-DAY-RESULT] — MEDIUM, user-facing, decided, not built. The profit or loss made on the day money comes back into an emptied account is in no return.** Logged 2026-12-30. The day begins with nothing, so it has no return, exactly like the first day of every account (D-12); the balance and the AUM are right. Example: 50,000 paid in and 45,000 of it lost the same day beside 100,000 shows an AUM of 105,000 and a return of 0% for that day. The book could state -45,000 / 150,000. Founder, 2026-12-30: yes, such a day counts, measured on the money paid in, for every account's first day too. Two conditions: new money must not dilute the result of the other accounts, and a refill starts a new headline period. It applies only where the record proves a start from zero. It needs one rule in `portfolio_returns` (`services/allocator_equity_compose.py`). Owner / Trigger: Phase 302, the next change after this one is on main.
+
 ## ⚪ DON'T FIX — cosmetic, stale, superseded, speculative, or unsound
 
 - **"Do NOT implement" landmines (keep documented, do not touch):** bridge-scoring precompute;
@@ -3399,6 +3404,22 @@ A return after ordinary days without a mark is right as it is: it does span them
 **What closes it.** Upgrade `vitest` and `@vitest/coverage-v8` to the first stable release with vitest-dev/vitest#12161 (in 5.2.0-beta.2, in no stable release on 2026-12-23), then remove the extra import and its comment. Until then, repair a file that fails this way with the same one-line import. #12241, a related report about import cycles, was still open on 2026-12-23: check it before the upgrade.
 
 **Owner / Trigger:** the next dependency update PR. Trigger: a stable vitest release that contains #12161.
+
+### [293-NEW-SFOX-ACCOUNT-HIDES-BOOK] — a newly connected sFOX account with money hides the allocation until it has two days of returns (booked 2026-12-30)
+
+**Reading.** The sFOX branch of `run_derive_broker_dailies_job` ends as a permanent failure when such an account holds money and has fewer than two days of returns, before it stores the key's inputs. The compose then has nothing for that key and refuses as incomplete, so the page shows the rebuilding panel. A new MT5 account passes when its deals add up to its balance (`ledger_explains_balance`); sFOX has no such ledger check yet.
+
+**What closes it.** A proof of the same kind from the sFOX transactions, then the same way past that failure. The failure is also what stops an empty read from passing as a new account, so it cannot simply be loosened.
+
+**Owner / Trigger:** the next change to the sFOX derive. Trigger: an allocator with an allocation connects a new sFOX account.
+
+### [293-UNTRADED-ACCOUNT-OLD-DEPOSIT] — a new MT5 account that was funded days before it was connected and has not traded hides the allocation from its second night (booked 2026-12-30)
+
+**Reading.** The first night leaves the account out by name (`too_short`). The second night has two stored valuations, so it gets its first return day, but its deposit is dated days before that day. `replay_key_equity` counts such a flow as `out_of_window_flow`, which withholds the whole book until the account trades. Reproduced with the real functions for a deposit 1, 2 and 9 days before the first valuation; a deposit on the same day is fine. A crypto account that never traded appears to have the same shape (read, not run).
+
+**What closes it.** The first stored valuation already contains the deposit, so for an account whose record opens with a valuation a flow before it is no movement inside the record. Decide it in one place for every venue, and prove it over three nights with an independent sum for the money-weighted return.
+
+**Owner / Trigger:** the next change to the allocation's flow window. Trigger: an allocator connects an account that was funded earlier and has not traded.
 
 ### [293-SCENARIO-NO-ROWS-BOOK] — an allocation whose accounts report no holdings rows cannot start a scenario from itself (booked 2026-12-23)
 

@@ -5037,12 +5037,12 @@ async def test_no_capital_exit_ledger_proof_is_scoped_to_ledger_proof_venues() -
 
 
 @pytest.mark.asyncio
-async def test_no_capital_exit_mt5_proved_empty_ledger_still_meets_the_d10_bound() -> None:
-    """NOCAP-01, DEC-02-B gate order. A key that passes the ledger proof is not thereby cleared:
-    the D-10 bound still applies. An MT5 margin call whose own ledger proves it empty (flows
-    +4550.0 on day 1 and +10000.0 on day 4, P&L -14500.0 on day 4: 4550 + 10000 - 14500 = 50.0,
-    under the dust floor) walks back 14500.0 of material P&L over (L, P], and is refused as
-    ``consumes_more_than_dust``, never as a ledger refusal."""
+async def test_no_capital_exit_mt5_margin_call_books_its_loss() -> None:
+    """D-10: an exit never drops a material P&L unseen. An MT5 margin call whose own ledger proves it
+    empty (flows +4550.0 on day 1 and +10000.0 on day 4, P&L -14500.0 on day 4: 4550 + 10000 - 14500
+    = 50.0, under the dust floor) has no stored return on day 4. It used to be refused as
+    ``consumes_more_than_dust``, which hid the whole book. Since 302 (founder ruling 2026-12-30) the
+    account leaves and the loss is booked: -14500 on the 104550 the day began with."""
     d = _BTC_DAYS
     book = _nc_assemble([
         _nc_candidate(
@@ -5057,10 +5057,12 @@ async def test_no_capital_exit_mt5_proved_empty_ledger_still_meets_the_d10_bound
     ])
     payload = await _compose_no_capital_book(book)
 
-    assert "dropped_key" in payload["degrade_reasons"]
-    assert payload["is_trustworthy"] is False
-    assert "no_capital_exited_keys" not in payload
-    assert _nc_refused(payload) == {"consumes_more_than_dust": 1}
+    assert payload["is_trustworthy"] is True, payload["degrade_reasons"]
+    assert _nc_refused(payload) is None
+    returns = {x["date"]: x["r"] for x in payload["returns"]}
+    assert returns[d[3]] == pytest.approx(-14_500 / 104_550, abs=1e-12)
+    assert returns[d[4]] == 0.0
+    assert payload["no_capital_exited_keys"] == [{"api_key_id": "key-C", "reason": "dust", "day": d[3]}]
 
 
 def _nc_negative_terminal_book(terminal: float) -> dict:
@@ -6755,6 +6757,28 @@ async def test_a_nonpositive_omission_names_the_day_the_capital_ended(
 
 
 @pytest.mark.asyncio
+async def test_a_no_capital_account_whose_sync_fails_is_still_named() -> None:
+    """302: the book is blocked, and a blocked page hides the failing-key lines. If the failing-key
+    list alone named the account, nobody would learn that its capital is gone. The failing-key entry
+    and the rest of the row stay as they were."""
+    healthy = await _compose_no_capital_book(_nc_loss_book())
+    book = _nc_loss_book()
+    (row,) = [r for r in book["api_keys"] if r["id"] == "key-C"]
+    row["sync_status"] = "error"
+    payload = await _compose_no_capital_book(book)
+
+    assert [(e["api_key_id"], e["reason"]) for e in payload["failing_key_exits"]] == [
+        ("key-C", "sync_failing")
+    ]
+    assert payload["key_omissions"] == [
+        {"api_key_id": "key-C", "reason": "nonpositive", "day": _BTC_DAYS[2]}
+    ]
+    assert payload["is_trustworthy"] is False
+    for field in ("curve", "returns", "key_terminals", "degrade_reasons"):
+        assert payload[field] == healthy[field], field
+
+
+@pytest.mark.asyncio
 async def test_a_nonpositive_omission_names_the_last_time_the_capital_ended() -> None:
     """An account emptied on day 2, funded again on day 3 and emptied again on day 4 has had no
     capital since day 4. A cent of float residue on an emptied day is not capital."""
@@ -6841,15 +6865,6 @@ _D = _BTC_DAYS
             },
             id="position_still_open_after_the_balance_was_gone",
         ),
-        # End-of-day levels: 20000.0, 0.0, 0.0, -500.0. Day 4 held 5000.0 before it was lost.
-        pytest.param(
-            {
-                "flows": [],
-                "composed_flows": _nc_flow_rows({_D[0]: 20_000.0, _D[1]: -20_000.0, _D[3]: 5_000.0}),
-                "composed_day_pnl": _nc_pnl_rows({_D[0]: 0.0, _D[1]: 0.0, _D[2]: 0.0, _D[3]: -5_500.0}),
-            },
-            id="funded_again_and_lost_within_one_day",
-        ),
         # Levels 20000.0, 20000.0, 0.0, -500.0: a withdrawal on day 4 needs money on day 3.
         pytest.param(
             {
@@ -6870,6 +6885,21 @@ async def test_a_nonpositive_omission_whose_day_is_not_proven_says_so(over: dict
     assert payload["key_omissions"] == [
         {"api_key_id": "key-C", "reason": "nonpositive", "day": None}
     ]
+
+
+@pytest.mark.asyncio
+async def test_an_account_funded_again_and_lost_within_one_day_names_that_day() -> None:
+    """End-of-day levels: 20000.0, 0.0, 0.0, -500.0. Day 4 held 5000.0 before it was lost, so the
+    capital ended on day 4. This read ``None`` until 302, because the first version named day 2."""
+    payload = await _compose_no_capital_book(
+        _nc_loss_book(
+            flows=[],
+            composed_flows=_nc_flow_rows({_D[0]: 20_000.0, _D[1]: -20_000.0, _D[3]: 5_000.0}),
+            composed_day_pnl=_nc_pnl_rows({_D[0]: 0.0, _D[1]: 0.0, _D[2]: 0.0, _D[3]: -5_500.0}),
+        ),
+        attempts=3, max_attempts=3,
+    )
+    assert [e["day"] for e in payload["key_omissions"]] == [_D[3]]
 
 
 @pytest.mark.asyncio
@@ -6945,10 +6975,9 @@ def _nc_without_run_stamps(payload: dict) -> dict:
     # 289: ``key_omissions`` names the anchor token a key was read with, and the caller's reference
     # book deliberately swaps that token (``balance_error`` for the stored ``dust``), so the one
     # field that states the token is the one that differs. Everything else must still be equal.
-    # The pop also means this equality does NOT cover ``key_omissions``: a candidate taken back out
-    # is named there on one compose and not on the other (SF-01). That gap is held off a ready book
-    # by the blocking ``dropped_key``, pinned in ``test_allocator_equity_terminals.py``
-    # (``test_a_key_named_by_no_list_always_blocks_the_book``), not by this comparison.
+    # The pop also means this equality does NOT cover ``key_omissions``: that a candidate taken back
+    # out is named there is pinned in ``test_allocator_equity_terminals.py``
+    # (``test_a_no_capital_candidate_taken_back_out_is_named_and_nothing_else_moves``).
     out.pop("key_omissions", None)
     return out
 

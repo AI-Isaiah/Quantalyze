@@ -195,6 +195,10 @@ class MarkApplyRefusal(ValueError):
         self.token = token
 
 
+#: 302: a level under one cent is an empty account (float residue of the running sum).
+_EMPTY_LEVEL = 0.01
+
+
 class AppliedMark(NamedTuple):
     """One stored mark: its ISO mark day, the NAV and the open profit in the series' unit. The
     first mark's wallet ``nav - open_pnl`` is what its base is rolled back from (rule 3) only
@@ -406,6 +410,66 @@ def _pre_start_levels(
     return levels
 
 
+def emptied_day_marks(
+    day_pnl: Mapping[str, float],
+    flows_by_day: Mapping[str, float],
+    marks: Sequence[AppliedMark],
+    *,
+    balance: float,
+    last_day: str,
+    dust_floor: float,
+    tolerance: float,
+) -> list[AppliedMark]:
+    """302 (founder ruling 2026-12-30). ``marks`` plus a mark on each day the account was emptied.
+
+    A mark is never at or under ``dust_floor``, so a marked series used to stop at the last mark before
+    the account lost everything (or was emptied by a withdrawal), and the loss was in no return or on
+    the day of the next mark. ``day_pnl`` and ``flows_by_day`` are the account's OWN ledger from its
+    first deposit (MT5: the deals), never the balance, so adding them up says on which day it happened.
+
+    The ledger counts only up to a day on which a separate read confirms it within ``tolerance``: a
+    stored mark's wallet, or ``balance``, the terminal's balance now. A balance wrongly read as zero, or
+    a deal history that is not whole, confirms nothing. A stored mark never changes, so a day it has
+    confirmed stays confirmed on a night when ``balance`` is misread.
+
+    Added, after the first mark and up to ``last_day``, unless the day has a mark: the day the level
+    falls to ``dust_floor`` or under, at that level, and the day the rest is gone, at zero. A level down
+    to ``-dust_floor`` is zero (a broker's stop-out can end a little below). From such a day until the
+    next stored mark the ledger is all there is, so a day with money again is added at its level, and so
+    is a day whose deposit was gone by its end. ``last_day`` is the last completed day; a day with
+    money after it is added too, because the live balance would otherwise be read as an earlier day's."""
+    if not marks:
+        return list(marks)
+    by_day = {m.day: m for m in marks}
+    level = 0.0
+    funded = rest = emptied = False
+    confirmed = ""
+    added: list[AppliedMark] = []
+    for day in sorted({*day_pnl, *flows_by_day, *by_day}):
+        flow = _finite(flows_by_day.get(day, 0.0))
+        level += _finite(day_pnl.get(day, 0.0)) + flow
+        mark = by_day.get(day)
+        if mark is not None:
+            if abs(level - (mark.nav - mark.open_pnl)) <= tolerance:
+                confirmed = day
+            funded, rest, emptied = True, True, False
+            continue
+        if level > dust_floor:
+            funded = rest = True
+            add = emptied
+        else:
+            add = level >= -dust_floor and (
+                funded or flow > dust_floor or (rest and level < _EMPTY_LEVEL)
+            )
+            if add:
+                funded, rest, emptied = False, level >= _EMPTY_LEVEL, True
+        if add and marks[0].day < day and (level > dust_floor or day <= last_day):
+            added.append(AppliedMark(day, level if rest else 0.0, 0.0))
+    if abs(level - _finite(balance)) <= tolerance:
+        confirmed = max([last_day, *day_pnl, *flows_by_day])
+    return sorted([*marks, *(m for m in added if m.day <= confirmed)], key=lambda m: m.day)
+
+
 def apply_marks(
     returns: pd.Series,
     flows_by_day: Mapping[str, float],
@@ -579,6 +643,13 @@ def apply_marks(
         for g in gap if has_row else [*gap, md]:
             if g in flows:
                 writer_day_pnl[g.isoformat()] = 0.0
+        level_before = level_s1 if md == start else level_prev
+        if not has_row and level_before is not None and math.isfinite(level_before):
+            # 302: with a level before it, the day's P&L is known although no return can be: money
+            # paid into an emptied account and partly lost the same day.
+            unmeasured = nav - level_before - sum(flows.get(g, 0.0) for g in [*gap, md])
+            if unmeasured != 0.0:
+                writer_day_pnl[md.isoformat()] = unmeasured
         level_prev = nav
         prev_day = md
 
@@ -620,5 +691,6 @@ __all__ = [
     "MarkApplyRefusal",
     "MarkedSeries",
     "apply_marks",
+    "emptied_day_marks",
     "placed_flow_instants",
 ]

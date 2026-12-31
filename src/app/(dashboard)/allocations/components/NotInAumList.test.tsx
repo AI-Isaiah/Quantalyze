@@ -92,6 +92,20 @@ const textOf = (lines: ReturnType<typeof notInAumLines>) =>
 describe("289-08 S3: Not in AUM (BAUM-03)", () => {
   afterEach(() => cleanup());
 
+  it("a new account with under two return days is named as not counted yet (293 D1)", () => {
+    const { container } = render(
+      <NotInAumList
+        {...input({
+          apiKeys: [key("k2", { label: "Desk" })],
+          keyOmissions: [omit("k2", "too_short")],
+        })}
+      />,
+    );
+    expect(container.querySelector("p[data-degrade-id]")?.textContent).toBe(
+      `Bybit — Desk: not counted yet, because it has fewer than two days of returns. ${ACT_WAIT_SYNC}`,
+    );
+  });
+
   it("tracer: a key whose balance read failed is named, with the eyebrow, one muted <p> and no role", () => {
     const { container } = render(
       <NotInAumList
@@ -275,6 +289,26 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
       ]);
     });
 
+    it("a nonpositive key_omissions entry prints the same line with its own day (302)", () => {
+      expect(one({ keyOmissions: [{ apiKeyId: "k", reason: "nonpositive", day: "2026-03-09" }] })).toEqual([
+        `${L}: no capital since ${formatDay("2026-03-09")}: the account's equity is zero or below. ${ACT_CHECK_IT}`,
+      ]);
+    });
+
+    // The compose writes null when the key's own row does not prove the day. The key stays named, and
+    // the line says the day is not known (founder ruling 2026-12-30), never a dash or a guessed day.
+    it("a nonpositive entry whose day is not known says so, never a day or a dash", () => {
+      for (const day of [null, undefined]) {
+        const keyOmissions = [{ apiKeyId: "k", reason: "nonpositive" as const, day }];
+        expect(one({ keyOmissions })).toEqual([
+          `${L}: No capital. We don't know since when. ${ACT_CHECK_IT}`,
+        ]);
+        expect(notInAumLines(input({ apiKeys: [key("k")], keyOmissions })).map((l) => l.id)).toEqual([
+          "allocation.not-in-aum.no-capital-undated",
+        ]);
+      }
+    });
+
     // A dust exit still holds up to $100, so "zero or below" would be false for it.
     it("a dust no_capital_exited_keys entry prints the dust line, never 'zero or below'", () => {
       expect(one({ noCapitalExitedKeys: [{ apiKeyId: "k", reason: "dust", day: "2026-03-09" }] })).toEqual([
@@ -415,6 +449,21 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
       expect(ids({})).toEqual(["allocation.not-in-aum.balance-failed"]);
     });
 
+    // 302 (founder ruling 2026-12-30). An account that reached zero on the curve's last day, or is the
+    // only one, still has its $0 row in the table above, which explains the figure. It is named too.
+    it("a nonpositive exit is named although its $0 row is in the table; a dust exit is not", () => {
+      const ids = (reason: "nonpositive" | "dust") =>
+        notInAumLines(
+          input({
+            apiKeys: [key("k")],
+            inAumKeyIds: new Set(["k"]),
+            noCapitalExitedKeys: [{ apiKeyId: "k", reason, day: "2026-03-09" }],
+          }),
+        ).map((l) => l.id);
+      expect(ids("nonpositive")).toEqual(["allocation.not-in-aum.no-capital"]);
+      expect(ids("dust")).toEqual([]);
+    });
+
     it("a key the list cannot label is skipped, never named by its raw id", () => {
       const out = notInAumLines(input({ keyOmissions: [omit("ghost", "dust")] }));
       expect(out).toEqual([]);
@@ -449,14 +498,32 @@ const PINNED_DEPARTED_REASONS = [
   "same_account_as_connected_key_pending",
   "no_returns",
 ];
+/** 293: why a new account could not be valued, with what the page says. */
+const NOT_VALUED_WORDS: Record<string, string> = {
+  wallet_basis_mismatch: "not counted, because it holds coins our figures do not count.",
+  wallet_unpriced: "not counted, because we have no price for a coin it holds.",
+  option_value_unverified: "not counted, because it holds options we cannot value.",
+  account_mode_unsupported: "not counted, because we could not confirm that it is a Bybit Unified Trading Account 2.0.",
+  isolated_margin_unsupported: "not counted, because it uses isolated margin, which we cannot value.",
+  borrow_present: "not counted, because it has borrowed funds, which we cannot value.",
+  uta_wallet_mismatch: "not counted, because the total Bybit reports differs from our own count of its coins.",
+  positions_unreadable: "not counted yet, because we could not read its open positions.",
+  upnl_unreadable: "not counted yet, because we could not read its open profit.",
+  option_value_unreadable: "not counted yet, because we could not read its options.",
+  uta_totals_unreadable: "not counted yet, because we could not read its totals.",
+  balance_unread: "not counted yet, because we could not read its balance.",
+};
+const PINNED_NOT_VALUED = Object.keys(NOT_VALUED_WORDS);
 const PINNED_OMISSION_REASONS = [
   "dust",
+  "too_short",
   "nonpositive",
   "balance_error",
   "nonfinite",
   "flow_drop",
   "native_unit",
   "native_unpriced",
+  ...PINNED_NOT_VALUED,
 ];
 
 /** The tokens of a Python `frozenset({...})` literal, resolving a bare module constant to its string. */
@@ -482,11 +549,25 @@ describe("289-08 S3: every reachable reason is a registry line or a named awaiti
   const compose = readRaw("analytics-service", "services", "allocator_equity_compose.py");
   const departedSource = readRaw("src", "lib", "departed-history.ts");
 
-  it("the Python omission set resolves to the seven pinned tokens, and the TS tuple and the table are the same set", () => {
+  it("the Python omission set resolves to the pinned tokens, and the TS tuple and the table are the same set", () => {
     const python = pythonSetTokens(compose, "KEY_OMISSION_REASONS");
     expect([...python].sort()).toEqual([...PINNED_OMISSION_REASONS].sort());
     expect([...KEY_OMISSION_REASONS].sort()).toEqual([...PINNED_OMISSION_REASONS].sort());
     expect(Object.keys(S3_REASON_TABLES.omission).sort()).toEqual([...PINNED_OMISSION_REASONS].sort());
+    expect(pythonSetTokens(compose, "NOT_VALUED_REASONS").sort()).toEqual([...PINNED_NOT_VALUED].sort());
+  });
+
+  it.each(Object.entries(NOT_VALUED_WORDS))("a new account that could not be valued says why: %s", (reason, words) => {
+    const { container } = render(
+      <NotInAumList
+        {...input({
+          apiKeys: [key("k2", { label: "Desk" })],
+          keyOmissions: [omit("k2", reason as KeyOmission["reason"])],
+        })}
+      />,
+    );
+    expect(container.querySelector("p[data-degrade-id]")?.textContent).toContain(`Bybit — Desk: ${words}`);
+    cleanup();
   });
 
   it("the TS DepartedHistoryReason union is the ten pinned reasons, and the table is the same set", () => {
@@ -512,9 +593,9 @@ describe("289-08 S3: every reachable reason is a registry line or a named awaiti
     }
   });
 
-  it("test_every_reachable_reason_is_mapped_or_awaiting: only the nonpositive omission awaits (q1-copy ruled the two departed reasons; q2-backend holds nonpositive for the backend day)", () => {
+  it("test_every_reachable_reason_is_mapped_or_awaiting: nothing awaits (q1-copy ruled the two departed reasons; Phase 302 writes the day q2-backend waited for)", () => {
     expect([...S3_AWAITING_RULING.departed]).toEqual([]);
-    expect([...S3_AWAITING_RULING.omission]).toEqual(["nonpositive"]);
+    expect([...S3_AWAITING_RULING.omission]).toEqual([]);
     for (const reason of PINNED_DEPARTED_REASONS) {
       const target = (S3_REASON_TABLES.departed as Record<string, string>)[reason];
       expect(target === "awaiting" || target.startsWith("allocation."), reason).toBe(true);

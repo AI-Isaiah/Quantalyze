@@ -61,7 +61,7 @@ from services.aum_basis import AUM_BASIS_TOKENS
 from services.external_flows import ExternalFlow
 from services.native_price_sources import PRICE_INPUT_TOKENS
 from services.native_to_usd import parse_native_unit
-from services.nav_twr import NavReconstructionError
+from services.nav_twr import DUST_NAV_FLOOR, NavReconstructionError
 
 logger = logging.getLogger(__name__)
 
@@ -97,15 +97,62 @@ _FAILING_KEY_EXITED = "failing_key_exited"
 # 289 BAUM-01 / BAUM-03: the closed reasons a key left out of AUM by its anchor can carry in
 # ``payload["key_omissions"]``. The tokens are the epilogue's ``anchor_null_reason`` values. No
 # amount ever travels with one.
+#: 293: why a new account could not be valued. It never counted, so it is left out by name. The
+#: words are the refusal tokens of its daily valuation (``nav_marks.MARK_REFUSAL_TOKENS``), except
+#: ``balance_unread`` for ``balance_error``: that word also names an account that did count, and
+#: such a one still blocks the book.
+NOT_VALUED_REASONS: frozenset[str] = frozenset(
+    {
+        "wallet_basis_mismatch",
+        "wallet_unpriced",
+        "option_value_unverified",
+        "account_mode_unsupported",
+        "isolated_margin_unsupported",
+        "borrow_present",
+        "uta_wallet_mismatch",
+        "positions_unreadable",
+        "upnl_unreadable",
+        "option_value_unreadable",
+        "uta_totals_unreadable",
+        "balance_unread",
+    }
+)
+#: Of a key that is left out, the reasons that no later night clears by itself: the page sends the
+#: owner to us for these, and to the next sync for the failed reads among the reasons above.
+NOT_A_WAIT_REASONS: frozenset[str] = (
+    NOT_VALUED_REASONS
+    - {
+        "positions_unreadable",
+        "upnl_unreadable",
+        "option_value_unreadable",
+        "uta_totals_unreadable",
+        "balance_unread",
+    }
+) | {_NATIVE_UNIT_REASON}
+#: A null anchor with one of these reasons and no return day does not block the book.
+LEFT_OUT_BY_NAME_REASONS: frozenset[str] = frozenset({"dust", "too_short"}) | NOT_VALUED_REASONS
 KEY_OMISSION_REASONS: frozenset[str] = frozenset(
     {
         "dust",
+        "too_short",
         "nonpositive",
         "balance_error",
         "nonfinite",
         "flow_drop",
         _NATIVE_UNIT_REASON,
         _NATIVE_UNPRICED_REASON,
+        "wallet_basis_mismatch",
+        "wallet_unpriced",
+        "option_value_unverified",
+        "account_mode_unsupported",
+        "isolated_margin_unsupported",
+        "borrow_present",
+        "uta_wallet_mismatch",
+        "positions_unreadable",
+        "upnl_unreadable",
+        "option_value_unreadable",
+        "uta_totals_unreadable",
+        "balance_unread",
     }
 )
 
@@ -327,6 +374,7 @@ def portfolio_returns(
     per_key_returns: Mapping[str, pd.Series],
     departed_keys: Collection[str] = (),
     dropped_days_by_key: Mapping[str, Collection[str]] | None = None,
+    flows_by_key: Mapping[str, Sequence[Any]] | None = None,
 ) -> PortfolioReturns:
     """D-06 book returns: ``r_t = Σ_k E_{k,t−1}·r_{k,t} / Σ_k E_{k,t−1}``.
 
@@ -354,6 +402,11 @@ def portfolio_returns(
     whose history ended on the last day of their (already clipped) series: they
     are the ones rotated out, so on the next day they leave both sums instead
     of carrying their last level. Coverage alone never rotates a key out (293 D3).
+    ``flows_by_key`` (302) is read only on a day whose loss is larger than the capital it began with:
+    money paid in that day was lost too, so the day is measured on both. Only the net deposit of a key
+    that itself lost more than it began with counts; money paid into another key was not lost. Below
+    -100% no return exists (the product of the series would turn negative). A debit within the dust
+    limit reads -100%, and a day further below counts as non-finite.
     Pure: no I/O.
     """
     level_by_key: dict[str, dict[str, float]] = {}
@@ -410,6 +463,10 @@ def portfolio_returns(
         key: frozenset(str(d) for d in days)
         for key, days in (dropped_days_by_key or {}).items()
     }
+    paid_in: dict[tuple[str, str], float] = {}
+    for key, flows in (flows_by_key or {}).items():
+        for flow in flows:
+            paid_in[key, str(flow[0])] = paid_in.get((key, str(flow[0])), 0.0) + float(flow[1])
     union = sorted({day for day_map in level_by_key.values() for day in day_map})
     rows: list[dict[str, Any]] = []
     contributions: list[tuple[str, tuple[tuple[str, float], ...]]] = []
@@ -423,6 +480,7 @@ def portfolio_returns(
         denom = 0.0
         poison = False
         excluded = 0
+        lost_too = 0.0
         day_terms: dict[str, float] = {}
         for key in level_by_key:
             equity_prev = _level_on(key, prev)
@@ -446,6 +504,8 @@ def portfolio_returns(
             numer += equity_prev * ret
             denom += equity_prev
             day_terms[key] = equity_prev * ret
+            if equity_prev * ret < -equity_prev:
+                lost_too += max(paid_in.get((key, day), 0.0), 0.0)
         if poison or not math.isfinite(denom) or not math.isfinite(numer):
             nonfinite += 1
             continue
@@ -456,8 +516,10 @@ def portfolio_returns(
         if not (denom > 0.0):
             skipped += 1
             continue
-        value = numer / denom
-        if not math.isfinite(value):
+        if numer < -denom:
+            denom += lost_too
+        value = -1.0 if -DUST_NAV_FLOOR <= numer + denom < 0.0 else numer / denom
+        if not math.isfinite(value) or value < -1.0:
             nonfinite += 1
             continue
         rows.append({"date": day, "r": value})
@@ -786,18 +848,20 @@ def compose_allocator_equity(
 
     ``payload["key_omissions"]`` (289) is present only when non-empty: a list sorted by key id of
     ``{"api_key_id", "reason"}`` for each key the compose received with a NULL anchor and a reason
-    in ``KEY_OMISSION_REASONS``. A ``nonpositive`` entry also carries ``day`` (302): the ISO day
-    the account first had no capital, copied from ``no_capital_since_by_key``, or ``None`` when the
-    caller could not prove one (never guessed here). A key already named by ``unpriced_native_keys``,
-    ``no_capital_exited_keys`` or ``failing_key_exits``, or holding a terminal, is not named
-    again, so ``key_omissions`` never repeats a named key and never names a terminal holder. No
+    in ``KEY_OMISSION_REASONS``, and for each no-capital candidate the compose took back out (302). A ``nonpositive`` entry also
+    carries ``day`` (302): the ISO day the account first had no capital, copied from
+    ``no_capital_since_by_key``, or ``None`` when the caller could not prove one (never guessed
+    here). A key already named by ``unpriced_native_keys``, ``no_capital_exited_keys`` or
+    ``failing_key_exits``, or holding a terminal, is not named again, so ``key_omissions`` never
+    names a terminal holder and repeats a named key in one case only: a ``nonpositive`` or taken-back key that is
+    also in ``failing_key_exits`` (302). No
     amount enters it. It changes no math, no flag and no degrade reason.
 
     The other two exit lists are NOT disjoint from ``key_terminals``: ``failing_key_exits`` (a
     marked key whose last return day reaches the curve's last day stays in the book) and
     ``no_capital_exited_keys`` (an exit whose day is the curve's last day) CAN name a key that
     also holds a terminal. A reader treats ``key_terminals`` membership as "in AUM" and shows no
-    "left out" line for such a key.
+    "left out" line for such a key, except a ``nonpositive`` exit (302), which it always names.
 
     ``unpriced_input_by_key`` (291 FX-06, R-3) maps a key to the price input its unit needs, a
     token of ``PRICE_INPUT_TOKENS`` (anything else raises). It adds ``"input"`` to that key's
@@ -903,6 +967,9 @@ def compose_allocator_equity(
     # whose live equity read failed) is in NONE of the three buckets above → it
     # would be silently omitted → a trustworthy partial curve over the rest. Gate it
     # on the epilogue's anchor_null_reason:
+    #   'too_short' → OMIT BY NAME (293 D1: a new account with under two return days is
+    #             not counted yet; it must not hide the book its owner already has). The same
+    #             for a new account that could not be valued (``NOT_VALUED_REASONS``).
     #   'dust'  → SILENTLY OMIT (materiality — an immaterial dust key must not pin
     #             the whole allocator to legacy forever; matches why M2 nulls dust).
     #   else / MISSING token → real-capital read failure (balance_error / nonpositive
@@ -918,8 +985,8 @@ def compose_allocator_equity(
         and k not in omitted_by_name
     ]
     for k in null_anchor_without_returns:
-        if _null_reasons.get(k) == "dust":
-            continue  # materiality: omit silently, no degrade reason
+        if _null_reasons.get(k) in LEFT_OUT_BY_NAME_REASONS:
+            continue  # left out by name in ``key_omissions``, no degrade reason
         reasons.add(DegradeReason.NO_ANCHOR)
         reasons.add(DegradeReason.MISSING_SERIES)
         reasons.add(DegradeReason.DROPPED_KEY)
@@ -1376,6 +1443,7 @@ def compose_allocator_equity(
         anchored_returns,
         departed_keys=departed_present,
         dropped_days_by_key=dropped_days,
+        flows_by_key=anchored_flows,
     )
     # 293 PERF-01 / PERF-02: fold each day's per-unit terms to owners (a hole segment ``k#holeN``
     # into ``k``, the fold the terminals above use), then read the leg roster off the whole record
@@ -1460,16 +1528,23 @@ def compose_allocator_equity(
         flag_tokens.add(_FAILING_KEY_EXITED)
     # 289: the keys the compose received and left out of AUM by their anchor, named once. A key
     # already named by another list, or holding a terminal, is never named here. A no-capital
-    # candidate taken back out above is not named: its payload is pinned byte-equal to today's.
+    # candidate taken back out above is named with the reason it was offered with (302).
     already_named = (
         {t["api_key_id"] for t in key_terminals}
         | {e["api_key_id"] for e in unpriced_native}
         | {e["api_key_id"] for e in no_capital_exited}
-        | {e["api_key_id"] for e in failing_key_exits}
+        # 302: a ``nonpositive`` or taken-back key always blocks the book, and a blocked page hides the failing-key
+        # lines, so it is named here too.
+        | {
+            e["api_key_id"]
+            for e in failing_key_exits
+            if _null_reasons.get(e["api_key_id"]) != "nonpositive" and e["api_key_id"] not in fell_back
+        }
     )
     omission_reasons: dict[str, str | None] = {
         k: _null_reasons.get(k) for k, a in anchors_by_key.items() if a is None
     }
+    omission_reasons.update({k: (no_capital_exit_by_key or {})[k][0] for k in fell_back})
     key_omissions: list[dict[str, Any]] = [
         {
             "api_key_id": k,
