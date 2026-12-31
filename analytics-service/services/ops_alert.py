@@ -102,6 +102,8 @@ OPS_ALERT_SOURCES: Final = frozenset(
         "nightly_probe",
         # Outside price sources disagree, or a daily close could not be confirmed.
         "daily_prices",
+        # 308: a Bybit account holds a coin our figures leave out. The cause names the coin.
+        "coin_not_counted",
         "drill",
         "unrecognised",
     }

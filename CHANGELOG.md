@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.133.162.169] - 2026-12-31 — a leverage that loses everything ends the record on that day, and OKX accounts store what each day earned in dollars
+
+### Fixed
+- **On a factsheet, a leverage at which one day loses 100 % or more now ends the record on that day** (Phase 308).
+  Before, the calculation went on with an account below zero: drawdowns beyond -100 %, and a second such day turned the
+  loss into a large gain. A line under the leverage control gives the date, on paper and in saved chart images too, and
+  the charts mark the point in red with "-100%".
+- Return, CAGR, drawdown, the month and the year then read -100 %; every Sharpe and Sortino that holds the day reads a
+  dash. The benchmark's own figures stay on the full record, and every comparison with it uses the days up to and
+  including the loss. A selected range from that day on shows no figures and says why.
+
+### Added
+- **The nightly calculation of an OKX account now stores what the account earned in dollars on each day.** It is the
+  evening value, less the value the evening before, less what was paid in and plus what was taken out. A price change of
+  coins held counts, a transfer does not. No page reads it yet. The record names the day it starts on: OKX serves three
+  months of history, and nothing before that is estimated.
+- **The admin is told which Bybit coin our figures do not count,** as one alert per coin, with no amount and no account.
+
+### Changed
+- **A new Bybit account is refused when more than half of its value is in coins our figures do not count.** They count US
+  dollar stablecoins, Bitcoin and euro coins. The form says so. Exactly half is accepted, other coins worth up to 100
+  dollars do not count, and a reply we cannot read never refuses an account. An account that is already connected stays,
+  also when its owner replaces the key.
+
+### Tests
+- The figures at a total loss are compared with those of a record that really ends on that day; without one, the leveraged
+  page equals the plain calculation at 0x to 6x.
+- The summed daily profit equals the last balance less the first less the net transfers, on an account counted by hand.
+- Hand-made balances on both sides of the half, borrowed coins, small gifts and unreadable replies.
+
+### Notes
+- No migration. No stored return, drawdown or other existing figure changes. Nothing changes at 1x or at a leverage at which
+  no day reaches -100 %. Scenario stays as it is.
+- When a night states no profit, or its figures do not meet the stored record, the stored one stays and the reason is
+  logged. Bybit, Binance and sFOX do not store the daily profit yet.
+
 ## [0.133.162.168] - 2026-12-31 — BASELINE: automated re-dump after the PROD apply of 3cef8b0a
 
 ### Changed

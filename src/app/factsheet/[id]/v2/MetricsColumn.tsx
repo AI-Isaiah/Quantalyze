@@ -1,5 +1,6 @@
 "use client";
 
+import { recordDates } from "@/lib/factsheet/wipeout";
 import { useRef, type ReactNode } from "react";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Term } from "@/components/ui/Term";
@@ -443,8 +444,8 @@ export function MetricsColumn({
   const hb = headlineBenchSource(payload.dataQuality, railBasis, selected, jointCmp);
   // UI-SPEC 1.6 (B20): 6 Month / 1 Year row presence follows the record's length (the
   // view's own dates, not a range), never the value.
-  const covers6m = recordCoversWindow(view.dates, 182);
-  const covers1y = recordCoversWindow(view.dates, 365);
+  const covers6m = recordCoversWindow(recordDates(view), 182);
+  const covers1y = recordCoversWindow(recordDates(view), 365);
   // shortName is "—" when no comparator selected — Panel.benchHeader treats
   // any non-empty string as a real comparator and renders "vs —" in the
   // header. Pass undefined instead so the "vs" label disappears entirely
@@ -523,7 +524,7 @@ export function MetricsColumn({
       ? null
       : selected
         ? formatCagrSpan(m.start, m.end)
-        : (railBasis === "cash_settlement" ? formatCagrSpan(payload.cagrStart, payload.cagrEnd) : null) ??
+        : (railBasis === "cash_settlement" && view.wipedOutOn == null ? formatCagrSpan(payload.cagrStart, payload.cagrEnd) : null) ??
           (storedSuffixUnknown ? null : formatCagrSpan(m.start, m.end));
   // 194 D-16 (review round 2 WR-01): the benchmark's annualized cells are measured over the
   // comparator's OWN covered span, which can be under a year while the strategy's record is not
@@ -1390,7 +1391,7 @@ export function isoToMonthDay(iso: string): string {
  * metric for that cause, so it gets no note either. The 60 is the constant, never a literal.
  */
 function cvarFloorNote(view: WindowedView): string | undefined {
-  return view.withheld === undefined && !Number.isFinite(view.strategyMetrics.cvar95) && view.strategyReturns.length < CVAR_MIN_OBS
+  return view.withheld === undefined && !Number.isFinite(view.strategyMetrics.cvar95) && view.strategyReturns.filter(Number.isFinite).length < CVAR_MIN_OBS
     ? `Needs ${CVAR_MIN_OBS} observations`
     : undefined;
 }
@@ -1588,8 +1589,8 @@ function CumulativeReturnsPanel({ figureState }: { figureState: FigureState }) {
   const payload = usePayload();
   const view = useBasisSeriesView(payload);
   const m = view.strategyMetrics;
-  const covers6m = recordCoversWindow(view.dates, 182);
-  const covers1y = recordCoversWindow(view.dates, 365);
+  const covers6m = recordCoversWindow(recordDates(view), 182);
+  const covers1y = recordCoversWindow(recordDates(view), 365);
   // Phase 169 review round 1 (SFH H-1): Since Inception and CAGR are the stored
   // headline on a chain-broken row, so the panel says which span they cover.
   // Phase 164.6.6.3.3 (UI-SPEC 1.3 S5, B17): every return in this panel is on the
@@ -1777,7 +1778,7 @@ function WorstDrawdownsTablePanel({
             const total = r.recover - r.start;
             // An open drawdown ends on the last index too (the chart's band needs an end), so read
             // whether it recovered off the drawdown itself: `findDrawdownPeriods` closes at >= -1e-9.
-            const open = r.recover === view.dates.length - 1 && !(view.strategyDrawdowns[r.recover] >= -1e-9);
+            const open = !(view.strategyDrawdowns[r.recover] >= -1e-9);
             return (
               <tr key={i} className="border-b border-border/30 last:border-0 align-top">
                 <td className="py-1 pr-1 text-right font-mono tabular-nums text-text-2">#{i + 1}</td>
@@ -1827,13 +1828,13 @@ function EoyReturnsPanel({ scopeNote, withheldNote }: { scopeNote?: string; with
   // presence still decides whether a comparator column exists at all.
   const benchYearly: Record<string, number> =
     cmpKey !== "none" && Array.isArray(cmp.dailyReturns) && Array.isArray(cmp.cumulative)
-      ? yearlyFromCumulative(cmp.cumulative, view.dates)
+      ? yearlyFromCumulative(cmp.cumulative, recordDates(view))
       : {};
   // Phase 315: a scenario's BTC is a curve without daily returns, so no year can be filled.
   const hasBench = cmpKey !== "none" && !(cmp.cumulative != null && cmp.dailyReturns == null);
   const years = Array.from(new Set([...Object.keys(stratYearly), ...Object.keys(benchYearly)])).sort();
   // SFH-M-05 (keeps D-54): the year whose comparator cell covers part of it only.
-  const partialYear = hasBench ? comparatorPartialYear(cmp.through, view.dates, COMPARATOR_CALENDARS[cmpKey]) : null;
+  const partialYear = hasBench ? comparatorPartialYear(cmp.through, recordDates(view), COMPARATOR_CALENDARS[cmpKey]) : null;
   if (years.length === 0) return null;
   // Phase 237 FACT-01 (founder Q2): on a Withheld full-history view no by-year row prints, because
   // the year that holds the break compounds across it and a Withheld row cannot name which year

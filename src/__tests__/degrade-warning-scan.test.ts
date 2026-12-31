@@ -346,7 +346,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "Phase 283 plan 09: the one amber line is the per-series read-failure notice for Net & gross exposure and Turnover ('could not be read. Reload the page to try again', UI-SPEC state precedence: a failed read is never an absence sentence). FLAGGED: it does say a figure is not shown, it is a transport failure of the viewer's own page load, names no key or day, and is not registered; every other state of the panel is a muted say-why line, not a warning",
   },
   [`${FS}/FactsheetView.tsx`]: {
-    tripHits: 7,
+    tripHits: 8,
     ids: [
       "factsheet.analytics-updating",
       "factsheet.degraded-members",
@@ -355,7 +355,7 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "factsheet.usd-view-read-failed",
     ],
     reason:
-      "the factsheet view: the degraded-members line renders registry text through DegradeLine in two branches (owner view, recipient and public view: two hits), the USD-view note and the updating line keep their JSX and carry markers (one hit for the note). The other four hits are NOT warnings: the basis caption (role=status, an information line that names which series the charts show), the what-if leverage caption (muted, role=status: steady-state information, not a recoverable warning), the sr-only unit-switch announcement, and the transient leverage clamp message (feedback on the viewer's own input, not a data condition)",
+      "the factsheet view: the degraded-members line renders registry text through DegradeLine in two branches (owner view, recipient and public view: two hits), the USD-view note and the updating line keep their JSX and carry markers (one hit for the note). The other five hits are NOT warnings: the basis caption (role=status, an information line that names which series the charts show), the what-if leverage caption (muted, role=status: steady-state information, not a recoverable warning), the sr-only unit-switch announcement, the transient leverage clamp message and the total-loss line under the leverage control (Phase 308; both are feedback on the viewer's own input, not a data condition)",
   },
   [`${FS}/HeatmapPanels.tsx`]: {
     tripHits: 1,

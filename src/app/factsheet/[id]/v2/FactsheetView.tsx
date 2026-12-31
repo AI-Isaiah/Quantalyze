@@ -84,6 +84,7 @@ import { LeverageContext, LeverageProvider, useLeverage } from "./leverage-conte
  * this surface's behaviour and copy are byte-identical.
  */
 import { FACTSHEET_MAX_LEVERAGE } from "@/lib/leverage";
+import { formatDay } from "@/lib/utils";
 import { SegmentedControl } from "@/components/strategy-v2/SegmentedControl";
 import { Term, PlainTerms } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
@@ -1185,9 +1186,11 @@ function PerformanceCharts({ variant = "all" }: { variant?: PerformanceVariant }
   // shows when the window is unknown. The old `enough: true` default caused
   // rolling panels to render with a fabricated warmup label for any payload
   // that predated the rollingWindow field. (NEW-C20-03)
-  const roll: RollWindowPick = payload.rollingWindow
+  // D-51: a record that ends in a total loss can be too short for the payload's windows.
+  const windows = view.wipedOutOn != null ? view : payload;
+  const roll: RollWindowPick = windows.rollingWindow
     ?? { window: ROLL_WINDOW_6MO, label: "6mo", enough: false };
-  const beta: RollWindowPick = payload.rollingBetaWindow
+  const beta: RollWindowPick = windows.rollingBetaWindow
     ?? { window: ROLL_WINDOW_90D, label: "90d", enough: false };
   React.useEffect(() => {
     if (!payload.rollingWindow || !payload.rollingBetaWindow) {
@@ -2588,6 +2591,11 @@ function KpiStrip({
           {`What-if projection at ${appliedLeverage}× leverage: daily returns are scaled r → L·r and the return-derived metrics, charts, and rail re-derive; peer and event-study panels stay at base 1×. Excludes borrow, funding, and liquidation cost — not the strategy's realized track record.`}
         </p>
       )}
+      {view.wipedOutOn != null && (
+        <p className="mt-1 hidden text-caption text-text-muted print:block" data-image-note data-testid="total-loss-print">
+          {totalLossLine(appliedLeverage, view.wipedOutOn)}
+        </p>
+      )}
       {/* Phase 169.1 (SC10, D-27): the range the strip's figures cover, from the
           same scope the figures use: "Full history: <start> – <end>" or
           "Selected range: <start> – <end>". The rail renders the same component
@@ -2597,6 +2605,11 @@ function KpiStrip({
       {wv.withheld === "no-annualization-basis" && (
         <p className="mt-1 text-caption text-text-muted" data-testid="window-withheld-reason">
           The figures for a selected range need an annualization basis this view does not carry. Resetting the range shows the full-history figures.
+        </p>
+      )}
+      {wv.withheld === "after-total-loss" && (
+        <p className="mt-1 text-caption text-text-muted" data-testid="window-withheld-reason">
+          The selected range starts on or after the day this record would have lost everything at this leverage, so it has no figures.
         </p>
       )}
       <section
@@ -3165,6 +3178,11 @@ function ShareRevokeControl({
   );
 }
 
+/** D-51: under the leverage control on the page; beside the what-if sentence on paper and in saved images. */
+function totalLossLine(leverage: number, on: string): string {
+  return `At ${leverage}× this record would have lost everything on ${formatDay(on)}.`;
+}
+
 function ControlBar({
   scenarioMode = false,
   recipientShare = false,
@@ -3188,6 +3206,8 @@ function ControlBar({
   onShareLiveChange?: (live: boolean) => void;
 }) {
   const payload = usePayload();
+  const view = useBasisSeriesView(payload);
+  const appliedLeverage = useAppliedLeverage();
   const { resetXRange } = useXRange();
   const { setComparator } = useComparator();
   // Phase 164.6.6.2.1 (D-01, D-18, UI-SPEC A): the Units toggle. `null` outside a
@@ -3428,6 +3448,11 @@ function ControlBar({
           {!inUsd && payload.unitSwitch && (
             <p className="text-caption text-text-muted" data-testid="factsheet-unit-switch-leverage-reason">
               {unitSwitchLeverageReason(payload.unitSwitch)}
+            </p>
+          )}
+          {view.wipedOutOn != null && (
+            <p role="status" aria-live="polite" className="text-caption text-text-muted" data-testid="total-loss-line">
+              {totalLossLine(appliedLeverage, view.wipedOutOn)}
             </p>
           )}
           {!heldAtOne && leverageMsg && (

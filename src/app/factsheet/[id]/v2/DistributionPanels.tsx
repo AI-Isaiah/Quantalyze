@@ -1,5 +1,6 @@
 "use client";
 
+import { recordDates } from "@/lib/factsheet/wipeout";
 import { useMemo } from "react";
 import { usePayload, useActiveComparator } from "./factsheet-context";
 import { useBasisOrCash, useBasisSeriesView } from "./basis-context";
@@ -56,7 +57,7 @@ export function EndOfYearBarsPanel({ fullHistoryWithheld }: { fullHistoryWithhel
   const hasBench = cmpKey !== "none" && Array.isArray(vcmp.dailyReturns);
   // Phase 169.5 (SFH-M-05, keeps D-54): the year whose comparator bar compounds
   // part of the year only, dated in the subtitle beside the bars.
-  const partialYear = hasBench ? comparatorPartialYear(vcmp.through, view.dates, COMPARATOR_CALENDARS[cmpKey]) : null;
+  const partialYear = hasBench ? comparatorPartialYear(vcmp.through, recordDates(view), COMPARATOR_CALENDARS[cmpKey]) : null;
 
   // Strategy per-year compounded — already pre-aggregated in the basis bundle.
   const stratByYear = view.strategyMetrics.yearly;
@@ -65,8 +66,8 @@ export function EndOfYearBarsPanel({ fullHistoryWithheld }: { fullHistoryWithhel
   // every covered value, a move bridged across a missing stored close included; the
   // one-day `dailyReturns` would drop it). Doing it here keeps the comparator picker reactive.
   const benchByYear = useMemo(
-    () => (hasBench && Array.isArray(vcmp.cumulative) ? yearlyFromCumulative(vcmp.cumulative, view.dates) : {}),
-    [hasBench, vcmp.cumulative, view.dates],
+    () => (hasBench && Array.isArray(vcmp.cumulative) ? yearlyFromCumulative(vcmp.cumulative, recordDates(view)) : {}),
+    [hasBench, vcmp.cumulative, view],
   );
 
   // Phase 237 FACT-01 (CONTEXT "Follow-ons of the FACT-01 ruling", UI-SPEC 1.6): on a Withheld

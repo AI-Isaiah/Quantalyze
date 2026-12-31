@@ -145,12 +145,14 @@ from services.exchange import (
     get_and_clear_last_okx_coin_trades,
     get_and_clear_last_okx_coins_held,
     get_and_clear_last_account_empty,
+    get_and_clear_last_uncounted_coin,
     get_and_clear_last_okx_ccy_share,
     get_and_clear_last_okx_transfer_read,
     get_and_clear_last_unit_switch_read,
     UnitSwitchRead,
     OkxCoinTrade,
     OkxCoinsHeld,
+    UncountedCoin,
     OKX_FILLS_REACH_DAYS,
     parse_since_ms,
 )
@@ -5673,12 +5675,13 @@ async def _record_nav_mark_refusal(
     api_key_id: str,
     token: str,
     day: str,
-) -> None:
+    coin: str | None = None,
+) -> bool:
     """Keep why a key's mark was refused, and since which day, where only its owner can read it
     (174 MARKPAUSE D-02, REVIEW-2 WR-04).
 
     ``allocator_equity_derived`` ``kind = NAV_MARK_REFUSAL_KIND_PREFIX + <api_key_id>``, payload
-    ``{token, first_seen_day, last_seen_day}`` and nothing else: the token is from the closed set
+    ``{token, first_seen_day, last_seen_day}`` and at most ``coin``: the token is from the closed set
     ``MARK_REFUSAL_TOKENS`` and the days are ISO UTC label days (``mark_day_for``). A later refusal of
     the same key keeps the row's ``first_seen_day`` and moves ``last_seen_day`` (and the token, if it
     changed). The token is NEVER written to ``strategy_analytics.data_quality_flags``, which is
@@ -5686,13 +5689,16 @@ async def _record_nav_mark_refusal(
     needs no migration.
 
     NEVER raises (NAVMTM L3: a refused mark never fails a derive, and neither does the note of it):
-    a failure logs one WARNING carrying the api key id and the exception class name only."""
+    a failure logs one WARNING carrying the api key id and the exception class name only.
+
+    ``coin`` (Phase 308) is the coin of a Bybit account that our figures do not count. The row keeps it.
+    True when it is not the stored one, so the caller tells the admin once per coin."""
     if token not in MARK_REFUSAL_TOKENS:
         logger.warning("derive_broker_dailies: nav mark refusal not recorded (token outside the set)")
-        return
+        return False
     kind = NAV_MARK_REFUSAL_KIND_PREFIX + api_key_id
 
-    def _persist() -> None:
+    def _persist() -> bool:
         existing = (
             supabase.table("allocator_equity_derived")
             .select("payload")
@@ -5702,10 +5708,11 @@ async def _record_nav_mark_refusal(
             .execute()
             .data
         )
-        first_seen = day
+        first_seen, stored_coin = day, None
         if isinstance(existing, list) and existing:
             payload = existing[0].get("payload")
             carried = payload.get("first_seen_day") if isinstance(payload, dict) else None
+            stored_coin = payload.get("coin") if isinstance(payload, dict) else None
             if isinstance(carried, str) and carried:
                 first_seen = carried
         supabase.table("allocator_equity_derived").upsert(
@@ -5716,20 +5723,23 @@ async def _record_nav_mark_refusal(
                     "token": token,
                     "first_seen_day": first_seen,
                     "last_seen_day": day,
+                    **({} if (coin or stored_coin) is None else {"coin": coin or stored_coin}),
                 },
                 "computed_at": datetime.now(timezone.utc).isoformat(),
             },
             on_conflict="allocator_id,kind",
         ).execute()
+        return coin is not None and coin != stored_coin
 
     try:
-        await db_execute(_persist)
+        return await db_execute(_persist)
     except Exception as exc:  # noqa: BLE001 - additive; the derive's outcome must not change
         logger.warning(
             "derive_broker_dailies: nav mark refusal not recorded (api_key_id=%s, error=%s)",
             api_key_id,
             type(exc).__name__,
         )
+        return False
 
 
 async def _clear_nav_mark_refusal(
@@ -9411,6 +9421,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         _moved_flow_price_failure: str | None = None
         _stored_nav_mark: StoredMark | None = None
         _nav_mark_refusal: str | None = None
+        _uncounted_coin: UncountedCoin | None = None
         # Phase 301 UTAMARK: the Bybit BTC close source, built in the ccxt branch below. Defined here
         # so the key_inputs anchor ladder can read its state on every venue (``None`` off Bybit).
         _btc_close_source: _BybitBtcCloseSource | None = None
@@ -9551,13 +9562,28 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 )
                 # 174 D-02: the token and its first-seen day go to an owner-only row, never to the
                 # public ``data_quality_flags``. Never raises, so the derive carries on unchanged.
-                await _record_nav_mark_refusal(
+                # 308 (founder 2026-12-30): the coin that keeps a Bybit account without a value. Such coins
+                # beside counted ones give ``wallet_basis_mismatch``. With (almost) nothing else in the
+                # account, or without a price for them, the read itself refuses first.
+                _coin = None if _uncounted_coin is None or not (
+                    built == "wallet_basis_mismatch"
+                    or (_uncounted_coin.mostly and built in ("balance_error", "wallet_unpriced"))
+                ) else _uncounted_coin.code
+                _coin_is_new = await _record_nav_mark_refusal(
                     ctx.supabase,
                     allocator_id=ctx.key_row["user_id"],
                     api_key_id=ctx.key_row["id"],
                     token=built,
                     day=mark_day_for(_mark_read_at).isoformat(),
+                    coin=_coin,
                 )
+                if _coin is not None and _coin_is_new:
+                    await ops_alert.page(
+                        "coin_not_counted",
+                        f"bybit:{_coin.lower()}",
+                        detail="A connected Bybit account has no daily value: it holds coins we do not "
+                        f"count, the largest is {_coin}.",
+                    )
                 return None, built
             # Identity comes from the key row, never from the job payload (T-167.2.1.1.1-22).
             _mark_key_id: str = ctx.key_row["id"]
@@ -12353,6 +12379,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                     )
                 )
                 _account_empty = get_and_clear_last_account_empty()
+                _uncounted_coin = get_and_clear_last_uncounted_coin()
                 # 167.2.1.1.1 D-03: the instant this equity read finished is the mark's read time.
                 _mark_read_at = _utc_now()
                 if _eur_rate_source is not None and _eur_rate_source.state == "unreadable":
@@ -15197,6 +15224,67 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             _key_inputs_payload.update(_ledger_digest)
         if _native_inception_diagnostics is not None:
             _key_inputs_payload.update(_native_inception_diagnostics)
+
+        if venue == "okx":
+            # Phase 308 - ADDITIVE, and read by no compose: what the account earned in dollars per
+            # day. This row is replaced whole, so the days OKX no longer serves come from the stored
+            # one. ``account_binding`` is equal for two keys on one exchange account, so a sum over
+            # an allocation can count the account once.
+            from services.account_profit import account_profit, join_account_profit
+
+            _profit_terminal = (
+                None if _realized_terminal is None
+                else (_realized_terminal[0].date().isoformat(), float(_realized_terminal[1]))
+            )
+            if (
+                _profit_terminal is None
+                and _anchor_usd is not None
+                and open_unrealized_usd == 0.0
+                and len(returns)
+            ):
+                # No open profit: the anchor is the level after the last return and the last flow.
+                _profit_terminal = (
+                    max(
+                        [
+                            returns.index[-1].date().isoformat(),
+                            *(str(_f["utc_day_iso"]) for _f in _flows_payload),
+                        ]
+                    ),
+                    float(_anchor_usd),
+                )
+            _profit_new = (
+                account_profit(
+                    returns,
+                    # The marks were applied with the flows held out of the book's list too; those
+                    # after the last mark are left to the night whose mark holds them.
+                    [*_flows_payload, *_held_out_payload],
+                    terminal=_profit_terminal,
+                    dropped_day_pnl=_key_inputs_payload.get("dropped_day_pnl", []),
+                    unpriced_days=_key_inputs_payload.get("unpriced_days", []),
+                    segment_terminals=_key_inputs_payload.get("segment_terminals", []),
+                    marked_levels={} if _applied_marks is None else _applied_marks.marked_levels,
+                    from_day=str(_okx_write_floor),
+                )
+                if _profit_terminal is not None and _skipped_nonfinite_flows == 0
+                else None
+            )
+            _profit, _profit_refusal = join_account_profit(
+                _stored_inputs.get("account_profit") if isinstance(_stored_inputs, dict) else None,
+                _profit_new,
+            )
+            if _profit is not None:
+                _key_inputs_payload["account_profit"] = {
+                    **_profit,
+                    "account_binding": _account_binding(
+                        ctx.key_row.get("venue_account_id"), allocator_id
+                    ),
+                }
+            if _profit_refusal is not None:
+                _key_inputs_payload["account_profit_stopped"] = _profit_refusal
+                logger.warning(
+                    "derive_broker_dailies: okx account profit not extended (reason=%s); the "
+                    "stored days stay as they are", _profit_refusal,
+                )
 
         def _persist_key_inputs(
             payload: dict[str, Any] = _key_inputs_payload,

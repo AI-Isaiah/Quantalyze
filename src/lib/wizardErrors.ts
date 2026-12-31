@@ -90,6 +90,9 @@ export type WizardErrorCode =
   //     is the same DOGFOOD-3 discipline KEY_NOT_READ_ONLY was minted under.
   | "KEY_MISSING_READ_SCOPE"
   | "KEY_PERMISSION_DENIED"
+  // Phase 308 (founder 2026-12-30): the Bybit account is held mostly in a coin our figures do
+  // not count. Wire `COIN_NOT_COUNTED` (424, `recoverable=False`); the admin is told by Python.
+  | "KEY_COIN_NOT_COUNTED"
   // Phase 110.1 / DOGFOOD-3 FIX 3: honest reasons that do not assert an
   // unobserved scope. KEY_NOT_READ_ONLY = a bare read_only:false with no
   // observed permission scopes (the validator could not confirm read-only,
@@ -1823,6 +1826,18 @@ const WIZARD_ERROR_COPY: Record<WizardErrorCode, WizardErrorCopy> = {
       "Paste the new key here.",
     ],
     docsHref: "/security#readonly-key",
+    actions: ["try_another_key", "request_call"],
+  },
+
+  KEY_COIN_NOT_COUNTED: {
+    title: "This Bybit account is held mostly in a coin we can't calculate with yet.",
+    cause:
+      "On Bybit our figures count US dollar stablecoins, Bitcoin and euro coins. More than half of this account is in other coins, so its returns would be wrong. The key was not saved.",
+    fix: [
+      "Connect another account.",
+      "Or ask us through the contact form when we can add the coin.",
+    ],
+    docsHref: "/security",
     actions: ["try_another_key", "request_call"],
   },
 
@@ -5380,6 +5395,9 @@ export const VENUE_WIRE_CODE_TO_VERDICT: ReadonlyMap<
   ["PERMISSION_DENIED", { code: "KEY_PERMISSION_DENIED", status: 400 }],
   ["WITHDRAW_SCOPE", { code: "KEY_HAS_WITHDRAW_PERMS", status: 400 }],
   ["TRADE_SCOPE", { code: "KEY_HAS_TRADING_PERMS", status: 400 }],
+  // Phase 308: 400 is this table's marker for a refusal only the caller can act on. It also lets
+  // the two dashboard forms render it (`recogniseValidateAndEncryptCode`).
+  ["COIN_NOT_COUNTED", { code: "KEY_COIN_NOT_COUNTED", status: 400 }],
   // ── 153.7-02 / WIZFORM-02-CLASS — the eight `service_error(...)` codes ─────
   //
   // ⭐ THE MEASURED FACT THAT PUT THEM HERE. Until this batch the rows above

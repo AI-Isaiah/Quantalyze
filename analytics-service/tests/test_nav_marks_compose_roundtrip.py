@@ -430,8 +430,9 @@ async def test_no_marks_key_inputs_are_unchanged() -> None:
     assert ki["anchor_usd"] is None and ki["anchor_null_reason"] == "dust"
     assert set(ki) == {
         "flows", "anchor_usd", "anchor_null_reason", "anchor_asof", "venue", "nav_mark_refusal",
+        "account_profit_stopped",
     }
-    assert ki["nav_mark_refusal"] == "dust"
+    assert ki["nav_mark_refusal"] == "dust" and ki["account_profit_stopped"] == "not_computed"
     for absent in ("marks_since", "mark_gap_days", "realized_terminal_day"):
         assert absent not in ki
     # 289: a null anchor names no basis (nothing was persisted to name).
@@ -445,11 +446,11 @@ async def test_no_marks_key_inputs_are_unchanged() -> None:
     assert live["realized_terminal_usd"] == pytest.approx(OKX_TERMINAL, abs=1e-9)
     assert live["realized_terminal_day"] == "2026-03-05"
     # The field set is the one this payload always had, plus plan 06's ``nav_mark`` echo, plus
-    # 289's basis pair.
+    # 289's basis pair, plus the dollar profit no compose reads (Phase 308).
     assert set(live) == {
         "flows", "anchor_usd", "anchor_null_reason", "anchor_asof", "venue",
         "realized_terminal_usd", "realized_terminal_day", "nav_mark",
-        "aum_basis", "aum_reading_day",
+        "aum_basis", "aum_reading_day", "account_profit",
     }
 
 

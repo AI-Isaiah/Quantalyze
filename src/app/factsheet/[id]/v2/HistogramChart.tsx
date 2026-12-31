@@ -1,5 +1,6 @@
 "use client";
 
+import { recordDates } from "@/lib/factsheet/wipeout";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import type { WheelEvent as ReactWheelEvent } from "react";
 import { usePayload, useXRange, useActiveComparator } from "./factsheet-context";
@@ -83,7 +84,9 @@ export function HistogramChart() {
   const { stratVals, benchVals, naturalLo, naturalHi, outerLo, outerHi } = useMemo(() => {
     const sv: number[] = [];
     const bv: number[] = [];
-    for (let i = xStart; i <= xEnd; i++) {
+    // D-51: past a total loss there is no strategy day to set the benchmark's against.
+    const end = Math.min(xEnd, recordDates(payload).length - 1);
+    for (let i = xStart; i <= end; i++) {
       const s = payload.strategyReturns[i];
       if (Number.isFinite(s)) sv.push(s);
       const b = cmp.dailyReturns?.[i];
@@ -104,7 +107,7 @@ export function HistogramChart() {
       outerLo: -outerAbs * 1.05,
       outerHi: outerAbs * 1.05,
     };
-  }, [payload.strategyReturns, cmp.dailyReturns, xStart, xEnd]);
+  }, [payload, cmp.dailyReturns, xStart, xEnd]);
 
   // Reset local zoom whenever xRange changes — the previous zoom anchored
   // against a different sample set is no longer meaningful. setState here is
