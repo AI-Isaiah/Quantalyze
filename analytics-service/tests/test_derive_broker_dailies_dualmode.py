@@ -2955,6 +2955,7 @@ class TestReadIncompleteMarkerHelpers:
                 "okx_transfer_bill_unreadable",
                 "okx_transfer_non_usd",
                 "okx_transfer_coin_amount_unestablished",
+                "btc_transfer_price_unread",
                 "btc_close_missing",
                 "eur_rate_missing",
                 "empty_unconfirmed",

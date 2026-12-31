@@ -1,4 +1,5 @@
-"""The at-instant price of a Deribit flow a mark moves into its mark day (Phase 177 DERIBITFLOWS).
+"""The at-instant price of a Deribit flow a mark moves into its mark day (Phase 177 DERIBITFLOWS),
+and of every other BTC flow on a day the marks measure (Phase 308, founder 2026-12-30).
 
 What this is for
 ----------------
@@ -97,8 +98,10 @@ def wanted_moved_flows(
     indexable_currencies: frozenset[str],
 ) -> list[FlowInstant]:
     """The RAW instants some mark in ``marks`` moves into its mark day (the one predicate,
-    ``placed_flow_instants``) whose currency classifies INDEXED, de-duplicated by
-    ``(CCY, at_ms)``, in stable order. A USD-family flow needs no price and is never listed."""
+    ``placed_flow_instants``) whose currency classifies INDEXED, and every other BTC instant dated
+    after the first mark through the last one, which counts at its minute too (Phase 308).
+    De-duplicated by ``(CCY, at_ms)``, in stable order. A USD-family flow needs no price and is never
+    listed."""
     seen: set[_FlowKey] = set()
     out: list[FlowInstant] = []
     for day, read_at in marks:
@@ -108,6 +111,12 @@ def wanted_moved_flows(
             key = (fi.currency.upper(), fi.at_ms)
             if key in seen:
                 continue
+            seen.add(key)
+            out.append(fi)
+    days = [day for day, _ in marks]
+    for fi in flow_instants:
+        key = (fi.currency.upper(), fi.at_ms)
+        if key[0] == "BTC" and key not in seen and days and min(days) < fi.day <= max(days):
             seen.add(key)
             out.append(fi)
     return out

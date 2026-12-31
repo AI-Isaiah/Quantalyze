@@ -249,6 +249,12 @@ founder can take.
 
 ## 🟡 FIX MID-TERM
 
+- [ ] **`[308-HOLDINGS-LEVEL-AT-MIDNIGHT]` A large coin deposit into a switched OKX account just after midnight can be refused as missing money** (logged 2026-12-30, Phase 308 TRUEPANELS, code review; MEDIUM, user-facing: the account stops updating; owner: Phase 308; in the code since v0.133.162.161; trigger: an `outflow_unexplained` refusal on an account with a coin deposit shortly after 00:00Z)
+  - **What:** `_book_switched_series` (`analytics-service/services/job_worker.py`) dates a stored holdings level at 00:00Z, although the poll reads it at about 01:00Z. A deposit in between is already inside the level and is counted once more on top, so the next level looks short by the whole deposit. Every retry reads the same input, so the refusal lasts until the day leaves the bills window, about three months.
+  - **Limits:** only before the account's first stored mark, and only a deposit of more than about half the account. After the first mark the marks are the levels.
+  - **Fix direction:** date the level at the row's `updated_at`.
+  - **Gate:** a deposit between midnight and the poll derives normally, and a coin that leaves in the same window without a transfer row still refuses.
+
 - [ ] **`[305-KEY-RENEWAL-WAITS-FOR-DAILY-CHECK]` A manager can renew an expired OKX, Bybit, Binance or Deribit key only after the daily check has marked the old key as expired** (logged 2026-12-23, Phase 305 ACCESSLOCK step 2 code review; MEDIUM, user-facing; owner: unowned; trigger: the first real manager who renews a key)
   - **What:** `POST /api/keys/validate-and-encrypt` refuses a second connected key of one exchange account while the old one still counts as working (`isWorkingHolder`). The daily positions poll marks the old key `revoked`, so the refusal can last up to a day. A manager cannot shorten it: "Disconnect" and "Sync now" are for allocators, and a key that feeds a strategy cannot be deleted. MT5 is not affected, because its password is updated in place.
   - **Today:** the "API keys" card on the strategy's edit page explains the refusal and says to try again the next day.

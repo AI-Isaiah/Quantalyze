@@ -1984,11 +1984,12 @@ _NO_READ_CASES: dict[str, dict[str, Any]] = {
         instants=(FlowInstant(_ms(2026, 3, 11, 0, 20), "2026-03-11", 0.0005, "BTC"),),
         expect=(1194.42 - 1171.0) / 1171.0,
     ),
-    # 03-09 is not the read day of any stored mark (there is no 03-08 mark), so nothing moves it.
-    "btc_off_a_read_day": dict(
-        marks=OKX_MARKS, equity=1194.42, flows={OKX_FLOW_DAY: OKX_FLOW, "2026-03-09": 51.0},
-        instants=(FlowInstant(_ms(2026, 3, 9, 0, 5), "2026-03-09", 0.0005, "BTC"),),
-        expect=(1194.42 - 1171.0 - 51.0) / (1171.0 + 51.0),
+    # Phase 308: a BTC deposit on the first marked day is in the level that day's mark states, so it
+    # keeps the day's own amount and nothing is looked up.
+    "btc_on_the_first_marked_day": dict(
+        marks=OKX_MARKS, equity=1194.42, flows={"2026-03-06": 50.0, OKX_FLOW_DAY: OKX_FLOW},
+        instants=(FlowInstant(_ms(2026, 3, 6, 14, 5), "2026-03-06", 0.0005, "BTC"),),
+        expect=(1194.42 - 1171.0) / 1171.0,
     ),
 }
 
@@ -1996,9 +1997,9 @@ _NO_READ_CASES: dict[str, dict[str, Any]] = {
 @pytest.mark.asyncio
 @pytest.mark.parametrize("case", list(_NO_READ_CASES))
 async def test_deribit_no_chart_read_without_a_moved_indexed_flow(case: str) -> None:
-    """A derive with no moved INDEXED flow reads neither the venue nor the store: a USD-family
-    deposit in the window, that same deposit beside an unmoved BTC one, a BTC deposit after the
-    read, and a BTC deposit on a day no stored mark was read. The chart script is EMPTY and the
+    """A derive with no flow that needs a minute price reads neither the venue nor the store: a
+    USD-family deposit in the window, that same deposit beside an unmoved BTC one, a BTC deposit
+    after the last mark's read, and a BTC deposit on the first marked day. The chart script is EMPTY and the
     check is on its RECORDED calls (the reader would turn an over-run AssertionError into a
     structural no-data answer). The derive completes and the expected return is typed per case."""
     spec = _NO_READ_CASES[case]
@@ -2010,7 +2011,7 @@ async def test_deribit_no_chart_read_without_a_moved_indexed_flow(case: str) -> 
         db, collapsed_equity=spec["equity"], collapsed_upnl=spec["equity"] - OKX_TERMINAL,
         now=at_0010("2026-03-11"), composed_flows=spec["flows"], instants=spec["instants"],
         ledger_marks={"BTC": series({
-            "2026-03-09": 100_000.0, "2026-03-10": 100_000.0, "2026-03-11": 102_000.0,
+            "2026-03-06": 100_000.0, "2026-03-10": 100_000.0, "2026-03-11": 102_000.0,
         })},
         chart=chart, flow_prices=table,
     )
@@ -2018,6 +2019,61 @@ async def test_deribit_no_chart_read_without_a_moved_indexed_flow(case: str) -> 
     assert db.rows(KEY_DRB)["2026-03-10"] == pytest.approx(spec["expect"], abs=1e-12)
     assert chart.calls == []
     assert table.reads == 0 and table.upsert_calls == 0 and table.rows == {}
+
+
+_MIDDAY = _ms(2026, 3, 9, 14, 5)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("qty", [0.0005, -0.0005], ids=["in", "out"])
+async def test_deribit_btc_flow_on_a_marked_day_counts_at_the_price_of_its_minute(qty: float) -> None:
+    """Phase 308 (founder 2026-12-30). BTC moves in or out at 14:05:20Z on 03-09. The day aggregate
+    holds it at the day mark, 0.0005 x 100_000.0 = 50.0; the 14:05 candle opens at 104_000.0, so it
+    counts at 0.0005 x 104_000.0 = 52.0.
+      base = level(03-07) 1071.0 + flow(03-08) 100.0 + flow(03-09) +-52.0
+      r(03-10) = (1194.42 - base) / base
+    The stored flows state the same 52.0, and the allocator's roll lands on every mark."""
+    db = KeyDb()
+    seed_deribit_marks(db, OKX_MARKS)
+    table = FlowPricesTable()
+    chart = _ScriptedChart([
+        _candles((_MIDDAY - 60_000, 103_000.0), (_MIDDAY, 104_000.0), (_MIDDAY + 60_000, 105_000.0))
+    ])
+    result, capture = await derive_deribit_key(
+        db, collapsed_equity=1194.42, collapsed_upnl=194.42, now=at_0010("2026-03-11"),
+        composed_flows={OKX_FLOW_DAY: OKX_FLOW, "2026-03-09": qty * 100_000.0},
+        instants=(FlowInstant(_MIDDAY + 20_000, "2026-03-09", qty, "BTC"),),
+        ledger_marks={"BTC": series({"2026-03-09": 100_000.0})}, chart=chart, flow_prices=table,
+    )
+    assert result.outcome == DispatchOutcome.DONE, result.error_message
+    base = 1071.0 + 100.0 + qty * 104_000.0
+    assert db.rows(KEY_DRB)["2026-03-10"] == pytest.approx((1194.42 - base) / base, abs=1e-12)
+    stored = {
+        f["utc_day_iso"]: f["flow_usd"]
+        for f in _key_inputs_payload(capture, KEY_DRB)["composed_flows"]
+    }
+    assert stored == pytest.approx({OKX_FLOW_DAY: 100.0, "2026-03-09": qty * 104_000.0}, abs=1e-9)
+    payload = await compose_curve(db, capture, key=KEY_DRB, venue="deribit")
+    assert_levels(levels(payload), OKX_MARKS)
+    assert_trustworthy(payload)
+    assert table.prices(KEY_DRB) == {("BTC_USDC-PERPETUAL", _MIDDAY): 104_000.0}
+
+
+@pytest.mark.asyncio
+async def test_deribit_btc_flow_on_a_marked_day_without_a_price_refuses() -> None:
+    """Phase 308, same rule as D-05: no price for the minute refuses. The day's price never steps in."""
+    db = KeyDb()
+    seed_deribit_marks(db, OKX_MARKS)
+    result, capture = await derive_deribit_key(
+        db, collapsed_equity=1194.42, collapsed_upnl=194.42, now=at_0010("2026-03-11"),
+        composed_flows={OKX_FLOW_DAY: OKX_FLOW, "2026-03-09": 50.0},
+        instants=(FlowInstant(_MIDDAY + 20_000, "2026-03-09", 0.0005, "BTC"),),
+        ledger_marks={"BTC": series({"2026-03-09": 100_000.0})},
+        chart=_ScriptedChart([{"result": {"status": "no_data"}}]),
+    )
+    assert (result.outcome, result.error_kind) == (DispatchOutcome.FAILED, "permanent")
+    assert "mark_flow_index_unavailable" in str(result.error_message)
+    assert db.rows(KEY_DRB) == {}
 
 
 @pytest.mark.asyncio

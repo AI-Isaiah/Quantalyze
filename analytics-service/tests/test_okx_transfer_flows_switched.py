@@ -158,6 +158,13 @@ def _assert_refused_by(run: SwitchedDeriveCapture, text: str) -> None:
     assert run.csv_rows == [], "a refused derive writes no return"
 
 
+def _details(more_coins: float) -> list[dict[str, str]]:
+    """The default balance with ``more_coins`` BTC beside it, at the same live price."""
+    btc, usdt = founder_balance_details()
+    coins = float(btc["eq"]) + more_coins
+    return [{"ccy": "BTC", "eq": repr(coins), "eqUsd": repr(coins * _live_price())}, usdt]
+
+
 class TestASwitchCoinTransferIsBooked:
     @pytest.mark.parametrize("key_mode", [True, False], ids=["key", "strategy"])
     async def test_a_switch_coin_transfer_is_valued_at_its_days_close_and_shifts_the_earlier_base(
@@ -176,6 +183,7 @@ class TestASwitchCoinTransferIsBooked:
             key_mode=key_mode,
             bills=founder_bills(cal),
             total_eq=str(EQUITY_USD + BTC_MOVED * _live_price()),
+            balance_details=_details(BTC_MOVED),
         )
         _done(run_b)
         a, b = _returns(run_a), _returns(run_b)
@@ -246,6 +254,7 @@ class TestEdges:
             key_mode=True,
             bills=founder_bills(cal),
             total_eq=str(EQUITY_USD - BTC_MOVED * _live_price()),
+            balance_details=_details(-BTC_MOVED),
         )
         _done(run_b)
         a, b = _returns(run_a), _returns(run_b)

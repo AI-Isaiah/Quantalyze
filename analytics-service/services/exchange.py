@@ -8,7 +8,7 @@ import random
 import re
 import time
 from collections import Counter
-from collections.abc import Awaitable, Callable, Mapping, Sequence
+from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from contextvars import ContextVar
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
@@ -219,6 +219,59 @@ def get_and_clear_last_okx_transfer_read() -> tuple[dict[str, Any], ...] | None:
 # The live per-currency share of an OKX account's equity, from the SAME raw balance response
 # ``fetch_okx_total_equity_and_upl_usd`` already reads (no second request). The derive needs it for
 # a key that has no stored holdings. ``None`` until a clean response with a positive total.
+class OkxCoinTrade(NamedTuple):
+    """The coin side of one spot trade bill (Phase 308): what the balance gained (+) or lost (-) besides
+    the fee, and the price in dollars. The price is ``None`` when the pair is not quoted in a stable coin,
+    and for a margin trade: OKX does not say whether its ``pnl`` already states that result."""
+
+    ccy: str
+    day: str
+    amount: float
+    price_usd: float | None
+
+
+_LAST_OKX_COIN_TRADES: ContextVar[tuple[OkxCoinTrade, ...] | None] = ContextVar(
+    "_LAST_OKX_COIN_TRADES", default=()
+)
+
+
+def get_and_clear_last_okx_coin_trades() -> tuple[OkxCoinTrade, ...] | None:
+    """The coin trades the most recent ``fetch_daily_pnl`` on this task read (``None``: one was not
+    readable), then clear them."""
+    trades = _LAST_OKX_COIN_TRADES.get()
+    _LAST_OKX_COIN_TRADES.set(())
+    return trades
+
+
+def _okx_coin_trades(bills: Iterable[Mapping[str, Any]]) -> tuple[OkxCoinTrade, ...] | None:
+    """The spot and margin trade bills (type 2) booked in a coin. ``balChg`` is the whole change of the
+    balance, so ``pnl`` and ``fee``, which the daily P&L already counts, are taken out. ``None`` when a bill does not state its change:
+    a skipped trade would shift the coin balance of every earlier day."""
+    trades: list[OkxCoinTrade] = []
+    for bill in bills:
+        ccy = str(bill.get("ccy") or "")
+        if (
+            str(bill.get("type", "")).strip() != "2"
+            or bill.get("instType") not in ("SPOT", "MARGIN")
+            or not _OKX_CCY_CODE_RE.fullmatch(ccy)
+            or is_stable_value(ccy)
+        ):
+            continue
+        day = _okx_bill_utc_day(bill.get("ts", ""))
+        change = _finite_float(bill.get("balChg"), label="OKX bill balChg")
+        pnl, fee = (_finite_float(bill.get(name) or 0, label=f"OKX bill {name}") for name in ("pnl", "fee"))
+        if day is None or change is None or pnl is None or fee is None:
+            return None
+        amount = change - pnl - fee
+        price = _finite_float(bill.get("px") or 0, label="OKX bill px") or 0.0
+        in_dollars = bill["instType"] == "SPOT" and is_stable_value(str(bill.get("instId") or "").rpartition("-")[2])
+        if amount != 0.0:
+            trades.append(
+                OkxCoinTrade(ccy.upper(), day, amount, price if in_dollars and price > 0.0 else None)
+            )
+    return tuple(trades)
+
+
 _LAST_OKX_CCY_SHARE: ContextVar[dict[str, float] | None] = ContextVar(
     "_LAST_OKX_CCY_SHARE", default=None
 )
@@ -253,15 +306,24 @@ def get_and_clear_last_okx_ccy_price() -> dict[str, float] | None:
     return None
 
 
+class OkxCoinsHeld(NamedTuple):
+    """What an OKX balance holds: ``cash`` per currency with a non-zero ``eq``, without its open profit,
+    and that open profit of all currencies in dollars. Both come from the per-currency entries: the
+    account-level ``upl`` is blank in some account modes."""
+
+    cash: dict[str, float]
+    open_usd: float
+
+
 # The coins the SAME balance response shows a non-zero ``eq`` for. OKX lists only assets with a non-zero
 # balance, so a coin that was moved out is simply missing; ``None`` means the response does not prove
 # that (see ``_okx_coins_held``), never "no coin".
-_LAST_OKX_COINS_HELD: ContextVar[frozenset[str] | None] = ContextVar(
+_LAST_OKX_COINS_HELD: ContextVar[OkxCoinsHeld | None] = ContextVar(
     "_LAST_OKX_COINS_HELD", default=None
 )
 
 
-def get_and_clear_last_okx_coins_held() -> frozenset[str] | None:
+def get_and_clear_last_okx_coins_held() -> OkxCoinsHeld | None:
     """Return the coins (upper-case codes) the most recent ``fetch_okx_total_equity_and_upl_usd`` on
     this task proved held, or ``None`` when it proved nothing, then reset to ``None``."""
     held = _LAST_OKX_COINS_HELD.get(None)
@@ -2316,6 +2378,7 @@ async def fetch_daily_pnl(
     _LAST_UNIT_SWITCH_READ.set(None)
     # Phase 264: the same reset for the transfer-bill channel.
     _LAST_OKX_TRANSFER_READ.set(None)
+    _LAST_OKX_COIN_TRADES.set(())
 
     _read_deadline = (
         float("inf") if read_deadline_s is None else _monotonic() + read_deadline_s
@@ -2469,6 +2532,7 @@ async def fetch_daily_pnl(
                     logger.warning("OKX bill missing billId, cannot deduplicate: %s", bill.get("ts", "unknown"))
                     unique_bills.append(bill)
             all_bills = unique_bills
+            _LAST_OKX_COIN_TRADES.set(_okx_coin_trades(all_bills))
 
             logger.info(
                 "OKX total: %d bills (%d after dedup)",
@@ -4685,30 +4749,36 @@ def _okx_ccy_price(details: object) -> dict[str, float] | None:
     return prices or None
 
 
-def _okx_coins_held(row: Mapping[str, Any]) -> frozenset[str] | None:
-    """The coins an OKX balance response shows a non-zero ``eq`` for, or ``None`` when the response
+def _okx_coins_held(row: Mapping[str, Any]) -> OkxCoinsHeld | None:
+    """How much of each currency an OKX balance response holds without its open profit
+    (every currency with a non-zero ``eq``), or ``None`` when the response
     cannot prove a coin is missing: ``details`` is absent or empty, one detail does not parse, or the
     details' ``eqUsd`` do not add up to ``totalEq`` within 1% (a partial response)."""
     details = row.get("details")
     if not isinstance(details, list) or not details:
         return None
-    held: set[str] = set()
-    listed_usd = 0.0
+    held: dict[str, float] = {}
+    listed_usd = open_usd = 0.0
     try:
         for detail in details:
             ccy = str(detail["ccy"])
-            eq, eq_usd = float(detail["eq"]), float(detail["eqUsd"])
+            eq, eq_usd = float(detail["eq"]), float(detail["eqUsd"] or 0.0)
             if not _OKX_CCY_CODE_RE.fullmatch(ccy) or not math.isfinite(eq):
                 return None
             listed_usd += eq_usd
             if eq != 0.0:
-                held.add(ccy.upper())
+                # ``eq`` includes the open profit of the positions margined in this currency.
+                open_pnl = float(detail.get("upl") or 0.0)
+                if not math.isfinite(open_pnl):
+                    return None
+                held[ccy.upper()] = held.get(ccy.upper(), 0.0) + eq - open_pnl
+                open_usd += open_pnl * eq_usd / eq
         total = float(row["totalEq"])
     except (KeyError, TypeError, ValueError):
         return None
     if not (total > 0.0 and abs(listed_usd - total) <= 0.01 * total):
         return None
-    return frozenset(held)
+    return OkxCoinsHeld(held, open_usd)
 
 
 async def fetch_okx_total_equity_and_upl_usd(

@@ -95,6 +95,8 @@ def _built(
         funding_rows=funding or [],
         external_flows=flows or [],
         anchor_usd=EQUITY_USD,
+        coin_held=199_400.0 / 119_500.0,
+        coin_change_by_day={cal.day(8): COIN_BILL_NATIVE["d8"]},
         anchor_price=float(stored.iloc[-1]),
         open_unrealized_usd=0.0,
         closes=stored,

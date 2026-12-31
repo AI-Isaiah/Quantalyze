@@ -64,9 +64,9 @@ test.describe("Phase 291 — Profile exchanges tab axe with a EUR key", () => {
 
     // Anchor on the euro segment first, so the scan cannot pass on a page that
     // never rendered the key row.
-    await expect(
-      page.getByTestId("allocator-key-row").filter({ hasText: KEY_LABEL }),
-    ).toContainText("Balance €400,000 · ≈ $440,000 at the ECB fixing of Mar 13, 2026");
+    const row = page.getByTestId("allocator-key-row").filter({ hasText: KEY_LABEL });
+    await expect(row).toBeVisible();
+    await expect(row).toContainText("Balance €400,000 · ≈ $440,000 at the ECB fixing of Mar 13, 2026");
 
     const results = await buildAxe(page).analyze();
     expect(results.violations).toEqual([]);

@@ -94,6 +94,36 @@ def founder_bills(cal: Calendar) -> list[dict[str, str]]:
     ]
 
 
+#: The quantity of a default BTC row. ``run_switched_derive`` replaces it by what the run's own balance
+#: and bills say the account held that evening, so a test that moves the coin need not restate its rows. A test
+#: about a balance that the bills do not explain must state its own quantities.
+FOUNDER_QUANTITY = "0.997"
+
+
+def consistent_quantities(
+    rows: Sequence[dict[str, Any]], bills: Sequence[Mapping[str, str]], details: Sequence[Mapping[str, str]]
+) -> list[dict[str, Any]]:
+    if not any(row.get("quantity") == FOUNDER_QUANTITY for row in rows):
+        return list(rows)
+    live = sum(float(d.get("eq") or 0.0) for d in details if d["ccy"] == "BTC")
+    changes = [
+        (
+            datetime.fromtimestamp(int(b["ts"]) / 1000, tz=timezone.utc).date().isoformat(),
+            float(b["balChg"]) if b["type"] == "1" or b["instType"] == "SPOT" else float(b.get("pnl") or 0) + float(b.get("fee") or 0),
+        )
+        for b in bills
+        if b["ccy"] == "BTC"
+    ]
+    out = []
+    for row in rows:
+        if row.get("quantity") == FOUNDER_QUANTITY:
+            held = live - sum(change for day, change in changes if day >= str(row["asof"]))
+            if held > 1e-6:  # otherwise the coin left without a bill, which is what the test is about
+                row = {**row, "quantity": repr(held)}
+        out.append(row)
+    return out
+
+
 def founder_holdings_rows(cal: Calendar) -> list[dict[str, Any]]:
     """Spot USDT only for asof days -20..-14, then BTC about 99.7% from asof day -13."""
     rows: list[dict[str, Any]] = []
@@ -105,7 +135,7 @@ def founder_holdings_rows(cal: Calendar) -> list[dict[str, Any]]:
         rows.append(
             {
                 "symbol": "BTC",
-                "quantity": "0.997",
+                "quantity": FOUNDER_QUANTITY,
                 "value_usd": "99700",
                 "asof": cal.day(back),
                 "holding_type": "spot",
@@ -147,6 +177,7 @@ class FakeOkx:
         bills: Sequence[dict[str, str]],
         balance_details: Sequence[Mapping[str, str]],
         total_eq: str = str(EQUITY_USD),
+        total_upl: str = "0",
     ):
         self.private_get_account_bills = OkxBillsArchive(bills)
         self.private_get_account_bills_archive = OkxBillsArchive(bills)
@@ -154,12 +185,23 @@ class FakeOkx:
             return_value={
                 "code": "0",
                 "data": [
-                    {"totalEq": total_eq, "upl": "0", "details": [dict(d) for d in balance_details]}
+                    {"totalEq": total_eq, "upl": total_upl, "details": [dict(d) for d in balance_details]}
                 ],
             }
         )
         # NAVMTM plan 19: the OKX option check reads open positions once a day; "no options".
         self.privateGetAccountPositions = AsyncMock(return_value={"data": []})
+        # Phase 308: the 1-minute candle of a coin transfer. The default opens at the stored close of its
+        # day, so a test that does not care reads the figures it always did.
+        self.public_get_market_history_candles = AsyncMock(side_effect=self._candle)
+        self.minute_open: Callable[[int], float] = lambda _minute_ms: float("nan")
+
+    async def _candle(self, params: Mapping[str, str]) -> dict[str, Any]:
+        """OKX's own rule: the newest candle that opens before ``after``."""
+        assert params["instId"] == "BTC-USDT" and params["bar"] == "1m" and params["limit"] == "1"
+        minute = (int(params["after"]) - 1) // 60_000 * 60_000
+        price = repr(self.minute_open(minute))
+        return {"code": "0", "data": [[str(minute), price, price, price, price, "1", "1", "1", "1"]]}
 
 
 @dataclass
@@ -363,6 +405,7 @@ async def run_switched_derive(
     funding: Sequence[Mapping[str, Any]] = (),
     deposits: Sequence[Mapping[str, Any]] = (),
     total_eq: str = str(EQUITY_USD),
+    total_upl: str = "0",
     stored_analytics_row: Mapping[str, Any] | None = None,
     stored_key_inputs: Mapping[str, Any] | None = None,
     stored_csv_rows: Sequence[dict[str, Any]] | BaseException = (),
@@ -370,6 +413,8 @@ async def run_switched_derive(
     expect_raises: type[BaseException] | None = None,
     key_id: str = "key-sw",
     venue_account_id: str | None = None,
+    candles: AsyncMock | None = None,
+    minute_open: Callable[[int], float] | None = None,
 ) -> SwitchedDeriveCapture:
     """Run one OKX derive end to end and return what it wrote.
 
@@ -388,8 +433,15 @@ async def run_switched_derive(
         bills if bills is not None else founder_bills(cal),
         balance_details if balance_details is not None else founder_balance_details(),
         total_eq,
+        total_upl,
     )
     holdings = holdings_rows if holdings_rows is not None else founder_holdings_rows(cal)
+    if not isinstance(holdings, BaseException):
+        holdings = consistent_quantities(
+            holdings,
+            bills if bills is not None else founder_bills(cal),
+            balance_details if balance_details is not None else founder_balance_details(),
+        )
     ctx = _build_ctx(
         key_mode=key_mode,
         holdings=holdings,
@@ -401,6 +453,16 @@ async def run_switched_derive(
         venue_account_id=venue_account_id,
     )
     stored_closes = founder_closes(cal) if isinstance(closes, str) else closes
+    if minute_open is None:
+
+        def minute_open(minute_ms: int) -> float:
+            assert isinstance(stored_closes, pd.Series)
+            day = pd.Timestamp(minute_ms, unit="ms").normalize()
+            return float(stored_closes.get(day, stored_closes.iloc[-1]))
+
+    capture.exchange.minute_open = minute_open
+    if candles is not None:
+        capture.exchange.public_get_market_history_candles = candles
 
     ex.get_and_clear_last_dq_flags()
     ex.get_and_clear_last_unit_switch_read()

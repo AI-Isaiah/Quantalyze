@@ -183,7 +183,8 @@ def ccxt_rows_to_dated_flows(
       * VALUE: a stablecoin (``STABLECOINS``) is marked at ``1.0``; any other
         currency is valued at ``amount × price_index[(utc_day, ccy_upper)]`` —
         its SAME-UTC-day close. No same-day price → ``NavReconstructionError``
-        (never 1.0, never a current price, never dropped).
+        (never 1.0, never a current price, never dropped). A row that carries
+        ``minute_price`` (``_btc_rows_at_their_minute``, Phase 308) is valued at that.
       * FEE (MEDIUM-1): the transfer ``fee`` is a DEBIT on top of the moved
         ``amount`` — it is valued same-UTC-day (via ``_fee_usd``) and SUBTRACTED
         from the flow, so a withdrawal is ``-(amount+fee)`` and a deposit is
@@ -277,7 +278,7 @@ def ccxt_rows_to_dated_flows(
         if currency in STABLECOINS:
             price = 1.0
         else:
-            resolved = price_index.get((day, currency))
+            resolved = row.get("minute_price", price_index.get((day, currency)))
             if resolved is None:
                 raise NavReconstructionError(
                     f"ccxt {normalized} flow row id={row.get('id')!r}: no "

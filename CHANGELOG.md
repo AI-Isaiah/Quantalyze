@@ -1,5 +1,50 @@
 # Changelog
 
+## [0.133.162.166] - 2026-12-31 — Bitcoin moved in or out counts at the price of its minute, and dollars beside a switched account's coin count as dollars
+
+### Changed
+- **Bitcoin that moves in or out of an account counts at the price of its minute, not at the price of its day**
+  (Phase 308, founder decisions of 30 December 2026). This holds for switched OKX accounts, Bybit, Binance and
+  Deribit, for a single account, a strategy and a member of a stitched strategy. Before, the price's move while the
+  coin was not in the account was booked as the account's gain or loss. The price is the open of the 1-minute candle
+  that contains the transfer, read from the account's own venue. It applies after the account's first stored mark; up
+  to that mark, and in the coin chart, the day's price stays.
+- **A coin that moves between two accounts within one minute now cancels out in the combined book,** up to the
+  difference between the two venues' prices.
+- When a venue gives no price for that minute, nothing is written and the day's price never steps in. OKX refuses as
+  `transfer_price_unread`, Bybit and Binance as `btc_transfer_price_unread`, Deribit as `mark_flow_index_unavailable`.
+- The factsheet note on days with no stored dollar value no longer says "around the move into" the coin, because it
+  also names days after the coin has left.
+
+### Fixed
+- **Dollars in an OKX account that switched into Bitcoin no longer move with Bitcoin's price.** The Bitcoin and the
+  dollars are rolled back separately, each with its own results, transfers and trades. Bitcoin sold for dollars, or
+  bought with them, counts at the price of the trade.
+- **Days on which such an account holds none of its coin get no invented return.** The coin chart leaves them out and
+  shows a gap. On days without a stored mark, the coin's price move is no longer the dollar return of an account that
+  holds only dollars.
+- A second holdings poll on the day of a sale no longer hides the sale.
+
+### Tests
+- Hand-computed days for every venue and both directions, the allocator's own calculation, stitched strategies, a move
+  between two accounts, transfers up to the first mark, and each way in which a price can be missing. An account with
+  Bitcoin and dollars is valued by hand every evening and compared with the real derive.
+- The accessibility test of the euro key row waits until the row is visible before it scans the page.
+
+### Notes
+- No migration. A day already stored with a coin transfer changes once, at the account's next derive. For a switched
+  account that holds almost only Bitcoin, days without a stored mark and the coin chart move in the fourth digit or
+  later. Other coins keep the price of their day.
+- New refusal, retried and with nothing written: `coin_trade_unreadable`, when a trade bill does not state how much
+  Bitcoin it moved.
+- A conversion outside the spot market leaves no trade bill in this read. When two evenings of stored holdings and the
+  dollars confirm it, the stored Bitcoin counts; otherwise the bills stand, and the log says how often each happened.
+- The open profit of positions margined in Bitcoin is not counted as Bitcoin held. A margin trade moves the balance but
+  states no result of its own, because OKX does not say whether its `pnl` already contains it.
+- Binance states a withdrawal's time as the time of the request.
+- Booked in `TODOS.md` as `[308-HOLDINGS-LEVEL-AT-MIDNIGHT]`: a large coin deposit just after midnight, before the
+  account's first mark, can be refused as missing money. This is older than this release.
+
 ## [0.133.162.165] - 2026-12-31 — an OKX sync without its positions keeps the day's earlier reading, and a dead Deribit page is asked again
 
 ### Fixed

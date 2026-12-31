@@ -26,6 +26,7 @@ from services.job_worker import (
     _unexplained_drop,
 )
 from services.nav_marks import StoredMark
+from tests._okx_bills import okx_bill
 from tests.fixtures.okx_unit_switch_derive_harness import (
     Calendar,
     SwitchedDeriveCapture,
@@ -371,8 +372,8 @@ async def test_a_balance_that_does_not_prove_the_coin_gone_keeps_todays_refusal(
 @pytest.mark.parametrize(
     "row,expected",
     [
-        ({"totalEq": "300", "details": [USDT]}, {"USDT"}),
-        ({"totalEq": "300", "details": [USDT, {"ccy": "BTC", "eq": "0", "eqUsd": "0"}]}, {"USDT"}),
+        ({"totalEq": "300", "details": [USDT]}, ({"USDT": 300.0}, 0.0)),
+        ({"totalEq": "300", "details": [USDT, {"ccy": "BTC", "eq": "0", "eqUsd": "0"}]}, ({"USDT": 300.0}, 0.0)),
         ({"totalEq": "300", "details": [USDT, {"ccy": "BTC", "eq": "nan", "eqUsd": "0"}]}, None),
         ({"totalEq": "300", "details": [USDT, {"ccy": "BTC", "eq": "0", "eqUsd": "nan"}]}, None),
         ({"totalEq": "300", "details": [USDT, None]}, None),
@@ -452,9 +453,10 @@ async def test_a_real_loss_booked_in_the_bills_is_not_refused() -> None:
     """The coin was sold to pay a trading loss: the bills say so, and the loss is published."""
     cal = Calendar.now()
     loss = QTY * _close(cal, 2)
+    sale = okx_bill(71, cal.noon_ms(1), "BTC", "0", f"-{QTY}", pnl="0", fee="0")
     run = await run_switched_derive(
         cal=cal,
-        bills=[*founder_bills(cal), bill(70, cal, 1, "USDT", f"-{loss}", "0")],
+        bills=[*founder_bills(cal), bill(70, cal, 1, "USDT", f"-{loss}", "0"), sale],
         balance_details=[USDT],
         total_eq="300",
         marks=_marks(cal, gone=range(1, 2)),

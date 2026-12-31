@@ -664,6 +664,43 @@ def test_placed_flow_instants_is_what_apply_marks_moves() -> None:
     assert nma.placed_flow_instants(instants, dt.date(2026, 3, 9), None) == []
 
 
+def test_a_flow_with_a_minute_amount_is_repriced_only_on_a_day_the_marks_measure() -> None:
+    """Phase 308, rule 10. ``amount_at_minute`` replaces the day amount after the first mark through the
+    last one. Each flow is 100.0 at the day's price and 110.0 at its minute:
+      03-05 before the marks, 03-06 the first marked day  -> stay
+      03-07 00:05, inside the 03-06 mark                  -> moved at amount_prior_day, not repriced as well
+      03-08 14:00                                         -> +10.0
+      03-08 15:00, amount_prior_day only (an MT5 flow)    -> stays
+      03-10 14:00, after the last mark                    -> held out, stays
+    r(03-08) = (3300 - 3100 - 110 - 100) / 3100. The writer's own chain keeps every day amount."""
+    import services.nav_marks_apply as nma
+
+    utc = dt.timezone.utc
+
+    def flow(day: int, hour: int, minute: int, at_minute: float | None = 110.0) -> Any:
+        return nma.FlowInstant(
+            _ms(dt.datetime(2026, 3, day, hour, minute, tzinfo=utc)), f"2026-03-{day:02d}",
+            100.0, "USD", 110.0, at_minute,
+        )
+
+    marks = [
+        nma.AppliedMark(f"2026-03-{d:02d}", nav, 0.0, dt.datetime(2026, 3, d + 1, 0, 10, tzinfo=utc))
+        for d, nav in ((6, 3000.0), (7, 3100.0), (8, 3300.0), (9, 3300.0))
+    ]
+    out = nma.apply_marks(
+        _series(REALIZED_DAYS, [0.0] * 5),
+        {"2026-03-05": 100.0, "2026-03-06": 100.0, "2026-03-07": 100.0, "2026-03-08": 200.0,
+         "2026-03-10": 100.0},
+        marks,
+        flow_instants=[flow(5, 14, 0), flow(6, 14, 0), flow(7, 0, 5), flow(8, 14, 0),
+                       flow(8, 15, 0, None), flow(10, 14, 0)],
+    )
+    assert out.flow_repriced == {"2026-03-08": 10.0}
+    assert (out.flow_moves, out.flow_moves_out) == ({"2026-03-06": 110.0}, {"2026-03-06": 100.0})
+    assert out.returns["2026-03-07"] == pytest.approx(100.0 / 3000.0, abs=1e-12)
+    assert out.returns["2026-03-08"] == pytest.approx(-10.0 / 3100.0, abs=1e-12)
+
+
 def test_covered_days_lists_quiet_and_gap_days() -> None:
     """Callers hand ``covered_days`` to ``derive_basis_series`` so the days a stored mark's
     return covers are neither refused as gaps nor filled with a flat 0.0. That is the quiet

@@ -171,6 +171,7 @@ async def run_ccxt_composite(
     spy_scalar: bool = False,
     now: dt.datetime | None = None,
     member_meta: list[dict[str, Any]] | None = None,
+    extra_patches: list[Any] | None = None,
 ) -> Run:
     """Run the real composite job over ``len(windows)`` ccxt members (key-1, key-2, ...).
 
@@ -248,6 +249,7 @@ async def run_ccxt_composite(
         patches.append(patch("services.basis_series.compute_all_metrics", new=_spy))
     if now is not None:
         patches.append(patch("services.job_worker._utc_now", new=MagicMock(return_value=now)))
+    patches += extra_patches or []  # later patches win
     with ExitStack() as stack:
         for p in patches:
             stack.enter_context(p)
@@ -1027,6 +1029,27 @@ async def test_deribit_member_moved_btc_flow_priced_at_the_instant_price() -> No
     assert len(chart.calls) == 1
     assert chart.events.index("chart") < chart.events.index("close"), "read on an open exchange"
     assert table.prices("key-2") == {_MOVED_PRICE_KEY: 100_500.0}
+
+
+@pytest.mark.asyncio
+async def test_deribit_member_btc_flow_on_a_marked_day_counts_at_its_minute() -> None:
+    """Phase 308. Member 2 receives 0.0004 BTC at 14:05:20Z on 03-08, a day between two marks. The day
+    aggregate holds 0.0004 x 100000.0 = 40.0; the 14:05 candle opens at 110000.0, so 44.0 counts:
+      r(03-09) = (1132.62 - 1071.0 - 44.0) / (1071.0 + 44.0)."""
+    minute = _ms(2026, 3, 8, 14, 5)
+    chart = scripted_chart(candles((minute, 110_000.0)))()
+    run, _ = await run_deribit_composite(
+        marks={"key-2": MOVED_MARKS_KEY2},
+        ledgers={"key-2": dataclasses.replace(
+            _stub_ledger(),
+            flow_instants=(FlowInstant(minute + 20_000, "2026-03-08", 0.0004, "BTC"),),
+            marks={"BTC": day_series({"2026-03-08": 100_000.0})},
+        )},
+        composed={"key-2": {"2026-03-08": 40.0}}, charts={"key-2": chart},
+        flow_prices=FlowPricesTable(),
+    )
+    assert run.result.outcome == DispatchOutcome.DONE, run.result.error_message
+    assert run.csv_rows()["2026-03-09"] == pytest.approx((1132.62 - 1115.0) / 1115.0, abs=1e-12)
 
 
 def _nothing_persisted(fake: _FakeSupabase) -> bool:
