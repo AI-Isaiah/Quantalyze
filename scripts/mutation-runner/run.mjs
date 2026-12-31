@@ -96,6 +96,7 @@
  * The annotation schema is documented in GRAMMAR.md.
  */
 import { spawn, spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import {
   copyFileSync,
   existsSync,
@@ -1509,10 +1510,11 @@ export function identityRewriteDetail(before, after, file) {
 // ---------------------------------------------------------------------------
 
 /**
- * The four legs a lane can be spawned for. `arm` is the only one the verdict
+ * The five legs a lane can be spawned for. `arm` is the only one the verdict
  * loop counts as executed; `baseline` and `restore` bracket a gate's arms, and
  * `probe` (164.4-03) runs once per lane-spawning run to ask the lane itself
- * whether it can host pg_cron. All three non-arm legs are tallied separately so
+ * whether it can host pg_cron. `copy` loads a gate's shared files once and saves the
+ * stopped cluster (see `planLaneCopy`); it runs no gate. All four non-arm legs are tallied separately so
  * the cross-check below compares like with like.
  *
  * ⛔ `probe` is NEVER compared to `arms:`. `laneInvocations` stays `laneLegs.arm`
@@ -1520,7 +1522,7 @@ export function identityRewriteDetail(before, after, file) {
  * it: widening that line would be a silent redefinition of the one number the
  * absurdity floor's exact equality is asserted on.
  */
-const LANE_LEGS = ["baseline", "arm", "restore", "probe"];
+const LANE_LEGS = ["baseline", "arm", "restore", "probe", "copy"];
 
 /**
  * 164.3.1-10 — THE LANE RUNNER'S OWN TALLY, one counter per leg.
@@ -1537,7 +1539,10 @@ const LANE_LEGS = ["baseline", "arm", "restore", "probe"];
  * exists to name. Monotonic on purpose: nothing resets it, so no caller can
  * zero it to make a run look consistent.
  */
-const laneTally = { baseline: 0, arm: 0, restore: 0, probe: 0 };
+const laneTally = { baseline: 0, arm: 0, restore: 0, probe: 0, copy: 0 };
+
+/** Arm lanes `runLane` really started with `--from-copy`. Counted at the spawn, like `laneTally`. */
+let laneArmsFromCopy = 0;
 
 /**
  * 164.4-12 (review WR-02) — THE SAME TALLY, BROKEN OUT PER GATE FILE.
@@ -1742,6 +1747,9 @@ function killLaneGroup(pid, signal) {
   }
 }
 
+/** Saved lane copies on disk. No `run.sh` trap owns them, and a signal skips `runCorpus`'s `finally`. */
+const liveCopies = new Set();
+
 /**
  * SFH-03's `detached: true` puts every lane in its own process group, so the
  * SIGINT a terminal sends on Ctrl-C (or the SIGTERM a job cancel sends to the
@@ -1757,6 +1765,7 @@ function forwardSignalsToLaneGroups() {
   for (const sig of ["SIGINT", "SIGTERM", "SIGHUP"]) {
     process.once(sig, () => {
       for (const pid of liveLaneGroups) killLaneGroup(pid, sig);
+      for (const dir of liveCopies) rmSync(dir, { recursive: true, force: true });
       process.kill(process.pid, sig);
     });
   }
@@ -1815,7 +1824,27 @@ async function allocateLanePorts(n) {
   }
 }
 
-async function runLane({ workdir, applyAbs, postApplyAbs, gateAbs, leg, gateKey = null, port = null }) {
+/**
+ * PURE. `run.sh` could not save, copy or start a lane copy (exit 4 plus its marker), or null.
+ * An instrument fault: the lane judged nothing, so it is a MEASURE_FAIL and never a gate result.
+ */
+export function laneCopyFailure(proc) {
+  if (proc.status !== 4) return null;
+  const m = /^LANE-COPY-FAILED: (.+)$/m.exec(proc.stderr ?? "");
+  return m ? `lane could not run: the lane copy failed (${m[1]})` : null;
+}
+
+async function runLane({
+  workdir,
+  applyAbs,
+  postApplyAbs,
+  gateAbs,
+  leg,
+  gateKey = null,
+  port = null,
+  fromCopy = null,
+  saveCopy = null,
+}) {
   // Refuse to guess which leg this is: an untagged lane would be an
   // unaccounted invocation, and the cross-check treats that as absurd.
   if (!LANE_LEGS.includes(leg)) throw new Error(`runLane: unknown leg ${JSON.stringify(leg)}`);
@@ -1825,9 +1854,12 @@ async function runLane({ workdir, applyAbs, postApplyAbs, gateAbs, leg, gateKey 
   // The non-arm legs are not broken out per file, so they need no key.
   if (leg === "arm" && typeof gateKey !== "string")
     throw new Error("runLane: an arm lane needs a gateKey — an untagged arm lane is an invocation no per-file column can account for");
-  const args = [LANE, "--workdir", workdir, "--apply", ...applyAbs];
+  const args = [LANE, "--workdir", workdir];
+  if (applyAbs.length > 0) args.push("--apply", ...applyAbs);
   if (postApplyAbs) args.push("--post-apply", postApplyAbs);
-  args.push("--gate", gateAbs);
+  if (fromCopy) args.push("--from-copy", fromCopy);
+  if (saveCopy) args.push("--save-copy", saveCopy);
+  else args.push("--gate", gateAbs);
   const started = Date.now();
   // 164.9.6.1: a runner-allocated PORT overrides any `PORT` a developer
   // exported, which every concurrent lane would otherwise inherit and collide on.
@@ -1835,7 +1867,7 @@ async function runLane({ workdir, applyAbs, postApplyAbs, gateAbs, leg, gateKey 
   const proc = await spawnAsync("bash", args, { env, maxBuffer: 128 * 1024 * 1024 });
   // A port-collision refusal (SFH-01) STARTED a process, so it stays `invoked`
   // below and both tallies count it, exactly as a signalled lane is counted.
-  const measureFail = laneSpawnFailure(proc) ?? lanePortCollision(proc);
+  const measureFail = laneSpawnFailure(proc) ?? lanePortCollision(proc) ?? laneCopyFailure(proc);
   // Counted at the spawn, after it returned: a lane is an invocation only if
   // the process was actually started, never because this function was entered
   // — and a spawn that FAILED (`proc.error`: ENOENT, ENOBUFS) started nothing,
@@ -1848,6 +1880,7 @@ async function runLane({ workdir, applyAbs, postApplyAbs, gateAbs, leg, gateKey 
     // verdict loop named, incremented under the SAME `invoked` condition, so
     // the two tallies can never diverge for a reason other than the loop
     // miscounting — which is the whole point of keeping them apart.
+    if (leg === "arm" && fromCopy) laneArmsFromCopy += 1;
     if (leg === "arm") laneArmGateTally.set(gateKey, (laneArmGateTally.get(gateKey) ?? 0) + 1);
   }
   // stderr first: psql streams RAISE output there, and ON_ERROR_STOP=1 aborts
@@ -2421,6 +2454,50 @@ function materialize(slotDir, relPaths) {
 }
 
 // ---------------------------------------------------------------------------
+// Lane copies: load a gate's shared files once
+// ---------------------------------------------------------------------------
+
+/**
+ * What starting, stopping and saving a cluster costs, counted in applied files. From the CI logs of
+ * 24 to 30 December 2026: about 0.6 s per lane against about 47 ms per file on a slow runner.
+ * It decides only WHERE a copy is worth it, never a verdict.
+ */
+export const LANE_COPY_OVERHEAD_FILES = 25;
+
+/**
+ * PURE. How many files, from the front of `apply`, one saved copy should carry: the prefix that
+ * saves the most file loads over this gate's lanes, or 0 when no copy pays for itself. An arm can
+ * use a copy only up to the first file it changes; `restore` changes none.
+ */
+export function planLaneCopy(apply, arms, overheadFiles = LANE_COPY_OVERHEAD_FILES) {
+  const usable = arms.map((ann) => {
+    const changed = ann.apply.filter((s) => s.kind !== "sql").map((s) => apply.indexOf(s.file)).filter((i) => i >= 0);
+    return changed.length > 0 ? Math.min(...changed) : apply.length;
+  });
+  usable.push(apply.length); // the restore leg
+  let best = { files: 0, saved: 0 };
+  for (const files of new Set(usable)) {
+    if (files === 0) continue;
+    const saved = files * usable.filter((n) => n >= files).length - files - overheadFiles;
+    if (saved > best.saved) best = { files, saved };
+  }
+  return best.files;
+}
+
+/** sha256 of each file's bytes, in load order. */
+const fileDigests = (paths) => paths.map((p) => createHash("sha256").update(readFileSync(p)).digest("hex"));
+
+/**
+ * May a lane that loads `applyAbs` start from `copy`? Only when every file the copy carries is
+ * byte-identical to the one this lane would have loaded in that place. One different byte means the
+ * lane builds from zero: starting from the copy would skip the very change the arm is there to test.
+ */
+export function laneCopyMatches(copy, applyAbs) {
+  if (copy === null || applyAbs.length < copy.digests.length) return false;
+  return fileDigests(applyAbs.slice(0, copy.digests.length)).every((d, i) => d === copy.digests[i]);
+}
+
+// ---------------------------------------------------------------------------
 // The run
 // ---------------------------------------------------------------------------
 
@@ -2483,6 +2560,13 @@ export function scopeReasonLine({ subsetFallback = null, reason = null } = {}) {
  *        mutate line and the nightly's byte-equal copy never change; the
  *        self-test and vitest pass 1 or 4 to prove the two agree. A lane runner
  *        may return its result or a Promise of it; each call is awaited.
+ * @param {number} [opts.copyOverheadFiles] see `planLaneCopy`. The self-test passes 0 so that a
+ *        small fixture gate uses a copy; `Infinity` turns copies off.
+ * @param {Function} [opts.copyMatches] the byte check. Only the self-test replaces it, to show that
+ *        a changed file hides behind the copy when the check is gone.
+ * @param {(s:string)=>void} [opts.progress] one line per file the moment it finishes, with its
+ *        defects. `log` prints in corpus order and files finish longest first, so a run that is
+ *        cut off would otherwise lose what it had already found. The CLI sends it to stderr.
  * @param {(s:string)=>void} [opts.log]
  */
 export async function runCorpus({
@@ -2496,6 +2580,9 @@ export async function runCorpus({
   waivedCeiling = WAIVED_CEILING,
   laneRunner = runLane,
   concurrency = defaultLaneConcurrency(),
+  copyOverheadFiles = LANE_COPY_OVERHEAD_FILES,
+  copyMatches = laneCopyMatches,
+  progress = () => {},
   log = (s) => console.log(s),
 }) {
   // 164.9.6.1 (D-01): a usage error, like the subset conflict below — a
@@ -2522,6 +2609,8 @@ export async function runCorpus({
   // — signalled, or without an exit status. Subtracted from biting beside the
   // non-biting defect kinds; never counted as biting.
   let armsUnjudged = 0;
+  let armsFromCopy = 0;
+  let restoresFromCopy = 0;
   const waivers = [];
   const timings = [];
   // 164.4-01 — the PER-FILE view (threat T-164.4-05). `filesAnnotated` counts a
@@ -2535,6 +2624,7 @@ export async function runCorpus({
   // snapshot now, subtract at the summary. Never reset: this function does not
   // write that counter, and must not, or the two tallies stop being two.
   const laneTallyBefore = { ...laneTally };
+  const laneArmsFromCopyBefore = laneArmsFromCopy;
   // WR-02: the same snapshot-delta discipline, per gate. Both tallies are
   // monotonic across `runCorpus` calls (the self-test makes many), so the row
   // has to describe THIS run.
@@ -2716,8 +2806,8 @@ export async function runCorpus({
     // sink; `flush` prints a file only once every earlier file has printed, so
     // the log and the defect list are in corpus order whatever order the files
     // FINISH in. `perFileTallies` is filled by index for the same reason.
-    // `waivers` is pushed before the file's first `await`, and files are
-    // claimed in index order, so it is in corpus order too.
+    // `waivers` carries the file's index and is sorted by it after the pool, because files are
+    // claimed longest first.
     // -------------------------------------------------------------------
     const fileSink = () => {
       const sink = { lines: [], defects: [] };
@@ -2785,7 +2875,7 @@ export async function runCorpus({
         if (ann.waiver) {
           armsWaived += 1;
           tally.waived += 1;
-          waivers.push({ arm: ann.arm, file: gateRel, reason: ann.waiver });
+          waivers.push({ arm: ann.arm, file: gateRel, reason: ann.waiver, index });
         }
       }
 
@@ -2832,6 +2922,54 @@ export async function runCorpus({
         );
         return; // arms cannot be judged against a red baseline
       }
+
+      // -------------------------------------------------------------------
+      // The lane copy. The baseline above always builds from zero and is never touched by this.
+      // -------------------------------------------------------------------
+      const armsToRun = annotations.filter(
+        (ann) => !ann.waiver && !badRef.has(ann.arm) && (!onlyArm || ann.arm === onlyArm),
+      );
+      let copy = null;
+      const copyFiles = planLaneCopy(parsed.setup.apply, armsToRun, copyOverheadFiles);
+      if (copyFiles > 0) {
+        const copySlot = nextSlot();
+        const copyMap = materialize(copySlot, corpusRels);
+        const applyAbs = parsed.setup.apply.slice(0, copyFiles).map((r) => copyMap.get(r));
+        const dir = join(copySlot, "copy");
+        liveCopies.add(dir);
+        const built = await laneRunner({
+          workdir: join(copySlot, "lane"),
+          applyAbs,
+          postApplyAbs: null,
+          gateAbs: null,
+          leg: "copy",
+          port,
+          saveCopy: dir,
+        });
+        if (built.measureFail !== null || built.status !== 0) {
+          // No fallback to building from zero: that would hide a broken copy path behind a slow green run.
+          addDefect(
+            "lane-unrunnable",
+            null,
+            gateRel,
+            `MEASURE_FAIL: ${built.measureFail ?? `the copy build exited ${built.status}`} — the shared files of ` +
+              `this gate could not be loaded into a lane copy, so no arm of this gate was judged`,
+          );
+          return;
+        }
+        copy = { dir, digests: fileDigests(applyAbs), output: built.output };
+      }
+      // One lane, from the copy when its bytes match and from zero otherwise. The copy build's own
+      // output is put in front, so every reader of a lane's output still sees the shared files' messages.
+      const runFromCopy = async (opts) => {
+        if (!copyMatches(copy, opts.applyAbs)) return { ...(await laneRunner(opts)), fromCopy: false };
+        const run = await laneRunner({
+          ...opts,
+          applyAbs: opts.applyAbs.slice(copy.digests.length),
+          fromCopy: copy.dir,
+        });
+        return { ...run, output: `${copy.output}\n${run.output}`, fromCopy: true };
+      };
 
       // -------------------------------------------------------------------
       // Per arm.
@@ -2905,7 +3043,7 @@ export async function runCorpus({
         }
 
         const gateAbs = armMap.get(gateRel);
-        const run = await laneRunner({
+        const run = await runFromCopy({
           workdir: join(armSlot, "lane"),
           applyAbs: parsed.setup.apply.map((r) => armMap.get(r)),
           postApplyAbs,
@@ -2917,6 +3055,7 @@ export async function runCorpus({
           gateKey: gateRel,
           port,
         });
+        if (run.fromCopy && (run.measureFail === null || run.invoked)) armsFromCopy += 1;
         // ── the lane could not be RUN: MEASURE_FAIL, the arm was NOT judged ──
         // Handled the way `attribution.measureFail` is below: its own name,
         // never collapsed into `no-red` / `wrong-first-failure`. A lane that
@@ -3075,7 +3214,7 @@ export async function runCorpus({
       // -------------------------------------------------------------------
       const restoreSlot = nextSlot();
       const restoreMap = materialize(restoreSlot, corpusRels);
-      const restore = await laneRunner({
+      const restore = await runFromCopy({
         workdir: join(restoreSlot, "lane"),
         applyAbs: parsed.setup.apply.map((r) => restoreMap.get(r)),
         postApplyAbs: null,
@@ -3083,6 +3222,11 @@ export async function runCorpus({
         leg: "restore",
         port,
       });
+      if (restore.fromCopy) restoresFromCopy += 1;
+      if (copy !== null) {
+        rmSync(copy.dir, { recursive: true, force: true }); // 116 of them would fill the runner's disk
+        liveCopies.delete(copy.dir);
+      }
       log(`  restore   ${gateRel} — exit ${restore.status} (${restore.seconds.toFixed(1)}s)`);
       if (restore.measureFail !== null) {
         addDefect(
@@ -3099,6 +3243,7 @@ export async function runCorpus({
 
     const results = new Array(targets.length);
     let next = 0;
+    let finished = 0;
     let flushed = 0;
     // Set on the first rejection so an idle worker claims no new file; the
     // workers already mid-file run that file to its end (RESEARCH Pitfall 8).
@@ -3111,9 +3256,23 @@ export async function runCorpus({
         flushed += 1;
       }
     };
+    // Longest first, so no long file starts last while the other workers sit idle. Scheduling only:
+    // `flush` still prints in corpus order. The weight is the number of file loads the lanes need.
+    const weight = targets.map((name) => {
+      const { setup, structured } = parseAnnotations(readFileSync(join(scopeDir, name), "utf8"), { file: name });
+      if (!setup) return 0;
+      const arms = structured.filter((ann) => !ann.waiver);
+      const shared = planLaneCopy(setup.apply, arms, copyOverheadFiles);
+      const loads = arms.map((ann) => {
+        const changed = ann.apply.some((s) => s.kind !== "sql" && setup.apply.slice(0, shared).includes(s.file));
+        return setup.apply.length - (changed ? 0 : shared) + LANE_COPY_OVERHEAD_FILES / 2;
+      });
+      return loads.reduce((a, b) => a + b, 0);
+    });
+    const order = targets.map((_, i) => i).sort((a, b) => weight[b] - weight[a] || a - b);
     const worker = async (k) => {
       while (!stop && next < targets.length) {
-        const i = next++; // a synchronous claim: no two workers ever take one file
+        const i = order[next++]; // a synchronous claim: no two workers ever take one file
         const sink = fileSink();
         try {
           await runFile(i, targets[i], ports[k], sink);
@@ -3123,6 +3282,9 @@ export async function runCorpus({
           throw err; // settles THIS worker; `allSettled` below still waits for the rest
         }
         results[i] = sink;
+        finished += 1;
+        progress(`finished ${finished}/${targets.length} ${targets[i]}: ${sink.defects.length} defect(s)`);
+        for (const d of sink.defects) progress(`  ${d.kind}  ${d.arm ?? "-"}  ${d.detail}`);
         flush();
       }
     };
@@ -3131,7 +3293,9 @@ export async function runCorpus({
     // delete a sibling's workdir while that sibling's lane is still running.
     await Promise.allSettled(Array.from({ length: workerCount }, (_, k) => worker(k)));
     if (firstError !== undefined) throw firstError;
+    waivers.sort((a, b) => a.index - b.index);
   } finally {
+    liveCopies.clear(); // they are inside scratchRoot
     rmSync(scratchRoot, { recursive: true, force: true });
   }
 
@@ -3200,6 +3364,7 @@ export async function runCorpus({
     // `lane-invocations:` line — ci.yml parses that line's text, and the
     // absurdity floor's exact equality is asserted on `arm` alone.
     probe: laneTally.probe - laneTallyBefore.probe,
+    copy: laneTally.copy - laneTallyBefore.copy,
   };
   const laneInvocations = laneLegs.arm;
   log(
@@ -3207,6 +3372,21 @@ export async function runCorpus({
       `independent of the ${armsExecuted} the verdict loop counted; plus ${laneLegs.baseline} ` +
       `baseline / ${laneLegs.restore} restore leg(s))`,
   );
+  // Both numbers come from the spawns in `runLane`; the verdict loop's own count must agree.
+  const spawnedFromCopy = laneArmsFromCopy - laneArmsFromCopyBefore;
+  const armsFromZero = laneInvocations - spawnedFromCopy;
+  log(
+    `lane-copies: ${spawnedFromCopy} arm lane(s) started from a saved copy, ${armsFromZero} built from zero ` +
+      `(${laneLegs.copy} copies saved; ${restoresFromCopy} restore leg(s) used one; every baseline builds from zero)`,
+  );
+  if (spawnedFromCopy !== armsFromCopy) {
+    addDefect(
+      "absurdity",
+      null,
+      null,
+      `MEASURE_FAIL: the lane runner started ${spawnedFromCopy} arm lane(s) from a copy, the verdict loop counted ${armsFromCopy}`,
+    );
+  }
   const laneArmSpawns = new Map();
   for (const [gate, total] of laneArmGateTally) {
     const delta = total - (laneArmGateBefore.get(gate) ?? 0);
@@ -3350,6 +3530,8 @@ export async function runCorpus({
     // 164.3.1-10: the lane runner's arm-leg count this run was cross-checked
     // against, exposed for the same reason; the other legs beside it.
     laneInvocations,
+    armsFromCopy: spawnedFromCopy,
+    armsFromZero,
     laneLegs,
     defects,
     exitCode: defects.length > 0 ? 1 : narrowed ? 2 : 0,
@@ -4548,6 +4730,95 @@ async function selfTest() {
       `the concurrency-4 run of row 1/2 had more than one real lane in flight (max in flight ${concMaxInFlight})`,
     ) && pass;
 
+  // ── Lane copies ─────────────────────────────────────────────────────────
+  // Real lanes. The gate's own header says what each arm proves.
+  const copyDir = join(SELFTEST_DIR, "lane-copy");
+  const copyRun = async (opts) => {
+    const lines = [];
+    const r = await runCorpus({
+      scopeDir: copyDir,
+      filesFloor: 1,
+      armsFloor: 6,
+      waivedCeiling: 0,
+      copyOverheadFiles: 0,
+      log: (line) => lines.push(line),
+      ...opts,
+    });
+    return { r, lines };
+  };
+  const copyDefects = (r) => JSON.stringify(r.defects.map((x) => `${x.kind} ${x.arm}: ${x.detail.slice(0, 160)}`));
+
+  console.log(
+    "=== SELF-TEST (lane copy) 1/4: lanes from one copy share no role, cron job or server setting, and the arm that changes a copied file builds from zero ===",
+  );
+  const copied = await copyRun({});
+  pass =
+    expect(
+      copied.r.exitCode === 0 && copied.r.bitingArms === 6,
+      `all 6 arms bite under their own name, baseline and restore are green (exit ${copied.r.exitCode}, biting ` +
+        `${copied.r.bitingArms}, defects ${copyDefects(copied.r)})`,
+    ) &&
+    expect(
+      copied.r.armsFromCopy === 5 && copied.r.armsFromZero === 1 && copied.r.laneLegs.copy === 1,
+      `5 arms from 1 copy, 1 from zero (got ${copied.r.armsFromCopy} from ${copied.r.laneLegs.copy}, ${copied.r.armsFromZero})`,
+    ) &&
+    expect(
+      copied.lines.filter((l) => /^lane-copies: 5 arm lane\(s\) started from a saved copy, 1 built from zero /.test(l)).length === 1,
+      "the run prints that count on exactly one `lane-copies:` line",
+    ) &&
+    pass;
+
+  console.log("=== SELF-TEST (lane copy) 2/4: without the byte check, the arm that changes a copied file cannot fail ===");
+  const unchecked = await copyRun({ onlyArm: "SHARED", copyOverheadFiles: -1, copyMatches: (copy) => copy !== null });
+  pass =
+    expect(
+      unchecked.r.armsFromCopy === 1 && unchecked.r.defects.some((d) => d.kind === "no-red" && d.arm === "SHARED"),
+      `SHARED started from the copy and is reported as no-red, so row 1/4 goes red if the check is removed (got ${copyDefects(unchecked.r)})`,
+    ) && pass;
+
+  console.log("=== SELF-TEST (lane copy) 3/4: one changed byte is enough to refuse the copy ===");
+  const byteDir = mkdtempSync(join(tmpdir(), "mutation-runner-bytes-"));
+  try {
+    const same = join(byteDir, "same.sql");
+    const other = join(byteDir, "other.sql");
+    writeFileSync(same, "SELECT 1;\n");
+    writeFileSync(other, "SELECT 2;\n");
+    const one = { digests: fileDigests([same]) };
+    pass =
+      expect(laneCopyMatches(one, [same, other]), "CONTROL: identical bytes may use the copy") &&
+      expect(!laneCopyMatches(one, [other, same]), "one different byte may not") &&
+      expect(!laneCopyMatches(one, []) && !laneCopyMatches(null, [same]), "a shorter list or a missing copy may not") &&
+      pass;
+  } finally {
+    rmSync(byteDir, { recursive: true, force: true });
+  }
+
+  console.log("=== SELF-TEST (lane copy) 4/4: a broken copy fails the run; nothing falls back to building from zero ===");
+  const lostCopy = await copyRun({
+    onlyArm: "LEAK ROLE",
+    laneRunner: (opts) => runLane(opts.fromCopy ? { ...opts, fromCopy: `${opts.fromCopy}-gone` } : opts),
+  });
+  const failedBuild = await copyRun({
+    onlyArm: "LEAK ROLE",
+    laneRunner: (opts) =>
+      opts.leg === "copy" ? { status: 3, output: "", seconds: 0, measureFail: null, invoked: true } : runLane(opts),
+  });
+  pass =
+    expect(
+      lostCopy.r.exitCode === 1 &&
+        lostCopy.r.armsFromZero === 0 &&
+        lostCopy.r.bitingArms === 0 &&
+        lostCopy.r.defects.some((d) => d.kind === "lane-unrunnable" && d.arm === "LEAK ROLE" && /the lane copy failed/.test(d.detail)),
+      `a copy that is gone is lane-unrunnable and the arm is not judged (got ${copyDefects(lostCopy.r)})`,
+    ) &&
+    expect(
+      failedBuild.r.exitCode === 1 &&
+        failedBuild.r.armsExecuted === 0 &&
+        failedBuild.r.defects.some((d) => d.kind === "lane-unrunnable" && /the copy build exited 3/.test(d.detail)),
+      `a copy that cannot be built is lane-unrunnable and no arm runs (got ${copyDefects(failedBuild.r)})`,
+    ) &&
+    pass;
+
   // ── 164.9.6.1 SFH-03 — a lane whose output never ends must SETTLE ─────────
   // Its own family, so no `N/17` or `(concurrency) N/2` header is renumbered.
   // The stub has run.sh's shape: bash with TERM/EXIT traps and a FOREGROUND
@@ -4741,7 +5012,7 @@ async function main(argv) {
   // 164.9.6 D-12: the derivation's reason, as `changed-paths` published it and
   // the mutate step handed it on (rewritten there when the step refused a mode).
   const scopeReason = process.env.SQL_GATE_REASON ?? null;
-  return (await runCorpus({ scopeDir, onlyFile, onlyArm, subsetFiles, scopeReason })).exitCode;
+  return (await runCorpus({ scopeDir, onlyFile, onlyArm, subsetFiles, scopeReason, progress: (s) => console.error(s) })).exitCode;
 }
 
 if (process.argv[1] && process.argv[1].endsWith("run.mjs")) {

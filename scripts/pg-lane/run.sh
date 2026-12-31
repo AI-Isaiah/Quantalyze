@@ -21,6 +21,13 @@
 #        [--post-apply <file.sql>] \
 #        --gate <gate.sql>
 #
+#   ... --save-copy <dir>   instead of --gate: apply the files, STOP the cluster cleanly and
+#                           leave its data directory at <dir>. No gate runs.
+#   ... --from-copy <dir>   start from a private copy of that directory instead of initdb;
+#                           --apply then lists only the files it does not carry yet. The WHOLE
+#                           data directory is copied, so roles, cron.job rows and settings of
+#                           one lane never reach another, exactly as with initdb.
+#
 #   bash scripts/pg-lane/run.sh                 # legacy demo: fixtures + the two
 #                                               # Phase 164 migrations + the gate
 #   bash scripts/pg-lane/run.sh --self-test     # prove the guard and the cleanup
@@ -41,7 +48,8 @@
 # live-DB GRANT-shape mutations, D-14 shape 2), then run --gate streaming psql
 # output. Exit 0 iff the gate passed. The cluster is stopped and removed by the
 # EXIT trap in EVERY outcome — success, failure and interrupt (D-04).
-# Exit codes: 0 pass · 2 port collision (refused) · 130 SIGINT · 143 SIGTERM ·
+# Exit codes: 0 pass · 2 port collision (refused) · 4 a lane copy could not be saved, copied
+#             or started (also prints LANE-COPY-FAILED) · 130 SIGINT · 143 SIGTERM ·
 #             anything else = the failing psql/step's own status.
 #
 # Env overrides: PGBIN (server binaries dir), PORT (fixed port), PGD is derived
@@ -83,6 +91,8 @@ fi
 FIXTURES="$SCRIPT_DIR/fixtures"
 
 fail() { echo "ERROR: $*" >&2; exit 1; }
+# Its own exit code and marker: the mutation runner must never read a broken copy as a gate result.
+fail_copy() { echo "LANE-COPY-FAILED: $*" >&2; exit 4; }
 
 # ---------------------------------------------------------------------------
 # Portability fix 1 (D-07): PGBIN was hardcoded to the macOS homebrew keg, so
@@ -154,6 +164,8 @@ alloc_port() {
 PGD=""
 CREATED=""
 OWNED_WORKDIR=""
+SAVE_COPY=""
+FROM_COPY=""
 cleanup() {
   status=$?
   if [ -n "$CREATED" ] && [ -n "$PGD" ] && [ -d "$PGD/data" ]; then
@@ -275,10 +287,21 @@ run_lane() {
   local f i port_occupied
 
   [ -n "$workdir" ] || fail "--workdir is required"
-  [ -n "$gate" ] || fail "--gate is required"
-  [ "${#applies[@]}" -gt 0 ] || fail "--apply needs at least one file"
-  [ -f "$gate" ] || fail "gate file not found: $gate"
-  for f in "${applies[@]}"; do [ -f "$f" ] || fail "apply file not found: $f"; done
+  if [ -n "$SAVE_COPY" ]; then
+    [ -z "$gate$post$FROM_COPY" ] || fail "--save-copy takes no --gate, --post-apply or --from-copy"
+    [ ! -e "$SAVE_COPY" ] || fail_copy "$SAVE_COPY already exists"
+  else
+    [ -n "$gate" ] || fail "--gate is required"
+    [ -f "$gate" ] || fail "gate file not found: $gate"
+  fi
+  if [ -n "$FROM_COPY" ]; then
+    # A pid file means the source is running or crashed: its files may be half written.
+    [ -f "$FROM_COPY/PG_VERSION" ] || fail_copy "$FROM_COPY is not a data directory"
+    [ ! -e "$FROM_COPY/postmaster.pid" ] || fail_copy "$FROM_COPY was not stopped cleanly (postmaster.pid is there)"
+  else
+    [ "${#applies[@]}" -gt 0 ] || fail "--apply needs at least one file"
+  fi
+  for f in ${applies[@]+"${applies[@]}"}; do [ -f "$f" ] || fail "apply file not found: $f"; done
   if [ -n "$post" ]; then [ -f "$post" ] || fail "post-apply file not found: $post"; fi
 
   if [ -z "${PGBIN:-}" ]; then PGBIN=$(resolve_pgbin) || exit 1; fi
@@ -373,7 +396,11 @@ run_lane() {
   CREATED=1
   # --no-sync here and fsync=off below: this cluster is deleted when the lane exits, so
   # surviving a crash is worth nothing, and the runner waits for every sync. No gate reads it.
-  initdb --no-sync -D "$PGD/data" -U postgres --auth=trust -E UTF8 >/dev/null
+  if [ -n "$FROM_COPY" ]; then
+    cp -Rp "$FROM_COPY" "$PGD/data" || fail_copy "could not copy $FROM_COPY"
+  else
+    initdb --no-sync -D "$PGD/data" -U postgres --auth=trust -E UTF8 >/dev/null
+  fi
   # -k '' => TCP only. A unix socket under a scratch path blows the 103-byte limit.
   # -w waits for startup; the harness's `sleep 2` here was a measured race.
   # -c shared_preload_libraries=pg_cron => pg_cron refuses to load outside
@@ -394,6 +421,7 @@ run_lane() {
        -o "-p $PORT -c fsync=off -c listen_addresses=127.0.0.1 -k '' -c shared_preload_libraries=pg_cron -c cron.database_name=postgres -c cron.max_running_jobs=0" \
        -l "$PGD/pg.log" -w start >/dev/null; then
     pg_cron_diagnose_log
+    if [ -n "$FROM_COPY" ]; then fail_copy "the copied cluster did not start on 127.0.0.1:$PORT (see $PGD/pg.log)"; fi
     fail "pg_ctl could not start the lane cluster on 127.0.0.1:$PORT (see $PGD/pg.log)"
   fi
   for i in $(seq 1 60); do
@@ -405,9 +433,17 @@ run_lane() {
     fail "cluster on 127.0.0.1:$PORT never became ready (see $PGD/pg.log)"
   fi
 
-  psqlq -q -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;"
+  if [ -z "$FROM_COPY" ]; then
+    psqlq -q -c "CREATE ROLE anon NOLOGIN; CREATE ROLE authenticated NOLOGIN; CREATE ROLE service_role NOLOGIN BYPASSRLS;"
+  fi
 
-  for f in "${applies[@]}"; do psqlq -q -f "$f"; done
+  for f in ${applies[@]+"${applies[@]}"}; do psqlq -q -f "$f"; done
+  if [ -n "$SAVE_COPY" ]; then
+    pg_ctl -D "$PGD/data" stop -m fast -w >/dev/null || fail_copy "the cluster did not stop cleanly"
+    mv "$PGD/data" "$SAVE_COPY" || fail_copy "could not move the data directory to $SAVE_COPY"
+    rm -rf "$PGD"
+    return
+  fi
   if [ -n "$post" ]; then psqlq -q -f "$post"; fi
   psqlq -f "$gate"
 }
@@ -853,6 +889,8 @@ main() {
       --workdir)    workdir="${2:-}"; shift 2 ;;
       --gate)       gate="${2:-}"; shift 2 ;;
       --post-apply) post="${2:-}"; shift 2 ;;
+      --save-copy)  SAVE_COPY="${2:-}"; [ -n "$SAVE_COPY" ] || fail "--save-copy needs a directory"; shift 2 ;;
+      --from-copy)  FROM_COPY="${2:-}"; [ -n "$FROM_COPY" ] || fail "--from-copy needs a directory"; shift 2 ;;
       --apply)
         shift
         while [ "$#" -gt 0 ] && [ "${1:0:2}" != "--" ]; do applies+=("$1"); shift; done
