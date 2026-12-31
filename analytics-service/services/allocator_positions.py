@@ -130,6 +130,7 @@ from services.mt5_concurrency import (
     mt5_terminal_lease,
 )
 from services.mt5_handover import SITE_HOLDINGS
+from services.mt5_position_read import read_open_positions_once
 from services.mt5_probe import assert_expected_server
 from services.mt5_read import log_mt5_poll_server_verdict
 from services.positions import fetch_positions, unit_code_or_none
@@ -1326,6 +1327,8 @@ async def _fetch_mt5_account_rows(
                 raise AllocatorHoldingsSignInFailedError(
                     SIGN_IN_FAILED_NOTE.format(venue=_venue_display(exchange_name))
                 ) from exc
+            # One night, one account, then nothing (292). It never raises and changes no row.
+            await read_open_positions_once(session.client, info, until=until)
     except Mt5TerminalBusyError as exc:
         # D-09/D-10 (167-02) — consult the classifier first, like every sibling arm
         # (`test_every_retry_promising_raise_is_guarded_by_the_classifier` gates it).

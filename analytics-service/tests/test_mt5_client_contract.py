@@ -1783,6 +1783,11 @@ def test_public_surface_is_exactly_the_contract():
         # appears only inside that committed string. Precedent: terminal_info
         # (153.3 / D-31), the other named exception to the narrow surface.
         "server_tick_times",
+        # Phase 292 (founder decision 2026-12-30) — the one-time read of the open
+        # positions' SHAPE: count, field names and types, and one yes/no, never a value.
+        # `positions_get` stays forbidden as a client-side attribute; its name is only
+        # inside the committed remote expression (`test_mt5_position_read.py` pins it).
+        "open_position_shape",
         # Phase 307 (MT5RESIL) — neither widens what we ask MT5 for: `connect` opens
         # our own rpyc connection for a client built unconnected, and
         # `wait_until_answering` repeats the read-only `last_error()` until the
@@ -1893,7 +1898,7 @@ def test_a_failing_read_emits_its_event_and_reraises_the_identical_error():
 
 
 def test_every_mt5_round_trip_emits_its_stage_event():
-    """Every one of the ELEVEN MT5 round-trips emits — asserted by driving each
+    """Every one of the TWELVE MT5 round-trips emits — asserted by driving each
     method against the double and comparing the collected stage names to a
     hand-typed set.
 
@@ -1926,10 +1931,15 @@ def test_every_mt5_round_trip_emits_its_stage_event():
     tick_client, _evaluated = _snapshot_client(
         None, evaluate=lambda _src: ("answered", 3, 2, 2, 1_700_000_000_000)
     )
+    shape_client, _evaluated = _snapshot_client(
+        None, evaluate=lambda _src: ("allowed", 0, (), True)
+    )
+    shape_client._mt5._MetaTrader5__conn._config["sync_request_timeout"] = 30.0
 
     with capture_logs() as captured:
         client.login(123456, "investor-pw", "Broker-Demo")  # initialize + login
         tick_client.server_tick_times()
+        shape_client.open_position_shape()
         client.account_info()
         client.terminal_info()
         client.history_deals_get(0, 1)
@@ -1950,6 +1960,7 @@ def test_every_mt5_round_trip_emits_its_stage_event():
         "release",
         "restart",
         "server_tick_times",
+        "open_position_shape",
     }
     # Not vacuous: every event carries the two fields the whole exercise is for.
     for event in _stage_events(captured):
