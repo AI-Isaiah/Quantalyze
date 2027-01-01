@@ -1,5 +1,39 @@
 # Changelog
 
+## [0.133.162.184] - 2027-01-01 — Phase 308: a factsheet's trades run through a named day, new trades arrive every night, and Bybit funding payments are no longer counted as trades
+
+The Trades & positions panel said it covered the whole record, but fills were stored only at onboarding or on a manual re-read, so it stood still for weeks. One published strategy showed dozens of open positions while its venue had one.
+
+### Root cause
+- **Bybit's execution list also returns funding payments** (`execType` `Funding`), each carrying the whole position size as its quantity. The reader stored them as trades, so every funding payment opened the position again and nothing closed it.
+- **A strategy that moved to another venue kept the old venue's fills.** Most of those open positions belonged to the strategy's earlier account.
+- **The nightly `reconcile_strategy` job already read new fills and threw them away** after comparing them.
+
+### Fixed
+- The Bybit reader leaves funding payments out. The panel, the position matcher and the nightly comparison skip the ones an earlier release stored; those rows are still in the table and are removed in a later release.
+- The panel and the position matcher count only fills of the venue of the strategy's current key. If that venue cannot be read, the panel says it could not be computed instead of counting every venue.
+
+### Added
+- **New fills are stored every night** by `reconcile_strategy` (03:30 UTC, after the derives), from the last stored fill on, oldest first. The job is a side job: a failure cannot change a strategy's published status, and it enqueues nothing.
+- **It never stores past a hole.** It stores nothing, and logs an error, when a read was cut short, started later than asked because the venue no longer serves those days, or met an OKX contract whose size is unknown, and when an earlier sync recorded days it did not read. A Bybit read stopped by its time budget keeps its completed weeks and the retry goes on from there.
+- A Binance read starts three days before the last stored fill, because a newly traded symbol is known only from the daily position snapshot.
+- New fills on a strategy whose venue has no stored fill are reported as an error: it needs a sync.
+- **The database stores no trade for an erased account.** Migration `20261224058900_drop_erased_strategy_write.sql` adds the rule that already holds for the derived book and saved scenarios to `trades`: a row for a strategy whose owner was erased is dropped, whichever job writes it.
+
+### Changed
+- The panel reads "Computed from the strategy's trades from {first day} through {last day}." Until a strategy is computed again it reads "Computed from the strategy's stored trades."
+- The factsheet payload cache version goes to v45; v44 was set aside for the MT5 risk clock, which now ships later and takes the next free number.
+
+### Notes
+- **No headline return, risk figure or MT5 figure moves.** Fills feed the Trades & positions panel, the trade counts in the admin review and the wizard's trade gate. MT5 stores no fills. The panel's stored figures change with each strategy's next nightly compute.
+- **The trade counts in the admin review and the wizard still include the stored funding rows**, as before.
+- Known limits: a Binance symbol opened and closed between two daily snapshots is never found; an OKX backlog above 10,000 fills per instrument type stores nothing and logs an error every night; two venue accounts on the same exchange cannot be told apart, because `trades` carries no key id.
+- The open count is still worked out from fills, so a position that was already open when the stored fills begin can be wrong. Taking the count from the venue's own position snapshot is a founder decision.
+
+### Tests
+- `test_trades_erased_owner.sql` (4 arms, each red without its part of the rule): an insert, an upsert into an existing row, the lock that orders a write against an erasure, and who may call the function.
+- `test_trade_panels_writer.py`: with funding rows still stored, every figure of the panel equals the one computed without them. `test_nightly_fills.py`: such a row is not reported as a fill the venue does not know.
+
 ## [0.133.162.183] - 2027-01-01 — CI: the local test stack uses ports that no outgoing connection can take
 
 ### Fixed

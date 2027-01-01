@@ -94,10 +94,11 @@ def load_strategy_high_waters(
 
 
 def load_strategy_fill_high_water(
-    supabase: Any, strategy_id: str
+    supabase: Any, strategy_id: str, *, exchange: str | None = None
 ) -> tuple[str | None, str | None]:
     """The strategy's newest stored raw FILL timestamp, EXACT, or `None` when it
-    has none or the read failed. Returns `(timestamp, error)`.
+    has none or the read failed. Returns `(timestamp, error)`. `exchange` (Phase 308)
+    narrows it to that venue's fills.
 
     Phase 232 VREAD-08. The queued `sync_trades` job clamps its fills-read seed
     to this value, so a `last_fetched_trade_timestamp` that sits ahead of the
@@ -117,15 +118,15 @@ def load_strategy_fill_high_water(
     unclamped. The error string is shaped like the sibling's.
     """
     try:
-        result = (
+        query = (
             supabase.table("trades")
             .select("timestamp")
             .eq("strategy_id", strategy_id)
             .eq("is_fill", True)
-            .order("timestamp", desc=True)
-            .limit(1)
-            .execute()
         )
+        if exchange is not None:
+            query = query.eq("exchange", exchange)
+        result = query.order("timestamp", desc=True).limit(1).execute()
         newest = rows(result)
         return (str(newest[0]["timestamp"]) if newest else None), None
     except Exception as exc:
