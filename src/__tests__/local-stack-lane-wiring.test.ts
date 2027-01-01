@@ -1779,16 +1779,25 @@ describe("D-07 (Phase 164.9.7.1 TRIGGERREVOKE): the gate's MAINTAIN half runs on
   });
 });
 
-// ── Phase 310 (CI-LOCALSTACK-DB-PORT-IN-USE): reserved ports, and a named holder ──
-// Nine boots failed on a port already in use, and no log ever said by what. `cmd_up` runs
-// here for real, with stand-ins for the CLI and the system tools on PATH, up to the
-// `supabase start` that fails.
-describe("run.sh up reserves the lane's ports first, and names the holder when the start fails", () => {
-  const config = read("supabase/config.toml");
-  const ports = [...config.matchAll(/^(?:shadow_)?port = (\d+)$/gm)].map((m) => m[1]);
+// ── Phase 310 (CI-LOCALSTACK-DB-PORT-IN-USE): ports no outgoing connection can take ──
+// Boots failed on a port already in use. Linux hands the ports 32768 to 60999 to OUTGOING
+// connections, and the lane's ports lay in that range. On 2027-01-01 the runner's own connection,
+// opened before the job's first step, held one for the whole job, which no step can prevent.
+describe("the lane's ports lie below the range of outgoing connections, and a failed start names the holder", () => {
+  const ports = [...read("supabase/config.toml").matchAll(/^(\w*port) = (\d+)$/gm)].map((m) => ({ name: m[1], port: Number(m[2]) }));
 
-  /** `heldFor`: how many looks at the sockets still show the runner's own connection. */
-  function boot(extra: Record<string, string>, heldFor = 1000) {
+  it("every port in config.toml is below 32768, used once, and not one that CI or local work already uses", () => {
+    expect(ports.length, "no port was read, so nothing was checked").toBeGreaterThanOrEqual(7);
+    expect(ports.filter((p) => p.port >= 32768 || p.port <= 1024)).toEqual([]);
+    expect(new Set(ports.map((p) => p.port)).size).toBe(ports.length);
+    // Next.js, Postgres, Redis, the analytics service, Redis' REST proxy. pg-lane takes a free port from the system, above this range.
+    const taken = [3000, 3001, 5432, 5433, 6379, 8002, 8079];
+    expect(ports.filter((p) => taken.includes(p.port))).toEqual([]);
+  });
+
+  // `cmd_up` runs for real, with stand-ins for the CLI and the system tools on PATH, up to the
+  // `supabase start` that fails.
+  function boot(extra: Record<string, string>) {
     const dir = mkdtempSync(join(tmpdir(), "lane-ports-"));
     try {
       const calls = join(dir, "calls");
@@ -1796,14 +1805,13 @@ describe("run.sh up reserves the lane's ports first, and names the holder when t
         writeFileSync(join(dir, name), `#!/bin/sh\necho "${name} $*" >> "${calls}"\n${body}\n`);
         chmodSync(join(dir, name), 0o755);
       };
+      const held = ports.find((p) => p.name === "port")!.port;
       stub("supabase", 'case "$*" in *" start"*) exit 9;; esac');
-      stub("sysctl", '[ "$1" = "-n" ] && echo 40000; exit 0');
       stub("sudo", 'exec "$@"');
-      stub("sleep", "exit 0");
       stub(
         "ss",
-        `[ "$(grep -c '^ss ' "${calls}")" -le ${heldFor} ] && echo 'ESTAB 0 0 10.1.0.4:54422 140.82.112.3:443 users:(("Runner.Worker",pid=42,fd=9))'
-echo 'ESTAB 0 0 10.1.0.4:50000 140.82.112.3:54422 users:(("other",pid=43,fd=9))'`,
+        `echo 'LISTEN 0 0 127.0.0.1:${held} 0.0.0.0:* users:(("holder",pid=42,fd=9))'
+echo 'ESTAB 0 0 10.1.0.4:50000 140.82.112.3:${held} users:(("other",pid=43,fd=9))'`,
       );
       const env = { ...process.env, PATH: `${dir}:${process.env.PATH}`, LANE_ENV_FILE: join(dir, "stack-env"), ...extra };
       const r = spawnSync("bash", [RUN_SH, "up", "--no-schema"], { encoding: "utf8", env });
@@ -1813,38 +1821,17 @@ echo 'ESTAB 0 0 10.1.0.4:50000 140.82.112.3:54422 users:(("other",pid=43,fd=9))'
     }
   }
 
-  it("on a hosted runner: the reservation keeps what was reserved, covers every configured port, and precedes the start", () => {
-    const { status, stderr, calls } = boot({ GITHUB_ACTIONS: "true" });
+  it("on a hosted runner a failed start keeps its exit status and names the holder", () => {
+    const { status, stderr } = boot({ GITHUB_ACTIONS: "true" });
     expect(status, "the start's own exit status is kept").toBe(9);
-    const reserve = calls.findIndex((l) => l.startsWith("sysctl -w net.ipv4.ip_local_reserved_ports=40000,"));
-    const start = calls.findIndex((l) => /^supabase .* start$/.test(l));
-    expect(reserve, calls.join("\n")).toBeGreaterThan(-1);
-    expect(start).toBeGreaterThan(reserve);
-    expect(ports).toContain("54422");
-    expect(calls[reserve].split("=")[1].split(",").slice(1).sort()).toEqual([...ports].sort());
     // The process with a lane port as its LOCAL port, and not the one that merely talks to such a port.
-    expect(stderr).toContain("Runner.Worker");
+    expect(stderr).toContain('"holder"');
     expect(stderr).not.toContain('"other"');
   });
 
-  it("waits for a connection that had a lane port before the reservation, and starts once it is gone", () => {
-    const { calls } = boot({ GITHUB_ACTIONS: "true" }, 3);
-    const order = calls.map((l) => (/^supabase .* start$/.test(l) ? "start" : l.split(" ")[0]));
-    // Three looks see it and the fourth does not. The last look follows the failed start.
-    expect(order.filter((c) => ["ss", "sleep", "start"].includes(c))).toEqual(
-      ["ss", "sleep", "ss", "sleep", "ss", "sleep", "ss", "start", "ss"],
-    );
-  });
-
-  it("does not wait for ever: after 60 looks the start goes ahead", () => {
-    const { status, calls } = boot({ GITHUB_ACTIONS: "true" });
-    expect(calls.filter((l) => l.startsWith("sleep "))).toHaveLength(60);
-    expect(status).toBe(9);
-  });
-
-  it("on a developer's machine it touches no system setting", () => {
+  it("on a developer's machine it asks the system nothing", () => {
     const { status, calls } = boot({ GITHUB_ACTIONS: "" });
     expect(status).toBe(9);
-    expect(calls.filter((l) => /^(sudo|sysctl|ss|sleep) /.test(l))).toEqual([]);
+    expect(calls.filter((l) => /^(sudo|ss) /.test(l))).toEqual([]);
   });
 });

@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.183] - 2027-01-01 — CI: the local test stack uses ports that no outgoing connection can take
+
+### Fixed
+
+- **CI: the local test stack no longer loses a port to an outgoing connection (Phase 310).** Its ports move from 54420 to 54429 and 54327 down to 24420 to 24429 and 24327. Linux hands the ports from 32768 up to outgoing connections. On 1 January 2027 the runner's own connection, opened before the job's first step, held port 54424 for the whole job, so the stack could not start, main went red and the API deploy was skipped.
+- `supabase/config.toml` stays the one place that defines the ports. Every job reads the addresses from the handoff file, so nothing else had to follow.
+
+### Removed
+
+- The port reservation and the wait of up to three minutes in `scripts/local-stack/run.sh`. Neither could help against a connection that is older than the job's first step, and with the new ports neither has anything left to do. A failed start still names the process that holds a port.
+
+### Tests
+
+- `local-stack-lane-wiring.test.ts` fails when a port in `supabase/config.toml` is 32768 or higher, is used twice, or is one that CI or local work already uses. It was seen red on each of the three, and on a start that no longer names the holder.
+
+### Notes
+
+- A local stack that was started before this change keeps its old ports. Stop it with the old checkout, or start it again after the change. Addresses with the old ports in comments and as sample values in other tests are left as they are; no code connects to them.
+
 ## [0.133.162.182] - 2027-01-01 — Phase 308: a Bybit account with a debt is valued net of it
 
 ### Fixed
