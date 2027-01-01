@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.133.162.187] - 2027-01-01 — Phase 308: the Bybit funding payments stored as trades are removed, with a full copy kept
+
+### Removed
+- **Migration `20261224059000_drop_bybit_funding_rows_stored_as_fills.sql` removes Bybit funding payments from `trades`**, by shape and never by id. It copies the whole row into the settlement's own row in `funding_fees` first, removes only what it copied, and refuses as a whole when the numbers found, copied and removed differ.
+
+### Changed
+- The trade counts in the admin review and the wizard no longer include these rows. No figure on a factsheet changes: since the previous release its readers skip them.
+
+### Notes
+- **Erasing a user clears the saved copies.** `sanitize_user` does that since `20261224058000`; the migration refuses on a database where it does not, and changes nothing in the function. `test_sanitize_user_personal_text.sql` (E-FUNDING, E-FILL) fails without the statement.
+- The rollback restores every column, in one transaction, and skips strategies whose owner was erased.
+- Merged only after the worker with the new reader was live and every sync job of the older one had finished.
+
+### Tests
+- `bybit-funding-fills-delete-sql-exec.test.ts` runs the migration and its rollback on a throwaway database: exactly the funding rows move, an empty database passes, five kinds of mismatch change nothing, the guard refuses six versions of `sanitize_user` that would keep the copies, and a rollback that fails keeps every copy.
+
 ## [0.133.162.186] - 2027-01-01 — strategy lists on a phone show their figures, and colours, side panels and navigation follow one rule
 
 Two parts that were built on each other: the strategy lists on a phone, and Phase 312 UIKIT PR-2 (colour and focus, navigation, side panels). A colour in this product carries a meaning, and several pages used colours that are not in DESIGN.md or that said the wrong thing. No migration, no figure moves.
