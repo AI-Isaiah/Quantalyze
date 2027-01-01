@@ -25,9 +25,10 @@ def uta_coin(
     option: str = "0",
     price: str = "1",
     borrow: str = "0",
+    spot_borrow: str = "0",
 ) -> dict[str, Any]:
-    """One coin row: ``equity`` = wallet + upl + option, ``usdValue`` = equity x price."""
-    equity = Decimal(wallet) + Decimal(upl) + Decimal(option)
+    """One coin row: ``equity`` = wallet - spot_borrow + upl + option, ``usdValue`` = equity x price."""
+    equity = Decimal(wallet) - Decimal(spot_borrow) + Decimal(upl) + Decimal(option)
     return {
         "coin": code,
         "walletBalance": wallet,
@@ -35,6 +36,7 @@ def uta_coin(
         "equity": str(equity),
         "usdValue": str(equity * Decimal(price)),
         "borrowAmount": borrow,
+        "spotBorrow": spot_borrow,
         "collateralSwitch": True,
         "marginCollateral": True,
     }

@@ -491,8 +491,8 @@ async def _price_wallet_totals(
             q = float(qty)
         except (TypeError, ValueError):
             continue
-        if q <= 0:
-            continue
+        if q == 0:
+            continue  # a negative quantity is borrowed and reduces the wallet
         asset_upper = str(asset).upper()
         # red-team/H-2: STABLECOIN_SPLIT_SUFFIXES (USDE, PYUSD, USDB)
         # are NOT in STABLECOINS (by design — they drive symbol-suffix
@@ -639,7 +639,7 @@ async def _drop_binance_dust_unpriced(
                 len(partial),
             )
             return
-        unpriced_usd += quantity * newest[1]
+        unpriced_usd += abs(quantity) * newest[1]
     if gap_disposition(unpriced_usd, wallet_usd) == "dust":
         logger.warning(
             "_drop_binance_dust_unpriced: %d unpriced coin(s) sized by their newest priced "
@@ -722,7 +722,7 @@ async def _fetch_current_equity(
         # latest completed UTC day; one read, and none for a wallet without one.
         euro_rate: float | _EuroPricing = _EuroPricing.VENUE_TICKER
         if any(
-            str(asset).upper() in EUR_PEGGED and (_finite_float(qty) or 0.0) > 0
+            str(asset).upper() in EUR_PEGGED and (_finite_float(qty) or 0.0) != 0
             for asset, qty in totals.items()
         ):
             day = latest_completed_close_day(datetime.now(timezone.utc)).date()
@@ -888,18 +888,19 @@ def _bybit_uta2_status(raw: Any) -> bool:
 class _BybitCoinLevelWallet(NamedTuple):
     """Bybit's own UNWEIGHTED wallet read from the coin rows of one wallet-balance reply (Phase 301)."""
 
-    wallet_usd: float  #: W_u: sum of walletBalance x (usdValue / equity) over the coin rows
+    wallet_usd: float  #: W_u: sum of (walletBalance - spotBorrow) x (usdValue / equity) over the coin rows
     btc_leg_usd: float  #: the BTC row's share of ``wallet_usd``
-    btc_qty: float  #: the BTC row's walletBalance (0.0 when BTC is not held)
+    btc_qty: float  #: the BTC row's walletBalance - spotBorrow (0.0 when BTC is not held)
     usd_sum: float  #: sum of the rows' usdValue (Bybit's equity-based figure per coin)
     eur_leg_usd: float  #: the euro rows' share of ``wallet_usd`` (``EUR_PEGGED``)
-    eur_qty: float  #: the euro rows' summed walletBalance (0.0 when no euro is held)
+    eur_qty: float  #: the euro rows' summed walletBalance - spotBorrow (0.0 when no euro is held)
+    spot_borrow_usd: float  #: sum of spotBorrow x price; Bybit's ``totalWalletBalance`` still holds it
 
 
 #: One WARNING per cause of an unreadable coin-level wallet. The ``reason`` is a closed word
 #: (``coin_row_unreadable``, ``zero_equity``, ``invalid_price``, ``btc_zero_price``,
-#: ``eur_zero_price``, ``usd_sum_vs_total_equity``) and the exits ahead of the coin rows (``margin_mode_unknown``,
-#: ``coin_list_shape``, ``borrow_amount_unreadable``, ``totals_missing``): never a coin symbol,
+#: ``eur_zero_price``, ``debt_not_in_wallet``, ``usd_sum_vs_total_equity``) and the exits ahead of the coin rows
+#: (``margin_mode_unknown``, ``coin_list_shape``, ``borrow_amount_unreadable``, ``totals_missing``): never a coin symbol,
 #: a quantity or an amount (T-13).
 _BYBIT_COIN_ROWS_REFUSED: Final[str] = "bybit uta mark: uta_totals_unreadable reason=%s"
 
@@ -929,7 +930,15 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
     row whose ``walletBalance`` and ``equity`` both read 0 adds nothing and needs no ``usdValue`` (Bybit sends several coin
     fields as empty strings). The coin is matched by its raw code upper-cased, as the dust join
     does. Each ``None`` logs one WARNING with a closed reason word (T-13: no coin symbol, no amount).
+
+    A row's quantity is ``walletBalance - spotBorrow`` and may be negative. ``borrowAmount`` ("spot
+    liabilities + derivatives liabilities") is never subtracted: a loss settled beyond the coin held
+    is already a negative ``walletBalance``, and taking it off again would count that debt twice. A
+    row with a debt must show this in its own figures: its equity has to be that quantity plus its
+    ``unrealisedPnl``, or the reply is ``None`` (``debt_not_in_wallet``). A debt beside option value
+    in the same coin is therefore refused, because the reply does not state the option value.
     """
+    spot_borrow_usd = 0.0
     wallet_usd = 0.0
     btc_leg_usd = 0.0
     btc_qty = 0.0
@@ -942,17 +951,23 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
             return None
         qty = _finite_float(row.get("walletBalance"))
         equity = _finite_float(row.get("equity"))
-        if qty is None or equity is None:
+        spot_borrow = _finite_float(row.get("spotBorrow") or 0.0)
+        if qty is None or equity is None or spot_borrow is None:
             logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_row_unreadable")
             return None
+        qty -= spot_borrow
+        indebted = _finite_float(row.get("borrowAmount")) != 0.0 or spot_borrow != 0.0
         if qty == 0.0 and equity == 0.0:
+            if indebted and spot_borrow == 0.0:  # a debt that is in none of the row's figures
+                logger.warning(_BYBIT_COIN_ROWS_REFUSED, "debt_not_in_wallet")
+                return None
             continue
         usd_value = _finite_float(row.get("usdValue"))
         if usd_value is None:
             logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_row_unreadable")
             return None
         usd_sum += usd_value
-        if qty == 0.0:
+        if qty == 0.0 and not indebted:
             continue
         if equity == 0.0:
             logger.warning(_BYBIT_COIN_ROWS_REFUSED, "zero_equity")
@@ -961,6 +976,14 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
         if not math.isfinite(price) or price < 0.0:
             logger.warning(_BYBIT_COIN_ROWS_REFUSED, "invalid_price")
             return None
+        if indebted:
+            open_pnl = _finite_float(row.get("unrealisedPnl"))
+            if open_pnl is None or price == 0.0 or abs(equity - qty - open_pnl) * price > max(
+                _BYBIT_USD_SUM_TOLERANCE_USD, _BYBIT_USD_SUM_TOLERANCE_REL * abs(usd_value),
+            ):
+                logger.warning(_BYBIT_COIN_ROWS_REFUSED, "debt_not_in_wallet")
+                return None
+            spot_borrow_usd += spot_borrow * price
         code = str(row.get("coin")).upper()
         is_btc = code == "BTC"
         is_eur = code in EUR_PEGGED
@@ -975,7 +998,9 @@ def _bybit_coin_level_wallet(coins: list[Any]) -> _BybitCoinLevelWallet | None:
         if is_eur:
             eur_leg_usd += leg
             eur_qty += qty
-    return _BybitCoinLevelWallet(wallet_usd, btc_leg_usd, btc_qty, usd_sum, eur_leg_usd, eur_qty)
+    return _BybitCoinLevelWallet(
+        wallet_usd, btc_leg_usd, btc_qty, usd_sum, eur_leg_usd, eur_qty, spot_borrow_usd,
+    )
 
 
 async def _read_bybit_uta_mark(
@@ -1020,14 +1045,20 @@ async def _read_bybit_uta_mark(
     caller's ``eur_rate`` (the ECB rate the anchor used), and a held euro coin with no finite,
     positive rate is ``wallet_unpriced``. The cross-check above keeps venue tickers (R-4).
 
+    Phase 308 (founder 2026-12-30: capital can be several coins, one of them negative) amends D-17's
+    "when any coin carries a non-zero borrow": a debt lowers the wallet and is no refusal. Bybit's
+    coin equity is "walletBalance - spotBorrow + unrealisedPnl + Asset Option Value", so the wallet
+    of a coin is ``walletBalance - spotBorrow`` on every side of the checks: here, in our own wallet
+    and in the derive's anchor (both ``read_wallet_balance``). ``_bybit_coin_level_wallet`` says why
+    ``borrowAmount`` is not subtracted and proves it per row. ``totalWalletBalance`` sums the wallet
+    BEFORE a spot borrow is taken off, so its cap is W_u plus the borrowed value.
+
     Sources (the Bybit V5 documentation, re-read 2026-10-26):
     https://bybit-exchange.github.io/docs/v5/account/wallet-balance (``totalEquity`` is "∑Asset
     Equity By USD value of each asset"; a coin's equity is "walletBalance - spotBorrow +
-    unrealisedPnl + Asset Option Value" while ``totalWalletBalance`` sums ``walletBalance``, so
-    with borrowing the two totals sit on different bases and the derivatives liabilities in
-    ``borrowAmount`` ("spot liabilities + derivatives liabilities") are not shown to be netted:
-    any non-zero borrow is refused rather than interpreted; "All account wide fields are not
-    applicable to isolated margin"),
+    unrealisedPnl + Asset Option Value" while ``totalWalletBalance`` sums ``walletBalance``;
+    ``borrowAmount`` is "spot liabilities + derivatives liabilities"; "All account wide fields are
+    not applicable to isolated margin"),
     https://bybit-exchange.github.io/docs/v5/acct-mode (UTA 2.0 integrates inverse, USDT and USDC
     perpetuals and futures, spot and options; under UTA 1.0 the inverse book sits in a separate
     ``CONTRACT`` account that the UNIFIED totals do not contain) and
@@ -1045,8 +1076,8 @@ async def _read_bybit_uta_mark(
     response with no list is ``balance_error``; status not 5 or 6 -> ``account_mode_unsupported``;
     ``marginMode`` ``ISOLATED_MARGIN`` -> ``isolated_margin_unsupported`` (absent or not a
     documented mode -> ``uta_totals_unreadable``); a coin list that is not a list, or a
-    ``borrowAmount`` that is missing or not finite -> ``uta_totals_unreadable``, else any non-zero
-    ``borrowAmount`` -> ``borrow_present``; ``totalEquity`` or ``totalWalletBalance`` missing or
+    ``borrowAmount`` that is missing or not finite, or a non-zero one with no ``spotBorrow`` beside
+    it -> ``uta_totals_unreadable``; ``totalEquity`` or ``totalWalletBalance`` missing or
     not finite -> ``uta_totals_unreadable``. Only then is our own wallet priced (a refused account
     costs no ticker read): one of our ticker reads failing -> ``wallet_unpriced`` (judged before
     the comparison, because our wallet is then a known undercount). Phase 301 then reads the coin
@@ -1057,7 +1088,7 @@ async def _read_bybit_uta_mark(
     ``uta_totals_unreadable``; W_u differing from our wallet by more than
     ``max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |our wallet|)`` ->
     ``uta_wallet_mismatch`` (the same tolerance and token as before; a real price disagreement
-    still refuses by name); ``totalWalletBalance`` above W_u by more than
+    still refuses by name); ``totalWalletBalance`` above W_u (plus any spot borrow) by more than
     ``max(_BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL x |W_u|)`` -> ``uta_wallet_mismatch``; BTC held without a usable ``btc_close`` -> ``wallet_unpriced`` (judged
     after the mismatch check so a real mismatch still names itself). D-04's
     ``wallet_basis_mismatch`` against the derive's own wallet is judged afterwards, in
@@ -1075,7 +1106,7 @@ async def _read_bybit_uta_mark(
     read is logged by exception class only.
     """
     try:
-        balance = await exchange.fetch_balance()
+        balance = await read_wallet_balance(exchange)
         account = await exchange.privateGetV5AccountInfo()
     except ccxt.RateLimitExceeded:
         # D-10: reaches the derive's rate-limit arm (cooldown stamp), not a plain refusal.
@@ -1116,19 +1147,15 @@ async def _read_bybit_uta_mark(
     if not isinstance(coins, list):
         logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_list_shape")
         return "uta_totals_unreadable"
-    borrowed = False
     for coin in coins:
         if not isinstance(coin, dict):
             logger.warning(_BYBIT_COIN_ROWS_REFUSED, "coin_list_shape")
             return "uta_totals_unreadable"
         amount = _finite_float(coin.get("borrowAmount"))
-        if amount is None:
+        # A debt whose spot part is not stated cannot be split, and is never guessed.
+        if amount is None or (amount != 0.0 and _finite_float(coin.get("spotBorrow")) is None):
             logger.warning(_BYBIT_COIN_ROWS_REFUSED, "borrow_amount_unreadable")
             return "uta_totals_unreadable"
-        if amount != 0.0:
-            borrowed = True
-    if borrowed:
-        return "borrow_present"
 
     total_equity = _finite_float(entry.get("totalEquity"))
     total_wallet = _finite_float(entry.get("totalWalletBalance"))
@@ -1154,7 +1181,7 @@ async def _read_bybit_uta_mark(
     ):
         logger.warning(_BYBIT_WALLET_MISMATCH, "price_disagreement")
         return "uta_wallet_mismatch"
-    if total_wallet - coin_level.wallet_usd > max(
+    if total_wallet - coin_level.wallet_usd - coin_level.spot_borrow_usd > max(
         _BYBIT_UPNL_TOLERANCE_USD, _BYBIT_UPNL_TOLERANCE_REL * abs(coin_level.wallet_usd),
     ):
         logger.warning(_BYBIT_WALLET_MISMATCH, "total_wallet_above_coin_level")
@@ -1367,7 +1394,7 @@ async def read_marked_equity_usd(
     totals, through ``_read_bybit_uta_mark`` - ``nav_usd = totalEquity`` (option value included),
     ``open_pnl_usd = totalEquity - totalWalletBalance``, ``wallet_usd = totalWalletBalance`` - with
     NO positions call, refused by name for any account those totals cannot describe (not UTA 2.0,
-    isolated margin, borrowing, a missing or non-finite field, a wallet that disagrees with our
+    isolated margin, a debt that does not add up, a missing or non-finite field, a wallet that disagrees with our
     own pricing, an unpriced asset). Calls per key per UTC day: one ``fetch_balance()``, one
     ``/v5/account/info`` read, one ``fetch_ticker("<ASSET>/USDT")`` per held non-stable asset.
 

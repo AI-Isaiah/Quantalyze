@@ -4475,12 +4475,44 @@ async def fetch_usdt_balance_with_status(
     return None, False
 
 
+def bybit_spot_borrow(info: Any) -> dict[str, float]:
+    """Borrowed quantity per coin of a Bybit V5 wallet-balance reply, non-zero entries only.
+
+    Bybit (``/v5/account/wallet-balance``, field added 2025-09-16): "Old walletBalance = New
+    walletBalance - spotBorrow", and a coin's equity is "walletBalance - spotBorrow +
+    unrealisedPnl + Asset Option Value". ccxt's ``total`` is ``walletBalance`` alone (4.5.99).
+    An absent or empty field is a reply without a borrow; a present one that is not a finite
+    number raises, because an unread debt must not pass for none."""
+    try:
+        entries = info["result"]["list"]
+    except (KeyError, TypeError):
+        return {}
+    if not isinstance(entries, list):
+        return {}
+    borrowed: dict[str, float] = {}
+    for entry in entries:
+        if not isinstance(entry, dict) or entry.get("accountType") != "UNIFIED":
+            continue
+        for coin in entry.get("coin") or []:
+            raw = coin.get("spotBorrow")
+            if raw is None or raw == "":
+                continue
+            quantity = float(raw)
+            if not math.isfinite(quantity):
+                raise ValueError("bybit spotBorrow is not finite")
+            if quantity != 0.0:
+                borrowed[coin["coin"]] = quantity
+    return borrowed
+
+
 async def read_wallet_balance(exchange: ccxt.Exchange) -> Any:
     """309 FLOWCARRY: one ``fetch_balance`` whose ``total`` covers every wallet the venue's flows and
     P&L reach. The derive anchor, the NAV mark and the holdings poll all read this, so they cannot
     disagree on what the account holds.
 
-    Every venue but Binance: ``exchange.fetch_balance()`` as it is. Binance's default type is spot,
+    Bybit: ``total`` is the wallet balance less the spot borrow (``bybit_spot_borrow``), so a
+    borrowed coin can be negative. Every other venue but Binance: ``exchange.fetch_balance()`` as
+    it is. Binance's default type is spot,
     while a futures account's collateral sits in the separate USDⓈ-M wallet, so that wallet's
     per-coin ``balance`` ("Wallet balance", ``GET /fapi/v3/balance``) is added to ``total``. It
     carries no open profit (``crossUnPnl`` is a field of its own), so ``total`` stays the
@@ -4492,7 +4524,18 @@ async def read_wallet_balance(exchange: ccxt.Exchange) -> Any:
     the permission to trade, which every key we accept lacks. Not read: the COIN-M futures wallet, whose P&L no
     path reads either."""
     balance = await exchange.fetch_balance()
-    if getattr(exchange, "id", None) != "binance":
+    venue = getattr(exchange, "id", None)
+    if venue == "bybit" and isinstance(balance, Mapping):
+        borrowed = bybit_spot_borrow(balance.get("info"))
+        if not borrowed:
+            return balance
+        net = dict(balance.get("total") or {})
+        for coin, quantity in borrowed.items():
+            if coin in net and net[coin] is None:
+                raise ValueError("bybit wallet balance is missing beside a spot borrow")
+            net[coin] = float(net.get(coin) or 0.0) - quantity
+        return {**balance, "total": net}
+    if venue != "binance":
         return balance
     rows = await exchange.fapiPrivateV3GetBalance()
     if not isinstance(rows, list):
