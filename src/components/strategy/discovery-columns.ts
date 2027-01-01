@@ -35,6 +35,8 @@ export type PlainDiscoveryKey = "sparkline_returns" | "sparkline_drawdown";
 interface DiscoveryColumnBase {
   /** The label line. */
   label: string;
+  /** The word on the phone block, where no qualifier line follows; absent when it is `label`. */
+  blockLabel?: string;
   /** The period unit the figure covers, lowercase ("full record"); absent for Strategy. */
   period?: string;
   /** True annualized, false not annualized, absent when the column is not a rate. */
@@ -64,6 +66,7 @@ export const DISCOVERY_COLUMNS: readonly DiscoveryColumn[] = [
   {
     key: "track",
     label: "Track",
+    blockLabel: "Record",
     period: "months of record",
     accessibleName: "Track, months of record",
     term: "track",
@@ -129,6 +132,7 @@ export const DISCOVERY_COLUMNS: readonly DiscoveryColumn[] = [
   {
     key: "six_month_return",
     label: "Return",
+    blockLabel: "6 months",
     period: "last 6 months",
     annualized: false,
     accessibleName: "Return, last 6 months, not annualized",

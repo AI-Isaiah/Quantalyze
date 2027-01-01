@@ -14,6 +14,7 @@ import {
   TableRow,
 } from "@/components/ui/Table";
 import { cn } from "@/lib/utils";
+import { TONE_CHIP } from "@/lib/design-tokens/tone";
 import {
   computeJobErrorKindLabel,
   computeJobKindLabel,
@@ -29,7 +30,7 @@ import type { ComputeJobAdminRow } from "@/lib/types";
 // Status badge color mapping (DESIGN.md semantic tokens)
 //
 // UI-03 (Phase 50): the prior inline `rgba(...)`/`#hex` pairs are replaced by
-// the semantic token utilities (`bg-positive/10 text-positive`, …) — the SAME
+// the semantic token utilities (`TONE_CHIP`) — the SAME
 // status→semantic-tier mapping, now on the design tokens (matches the page's
 // own StatusBadge convention). `failed_retry`/`failed_final` keep their
 // distinct warning vs negative tiers; everything else is the muted tier.
@@ -38,11 +39,11 @@ import type { ComputeJobAdminRow } from "@/lib/types";
 function statusBadgeClass(status: string): string {
   switch (status) {
     case "done":
-      return "bg-positive/10 text-positive";
+      return TONE_CHIP.positive;
     case "failed_final":
-      return "bg-negative/10 text-negative";
+      return TONE_CHIP.negative;
     case "failed_retry":
-      return "bg-warning/10 text-warning";
+      return TONE_CHIP.warning;
     default:
       // pending, running, done_pending_children
       return "bg-text-muted/10 text-text-muted";

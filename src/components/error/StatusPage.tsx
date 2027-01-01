@@ -6,7 +6,7 @@ interface StatusPageProps {
   /** Where the reader is and what this is, e.g. `Compare · Error`. */
   eyebrow: string;
   title: string;
-  /** One or two plain sentences: what happened, and what is safe. */
+  /** One or two plain sentences: what happened. No claim about saved data (DESIGN.md). */
   children: ReactNode;
   /** The id a reader can quote to us. Never the error's own message. */
   reference?: string;

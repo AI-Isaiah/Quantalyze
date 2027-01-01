@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { Badge } from "@/components/ui/Badge";
 import { Modal } from "@/components/ui/Modal";
 import { Textarea } from "@/components/ui/Textarea";
@@ -237,6 +238,8 @@ export function RequestIntroButton({
       <Modal
         open={open && uiState !== "sent"}
         onClose={() => setOpen(false)}
+        // A failure shows in this dialog, so it stays until the request is answered.
+        busy={uiState === "loading"}
         title={view === "attest" ? "Attest to request introductions" : "Request an introduction"}
       >
         {view === "attest" ? (
@@ -322,7 +325,7 @@ export function RequestIntroButton({
                       id="mandate-asset-class"
                       value={assetClass}
                       onChange={(e) => setAssetClass(e.target.value as AssetClass)}
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent"
                     >
                       <option value="">— No preference —</option>
                       {ASSET_CLASS_OPTIONS.map((opt) => (
@@ -369,7 +372,7 @@ export function RequestIntroButton({
                       id="mandate-aum-range"
                       value={aumRange}
                       onChange={(e) => setAumRange(e.target.value as AumRange)}
-                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20"
+                      className="w-full rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent"
                     >
                       <option value="">— No preference —</option>
                       {AUM_RANGE_OPTIONS.map((opt) => (
@@ -381,9 +384,17 @@ export function RequestIntroButton({
               )}
             </div>
 
-            {error && <p role="alert" className="text-sm text-negative mb-4">{error}</p>}
+            {error && (
+              <div className="mb-4">
+                <FormError>{error}</FormError>
+              </div>
+            )}
             <div className="flex justify-end gap-3">
-              <Button variant="secondary" onClick={() => setOpen(false)}>
+              <Button
+                variant="secondary"
+                onClick={() => setOpen(false)}
+                disabled={uiState === "loading"}
+              >
                 Close without sending
               </Button>
               <Button onClick={handleSubmit} disabled={uiState === "loading"}>

@@ -239,6 +239,14 @@ export function gateAnnualized(record: FigureRecord, windowSpanDays?: number | n
   return window < ONE_YEAR_DAYS ? "short" : "full";
 }
 
+/**
+ * Founder, 2026-12-30: a record under one year shows Total return and Sortino in the place of CAGR
+ * and Calmar. This is the one place that decides it. A record of unknown length keeps CAGR.
+ */
+export function isUnderOneYear(record: FigureRecord): boolean {
+  return !record.unreadable && record.spanDays != null && record.spanDays < ONE_YEAR_DAYS;
+}
+
 /** The annualised figure keys every surface gates (volatility is stored as `volatility` or `ann_vol`). */
 export const ANNUALIZED_KEYS = ["cagr", "volatility", "ann_vol", "sharpe", "sortino", "calmar"] as const;
 

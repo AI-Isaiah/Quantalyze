@@ -1,6 +1,5 @@
-import Link from "next/link";
 import type { Metadata } from "next";
-import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/Button";
 import { LegalFooter } from "@/components/legal/LegalFooter";
 import { formatDay } from "@/lib/utils";
 
@@ -48,16 +47,12 @@ export default function PortfolioReportRetiredPage() {
             list.
           </p>
           <div className="mt-6 flex flex-wrap gap-3">
-            <Link href="/browse">
-              <Button variant="primary" size="md">
-                Browse strategies
-              </Button>
-            </Link>
-            <Link href="/allocations">
-              <Button variant="secondary" size="md">
-                Open My allocation
-              </Button>
-            </Link>
+            <ButtonLink href="/browse">
+              Browse strategies
+            </ButtonLink>
+            <ButtonLink href="/allocations" variant="secondary">
+              Open My allocation
+            </ButtonLink>
           </div>
           <p className="mt-8 text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
             Retired {formatDay("2026-11-07")}

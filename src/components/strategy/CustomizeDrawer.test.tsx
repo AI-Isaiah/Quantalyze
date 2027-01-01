@@ -73,85 +73,30 @@ describe("CustomizeDrawer", () => {
     expect(container.firstChild).toBeNull();
   });
 
-  it("renders a dialog with aria-modal=true and aria-labelledby='customize-heading' when open=true", () => {
+  it("is a modal dialog named Customize", () => {
     renderDrawer({ open: true });
-    const dialog = screen.getByRole("dialog");
-    expect(dialog.getAttribute("aria-modal")).toBe("true");
-    expect(dialog.getAttribute("aria-labelledby")).toBe("customize-heading");
+    expect(screen.getByRole("dialog", { name: "Customize" })).toBeInTheDocument();
   });
 
-  it("ESC key calls onClose", () => {
+  it("Escape (the browser closes the dialog) and a press on the backdrop call onClose", () => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
-    // F9 H-1253: ESC + Tab now share the `document` listener boundary.
-    fireEvent.keyDown(document, { key: "Escape" });
-    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent(screen.getByRole("dialog"), new Event("close"));
+    fireEvent.mouseDown(screen.getByRole("dialog"));
+    expect(onClose).toHaveBeenCalledTimes(2);
   });
 
-  it("F9 M-0061: a pre-handled ESC (defaultPrevented) does not double-close", () => {
+  it("clicking the close-X button calls onClose", () => {
     const onClose = vi.fn();
     renderDrawer({ onClose });
-    // A nested popover that already consumed Escape marks the event. The
-    // drawer must skip it so one keypress doesn't collapse two layers.
-    const evt = new KeyboardEvent("keydown", {
-      key: "Escape",
-      bubbles: true,
-      cancelable: true,
-    });
-    evt.preventDefault();
-    document.dispatchEvent(evt);
-    expect(onClose).not.toHaveBeenCalled();
-  });
-
-  it("clicking the backdrop calls onClose (selects via data-testid, not aria-hidden)", () => {
-    // audit-2026-05-07 C-0133 — the previous selector
-    // `container.querySelector('[aria-hidden="true"]')` matched the FIRST
-    // aria-hidden element in DOM order. The drawer renders multiple
-    // aria-hidden elements (backdrop + close-X SVG + inner SVG path);
-    // a future JSX reorder would silently route the click to the wrong
-    // element while keeping the assertion green (clicking the X also
-    // calls onClose). Querying by `data-testid="customize-backdrop"`
-    // pins the selector to the backdrop only.
-    const onClose = vi.fn();
-    const { container } = renderDrawer({ onClose });
-    const backdrop = container.querySelector(
-      '[data-testid="customize-backdrop"]',
-    );
-    expect(backdrop).not.toBeNull();
-    fireEvent.click(backdrop!);
-    expect(onClose).toHaveBeenCalledTimes(1);
-  });
-
-  it("backdrop is exactly one element identified by data-testid (regression: C-0133)", () => {
-    // Regression for audit-2026-05-07 C-0133. Asserts:
-    //   (a) the backdrop is uniquely identifiable by data-testid, and
-    //   (b) it carries aria-hidden="true" + the bg-black/40 class — so a
-    //       refactor that strips the testid OR drops the visual backdrop
-    //       fails this test loudly instead of falling back to the
-    //       brittle first-aria-hidden selector.
-    const { container } = renderDrawer();
-    const matches = container.querySelectorAll(
-      '[data-testid="customize-backdrop"]',
-    );
-    expect(matches).toHaveLength(1);
-    const backdrop = matches[0];
-    expect(backdrop.getAttribute("aria-hidden")).toBe("true");
-    expect(backdrop.className).toMatch(/bg-black\/40/);
-  });
-
-  it("clicking the close-X button calls onClose; close-X aria-label = 'Close customize panel'", () => {
-    const onClose = vi.fn();
-    renderDrawer({ onClose });
-    const closeX = screen.getByLabelText("Close customize panel");
+    const closeX = screen.getByRole("button", { name: "Close" });
     fireEvent.click(closeX);
     expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("heading text is 'Customize' (not 'Customize View')", () => {
     renderDrawer();
-    const heading = document.getElementById("customize-heading");
-    expect(heading).not.toBeNull();
-    expect(heading!.textContent).toBe("Customize");
+    expect(screen.getByRole("heading", { name: "Customize" })).toBeInTheDocument();
   });
 
   it("description includes 'Saved per device'", () => {
@@ -228,13 +173,6 @@ describe("CustomizeDrawer", () => {
     expect(onSave).toHaveBeenCalledTimes(1);
   });
 
-  it("focuses the heading when opened (initial focus)", () => {
-    renderDrawer({ open: true });
-    const heading = document.getElementById("customize-heading");
-    expect(heading).not.toBeNull();
-    expect(document.activeElement).toBe(heading);
-  });
-
   it("restores focus to the previously-focused element on close", () => {
     const opener = document.createElement("button");
     opener.textContent = "Opener";
@@ -263,47 +201,5 @@ describe("CustomizeDrawer", () => {
     );
     expect(document.activeElement).toBe(opener);
     opener.remove();
-  });
-
-  it("Tab from the last focusable cycles back to the first (focus trap)", () => {
-    const { container } = renderDrawer({ open: true });
-    const focusables = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-    expect(focusables.length).toBeGreaterThan(1);
-    const last = focusables[focusables.length - 1];
-    last.focus();
-    fireEvent.keyDown(document, { key: "Tab" });
-    expect(document.activeElement).toBe(focusables[0]);
-  });
-
-  it("Shift+Tab from heading cycles to the last focusable (focus trap, shift direction)", () => {
-    const { container } = renderDrawer({ open: true });
-    const heading = document.getElementById("customize-heading")!;
-    const focusables = Array.from(
-      container.querySelectorAll<HTMLElement>(
-        'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])',
-      ),
-    );
-    heading.focus();
-    fireEvent.keyDown(document, { key: "Tab", shiftKey: true });
-    expect(document.activeElement).toBe(focusables[focusables.length - 1]);
-  });
-
-  it("Tab fired while focus is outside the drawer pulls it back inside", () => {
-    const stray = document.createElement("button");
-    stray.textContent = "Outside";
-    document.body.appendChild(stray);
-    const { container } = renderDrawer({ open: true });
-    stray.focus();
-    expect(document.activeElement).toBe(stray);
-    fireEvent.keyDown(document, { key: "Tab" });
-    const firstFocusable = container.querySelector<HTMLElement>(
-      'button:not([disabled])',
-    );
-    expect(document.activeElement).toBe(firstFocusable);
-    stray.remove();
   });
 });

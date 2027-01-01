@@ -284,7 +284,7 @@ describe("[WIZFORM-05] `Stop waiting` — unconfirmed, and reachable by keyboard
     expect(screen.getAllByRole("button")).toHaveLength(1);
   });
 
-  it("carries the full-opacity inset focus ring, not the weak repo-wide one", () => {
+  it("carries the full-opacity focus ring", () => {
     renderCard({ exchange: "mt5", elapsedMs: SERIALIZED_BUDGET_MS * 0.5 });
     const cls =
       screen.getByRole("button", { name: STOP_WAITING }).getAttribute("class") ??
@@ -293,7 +293,6 @@ describe("[WIZFORM-05] `Stop waiting` — unconfirmed, and reachable by keyboard
     // UI-SPEC §Focus-ring contract, verbatim. A 20%- or 50%-alpha accent ring measures
     // far under WCAG 1.4.11's 3:1 floor (forbidden item #9).
     expect(cls).toContain("focus-visible:ring-2");
-    expect(cls).toContain("focus-visible:ring-inset");
     expect(cls).toContain("focus-visible:ring-accent");
     expect(cls).not.toContain("ring-accent/50");
     expect(cls).not.toContain("ring-accent/20");

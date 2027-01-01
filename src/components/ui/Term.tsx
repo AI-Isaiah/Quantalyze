@@ -25,7 +25,7 @@ import {
  *
  * Known limits (recorded, not fixed here, UI-SPEC U-04):
  *   - No Escape-to-dismiss. An Escape handler would call preventDefault inside the
- *     "All Filters" panel and swallow its own Escape-to-close (D-12).
+ *     "All filters" panel and swallow its own Escape-to-close (D-12).
  *   - No tap handler. The touch primitives (TouchTooltip, useTapPin) are frozen; a
  *     browser that focuses a tapped tabIndex=0 span opens the bubble through focus.
  *

@@ -70,8 +70,9 @@ const ALLOC_ANCHOR = 'h1:has-text("My allocation")';
 const TABLIST = '[role="tablist"][aria-label="Allocation surfaces"]';
 // ResponsiveTable prefixes its hint, so match the name, not the whole string.
 const CONSTITUENT = { name: /^Strategies and weights/ };
-// Tailwind md. Below it the bottom nav is in the layout; at and above it is not.
 const MD_PX = 768;
+// Tailwind lg. Below it the bottom nav is in the layout; from it the sidebar is.
+const RAIL_PX = 1024;
 
 async function boxOf(locator: import("@playwright/test").Locator, label: string): Promise<Rect> {
   const count = await locator.count();
@@ -164,7 +165,7 @@ test.describe("composed scenario — N-FOOT", () => {
       await expect(footer, `${vp.id}: scenario footer region missing`).toBeVisible();
       await assertChildrenInside(page, footer, `${vp.id} N-FOOT children`);
 
-      if (vp.width < MD_PX) {
+      if (vp.width < RAIL_PX) {
         const footerBox = await boxOf(footer, `${vp.id} footer`);
         const navBox = await boxOf(page.locator(NAV), `${vp.id} Primary mobile`);
         expect(
@@ -210,13 +211,9 @@ const FOOT_WRAP_VIEWPORTS: { id: string; width: number; height: number }[] = [
 ];
 // The composed book has no live allocation beside it (Phase 315 wording).
 const FOOT_SENTENCE = "No comparison yet.";
-// The bar sits inside the page's own gutters, and from md the sidebar takes its column too: at a
-// 768px viewport the bar is 396px wide, short of the ~482px a one-row bar needs (14rem summary +
-// gap + ~214px of actions + 32px padding). So 768 is a TWO-row width, not a one-row one. The
-// UI-SPEC's "at 768px the bar is one row, as at HEAD" is wrong on the numbers: at HEAD the summary
-// was squeezed to about 138px there and the sentence wrapped, the same defect. One row starts
-// somewhere above 768 and holds at 1280.
-const FOOT_TWO_ROW_MAX_PX = 768;
+// A one-row bar needs ~482px (14rem summary + gap + ~214px of actions + 32px padding). Since the
+// sidebar starts at 1024px (Phase 312), the bar has the page's full width at 768: one row.
+const FOOT_TWO_ROW_MAX_PX = 390;
 
 test.describe("composed scenario — N-FOOT narrow", () => {
   test.skip(
@@ -2268,10 +2265,10 @@ test.describe("/allocations holdings — SC1-HOLDINGS", () => {
 // away but the Strategy name is PINNED (170.6.1 D-09, which reverses 170.2 D-05 for
 // that one column), and every Return %, CAGR and Sharpe cell can still be scrolled
 // into plain view (D-01).
+//
+// 2026-12-30: phones left this list. Under 640 px the page shows the block list, which has its own
+// describe below ("/discovery — phone list").
 const DISCOVERY_VIEWPORTS: { id: string; width: number; height: number }[] = [
-  { id: "V360", width: 360, height: 780 },
-  { id: "V375", width: 375, height: 667 },
-  { id: "V390", width: 390, height: 844 },
   { id: "V768", width: 768, height: 1024 },
   { id: "V1080", width: 1080, height: 800 },
 ];
@@ -2708,6 +2705,79 @@ test.describe("/discovery — SC6-DISCOVERY unpinned", () => {
         failures,
         `${vp.id}: SC-6 Discovery contracts that failed`,
       ).toEqual([]);
+    });
+  }
+});
+
+// Defect U1, the real-browser half: on a phone every figure of every strategy is inside the screen
+// without scrolling sideways, and no two of them touch. `StrategyTable.phone-list.test.tsx` holds
+// what the figures say; jsdom cannot measure where they stand.
+const DISCOVERY_PHONES: { id: string; width: number; height: number }[] = [
+  { id: "V320", width: 320, height: 640 },
+  { id: "V360", width: 360, height: 780 },
+  { id: "V390", width: 390, height: 844 },
+];
+
+test.describe("/discovery — phone list", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "layout-narrow: seed-helper env vars not wired — skipping prevents false-green (W-02).",
+  );
+
+  for (const vp of DISCOVERY_PHONES) {
+    test(`${vp.id}: eight figures of each strategy are on the screen, none cut or touching`, async ({ page }) => {
+      test.setTimeout(180_000);
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      const prefix = `${NAME_PREFIX} disc-phone-${vp.id} `;
+      try {
+        for (const n of ["Alpha Momentum Trend Following Basket", "Beta Neutral"]) {
+          await seedStrategyWithHistory({
+            days: 200,
+            name: `${prefix}${n}`,
+            categorySlug: "crypto-sma",
+            strategyTypes: ["spot", "perpetuals"],
+            supportedExchanges: ["binance", "okx"],
+          });
+        }
+        const allocator = await seedTestAllocator();
+        await loginViaForm(page, allocator.email, allocator.password);
+        await page.goto("/discovery/crypto-sma");
+        const blocks = page.locator("[data-strategy-blocks] li");
+        await expect(blocks.first(), `${vp.id}: no strategy block`).toBeVisible({ timeout: 15_000 });
+        expect(await blocks.count()).toBeGreaterThanOrEqual(2);
+        await assertNoReflow(page, "[data-strategy-blocks]");
+        const problems = await blocks.evaluateAll((lis) =>
+          lis.flatMap((li, i) => {
+            const frame = li.getBoundingClientRect();
+            // The visible words themselves, not the cell they stand in nor the spoken text.
+            const boxes = Array.from(li.querySelectorAll("dt, dd")).flatMap((el) => {
+              const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+              const found: { text: string; r: DOMRect }[] = [];
+              while (walker.nextNode()) {
+                const node = walker.currentNode;
+                if (node.parentElement?.closest(".sr-only")) continue;
+                const range = document.createRange();
+                range.selectNodeContents(node);
+                found.push({ text: node.textContent ?? "", r: range.getBoundingClientRect() });
+              }
+              return found;
+            });
+            const out: string[] = [];
+            if (li.querySelectorAll("dd").length !== 8) out.push(`block ${i}: ${li.querySelectorAll("dd").length} figures`);
+            boxes.forEach((a, k) => {
+              if (a.r.left < frame.left || a.r.right > frame.right) out.push(`block ${i}: "${a.text}" leaves the block`);
+              for (const b of boxes.slice(k + 1)) {
+                const sameLine = a.r.top < b.r.bottom - 2 && b.r.top < a.r.bottom - 2;
+                if (sameLine && a.r.left < b.r.right && b.r.left < a.r.right) out.push(`block ${i}: "${a.text}" touches "${b.text}"`);
+              }
+            });
+            return out;
+          }),
+        );
+        expect(problems, `${vp.id}: figures cut or touching`).toEqual([]);
+      } finally {
+        await cleanupStrategiesByNamePrefix(prefix);
+      }
     });
   }
 });

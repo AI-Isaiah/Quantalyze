@@ -148,8 +148,8 @@ describe("HoldingNoteIconButton (UI-SPEC §3 — three-state icon)", () => {
       />,
     );
     const revokedClass = screen.getByRole("button").className;
-    // amber warning hex — see UI-SPEC §3 revoked variants
-    expect(revokedClass).toContain("#D97706");
+    // the warning token — see UI-SPEC §3 revoked variants
+    expect(revokedClass).toContain("text-warning");
   });
 
   it("click fires the onClick handler exactly once", () => {

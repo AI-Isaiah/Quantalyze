@@ -8,7 +8,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 // mounted on the user's first "Simulate Impact" click (the `open && portfolioId`
 // branch below), so code-split it out of the discovery/browse first-paint
 // bundle. `ssr: false` is valid here because this is a client component.
-const PortfolioImpactPanel = dynamic(
+export const PortfolioImpactPanel = dynamic(
   () =>
     import("@/components/portfolio/PortfolioImpactPanel").then((m) => ({
       default: m.PortfolioImpactPanel,
@@ -16,9 +16,9 @@ const PortfolioImpactPanel = dynamic(
   {
     ssr: false,
     // Immediate backdrop while the chunk downloads so the click isn't a dead
-    // window — matches the panel's own `bg-black/20` overlay so it transitions
+    // window — matches the drawer's own backdrop so it transitions
     // seamlessly once mounted (review LOW: dead-click feedback gap).
-    loading: () => <div className="fixed inset-0 z-50 bg-black/20" aria-hidden="true" />,
+    loading: () => <div className="fixed inset-0 z-50 bg-black/40" aria-hidden="true" />,
   },
 );
 
@@ -31,6 +31,10 @@ interface SimulateImpactButtonProps {
    * explains why.
    */
   portfolioId: string | null;
+  /** Set together by a list that swaps its rows. That list then renders the panel itself, outside
+   *  the rows, so that an open panel and its result survive the swap. */
+  open?: boolean;
+  onOpenChange?: (open: boolean) => void;
 }
 
 /**
@@ -51,17 +55,21 @@ export function SimulateImpactButton({
   candidateStrategyId,
   candidateName,
   portfolioId,
+  open: controlledOpen,
+  onOpenChange,
 }: SimulateImpactButtonProps) {
-  const [open, setOpen] = useState(false);
+  const [ownOpen, setOwnOpen] = useState(false);
+  const open = controlledOpen ?? ownOpen;
+  const setOpen = onOpenChange ?? setOwnOpen;
 
   const handleOpen = useCallback(() => {
     if (!portfolioId) return;
     setOpen(true);
-  }, [portfolioId]);
+  }, [portfolioId, setOpen]);
 
   const handleClose = useCallback(() => {
     setOpen(false);
-  }, []);
+  }, [setOpen]);
 
   const disabled = !portfolioId;
   const tooltip = disabled
@@ -94,7 +102,7 @@ export function SimulateImpactButton({
           Simulate Impact
         </button>
       </Tooltip>
-      {open && portfolioId && (
+      {ownOpen && portfolioId && (
         <div id={panelId}>
           <PortfolioImpactPanel
             portfolioId={portfolioId}

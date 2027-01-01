@@ -68,7 +68,7 @@ export function RejectedForm({
           required
           value={reason}
           onChange={(e) => setReason(e.target.value as RejectionReason)}
-          className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50 focus-visible:border-border-focus"
+          className="rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent focus-visible:border-border-focus"
           aria-label="Why not?"
         >
           <option value="" disabled>
@@ -91,7 +91,7 @@ export function RejectedForm({
           required={noteRequired}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50 focus-visible:border-border-focus resize-none"
+          className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent focus-visible:border-border-focus resize-none"
           aria-label={noteRequired ? "Note (required)" : "Note (optional)"}
         />
       </label>

@@ -227,7 +227,7 @@ export function RenameStrategyDialog({
           type="text"
           value={name}
           onChange={(e) => setName(e.target.value)}
-          className="min-h-[44px] rounded-lg border border-border bg-surface px-3 py-2.5 text-body text-text-primary placeholder:text-text-muted transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent/20 aria-[invalid=true]:border-negative"
+          className="min-h-[44px] rounded-lg border border-border bg-surface px-3 py-2.5 text-body text-text-primary placeholder:text-text-muted transition-colors focus:border-border-focus focus:outline-none focus:ring-2 focus:ring-accent aria-[invalid=true]:border-negative"
         />
       </Field>
       {envelope && (

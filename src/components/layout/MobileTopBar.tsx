@@ -9,7 +9,7 @@ interface MobileTopBarProps {
 
 /**
  * Minimal mobile-only top bar hosting the hamburger button + product
- * name. Hidden on md+ so desktop is unaffected. Sticky so it stays at
+ * name. Hidden on lg+ so desktop is unaffected. Sticky so it stays at
  * the top of the scrollable <main> container as the user scrolls the
  * dashboard.
  *
@@ -20,7 +20,7 @@ interface MobileTopBarProps {
 export const MobileTopBar = forwardRef<HTMLButtonElement, MobileTopBarProps>(
   function MobileTopBar({ onMenuClick, menuOpen }, ref) {
     return (
-      <div className="md:hidden sticky top-0 z-20 flex h-12 items-center gap-3 border-b border-border bg-surface px-3">
+      <div className="lg:hidden sticky top-0 z-20 flex h-12 items-center gap-3 border-b border-border bg-surface px-3">
         <button
           ref={ref}
           type="button"

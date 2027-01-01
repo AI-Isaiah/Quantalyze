@@ -49,7 +49,7 @@ export default async function ForQuantsLeadsPage({
         // unseen.
         <div
           role="alert"
-          className="mb-4 rounded border border-red-300 bg-red-50 p-4 text-small text-red-900"
+          className="mb-4 rounded-md border border-negative/30 bg-negative/5 p-4 text-small text-text-primary"
         >
           Could not load leads. Check Supabase status or try again. Details:{" "}
           {error}

@@ -33,7 +33,7 @@ export function ShortlistCard({
           onSelect();
         }
       }}
-      className={`text-left rounded-lg border bg-surface p-4 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent/40 ${
+      className={`text-left rounded-lg border bg-surface p-4 transition-colors cursor-pointer focus:outline-none focus:ring-2 focus:ring-accent ${
         selected
           ? "border-accent"
           : "border-border hover:border-border-focus"
