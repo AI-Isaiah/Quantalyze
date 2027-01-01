@@ -5208,6 +5208,33 @@ COMMENT ON FUNCTION "public"."drop_erased_allocator_write"() IS 'Phase 303 ERASE
 
 
 
+CREATE OR REPLACE FUNCTION "public"."drop_erased_strategy_write"() RETURNS "trigger"
+    LANGUAGE "plpgsql" SECURITY DEFINER
+    SET "search_path" TO 'public', 'pg_catalog'
+    AS $$
+DECLARE
+  v_owner uuid;
+BEGIN
+  SELECT user_id INTO v_owner FROM strategies WHERE id = NEW.strategy_id;
+  PERFORM 1 FROM profiles WHERE id = v_owner FOR SHARE;
+  -- A second statement on purpose: it reads a fresh snapshot after the wait above, so it sees a ban just committed.
+  IF EXISTS (SELECT 1 FROM auth.users
+              WHERE id = v_owner AND banned_until = '9999-12-31 00:00:00+00'::timestamptz) THEN
+    RAISE LOG '%: a write for an erased user was dropped', TG_TABLE_NAME;
+    RETURN NULL;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+
+ALTER FUNCTION "public"."drop_erased_strategy_write"() OWNER TO "postgres";
+
+
+COMMENT ON FUNCTION "public"."drop_erased_strategy_write"() IS 'Phase 308: BEFORE INSERT trigger function of trades. Drops (and logs, naming no id) a row whose strategy belongs to a user sanitize_user has erased. Takes the owner''s profiles row FOR SHARE, which orders it against sanitize_user.';
+
+
+
 CREATE OR REPLACE FUNCTION "public"."enforce_allocator_holdings_owner_coherence"() RETURNS "trigger"
     LANGUAGE "plpgsql" SECURITY DEFINER
     SET "search_path" TO 'public', 'pg_catalog'
@@ -19348,6 +19375,10 @@ CREATE OR REPLACE TRIGGER "strategy_shares_require_approved_caller" BEFORE INSER
 
 
 
+CREATE OR REPLACE TRIGGER "trades_drop_erased" BEFORE INSERT ON "public"."trades" FOR EACH ROW EXECUTE FUNCTION "public"."drop_erased_strategy_write"();
+
+
+
 CREATE OR REPLACE TRIGGER "trg_portfolio_strategies_own_capital_on_repoint" BEFORE UPDATE OF "strategy_id" ON "public"."portfolio_strategies" FOR EACH ROW EXECUTE FUNCTION "public"."guard_allocation_requires_own_capital"();
 
 
@@ -21361,6 +21392,10 @@ GRANT ALL ON FUNCTION "public"."disconnect_allocator_api_key"("p_api_key_id" "uu
 
 
 REVOKE ALL ON FUNCTION "public"."drop_erased_allocator_write"() FROM PUBLIC;
+
+
+
+REVOKE ALL ON FUNCTION "public"."drop_erased_strategy_write"() FROM PUBLIC;
 
 
 

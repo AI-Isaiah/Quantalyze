@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.185] - 2027-01-01 — BASELINE: automated re-dump after the PROD apply of bae90d22
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `53094568272`, after the PROD apply of merge `bae90d22`: sha256 `851e37c7…` → `927b8303…`.
+- Shape, old → new: tables 72 → 72, policies 153 → 153, function statements 170 → 171, distinct function names 168 → 169, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224058900_drop_erased_strategy_write.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2027-01-01` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.184 → 0.133.162.185.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=392 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 171 — MATCH 168, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `53094568272` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `53094568272` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.184] - 2027-01-01 — Phase 308: a factsheet's trades run through a named day, new trades arrive every night, and Bybit funding payments are no longer counted as trades
 
 The Trades & positions panel said it covered the whole record, but fills were stored only at onboarding or on a manual re-read, so it stood still for weeks. One published strategy showed dozens of open positions while its venue had one.

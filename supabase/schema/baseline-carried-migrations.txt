@@ -15,7 +15,7 @@
 #
 # ⚠️ What this list vouches for: the founder's record of which migrations had applied to
 #    PRODUCTION when the dump was taken. It does NOT re-derive the dump's catalogue.
-baseline-sha256: 851e37c7221d1d03e00fcfc085dc542fafd75ea30446eaab1a925749944e54ea
+baseline-sha256: 927b8303d646af0294baab6aecf26d58092239efc6c5ba2297e91a5b4bb3b3f1
 20260405061911_initial_schema.sql
 20260405061912_rls_policies.sql
 20260405093623_indexes_and_benchmark.sql
@@ -407,3 +407,4 @@ baseline-sha256: 851e37c7221d1d03e00fcfc085dc542fafd75ea30446eaab1a925749944e54e
 20261224058000_sanitize_user_erases_identity_and_text.sql
 20261224058600_empty_unused_stored_login.sql
 20261224058800_clear_erased_log_details.sql
+20261224058900_drop_erased_strategy_write.sql
