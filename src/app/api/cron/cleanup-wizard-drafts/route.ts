@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { safeCompare } from "@/lib/timing-safe-compare";
 import { recomposeSweptBooks } from "@/lib/recompose-swept-books";
+import { repeatErasures } from "@/lib/repeat-erasures";
 import { captureToSentry } from "@/lib/sentry-capture";
 
 /**
@@ -41,6 +42,10 @@ import { captureToSentry } from "@/lib/sentry-capture";
  * (preserving H-1251's loud-degradation intent without the old per-key
  * machinery). The key is kept in the shape so monitors read it uniformly.
  *
+ * Second step, after the drafts and whatever their result: `repeatErasures`
+ * repeats the erasure of every account whose deletion request is completed. If
+ * it fails, a run that is otherwise fine answers 500; the drafts stay cleaned.
+ *
  * Schedule: daily, so an abandoned draft goes 30-31 days after its last edit —
  * see `vercel.json` (`/api/cron/cleanup-wizard-drafts`, `0 2 * * *`).
  *
@@ -54,6 +59,9 @@ import { captureToSentry } from "@/lib/sentry-capture";
  */
 
 export const dynamic = "force-dynamic";
+
+// The drafts run first and take seconds. The repeat starts no account after REPEAT_ERASURES_BUDGET_MS (60 s).
+export const maxDuration = 120;
 
 // Soft sanity threshold (observability only, NOT a hard cap): a single cron run
 // deleting more than this many drafts is almost certainly a runaway first-run and
@@ -70,6 +78,19 @@ async function handle(req: NextRequest): Promise<NextResponse> {
   }
 
   const admin = createAdminClient();
+  let drafts: NextResponse;
+  let repeated: boolean;
+  try {
+    drafts = await cleanUpDrafts(admin);
+  } finally {
+    // @audit-skip: repeats an erasure that an admin approved and that was audited then.
+    repeated = await repeatErasures(admin);
+  }
+  if (repeated || !drafts.ok) return drafts;
+  return NextResponse.json({ error: "Erasure repeat failed" }, { status: 500 });
+}
+
+async function cleanUpDrafts(admin: ReturnType<typeof createAdminClient>): Promise<NextResponse> {
   const startedAt = new Date();
 
   // One atomic transaction owns the whole job (draft sweep + scoped orphaned-

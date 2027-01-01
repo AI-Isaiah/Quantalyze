@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.133.162.181] - 2027-01-01 — Phase 308: the nightly cleanup repeats finished erasures
+
+### Added
+
+- **The nightly cleanup repeats finished erasures (Phase 308).** After the abandoned wizard drafts, `/api/cron/cleanup-wizard-drafts` calls `clear_erased_log_details` and then `sanitize_user` for every account whose deletion request is completed. The first function refuses an account that is not erased; the run then skips and counts it, so `sanitize_user` never receives a live one. The accounts are independent of each other, and so are the two jobs: the drafts are cleaned first, and a problem in one does not stop the other.
+- The run takes one account per step, however many requests it has, starts at a random account and walks round once. It starts no account after 60 seconds, and the next night starts elsewhere.
+- The run answers 500 when an account could not be repeated, the requests could not be read, or the time was not enough. The reports carry the step, the error code and counts, and no account.
+
+### Notes
+
+- An erased account whose request is still open is not part of the nightly run. The request stays visible to the admins, and approving it again repeats the whole erasure.
+
+### Tests
+
+- `repeat-erasures.test.ts`: the order of the two steps, a live account with a completed request, other errors with the same code or the same message, a failing account between two others, 3,000 requests of one account, the walk from a random start, unreadable requests, the time limit, and no account in any report or log line. The route tests cover that neither job stops the other.
+
 ## [0.133.162.180] - 2026-12-31 — js-yaml moves to its fixed version, and a spent list row goes
 
 ### Security
