@@ -390,6 +390,20 @@ async def test_reconstruct_anchor_values_euro_balances_at_the_ecb_rate(
     rates.assert_awaited_once_with(READ_DAY, READ_DAY)
 
 
+async def test_reconstruct_anchor_values_a_borrowed_euro_at_the_ecb_rate(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """292: 1000 USDT less 500 borrowed EURC x 1.0842, never the venue's 1.05."""
+    rates = AsyncMock(return_value={READ_DAY: FxRate(rate=EUR_USD, fixing_date=FIXING_DAY)})
+    _patch_anchor_clock_and_rates(monkeypatch, rates)
+    ex = _anchor_exchange({"USDT": 1000.0, "EURC": -500.0})
+
+    equity, _partial = await er._fetch_current_equity(ex, "bybit")
+
+    assert equity == pytest.approx(457.9)
+    assert not _euro_tickers_asked(ex)
+
+
 async def test_reconstruct_anchor_with_no_rate_skips_the_anchor(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

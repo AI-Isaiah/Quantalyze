@@ -16,7 +16,7 @@ each and name the test that must go RED; the SUMMARY records the RED output):
 
 - the venue's own status/margin mode, never ccxt's cached default of 6 (a missing field must refuse);
 - an isolated-margin account's account-wide fields are not applicable (Bybit doc), so refuse;
-- ``totalEquity`` is not net of borrowed coins, so a non-zero ``borrowAmount`` refuses;
+- a debt must be stated in full and add up (Phase 308, ``test_bybit_debt_mark.py``);
 - the venue's ``totalWalletBalance`` must agree with OUR independently priced wallet;
 - the nav is ``totalEquity``, not ``totalMarginBalance``;
 - the reader makes no positions call.
@@ -100,6 +100,8 @@ class UtaVenue:
     """A Bybit UTA fake that counts every call. ``fetch_positions`` is a SPY: the mark path must
     never call it (D-17), and a call is counted (not raised) so a neutered reader whose own
     ``except`` would swallow a raise is still caught by the count."""
+
+    id = "bybit"
 
     def __init__(
         self,
@@ -343,11 +345,12 @@ _REFUSAL_CASES: list[tuple[str, dict[str, Any], str]] = [
     ("margin-not-text", {"account_info": _account_info(marginMode=3)}, "uta_totals_unreadable"),
     # borrowing
     (
-        "borrow-half-a-coin",
+        # 308: a debt is valued (test_bybit_debt_mark.py), but not one whose spot part is unstated.
+        "borrow-without-its-spot-part",
         {"item": _item(coin=[
             {"coin": "USDT", "borrowAmount": "0"}, {"coin": "BTC", "borrowAmount": "0.5"},
         ])},
-        "borrow_present",
+        "uta_totals_unreadable",
     ),
     (
         "borrow-text",
@@ -519,7 +522,7 @@ async def test_venue_error_text_never_reaches_the_log(
     "kw,token",
     [
         ({"account_info": _account_info(unifiedMarginStatus=3)}, "account_mode_unsupported"),
-        ({"item": _item(coin=[{"coin": "BTC", "borrowAmount": "0.5"}])}, "borrow_present"),
+        ({"item": _item(coin=[{"coin": "BTC", "borrowAmount": "0.5"}])}, "uta_totals_unreadable"),
         ({"balance_raises": True}, "balance_error"),
     ],
     ids=["mode", "borrow", "balance"],

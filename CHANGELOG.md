@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.133.162.182] - 2027-01-01 — Phase 308: a Bybit account with a debt is valued net of it
+
+### Fixed
+
+- **A Bybit account with a debt is valued net of it (Phase 308).** The daily mark counts each coin as Bybit's `walletBalance` less its `spotBorrow`, which may be negative, and the sum with the open profit is the capital. Borrowed money and a futures loss larger than the coin held both lower the capital; neither makes the account unvalued any more. Interest shows as a cost, and a loan is never counted as a deposit.
+- `borrowAmount` is read and not subtracted: it names a settled loss a second time, which `walletBalance` already holds. Each coin with a debt has to show that in its own equity, or the account is refused by name.
+
+### Changed
+
+- **Part of plan 292-13 ships here.** `bybit_spot_borrow`, the Bybit part of `read_wallet_balance`, and the signed wallet valuation (`_price_wallet_totals`, the Binance dust rule, the euro rate check) are taken unchanged from it, so the mark, our own valuation and the derive's anchor read one wallet. Its changes to the holdings list, the matcher and the unit switch follow with that plan.
+
+### Notes
+
+- The cross-checks stay and decide: the coins' dollar values against `totalEquity`, our prices against Bybit's, the account total against the coins, and the mark against the derive's own wallet. A borrowed coin other than a stablecoin, BTC or a euro coin is still refused as `wallet_basis_mismatch`. A debt next to option value in the same coin is refused too, because the reply does not state the option value.
+- Until 292-13 ships, the holdings list does not show a negative balance as its own row; the capital counts it.
+- `borrow_present` is no longer given out. The word stays in the closed sets for rows that are already stored.
+
+### Tests
+
+- `test_bybit_debt_mark.py`: a settled loss, borrowed dollars, both in one coin, borrowed BTC, a borrowed coin the anchor does not count, a debt that appears without a gain or a loss, a loan that is still unspent, interest, and ten replies that do not add up.
+
 ## [0.133.162.181] - 2027-01-01 — Phase 308: the nightly cleanup repeats finished erasures
 
 ### Added
