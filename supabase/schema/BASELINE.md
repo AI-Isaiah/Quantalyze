@@ -86,8 +86,8 @@ replay it, and boot green on a schema missing it. A full list cannot make that m
 |---|---|
 | Taken | 2027-01-01 |
 | Source | production catalogue, read-only `supabase db dump --linked` |
-| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `53094568272`) |
-| sha256 | `927b8303d646af0294baab6aecf26d58092239efc6c5ba2297e91a5b4bb3b3f1` |
+| Supabase CLI | 2.98.2 (the `redump-dump` job, Supabase Migrate run `53108324120`) |
+| sha256 | `66d965b4aeff5efb1b606eb2033d466e2471ba3cfed55cf792f5fd138bd57822` |
 | Shape | 72 tables, 153 policies, 171 function statements (169 distinct names), **0 data statements** |
 
 Secret-scanned before commit with the exact pattern recorded in
@@ -95,6 +95,26 @@ Secret-scanned before commit with the exact pattern recorded in
 no project ref. The only matches for the words `SECRET` / `PASSWORD` / `api_key` are inside
 documentation comments that already ship publicly in `supabase/migrations/**`, so this file
 discloses nothing that the migration history did not already.
+
+### Regenerated 2027-01-01 — automated re-dump after Supabase Migrate run 53108324120
+
+Taken read-only by the `redump-dump` job of Supabase Migrate run `53108324120`, after that run's `apply` job applied merge `59b0a961` to PRODUCTION, and composed and pushed straight to `main` by the `redump-push` job. Every value below is measured.
+
+**Which migrations the new dump now carries** — from the marker diff:
+
+- `20261224059200_deletion_request_insert_columns.sql`
+
+**MEASURED:**
+
+| | |
+|---|---|
+| Taken | 2027-01-01 |
+| Supabase CLI | 2.98.2 |
+| Shape | tables 72 → 72, policies 153 → 153, function statements 171 → 171, distinct function names 169 → 169 |
+| Data statements | 0 → 0 |
+| sha256 | `927b8303…` → `66d965b4…` |
+| Currency gate | `baseline-currency: carried=394 replay=0 marker-sha=match defects=0` |
+| Body drift | `baseline-content-drift: functions compared 171 — MATCH 168, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`; `baseline-content-drift: findings 0` |
 
 ### Regenerated 2027-01-01 — carried-migrations marker advanced for a data-only migration, dump byte-equal (Supabase Migrate run 53100107712)
 

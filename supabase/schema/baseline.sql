@@ -18699,6 +18699,10 @@ CREATE UNIQUE INDEX "csv_daily_returns_strategy_date_key" ON "public"."csv_daily
 
 
 
+CREATE UNIQUE INDEX "data_deletion_requests_one_open" ON "public"."data_deletion_requests" USING "btree" ("user_id") WHERE (("completed_at" IS NULL) AND ("rejected_at" IS NULL) AND ("requested_at" >= '2026-12-31 00:00:00+00'::timestamp with time zone));
+
+
+
 CREATE INDEX "for_quants_leads_created_at_idx" ON "public"."for_quants_leads" USING "btree" ("created_at" DESC);
 
 
@@ -22559,9 +22563,13 @@ GRANT ALL ON SEQUENCE "public"."csv_daily_returns_id_seq" TO "service_role";
 
 
 
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."data_deletion_requests" TO "anon";
-GRANT SELECT,INSERT,REFERENCES,DELETE,UPDATE ON TABLE "public"."data_deletion_requests" TO "authenticated";
+GRANT SELECT,REFERENCES,DELETE,UPDATE ON TABLE "public"."data_deletion_requests" TO "anon";
+GRANT SELECT,REFERENCES,DELETE,UPDATE ON TABLE "public"."data_deletion_requests" TO "authenticated";
 GRANT ALL ON TABLE "public"."data_deletion_requests" TO "service_role";
+
+
+
+GRANT INSERT("user_id") ON TABLE "public"."data_deletion_requests" TO "authenticated";
 
 
 
