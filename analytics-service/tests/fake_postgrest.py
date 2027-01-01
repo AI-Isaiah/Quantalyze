@@ -18,6 +18,7 @@ through:
   the same builder, which is how ``paginated_select`` drives its pages;
 * a server-side ``max_rows`` cap that truncates any response without an error, exactly as
   PostgREST does (1000 on this project);
+* ``select("alias:column->>key")``: the key of a JSON column, when the row has that column;
 * ``maybe_single`` (``.data`` is one dict or ``None``);
 * per-table injected errors via ``errors[table] = exc``.
 
@@ -133,6 +134,7 @@ class FakeQuery:
         self._limit: int | None = None
         self._range: tuple[int, int] | None = None
         self._single = False
+        self._json: list[tuple[str, str, str]] = []
 
     def select(self, *_a: Any, count: Any = None, head: bool | None = None, **_k: Any) -> "FakeQuery":
         if count is not None:
@@ -141,6 +143,7 @@ class FakeQuery:
                 raise ValueError(f"FakeDb models only count='exact', got {count!r}")
             self._count = "exact"
         self._head = bool(head)
+        self._json = re.findall(r"(\w+):(\w+)->>(\w+)", ",".join(map(str, _a)))
         return self
 
     def _add_filter(self, op: str, col: str, val: Any) -> "FakeQuery":
@@ -231,6 +234,10 @@ class FakeQuery:
             and all(r.get(c) is not None and r.get(c) >= v for c, v in self._gte)
             and self._passes(r)
         ]
+        for alias, col, key in self._json:
+            for row in data:
+                if col in row:
+                    row[alias] = (row[col] or {}).get(key)
         # PostgREST's exact count is the filtered total, before range, limit and max_rows.
         count = len(data) if self._count is not None else None
         # Stable sorts from the least to the most significant key give a multi-key ORDER BY.

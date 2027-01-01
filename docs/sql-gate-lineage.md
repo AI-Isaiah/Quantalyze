@@ -1059,3 +1059,8 @@ A DATED reading: `--parse-only` printed `arms: 0/1506/0`. `ARMS_FLOOR` 1503 -> 1
 that `sanitize_user` gained, plus `E-RUN`, `E-KEEP`, `E-REPEAT` and `E-FILL`. New lane fixture `54-fixture-sanitize-personal-text.sql`. The `sanitize_user` twins of
 `test_key_lifecycle_tombstone.sql` now edit this migration, which holds the newest body. A DATED reading: `--parse-only` printed `coverage: files 117/144`, `arms: 0/1529/0`.
 `FILES_FLOOR` 116 -> 117, `ARMS_FLOOR` 1503 -> 1529 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip `SENTINEL_FLOOR` 52 -> 53 and `ARMS_FLOOR` 939 -> 965. This entry is history, not a live constant.
+
+**2026-12-31 (Phase 308 TRUEPANELS, migration 20261224058900_drop_erased_strategy_write.sql).** One new gate file, `test_trades_erased_owner.sql` (4 twinned arms): a trade written for an erased owner is not stored (`TE-INSERT`), an
+upsert does not write into an existing row of theirs (`TE-UPSERT`), a write locks its owner's profiles row (`TE-LOCK`), and nobody but its owner may call the trigger function (`TE-ACL`). New lane
+fixture `58-fixture-trades-fill-columns.sql`. A DATED reading: `--parse-only` printed `coverage: files 118/145`, `arms: 0/1550/0`. `FILES_FLOOR` 117 -> 118, `ARMS_FLOOR` 1546 -> 1550 (`WAIVED_CEILING` 0); the
+`sql-tests` anti-skip `SENTINEL_FLOOR` 53 -> 54 and `ARMS_FLOOR` 982 -> 986. This entry is history, not a live constant.

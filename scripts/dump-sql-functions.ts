@@ -392,6 +392,13 @@ export interface NameSetRatchetRow {
  * migration or PROD moved; adding a row records that you looked away.
  */
 export const NAME_SET_RATCHET: readonly NameSetRatchetRow[] = [
+  {
+    name: "drop_erased_strategy_write",
+    side: "snapshot-only",
+    capturedAt: "2026-12-31",
+    clearedBy: "the baseline re-dump taken after 20261224058900_drop_erased_strategy_write.sql applied to PROD",
+    reason: "Phase 308 adds this trigger function; the dump does not carry the migration yet",
+  },
   // ⭐ 2026-12-31: the Phase 305 ACCESSLOCK row (`clear_erased_log_details`, `snapshot-only`, captured 2026-12-30) is DELETED:
   // the re-dump taken after 20261224058800 applied to PROD is on main, so the function is in supabase/schema/baseline.sql.
   // ⭐ 2026-12-24: the Phase 305 ACCESSLOCK row (`guard_upload_label`, `snapshot-only`, captured the same day) is DELETED:

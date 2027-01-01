@@ -391,7 +391,8 @@ function buildFactsheetPayloadCached(
     // Bumped v40→v41 (Phase 308 TRUEPANELS, 2026-12-24, one bump for three changes): for the same inputs a Dated row's comparator joint figures cover the headline span, the return after a tiny-base stretch is unpaired, the S&P 500 price file runs to December, and S&P 500, Gold and IEF figures take one observation per trading session. An entry built before the deploy would show whole-record alpha and IR under the new note, and S&P figures that stop in May, for the 1 h TTL drain.
     // Bumped v41→v42 (Phase 309 FLOWCARRY, 2026-12-30): for the same inputs a composite with a gap between two keys changes its rolling, bootstrap and re-derived volatility, Sharpe and Sortino, without a shape change (a gap day is no longer a 0% day); under the old key an entry built before the deploy would keep serving the old figures for the 1 h TTL drain.
     // Bumped v42→v43 (options charts at market values, 2026-12-30): for the same inputs an options composite with a withheld headline is drawn from its stored market-value series, no longer from the cash wallet; under v42 an entry built before the deploy would keep the old charts for the 1 h TTL drain. The ship step re-picks the number from `origin/main`.
-    ["factsheet-v2-payload-v43", id, computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus],
+    // Bumped v43→v45 (Phase 308, 2026-12-31; v44 is set aside for the MT5 risk clock): `tradeStats` gains `first_fill_at` / `last_fill_at`; a cached entry lacks them, so for the 1 h TTL the Trades & positions panel could not name its last fill. The ship step re-picks the number from `origin/main`.
+    ["factsheet-v2-payload-v45", id, computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus],
     {
       revalidate: 3600,
       tags: ["factsheet-v2", `factsheet-v2:${id}`],

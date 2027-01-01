@@ -2604,7 +2604,7 @@ class TestReconstructIdempotency:
         in_inner = 0
         max_in_inner = 0
 
-        async def tracking_inner(strategy_id, supabase):
+        async def tracking_inner(strategy_id, supabase, *, exchange=None):
             nonlocal in_inner, max_in_inner
             in_inner += 1
             max_in_inner = max(max_in_inner, in_inner)
@@ -2658,7 +2658,7 @@ class TestReconstructIdempotency:
         mock = _make_mock_supabase(fills=[])
         boom = RuntimeError("inner exploded")
 
-        async def raising_inner(strategy_id, supabase):
+        async def raising_inner(strategy_id, supabase, *, exchange=None):
             raise boom
 
         with patch.object(pr_mod, "_reconstruct_positions_inner", raising_inner):
@@ -2696,7 +2696,7 @@ class TestReconstructIdempotency:
 
         mock = _make_mock_supabase(fills=[])
 
-        async def hanging_inner(strategy_id, supabase):
+        async def hanging_inner(strategy_id, supabase, *, exchange=None):
             await asyncio.sleep(10)  # never returns on its own
             return {}
 
