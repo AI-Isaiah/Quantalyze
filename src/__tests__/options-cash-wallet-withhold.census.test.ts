@@ -584,6 +584,7 @@ const EXCLUDED: Record<string, string> = {
   "src/app/api/strategies/[id]/sync-status/route.ts": "status only",
   "src/test/helpers/sync-status-double.ts": "status only", // the wizard tests' stand-in for that read
   "src/lib/founder-lp/readiness.ts": "status only",
+  "src/app/(dashboard)/allocations/lib/watchlist-read.ts": "status only", // one flag, to name the source
   // deferred: blend (CONTEXT defers blend-level handling; this page gates only the blend record).
   "src/app/scenario-share/[token]/page.tsx": "deferred: blend (CONTEXT)",
   // outside the ruling: neither the verdict nor D-15 is honoured by this route.

@@ -190,6 +190,10 @@
  * 2026-12-30 (defect U1): the table and grid switch is hidden on a phone, where the list has one
  * form. ` max-sm:hidden` was added BY HAND to the switch's group in the discovery and browse mounts
  * (one each; the owner mount has no switch). Nothing else moved; the fixture was not regenerated.
+ *
+ * 2026-12-30, two sources: BY HAND in every mount, the verified check left the row whose only
+ * proof was a linked key, and the words "Source unavailable" follow the name of each row with
+ * figures (the fixture rows carry no trust tier). The name row's gap and wrap class changed with it.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

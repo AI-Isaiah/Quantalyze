@@ -654,14 +654,14 @@ export async function notifyUserSignupApproved(
         return {
           path: "/allocations",
           cta: "Open your allocation workspace",
-          intent: "browse exchange-verified strategies and build an allocation",
+          intent: "browse strategies and build an allocation",
         };
       case "manager":
         return {
           path: "/strategies",
           cta: "List your first strategy",
           intent:
-            "publish a verified track record and start receiving allocator intros",
+            "publish a track record and start receiving allocator intros",
         };
       case "both":
         return {

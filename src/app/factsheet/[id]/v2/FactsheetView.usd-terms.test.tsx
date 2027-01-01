@@ -13,7 +13,7 @@ import { FactsheetView } from "./FactsheetView";
  * The defect: the USD payload is built with `trustTier: null` (the pages overlay the
  * real tier on the outer payload only), and its series starts at least one native
  * date later. `TermsPanel` read both off the SELECTED payload, so toggling to USD
- * turned "API-verified" into "—" and could print a backtest clause about a live
+ * turned "API verified" into "—" and could print a backtest clause about a live
  * record. The fixture reproduces exactly the shape the pages hand `FactsheetView`
  * before the fix: the outer payload carries the tier, `usdView.payload` carries null.
  *
@@ -135,18 +135,17 @@ describe("CR-02 — the Terms panel describes the strategy, not the unit", () =>
     expect(p.usdView!.payload.trustTier).toBeNull();
   });
 
-  it("an API-verified strategy reads 'API-verified' in both views", async () => {
+  it("an API verified strategy reads 'API verified' in both views", async () => {
     const { container } = render(<FactsheetView payload={pageShapedPayload("api_verified")} />);
     await openAdvanced(container);
-    expect(termValue(termsPanel(container), "Data source")).toBe("API-verified");
+    expect(termValue(termsPanel(container), "Data source")).toBe("API verified");
     toggleUsd(container);
-    expect(termValue(termsPanel(container), "Data source")).toBe("API-verified");
+    expect(termValue(termsPanel(container), "Data source")).toBe("API verified");
   });
 
-  it("every tier survives the switch unchanged (CSV, self-reported, unverified)", async () => {
+  it("every tier survives the switch unchanged (CSV, no source)", async () => {
     for (const [tier, text] of [
-      ["csv_uploaded", "CSV-uploaded (verification pending)"],
-      ["self_reported", "Self-reported"],
+      ["csv_uploaded", "CSV uploaded, not verified"],
       [null, "—"],
     ] as const) {
       const { container, unmount } = render(<FactsheetView payload={pageShapedPayload(tier)} />);

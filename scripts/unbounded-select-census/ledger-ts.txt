@@ -65,7 +65,7 @@
 # .limit(1). First commit carrying HOLDINGS_ROW_CAP: a953d5b5b (Phase 167.1.2). The other five
 # named candidates were defects, fixed by plans 277-08, 277-09 and 277-15: fixed, never ledgered.
 #
-# ENTRY_COUNT: 86
+# ENTRY_COUNT: 87
 ts	src/app/(dashboard)/admin/deletion-requests/page.tsx	profiles	AdminDeletionRequestsPage	1	IN	# id list = user_id of the rows of a .limit(200) read of data_deletion_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	profiles	AdminIntrosPage	1	IN	# id list = allocator ids of the rows of a .limit(200) read of contact_requests; profiles.id is the primary key
 ts	src/app/(dashboard)/admin/intros/page.tsx	strategies	AdminIntrosPage	1	IN	# id list = strategy_id and replacement_for of the same .limit(200) read; strategies.id is the primary key
@@ -152,3 +152,4 @@ ts	src/lib/queries.ts	bridge_outcome_dismissals	getMyAllocationDashboard	1	PS	# 
 ts	src/lib/queries.ts	user_favorites	getMyWatchlist	1	PS	# one allocator's own favourites, each an explicit user action
 ts	src/lib/strategy-shape.ts	strategy_keys	readCompositeMemberKeyIds	1	PS	# the members of one composite strategy, capped at MAX_COMPOSITE_MEMBERS = 10
 ts	src/lib/venue-identity.ts	api_keys	readLiveSameLoginKeys	1	PS	# one user's live keys on one venue login, created by the user's own connect action
+ts	src/lib/factsheet/owner-trust-tier.ts	strategies	readOwnerTrustTiers	1	IN	# id list = the owner's own unpublished strategies (strategies/page.tsx); strategies.id is the primary key

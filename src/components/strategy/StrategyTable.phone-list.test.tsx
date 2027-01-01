@@ -173,6 +173,7 @@ describe("a strategy list on a phone", () => {
         row("2", "Coin", 640, { native_unit: "BTC" } as Partial<StrategyAnalytics>),
         row("3", "File", 640, { trades_fetched_at: null }, { trust_tier: "csv_uploaded" }),
         row("4", "Unknown", 640, {}, { trust_tier: null }),
+        row("5", "Joined", 640, { is_composite: true }, { trust_tier: null }),
       ],
       { sharedAccountPartners: { "2": ["Old"] } },
     ));
@@ -182,6 +183,8 @@ describe("a strategy list on a phone", () => {
     expect(block("File").textContent).toContain("CSV uploaded");
     expect(block("File").textContent).not.toContain("API verified");
     expect(block("Unknown").textContent).toContain("Source unavailable");
+    expect(block("Joined").textContent).toContain("Composite");
+    expect(block("Joined").textContent).not.toMatch(/Source unavailable|API verified/);
     // Old data stands after current data, whatever is sorted by, and the block says so.
     expect(block("Old").textContent).toContain("Not ranked: the data is more than");
     expect(screen.getAllByRole("listitem").at(-1)).toBe(block("Old"));

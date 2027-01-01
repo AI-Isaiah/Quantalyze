@@ -144,16 +144,16 @@ describe("StrategyGrid - Verified badge follows the public trust signal (Phase 1
     return row as StrategyWithAnalytics;
   }
 
-  it("renders VerifiedBadge for trust_tier api_verified with api_key_id absent", () => {
+  it("says API verified for trust_tier api_verified with api_key_id absent", () => {
     const row = publicRow("api_verified");
     expect("api_key_id" in row).toBe(false);
     const { container } = render(
       <StrategyGrid strategies={[row]} />,
     );
-    expect(container.textContent).toContain("Verified");
+    expect(container.textContent).toContain("API verified");
   });
 
-  it("renders no VerifiedBadge for a row with api_key_id set and no trust tier (the key is not a trust claim)", () => {
+  it("says the source is unavailable for a row with api_key_id set and no trust tier (the key is not a trust claim)", () => {
     const row = makeStrategy({
       id: STRATEGY_ID,
       name: "Alpha Card",
@@ -162,7 +162,17 @@ describe("StrategyGrid - Verified badge follows the public trust signal (Phase 1
     const { container } = render(
       <StrategyGrid strategies={[row]} />,
     );
-    expect(container.textContent).not.toContain("Verified");
+    expect(container.textContent).not.toMatch(/verified/i);
+    expect(container.textContent).toContain("Source unavailable");
+  });
+
+  it("says Composite for a record joined from several keys, and claims no verification", () => {
+    const row = publicRow(null);
+    const { container } = render(
+      <StrategyGrid strategies={[{ ...row, analytics: { ...row.analytics, is_composite: true } }]} />,
+    );
+    expect(container.textContent).toContain("Composite");
+    expect(container.textContent).not.toMatch(/Source unavailable|verified/i);
   });
 });
 

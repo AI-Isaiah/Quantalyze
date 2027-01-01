@@ -173,7 +173,8 @@ test.describe("factsheet charts are read at their real size", () => {
     const svg = fs.readFileSync(await svgFile.path(), "utf8");
     expect(svg).not.toContain("var(");
     expect(svg).toContain("@font-face");
-    for (const word of [NAME, "Source:", "Quantalyze", "2026"]) expect(svg).toContain(word);
+    // The seeded strategy has no verification row, so the chart names no source.
+    for (const word of [NAME, "Source unavailable", "Quantalyze", "2026"]) expect(svg).toContain(word);
 
     const [pngFile] = await Promise.all([page.waitForEvent("download"), figure.getByRole("button", { name: "PNG" }).click()]);
     const b64 = fs.readFileSync(await pngFile.path()).toString("base64");

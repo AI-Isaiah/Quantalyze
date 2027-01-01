@@ -37,6 +37,7 @@ import { LABELS as OWNERSHIP_LABELS, OwnershipTag } from "@/components/strategy/
 import { ReturnsUnitChip } from "@/components/strategy/ReturnsUnitChip";
 import { DATA_STATE_CHIP, PIPELINE_CHIPS } from "@/components/strategy/StaleSeriesChip";
 import { VerifiedCheck } from "@/components/strategy/VerifiedCheck";
+import { sourceWords } from "@/lib/design-tokens/trust-tier";
 import { OWN_CAPITAL, TEAM_REVIEW } from "@/lib/capital-ownership";
 import {
   STRATEGY_STATUSES,
@@ -225,8 +226,14 @@ export function StrategiesLegend() {
                   {OWNERSHIP_DEFINITIONS[mark]}
                 </LegendRow>
               ))}
-              <LegendRow term={<VerifiedCheck />}>
-                Verified via exchange API: the data comes from a read-only exchange key.
+              <LegendRow term={<span className="inline-flex items-center gap-1.5"><VerifiedCheck />{sourceWords("api_verified")}</span>}>
+                The data comes from a read-only exchange key.
+              </LegendRow>
+              <LegendRow term={sourceWords("csv_uploaded")}>
+                You uploaded the daily returns as a file. No exchange confirms them.
+              </LegendRow>
+              <LegendRow term={sourceWords("composite")}>
+                The record is joined from several exchange keys.
               </LegendRow>
               <LegendRow term={<ReturnsUnitChip unit="BTC" variant="compact" />}>
                 Returns are measured in BTC, not USD.

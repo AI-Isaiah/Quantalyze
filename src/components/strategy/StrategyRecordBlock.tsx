@@ -3,7 +3,7 @@ import Link from "next/link";
 import { NowrapWords } from "@/components/ui/NowrapWords";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { sparklineColor } from "@/lib/sparkline-color";
-import { TRUST_TIER_TOKENS } from "@/lib/design-tokens/trust-tier";
+import { sourceTier, sourceWords } from "@/lib/design-tokens/trust-tier";
 import { signTone } from "@/lib/factsheet/display-sign";
 import { parseReturnsUnit } from "@/lib/factsheet/returns-unit";
 import { SIX_MONTH_WINDOW_DAYS } from "@/lib/factsheet/compute";
@@ -114,9 +114,6 @@ export function StrategyRecordBlock({
   }
   if (showAum && s.aum == null) reasons.push("The manager has stated no AUM.");
 
-  // Null also when the read of the source failed, so the words claim nothing about the manager.
-  const source = s.trust_tier ? TRUST_TIER_TOKENS[s.trust_tier].label : "Source unavailable";
-
   return (
     <li className="border-b border-border px-4 pb-3 pt-1 last:border-0">
       <div className="flex items-center gap-2">
@@ -133,7 +130,7 @@ export function StrategyRecordBlock({
       <div className="-mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-caption text-text-secondary">
         <span className="inline-flex items-center gap-1.5">
           {s.trust_tier === "api_verified" && <VerifiedCheck />}
-          {[s.is_example ? "Example" : null, source, ...s.strategy_types].filter(Boolean).join(" \u00b7 ")}
+          {[s.is_example ? "Example" : null, sourceWords(sourceTier(s.trust_tier, a.is_composite)), ...s.strategy_types].filter(Boolean).join(" \u00b7 ")}
         </span>
         <ReturnsUnitChip unit={a.unit_switch_coin ? null : parseReturnsUnit(a.native_unit)} variant="compact" />
         <UnitSwitchChip

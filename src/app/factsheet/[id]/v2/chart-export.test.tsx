@@ -92,17 +92,23 @@ describe("a downloaded chart", () => {
     expect(all).toContain("North & South");
     expect(all).toContain("Cumulative");
     expect(all).toContain("BTC-USD");
-    expect(all).toContain("Jan\u00a01,\u00a02025 – Feb\u00a04,\u00a02026 · Source: CSV uploaded — verification pending");
+    expect(all).toContain("Jan\u00a01,\u00a02025 – Feb\u00a04,\u00a02026 · Source: CSV uploaded, not verified");
     expect(all).toContain("Quantalyze");
   });
 
   it("does not call an unstated source anything else, nor a scenario a track record", async () => {
-    expect(texts(await saveSvg(payload({ trustTier: null }))).join("\n")).toContain("Source: not stated");
+    expect(texts(await saveSvg(payload({ trustTier: null }))).join("\n")).toContain("Source unavailable");
     cleanup();
     saved = [];
     const scenario = texts(await saveSvg(payload({ trustTier: null, computedAt: "", strategyTypes: [] }))).join("\n");
     expect(scenario).toContain("Hypothetical scenario");
     expect(scenario).not.toContain("Source:");
+  });
+
+  it("names a record joined from several keys as a composite", async () => {
+    const all = texts(await saveSvg(payload({ trustTier: null, dataQuality: { composite: true } }))).join("\n");
+    expect(all).toContain("Source: Composite");
+    expect(all).not.toContain("Source unavailable");
   });
 
   it("carries the page's conversion and missing-day sentences and says when the strategy is not published", async () => {

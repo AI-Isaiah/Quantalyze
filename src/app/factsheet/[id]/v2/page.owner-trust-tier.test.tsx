@@ -172,6 +172,7 @@ function mockRequestClient() {
       const chain = {
         select: () => chain,
         eq: () => chain,
+        neq: () => chain,
         or: () => {
           sawOr = true;
           return chain;
@@ -270,9 +271,8 @@ beforeEach(() => {
 
 describe("FACT-04 — the owner sees their own data source on an unpublished factsheet", () => {
   it.each([
-    ["api_verified", "API-verified", "API verified"],
-    ["csv_uploaded", "CSV-uploaded (verification pending)", "CSV uploaded — verification pending"],
-    ["self_reported", "Self-reported", "Self-reported"],
+    ["api_verified", "API verified", "API verified"],
+    ["csv_uploaded", "CSV uploaded, not verified", "CSV uploaded, not verified"],
   ] as const)(
     "owner with a %s row: the payload, the Terms row and the pill carry it in BOTH unit views",
     async (tier, termText, pillText) => {
@@ -421,8 +421,8 @@ describe("FACT-04 — an unpublished strategy's data source is never read for an
   // renders (the Terms row and the masthead pill, in both unit views). The anon reader's surfaces
   // are the published lane's, unchanged by this plan: the published signal fills them, nothing else.
   it.each([
-    ["api_verified", "API-verified", "API verified"],
-    ["csv_uploaded", "CSV-uploaded (verification pending)", "CSV uploaded — verification pending"],
+    ["api_verified", "API verified", "API verified"],
+    ["csv_uploaded", "CSV uploaded, not verified", "CSV uploaded, not verified"],
   ] as const)(
     "anon on a PUBLISHED strategy with a %s published signal: the Terms row and the pill carry it in both views, and the owner read is never called",
     async (tier, termText, pillText) => {

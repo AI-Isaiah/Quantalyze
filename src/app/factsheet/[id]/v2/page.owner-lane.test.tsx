@@ -240,6 +240,7 @@ function mockRequestClient() {
           if (col === "status") STATE.observed.requestStatusEqs.push(val);
           return chain;
         },
+        neq: () => chain,
         or: (filter: string) => {
           sawOr = true;
           STATE.observed.requestOrFilters.push(filter);

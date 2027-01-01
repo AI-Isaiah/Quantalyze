@@ -69,6 +69,7 @@ const NEGATIVE_BG_5 = "#FFF5F5"; // approx of bg-negative/5 over white (lighter
 // nearby colour but is NOT what `bg-warning/5` renders to. Both #B45309 on
 // #FEF1E5 (4.53:1) and on #FEF3C7 (4.51:1) pass ≥4.5, so the approximation
 // direction is functionally safe; pin is for documentation traceability.
+const WARNING = "#B45309"; // --color-warning
 const WARNING_BG_5 = "#FEF1E5"; // resolved bg-warning/5 over #FFFFFF
 const TRACK = "#F1F5F9"; // --color-track
 
@@ -97,20 +98,20 @@ const PAIRS: ReadonlyArray<readonly [string, string, string, number]> = [
     4.5,
   ],
   [
-    "self_reported pill text on white surface",
-    TRUST_TIER_TOKENS.self_reported.text,
+    "warning text on white surface",
+    WARNING,
     SURFACE,
     4.5,
   ],
   [
-    "self_reported pill text on page bg",
-    TRUST_TIER_TOKENS.self_reported.text,
+    "warning text on page bg",
+    WARNING,
     PAGE_BG,
     4.5,
   ],
   [
-    "self_reported text on bg-warning/5 (defense-in-depth)",
-    TRUST_TIER_TOKENS.self_reported.text,
+    "warning text on bg-warning/5 (defense-in-depth)",
+    WARNING,
     WARNING_BG_5,
     4.5,
   ],
@@ -183,7 +184,6 @@ describe("wizard a11y contrast (DESIGN-05)", () => {
   // any future variant border palette swap re-runs these checks.
   it.each([
     ["csv_uploaded.border", TRUST_TIER_TOKENS.csv_uploaded.border],
-    ["self_reported.border", TRUST_TIER_TOKENS.self_reported.border],
     ["api_verified.border", TRUST_TIER_TOKENS.api_verified.border],
   ])(
     "%s meets >=3:1 against page bg (non-text contrast)",

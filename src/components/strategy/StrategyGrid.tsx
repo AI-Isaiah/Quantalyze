@@ -3,13 +3,13 @@
 import Link from "next/link";
 import { Badge } from "@/components/ui/Badge";
 import { Card } from "@/components/ui/Card";
-import { VerifiedBadge } from "@/components/ui/VerifiedBadge";
 import { Sparkline } from "@/components/charts/Sparkline";
 import { sparklineColor } from "@/lib/sparkline-color";
 import { SyncBadge } from "./SyncBadge";
 import { SharedAccountNote } from "./SharedAccountNote";
 import { StaleSeriesChip } from "./StaleSeriesChip";
 import { TrustTierLabel } from "./TrustTierLabel";
+import { sourceTier, sourceWords } from "@/lib/design-tokens/trust-tier";
 import { HealthScore } from "./HealthScore";
 import { StarToggle } from "./StarToggle";
 import { SelectCheckbox } from "./SelectCheckbox";
@@ -160,14 +160,6 @@ export function StrategyGrid({
                     recordDays={record.unreadable ? null : record.spanDays}
                     className="shrink-0 mt-0.5"
                   />
-                  {/* Phase 170.6.1.1 (census G): the badge follows the public
-                      trust signal, not api_key_id. Public rows no longer carry
-                      the key id (anon cannot read it); VerifiedBadge renders
-                      only for trust_tier api_verified. */}
-                  <VerifiedBadge
-                    trustTier={s.trust_tier}
-                    className="shrink-0 mt-0.5"
-                  />
                   {s.is_example && (
                     <span className="shrink-0 mt-0.5 inline-flex items-center rounded-md bg-badge-other/10 text-text-secondary px-1.5 py-0.5 text-micro font-semibold uppercase tracking-wider">
                       Example
@@ -200,13 +192,11 @@ export function StrategyGrid({
                 </div>
               </div>
 
-              {/* Phase 15 / CSV-03: trust-tier placeholder. csv_uploaded
-                  renders muted text; api_verified / self_reported / null
-                  render nothing — Phase 17 / DESIGN-01 fills those in. */}
-              <TrustTierLabel
-                trustTier={s.trust_tier}
-                className="mb-1"
-              />
+              {sourceTier(s.trust_tier, s.analytics.is_composite) ? (
+                <TrustTierLabel trustTier={sourceTier(s.trust_tier, s.analytics.is_composite)} className="mb-1" />
+              ) : (
+                <p className="mb-1 text-caption text-text-muted">{sourceWords(null)}</p>
+              )}
 
               {/* Sync freshness.
                   Phase 162 / HONEST-03, UI-SPEC C-6 — suppressed on

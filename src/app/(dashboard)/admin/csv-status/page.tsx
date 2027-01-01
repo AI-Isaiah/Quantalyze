@@ -15,7 +15,8 @@ import {
   TableHeaderCell,
   TableRow,
 } from "@/components/ui/Table";
-import { TrustTierLabel, type TrustTier } from "@/components/strategy/TrustTierLabel";
+import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
+import { asTrustTier } from "@/lib/design-tokens/trust-tier";
 import { verificationStatusLabel } from "@/lib/display-labels";
 import { TONE_CHIP } from "@/lib/design-tokens/tone";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
@@ -143,9 +144,8 @@ export default async function CsvStatusPage() {
                       </p>
                     </TableCell>
                     <TableCell>
-                      {/* The column is CHECK-constrained to the three TrustTier values. */}
                       <TrustTierLabel
-                        trustTier={row.trust_tier as TrustTier}
+                        trustTier={asTrustTier(row.trust_tier)}
                         className="whitespace-nowrap"
                       />
                     </TableCell>

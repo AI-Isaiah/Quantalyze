@@ -100,6 +100,9 @@ vi.mock("@/lib/queries", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/lib/queries")>()),
   ...queries,
 }));
+// The published-only signal says nothing about a draft: its source is the owner's own read.
+const readOwnerTrustTiers = vi.hoisted(() => vi.fn());
+vi.mock("@/lib/factsheet/owner-trust-tier", () => ({ readOwnerTrustTiers }));
 
 // Every computed row is buildable under this double, so no row carries a share
 // note. Cloned (trimmed) from page.table.test.tsx's admin double.
@@ -449,6 +452,7 @@ beforeEach(() => {
           },
   );
   queries.readPublicVerificationSignals.mockImplementation(async () => state.signals);
+  readOwnerTrustTiers.mockReset().mockResolvedValue(new Map());
   queries.getStrategylessActiveKeys.mockImplementation(async () =>
     state.bareKeys === null ? null : state.bareKeys,
   );
@@ -716,6 +720,22 @@ describe("the Phase 149 ranking on the merged list (199-10 task 1, D-02)", () =>
     const plainRow = screen.getByRole("link", { name: "Strategy s-plain" }).closest("tr");
     expect(within(compRow as HTMLElement).getAllByTitle("Verified via exchange API").length).toBe(1);
     expect(within(plainRow as HTMLElement).queryByTitle("Verified via exchange API")).toBeNull();
+  });
+
+  it("an unpublished row states the owner's own stored source, and a linked key alone states none", async () => {
+    state.strategies = [
+      row("s-pub", "published"),
+      row("s-file", "private"),
+      { ...row("s-key-only", "draft"), api_key_id: "key-1" },
+    ];
+    state.signals = new Map([["s-pub", { trust_tier: "api_verified", status: "published" }]]);
+    readOwnerTrustTiers.mockResolvedValue(new Map([["s-file", "csv_uploaded"], ["s-key-only", null]]));
+    await renderPage();
+    const words = (id: string) => screen.getByRole("link", { name: `Strategy ${id}` }).closest("tr")!.textContent;
+    expect(readOwnerTrustTiers.mock.calls[0][1].sort()).toEqual(["s-file", "s-key-only"]);
+    expect(words("s-pub")).toContain("API verified");
+    expect(words("s-file")).toContain("CSV uploaded, not verified");
+    expect(words("s-key-only")).toContain("Source unavailable");
   });
 
   it("the copy lives in one module the page imports (no second copy to drift)", async () => {

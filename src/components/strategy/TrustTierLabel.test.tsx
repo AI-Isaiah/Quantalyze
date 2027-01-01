@@ -18,7 +18,7 @@
  *      callers do NOT refactor — see 15-CONTEXT.md "Trust-Tier
  *      Placeholder Display").
  *   5. Named export `CSV_UPLOADED_LABEL` survives and equals the
- *      verbatim Phase 15 string "CSV uploaded — verification pending".
+ *      verbatim Phase 15 string "CSV uploaded, not verified".
  *   6. Named export `TrustTier` type still importable.
  */
 
@@ -46,7 +46,6 @@ describe("TrustTierLabel (Phase 17 / DESIGN-01 outline pill)", () => {
   const variants: ReadonlyArray<TrustTier> = [
     "api_verified",
     "csv_uploaded",
-    "self_reported",
   ];
 
   it.each(variants)(
@@ -98,21 +97,10 @@ describe("TrustTierLabel (Phase 17 / DESIGN-01 outline pill)", () => {
       <TrustTierLabel trustTier="csv_uploaded" />,
     );
     const el = getByTestId("trust-tier-label");
-    expect(el.textContent).toBe("CSV uploaded — verification pending");
+    expect(el.textContent).toBe("CSV uploaded, not verified");
     expect(el.style.backgroundColor).toBe("rgb(255, 255, 255)");
     expect(el.style.color).toBe("rgb(74, 85, 104)");
     expect(el.style.borderColor).toBe("rgb(74, 85, 104)");
-  });
-
-  it("renders the self_reported warning amber outline pill (#B45309 on white)", () => {
-    const { getByTestId } = render(
-      <TrustTierLabel trustTier="self_reported" />,
-    );
-    const el = getByTestId("trust-tier-label");
-    expect(el.textContent).toBe("Self-reported");
-    expect(el.style.backgroundColor).toBe("rgb(255, 255, 255)");
-    expect(el.style.color).toBe("rgb(180, 83, 9)");
-    expect(el.style.borderColor).toBe("rgb(180, 83, 9)");
   });
 
   it("renders the composite provenance pill (#1A1A2E outline on white, CONSTIT-02)", () => {
@@ -149,7 +137,7 @@ describe("TrustTierLabel (Phase 17 / DESIGN-01 outline pill)", () => {
   });
 
   it("preserves CSV_UPLOADED_LABEL named export equal to the Phase 15 verbatim string", () => {
-    expect(CSV_UPLOADED_LABEL).toBe("CSV uploaded — verification pending");
+    expect(CSV_UPLOADED_LABEL).toBe("CSV uploaded, not verified");
   });
 
   it("CSV_UPLOADED_LABEL stays in sync with TRUST_TIER_TOKENS.csv_uploaded.label", () => {

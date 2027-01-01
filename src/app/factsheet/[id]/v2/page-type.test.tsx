@@ -70,6 +70,19 @@ describe("data notes", () => {
     expect(screen.getByText("Returns are added up, not compounded, and shown in percent")).toBeTruthy();
   });
 
+  it("names a record joined from several keys as a composite, in the header and in Terms", () => {
+    const joined = payload({ trustTier: null, dataQuality: { composite: true } });
+    const { container } = render(<FactsheetView payload={joined} />);
+    expect(container.querySelector('header [data-testid="trust-tier-label"]')?.textContent).toBe("Composite");
+    cleanup();
+    render(
+      <FactsheetProvider payload={joined} persist={false}>
+        <TermsPanel />
+      </FactsheetProvider>,
+    );
+    expect(screen.getByText("Data source").nextElementSibling!.textContent).toBe("Composite");
+  });
+
   it("takes no room when there is nothing to note", () => {
     render(<FactsheetView payload={payload({ tradesFetchedAt: null })} />);
     const notes = screen.getByTestId("data-notes");

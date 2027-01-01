@@ -234,18 +234,20 @@ describe("the STATUS group (199-14 task 2)", () => {
 });
 
 describe("the TAGS group (199-14 task 2)", () => {
-  it("ownership terms are OwnershipTag's own labels, then the verified check and the compact BTC chip", () => {
+  it("ownership terms are OwnershipTag's own labels, then the sources and the compact BTC chip", () => {
     const { container } = render(<StrategiesLegend />);
     const entries = groupEntries(container, "Tags");
     expect(entries.map((e) => e.term).slice(0, 2)).toEqual(Object.values(OWNERSHIP_LABELS));
     expect(entries.map((e) => e.term).slice(0, 2)).toEqual(["Own capital", "Team review"]);
-    expect(entries.length).toBe(4);
+    expect(entries.length).toBe(6);
+    expect(entries.map((e) => e.term).slice(2, 5)).toEqual(["API verified", "CSV uploaded, not verified", "Composite"]);
+    expect(entries[4].definition).toBe("The record is joined from several exchange keys.");
     expect(entries[2].dt.querySelector('[title="Verified via exchange API"]')).toBeTruthy();
     expect(entries[2].definition).toBe(
-      "Verified via exchange API: the data comes from a read-only exchange key.",
+      "The data comes from a read-only exchange key.",
     );
-    expect(entries[3].dt.querySelector("[data-returns-unit]")?.getAttribute("data-returns-unit")).toBe("BTC");
-    expect(entries[3].definition).toBe("Returns are measured in BTC, not USD.");
+    expect(entries[5].dt.querySelector("[data-returns-unit]")?.getAttribute("data-returns-unit")).toBe("BTC");
+    expect(entries[5].definition).toBe("Returns are measured in BTC, not USD.");
     expect(entries[0].definition).toBe(
       "You marked this strategy as your own capital. Only these strategies can take an allocation.",
     );

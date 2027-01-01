@@ -1552,7 +1552,7 @@ describe("StrategyTable — native-unit chip (164.6.6.2.1 D-05)", () => {
     // (The status line below the badge row carries a clock-dependent
     // "Synced Nd ago", so only the two structural rows are pinned.)
     expect((nameCell.firstElementChild as HTMLElement).outerHTML).toBe(
-      '<div class="flex items-center gap-1.5"><a class="font-medium text-text-primary hover:text-accent transition-colors" href="/factsheet/11111111-0000-4000-8000-000000000001?from=discovery&amp;cat=crypto-sma"><div class="contents"><span class="whitespace-nowrap">Alpha</span> <span class="whitespace-nowrap">Stellar</span></div></a></div>',
+      '<div class="flex flex-wrap items-center gap-x-2.5"><a class="font-medium text-text-primary hover:text-accent transition-colors" href="/factsheet/11111111-0000-4000-8000-000000000001?from=discovery&amp;cat=crypto-sma"><div class="contents"><span class="whitespace-nowrap">Alpha</span> <span class="whitespace-nowrap">Stellar</span></div></a><span class="inline-flex items-center gap-1.5 whitespace-nowrap text-caption text-text-secondary">Source unavailable</span></div>',
     );
     expect(badgeRow.outerHTML).toBe(
       '<div class="flex flex-wrap gap-1"><span class="inline-flex items-center rounded-sm px-2 py-0.5 text-fixed-11 font-medium uppercase tracking-wide bg-badge-directional/10 text-badge-directional whitespace-nowrap">Long-Only</span></div>',
@@ -1585,9 +1585,53 @@ describe("StrategyTable - Verified check follows the public trust signal (Phase 
     expect(container.querySelector(CHECK)).not.toBeNull();
   });
 
-  it("keeps the check for an owner row carrying api_key_id and no trust_tier (getMyStrategies: unpublished, so the published-gated RPC returns no tier)", () => {
+  it("a linked key alone is no proof: no check, and the row says that the source is unavailable", () => {
     const { container } = renderRow({ api_key_id: "key-1" });
-    expect(container.querySelector(CHECK)).not.toBeNull();
+    expect(container.querySelector(CHECK)).toBeNull();
+    expect(container.querySelector("tbody")!.textContent).toContain("Source unavailable");
+  });
+
+  it.each([
+    ["api_verified", "API verified"],
+    ["csv_uploaded", "CSV uploaded, not verified"],
+  ] as const)("a %s row says so in words", (tier, words) => {
+    const { container } = renderRow({ trust_tier: tier }, true);
+    expect(container.querySelector("tbody")!.textContent).toContain(words);
+  });
+
+  it("an own record joined from several keys says Composite, without the check; a stored tier still wins", () => {
+    const own = (trust_tier: Strategy["trust_tier"]) =>
+      render(
+        <StrategyTable
+          strategies={[
+            { ...makeStrategy({ id: STRATEGY_ID_A, name: "Alpha Stellar", status: "private", trust_tier }),
+              analytics: makeAnalytics({ is_composite: true }) } as StrategyWithAnalytics,
+          ]}
+          categorySlug="crypto-sma"
+          visibility="owner-all-statuses"
+        />,
+      ).container.querySelector("tbody")!;
+    const joined = own(null);
+    expect(joined.textContent).toContain("Composite");
+    expect(joined.textContent).not.toMatch(/Source unavailable|API verified/);
+    expect(joined.querySelector(CHECK)).toBeNull();
+    expect(own("csv_uploaded").textContent).toContain("CSV uploaded, not verified");
+  });
+
+  it("an own row without figures claims no verification yet, and keeps the CSV caveat", () => {
+    const own = (trust_tier: Strategy["trust_tier"]) =>
+      render(
+        <StrategyTable
+          strategies={[
+            { ...makeStrategy({ id: STRATEGY_ID_A, name: "Alpha Stellar", status: "draft", trust_tier }),
+              analytics: makeAnalytics({ computation_status: "pending" }) } as StrategyWithAnalytics,
+          ]}
+          categorySlug="crypto-sma"
+          visibility="owner-all-statuses"
+        />,
+      ).container.querySelector("tbody")!;
+    expect(own("api_verified").textContent).not.toMatch(/API verified|Source unavailable/);
+    expect(own("csv_uploaded").textContent).toContain("CSV uploaded, not verified");
   });
 
   it("shows no check for a row with neither a verified tier nor a key", () => {

@@ -9,7 +9,7 @@ import { FactsheetBody } from "./FactsheetView";
  * Phase 170.2 (PROBEFIXES) SC-4, D-09 — the masthead venue label.
  *
  * THE REQUIREMENT: a CSV-ingested strategy with a declared venue shows
- * `{venue} · self-reported` in the factsheet masthead; one with no declared
+ * `{venue} · stated by the manager` in the factsheet masthead; one with no declared
  * venue shows no venue label (Phase 170 copy row, 169-routed (b)).
  *
  * WHY the fixtures are PROD-shaped. The marker is `strategies.source = 'csv'`,
@@ -54,8 +54,6 @@ Object.defineProperty(window, "localStorage", {
   configurable: true,
 });
 
-const PILL_TITLE_WITH_LABEL =
-  "These fields (leverage, markets) are author-declared and have not been verified by Quantalyze";
 const PILL_TITLE_UNCHANGED =
   "These fields (exchanges, leverage, markets) are author-declared and have not been verified by Quantalyze";
 
@@ -131,7 +129,7 @@ function pill(header: HTMLElement): HTMLElement | null {
 }
 
 describe("SC-4 — masthead venue label (UI-SPEC M-1 to M-7)", () => {
-  it("PROD-shaped csv strategy with a declared venue: exactly one label, 'Binance · self-reported', venue not repeated in the chip line", () => {
+  it("PROD-shaped csv strategy with a declared venue: exactly one label, 'Binance · stated by the manager', venue not repeated in the chip line", () => {
     const payload = payloadFor({
       source: "csv",
       ingestSource: "api", // what PROD reads for a csv strategy (daily_returns is NULL)
@@ -144,7 +142,7 @@ describe("SC-4 — masthead venue label (UI-SPEC M-1 to M-7)", () => {
     const labels = header.querySelectorAll('[data-testid="masthead-venue-label"]');
     expect(labels).toHaveLength(1);
     // U+00B7 between two single spaces, one text node.
-    expect(labels[0].textContent).toBe("Binance · self-reported");
+    expect(labels[0].textContent).toBe("Binance · stated by the manager");
     expect(labels[0].childNodes).toHaveLength(1);
     const chips = chipLine(header);
     // The venue was the only declared chip: the chip line is omitted, not '—'.
@@ -163,7 +161,7 @@ describe("SC-4 — masthead venue label (UI-SPEC M-1 to M-7)", () => {
       payloadFor({ source: "csv", exchanges: ["Binance", "OKX"], trustTier: "csv_uploaded" }),
     );
     expect(header.querySelector('[data-testid="masthead-venue-label"]')?.textContent).toBe(
-      "Binance, OKX · self-reported",
+      "Binance, OKX · stated by the manager",
     );
   });
 
@@ -172,26 +170,25 @@ describe("SC-4 — masthead venue label (UI-SPEC M-1 to M-7)", () => {
       payloadFor({ source: "csv", exchanges: ["coinbase"], trustTier: "csv_uploaded" }),
     );
     expect(header.querySelector('[data-testid="masthead-venue-label"]')?.textContent).toBe(
-      "coinbase · self-reported",
+      "coinbase · stated by the manager",
     );
   });
 
   it("source 'csv' with no declared venue: no label and no em-dash standing in for it (M-4)", () => {
     const header = renderHeader(payloadFor({ source: "csv", exchanges: [], trustTier: "csv_uploaded" }));
     expect(header.querySelector('[data-testid="masthead-venue-label"]')).toBeNull();
-    expect(header.textContent).not.toContain("self-reported ·");
+    expect(header.textContent).not.toContain("stated by the manager ·");
     // The chip line keeps today's em-dash for an empty chip list (it is not the label's stand-in).
     expect(chipLine(header)?.textContent).toBe("—");
   });
 
-  it("a wizard/API strategy (no source) with a venue: no label, chip line keeps the venue, the source label alone says self-reported", () => {
+  it("a wizard/API strategy (no source) with a venue: no label, and the chip line keeps the venue", () => {
     const header = renderHeader(
-      payloadFor({ source: "wizard", exchanges: ["Binance"], trustTier: "self_reported" }),
+      payloadFor({ source: "wizard", exchanges: ["Binance"], trustTier: null }),
     );
     expect(header.querySelector('[data-testid="masthead-venue-label"]')).toBeNull();
     expect(chipLine(header)?.textContent).toContain("Binance");
     expect(pill(header)).toBeNull();
-    expect(header.textContent?.match(/self-reported/gi)).toHaveLength(1);
   });
 
   it("a composite (ingestSource 'csv', no source) renders no label; chip line and pill unchanged", () => {
@@ -214,7 +211,7 @@ describe("SC-4 — masthead venue label (UI-SPEC M-1 to M-7)", () => {
     expect(pill(header)).toBeNull();
   });
 
-  it("label + other declared chips: the pill renders with the title that drops 'exchanges' (M-6b)", () => {
+  it("label + other declared chips: one tag says it for the venue and the chips together", () => {
     const header = renderHeader(
       payloadFor({
         source: "csv",
@@ -225,14 +222,15 @@ describe("SC-4 — masthead venue label (UI-SPEC M-1 to M-7)", () => {
       }),
     );
     expect(header.querySelector('[data-testid="masthead-venue-label"]')?.textContent).toBe(
-      "Binance · self-reported",
+      "Binance",
     );
     const chips = chipLine(header);
     expect(chips?.textContent).toBe("crypto · leverage 2x");
     expect(chips?.textContent).not.toContain("Binance");
+    expect(header.textContent?.match(/stated by the manager/g)).toHaveLength(1);
     const p = pill(header);
     expect(p).not.toBeNull();
-    expect(p!.getAttribute("title")).toBe(PILL_TITLE_WITH_LABEL);
+    expect(p!.getAttribute("title")).toBe(PILL_TITLE_UNCHANGED);
   });
 
   it("the label sits in the tier row, after the tier label and before the chip line, in the chip line's ink (M-1, M-7)", () => {

@@ -248,40 +248,6 @@ describe("FINDING-1: empty-array dailyRaw classified as csv not api", () => {
 });
 
 // ---------------------------------------------------------------------------
-// FINDING-3 (b06-silentfailure) — trustTier=null must NOT be isSelfReported
-// A null trust tier means UNVERIFIED, not "self_reported" or "csv_uploaded".
-// ---------------------------------------------------------------------------
-describe("FINDING-3: isSelfReported logic excludes trustTier=null", () => {
-  type TrustTier = "api_verified" | "csv_uploaded" | "self_reported" | null;
-
-  const isSelfReported = (trustTier: TrustTier): boolean =>
-    trustTier === "csv_uploaded" || trustTier === "self_reported";
-
-  const isSelfReportedBuggy = (trustTier: TrustTier): boolean =>
-    trustTier !== "api_verified";
-
-  it("old logic: null → true (the bug — null was treated as self-reported)", () => {
-    expect(isSelfReportedBuggy(null)).toBe(true); // bug
-  });
-
-  it("fixed logic: null → false (unverified, not self-reported)", () => {
-    expect(isSelfReported(null)).toBe(false);
-  });
-
-  it("fixed logic: self_reported → true", () => {
-    expect(isSelfReported("self_reported")).toBe(true);
-  });
-
-  it("fixed logic: csv_uploaded → true", () => {
-    expect(isSelfReported("csv_uploaded")).toBe(true);
-  });
-
-  it("fixed logic: api_verified → false", () => {
-    expect(isSelfReported("api_verified")).toBe(false);
-  });
-});
-
-// ---------------------------------------------------------------------------
 // FINDING-5 (b06-silentfailure) — computedAt missing should not fall back to now()
 // The epoch sentinel renders as "old" not "fresh" in FreshnessChip.
 // ---------------------------------------------------------------------------

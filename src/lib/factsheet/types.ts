@@ -10,6 +10,7 @@
 import type { GuardReason } from "./headline-basis";
 import type { FigureRecord, RollingVerdict } from "@/lib/figure-gate";
 import type { PercentileMap } from "@/lib/percentile-core";
+import type { TrustTier } from "@/lib/design-tokens/trust-tier";
 import type { ReconstructedRange } from "./trade-fetch-provenance";
 import type { UnitSegmentsView, UnitSwitchView } from "./unit-segments";
 
@@ -522,7 +523,7 @@ export type QuantilePayload = {
 };
 
 /** Trust-tier from strategy_verifications — drives the verification badge. */
-export type TrustTierKind = "api_verified" | "csv_uploaded" | "self_reported";
+export type TrustTierKind = TrustTier;
 
 /**
  * Ingest source discriminator — whether the strategy's daily-return series

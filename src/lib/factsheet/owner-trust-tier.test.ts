@@ -5,7 +5,7 @@ import type { Database } from "@/lib/database.types";
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
 
-import { readOwnerTrustTier } from "./owner-trust-tier";
+import { readOwnerTrustTier, readOwnerTrustTiers } from "./owner-trust-tier";
 import { captureToSentry } from "@/lib/sentry-capture";
 
 /**
@@ -27,6 +27,10 @@ function fakeClient(result: Result | Error) {
     },
     eq: (col: string, val: string) => {
       calls.push(["eq", col, val]);
+      return chain;
+    },
+    neq: (col: string, val: string) => {
+      calls.push(["neq", col, val]);
       return chain;
     },
     order: (col: string, opts: unknown) => {
@@ -57,7 +61,7 @@ beforeEach(() => {
 });
 
 describe("readOwnerTrustTier", () => {
-  it.each(["api_verified", "csv_uploaded", "self_reported"] as const)(
+  it.each(["api_verified", "csv_uploaded"] as const)(
     "a %s row gives that tier",
     async (tier) => {
       const { client } = fakeClient({ data: { trust_tier: tier }, error: null });
@@ -78,6 +82,8 @@ describe("readOwnerTrustTier", () => {
       ["from", "strategy_verifications"],
       ["select", "trust_tier, created_at"],
       ["eq", "strategy_id", STRATEGY_ID],
+      // A draft row exists before the key is checked, and stays when the key is refused.
+      ["neq", "status", "draft"],
       ["order", "created_at", { ascending: false }],
       ["limit", 1],
       ["maybeSingle"],
@@ -101,8 +107,48 @@ describe("readOwnerTrustTier", () => {
     expect(ctx).toEqual({ tags: { route: "factsheet/v2/page", stage: "owner-trust-tier" } });
   });
 
-  it("an unknown string is null: only the three literals reach the overlay", async () => {
-    const { client } = fakeClient({ data: { trust_tier: "gold_standard" }, error: null });
+  it.each(["gold_standard", "self_reported"])("%s proves neither source, so it is null", async (tier) => {
+    const { client } = fakeClient({ data: { trust_tier: tier }, error: null });
     expect(await readOwnerTrustTier(client, STRATEGY_ID)).toBeNull();
+  });
+});
+
+describe("readOwnerTrustTiers (the owner's own list)", () => {
+  function listClient(result: { data: unknown; error: unknown }) {
+    const chain = {
+      select: vi.fn(() => chain),
+      in: vi.fn(() => chain),
+      neq: vi.fn(() => chain),
+      order: vi.fn(() => chain),
+      limit: vi.fn(async () => result),
+    };
+    return { client: { from: () => chain } as never, chain };
+  }
+
+  it("takes the newest row of EACH strategy, and a strategy without a row proves nothing", async () => {
+    const { client, chain } = listClient({
+      data: [
+        { id: "key", strategy_verifications: [{ trust_tier: "api_verified" }] },
+        { id: "file", strategy_verifications: [{ trust_tier: "csv_uploaded" }] },
+        { id: "fresh-draft", strategy_verifications: [] },
+      ],
+      error: null,
+    });
+    expect([...(await readOwnerTrustTiers(client, ["key", "file", "fresh-draft"]))]).toEqual([
+      ["key", "api_verified"],
+      ["file", "csv_uploaded"],
+      ["fresh-draft", null],
+    ]);
+    // A key that was refused, or never checked, verified nothing.
+    expect(chain.neq).toHaveBeenCalledWith("strategy_verifications.status", "draft");
+    expect(chain.order).toHaveBeenCalledWith("created_at", { referencedTable: "strategy_verifications", ascending: false });
+    // Per strategy: a plain limit(1) would answer one strategy only.
+    expect(chain.limit).toHaveBeenCalledWith(1, { referencedTable: "strategy_verifications" });
+  });
+
+  it("a failed read is an empty map and reaches Sentry", async () => {
+    const { client } = listClient({ data: null, error: { code: "42501", message: "permission denied" } });
+    expect((await readOwnerTrustTiers(client, ["key"])).size).toBe(0);
+    expect(vi.mocked(captureToSentry)).toHaveBeenCalledTimes(1);
   });
 });

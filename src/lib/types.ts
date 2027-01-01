@@ -1,6 +1,7 @@
 import { z } from "zod";
 import type { AlertSeverity, DocType, SupportedExchange } from "./utils";
 import type { CapitalOwnership } from "./capital-ownership";
+import type { TrustTier } from "./design-tokens/trust-tier";
 import type { FigureRecord, FigureState } from "./figure-gate";
 import {
   SIGNUP_ROLES,
@@ -210,7 +211,7 @@ export interface Strategy {
    * a strategy without any verification row has no trust tier.
    * Phase 17 / DESIGN-01 polishes the visual; the data wiring is final here.
    */
-  trust_tier?: "api_verified" | "csv_uploaded" | "self_reported" | null;
+  trust_tier?: TrustTier | null;
   /**
    * Phase 150 / OWN-03 — whose capital is in this key. THREE display states:
    * `"own_capital"` (accent tag, the only allocatable mark), `"team_review"`
@@ -504,6 +505,14 @@ export interface StrategyAnalytics {
    * flags and drops `mtm_gated_reason` with them. An evidence INPUT, deleted by `shapeRowAnalytics`.
    */
   last_success_mtm_gated_reason?: string | null;
+  /**
+   * NOT columns. `data_quality_flags.composite` as the ranked list projects it, and its twin from
+   * the last success. Evidence INPUTS, deleted by `shapeRowAnalytics`, which sets `is_composite`
+   * on a joined record and leaves it absent on every other row.
+   */
+  composite?: string | null;
+  last_success_composite?: string | null;
+  is_composite?: true;
   /**
    * Phase 252 — NOT a column. Set ONLY by `shapeRowAnalytics` on a row it blanked for the options-book
    * withhold: the row's stored figures are measured on the cash wallet, which leaves out the market

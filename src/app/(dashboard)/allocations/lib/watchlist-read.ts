@@ -39,9 +39,10 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { Database } from "@/lib/database.types";
 import type { OptimizerSuggestion } from "@/components/portfolio/PortfolioOptimizer";
-import type { TrustTier } from "@/lib/design-tokens/trust-tier";
+import { asTrustTier, sourceTier, type ProvenanceTier } from "@/lib/design-tokens/trust-tier";
 import { readPublicVerificationSignals } from "@/lib/queries";
 import { withPublishedOnly } from "@/lib/visibility";
+import { extractAnalytics } from "@/lib/utils";
 
 /** Mirror of PortfolioOptimizer's internal (unexported) ComputationStatus. */
 type ComputationStatus = "pending" | "computing" | "complete" | "failed" | null;
@@ -52,8 +53,8 @@ type SupabaseUserClient = SupabaseClient<Database>;
 export interface FavoriteRow {
   strategy_id: string;
   name: string;
-  /** Latest verification tier, or null if the strategy is unverified. */
-  trust_tier: TrustTier | null;
+  /** Latest verification tier, "composite" for a joined record without one, or null. */
+  trust_tier: ProvenanceTier | null;
   /** When the allocator favorited it (user_favorites.created_at). */
   created_at: string;
 }
@@ -79,6 +80,7 @@ interface FavoriteJoinRow {
   created_at: string;
   strategies: {
     name: string;
+    strategy_analytics?: unknown;
   } | null;
 }
 
@@ -104,7 +106,9 @@ export async function getFavoritesWithStrategies(
 ): Promise<FavoriteRow[]> {
   const { data, error } = await supabase
     .from("user_favorites")
-    .select(`strategy_id, created_at, strategies!inner (name)`)
+    .select(
+      `strategy_id, created_at, strategies!inner (name, strategy_analytics (composite:data_quality_flags->>composite))`,
+    )
     .eq("user_id", userId)
     .order("created_at", { ascending: false });
 
@@ -127,7 +131,10 @@ export async function getFavoritesWithStrategies(
   return present.map((r) => ({
     strategy_id: r.strategy_id,
     name: r.strategies.name,
-    trust_tier: (signals.get(r.strategy_id)?.trust_tier ?? null) as TrustTier | null,
+    trust_tier: sourceTier(
+      asTrustTier(signals.get(r.strategy_id)?.trust_tier),
+      extractAnalytics(r.strategies.strategy_analytics)?.composite === "true",
+    ),
     created_at: r.created_at,
   }));
 }

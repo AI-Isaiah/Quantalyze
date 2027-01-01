@@ -232,6 +232,27 @@ describe("getFavoritesWithStrategies", () => {
     const rows = await getFavoritesWithStrategies(client, USER);
     expect(rows[0].trust_tier).toBeNull();
   });
+
+  it("names a composite without a signal, and lets a stored tier win", async () => {
+    trustSignals.set("s-4", { trust_tier: "csv_uploaded", status: "active" });
+    const composite = (strategy_id: string, created_at: string) => {
+      const r = favoriteRow({ strategy_id, created_at, name: strategy_id });
+      return { ...r, strategies: { ...r.strategies, strategy_analytics: { composite: "true" } } };
+    };
+    const captures = { selects: [] as string[] };
+    const client = makeClient(
+      {
+        user_favorites: {
+          data: [composite("s-3", "2026-06-03T00:00:00Z"), composite("s-4", "2026-06-02T00:00:00Z")],
+          error: null,
+        },
+      },
+      captures,
+    );
+    const rows = await getFavoritesWithStrategies(client, USER);
+    expect(rows.map((r) => r.trust_tier)).toEqual(["composite", "csv_uploaded"]);
+    expect(captures.selects[0]).toContain("composite:data_quality_flags->>composite");
+  });
 });
 
 describe("getOptimizerPrefetch", () => {

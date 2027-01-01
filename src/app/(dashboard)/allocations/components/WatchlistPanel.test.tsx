@@ -7,7 +7,7 @@
  *   - Dense table rows: name link + TrustTierLabel + favorited date + a
  *     "Suggested" chip iff the id is in the current optimizer suggestions.
  *   - Sort recency (default) / Name A–Z; NO score sort.
- *   - Group None (default) / Verification tier (real trust_tier only).
+ *   - Group None (default) / Source (real trust_tier only).
  *   - Bulk remove issues ONE idempotent PUT {action:'remove'} PER selected id
  *     (call-site wiring proof), with per-row ROLLBACK on a partial failure and
  *     a role="status" announcement.
@@ -39,7 +39,7 @@ const FAVORITES: FavoriteRow[] = [
   {
     strategy_id: "bbbbbbbb-0000-0000-0000-000000000002",
     name: "Aurora Carry",
-    trust_tier: "self_reported",
+    trust_tier: "csv_uploaded",
     created_at: "2026-06-05T00:00:00Z",
   },
   {
@@ -138,11 +138,24 @@ describe("WatchlistPanel", () => {
     expect(namesAfter).toEqual(["Aurora Carry", "Meridian Vol", "Zephyr Momentum"]);
   });
 
-  it("Verification tier grouping shows real trust-tier group headers", () => {
+  it("Source grouping puts each row under its own source", () => {
     render(<WatchlistPanel favorites={FAVORITES} suggestedIds={[]} />);
-    fireEvent.click(screen.getByRole("button", { name: /Verification tier/i }));
-    // At least the api_verified + self_reported group headers appear.
-    expect(screen.getByRole("rowgroup", { name: /API verified/i })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Source/i }));
+    for (const [group, name] of [
+      ["API verified", "Zephyr Momentum"],
+      ["CSV uploaded, not verified", "Aurora Carry"],
+      ["Source unavailable", "Meridian Vol"],
+    ]) {
+      expect(screen.getByRole("rowgroup", { name: group }).textContent).toContain(name);
+    }
+  });
+
+  it("a composite without a tier is named so, alone and in the source groups", () => {
+    render(<WatchlistPanel favorites={[{ ...FAVORITES[2], trust_tier: "composite" }]} suggestedIds={[]} />);
+    expect(screen.getByRole("table").textContent).toContain("Composite");
+    expect(screen.getByRole("table").textContent).not.toContain("Source unavailable");
+    fireEvent.click(screen.getByRole("button", { name: /Source/i }));
+    expect(screen.getByRole("rowgroup", { name: "Composite" }).textContent).toContain("Meridian Vol");
   });
 
   it("bulk remove issues ONE PUT per selected id and announces success", async () => {

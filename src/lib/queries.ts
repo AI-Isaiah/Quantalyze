@@ -88,7 +88,6 @@ import {
   type KeyDataGapsInput,
 } from "@/app/(dashboard)/allocations/lib/key-data-gaps";
 import type {
-  Strategy,
   OwnerStrategy,
   PublicStrategy,
   StrategyAnalytics,
@@ -112,6 +111,7 @@ import {
 } from "./latest-holdings-per-key";
 import { getOwnPreferences, type AllocatorOwnPreferences } from "./preferences";
 import { displayStrategyName } from "@/lib/strategy-display";
+import { asTrustTier } from "@/lib/design-tokens/trust-tier";
 import { captureToSentry } from "@/lib/sentry-capture";
 import {
   KEY_OMISSIONS_FIELD,
@@ -747,9 +747,13 @@ export const COMPARE_ANALYTICS_COLUMNS =
  * Phase 302 plan 04 - `last_stated_day` and its `last_success_` twin are the LAST element of the
  * stored `tiny_base_days` list (written in ascending order), one `->>` day scalar each: the list
  * never crosses. They feed `covered_through` and `shapeStoredAnalytics` deletes both.
+ *
+ * `composite` and its `last_success_` twin are the boolean flag as `->>` text ("true"), so a row
+ * without a trust tier can name its source. They feed `is_composite`; `shapeStoredAnalytics`
+ * deletes both.
  */
 export const CATEGORY_RANKING_ANALYTICS_COLUMNS =
-  "computed_at, computation_status, cumulative_return, cagr, sharpe, sortino, calmar, max_drawdown, volatility, six_month_return, sparkline_returns, sparkline_drawdown, three_month:metrics_json->three_month, series_end:returns_series->-1->>date, series_start:returns_series->0->>date, headline_since:data_quality_flags->>headline_since, record_observations:metrics_json->record_observations, native_unit:data_quality_flags->>native_unit, cumulative_method:data_quality_flags->>cumulative_method, last_success_cumulative_method:data_quality_flags->last_success_snapshot->flags->>cumulative_method, last_success_computed_at:data_quality_flags->last_success_snapshot->>computed_at, last_success_native_unit:data_quality_flags->last_success_snapshot->flags->>native_unit, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason, unit_switch_coin:data_quality_flags->unit_switch->>coin, unit_switch_last_usd_day:data_quality_flags->unit_switch->>last_usd_day, unit_switch_first_coin_day:data_quality_flags->unit_switch->>first_coin_return_day, last_success_unit_switch_coin:data_quality_flags->last_success_snapshot->flags->unit_switch->>coin, last_success_unit_switch_last_usd_day:data_quality_flags->last_success_snapshot->flags->unit_switch->>last_usd_day, last_success_unit_switch_first_coin_day:data_quality_flags->last_success_snapshot->flags->unit_switch->>first_coin_return_day, last_stated_day:data_quality_flags->tiny_base_days->>-1, last_success_last_stated_day:data_quality_flags->last_success_snapshot->flags->tiny_base_days->>-1, trades_fetched_at";
+  "computed_at, computation_status, cumulative_return, cagr, sharpe, sortino, calmar, max_drawdown, volatility, six_month_return, sparkline_returns, sparkline_drawdown, three_month:metrics_json->three_month, series_end:returns_series->-1->>date, series_start:returns_series->0->>date, headline_since:data_quality_flags->>headline_since, record_observations:metrics_json->record_observations, native_unit:data_quality_flags->>native_unit, cumulative_method:data_quality_flags->>cumulative_method, last_success_cumulative_method:data_quality_flags->last_success_snapshot->flags->>cumulative_method, last_success_computed_at:data_quality_flags->last_success_snapshot->>computed_at, last_success_native_unit:data_quality_flags->last_success_snapshot->flags->>native_unit, mtm_gated_reason:data_quality_flags->>mtm_gated_reason, last_success_mtm_gated_reason:data_quality_flags->last_success_snapshot->flags->>mtm_gated_reason, unit_switch_coin:data_quality_flags->unit_switch->>coin, unit_switch_last_usd_day:data_quality_flags->unit_switch->>last_usd_day, unit_switch_first_coin_day:data_quality_flags->unit_switch->>first_coin_return_day, last_success_unit_switch_coin:data_quality_flags->last_success_snapshot->flags->unit_switch->>coin, last_success_unit_switch_last_usd_day:data_quality_flags->last_success_snapshot->flags->unit_switch->>last_usd_day, last_success_unit_switch_first_coin_day:data_quality_flags->last_success_snapshot->flags->unit_switch->>first_coin_return_day, last_stated_day:data_quality_flags->tiny_base_days->>-1, last_success_last_stated_day:data_quality_flags->last_success_snapshot->flags->tiny_base_days->>-1, trades_fetched_at, composite:data_quality_flags->>composite, last_success_composite:data_quality_flags->last_success_snapshot->flags->>composite";
 
 /**
  * Phase 170.6.1.1 (ANONKEYID) review round 1 (WR-01, SFH-1, SFH-2). The three
@@ -942,7 +946,7 @@ async function shapeRankingRows(
     const a = extractAnalytics(s.strategy_analytics);
     return {
       ...strat,
-      trust_tier: (signals.get(strat.id)?.trust_tier ?? null) as Strategy["trust_tier"],
+      trust_tier: asTrustTier(signals.get(strat.id)?.trust_tier),
       analytics: shapeRowAnalytics(a, s.id),
       analyticsPresent: a !== null,
     };
@@ -1116,7 +1120,8 @@ type ListFlagKey =
   | "unit_switch_coin"
   | "unit_switch_last_usd_day"
   | "unit_switch_first_coin_day"
-  | "last_stated_day";
+  | "last_stated_day"
+  | "composite";
 
 /**
  * Phase 256 plan 08 - where each `unit_switch_*` alias lives inside a flags blob: one level down,
@@ -1136,6 +1141,12 @@ function readListFlagFromBlob(flags: Record<string, unknown> | null | undefined,
   }
   if (key === "last_stated_day") return readTinyBaseDays(flags?.[TINY_BASE_DAYS_FLAG]).at(-1);
   return flags?.[key];
+}
+
+/** `is_composite` on a joined record, nothing on any other row. The alias is text, the blob a boolean. */
+function compositeMark(a: StrategyAnalytics): { is_composite?: true } {
+  const flag = effectiveListFlag(a, "composite");
+  return flag === true || flag === "true" ? { is_composite: true } : {};
 }
 
 function effectiveListFlag(
@@ -1251,7 +1262,9 @@ function shapeStoredAnalytics(a: StrategyAnalytics): StrategyAnalytics {
   // shaper runs; neither leaves queries.ts, so a non-flagged row is shaped as it always was.
   delete out.mtm_gated_reason;
   delete out.last_success_mtm_gated_reason;
-  return out;
+  delete out.composite;
+  delete out.last_success_composite;
+  return Object.assign(out, compositeMark(a));
 }
 
 export function shapeRowAnalytics(
@@ -1278,6 +1291,7 @@ export function shapeRowAnalytics(
       computation_status: a.computation_status,
       trades_fetched_at: a.trades_fetched_at ?? null,
       headline_withheld_cause: OPTIONS_CASH_WALLET_CAUSE,
+      ...compositeMark(a),
     };
   }
 
@@ -1337,6 +1351,7 @@ export function shapeRowAnalytics(
     strategy_id: strategyId,
     computation_status: a.computation_status,
     trades_fetched_at: a.trades_fetched_at ?? null,
+    ...compositeMark(a),
   };
 }
 

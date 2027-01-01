@@ -1,15 +1,15 @@
 import { cn } from "@/lib/utils";
+import type { TrustTier } from "@/lib/design-tokens/trust-tier";
 
 const PLATFORM_NAME = process.env.NEXT_PUBLIC_PLATFORM_NAME ?? "Quantalyze";
 
 type DisclaimerVariant = "footer" | "strategy" | "factsheet" | "custody" | "strategy-page";
 
 /**
- * Subset of `Strategy.trust_tier` accepted here. `null`/`undefined` is treated
- * the same as `self_reported` so the disclaimer never invents an "exchange API"
- * claim for a strategy that hasn't been verified that way.
+ * `null`/`undefined` (no source on record) gets its own sentence, so the disclaimer never invents
+ * an "exchange API" claim for a strategy that hasn't been verified that way.
  */
-type DisclaimerTrustTier = "api_verified" | "csv_uploaded" | "self_reported" | null | undefined;
+type DisclaimerTrustTier = TrustTier | null | undefined;
 
 interface DisclaimerProps {
   variant?: DisclaimerVariant;
@@ -37,14 +37,15 @@ const CUSTODY_TEXT = `Strategy monitored via read-only exchange API. ${CUSTODY_C
 const FACTSHEET_PREAMBLE =
   "This document is for informational purposes only and does not constitute financial advice, an offer to sell, or a solicitation to buy any securities or investment products. Past performance does not guarantee future results. Cryptocurrency trading involves substantial risk of total loss.";
 
-const PROVENANCE: Record<NonNullable<DisclaimerTrustTier>, string> = {
+const PROVENANCE: Record<TrustTier, string> = {
   api_verified: `Data verified from exchange API. ${PLATFORM_NAME} does not independently audit trading strategies.`,
   csv_uploaded: `Performance data uploaded by the manager as a daily-return series and not independently verified by ${PLATFORM_NAME} or by an exchange API.`,
-  self_reported: `Performance data is self-reported by the manager and not independently verified by ${PLATFORM_NAME}.`,
 };
 
+const NO_SOURCE = `The source of this performance data is not available, and ${PLATFORM_NAME} has not independently verified it.`;
+
 function provenanceFor(tier: DisclaimerTrustTier): string {
-  return PROVENANCE[tier ?? "self_reported"];
+  return tier ? PROVENANCE[tier] : NO_SOURCE;
 }
 
 export function Disclaimer({ variant = "footer", trustTier, className }: DisclaimerProps) {
@@ -67,8 +68,8 @@ export function Disclaimer({ variant = "footer", trustTier, className }: Disclai
       // provenance -> general risk, each sentence once. FOOTER_TEXT already
       // carries the "Past performance" statement, so the `strategy` variant's
       // duplicate suffix is not repeated. The exchange-API monitoring sentence
-      // is only true of api_verified data, so every other tier (csv_uploaded,
-      // self_reported, missing) carries the custody text without it.
+      // is only true of api_verified data, so every other record (csv_uploaded
+      // or no source) carries the custody text without it.
       text = `${trustTier === "api_verified" ? CUSTODY_TEXT : CUSTODY_CORE} ${provenanceFor(trustTier)} ${FOOTER_TEXT}`;
       break;
   }

@@ -24,6 +24,7 @@ import {
   formatIsoDate,
 } from "../trade-fetch-lines";
 import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
+import { sourceTier } from "@/lib/design-tokens/trust-tier";
 import { ContactPointerText } from "@/components/contact/ContactPointerText";
 import { contactHref } from "@/lib/contact";
 import { OwnershipTag } from "@/components/strategy/OwnershipTag";
@@ -1732,19 +1733,13 @@ function FactsheetHeader({
   if (exchanges && !venueLabel) chips.push(exchanges);
   if (leverage) chips.push(`leverage ${leverage}`);
 
-  // Only api_verified strategies have AUM/capacity/leverage/exchanges
-  // confirmed by platform data. For csv_uploaded and self_reported tiers the
-  // values are author-declared free-text — surface a "self-reported" qualifier
-  // beside the chip line and the AUM/capacity chip so readers aren't misled
-  // into treating them as verified facts. (NEW-C20-02)
-  //
-  // FINDING-3 (b06-silentfailure): trustTier=null means UNVERIFIED — the
-  // strategy has never been through any verification step. "Self-reported" is
-  // the specific trust-tier value "self_reported" or "csv_uploaded", meaning the
-  // author explicitly declared the values. A null strategy gets no qualifier
-  // (TrustTierLabel already handles the null case), not a false "self-reported".
-  const isSelfReported =
-    payload.trustTier === "csv_uploaded" || payload.trustTier === "self_reported";
+  // On a CSV record the AUM, capacity, leverage and exchanges are the manager's own
+  // words — say so beside the chip line and the AUM/capacity chip so readers aren't
+  // misled into treating them as verified facts. (NEW-C20-02) A record without a
+  // source gets no qualifier (FINDING-3, b06-silentfailure).
+  const statedByManager = payload.trustTier === "csv_uploaded";
+  // One tag for the venue and the chip line together; the venue says it itself only without the tag.
+  const managerTag = statedByManager && chips.length > 0;
 
   return (
     <header className="border-b border-text pb-6">
@@ -1768,13 +1763,13 @@ function FactsheetHeader({
             <h1 className={MASTHEAD_H1}>{payload.strategyName}</h1>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-2 sm:gap-3">
-            <TrustTierLabel trustTier={payload.trustTier} />
+            <TrustTierLabel trustTier={sourceTier(payload.trustTier, payload.dataQuality?.composite)} />
             {/* READ-ONLY here (D-09: the mark is SET from /my-strategies).
                 Absent prop or an unmarked row ⇒ zero nodes. */}
             <OwnershipTag mark={ownershipMark} />
             {venueLabel && (
               <span data-testid="masthead-venue-label" className="text-caption text-text-secondary">
-                {`${venueLabel} · self-reported`}
+                {managerTag ? venueLabel : `${venueLabel} · stated by the manager`}
               </span>
             )}
             {/* M-5: with the venue label present, an emptied chip line is omitted
@@ -1783,21 +1778,16 @@ function FactsheetHeader({
             {(chips.length > 0 || !venueLabel) && (
               <span className="text-caption text-text-secondary">{chips.length > 0 ? chips.join(" · ") : "—"}</span>
             )}
-            {/* The "Self-reported" source label already says it; a CSV record's label does not. */}
-            {payload.trustTier === "csv_uploaded" && chips.length > 0 && (
+            {managerTag && (
               <span
                 className="text-micro font-mono uppercase tracking-[0.14em] px-1.5 py-0.5 rounded-sm"
                 style={{
                   color: "var(--color-warning, #B45309)",
                   background: "color-mix(in srgb, var(--color-warning, #B45309) 12%, transparent)",
                 }}
-                title={
-                  venueLabel
-                    ? "These fields (leverage, markets) are author-declared and have not been verified by Quantalyze"
-                    : "These fields (exchanges, leverage, markets) are author-declared and have not been verified by Quantalyze"
-                }
+                title="These fields (exchanges, leverage, markets) are author-declared and have not been verified by Quantalyze"
               >
-                self-reported
+                stated by the manager
               </span>
             )}
           </div>
@@ -1838,7 +1828,7 @@ function FactsheetHeader({
             <CapacityChip
               aum={payload.aum}
               maxCapacity={payload.maxCapacity}
-              selfReported={isSelfReported}
+              statedByManager={statedByManager}
               unit={returnsUnit}
             />
           )}
@@ -2230,18 +2220,18 @@ function TradeFetchLine({
 /**
  * AUM + capacity utilization bar. Falls back to AUM-only when max_capacity
  * is not declared. Bar fills accent for healthy utilization, warning above 80%.
- * When selfReported=true (non-api_verified tier), labels the values as
+ * When statedByManager=true (non-api_verified tier), labels the values as
  * author-declared to prevent them from reading as verified figures. (NEW-C20-02)
  */
 function CapacityChip({
   aum,
   maxCapacity,
-  selfReported = false,
+  statedByManager = false,
   unit = null,
 }: {
   aum: number;
   maxCapacity: number | null;
-  selfReported?: boolean;
+  statedByManager?: boolean;
   /**
    * Phase 164.6.6.2 (D-21, UI-SPEC A12): the strategy's returns unit. `null` is
    * the USD family and keeps today's DOM exactly. With a unit the chip is an
@@ -2263,7 +2253,7 @@ function CapacityChip({
   return (
     <div className="min-w-[160px]">
       <p className="text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
-        AUM{selfReported && <span className="ml-1 normal-case" style={{ color: "var(--color-warning, #B45309)" }}>(self-reported)</span>}
+        AUM{statedByManager && <span className="ml-1 normal-case" style={{ color: "var(--color-warning, #B45309)" }}>(stated by the manager)</span>}
       </p>
       <p className="mt-1 text-small font-mono tabular-nums text-text-secondary">
         {nativeUnit ? "—" : formatUsdCompact(aum)}

@@ -831,10 +831,10 @@ export const LISTING_COST_SENTENCE =
 
 /**
  * S-SOURCE (Phase 314 D-02). The one sentence a public page uses to say where the figures come
- * from. The product accepts all three sources, so no public page may claim fewer.
+ * from. The product accepts both sources, so no public page may claim fewer.
  */
 export const SOURCE_SENTENCE =
-  "Each track record states its source: exchange API, CSV upload or self-reported.";
+  "Each track record states its source: exchange API or CSV upload.";
 
 /**
  * S-EXCH. The venues a manager can connect, derived from EXCHANGES so the

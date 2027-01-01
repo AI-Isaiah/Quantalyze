@@ -133,7 +133,10 @@ const BANNED = [
   "removes the key and the listing",
   "listing removal in a single transaction",
   "delete its strategy from your dashboard in one click",
-  // Phase 314 D-02: the product takes CSV uploads and self-reported records, so a public page
+  // Two sources only (founder, 2026-12-30).
+  "elf-reported",
+  "verification pending",
+  // Phase 314 D-02: the product takes CSV uploads, so a public page
   // that claims exchange data for everything contradicts the badge on the factsheet.
   "only platform",
   "No self-reporting",
