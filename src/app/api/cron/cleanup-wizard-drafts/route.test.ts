@@ -39,6 +39,9 @@ vi.mock("server-only", () => ({}));
 // 294 KEYREMOVAL: the recompute after a sweep has its own tests (recompose-swept-books.test.ts).
 const recompose = vi.hoisted(() => ({ recomposeSweptBooks: vi.fn(async () => {}) }));
 vi.mock("@/lib/recompose-swept-books", () => recompose);
+// The nightly repeat of finished erasures has its own tests (repeat-erasures.test.ts).
+const erasures = vi.hoisted(() => ({ repeatErasures: vi.fn(async () => true) }));
+vi.mock("@/lib/repeat-erasures", () => erasures);
 const sentry = vi.hoisted(() => ({ captureToSentry: vi.fn(async () => {}) }));
 vi.mock("@/lib/sentry-capture", () => sentry);
 
@@ -125,6 +128,7 @@ describe.each([
     recorders = makeRecorders();
     recompose.recomposeSweptBooks.mockClear();
     sentry.captureToSentry.mockClear();
+    erasures.repeatErasures.mockReset().mockResolvedValue(true);
     vi.resetModules();
     // Silence the route's bare console.error (Sentry-deferral pattern) plus the
     // success-path console.info/console.warn observability logs (96-FIX-1).
@@ -315,6 +319,42 @@ describe.each([
       expect.any(Error),
       expect.objectContaining({ level: "warning", extra: { deleted: 4, blocked: 0 } }),
     );
+  });
+
+  // --- The nightly repeat of finished erasures ------------------------------
+
+  // The two jobs share only the schedule: neither may stop the other, and Vercel alerts on a non-2xx only.
+  it("cleans the drafts first and answers 500 when the repeat of an erasure failed", async () => {
+    recorders.rpcResult = { data: [{ deleted_drafts: 3, swept_keys: 2 }], error: null };
+    erasures.repeatErasures.mockImplementation(async () => {
+      expect(recorders.rpcCalls.map((c) => c.fn)).toEqual(["cleanup_abandoned_wizard_drafts"]);
+      expect(recompose.recomposeSweptBooks).toHaveBeenCalledTimes(1);
+      return false;
+    });
+
+    const handler = await getHandler();
+    const res = await handler(makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }));
+
+    expect(erasures.repeatErasures).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Erasure repeat failed" });
+  });
+
+  it("repeats the erasures also when the draft cleanup failed, and keeps that failure's answer", async () => {
+    recorders.rpcResult = { data: null, error: { message: "boom" } };
+
+    const handler = await getHandler();
+    const res = await handler(makeReq({ authorization: `Bearer ${process.env.CRON_SECRET}` }));
+
+    expect(erasures.repeatErasures).toHaveBeenCalledTimes(1);
+    expect(res.status).toBe(500);
+    expect(await res.json()).toEqual({ error: "Cron cleanup failed" });
+  });
+
+  it("repeats no erasure without the cron secret", async () => {
+    const handler = await getHandler();
+    await handler(makeReq());
+    expect(erasures.repeatErasures).not.toHaveBeenCalled();
   });
 
   // --- Zero-work run ------------------------------------------------------
