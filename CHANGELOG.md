@@ -24,7 +24,7 @@ A track record comes from an exchange key or from a CSV, and every page now says
 - The database column still allows `self_reported`. It is read as no source.
 
 ### Tests
-- The list, card, watchlist, factsheet and share-card tests check the words for both sources, for a composite and for a missing source. `owner-trust-tier.test.ts` covers the owner read: newest row wins, a draft is skipped, and a failed read names no source.
+- The list, card, watchlist, factsheet and share-card tests check the words for both sources, for a composite and for a missing source. `owner-trust-tier.test.ts` covers the owner read: newest row wins, a draft is skipped, and a failed read names no source. The browser test of a downloaded chart (`factsheet-charts-width.spec.ts`) expects "Source unavailable" for its record without a source.
 
 ## [0.133.162.188] - 2027-01-01 — BASELINE: carried-migrations marker advanced for a data-only migration after the PROD apply of e02d1421, dump byte-equal
 
