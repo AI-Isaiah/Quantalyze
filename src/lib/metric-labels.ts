@@ -1,3 +1,5 @@
+import { TONE_CHIP } from "@/lib/design-tokens/tone";
+
 type QualLabel = { label: string; color: "positive" | "negative" | "warning" | "muted" };
 
 interface Threshold {
@@ -94,8 +96,8 @@ export function getMetricLabel(metricKey: string, value: number | null | undefin
 }
 
 export const LABEL_COLORS: Record<QualLabel["color"], string> = {
-  positive: "text-positive bg-positive/10",
-  negative: "text-negative bg-negative/10",
-  warning: "text-badge-market-neutral bg-badge-market-neutral/10",
+  positive: TONE_CHIP.positive,
+  negative: TONE_CHIP.negative,
+  warning: TONE_CHIP.warning,
   muted: "text-text-secondary bg-page",
 };

@@ -202,7 +202,7 @@ export function ForQuantsLeadsTable({
                       )}
                       {isStuckPendingNotify && (
                         <span
-                          className="inline-flex items-center rounded-md bg-warning/10 px-2 py-0.5 text-micro font-medium text-warning"
+                          className="inline-flex items-center rounded-md bg-warning/5 px-2 py-0.5 text-micro font-medium text-warning"
                           title={
                             lead.notify_error
                               ? `Founder notify failed: ${lead.notify_error}`
@@ -213,7 +213,7 @@ export function ForQuantsLeadsTable({
                         </span>
                       )}
                       {isProcessed && (
-                        <span className="inline-flex items-center rounded-md bg-positive/10 px-2 py-0.5 text-micro font-medium text-positive">
+                        <span className="inline-flex items-center rounded-md bg-positive/5 px-2 py-0.5 text-micro font-medium text-positive">
                           processed
                         </span>
                       )}

@@ -80,7 +80,7 @@ export function AllocatedForm({
           required
           value={percent}
           onChange={(e) => setPercent(e.target.value)}
-          className="font-metric w-24 rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50 focus-visible:border-border-focus"
+          className="font-metric w-24 rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent focus-visible:border-border-focus"
           aria-label="Percent allocated"
         />
       </label>
@@ -91,7 +91,7 @@ export function AllocatedForm({
           required
           value={allocatedAt}
           onChange={(e) => setAllocatedAt(e.target.value)}
-          className="font-metric rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50 focus-visible:border-border-focus"
+          className="font-metric rounded border border-border bg-surface px-2 py-1.5 text-sm tabular-nums text-text-primary focus:outline-none focus:ring-2 focus:ring-accent focus-visible:border-border-focus"
           aria-label="Allocated on"
         />
       </label>
@@ -102,7 +102,7 @@ export function AllocatedForm({
           maxLength={2000}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent/50 focus-visible:border-border-focus resize-none"
+          className="w-full rounded border border-border bg-surface px-2 py-1.5 text-sm text-text-primary focus:outline-none focus:ring-2 focus:ring-accent focus-visible:border-border-focus resize-none"
           aria-label="Note (optional)"
         />
       </label>

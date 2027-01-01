@@ -195,24 +195,23 @@ const STATUS_CONFIG: Record<
   complete: {
     icon: <CheckIcon />,
     color: "text-positive",
-    bgColor: "bg-positive/10",
+    bgColor: "bg-positive/5",
     label: "Up to date",
   },
   complete_with_warnings: {
     icon: <WarningIcon />,
-    color: "text-amber-500",
-    bgColor: "bg-amber-500/10",
+    color: "text-warning",
+    bgColor: "bg-warning/5",
     label: "Synced with warnings",
   },
   error: {
     icon: <ErrorIcon />,
     color: "text-negative",
-    bgColor: "bg-negative/10",
+    bgColor: "bg-negative/4",
     label: "Sync failed",
   },
   // KCS-22 (UI-SPEC § Color): muted like `idle`, because nothing is known to be
-  // wrong. It does NOT copy `complete_with_warnings`' amber-500 pair (not a
-  // DESIGN.md token, fails AA). The label shown is PANEL_STOP_COPY's.
+  // wrong. It does NOT copy `complete_with_warnings`' amber pair. The label shown is PANEL_STOP_COPY's.
   no_result: {
     icon: <IdleIcon />,
     color: "text-text-secondary",
@@ -220,8 +219,7 @@ const STATUS_CONFIG: Record<
     label: PANEL_STOP_COPY.poll_cap.label,
   },
   // KCS-03 (UI-SPEC § Color, "Amber panel"): the DESIGN.md-pinned opaque trio,
-  // NOT `bg-warning/10` (4.39:1) and NOT `complete_with_warnings`' amber-500
-  // pair. The label shown is PANEL_STOP_COPY's (link_bound / enqueue_bound).
+  // NOT `bg-warning/10` (4.39:1). The label shown is PANEL_STOP_COPY's (link_bound / enqueue_bound).
   unconfirmed: {
     icon: <WarningIcon />,
     color: "text-warning",
@@ -644,7 +642,7 @@ export function SyncProgress({
         <div className="mt-1 ml-6">
           <button
             onClick={() => setShowWarnings(!showWarnings)}
-            className="text-xs text-amber-500 underline underline-offset-2 hover:text-amber-400"
+            className="text-xs text-warning underline underline-offset-2 hover:text-text-primary"
           >
             {showWarnings ? "Hide details" : "Show details"}
           </button>

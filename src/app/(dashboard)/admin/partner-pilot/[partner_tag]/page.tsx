@@ -7,7 +7,7 @@ import { isAdminUser } from "@/lib/admin";
 import { isValidPartnerTag } from "@/lib/partner";
 import { PageHeader } from "@/components/layout/PageHeader";
 import { Card } from "@/components/ui/Card";
-import { Button } from "@/components/ui/Button";
+import { ButtonLink } from "@/components/ui/Button";
 import { Badge, statusLabelMap } from "@/components/ui/Badge";
 import { disclosureTierLabel, labelOf } from "@/lib/display-labels";
 import { ScopedBanner } from "@/components/ui/ScopedBanner";
@@ -148,9 +148,7 @@ export default async function PartnerPilotPage({
           }
           subtitle="Every allocator in this pilot is a candidate for every strategy. Hit the match queue to start shipping — the algorithm has already ranked candidates for each allocator."
           cta={
-            <Link href={`/admin/match/eval?partner_tag=${partner_tag}`}>
-              <Button>Open filtered eval dashboard &rarr;</Button>
-            </Link>
+            <ButtonLink href={`/admin/match/eval?partner_tag=${partner_tag}`}>Open filtered eval dashboard &rarr;</ButtonLink>
           }
         />
 

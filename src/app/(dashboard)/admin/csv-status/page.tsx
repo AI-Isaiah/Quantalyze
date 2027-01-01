@@ -17,6 +17,7 @@ import {
 } from "@/components/ui/Table";
 import { TrustTierLabel, type TrustTier } from "@/components/strategy/TrustTierLabel";
 import { verificationStatusLabel } from "@/lib/display-labels";
+import { TONE_CHIP } from "@/lib/design-tokens/tone";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
 import { formatDayTime } from "@/lib/utils";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
@@ -187,21 +188,19 @@ export default async function CsvStatusPage() {
 }
 
 function StatusBadge({ status }: { status: string }) {
-  // Mirrors compute-jobs/page.tsx StatusBadge palette — neutral by
-  // default, validated → green positive. No new design tokens; matches
-  // existing status-badge precedent without introducing accents.
+  // Neutral by default; amber only while the row waits, green once it is validated.
   const styles: Record<string, string> = {
-    draft: "bg-gray-50 text-text-muted",
-    validated: "bg-green-50 text-positive",
-    metrics_captured: "bg-blue-50 text-blue-700",
-    encrypted: "bg-blue-50 text-blue-700",
-    report_queued: "bg-amber-50 text-amber-700",
-    published: "bg-green-100 text-positive",
+    draft: TONE_CHIP.neutral,
+    validated: TONE_CHIP.positive,
+    metrics_captured: TONE_CHIP.neutral,
+    encrypted: TONE_CHIP.neutral,
+    report_queued: TONE_CHIP.warning,
+    published: TONE_CHIP.positive,
   };
   return (
     <span
       className={`inline-block rounded px-1.5 py-0.5 text-micro font-semibold ${
-        styles[status] ?? "bg-gray-50 text-text-muted"
+        styles[status] ?? TONE_CHIP.neutral
       }`}
     >
       {verificationStatusLabel(status)}

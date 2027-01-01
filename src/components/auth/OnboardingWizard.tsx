@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import { Button } from "@/components/ui/Button";
+import { FormError } from "@/components/ui/FormError";
 import { Input } from "@/components/ui/Input";
 import { ROLE_HOME_ROUTE } from "@/lib/routing/default-route";
 import { captureToSentry } from "@/lib/sentry-capture";
@@ -97,7 +98,7 @@ export function OnboardingWizard() {
         onChange={(e) => setWebsite(e.target.value)}
         placeholder="https://... (optional)"
       />
-      {error && <p className="text-sm text-negative">{error}</p>}
+      <FormError>{error}</FormError>
       <Button onClick={handleComplete} disabled={loading} className="w-full">
         {loading ? "Saving..." : "Get started"}
       </Button>

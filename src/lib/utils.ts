@@ -193,30 +193,28 @@ export function minuteBucket(now: number): number {
   return Math.floor(now / 60_000);
 }
 
-/** Multi-strategy chart color palette — design system approved.
- *  No purples/violets per DESIGN.md anti-patterns. */
+/**
+ * Chart lines and areas that tell strategies (or venues) apart, in this order on every
+ * page. None is red, amber or green: on a money chart those mean loss, warning and gain,
+ * and a profitable strategy must not be drawn in the loss colour. The first four are
+ * distinct in every pairing, also with red-green colour blindness, because Compare
+ * draws up to four lines. Neighbours in the list are distinct for stacked areas.
+ * Pinned by tests/a11y/strategy-palette.test.ts.
+ */
 export const STRATEGY_PALETTE = [
-  "#1B6B5A", "#2563EB", "#D97706", "#0F766E",
-  "#DC2626", "#059669", "#DB2777", "#4338CA",
+  "#1B6B5A", "#4299DC", "#9B9648", "#9558A3",
+  "#756208", "#265191", "#BB79A5", "#783274",
 ] as const;
 
 /** Severity union shared across alert/email/admin paths. */
 export type AlertSeverity = "critical" | "high" | "medium" | "low";
 
-/** Tailwind class map for alert severity badges. */
-export const SEVERITY_STYLES: Record<AlertSeverity, string> = {
-  critical: "bg-negative/10 text-negative",
-  high: "bg-negative/10 text-negative",
-  medium: "bg-badge-market-neutral/10 text-badge-market-neutral",
-  low: "bg-badge-other/10 text-badge-other",
-};
-
-/** Hex colors for alert severity (for HTML emails). */
+/** Hex colors for alert severity (for HTML emails, white text on them). */
 export const SEVERITY_HEX: Record<AlertSeverity, string> = {
   critical: "#DC2626",
   high: "#DC2626",
-  medium: "#D97706",
-  low: "#0D9488",
+  medium: "#B45309",
+  low: "#4A5568",
 };
 
 /** Document types for portfolio relationship_documents. */

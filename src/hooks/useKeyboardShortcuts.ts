@@ -35,6 +35,10 @@ export function useKeyboardShortcuts(shortcuts: Shortcut[]): void {
 
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      // An open dialog owns the keyboard: `d` typed before the note field has focus must
+      // not record a decision on the page behind it.
+      if (document.querySelector("dialog[open]")) return;
+
       // Ignore if typing in a text field
       const target = e.target as HTMLElement | null;
       if (target) {

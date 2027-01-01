@@ -11,6 +11,9 @@
  * the real scroll region and dispatches the events the component listens to. The
  * fade is located by its hint text, exactly as the e2e does, so a markup rename
  * cannot make this pin vacuous.
+ *
+ * 2026-12-30: below 640 px the public lists are blocks now (StrategyTable.phone-list.test.tsx). This
+ * table is what a tablet and a manager's own list still scroll.
  */
 
 import { describe, it, expect, vi } from "vitest";

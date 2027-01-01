@@ -269,7 +269,7 @@ export function MandateForm({ initial }: Props) {
                 <button
                   type="button"
                   onClick={onTicketSizeReset}
-                  className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20"
+                  className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   Reset
                 </button>
@@ -316,7 +316,7 @@ export function MandateForm({ initial }: Props) {
                 <button
                   type="button"
                   onClick={onArchetypeReset}
-                  className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20"
+                  className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
                 >
                   Reset
                 </button>

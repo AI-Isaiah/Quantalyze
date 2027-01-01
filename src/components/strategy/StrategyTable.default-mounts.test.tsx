@@ -186,6 +186,10 @@
  * per mount), and the two view buttons gain `aria-pressed` (2 + 2, the mounts with a view switch).
  * In the owner-list fixture only, a third class: the Actions header (3) and cells (9) gain the `xl:`
  * classes that pin them to the right edge. The default mounts pass no `managerRows` and do not move.
+ *
+ * 2026-12-30 (defect U1): the table and grid switch is hidden on a phone, where the list has one
+ * form. ` max-sm:hidden` was added BY HAND to the switch's group in the discovery and browse mounts
+ * (one each; the owner mount has no switch). Nothing else moved; the fixture was not regenerated.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

@@ -13,7 +13,7 @@ import { DataPanel } from "@/components/ui/DataPanel";
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
 import { EdgeFitXTick } from "@/components/charts/EdgeFitXTick";
 import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
-import { formatPercent, formatDay } from "@/lib/utils";
+import { STRATEGY_PALETTE, formatPercent, formatDay } from "@/lib/utils";
 import { formatFixedSigned } from "@/lib/factsheet/display-sign";
 import { curveMethodFromFlags } from "@/lib/factsheet/resolve-series";
 import {
@@ -32,9 +32,7 @@ function formatTooltipDay(label: ReactNode): ReactNode {
   return typeof label === "string" ? formatDay(label) : label;
 }
 
-const LINE_COLORS = ["#1B6B5A", "#3B82F6", "#8B5CF6", "#F97316"];
-
-const lineColor = (index: number) => LINE_COLORS[index % LINE_COLORS.length];
+const lineColor = (index: number) => STRATEGY_PALETTE[index % STRATEGY_PALETTE.length];
 
 /**
  * The colour of the strategy at `index` on /compare. The legend, the table and the

@@ -56,7 +56,8 @@ type Severity = "high" | "medium" | "low";
 
 const SEVERITY_DOT: Record<Severity, string> = {
   high: "bg-negative",
-  medium: "bg-amber-500",
+  // Hollow: red and amber are one colour to a red-green colour-blind reader.
+  medium: "border-2 border-warning bg-surface",
   low: "bg-text-muted",
 };
 

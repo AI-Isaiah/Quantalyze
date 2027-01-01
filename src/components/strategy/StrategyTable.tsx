@@ -9,6 +9,7 @@ import {
   useId,
   useLayoutEffect,
   useRef,
+  useSyncExternalStore,
   type CSSProperties,
   type ReactNode,
 } from "react";
@@ -31,6 +32,8 @@ import {
   type RangeFilter,
 } from "./StrategyFilters";
 import { StrategyGrid } from "./StrategyGrid";
+import { StrategyRecordBlock } from "./StrategyRecordBlock";
+import { useBreakpoint } from "@/hooks/useBreakpoint";
 import {
   buildFactsheetHref,
   type FactsheetCategorySlug,
@@ -48,7 +51,7 @@ import { COMPARE_MAX_ITEMS, compareHref } from "@/lib/compare-href";
 import { WatchlistTabs } from "./WatchlistTabs";
 import { EmptyWatchlist } from "./EmptyWatchlist";
 import { CustomizeDrawer } from "./CustomizeDrawer";
-import { SimulateImpactButton } from "@/components/discovery/SimulateImpactButton";
+import { PortfolioImpactPanel, SimulateImpactButton } from "@/components/discovery/SimulateImpactButton";
 import { OwnershipTag } from "./OwnershipTag";
 import { VerifiedCheck } from "./VerifiedCheck";
 import { ReturnsUnitChip } from "./ReturnsUnitChip";
@@ -60,7 +63,7 @@ import { isComputedAnalytics, deriveEmptySeriesState, isUntrustedKeySyncStatus }
 import { AllocatorSyncStatus } from "@/components/exchanges/AllocatorSyncStatus";
 import { rowChipStatus } from "@/lib/strategy-health";
 import { listSeriesVerdict, type ListSeriesVerdictResult } from "@/lib/freshness";
-import { gateAnnualized, gatedValue, notShownLine, recordStartDay, trackMonths, withheldCellTitle } from "@/lib/figure-gate";
+import { gateAnnualized, gatedValue, isUnderOneYear, notShownLine, recordStartDay, trackMonths, withheldCellTitle } from "@/lib/figure-gate";
 import { compareWithMissingLast, isMissingFigure, rangeMatches } from "@/lib/list-figures";
 import {
   DEFAULTS,
@@ -78,7 +81,7 @@ import type { PercentileMap } from "@/lib/queries";
 // present), so the key is optional here and only here; the owner type stays `Strategy`.
 // Phase 285.1 D-04: `aum` is optional too. The anonymous lane of `getStrategiesByCategory` returns
 // no `aum` (anon holds no SELECT on it); the signed-in lane and the owner list still fill it.
-type StrategyWithAnalytics = Omit<PublicStrategy, "aum"> & { aum?: number | null; api_key_id?: string | null } & {
+export type StrategyWithAnalytics = Omit<PublicStrategy, "aum"> & { aum?: number | null; api_key_id?: string | null } & {
   analytics: StrategyAnalytics & {
     /**
      * Phase 159 (159-03 / RANK-02) — the 3M advanced filter's ONE value,
@@ -384,6 +387,8 @@ function renderQualifier(col: {
 const PLAIN_COLUMNS = DISCOVERY_COLUMNS.filter((col) => !col.sortable);
 
 const PAGE_SIZE = 20;
+
+const subscribeNever = () => () => {};
 
 // Slack, in CSS px, when deciding the scroll region still has content to its
 // right. High-DPR phones report a fractional `scrollLeft`, so a region resting
@@ -763,6 +768,18 @@ export function StrategyTable({
   // a stale persisted `view:"grid"` would otherwise resurrect the dead end.
   // Public surfaces keep both view modes — this collapses to `viewMode` there.
   const effectiveViewMode = visibility === "owner-all-statuses" ? "table" : viewMode;
+
+  // On a phone the public lists have one form, the block list, whatever the saved view says. The
+  // server cannot know the width, so its HTML carries both forms and CSS shows one: a phone paints
+  // figures before any script runs. Once hydrated, only the form in use stays in the document.
+  const hydrated = useSyncExternalStore(subscribeNever, () => true, () => false);
+  const isPhone = useBreakpoint() === "mobile";
+  const phoneList = visibility === "published-only";
+  const onPhone = phoneList && isPhone;
+  // Held here, not in the row: turning the phone swaps every row, and an open panel must stay open.
+  const [simulating, setSimulating] = useState<{ id: string; name: string } | null>(null);
+  const showBlocks = phoneList && (!hydrated || isPhone);
+  const showWide = !onPhone;
 
   // Visible scroll-cue gate. The cue (and the ResponsiveTable aria announcement
   // it pairs with) is only meaningful while the table has MORE to scroll to the
@@ -1194,9 +1211,17 @@ export function StrategyTable({
       });
     }
 
-    // Sort - in table mode use column sort, in grid mode use top-bar sort
-    const effectiveSortKey = effectiveViewMode === "table" ? tableSortKey : sortKey;
-    const effectiveSortDir = effectiveViewMode === "table" ? tableSortDir : sortDir;
+    // Sort - in table mode use column sort, in grid mode and on a phone use top-bar sort
+    const byColumn = effectiveViewMode === "table" && !onPhone;
+    const effectiveSortKey = byColumn ? tableSortKey : sortKey;
+    const effectiveSortDir = byColumn ? tableSortDir : sortDir;
+
+    // A block of a record under one year shows Sortino in the place of CAGR, so on a phone such a
+    // row has no CAGR to be sorted by and stands last.
+    const sortValue = (s: StrategyWithAnalytics) =>
+      onPhone && effectiveSortKey === "cagr" && isUnderOneYear(rowRecord(s))
+        ? null
+        : getSortValue(s, effectiveSortKey);
 
     result.sort((a, b) => {
       // STALE-01 — the UNRANKED partition, ahead of every column comparison
@@ -1261,8 +1286,8 @@ export function StrategyTable({
       // position is not a measurement, and flipping the sort must not march a row
       // the figure of which we do not have to the other end.
       return compareWithMissingLast(
-        getSortValue(a, effectiveSortKey),
-        getSortValue(b, effectiveSortKey),
+        sortValue(a),
+        sortValue(b),
         effectiveSortDir,
       );
     });
@@ -1270,7 +1295,7 @@ export function StrategyTable({
     // Deterministic label order (the filter order), not the order rows were visited.
     const notShownLabels = activeSpecs.map((spec) => spec.label).filter((l) => missingLabels.has(l));
     return { rows: result, missingExcluded, notShownLabels };
-  }, [strategies, visibility, search, showExamples, advancedFilters, sortKey, sortDir, tableSortKey, tableSortDir, effectiveViewMode, scope, watchedSet, isCurrentRow, showAum]);
+  }, [strategies, visibility, search, showExamples, advancedFilters, sortKey, sortDir, tableSortKey, tableSortDir, effectiveViewMode, onPhone, scope, watchedSet, isCurrentRow, showAum]);
 
   const totalPages = Math.ceil(filtered.length / PAGE_SIZE);
   const paged = filtered.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -1316,7 +1341,7 @@ export function StrategyTable({
   useEffect(() => {
     const el = scrollContainerRef.current;
     // One measurement path for both outcomes: no scroll container (grid view,
-    // empty watchlist) reads as "nothing more to scroll", so the cue never
+    // phone blocks, empty watchlist) reads as "nothing more to scroll", so the cue never
     // survives a view change as a stale `true`. This effect IS the DOM
     // measurement, so its one setState sits in `measure` beside the reads it
     // reports, not in a separate unconditional reset branch.
@@ -1365,7 +1390,7 @@ export function StrategyTable({
       window.removeEventListener("resize", measure);
       el.removeEventListener("scroll", measure);
     };
-  }, [page, effectiveViewMode, paged.length]);
+  }, [page, effectiveViewMode, onPhone, paged.length]);
 
   // Column count for the "no rows" placeholder. Leading rank column (1) +
   // Strategy + Return% + CAGR + Sharpe + Max DD (5), then Volatility + 6 Month
@@ -1395,6 +1420,9 @@ export function StrategyTable({
       {notShownText}
     </p>
   ) : null;
+
+  const emptyMessage =
+    strategies.length > 0 ? "No strategies match your filters." : "No strategies here yet.";
 
   // Quiet Geist-Mono percentile suffix (e.g. `P82`) appended to the ACTIVE sort
   // column only. Honest absence: no percentiles prop, no metric mapping for the
@@ -1505,15 +1533,15 @@ export function StrategyTable({
             filter hid because their figure is missing. Never two: when the filter
             empties the table the same line renders beneath the empty message
             instead. Absent at 0. */}
-        {!showEmptyWatchlist && (paged.length > 0 || effectiveViewMode === "grid") && notShownStatus}
+        {!showEmptyWatchlist && (paged.length > 0 || (effectiveViewMode === "grid" && !onPhone)) && notShownStatus}
         {showEmptyWatchlist ? (
           <EmptyWatchlist />
-        ) : effectiveViewMode === "table" ? (
+        ) : !showWide ? null : effectiveViewMode === "table" ? (
           <div
             data-strategy-table=""
             ref={setFrame}
             style={frameStyle}
-            className="relative isolate mb-7 border border-border bg-surface"
+            className={`${showBlocks ? "max-sm:hidden " : ""}relative isolate mb-7 border border-border bg-surface`}
           >
             {/* ResponsiveTable is the SINGLE scroll region \u2014 it owns the
                 role=region + unique aria-label landmark (the SR scroll-affordance
@@ -1832,6 +1860,8 @@ export function StrategyTable({
                           candidateStrategyId={s.id}
                           candidateName={s.name}
                           portfolioId={portfolioId}
+                          open={simulating?.id === s.id}
+                          onOpenChange={(open) => setSimulating(open ? s : null)}
                         />
                       ) : null;
                     // 170.7 / D-06 — a note follows the data row only when this
@@ -2317,9 +2347,7 @@ export function StrategyTable({
                     (strategies.length > 0 || placeholders.length === 0) && (
                     <tr>
                       <td colSpan={emptyRowColSpan} className="px-4 py-8 text-center text-text-muted">
-                        {strategies.length > 0
-                          ? "No strategies match your filters."
-                          : "No strategies here yet."}
+                        {emptyMessage}
                         {notShownStatus}
                       </td>
                     </tr>
@@ -2535,6 +2563,77 @@ export function StrategyTable({
           />
         )}
 
+        {/* After the table, so a reader of the server HTML meets the table first. */}
+        {!showEmptyWatchlist && showBlocks && (
+          <div
+            data-strategy-blocks=""
+            className={`${showWide ? "sm:hidden " : ""}@container border border-border bg-surface`}
+          >
+            {paged.length === 0 ? (
+              <div className="px-4 py-8 text-center text-body text-text-muted">
+                {emptyMessage}
+                {notShownStatus}
+              </div>
+            ) : (
+              <>
+                <ul aria-label="Strategies">
+                  {paged.map((s) => (
+                    <StrategyRecordBlock
+                      key={s.id}
+                      strategy={s}
+                      href={buildFactsheetHref(s.id, linkOrigin)}
+                      displayed={isDisplayedRow(s)}
+                      seriesVerdict={seriesVerdicts?.get(s.id) ?? null}
+                      showAum={showAum}
+                      sharedNames={sharedAccountPartners?.[s.id] ?? []}
+                      controls={
+                        (userId !== undefined || selectable) && (
+                          <>
+                            {userId !== undefined && (
+                              <StarToggle
+                                strategyId={s.id}
+                                name={s.name}
+                                starred={watchedSet.has(s.id)}
+                                onToggle={onToggleStar}
+                                size="table"
+                              />
+                            )}
+                            {selectable && (
+                              <SelectCheckbox
+                                strategyId={s.id}
+                                name={s.name}
+                                checked={selectedIds.includes(s.id)}
+                                atCap={selectedAtCap}
+                                onToggle={toggleSelected}
+                              />
+                            )}
+                          </>
+                        )
+                      }
+                      action={
+                        // Without an allocation the button cannot work, and its reason is a hover text.
+                        portfolioId ? (
+                          <SimulateImpactButton
+                            candidateStrategyId={s.id}
+                            candidateName={s.name}
+                            portfolioId={portfolioId}
+                            open={simulating?.id === s.id}
+                            onOpenChange={(open) => setSimulating(open ? s : null)}
+                          />
+                        ) : undefined
+                      }
+                    />
+                  ))}
+                </ul>
+                <p className="border-t border-border px-4 py-2 text-caption text-text-muted">
+                  Return, Max DD and the annualized figures (Sharpe, Sortino, CAGR, volatility) cover
+                  the full record.{showAum && " AUM is stated by the manager."}
+                </p>
+              </>
+            )}
+          </div>
+        )}
+
         {!showEmptyWatchlist && totalPages > 1 && (
           <div className="flex items-center justify-between mt-4 text-sm text-text-muted">
             <span>
@@ -2648,6 +2747,16 @@ export function StrategyTable({
           onSave={handleSavePrefs}
           showAum={showAum}
         />
+      )}
+      {simulating && portfolioId && (
+        <div id={`portfolio-impact-panel-${simulating.id}`}>
+          <PortfolioImpactPanel
+            portfolioId={portfolioId}
+            candidateStrategyId={simulating.id}
+            candidateName={simulating.name}
+            onClose={() => setSimulating(null)}
+          />
+        </div>
       )}
     </div>
   );

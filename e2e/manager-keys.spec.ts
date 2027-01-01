@@ -428,10 +428,9 @@ test.describe("Phase 200 - the Profile API keys rows at narrow and wide widths (
   }) => {
     // Phase 200 gap 2: at 320px the label column was squeezed to a few dozen px
     // ("UAT ...") by the Last sync block sharing the first line, with no page
-    // overflow for the reflow gates to see. This reads the real boxes. 768px is
-    // the R-G1 width: there the 260px sidebar narrows the row to about 392px, and
-    // a basis-0 label column measured 28px wide (7 metadata lines) before the
-    // wrapped layout was kept up to lg. 1024px is WR-12: the viewport-based lg
+    // overflow for the reflow gates to see. This reads the real boxes. At 768px
+    // (R-G1) the row is wider since the sidebar starts at 1024px (Phase 312), and still
+    // under the 56rem that puts it on one line. 1024px is WR-12: the viewport-based lg
     // switch put the single-line layout there, where the row is only 648px wide
     // and an allocator MT5 row's label column measured 2.9px (10 metadata
     // lines). The layout now switches on the key list's OWN width (@container,

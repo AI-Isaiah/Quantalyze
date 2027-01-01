@@ -92,7 +92,7 @@ describe("<ReplacementCard> — H-1077", () => {
         replacementFor="old-1"
       />,
     );
-    expect(screen.getByText("Weak fit").className).toContain("text-badge-other");
+    expect(screen.getByText("Weak fit").className).toContain("bg-badge-other/10");
   });
 
   it("colors a POSITIVE Sharpe delta green (positive = improvement)", () => {

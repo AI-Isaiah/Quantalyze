@@ -33,7 +33,7 @@ export function MandateSegmentedRadio({ label, helper, value, onChange, error }:
           <button
             type="button"
             onClick={() => onChange(null)}
-            className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/20"
+            className="text-xs text-text-muted hover:text-text-primary transition-colors rounded-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-accent"
           >
             Reset
           </button>
@@ -54,7 +54,7 @@ export function MandateSegmentedRadio({ label, helper, value, onChange, error }:
               type="button"
               aria-pressed={active}
               onClick={() => onChange(active ? null : opt.value)}
-              className={`px-3 py-1.5 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent/20 ${
+              className={`px-3 py-1.5 text-xs transition-colors focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent ${
                 active
                   ? "bg-accent/10 text-accent font-medium"
                   : "text-text-secondary hover:text-text-primary hover:bg-page"

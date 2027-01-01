@@ -87,7 +87,7 @@ export function DefaultChangeNote({
         <button
           type="button"
           onClick={onShowFullRange}
-          className="rounded-sm font-medium text-accent transition-colors duration-150 ease-out hover:text-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
+          className="rounded-sm font-medium text-accent transition-colors duration-150 ease-out hover:text-accent-hover focus:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
         >
           Show full range
         </button>
@@ -96,7 +96,7 @@ export function DefaultChangeNote({
         type="button"
         aria-label="Dismiss"
         onClick={() => setDismissed(true)}
-        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-fixed-13 text-text-muted transition-colors duration-150 ease-out hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent/50 motion-reduce:transition-none"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-sm text-fixed-13 text-text-muted transition-colors duration-150 ease-out hover:text-text-primary focus:outline-none focus-visible:ring-2 focus-visible:ring-accent motion-reduce:transition-none"
       >
         ×
       </button>

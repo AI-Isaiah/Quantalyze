@@ -99,7 +99,7 @@ export function AuditLogSubsection() {
           <button
             type="button"
             onClick={handleDownload}
-            className="text-sm text-accent underline-offset-4 hover:underline focus:outline-none focus:ring-2 focus:ring-accent/50"
+            className="text-sm text-accent underline-offset-4 hover:underline focus:outline-none focus:ring-2 focus:ring-accent"
           >
             Retry
           </button>

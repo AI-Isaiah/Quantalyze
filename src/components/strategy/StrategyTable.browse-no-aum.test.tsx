@@ -150,7 +150,7 @@ function sortOptionValues(): string[] {
 }
 
 function openAllFilters() {
-  fireEvent.click(screen.getByRole("button", { name: /All Filters/ }));
+  fireEvent.click(screen.getByRole("button", { name: /All filters/ }));
 }
 
 function switchToGrid() {
