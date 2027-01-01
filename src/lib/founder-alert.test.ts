@@ -106,7 +106,20 @@ function fakeFrom(table: string) {
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => {
     if (db.adminThrows) throw new TypeError("ADMINMESSAGE-LEAK");
-    return { from: fakeFrom, rpc: async () => ({ data: null, error: null }) };
+    // The deletion-request route files its row through this client.
+    const fileRequest = () => ({
+      insert: () => ({
+        select: () => ({
+          single: async () => ({
+            data: { id: session.requestId, requested_at: new Date().toISOString() },
+            error: null,
+          }),
+        }),
+      }),
+    });
+    const from = (table: string) =>
+      table === "data_deletion_requests" ? fileRequest() : fakeFrom(table);
+    return { from, rpc: async () => ({ data: null, error: null }) };
   },
 }));
 
@@ -115,7 +128,7 @@ const session = vi.hoisted(() => ({
   requestId: "",
 }));
 
-// The user-scoped client of the deletion-request route: no pending row, one insert.
+// The user-scoped client of the deletion-request route: no pending row.
 vi.mock("@/lib/supabase/server", () => ({
   createClient: async () => {
     const query = {
@@ -126,17 +139,6 @@ vi.mock("@/lib/supabase/server", () => ({
       order: () => query,
       limit: () => query,
       maybeSingle: async () => ({ data: null, error: null }),
-      insert: () => ({
-        select: () => ({
-          single: async () => ({
-            data: {
-              id: session.requestId,
-              requested_at: new Date().toISOString(),
-            },
-            error: null,
-          }),
-        }),
-      }),
     };
     return {
       auth: {

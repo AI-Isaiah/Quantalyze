@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.133.162.190] - 2027-01-01 — Phase 308: an account has one open deletion request, and a signed-in user files it with their user id alone
+
+### Changed
+
+- **One open deletion request per account (Phase 308).** Whoever asks for the deletion of their account while a request is open gets that request back, however old it is, with the same confirmation as the first time. The founder is alerted once per request. After a rejected or completed request a new one is possible. `/api/account/deletion-request` writes the row on the server.
+
+### Security
+
+- **Migration `20261224059200_deletion_request_insert_columns.sql`.** On `data_deletion_requests`, a signed-in user may insert `user_id` and no other column, for their own account; a visitor may insert nothing. The unique index `data_deletion_requests_one_open` holds one open request per account for requests from 2026-12-31 on. Existing rows do not change. The rollback restores the grants and drops the index.
+
+### Tests
+
+- `test_deletion_request_insert.sql`: 14 arms, one per column, plus another account, no session, a second open request, a new request after an answered one, the server's own insert and older rows. The route tests cover a request that is weeks old and two requests sent at once.
+
 ## [0.133.162.189] - 2027-01-01 — every page names a record's source in the same words: API verified, CSV uploaded, Composite, or Source unavailable
 
 A track record comes from an exchange key or from a CSV, and every page now says which, in the same words (founder approval 2026-12-30). No migration, no figure moves.

@@ -67,28 +67,25 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
     );
   }
 
-  // DB-level dedup: if this user already has a pending deletion request from
-  // the last 24 hours, return that one instead of inserting a duplicate row.
-  // The rate limit above stops abusive bursts, but a single legitimate user
-  // who clicks the button twice should not generate two founder alerts.
+  // One open request per account. The rate limit above stops abusive bursts, but a user who clicks
+  // twice, or asks again while we still work on the first request, gets that one back: no second
+  // row and no second founder alert.
   //
   // Schema reminder (migration 012): there is no `status` column — pending
   // means `completed_at` and `rejected_at` are both NULL — and there is no
   // `created_at` — the canonical timestamp is `requested_at`. A rejected row is
   // answered: a new request after it must be recorded, or nobody ever sees it.
-  const oneDayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
-  const { data: existing } = await supabase
-    .from("data_deletion_requests")
-    .select("id, requested_at")
-    .eq("user_id", user.id)
-    .is("completed_at", null)
-    .is("rejected_at", null)
-    .gte("requested_at", oneDayAgo)
-    .order("requested_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  if (existing) {
+  const alreadyOpen = async (): Promise<NextResponse | null> => {
+    const { data: existing } = await supabase
+      .from("data_deletion_requests")
+      .select("id, requested_at")
+      .eq("user_id", user.id)
+      .is("completed_at", null)
+      .is("rejected_at", null)
+      .order("requested_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (!existing) return null;
     return NextResponse.json(
       {
         ok: true,
@@ -99,7 +96,10 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
       },
       { status: 200, headers: NO_STORE_HEADERS },
     );
-  }
+  };
+
+  const pending = await alreadyOpen();
+  if (pending) return pending;
 
   // OPS-06 (Phase 163) — THE ADMIN CLIENT IS BUILT HERE, ABOVE THE INSERT, AND
   // THE DEFECT IT CLOSES IS SEQUENCING RATHER THAN ERROR HANDLING.
@@ -121,12 +121,18 @@ export async function POST(req: NextRequest): Promise<NextResponse> {
   // invariant asserted 30 lines below.
   const admin = createAdminClient();
 
-  const { data: inserted, error } = await supabase
+  // The server writes the row, after the checks above; `user.id` comes from the session.
+  const { data: inserted, error } = await admin
     .from("data_deletion_requests")
     .insert({ user_id: user.id })
     .select("id, requested_at")
     .single();
 
+  // Two requests at once: the index data_deletion_requests_one_open let the other one in.
+  if (error?.code === "23505") {
+    const other = await alreadyOpen();
+    if (other) return other;
+  }
   if (error) {
     console.error("[api/account/deletion-request] Insert failed:", error);
     return NextResponse.json(
