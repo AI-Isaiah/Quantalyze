@@ -15,14 +15,14 @@ vi.mock("server-only", () => ({}));
  *      because no UPSTASH_REDIS_REST_URL is set, so we don't have to mock
  *      the limiter directly — we exercise the real graceful-degradation
  *      path that ships to local dev.
- *   4. Dedups against `data_deletion_requests` rows from the same user in
- *      the last 24 hours where `completed_at IS NULL`. If one exists,
+ *   4. Dedups against the open `data_deletion_requests` row of the same user
+ *      (`completed_at` and `rejected_at` both NULL). If one exists,
  *      returns 200 with the EXISTING row's id and never inserts a new row
  *      and never raises a duplicate founder alert.
  *
  * The tests assert (4) by recording every `.from(...).insert(...)` call on
  * the supabase stub. Test 1 ("first POST") must call insert once. Test 2
- * ("second POST within dedup window") must call insert ZERO additional
+ * ("second POST while one is open") must call insert ZERO additional
  * times — i.e. the existing row short-circuits the insert path.
  */
 
@@ -63,12 +63,15 @@ const supabaseState = vi.hoisted(
     // OPS-06: when true the service-role audit RPC throws a transient network
     // error, which `emitAsUser()` swallows — the fire-and-forget contract.
     auditRpcThrows: boolean;
+    // A request that another tab files between this one's look and its insert.
+    filedMeanwhile: DeletionRow | null;
   } => ({
     rows: [],
     insertCalls: 0,
     selectCalls: 0,
     rpcCalls: [],
     auditRpcThrows: false,
+    filedMeanwhile: null,
   }),
 );
 
@@ -131,22 +134,6 @@ vi.mock("@/lib/supabase/server", () => {
               )[0];
             return { data: match ?? null, error: null };
           },
-          // INSERT path used after dedup says "go"
-          insert(payload: { user_id: string }) {
-            supabaseState.insertCalls += 1;
-            const row: DeletionRow = {
-              id: `req-${supabaseState.rows.length + 1}`,
-              user_id: payload.user_id,
-              requested_at: new Date().toISOString(),
-              completed_at: null,
-            };
-            supabaseState.rows.push(row);
-            return {
-              select: () => ({
-                single: async () => ({ data: row, error: null }),
-              }),
-            };
-          },
         };
         return builder;
       },
@@ -171,6 +158,31 @@ const createAdminClientMock = vi.hoisted(() =>
       }
       return { data: null, error: null };
     },
+    // INSERT path used after dedup says "go". As in the database, one open request per account.
+    from: () => ({
+      insert: (payload: { user_id: string }) => {
+        supabaseState.insertCalls += 1;
+        if (supabaseState.filedMeanwhile) supabaseState.rows.push(supabaseState.filedMeanwhile);
+        const open = supabaseState.rows.some(
+          (r) => r.user_id === payload.user_id && !r.completed_at && !r.rejected_at,
+        );
+        const row: DeletionRow = {
+          id: `req-${supabaseState.rows.length + 1}`,
+          user_id: payload.user_id,
+          requested_at: new Date().toISOString(),
+          completed_at: null,
+        };
+        if (!open) supabaseState.rows.push(row);
+        return {
+          select: () => ({
+            single: async () =>
+              open
+                ? { data: null, error: { code: "23505", message: "data_deletion_requests_one_open" } }
+                : { data: row, error: null },
+          }),
+        };
+      },
+    }),
   })),
 );
 vi.mock("@/lib/supabase/admin", () => ({
@@ -199,6 +211,7 @@ describe("POST /api/account/deletion-request", () => {
     supabaseState.selectCalls = 0;
     supabaseState.rpcCalls = [];
     supabaseState.auditRpcThrows = false;
+    supabaseState.filedMeanwhile = null;
     createAdminClientMock.mockClear();
     sendFounderAlertMock.mockClear();
   });
@@ -280,7 +293,7 @@ describe("POST /api/account/deletion-request", () => {
     expect(supabaseState.insertCalls).toBe(1);
   });
 
-  it("dedups a second POST within the 24h window without inserting again", async () => {
+  it("dedups a second POST while the first is open without inserting again", async () => {
     const { POST } = await import("./route");
 
     // First call inserts.
@@ -301,6 +314,32 @@ describe("POST /api/account/deletion-request", () => {
     // No new insert; no new row.
     expect(supabaseState.insertCalls).toBe(1);
     expect(supabaseState.rows).toHaveLength(1);
+  });
+
+  it("returns an open request that is weeks old, with no second row and no second alert", async () => {
+    const requested_at = new Date(Date.now() - 20 * 86_400_000).toISOString();
+    supabaseState.rows.push({ id: "req-old", user_id: authUser.id, requested_at, completed_at: null });
+    const { POST } = await import("./route");
+    const res = await POST(makeRequest());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, request_id: "req-old", requested_at, idempotent: true });
+    expect(supabaseState.insertCalls).toBe(0);
+    expect(sendFounderAlertMock).not.toHaveBeenCalled();
+  });
+
+  it("gives the other tab's request back when both are sent at once", async () => {
+    supabaseState.filedMeanwhile = {
+      id: "req-other-tab",
+      user_id: authUser.id,
+      requested_at: new Date().toISOString(),
+      completed_at: null,
+    };
+    const { POST } = await import("./route");
+    const res = await POST(makeRequest());
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ ok: true, request_id: "req-other-tab", idempotent: true });
+    expect(supabaseState.insertCalls).toBe(1);
+    expect(sendFounderAlertMock).not.toHaveBeenCalled();
   });
 
   it("inserts again once the previous row is marked completed", async () => {

@@ -1064,3 +1064,8 @@ that `sanitize_user` gained, plus `E-RUN`, `E-KEEP`, `E-REPEAT` and `E-FILL`. Ne
 upsert does not write into an existing row of theirs (`TE-UPSERT`), a write locks its owner's profiles row (`TE-LOCK`), and nobody but its owner may call the trigger function (`TE-ACL`). New lane
 fixture `58-fixture-trades-fill-columns.sql`. A DATED reading: `--parse-only` printed `coverage: files 118/145`, `arms: 0/1550/0`. `FILES_FLOOR` 117 -> 118, `ARMS_FLOOR` 1546 -> 1550 (`WAIVED_CEILING` 0); the
 `sql-tests` anti-skip `SENTINEL_FLOOR` 53 -> 54 and `ARMS_FLOOR` 982 -> 986. This entry is history, not a live constant.
+
+**2026-12-31 (Phase 308 TRUEPANELS, migration 20261224059200_deletion_request_insert_columns.sql).** One new gate file, `test_deletion_request_insert.sql` (14 twinned arms, all `sql` twins): a signed-in user may insert `user_id` and no other column of `data_deletion_requests`, one arm per column,
+for their own account only and with one open request at a time; the server's insert, a new request after an answered one and rows from before the rule stay possible. New lane fixture `59-fixture-deletion-requests.sql`. A DATED reading:
+`--parse-only` printed `coverage: files 119/146`, `arms: 0/1564/0`. `FILES_FLOOR` 118 -> 119, `ARMS_FLOOR` 1550 -> 1564 (`WAIVED_CEILING` 0); the `sql-tests` anti-skip `SENTINEL_FLOOR` 54 -> 55 and `ARMS_FLOOR` 986 -> 1000.
+This entry is history, not a live constant.

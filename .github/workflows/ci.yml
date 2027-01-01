@@ -4611,8 +4611,11 @@ jobs:
           # Re-measured 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224058900_drop_erased_strategy_write.sql): ONE file joined,
           #   test_trades_erased_owner.sql, NEW, 4 arms (`ALL 4 ARMS EXECUTED`). SENTINEL_FLOOR 53 -> 54, ARMS_FLOOR 982 -> 986 (+4).
           #   test_trades_erased_owner.sql                       4
-          SENTINEL_FLOOR=54  # files declaring a sentinel
-          ARMS_FLOOR=986     # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 38 + 10 + 25 + 19 + 99 + 45 + 16 + 13 + 13 + 24 + 5 + 40 + 4
+          # Re-measured 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224059200_deletion_request_insert_columns.sql): ONE file joined,
+          #   test_deletion_request_insert.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`). SENTINEL_FLOOR 54 -> 55, ARMS_FLOOR 986 -> 1000 (+14).
+          #   test_deletion_request_insert.sql                  14
+          SENTINEL_FLOOR=55  # files declaring a sentinel
+          ARMS_FLOOR=1000    # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 38 + 10 + 25 + 19 + 99 + 45 + 16 + 13 + 13 + 24 + 5 + 40 + 4 + 14
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,
