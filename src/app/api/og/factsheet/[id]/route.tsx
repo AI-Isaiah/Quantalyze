@@ -18,7 +18,7 @@ import { analyticsHold, HELD_RERUN_CACHE_CONTROL } from "@/lib/analytics-hold";
 import { ANALYTICS_UPDATING_LINE } from "@/lib/status-surface-copy";
 import { effectiveDataQualityFlags } from "@/lib/stored-analytics-result";
 import { isUuid } from "@/lib/utils";
-import { TRUST_TIER_TOKENS, type TrustTier } from "@/lib/design-tokens/trust-tier";
+import { TRUST_TIER_TOKENS, asTrustTier, sourceTier, type ProvenanceTier, type TrustTier } from "@/lib/design-tokens/trust-tier";
 // Phase 194.1 plan 06 (census B3; 194 D-04 as superseded by D-15, D-13, 2026-11-08): the card is
 // gated on the strategy's TOTAL record, built from the four alias scalars the embed carries.
 import { gateAnnualized, shortTrackMarkerTitle, withheldReason } from "@/lib/figure-gate";
@@ -159,12 +159,6 @@ function loadCardFonts(): Promise<CardFont[]> {
 function nameFontSize(name: string): number {
   if (name.length <= 24) return 84;
   return name.length <= 44 ? 60 : 48;
-}
-
-function asTrustTier(value: unknown): TrustTier | null {
-  return value === "api_verified" || value === "csv_uploaded" || value === "self_reported"
-    ? value
-    : null;
 }
 
 /** The first `strategy_analytics` row of a to-one (object) or to-many (array) embed. */
@@ -311,8 +305,8 @@ export async function GET(
   // Phase 314 D-01: the strategy's own trust tier, the one the factsheet header prints. The card
   // used to stamp "verified" on every strategy and on the not-found card. The RPC is the public,
   // published-gated signal (`get_published_trust_signals`) every public badge reads. No row, an
-  // unknown value or a failed read draws nothing; a failed read is also no-store, so the
-  // missing tier is not kept at the CDN.
+  // unknown value or a failed read draws no tier; a failed read is also no-store, so the
+  // missing tier is not kept at the CDN. A composite without a tier says so, as on the page.
   let trustTier: TrustTier | null = null;
   if (data) {
     try {
@@ -375,6 +369,7 @@ export async function GET(
   // `parseUnitSwitch` (a malformed flag is null, so the card is today's USD card) and composed only by
   // `unitSwitchOgNote`. Declared beside `unit` so a throw below leaves it null and the card still renders.
   let switchNote: string | null = null;
+  let composite = false;
   try {
     // The embed unwrap stays — this route reads strategy_analytics as an EMBED
     // (unlike the lazy-returns route, which queries the table directly).
@@ -403,6 +398,7 @@ export async function GET(
     // flags read above: the recompute-verdict census pins this file at one
     // `effectiveDataQualityFlags` call.
     const optionsBook = isOptionsCashWalletBook(effectiveFlags);
+    composite = (effectiveFlags as { composite?: unknown } | null | undefined)?.composite === true;
     unit = parseReturnsUnit(
       (effectiveFlags as { native_unit?: unknown } | null | undefined)?.native_unit,
     );
@@ -508,6 +504,7 @@ export async function GET(
     reportOgFailure("fonts", id, err);
   }
 
+  const source = sourceTier(trustTier, composite);
   const response = new ImageResponse(
     (
       <div
@@ -528,7 +525,7 @@ export async function GET(
               ? "Quantalyze · Institutional Factsheet"
               : `Quantalyze · Institutional Factsheet · Returns in ${unit}`}
           </div>
-          {trustTier && <TierPill tier={trustTier} />}
+          {source && <TierPill tier={source} />}
         </div>
         <div
           style={{
@@ -610,7 +607,7 @@ export async function GET(
 }
 
 /** The factsheet header's trust pill (`TrustTierLabel`), drawn for the card. */
-function TierPill({ tier }: { tier: TrustTier }) {
+function TierPill({ tier }: { tier: ProvenanceTier }) {
   const token = TRUST_TIER_TOKENS[tier];
   return (
     <div

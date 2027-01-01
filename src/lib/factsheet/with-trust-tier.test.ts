@@ -29,7 +29,7 @@ describe("withTrustTier", () => {
 
   it("leaves every other usdView field untouched", () => {
     const base = payloadWithUsd();
-    const out = withTrustTier(base, "self_reported");
+    const out = withTrustTier(base, "csv_uploaded");
     expect(out.usdView!.convertedFrom).toBe("BTC");
     expect(out.usdView!.payload.returnsUnit).toBe("USD");
   });

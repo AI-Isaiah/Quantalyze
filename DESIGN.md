@@ -338,7 +338,7 @@ them; it does not draw its own.
 - **Modal** (`Modal`): centred, 512px, for confirmations and short forms. Both share one backdrop (black at 40%), one title size and one 44px close button.
 
 ## Trust-Tier Badges
-Four-variant provenance pill component lives at
+Provenance pill component lives at
 `src/components/strategy/TrustTierLabel.tsx`. Tokens live at
 `src/lib/design-tokens/trust-tier.ts` (single nested `TRUST_TIER_TOKENS as
 const`). DESIGN.md ↔ token consistency asserted by
@@ -347,8 +347,8 @@ const`). DESIGN.md ↔ token consistency asserted by
 | Variant | Fill | Text | Border | Label |
 |---------|------|------|--------|-------|
 | `api_verified` | #1B6B5A | #FFFFFF | #1B6B5A | API verified |
-| `csv_uploaded` | #FFFFFF | #4A5568 | #4A5568 | CSV uploaded — verification pending |
-| `self_reported` | #FFFFFF | #B45309 | #B45309 | Self-reported |
+| `csv_uploaded` | #FFFFFF | #4A5568 | #4A5568 | CSV uploaded, not verified |
+| `csv_then_api` | #FFFFFF | #4A5568 | #4A5568 | CSV + API |
 | `composite` | #FFFFFF | #1A1A2E | #1A1A2E | Composite |
 
 Visual: `inline-flex items-center rounded-sm border px-2 py-0.5 text-xs font-medium`.
@@ -357,10 +357,16 @@ Inserted next to the strategy name on factsheet H1, marketplace tile, admin
 CSV-status row, and (Phase 111 / CONSTIT-02) the scenario-composer constituent
 rows. No icons; identity carried by border + text colour only.
 
-The DB `TrustTier` union stays 3-valued (`api_verified` / `csv_uploaded` /
-`self_reported`, mirroring `strategy_verifications.trust_tier`). `composite` is
-a **presentation-only** 4th identity in the widened `ProvenanceTier` union,
-derived from `data_quality_flags.composite`, not a stored verification tier.
+A record has two sources, `api_verified` and `csv_uploaded`. In a list row the
+source stands in words beside the name, with the check only for API verified.
+`csv_then_api` is reserved for a record that begins with a CSV and continues with
+an exchange key: grey on white, no check. Nothing stores or shows it until such
+records exist.
+Without a known source the row reads "Source unavailable", never a claim. The
+database column still allows `self_reported`; it is read as no source.
+`composite` is a **presentation-only** 3rd identity in the widened `ProvenanceTier` union,
+derived from `data_quality_flags.composite`, not a stored verification tier; a composite
+row without a stored tier reads "Composite", without the check.
 
 ## Error Envelope
 Canonical error renderer lives at `src/components/error/ErrorEnvelope.tsx`.
@@ -552,4 +558,5 @@ each surface is cleaned:
 | 2026-12-23 | A chart palette that means nothing by colour (Phase 312 UIKIT) | The eight strategy lines (`STRATEGY_PALETTE`, `src/lib/utils.ts`) contained the loss red and the warning amber, so a healthy strategy could be drawn as a loss, and two pairs were the same colour to a colour-blind reader. The new eight start with the accent, keep away from red, amber and green, and are told apart as neighbours with normal, protan and deutan vision (`tests/a11y/strategy-palette.test.ts`). Three are muted mauves: identity in a chart, not decoration, so the rule against purple decoration stands. |
 | 2026-12-23 | The sidebar starts at 1024px, not 768px (Phase 312 UIKIT) | This file always said "desktop only" and gave no width; the shell drew the sidebar from 768px. On a tablet it took a third of the screen and squeezed every signed-in page, which is where most layout breaks of the 2026-12-23 review were. |
 | 2026-12-30 | Under one year (365 covered days), Total return and Sortino take the place of CAGR and Calmar (`isUnderOneYear`) | Founder approval 2026-12-30, with the phone lists. |
+| 2026-12-30 | A record has two sources: "API verified" and "CSV uploaded, not verified" | Founder approval 2026-12-30. "Self-reported" and "verification pending" are gone; a missing source reads "Source unavailable". "CSV + API", for a record that begins with a CSV and continues with a key, is approved as a label and not yet in use. |
 | 2026-12-30 | Under 640 px, public strategy lists are blocks, not a scrolling table | Founder approval 2026-12-30, with the phone lists. Supersedes 170.6.1 D-01/D-09 for phones; the overflow fade stays for the table from 640 px. |

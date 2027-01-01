@@ -46,6 +46,7 @@ vi.mock("@/lib/queries", async (importOriginal) => ({
   getOwnRowPercentiles: vi.fn(async () => null),
   readPublicVerificationSignals: vi.fn(async () => new Map()),
 }));
+vi.mock("@/lib/factsheet/owner-trust-tier", () => ({ readOwnerTrustTiers: vi.fn(async () => new Map()) }));
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
 // Phase 297 (DOLLAR-01): the owner's AUM comes through the gated function, so the page makes
 // one more read this suite's Supabase double does not model (its `rpc` answers a plain

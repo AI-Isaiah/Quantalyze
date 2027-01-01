@@ -6,7 +6,7 @@ import { Card } from "@/components/ui/Card";
 import { Button } from "@/components/ui/Button";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { TrustTierLabel } from "@/components/strategy/TrustTierLabel";
-import { TRUST_TIER_TOKENS, type TrustTier } from "@/lib/design-tokens/trust-tier";
+import { TRUST_TIERS, sourceWords } from "@/lib/design-tokens/trust-tier";
 import { cn, formatDay } from "@/lib/utils";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
 import { DISCOVERY_LANDING_ROUTE } from "@/lib/routing/default-route";
@@ -28,13 +28,6 @@ import type { FavoriteRow } from "../lib/watchlist-read";
 
 type SortMode = "recency" | "name";
 type GroupMode = "none" | "tier";
-
-/** Group order for the trust-tier grouping; null tier falls into "Unverified". */
-const TIER_ORDER: TrustTier[] = ["api_verified", "csv_uploaded", "self_reported"];
-
-function tierLabel(tier: TrustTier | null): string {
-  return tier == null ? "Unverified" : TRUST_TIER_TOKENS[tier].label;
-}
 
 async function putRemove(strategyId: string): Promise<boolean> {
   try {
@@ -176,7 +169,7 @@ export function WatchlistPanel({
           value={group}
           options={[
             { value: "none", label: "None" },
-            { value: "tier", label: "Verification tier" },
+            { value: "tier", label: "Source" },
           ]}
           onChange={(v) => setGroup(v as GroupMode)}
         />
@@ -241,7 +234,11 @@ export function WatchlistPanel({
           >
             {row.name}
           </Link>
-          <TrustTierLabel trustTier={row.trust_tier} />
+          {row.trust_tier ? (
+            <TrustTierLabel trustTier={row.trust_tier} />
+          ) : (
+            <span className="text-caption text-text-muted">{sourceWords(null)}</span>
+          )}
         </div>
       </td>
       <td className="whitespace-nowrap py-2.5 pr-3 font-mono text-caption tabular-nums text-text-muted">
@@ -277,10 +274,10 @@ export function WatchlistPanel({
     group === "tier" ? (
       // One <tbody> per real trust tier (role="rowgroup", aria-labelled) so the
       // grouping is keyboard/AT-navigable — real trust_tier only, never invented.
-      [...TIER_ORDER, null].map((tier) => {
+      [...TRUST_TIERS, "composite" as const, null].map((tier) => {
         const groupRows = sorted.filter((r) => r.trust_tier === tier);
         if (groupRows.length === 0) return null;
-        const label = tierLabel(tier);
+        const label = sourceWords(tier);
         return (
           <tbody key={label} aria-label={label}>
             <tr>

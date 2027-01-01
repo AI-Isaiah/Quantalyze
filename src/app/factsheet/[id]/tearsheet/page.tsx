@@ -16,7 +16,7 @@ import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
 import { withTrustTier } from "@/lib/factsheet/with-trust-tier";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
-import type { TrustTierKind } from "@/lib/factsheet/types";
+import { asTrustTier } from "@/lib/design-tokens/trust-tier";
 import { withPublishedOnly } from "@/lib/visibility";
 import { FactsheetView } from "../v2/FactsheetView";
 import { documentStamp } from "../v2/format";
@@ -233,19 +233,15 @@ export default async function TearSheetPage({
     );
   }
   const builtPayload = built.payload;
-  const rawTrustTier = verificationSignals.get(id)?.trust_tier ?? null;
-  const trustTier: TrustTierKind | null =
-    rawTrustTier === "api_verified" || rawTrustTier === "csv_uploaded" || rawTrustTier === "self_reported"
-      ? rawTrustTier
-      : null;
+  const trustTier = asTrustTier(verificationSignals.get(id)?.trust_tier);
   const payload = withTrustTier(builtPayload, trustTier);
 
   // Phase 201 D-11: the one UI date, read in UTC so the server render and the printed PDF agree.
   const generated = formatDay(new Date().toISOString());
 
   // Phase 201 D-24 (folding D-16): the exchange-API monitoring sentence is true only of an
-  // api_verified record. A CSV upload or a self-reported series is not monitored through an
-  // exchange API, so every other tier (and a missing one) states custody alone. Mirrors the
+  // api_verified record. A CSV upload is not monitored through an exchange API,
+  // so it (and a record without a source) states custody alone. Mirrors the
   // `Disclaimer` `strategy-page` tier rule.
   const custodyClause =
     trustTier === "api_verified"

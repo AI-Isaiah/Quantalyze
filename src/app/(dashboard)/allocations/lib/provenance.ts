@@ -12,21 +12,10 @@
  *
  * The `composite` identity is a badge-layer concept only — it is derived from
  * the server-coerced `is_composite` boolean (data_quality_flags.composite ===
- * true), NOT a DB `strategy_verifications.trust_tier` value. The DB `TrustTier`
- * union stays 3-valued; `ProvenanceTier` widens it with `composite`.
+ * true), NOT a DB `strategy_verifications.trust_tier` value. `TrustTier` stays the
+ * two sources; `ProvenanceTier` widens it with `composite`.
  */
-import type { ProvenanceTier, TrustTier } from "@/lib/design-tokens/trust-tier";
-
-/**
- * The three DB verification tiers, as a runtime set for validating an untrusted
- * `trust_tier` string before it is treated as a badge variant. Kept in sync with
- * the `TrustTier` union by construction (the `satisfies` pins the membership).
- */
-const VALID_TRUST_TIERS = new Set<TrustTier>([
-  "api_verified",
-  "csv_uploaded",
-  "self_reported",
-]) satisfies ReadonlySet<TrustTier>;
+import { asTrustTier, type ProvenanceTier } from "@/lib/design-tokens/trust-tier";
 
 /**
  * A constituent's server-truth provenance metadata. Sourced from the SSR payload
@@ -57,9 +46,5 @@ export function deriveProvenance(
   input: ConstituentProvenanceInput,
 ): ProvenanceTier | null {
   if (input.is_composite === true) return "composite";
-  const tier = input.trust_tier;
-  if (tier != null && VALID_TRUST_TIERS.has(tier as TrustTier)) {
-    return tier as TrustTier;
-  }
-  return null;
+  return asTrustTier(input.trust_tier);
 }

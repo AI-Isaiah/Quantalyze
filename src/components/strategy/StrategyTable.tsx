@@ -54,6 +54,7 @@ import { CustomizeDrawer } from "./CustomizeDrawer";
 import { PortfolioImpactPanel, SimulateImpactButton } from "@/components/discovery/SimulateImpactButton";
 import { OwnershipTag } from "./OwnershipTag";
 import { VerifiedCheck } from "./VerifiedCheck";
+import { sourceTier, sourceWords } from "@/lib/design-tokens/trust-tier";
 import { ReturnsUnitChip } from "./ReturnsUnitChip";
 import { UnitSwitchChip } from "./UnitSwitchChip";
 import { parseReturnsUnit } from "@/lib/factsheet/returns-unit";
@@ -1952,24 +1953,21 @@ export function StrategyTable({
                         <td
                           className="sticky left-0 z-10 max-w-[60cqw] bg-surface px-4 py-3 border-r border-border @3xl:left-(--pin-strategy-left) @3xl:max-w-none"
                         >
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-x-2.5">
                             <Link
                               href={buildFactsheetHref(s.id, linkOrigin)}
                               className={`font-medium text-text-primary hover:text-accent transition-colors${hasOverlongWord(s.name) ? " block w-[calc(60cqw-2rem)] @3xl:w-80" : ""}`}
                             >
                               <NowrapWords text={s.name} breakOverlong={hasOverlongWord(s.name)} />
                             </Link>
-                            {/* Phase 170.6.1.1 (census G): public rows
-                                (getStrategiesByCategory) no longer carry
-                                api_key_id because anon cannot read it, so the
-                                public check follows the trust tier. The
-                                owner's own rows (getMyStrategies,
-                                authenticated) still carry the key, and the
-                                published-gated trust RPC returns no tier for
-                                an unpublished draft, so dropping the key half
-                                would take the check off an owner's drafts. */}
-                            {(s.trust_tier === "api_verified" || s.api_key_id) && (
-                              <VerifiedCheck />
+                            {/* The source in words, from the stored trust tier, never from the
+                                linked key. An own row without figures has nothing to verify yet, so
+                                it only keeps the CSV caveat. */}
+                            {(visibility === "published-only" || hasComputedAnalytics || s.trust_tier === "csv_uploaded") && (
+                              <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-caption text-text-secondary">
+                                {s.trust_tier === "api_verified" && <VerifiedCheck />}
+                                {sourceWords(sourceTier(s.trust_tier, s.analytics.is_composite))}
+                              </span>
                             )}
                             {/* Phase 149 Delta 3 — the owner's own non-published
                                 rows say so, muted (absence of publication is a

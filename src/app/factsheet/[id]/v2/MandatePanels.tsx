@@ -2,6 +2,7 @@
 
 import { formatRecordLength } from "@/lib/factsheet/record-length";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
+import { TRUST_TIER_TOKENS, sourceTier } from "@/lib/design-tokens/trust-tier";
 import { formatDay } from "@/lib/utils";
 import { isNeverComputedStamp } from "@/lib/factsheet/never-computed-stamp";
 import { usePayload } from "./factsheet-context";
@@ -106,12 +107,8 @@ export function TermsPanel({ variant = "full" }: { variant?: "full" | "document"
   // 169 review WR-03: the observation window and Sample size describe the
   // selected basis's record, as the thesis above and "Years Observed" do.
   const m = useBasisSeriesView(payload).strategyMetrics;
-  const tier = native.trustTier;
-  const tierLabel =
-    tier === "api_verified" ? "API-verified" :
-    tier === "csv_uploaded" ? "CSV-uploaded (verification pending)" :
-    tier === "self_reported" ? "Self-reported" :
-    "—";
+  const tier = sourceTier(native.trustTier, native.dataQuality?.composite);
+  const tierLabel = tier ? TRUST_TIER_TOKENS[tier].label : "—";
   // F-11 (the one date helper): every Terms day prints through `formatDay` at its print
   // position. `recordStart`, `declaredStart` and `obsStart` below stay ISO values because the
   // live-date comparison reads them.

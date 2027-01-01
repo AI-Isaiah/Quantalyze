@@ -21,16 +21,10 @@ describe("Disclaimer", () => {
     expect(screen.queryByText(/data verified from exchange api/i)).toBeNull();
   });
 
-  it("strategy variant: self_reported is honest about provenance", () => {
-    render(<Disclaimer variant="strategy" trustTier="self_reported" />);
-    expect(screen.getByText(/self-reported by the manager/i)).toBeDefined();
-    expect(screen.queryByText(/data verified from exchange api/i)).toBeNull();
-  });
-
-  it("strategy variant: missing trustTier defaults to self_reported (no invented claim)", () => {
+  it("strategy variant: without a source it claims neither an API nor an upload", () => {
     render(<Disclaimer variant="strategy" />);
-    expect(screen.getByText(/self-reported by the manager/i)).toBeDefined();
-    expect(screen.queryByText(/data verified from exchange api/i)).toBeNull();
+    expect(screen.getByText(/source of this performance data is not available/i)).toBeDefined();
+    expect(screen.queryByText(/verified from exchange api|uploaded by the manager|self-reported/i)).toBeNull();
   });
 
   it("factsheet variant: keeps preamble + adds tier-aware provenance for csv_uploaded", () => {
@@ -74,9 +68,9 @@ describe("Disclaimer", () => {
         "Data verified from exchange API. Quantalyze does not independently audit trading strategies.",
       csv_uploaded:
         "Performance data uploaded by the manager as a daily-return series and not independently verified by Quantalyze or by an exchange API.",
-      self_reported:
-        "Performance data is self-reported by the manager and not independently verified by Quantalyze.",
     } as const;
+    const NO_SOURCE =
+      "The source of this performance data is not available, and Quantalyze has not independently verified it.";
 
     it("api_verified renders the UI-SPEC S-5 paragraph verbatim", () => {
       const { container } = render(
@@ -99,13 +93,13 @@ describe("Disclaimer", () => {
       expect(text).toContain(PROVENANCE.csv_uploaded);
     });
 
-    it("self_reported and a missing tier do NOT claim exchange-API monitoring either (WR-01)", () => {
-      for (const tier of ["self_reported", undefined, null] as const) {
+    it("a missing tier does NOT claim exchange-API monitoring either (WR-01)", () => {
+      for (const tier of [undefined, null] as const) {
         const { container, unmount } = render(
           <Disclaimer variant="strategy-page" trustTier={tier} />,
         );
         const text = container.querySelector("p")?.textContent;
-        expect(text).toBe(`${CUSTODY_CORE} ${PROVENANCE.self_reported} ${GENERAL}`);
+        expect(text).toBe(`${CUSTODY_CORE} ${NO_SOURCE} ${GENERAL}`);
         expect(text).not.toContain("monitored via read-only exchange API");
         expect(text).toContain("Manager retains asset custody.");
         unmount();
@@ -120,7 +114,7 @@ describe("Disclaimer", () => {
         "Past performance does not guarantee future results.",
         "Cryptocurrency trading involves substantial risk of loss.",
       ];
-      for (const tier of ["api_verified", "csv_uploaded", "self_reported"] as const) {
+      for (const tier of ["api_verified", "csv_uploaded"] as const) {
         const { container, unmount } = render(
           <Disclaimer variant="strategy-page" trustTier={tier} />,
         );

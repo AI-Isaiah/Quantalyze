@@ -14,7 +14,7 @@ import {
   unitSwitchFigcaption,
   unitSwitchMastheadLine,
 } from "@/lib/factsheet/unit-segments";
-import { TRUST_TIER_TOKENS } from "@/lib/design-tokens/trust-tier";
+import { sourceTier, sourceWords } from "@/lib/design-tokens/trust-tier";
 import { EXPORT_W, chartPngFile, chartSvgFile, composeChartImage, type ChartImageText } from "./chart-export";
 import { trackFactsheetEvent } from "./factsheet-analytics";
 import { ResponsiveChartFrame, useChartWidth } from "@/components/ResponsiveChartFrame";
@@ -1878,7 +1878,8 @@ function imageSource(payload: FactsheetPayload): string {
   // A scenario blend is computed in the browser and carries no compute date.
   if (payload.computedAt === "") return "Hypothetical scenario";
   if (payload.strategyTypes.includes("allocator_portfolio")) return "Source: connected accounts";
-  return `Source: ${payload.trustTier ? TRUST_TIER_TOKENS[payload.trustTier].label : "not stated"}`;
+  const tier = sourceTier(payload.trustTier, payload.dataQuality?.composite);
+  return tier ? `Source: ${sourceWords(tier)}` : sourceWords(null);
 }
 
 /**

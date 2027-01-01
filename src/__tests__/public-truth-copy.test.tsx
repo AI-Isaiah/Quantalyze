@@ -246,11 +246,11 @@ describe("Home (D-07, D-06, D-02)", () => {
     await renderHome();
     const text = pageText();
     expect(text).toContain(
-      "Each track record states its source: exchange API, CSV upload or self-reported.",
+      "Each track record states its source: exchange API or CSV upload.",
     );
     expect(
       Array.from(document.querySelectorAll("[data-trust-tier]")).map((e) => e.getAttribute("data-trust-tier")),
-    ).toEqual(["api_verified", "csv_uploaded", "self_reported"]);
+    ).toEqual(["api_verified", "csv_uploaded"]);
     for (const gone of ["AUM tracked", "Introductions made", "Verified strategies"]) {
       expect(text, `"${gone}" must be gone`).not.toContain(gone);
     }

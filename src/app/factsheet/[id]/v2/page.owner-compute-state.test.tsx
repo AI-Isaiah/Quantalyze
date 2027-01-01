@@ -214,6 +214,7 @@ function mockRequestClient() {
           if (table === "profiles") STATE.observed.profileEqCalls.push([column, value]);
           return chain;
         },
+        neq: () => chain,
         or: () => {
           sawOr = true;
           return chain;

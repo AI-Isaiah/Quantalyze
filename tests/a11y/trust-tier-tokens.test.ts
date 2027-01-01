@@ -9,8 +9,7 @@ import { TRUST_TIER_TOKENS } from "@/lib/design-tokens/trust-tier";
  * Asserts:
  *   (a) every hex value in TRUST_TIER_TOKENS appears verbatim in DESIGN.md
  *   (b) every user-facing label appears verbatim in DESIGN.md
- *   (c) the new Trust-Tier Badges sub-section uses #B45309 exclusively and
- *       contains zero #D97706 references (drift detection, scoped to the
+ *   (c) the Trust-Tier Badges sub-section contains zero #D97706 references (drift detection, scoped to the
  *       new sub-section — pre-existing historical Decisions Log mentions
  *       that narrate the 2026-04-30 supersession are immutable history)
  *
@@ -62,7 +61,7 @@ describe("DESIGN.md ↔ TRUST_TIER_TOKENS consistency (DESIGN-01)", () => {
     });
   });
 
-  it("new Trust-Tier Badges sub-section uses canonical #B45309 with zero #D97706 drift", () => {
+  it("new Trust-Tier Badges sub-section has zero #D97706 drift", () => {
     // The retired #D97706 hex legitimately appears in pre-existing historical
     // content (the `--color-warning` token row that records "Was #D97706 …
     // shifted 2026-04-30", plus 2026-04-11 / 2026-04-30 / 2026-05-01 Decisions
@@ -70,8 +69,8 @@ describe("DESIGN.md ↔ TRUST_TIER_TOKENS consistency (DESIGN-01)", () => {
     // record-keeping, not drift.
     //
     // The drift signal we DO care about: the NEW Trust-Tier Badges sub-section
-    // (DESIGN-01) must use #B45309 exclusively. Any #D97706 inside that scoped
-    // region indicates the token file has diverged from DESIGN.md.
+    // (DESIGN-01) has no amber since the third source went on 2026-12-30. Any #D97706 inside that
+    // scoped region indicates the token file has diverged from DESIGN.md.
     const start = designMd.indexOf("## Trust-Tier Badges");
     expect(start, "Trust-Tier Badges section missing from DESIGN.md").toBeGreaterThan(-1);
     const after = designMd.slice(start + "## Trust-Tier Badges".length);
@@ -81,9 +80,5 @@ describe("DESIGN.md ↔ TRUST_TIER_TOKENS consistency (DESIGN-01)", () => {
       section.includes("#D97706"),
       "Trust-Tier Badges sub-section must NOT reference retired #D97706",
     ).toBe(false);
-    expect(
-      section.includes("#B45309"),
-      "Trust-Tier Badges sub-section must reference canonical #B45309",
-    ).toBe(true);
   });
 });

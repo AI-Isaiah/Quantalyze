@@ -34,6 +34,7 @@ import { OG_CARD_VERSION } from "@/lib/factsheet/og-metrics";
 import { provenanceFingerprint } from "@/lib/factsheet/provenance-fingerprint";
 import { withTrustTier } from "@/lib/factsheet/with-trust-tier";
 import { readOwnerTrustTier } from "@/lib/factsheet/owner-trust-tier";
+import { asTrustTier } from "@/lib/design-tokens/trust-tier";
 import { readPeerRanks, withPeerRanks } from "@/lib/factsheet/peer-ranks";
 import { buildFactsheetJsonLd } from "@/lib/factsheet/json-ld";
 import {
@@ -1164,12 +1165,8 @@ export default async function FactsheetV2Page({
   // b06-silentfailure: the silent-drop logging now lives inside the helper).
   // FACT-04: on the owner lane the published signal is empty by construction, so the
   // owner's own tier fills in; a published row (lane "public") keeps its published
-  // signal. The three-literal check below validates whichever value arrives.
-  const rawTrustTier = verificationSignals.get(id)?.trust_tier ?? ownerTrustTier ?? null;
-  const trustTier: TrustTierKind | null =
-    rawTrustTier === "api_verified" || rawTrustTier === "csv_uploaded" || rawTrustTier === "self_reported"
-      ? rawTrustTier
-      : null;
+  // signal. `asTrustTier` drops a stored value that proves neither source.
+  const trustTier: TrustTierKind | null = asTrustTier(verificationSignals.get(id)?.trust_tier) ?? ownerTrustTier;
   // Trust tier is overlaid post-build (per-request, not cached with the payload).
   // Object-spread distributes over the discriminated union and PRESERVES the
   // `ingestSource` discriminant, so the result stays a valid FactsheetApiPayload |

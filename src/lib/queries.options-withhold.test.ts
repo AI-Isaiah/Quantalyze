@@ -204,6 +204,26 @@ describe("252 shapeRowAnalytics - an options book leaves the list blank and mark
   });
 });
 
+describe("shapeRowAnalytics marks a composite, whatever becomes of its figures", () => {
+  const twin = { cumulative_method: null, computation_status: "computing", last_success_cumulative_method: "geometric", last_success_computed_at: COMPUTED_AT };
+  it.each([
+    ["complete", { mtm_gated_reason: null, composite: "true" }],
+    ["withheld as an options book", { composite: "true" }],
+    ["failed", { mtm_gated_reason: null, computation_status: "failed", composite: "true" }],
+    ["re-computing over a stored success", { ...twin, mtm_gated_reason: null, last_success_composite: "true" }],
+    ["an owner's flags blob", { mtm_gated_reason: undefined, cumulative_method: undefined, data_quality_flags: { cumulative_method: "geometric", composite: true } }],
+  ] as const)("%s", (_label, over) => {
+    const shaped = shapeRowAnalytics(aliasRow(over as never), "s-1");
+    expect(shaped.is_composite).toBe(true);
+    expect("composite" in shaped || "last_success_composite" in shaped).toBe(false);
+  });
+
+  it.each([null, "false", undefined])("a row whose flag is %s is not one", (composite) => {
+    const shaped = shapeRowAnalytics(aliasRow({ mtm_gated_reason: null, composite }), "s-1");
+    expect("is_composite" in shaped).toBe(false);
+  });
+});
+
 describe("252 NOT_TRIGGERS - every other row is shaped exactly as before", () => {
   const NOT_TRIGGERS: Array<[string, string | null | undefined]> = [
     ["another reason (no cash basis for the venue)", "mtm_basis_unavailable_for_venue"],

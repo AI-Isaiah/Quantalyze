@@ -49,7 +49,9 @@ import {
   shapeRowAnalytics,
 } from "@/lib/queries";
 import { extractAnalytics, formatDay } from "@/lib/utils";
-import type { OwnerStrategy, Strategy } from "@/lib/types";
+import type { OwnerStrategy } from "@/lib/types";
+import { asTrustTier } from "@/lib/design-tokens/trust-tier";
+import { readOwnerTrustTiers } from "@/lib/factsheet/owner-trust-tier";
 import {
   KCS12_MINT_B_LEAD,
   KCS12_PUBLIC_LEAD,
@@ -1101,10 +1103,9 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // Phase 199 plan 10 (D-02, CD-12): the Phase 149 ranking and the public trust
   // tier, for every role. Two independent reads, so they run together.
   //  - `trust_tier` comes from the published-gated signal reader, the one
-  //    `getMyStrategies` shapes its rows with. Without it a published composite
-  //    (no `api_key_id`) loses the verified check the table draws from
-  //    `trust_tier === "api_verified" || api_key_id`. The reader fails soft (an
-  //    absent signal reads `null`: no check, never an invented one).
+  //    `getMyStrategies` shapes its rows with. It answers nothing for a row that is
+  //    not published, so those come from the owner's own verification rows. Both
+  //    readers fail soft (an absent signal reads `null`: no check, never an invented one).
   //  - The ranking is asked about the NON-ARCHIVED rows only (CD-12): an archived
   //    row stays on the list but is no subject of the ranking, so it carries no
   //    `Pnn`. This is the W-4 rule `getMyStrategies` always applied. A null (no
@@ -1118,14 +1119,15 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
   // beside the two reads above (it needs only the listed ids). An unreadable list makes no
   // gated read at all. `mergeListAum` is all or nothing: a failed read, or a listed row the
   // function did not answer, drops the AUM column (`showAum` false) instead of printing dashes.
-  const [signals, own, aumById] = await Promise.all([
+  const [signals, ownerTiers, own, aumById] = await Promise.all([
     readPublicVerificationSignals(strategyIds),
+    readOwnerTrustTiers(supabase, shapedRows.filter((s) => s.status !== "published").map((s) => s.id)),
     rankable.length > 0 ? getOwnRowPercentiles(rankable) : Promise.resolve(null),
     strategiesUnreadable ? Promise.resolve(null) : readViewerAum(supabase, strategyIds, holdCapture),
   ]);
   const unmergedRows = shapedRows.map((s) => ({
     ...s,
-    trust_tier: (signals.get(s.id)?.trust_tier ?? null) as Strategy["trust_tier"],
+    trust_tier: asTrustTier(signals.get(s.id)?.trust_tier) ?? ownerTiers.get(s.id) ?? null,
   }));
   // Only the table receives the merged rows; every other read below keeps `rows`, which
   // carry no `aum`.

@@ -127,10 +127,6 @@ const SOURCES: ReadonlyArray<{ tier: TrustTier; body: string }> = [
     tier: "csv_uploaded",
     body: "Uploaded by the manager as a file. Quantalyze checks the format, not the figures.",
   },
-  {
-    tier: "self_reported",
-    body: "Stated by the manager. Quantalyze has not checked it.",
-  },
 ];
 
 const STEPS = [
@@ -195,13 +191,13 @@ export default async function Home() {
         </p>
       </section>
 
-      {/* The three sources, with the badges a factsheet carries */}
+      {/* The two sources, with the badges a factsheet carries */}
       <section className="border-t border-border bg-page">
         <div className="mx-auto max-w-6xl px-6 py-16 md:py-20">
           <h2 className="font-display text-h2 tracking-tight text-text-primary">
             Where the figures come from
           </h2>
-          <ul className="mt-8 grid divide-y divide-border border border-border bg-surface md:grid-cols-3 md:divide-x md:divide-y-0">
+          <ul className="mt-8 grid divide-y divide-border border border-border bg-surface md:grid-cols-2 md:divide-x md:divide-y-0">
             {SOURCES.map(({ tier, body }) => (
               <li key={tier} className="p-6">
                 <TrustTierLabel trustTier={tier} />

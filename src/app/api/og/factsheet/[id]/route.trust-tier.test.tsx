@@ -66,7 +66,9 @@ vi.mock("@/lib/supabase/server", () => ({
 }));
 vi.mock("@/lib/supabase/admin", () => ({
   createAdminClient: () => {
-    throw new Error("no analytics row in these cases, so no admin read");
+    if (!STATE.row?.strategy_analytics) throw new Error("no analytics row in these cases, so no admin read");
+    const builder = { select: () => builder, eq: () => builder, maybeSingle: async () => ({ data: { strategy_analytics: {} }, error: null }) };
+    return { from: () => builder };
   },
 }));
 
@@ -108,8 +110,7 @@ beforeEach(async () => {
 describe("link preview trust tier (314 D-01)", () => {
   for (const [tier, label] of [
     ["api_verified", "API verified"],
-    ["csv_uploaded", "CSV uploaded — verification pending"],
-    ["self_reported", "Self-reported"],
+    ["csv_uploaded", "CSV uploaded, not verified"],
   ] as const) {
     it(`a ${tier} strategy's card says "${label}" and no other tier`, async () => {
       STATE.signals = { data: [{ strategy_id: ID, trust_tier: tier, status: "x" }], error: null };
@@ -123,12 +124,23 @@ describe("link preview trust tier (314 D-01)", () => {
   }
 
   it("no signal, or a tier this code does not know: the card claims nothing", async () => {
-    for (const data of [[], [{ strategy_id: ID, trust_tier: null }], [{ strategy_id: ID, trust_tier: "toString" }]]) {
+    for (const data of [[], [{ strategy_id: ID, trust_tier: null }], [{ strategy_id: ID, trust_tier: "toString" }], [{ strategy_id: ID, trust_tier: "self_reported" }]]) {
       STATE.signals = { data, error: null };
       const { text } = await card();
       expect(text).not.toMatch(/verified|uploaded|reported/i);
       expect(text, "the card itself is still drawn").toContain("Helios Momentum");
     }
+  });
+
+  it("a record joined from several keys says Composite, and a stored tier wins over it", async () => {
+    STATE.row!.strategy_analytics = { computation_status: "complete", data_quality_flags: { composite: true } };
+    const { text } = await card();
+    expect(text).toContain("Composite");
+    expect(text).not.toMatch(/verified|uploaded/i);
+    STATE.signals = { data: [{ strategy_id: ID, trust_tier: "csv_uploaded" }], error: null };
+    const stored = (await card()).text;
+    expect(stored).toContain("CSV uploaded, not verified");
+    expect(stored).not.toContain("Composite");
   });
 
   it("an unknown or unpublished id: the generic card claims nothing and asks for no signal", async () => {

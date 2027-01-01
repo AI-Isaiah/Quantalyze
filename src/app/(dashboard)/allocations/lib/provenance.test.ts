@@ -11,22 +11,20 @@ import { deriveProvenance } from "./provenance";
  *   2. trust_tier is a valid TrustTier  → that tier
  *   3. otherwise                        → null          (badge hidden; honest absence)
  *
- * The four taxonomy variants (api-verified / csv / self-reported / composite)
+ * The taxonomy variants (api-verified / csv / composite)
  * must all be derivable, plus the honest-null case. Per-key constituents are
  * "api_verified" by CONSTRUCTION — a per-key unit IS a connected exchange key —
  * so they reach deriveProvenance with trust_tier "api_verified".
  */
 describe("deriveProvenance (CONSTIT-02)", () => {
-  it("derives all three verification tiers when not composite", () => {
+  it("derives both sources when not composite, and no badge for the retired self_reported", () => {
     expect(deriveProvenance({ trust_tier: "api_verified", is_composite: false })).toBe(
       "api_verified",
     );
     expect(deriveProvenance({ trust_tier: "csv_uploaded", is_composite: false })).toBe(
       "csv_uploaded",
     );
-    expect(deriveProvenance({ trust_tier: "self_reported", is_composite: false })).toBe(
-      "self_reported",
-    );
+    expect(deriveProvenance({ trust_tier: "self_reported", is_composite: false })).toBeNull();
   });
 
   it("derives 'composite' when is_composite === true (composite wins over any tier)", () => {

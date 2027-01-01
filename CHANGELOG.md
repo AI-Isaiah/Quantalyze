@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.133.162.189] - 2027-01-01 — every page names a record's source in the same words: API verified, CSV uploaded, Composite, or Source unavailable
+
+A track record comes from an exchange key or from a CSV, and every page now says which, in the same words (founder approval 2026-12-30). No migration, no figure moves.
+
+### Changed
+- **Two sources, two labels:** "API verified", with the check, and "CSV uploaded, not verified", without it. "Self-reported" and "verification pending" are gone: no stored record carries the first, and the second promised a step that does not exist. The start page and its share picture name the two sources.
+- **The source stands in words beside the name** in Browse, Discovery, the strategy lists, the cards, the watchlist and on the factsheet. Before, a table row had only a check, or nothing. In the lists the check follows the stored source and no longer the linked key.
+- **A record joined from several keys says "Composite",** without the check, on every page and on its share card.
+- **Without a known source the words are "Source unavailable".** The disclaimer says the same in one sentence and no longer calls such a record self-reported.
+- On a CSV factsheet, venue, leverage, markets, AUM and capacity are marked "stated by the manager" instead of "self-reported", once per line.
+- The watchlist groups by "Source" instead of "Verification tier". The legend on Strategies explains the three words.
+- The welcome mail no longer promises "exchange-verified" strategies or a "verified" record, because a CSV record is neither.
+
+### Fixed
+- **A manager's own unpublished strategy shows its source.** The public source read answers only for published rows; the others are now read as the owner. A draft check, written before the key is tested, does not count as a source.
+
+### Removed
+- The `VerifiedBadge` component. The source label replaces it.
+
+### Notes
+- "CSV + API", for a record that begins with a CSV and continues with a key, is approved as a label in `DESIGN.md` and not in use yet.
+- The database column still allows `self_reported`. It is read as no source.
+
+### Tests
+- The list, card, watchlist, factsheet and share-card tests check the words for both sources, for a composite and for a missing source. `owner-trust-tier.test.ts` covers the owner read: newest row wins, a draft is skipped, and a failed read names no source.
+
 ## [0.133.162.188] - 2027-01-01 — BASELINE: carried-migrations marker advanced for a data-only migration after the PROD apply of e02d1421, dump byte-equal
 
 ### Changed

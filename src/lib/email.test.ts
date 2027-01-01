@@ -522,7 +522,7 @@ describe("email.ts — notification_dispatches audit trail", () => {
     await notifyUserSignupApproved("allocator@example.com", "allocator");
 
     const html = state.sendCalls[0].html as string;
-    expect(html).toContain("browse exchange-verified strategies and build an allocation");
+    expect(html).toContain("browse strategies and build an allocation");
     expect(html).not.toMatch(/build a portfolio/i);
   });
 

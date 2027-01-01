@@ -41,7 +41,7 @@ interface TrustTierLabelProps {
 }
 
 /**
- * Phase 17 / DESIGN-01 — three-variant outline pill driven by
+ * Phase 17 / DESIGN-01 — pill driven by
  * `TRUST_TIER_TOKENS`. The call signature is byte-identical to the
  * Phase 15 v0 (15-CONTEXT.md "Trust-Tier Placeholder Display") —
  * callers (StrategyGrid, future admin row) do NOT
@@ -50,9 +50,7 @@ interface TrustTierLabelProps {
  * Variants:
  *   - `api_verified`:  filled accent (#1B6B5A) + white text — "API verified"
  *   - `csv_uploaded`:  neutral grey outline (#4A5568 border + text on
- *                      white surface) — "CSV uploaded — verification pending"
- *   - `self_reported`: warning amber outline (#B45309 border + text on
- *                      white surface) — "Self-reported"
+ *                      white surface) — "CSV uploaded, not verified"
  *   - `composite`:     dark-navy outline (#1A1A2E border + text on white
  *                      surface) — "Composite" (Phase 111 / CONSTIT-02)
  *   - `null` | `undefined`: returns null (no render — preserves the
