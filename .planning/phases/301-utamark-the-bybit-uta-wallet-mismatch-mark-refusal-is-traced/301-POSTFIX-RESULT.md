@@ -30,7 +30,7 @@ btc-move-usd: withheld
 wallet-residual-over-anchor: 0.0004
 pnl-gap-over-anchor: -0.0064
 difference-cause: the mark was read at 00:31Z and the holdings poll at 01:02Z, and over that offset the open derivative P&L rose while the BTC price sat 0.11 percent below the stored close; the wallet gap left after that BTC move (wallet-residual-over-anchor) is within the ticker-versus-index basis.
-baseline-287: difference-usd 19744 difference-over-anchor 0.1178
+baseline-287: difference-usd withheld difference-over-anchor 0.1178
 SC-2: PASS
 SC-3: RECORDED
 

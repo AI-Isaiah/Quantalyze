@@ -30,8 +30,8 @@ completed: 2026-12-30
 
 ## Later nights, by record
 
-- The main session recorded the mark for 2026-12-22 on 2026-12-23, and on 2026-12-30 that every live key had its mark for 2026-12-29. Neither was read again here.
+- The main session's log records the mark for 2026-12-22 (on 2026-12-23), marks through 2026-12-28 (on 2026-12-29) and the mark for 2026-12-29 (on 2026-12-30). None was read again here. The mark for 2026-12-31 was first refused as `borrow_present` and stored after v0.133.162.182.
 
 ## Known limit, not approved by the founder
 
-A book whose ONLY key is a Bybit key that holds BTC and has never been marked shows "rebuilding" for one night if that day's BTC close is still missing after 06:00Z. `test_a_one_key_book_whose_only_key_is_left_out_has_no_curve_that_night` pins it. No such key existed on PROD on 2026-12-20. The founder was not asked about it. It is recorded as a limit, not as an approval (`301-VERIFICATION.md` human item 5, first report).
+A book whose ONLY key is a Bybit key that holds BTC and has never been marked shows "rebuilding" for one night if that day's BTC close is still missing after 06:00Z. `test_a_one_key_book_whose_only_key_is_left_out_has_no_curve_that_night` pins it. No such key existed on PROD on 2026-12-20. Measured against P-9 (`REQUIREMENTS.md`: a missing price or rate for one key "never puts the whole book into 'rebuilding'"), this is an exception. It has two triggers with one effect: that day's BTC close is missing for a key that holds BTC, or, since Phase 291, the ECB rate is missing for a key that holds euros. **Founder not asked yet.** It is recorded as a limit, not as an approval (`301-VERIFICATION.md` human item 5, first report).

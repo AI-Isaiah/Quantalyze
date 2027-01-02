@@ -24,14 +24,14 @@ re_verification:
   gaps_remaining: []
   regressions: []
 known_limits:
-  - "One night of rebuilding for a book whose only key is a never-marked Bybit key holding BTC with a late BTC close. The founder was not asked; recorded as a limit, not as approved."
+  - "Against P-9: one night of rebuilding for a book whose only key is a never-marked Bybit key, when the BTC close (key holds BTC) or the ECB rate (key holds euros, since Phase 291) is missing past the cutoff. Founder not asked yet; recorded as a limit, not as approved."
 ---
 
 # Phase 301: UTAMARK Verification Report
 
 **Phase Goal:** Find why the stored UTA wallet reading and the mark disagree for the live Bybit key, and fix the cause, so the key marks every night with no carried mark.
 **Status:** passed
-**Verified:** 2026-12-30 on origin/main at `b4f778ab8`, by the agent that prepared the closing records, not by a separate gsd-verifier run.
+**Verified:** 2026-12-30 on origin/main at `b4f778ab8`, by the agent that prepared the closing records. An independent check on 2027-01-02 confirmed it with text corrections, which are in this file.
 **Production:** not read in this verification. Where a criterion needs production, the evidence is the main session's dated record of 2026-12-22, and the table says so.
 
 ## Success criteria
@@ -40,7 +40,7 @@ known_limits:
 |---|---|---|---|
 | 1 | The two readings are named by field with the Bybit v5 doc quote, and the disagreement is measured on PROD | VERIFIED (measurement by record) | `301-PROBE-RESULT.md` quotes wallet-balance and Get All Coins Balance, and records `verdict=collateral_ratio_haircut` for the live key: Bybit's `totalWalletBalance` carries the 2% BTC collateral haircut and our priced wallet does not. |
 | 2 | The cause is fixed at its source; the next nightly mark is written, no `stale_mark_carry` from this key; a real mismatch still refuses by name | VERIFIED (PROD half by record) | Code: `_bybit_coin_level_wallet` in `services/equity_reconstruction.py` compares with the unweighted coin-level wallet, at the unchanged `_BYBIT_UPNL_TOLERANCE_USD` and `_BYBIT_UPNL_TOLERANCE_REL`. PROD: `301-POSTFIX-RESULT.md` reads `SC-2: PASS`: one new mark at change day 2026-12-21, `refusal-row: none`, `stale_mark_carry=absent`, with the deployed commit bound to the fix. Refusal: `test_a_real_price_disagreement_still_refuses_by_name` passes, and goes red when the tolerance is widened (below). |
-| 3 | Anchor and holdings contribution re-read after the fix, the difference recorded with its cause | VERIFIED (by record) | `301-POSTFIX-RESULT.md` reads `SC-3: RECORDED`: difference 0.0051 of the anchor, against 0.1178 before the fix, with the read-time offset named as the cause. |
+| 3 | Anchor and holdings contribution re-read after the fix, the difference recorded with its cause | VERIFIED (by record) | `301-POSTFIX-RESULT.md` reads `SC-3: RECORDED`: difference -0.0051 of the anchor (the anchor sits just below the holdings), against 0.1178 above them before the fix, with the read-time offset named as the cause. |
 | 4 | PROOF-01 | VERIFIED | Plan SUMMARYs 02 to 05 and the review-fix records carry the neuters. The first report reproduced 13 of them at `a41ac01cf`. Three were run again here on origin/main (below). |
 
 ## Runs on origin/main, 2026-12-30
@@ -67,7 +67,7 @@ Phase 291 (`f1486a236`) edited the same functions after the fix. The four test f
 2. Strategy side: closed by `strategy-side: PASS`.
 3. Marker row: closed. `from_mark_day` equals the change day.
 4. SC-3: closed by `SC-3: RECORDED`.
-5. The one night of "rebuilding" for a one-key book: **the founder was not asked.** It stays a known limit and is not an approval. No success criterion rests on it: no such key existed on PROD on 2026-12-20.
+5. The one night of "rebuilding" for a one-key book: Measured against P-9 (`REQUIREMENTS.md`: a missing price or rate for one key "never puts the whole book into 'rebuilding'"), this is an exception. It has two triggers with one effect: that day's BTC close is missing for a key that holds BTC, or, since Phase 291, the ECB rate is missing for a key that holds euros. **Founder not asked yet.** It stays a known limit and is not an approval. No success criterion rests on it: no such key existed on PROD on 2026-12-20.
 6. Judgment-tier prohibitions: the first report found none broken in substance. It names two letter-level departures (two tighter tolerance constants, one key id in a Railway log line), both accepted in the phase's own review records. This is an agent's reading, not a founder ruling.
 
 ## Optional read, not needed to close
@@ -91,7 +91,9 @@ Expected: one row per closed day from 2026-12-21, each counting every live Bybit
 
 ## Checked again 2027-01-02, on main at `504018bec`
 
-The closure still holds. Phase 308 (v0.133.162.182) now values a Bybit account with a debt net of it, where the mark used to refuse. The coin-level comparison, its tolerance and the refusal by name are unchanged. The four test files above and the new `test_bybit_debt_mark.py` pass.
+The closure still holds. `301-POSTFIX-RESULT.md` proves one night, mark day 2026-12-21. The main session's log names later ones, not read again here: mark day 2026-12-22 (read 2026-12-23), marks through 2026-12-28 (read 2026-12-29), and 2026-12-29 (read 2026-12-30). It was not every night: the mark for 2026-12-31 was first refused as `borrow_present`, a debt and not the wallet mismatch of this phase. It was stored the same day, once the next change was live, and the nightly run of 2027-01-02 valued the key.
+
+Phase 308 (v0.133.162.182) now values a Bybit account with a debt net of it, where the mark used to refuse. The coin-level comparison, its tolerance and the refusal by name are unchanged. The four test files above and the new `test_bybit_debt_mark.py` pass.
 
 ## The report of 2026-12-21, kept as lineage (fix plans 02-05, code and tests)
 

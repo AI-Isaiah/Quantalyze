@@ -1,9 +1,9 @@
 ---
 phase: 304-sentryalerts-every-founder-alert-reaches-the-founder-through
-verified: 2026-12-30T21:30:00Z
-status: passed
-score: 6/6 (5 verified; criterion 2 met with two founder overrides)
-verified_at_sha: b4f778ab860885db152db6a5d533a02f2adfbecf
+verified: 2027-01-02T16:27:00Z
+status: gaps_found
+score: 5/6 (criterion 2 open)
+verified_at_sha: 504018bece0a38e61ae612c724efdab28fe78839
 drift_subjects:
   - src/lib/founder-alert.ts
   - src/lib/email.ts
@@ -24,6 +24,7 @@ drift_subjects:
   - supabase/migrations/20261222180000_ops_staleness_recovery_repost.sql
   - supabase/tests/test_ops_staleness_check.sql
   - analytics-service/services/job_failure_alert.py
+  - analytics-service/services/job_worker.py
   - analytics-service/routers/process_key.py
   - docs/runbooks/sentry-triage.md
 behavior_unverified: 0
@@ -38,27 +39,40 @@ overrides:
     accepted_by: "founder"
     accepted_at: "2026-12-30"
 re_verification:
-  previous_status: gaps_found
-  previous_score: 4/6
+  previous_status: passed
+  previous_score: 6/6
   gaps_closed:
     - "SC2: the same-hour strategy resubmission (founder override, 2026-12-30)"
     - "SC6: the follow-up's gates are recorded in 304-07-SUMMARY.md"
     - "SC2: failed-calculation alerts since Phase 306 (founder override, 2026-12-30)"
-  gaps_remaining: []
+  gaps_remaining:
+    - "SC2: a coin_not_counted page that Sentry refuses is never sent again"
+    - "SC2: a process_key_audit page that Sentry refuses holds back the next one for an hour"
   regressions: []
+gaps:
+  - truth: "SC2: an alert Sentry did not take stays unspent and is retried"
+    status: partial
+    reason: "Two callers of ops_alert.page spend their own once-only mark before the page is sent and ignore its delivery outcome. The founder overrides of 2026-12-30 do not cover them."
+    artifacts:
+      - path: "analytics-service/services/job_worker.py"
+        issue: "_record_nav_mark_refusal stores the coin before the page; the coin_not_counted call ignores the outcome, so the next night finds the coin stored and says nothing"
+      - path: "analytics-service/routers/process_key.py"
+        issue: "_alert_audit_write_failed sets _audit_alert_at before the page and ignores the outcome, so a refused alert is not retried for an hour"
+    missing:
+      - "Spend the once-only mark only when await_delivery answers True, with a test per place that is red on the old code"
 ---
 
 # Phase 304: SENTRYALERTS Verification Report
 
-**Status:** passed (criterion 2 with two founder overrides)
-**Verified:** 2026-12-30 on origin/main at `b4f778ab8`, by the agent that prepared the closing records, not by a separate gsd-verifier run. Production and Sentry were not read.
+**Status:** gaps_found (5/6, criterion 2 open)
+**Verified:** 2026-12-30 on origin/main at `b4f778ab8` by the agent that prepared the closing records, who judged it passed. An independent check on 2027-01-02 at `504018bec` did not confirm criterion 2, and this report follows that check. Production and Sentry were not read.
 
 ## Success criteria
 
 | # | Criterion | Status | Evidence |
 |---|---|---|---|
 | 1 | No path emails the founder an alert; each alert gives one tagged event, proven by a test | VERIFIED | The only Resend importers are `src/lib/email.ts` (mail to others) and the LP report route (the report itself). `founder-alert.test.ts` and the route tests pass. Kinds added since are in `docs/runbooks/sentry-triage.md`: `process_key_failed`, `intro_accepted` and `factsheet_prices_stale`. `process_key_no_attempts` is gone (Phase 306). |
-| 2 | An alert Sentry did not take, or one inside the rule's interval, is never answered as delivered; it is retried and logged | PASSED (override) | `304-SFH-01` stays closed: `ops_staleness_check()` re-posts a refused recovery. Two cases do not meet the criterion as worded, and the founder accepted both on 2026-12-30 (below). |
+| 2 | An alert Sentry did not take, or one inside the rule's interval, is never answered as delivered; it is retried and logged | FAILED (partial) | `304-SFH-01` stays closed: `ops_staleness_check()` re-posts a refused recovery. Two cases are accepted by the founder (2026-12-30, below). Two more are open: `coin_not_counted` and `process_key_audit` (below). |
 | 3 | No event carries a database error, a name, an email, message text, an account number or a secret | VERIFIED | Closed field sets in `founder-alert.ts`; its tests feed such values in and assert they are absent. |
 | 4 | Mail to others unchanged; every sender inventoried | VERIFIED | `email.ts` gained only `isEmailConfigured()` since the phase shipped. |
 | 5 | Both TODOS entries gone; rules and delivery test listed | VERIFIED | Neither id is in `TODOS.md`. `304-07-SUMMARY.md` lists the rule and the test. |
@@ -66,9 +80,15 @@ re_verification:
 
 ## Criterion 2
 
+**Open: `coin_not_counted` (Phase 308).** The derive calls `_record_nav_mark_refusal` in `services/job_worker.py`, which stores the coin and answers whether it is new. Only then is the page sent, and its outcome is ignored. If Sentry refuses it, the next night finds the coin stored, so the admin is never told.
+
+**Open: `process_key_audit` (Phase 306).** `_alert_audit_write_failed` in `routers/process_key.py` sets its hourly stamp before it sends, and ignores the outcome. A refused alert blocks the next one for an hour, although audit writes may go on failing.
+
+**Same shape, read from the code and not judged: `daily_prices`.** `check_daily_prices` ignores the outcome, and a day on which sources disagree is reported only while it is not stored or is yesterday. A refused page for a day that was stored the same night is not sent again.
+
 **Overridden for strategies.** Asked on 2026-12-30: "If you reject a strategy and the team sends it in again within the same hour, you may not get a second email. Is that fine? The planned alerts list in your admin overview will show it until you've reviewed it." The founder answered: "Yes, that's fine (Recommended)".
 
-**Overridden for failed calculations.** `ops_alert.page(..., every_event=True)`, called by `services/job_failure_alert.py` and `routers/process_key.py`, answers a capture inside the rule's 60 minutes as delivered. `test_every_event_inside_the_rule_interval_is_delivered_and_logs_no_not_delivered_line` pins that on purpose. A job-failure alert that Sentry refuses is logged and not sent again. The events themselves are in Sentry; what can be missing is the second email. That contradicts the criterion as worded. The founder was asked on 2026-12-30: "If several calculations fail within the same hour, you may get only one email for them. And if Sentry doesn't accept an alert, it isn't sent again. Is that fine? The planned alerts list in your admin overview is meant to show failures without relying on email." The founder answered: "Yes, that's fine (Recommended)".
+**Overridden for failed calculations.** `ops_alert.page(..., every_event=True)`, called by `services/job_failure_alert.py` and `routers/process_key.py`, answers a capture inside the rule's 60 minutes as delivered. The override covers the job-failure alert only. `test_every_event_inside_the_rule_interval_is_delivered_and_logs_no_not_delivered_line` pins that on purpose. A job-failure alert that Sentry refuses is logged and not sent again. The events themselves are in Sentry; what can be missing is the second email. That contradicts the criterion as worded. The founder was asked on 2026-12-30: "If several calculations fail within the same hour, you may get only one email for them. And if Sentry doesn't accept an alert, it isn't sent again. Is that fine? The planned alerts list in your admin overview is meant to show failures without relying on email." The founder answered: "Yes, that's fine (Recommended)".
 
 **The alerts list does not do this yet.** It is planned and not live. Until it ships, such a failure can be missing from the mailbox, and a refused alert is only in the service's log.
 
@@ -91,7 +111,11 @@ Not seen in any record: the scripted ops drill. No criterion asks for it.
 
 ## Checked again 2027-01-02, on main at `504018bec`
 
-The closure still holds, with the same two overrides. New since: one ops alert source, `coin_not_counted` (Phase 308), which goes through the same `ops_alert.page`; one open deletion request per account, with the founder alert still sent for each new request; and a wording change in one mail to users (`email.ts`). No path emails the founder an alert. The admin alerts list is still not live.
+Criteria 1, 3, 4, 5 and 6 hold. Criterion 2 does not (above), so the phase is open again. New since the last report: the alert source `coin_not_counted` (Phase 308); one open deletion request per account, with the founder alert still sent for each new request; and a wording change in one mail to users (`email.ts`). No path emails the founder an alert. The admin alerts list is still not live.
+
+## Open item: the missing test-lead mail
+
+On 2026-12-22 a marked test lead was sent in. Sentry accepted the event and the rule fired, but no mail arrived. No re-test is recorded: on 2026-12-23 five test submissions each made a Sentry event and the rule fired, but nobody recorded whether the mails arrived. Criterion 2 does not ask for arrival in the inbox, but the goal does in substance. Left to do: send one more marked lead shortly after another founder alert, leave its issue unresolved, and confirm the mail.
 
 ## The report of 2026-12-22, kept as lineage
 

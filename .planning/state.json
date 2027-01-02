@@ -121,7 +121,7 @@
     {
       "number": "304",
       "name": "SENTRYALERTS",
-      "status": "complete"
+      "status": "in_progress"
     },
     {
       "number": "305",
@@ -152,7 +152,7 @@
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "11 of 29 phases complete · 37% · executing"
+    "reason": "10 of 29 phases complete · 34% · executing"
   },
   "updated_at": "2026-12-30T21:17:12.630Z"
 }
