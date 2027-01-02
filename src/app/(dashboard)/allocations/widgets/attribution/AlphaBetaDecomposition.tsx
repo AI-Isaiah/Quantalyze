@@ -234,7 +234,7 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
 
   if (result.kind === "not_ready") {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-text-muted">
+      <div className="flex h-full items-center justify-center text-explanation text-text-muted">
         Insufficient data for alpha/beta decomposition.
       </div>
     );
@@ -242,7 +242,7 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
 
   if (result.kind === "btc_unavailable") {
     return (
-      <div className="flex h-full items-center justify-center px-3 text-sm text-text-muted">
+      <div className="flex h-full items-center justify-center px-3 text-explanation text-text-muted">
         BTC prices are unavailable, so alpha and beta cannot be measured.
       </div>
     );
@@ -254,17 +254,17 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
     return (
       <div className="flex h-full flex-col">
         <div className="mb-3 flex items-baseline gap-2 px-3 pt-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          <span className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
             Alpha
           </span>
           <span
-            className="text-2xl font-metric tabular-nums font-bold text-text-primary"
+            className="text-h3 font-metric tabular-nums font-medium text-text-primary"
             data-testid="alpha-value"
           >
             —
           </span>
         </div>
-        <p className="px-3 text-xs text-text-muted">
+        <p className="px-3 text-explanation text-text-muted">
           {pairedFloorReason("BTC", result.pairedCount, "allocation", result.floor)}
         </p>
       </div>
@@ -276,34 +276,34 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
     return (
       <div className="flex h-full flex-col">
         <div className="mb-3 flex items-baseline gap-2 px-3 pt-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          <span className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
             Alpha
           </span>
           <span
-            className="text-2xl font-metric tabular-nums font-bold text-text-primary"
+            className="text-h3 font-metric tabular-nums font-medium text-text-primary"
             data-testid="alpha-value"
           >
             —
           </span>
-          <span className="text-xs text-text-muted">annualized</span>
+          <span className="text-explanation text-text-muted">annualized</span>
         </div>
-        <p className="px-3 text-xs text-text-muted" data-testid="alpha-withheld-reason">
+        <p className="px-3 text-explanation text-text-muted" data-testid="alpha-withheld-reason">
           {result.reason}
         </p>
         {result.beta !== null && result.betaContribution !== null && (
           <>
             <div className="mt-3 flex items-baseline gap-2 px-3">
-              <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+              <span className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
                 <Term k="beta">Beta</Term>
               </span>
               <span
-                className="text-2xl font-metric tabular-nums font-bold text-text-primary"
+                className="text-h3 font-metric tabular-nums font-medium text-text-primary"
                 data-testid="beta-value"
               >
                 {formatNumber(result.beta)}
               </span>
             </div>
-            <p className="px-3 text-xs text-text-muted" data-testid="beta-contribution">
+            <p className="px-3 text-explanation text-text-muted" data-testid="beta-contribution">
               {`Beta contributed ${formatFixedSigned(result.betaContribution, { dp: 1, scale: 100, suffix: "%", plus: true })} of the allocation's return over the paired window.`}
             </p>
           </>
@@ -318,18 +318,18 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
     return (
       <div className="flex h-full flex-col">
         <div className="mb-3 flex items-baseline gap-2 px-3 pt-2">
-          <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+          <span className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
             Alpha
           </span>
           <span
-            className="text-2xl font-metric tabular-nums font-bold text-text-primary"
+            className="text-h3 font-metric tabular-nums font-medium text-text-primary"
             data-testid="alpha-value"
           >
             —
           </span>
-          <span className="text-xs text-text-muted">annualized</span>
+          <span className="text-explanation text-text-muted">annualized</span>
         </div>
-        <p className="px-3 text-xs text-text-muted">
+        <p className="px-3 text-explanation text-text-muted">
           {result.benchmarkFlat
             ? "Alpha and beta cannot be measured: the benchmark has no dispersion over this window."
             : "Alpha and beta cannot be measured over this window."}
@@ -342,20 +342,20 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
     <div className="flex h-full flex-col">
       {/* Alpha callout */}
       <div className="mb-3 flex items-baseline gap-2 px-3 pt-2">
-        <span className="text-xs font-semibold uppercase tracking-wider text-text-muted">
+        <span className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">
           Alpha
         </span>
         <span
-          className={`text-2xl font-metric tabular-nums font-bold ${
+          className={`text-h3 font-metric tabular-nums font-medium ${
             ALPHA_TONE_CLASS[signTone(result.alpha, 1, 100) ?? "neutral"]
           }`}
         >
           {formatFixedSigned(result.alpha, { dp: 1, scale: 100, suffix: "%", plus: true })}
         </span>
-        <span className="text-xs text-text-muted">annualized</span>
+        <span className="text-explanation text-text-muted">annualized</span>
       </div>
       {result.shortOverlapDays !== undefined && (
-        <p className="px-3 pb-2 text-xs text-text-muted" data-testid="alpha-short-note">
+        <p className="px-3 pb-2 text-explanation text-text-muted" data-testid="alpha-short-note">
           {widenedShortNote("overlap", result.shortOverlapDays)}
         </p>
       )}
@@ -372,7 +372,7 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
             <XAxis
               type="number"
               tick={{
-                fontSize: 11,
+                fontSize: 12,
                 fill: "#64748B",
                 fontFamily: "var(--font-geist-mono), monospace",
               }}
@@ -383,7 +383,7 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
             <YAxis
               type="category"
               dataKey="name"
-              tick={{ fontSize: 11, fill: "#64748B" }}
+              tick={{ fontSize: 12, fill: "#64748B" }}
               tickLine={false}
               axisLine={false}
               width={0}
@@ -393,7 +393,7 @@ function AlphaBetaDecompositionInner({ data }: { data: AlphaBetaWidgetData } & B
               contentStyle={{ fontSize: 12, borderColor: "#E2E8F0" }}
             />
             <Legend
-              wrapperStyle={{ fontSize: 11 }}
+              wrapperStyle={{ fontSize: 12 }}
               iconType="square"
               iconSize={10}
             />

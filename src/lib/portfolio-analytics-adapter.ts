@@ -235,7 +235,7 @@ function parseOptimizerSuggestionRow(v: Json): OptimizerSuggestionRow | null {
 
 // Plain `{}` (not `Object.create(null)`) so these objects survive the
 // React Server→Client serialization boundary: the adapted analytics flows
-// into the `"use client"` InsightStrip on /demo, and RSC rejects
+// into the `"use client"` components on /demo, and RSC rejects
 // null-prototype objects ("Classes or null prototypes are not supported"),
 // which 500'd /demo whenever correlation data was populated. Prototype-
 // pollution safety is preserved by `isSafeKey` (it drops __proto__/

@@ -19,9 +19,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 import { vi } from "vitest";
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -351,18 +348,11 @@ describe("AllocationDashboardV2: the account left out of the total is named (164
     expect(screen.queryByTestId(S1)).toBeNull();
   });
 
-  it("sits directly after the departed-history note and before the InsightStrip", () => {
+  it("sits directly after the departed-history note", () => {
     renderWith([H("BTC desk", 1)], "ready", { departedHistoryUnavailable: true });
     const departed = screen.getByTestId("dashboard-departed-history-note");
     const note = screen.getByTestId(TID);
-    const strip = screen.getByTestId("mock-insight-strip");
     expect(departed.nextElementSibling).toBe(note);
-    expect(note.nextElementSibling).toBe(strip);
-  });
-
-  it("sits before the InsightStrip when there is no departed-history note", () => {
-    renderWith([H("BTC desk", 1)]);
-    expect(screen.getByTestId(TID).nextElementSibling).toBe(screen.getByTestId("mock-insight-strip"));
   });
 
   it("prints a label as text, never as markup", () => {

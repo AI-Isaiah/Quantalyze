@@ -7,7 +7,7 @@
  * (and a date when the route takes one). It reuses the existing allocation
  * routes, so there is no new endpoint, and it never mounts the manager's
  * wizard or the contribution overlay. Plan 198-08 mounts it on every tab,
- * wires `?add=`, owns the live region and returns focus to the header button.
+ * wires `?add=`, owns the live region and returns focus to what opened it.
  *
  * WHAT IS DECIDED WHERE. Which route a pick is written through, the body, the
  * refusals, the date window, the held set, the deep-link resolution and the copy

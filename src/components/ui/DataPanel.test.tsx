@@ -24,6 +24,13 @@ describe("<DataPanel>", () => {
     expect(container.innerHTML).not.toMatch(/\brounded|\bshadow/);
   });
 
+  it("a title and its sentence share one line, and the sentence is not part of the panel's name", () => {
+    render(<DataPanel title="AUM by strategy" sentence="One account carries most of the risk.">body</DataPanel>);
+    const heading = screen.getByRole("heading", { name: "AUM by strategy" });
+    expect(heading.parentElement).toContainElement(screen.getByText("One account carries most of the risk."));
+    expect(screen.getByRole("region", { name: "AUM by strategy" })).toBeInTheDocument();
+  });
+
   it("without a header it renders only its body", () => {
     const { container } = render(<DataPanel>body</DataPanel>);
     expect(container.querySelector("section")!.children).toHaveLength(1);

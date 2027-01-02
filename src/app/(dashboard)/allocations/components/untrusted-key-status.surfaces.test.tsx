@@ -520,7 +520,7 @@ describe("[167.1] AUMTRUST — OpenPositionsTable footer qualifier", () => {
     );
     const cell = screen.getByTestId("open-positions-untrusted-note");
     expect(cell.className).toContain("text-text-muted");
-    expect(cell.className).toContain("text-xs");
+    expect(cell.className).toContain("text-explanation");
     expect(cell.className).not.toMatch(
       /warning|amber|danger|destructive|accent|uppercase/i,
     );

@@ -5,9 +5,7 @@ import type { DailyPoint } from "@/lib/portfolio-math-utils";
 
 import EquityChartWidget, { EquityChart } from "./performance/EquityChart";
 import { formatDrawdownTick, formatDrawdownTooltip } from "./performance/DrawdownChart";
-import { TailRisk, tailBinLabel } from "./risk/TailRisk";
 import { CorrelationMatrix } from "./risk/CorrelationMatrix";
-import { formatRiskContribution, riskContributionFill } from "./risk/RiskDecomposition";
 import { VarExpectedShortfall } from "./risk/VarExpectedShortfall";
 
 // ---------------------------------------------------------------------------
@@ -111,39 +109,33 @@ describe("allocations EquityChart — hover legend row", () => {
   });
 });
 
-/** The chip reads its default 6M return from the factsheet payload, never from the levels. */
-const periodReturnPayload = (p6m: number) => ({ dates: ["2024-01-01"], strategyMetrics: { p6m } });
+/** The 6M button reads its return from the factsheet payload, never from the levels. */
+const periodReturnPayload = (p6m: number) => ({
+  dates: ["2024-01-01"],
+  strategyReturns: [0],
+  strategyMetrics: { p6m },
+});
 
-describe("allocations EquityChartWidget — header period chip", () => {
-  it("a window return of -0.00004 prints 0.00% and is neither positive nor negative coloured", () => {
+describe("allocations EquityChartWidget — the return on a period button", () => {
+  const sixMonths = (value: number) => {
     render(
       <EquityChartWidget
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ equityDailyPoints: flatThenLast(60, 1), factsheetPayload: periodReturnPayload(-0.00004) } as any}
+        data={{ equityDailyPoints: flatThenLast(60, 1), factsheetPayload: periodReturnPayload(value) } as any}
         timeframe="1YTD"
         width={6}
         height={4}
       />,
     );
-    const span = returnValueSpan(/^Return over /);
-    expect(span.textContent).toBe("0.00%");
-    expect(span.style.color).not.toBe("var(--color-positive)");
-    expect(span.style.color).not.toBe("var(--color-negative)");
+    return screen.getByRole("tab", { name: /^6M/ }).lastElementChild?.textContent;
+  };
+
+  it("a return of -0.00004 prints 0.0%, never -0.0% or +0.0%", () => {
+    expect(sixMonths(-0.00004)).toBe("0.0%");
   });
 
-  it("a window return of +0.0123 prints +1.23% in the positive colour", () => {
-    render(
-      <EquityChartWidget
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ equityDailyPoints: flatThenLast(60, 1), factsheetPayload: periodReturnPayload(0.0123) } as any}
-        timeframe="1YTD"
-        width={6}
-        height={4}
-      />,
-    );
-    const span = returnValueSpan(/^Return over /);
-    expect(span.textContent).toBe("+1.23%");
-    expect(span.style.color).toBe("var(--color-positive)");
+  it("a return of +0.0123 prints +1.2%", () => {
+    expect(sixMonths(0.0123)).toBe("+1.2%");
   });
 });
 
@@ -163,28 +155,6 @@ describe("allocations DrawdownChart — tick and tooltip text", () => {
   it("a non-zero drawdown keeps its sign and digits", () => {
     expect(formatDrawdownTick(-0.2)).toBe("-20%");
     expect(formatDrawdownTooltip(-0.1234)).toBe("-12.34%");
-  });
-});
-
-describe("allocations TailRisk — P5, P1 and bin labels", () => {
-  const base = { timeframe: "1YTD" as const, width: 0, height: 0 };
-  // 3 tail events (-3%) then 97 days at -0.04%: P5 interpolates between two -0.0004 values,
-  // P1 between a -0.03 and the next -0.03 (sorted ascending, first three are the tail).
-  const compositeReturns = Array.from({ length: 100 }, (_, i) => ({
-    date: `2026-01-${String((i % 27) + 1).padStart(2, "0")}`,
-    value: i < 3 ? -0.03 : -0.0004,
-  }));
-
-  it("P5 at -0.0004 reads P5 -0.04% and P1 at -0.03 reads P1 -3.00% (tail risk prints 2 decimals)", () => {
-    render(<TailRisk data={{ strategies: [], analytics: null, compositeReturns }} {...base} />);
-    const text = screen.getByTestId("tail-risk").textContent ?? "";
-    expect(text).toContain("P5 -0.04%");
-    expect(text).toContain("P1 -3.00%");
-  });
-
-  it("a bin low of -0.0004 reads 0.0% and one of -0.0312 reads -3.1%", () => {
-    expect(tailBinLabel(-0.0004)).toBe("0.0%");
-    expect(tailBinLabel(-0.0312)).toBe("-3.1%");
   });
 });
 
@@ -227,37 +197,13 @@ describe("allocations CorrelationMatrix — cell text, aria-label and unchanged 
   });
 });
 
-describe("allocations RiskDecomposition — tooltip and bar fill", () => {
-  it("a contribution of -0.04 (percent units) reads 0.0%, never -0.0%", () => {
-    expect(formatRiskContribution(-0.04)).toBe("0.0%");
-  });
-
-  it("non-zero contributions keep their sign and digits", () => {
-    expect(formatRiskContribution(12.5)).toBe("12.5%");
-    expect(formatRiskContribution(-3.2)).toBe("-3.2%");
-  });
-
-  it("a rounded-zero contribution is the muted colour, not red; 12.5 is the accent; -3.2 is red", () => {
-    expect(riskContributionFill(-0.04)).toBe("#94A3B8");
-    expect(riskContributionFill(12.5)).toBe("#1B6B5A");
-    expect(riskContributionFill(-3.2)).toBe("#DC2626");
-  });
-});
-
 // ---------------------------------------------------------------------------
-// Task 3 — VaR & Expected Shortfall: red only when the printed figure is below zero
+// Task 3 — VaR & Expected Shortfall: ink figures, and no minus on a printed zero
 // ---------------------------------------------------------------------------
 
-describe("allocations VarExpectedShortfall — tone follows the printed sign (D-03)", () => {
-  const base = { timeframe: "1YTD" as const, width: 0, height: 0 };
-
-  /**
-   * CVAR_MIN_OBS (60) composite returns that all equal `value`: VaR 95, VaR 99 and CVaR 95 all
-   * equal it. 236 FIG-03 moved this fixture from 20 to 60 returns: CVaR is the dash below 60
-   * observations of the total record, and this test's intent (all THREE figures follow the printed
-   * sign) needs all three printed. At n = 60 the 3 smallest of a constant series equal it.
-   */
-  function renderConstant(value: number) {
+describe("allocations VarExpectedShortfall — the printed sign (D-02)", () => {
+  /** 60 equal returns (CVaR is a dash below 60): VaR 95, VaR 99 and CVaR 95 all equal the value. */
+  const figures = (value: number) => {
     const compositeReturns = Array.from({ length: 60 }, (_, i) => ({
       date: new Date(Date.UTC(2026, 0, 1 + i)).toISOString().slice(0, 10),
       value,
@@ -265,40 +211,21 @@ describe("allocations VarExpectedShortfall — tone follows the printed sign (D-
     render(
       <VarExpectedShortfall
         data={{ strategies: [], analytics: null, compositeReturns }}
-        {...base}
+        timeframe="1YTD"
+        width={0}
+        height={0}
       />,
     );
-    // The three figures, in order: VaR 95%, VaR 99%, CVaR 95%.
-    const cells = screen.getByTestId("var-expected-shortfall").querySelectorAll(".font-metric");
-    expect(cells).toHaveLength(3);
-    return Array.from(cells) as HTMLElement[];
-  }
+    return [...screen.getByTestId("var-expected-shortfall").querySelectorAll(".font-metric")].map(
+      (c) => c.textContent,
+    );
+  };
 
-  it("all returns +0.01: the three figures print +1.00% and none is red; each is the neutral primary text colour", () => {
-    const cells = renderConstant(0.01);
-    expect(cells.map((c) => c.textContent)).toEqual(["+1.00%", "+1.00%", "+1.00%"]);
-    for (const c of cells) {
-      expect(c.style.color).not.toBe("var(--color-negative)");
-      expect(c.style.color).toBe("var(--color-text-primary)");
-    }
-  });
-
-  it("all returns -0.00004: the three figures print a zero and none is red", () => {
-    const cells = renderConstant(-0.00004);
-    for (const c of cells) {
-      // The digits "0.00%" with no minus is plan 02's formatPercent (D-02, utils.ts); this
-      // plan owns the colour. The regex holds before and after plan 02 lands; the colour does not.
-      expect(c.textContent).toMatch(/^[+-]?0\.00%$/);
-      expect(c.style.color).not.toBe("var(--color-negative)");
-      expect(c.style.color).toBe("var(--color-text-primary)");
-    }
-  });
-
-  it("all returns -0.03: the three figures print -3.00% and each is red", () => {
-    const cells = renderConstant(-0.03);
-    expect(cells.map((c) => c.textContent)).toEqual(["-3.00%", "-3.00%", "-3.00%"]);
-    for (const c of cells) {
-      expect(c.style.color).toBe("var(--color-negative)");
-    }
+  it.each([
+    [0.01, "+1.00%"],
+    [-0.00004, "0.00%"],
+    [-0.03, "-3.00%"],
+  ])("a return of %f prints %s three times", (value, text) => {
+    expect(figures(value)).toEqual([text, text, text]);
   });
 });

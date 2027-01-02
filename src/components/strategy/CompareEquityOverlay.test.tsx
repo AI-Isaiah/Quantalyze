@@ -258,7 +258,7 @@ describe("D-07: a chain-broken row is drawn over the span its headline return co
     );
     const note = screen.getByText("Measured since Jan 31, 2025 (Strategy cb)");
     expect(note.tagName).toBe("P");
-    expect(note.className).toContain("text-caption");
+    expect(note.className).toContain("text-explanation");
     expect(note.className).toContain("text-text-secondary");
     expect(note.parentElement!.className).toContain("mb-3");
     expect(note.parentElement!.className).toContain("grid");

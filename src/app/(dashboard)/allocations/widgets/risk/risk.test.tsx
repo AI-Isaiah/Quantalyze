@@ -2,8 +2,6 @@ import { render, screen } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { CorrelationMatrix } from "./CorrelationMatrix";
 import { VarExpectedShortfall } from "./VarExpectedShortfall";
-import { RiskDecomposition } from "./RiskDecomposition";
-import { TailRisk } from "./TailRisk";
 
 // ---------------------------------------------------------------------------
 // Shared mock data
@@ -95,7 +93,6 @@ const MOCK_STRATEGIES = [
 ];
 
 const MOCK_DATA = {
-  capitalWeightsKnown: true,
   strategies: MOCK_STRATEGIES,
   analytics: null,
 };
@@ -129,107 +126,6 @@ describe("Risk Widgets — render without crash", () => {
     expect(container.querySelector('[data-term="cvar_95"]')?.textContent).toBe("CVaR 95%");
   });
 
-  it("RiskDecomposition renders", () => {
-    render(<RiskDecomposition {...WIDGET_PROPS} />);
-    expect(screen.getByTestId("risk-decomposition")).toBeInTheDocument();
-  });
-
-  // M-0220 — same vacuous-branch fix as CorrelationOverTime. TailRisk
-  // renders the histogram iff >= 3 composite returns fall below -2%, else
-  // the "No extreme loss events" empty state. Pin both outcomes with
-  // explicit compositeReturns fixtures.
-  it("M-0220: TailRisk renders the histogram when >= 3 returns are below -2% (chart MUST appear)", () => {
-    // Six returns below -2% guarantees the >= 3 tail-event threshold.
-    const compositeReturns = [
-      { date: "2024-01-01", value: -0.03 },
-      { date: "2024-01-02", value: -0.04 },
-      { date: "2024-01-03", value: -0.05 },
-      { date: "2024-01-04", value: -0.025 },
-      { date: "2024-01-05", value: -0.06 },
-      { date: "2024-01-06", value: -0.035 },
-      { date: "2024-01-07", value: 0.01 },
-      { date: "2024-01-08", value: 0.02 },
-    ];
-    render(
-      <TailRisk
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ strategies: [], analytics: null, compositeReturns } as any}
-        timeframe="1YTD"
-        width={4}
-        height={3}
-      />,
-    );
-    expect(screen.getByTestId("tail-risk")).toBeInTheDocument();
-    expect(screen.getByText(/6 days lost more than 2%/)).toBeInTheDocument();
-    expect(screen.queryByText(/No extreme loss/i)).toBeNull();
-  });
-
-  // M-0218 — the P5/P1 percentile thresholds must actually appear. They used
-  // to be <ReferenceLine x={percentile-string}> on a CATEGORY axis, which
-  // recharts silently discards (the string never matches a band-scale bin
-  // label), so the guides rendered nothing on every histogram. They now live
-  // as header text; this pins their presence so the dead-on-arrival regression
-  // can't return. Neuter: deleting the P5/P1 header spans fails these.
-  it("M-0218: TailRisk surfaces the P5 and P1 percentile thresholds in the histogram header", () => {
-    const compositeReturns = [
-      { date: "2024-01-01", value: -0.03 },
-      { date: "2024-01-02", value: -0.04 },
-      { date: "2024-01-03", value: -0.05 },
-      { date: "2024-01-04", value: -0.025 },
-      { date: "2024-01-05", value: -0.06 },
-      { date: "2024-01-06", value: -0.035 },
-      { date: "2024-01-07", value: 0.01 },
-      { date: "2024-01-08", value: 0.02 },
-    ];
-    render(
-      <TailRisk
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ strategies: [], analytics: null, compositeReturns } as any}
-        timeframe="1YTD"
-        width={4}
-        height={3}
-      />,
-    );
-    // Each threshold renders as "P5 -x.x%" / "P1 -x.x%" — assert the label AND
-    // an accompanying numeric, so a bare "P5" string couldn't pass vacuously.
-    // The P5 label is a Term (D-01) inside the readout span, so the match reads
-    // the span's whole text rather than its own text node.
-    const readout = (re: RegExp) =>
-      screen.getByText(
-        (_, el) =>
-          el?.tagName === "SPAN" &&
-          el.className.includes("font-metric") &&
-          re.test(el.textContent ?? ""),
-      );
-    expect(readout(/^P5\s*-?\d/)).toBeInTheDocument();
-    expect(readout(/^P1\s*-?\d/)).toBeInTheDocument();
-    // Plan 201-14 (D-01): P5 opens its definition from the registry.
-    expect(document.querySelector('[data-term="percentile"]')).not.toBeNull();
-  });
-
-  it("M-0220: TailRisk shows the empty state when no return breaches -2% (empty MUST appear)", () => {
-    // All returns above the -2% tail threshold → zero tail events.
-    const compositeReturns = [
-      { date: "2024-01-01", value: 0.01 },
-      { date: "2024-01-02", value: -0.005 },
-      { date: "2024-01-03", value: 0.012 },
-      { date: "2024-01-04", value: -0.018 },
-      { date: "2024-01-05", value: 0.003 },
-    ];
-    render(
-      <TailRisk
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ strategies: [], analytics: null, compositeReturns } as any}
-        timeframe="1YTD"
-        width={4}
-        height={3}
-      />,
-    );
-    expect(screen.queryByTestId("tail-risk")).toBeNull();
-    expect(
-      screen.getByText(/No daily loss beyond 2%|No extreme loss events/i),
-    ).toBeInTheDocument();
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -252,11 +148,6 @@ describe("Risk Widgets — empty data handling", () => {
   it("VarExpectedShortfall shows empty state with no strategies", () => {
     render(<VarExpectedShortfall {...emptyProps} />);
     expect(screen.getByText(/Insufficient return data/i)).toBeInTheDocument();
-  });
-
-  it("RiskDecomposition shows empty state with no strategies", () => {
-    render(<RiskDecomposition {...emptyProps} />);
-    expect(screen.getByText(/No strategy data/i)).toBeInTheDocument();
   });
 });
 

@@ -29,9 +29,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // Minimal child mocks so we don't pull EquityChartWidget / FactsheetBody
 // into the test renderer. The banner under test sits ABOVE these mounts,
 // so they can be empty stubs.
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));

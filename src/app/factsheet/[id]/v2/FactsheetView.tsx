@@ -41,13 +41,7 @@ import {
   type UnitSegmentsView,
   type UnitSwitchView,
 } from "@/lib/factsheet/unit-segments";
-import {
-  TINY_BASE_FLOOR_BTC,
-  TINY_BASE_FLOOR_USD,
-  TINY_BASE_PERCENT,
-  TINY_BASE_ALL_TIME_FROM,
-  TINY_BASE_WINDOW_DAYS,
-} from "@/lib/tiny-base-flag";
+import { OPTIONS_CASH_NOTE, tinyBaseNote } from "./record-notes";
 // Phase 164 (SHARE-04) — THE ONE SHARE PREDICATE, shared with the other two
 // affordance sites (the strategies page and discovery detail, both of which go
 // through `ShareableLink` in the same module). Importing the decision rather
@@ -285,9 +279,10 @@ interface OwnerLaneProps {
 }
 
 /** The masthead H1's class string, extracted so the owner and public arms of
- *  the baseline row below cannot drift apart. */
+ *  the baseline row below cannot drift apart. A strategy name can be long, so a phone keeps 24px
+ *  until the factsheet takes the phone scale. */
 const MASTHEAD_H1 =
-  "font-serif text-page-title leading-tight sm:leading-none text-text-primary";
+  "font-serif text-fixed-24 sm:text-fixed-32 leading-tight sm:leading-none text-text-primary";
 
 export function FactsheetView({
   payload,
@@ -2737,7 +2732,7 @@ function KpiStrip({
             ? "⚠ Some days were measured on a very small balance, so their returns can be extreme."
             : payload.dataQuality?.flowTimingDayLevelLarge === true
               ? "⚠ Some returns were measured across a deposit or withdrawal at least as large as the balance before or after it, so they can be extreme."
-              : "⚠ Some days on a Deribit account were measured against its cash balance, which leaves out open option positions, so their returns can be extreme."}
+              : OPTIONS_CASH_NOTE}
         </p>
       )}
       {/* Phase 164.6.6.2.3 FLOWTIMING (D-07): server-truth flag from
@@ -2779,13 +2774,7 @@ function KpiStrip({
             color: "var(--color-text-muted, #64748B)",
           }}
         >
-          We leave out {payload.dataQuality!.tinyBaseDays!.length}{" "}
-          {payload.dataQuality!.tinyBaseDays!.length === 1 ? "day" : "days"} on which an account was nearly empty (under{" "}
-          {TINY_BASE_PERCENT}% of its highest balance over the previous {TINY_BASE_WINDOW_DAYS} days,{" "}
-          {payload.dataQuality!.tinyBaseDays!.some((day) => day >= TINY_BASE_ALL_TIME_FROM) &&
-            `or, from ${formatUnpricedDays([TINY_BASE_ALL_TIME_FROM])} on, of its highest balance ever, `}
-          and under ${TINY_BASE_FLOOR_USD.toLocaleString("en-US")}, or {TINY_BASE_FLOOR_BTC} BTC on an account kept in BTC):{" "}
-          {formatUnpricedDays(payload.dataQuality!.tinyBaseDays!)}.
+          {tinyBaseNote(payload.dataQuality!.tinyBaseDays!)}
         </p>
       )}
       {spanNote && (
@@ -3435,7 +3424,7 @@ function ControlBar({
                 if (e.target.value.trim() === "") return;
                 onLeverageChange(Number(e.target.value));
               }}
-              className={`w-16 rounded-sm border border-border bg-surface px-2 py-1 text-right text-caption font-mono tabular-nums focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent min-h-[28px] pointer-coarse:min-h-[44px]${heldAtOne ? " opacity-60 cursor-not-allowed" : ""}`}
+              className={`w-16 rounded-sm border border-border bg-surface px-2 py-1 text-right text-caption font-mono tabular-nums max-sm:text-body focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent min-h-[28px] pointer-coarse:min-h-[44px]${heldAtOne ? " opacity-60 cursor-not-allowed" : ""}`}
             />
             <span aria-hidden="true" className="text-caption font-mono text-text-muted">
               ×

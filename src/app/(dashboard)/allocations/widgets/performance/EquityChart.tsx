@@ -13,13 +13,14 @@ import { CustomRangePicker } from "../../components/CustomRangePicker";
 import { WidgetState } from "../../components/WidgetState";
 import { isWidgetStateV2Enabled } from "@/lib/widget-state-flag";
 import { endedYear } from "@/lib/ended-year";
-import { formatRelativeTime, formatDay, formatDayTime, MONTH_ABBR } from "@/lib/utils";
+import { cn, formatRelativeTime, formatDay, formatDayTime, MONTH_ABBR } from "@/lib/utils";
+import { FOCUS_RING_INSET } from "@/lib/design-tokens/focus";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { Term } from "@/components/ui/Term";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { termDefinition, type TermKey } from "@/lib/glossary";
 import { estLabelWidth, fitTickLabel, pow10 } from "@/lib/chart-ticks";
-import { formatFixedSigned, signTone } from "@/lib/factsheet/display-sign";
+import { formatFixedSigned, formatSignedPercent, signTone } from "@/lib/factsheet/display-sign";
 import {
   MARKS_LABEL_TRACKING_EM,
   marksStartCaption,
@@ -39,7 +40,7 @@ import {
   utcEpochFromIsoString,
 } from "@/lib/dateday";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
-import { bookPeriodReturn } from "../../lib/book-period-return";
+import { bookPeriodCurve, bookPeriodReturn } from "../../lib/book-period-return";
 import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary";
 import {
   equityChartWidgetDataSchema,
@@ -345,6 +346,10 @@ type Props = {
    * mounted at, read once in a lazy state initialiser and never in render.
    */
   nowMs?: number | null;
+  /** Plot height in px, 260 when absent. */
+  height?: number;
+  /** The return the curve ends on, printed at its end. Absent or `null`: nothing. */
+  endReturn?: number | null;
 };
 
 /**
@@ -627,6 +632,8 @@ export function EquityChart({
   marksStart = null,
   marksTrailingSince = null,
   nowMs,
+  height: plotHeight = 260,
+  endReturn = null,
 }: Props) {
   // See `Props.nowMs`: the wrapper's minute tick when it has one, else the
   // mount-time clock. Lazy so the impure `Date.now()` runs once, not in render.
@@ -839,7 +846,7 @@ export function EquityChart({
       return null;
     }
 
-    const height = 260;
+    const height = plotHeight;
     const n = visible.length;
 
     // Period-relative normalization — re-anchor everything to 1.0 at the
@@ -981,7 +988,8 @@ export function EquityChart({
       const MIN_TICKS = 5;
       const niceMultipliers = [1, 2, 2.5, 5];
       const candidates: number[] = [];
-      for (let p = -3; p <= 3; p++) {
+      // Up to 10^7: a book that compounded to 300,000% needs a step above 5,000%.
+      for (let p = -3; p <= 7; p++) {
         const pow = pow10(p);
         for (const m of niceMultipliers) candidates.push(m * pow);
       }
@@ -1096,7 +1104,13 @@ export function EquityChart({
     // "+XX.X%" labels at 12px Geist Mono and grows only when a label's
     // estimated width needs it (rightAxisPad). It is derived BEFORE chartW,
     // which reads it.
-    const pad = { t: 20, r: rightAxisPad(yLabels, 12), b: 28, l: 8 };
+    const endLabel = endReturn === null ? null : formatSignedPercent(endReturn, 1);
+    const pad = {
+      t: 20,
+      r: rightAxisPad(endLabel === null ? yLabels : [...yLabels, endLabel], 12),
+      b: 28,
+      l: 8,
+    };
     const chartW = Math.max(1, width - pad.l - pad.r);
     const chartH = Math.max(1, height - pad.t - pad.b);
 
@@ -1237,6 +1251,7 @@ export function EquityChart({
       toArea,
       ticks: shownTicks,
       yLabels,
+      endLabel,
       // NEW-C04-08: range annotation for flat windows
       narrowRange,
       naturalRange,
@@ -1258,6 +1273,8 @@ export function EquityChart({
     visibleBenchmark,
     overlaySeries,
     width,
+    plotHeight,
+    endReturn,
     hasScenario,
     // `visible` is `sliceByPeriod(composite, period, customRange)` (:609-612), so a
     // `period` change already re-runs this memo through `visible`. Listing it is a
@@ -1333,6 +1350,7 @@ export function EquityChart({
     visibleBenchmarkNormalized,
     yTicks,
     yLabels,
+    endLabel,
     x,
     y,
     toPath,
@@ -1750,7 +1768,9 @@ export function EquityChart({
           {yTicks.map((v, i) => {
             const isBaseline = Math.abs(v - 1) < 1e-9;
             const yPos = y(v);
-            const label = yLabels[i];
+            // The end value takes the place of an axis label it would touch.
+            const hidden = endLabel !== null && n > 0 && Math.abs(yPos - y(visibleNormalized[n - 1])) < 14;
+            const label = hidden ? null : yLabels[i];
             return (
               <g key={i}>
                 <line
@@ -1902,6 +1922,22 @@ export function EquityChart({
               hasScenario && visibilityMode === "scenario" ? 0.3 : 1
             }
           />
+
+          {/* The return the curve ends on, on the axis where it ends. */}
+          {endLabel !== null && n > 0 && Number.isFinite(visibleNormalized[n - 1]) && (
+            <text
+              data-testid="equity-chart-end"
+              x={width - pad.r + 4}
+              y={y(visibleNormalized[n - 1]) + 4}
+              fontSize={12}
+              fontWeight={600}
+              fill="var(--color-text-primary)"
+              fontFamily="var(--font-mono), monospace"
+              style={{ fontVariantNumeric: "tabular-nums" }}
+            >
+              {endLabel}
+            </text>
+          )}
 
           {/* Hover crosshair — NEW-C04-01: gate circle on Number.isFinite so
               a corrupt interior point (NaN/Inf survived normalisation) never
@@ -2208,61 +2244,20 @@ function TooltipRow({
 }
 
 // ---------------------------------------------------------------------------
-// Default export — WidgetProps adapter consumed via direct import (e.g.
-// AllocationDashboardV2 / ScenarioComposer). Reads `equityDailyPoints` from
-// the data bag (Phase 07 f7 parallel-prop path). Benchmark + overlays + stale
-// forwarded from the data bag too — when not present they default to
-// undefined / false.
-//
-// PR4 #1 — lifts period + customRange + pickerOpen state up here so the
-// card header can render `Equity curve` title, legend chips, period
-// toggle, and sync stamp on a single row (mirrors the truth screenshot
-// from `Allocator Dashboard - Standalone.html`). The inner `EquityChart`
-// runs in controlled mode with `hideHeader` / `hideLegend` so its own
-// versions of those rows collapse.
+// Default export: the right half of the Overview's first panel. The page passes its whole
+// payload; the curve and every return here are the factsheet payload's daily returns, so a
+// deposit never reads as a gain and the year is the same figure as in the panel beside it.
 // ---------------------------------------------------------------------------
 
-// B21: `EquityChartWidgetData` + the shape's runtime validation now live in
-// widget-data.ts (`equityChartWidgetDataSchema`), consumed by the
-// `withWidgetBoundary` wrapper at the bottom of this file. The boundary
-// validates `data` against the schema (replacing the old inline
-// `isEquityChartWidgetData` guard — NEW-C04-05) and, on a non-null malformed
-// payload, renders the warm-up empty state + fires ONE deduped Sentry
-// breadcrumb (strictly better than the previous console.warn-only path). So the
-// inner adapter receives `data` already narrowed to `EquityChartWidgetData`.
 /** The reason read with a dash in the period return. */
 const NO_PERIOD_RETURN_SR = "No return to show for this period.";
+const WIDGET_PLOT_HEIGHT = 300;
 
 function EquityChartWidgetInner({
   data: d,
 }: { data: EquityChartWidgetData } & BaseWidgetProps) {
-  // Stabilize the array reference so downstream useMemo deps (minDate,
-  // periodReturn) don't churn on every render. The `?? []` literal
-  // would otherwise build a new empty array each call, defeating
-  // memoization and tripping react-hooks/preserve-manual-memoization.
-  const equityDailyPoints = useMemo(
-    () => d.equityDailyPoints ?? [],
-    [d.equityDailyPoints],
-  );
-  // Schema types btcBenchmark as nullable; the inner chart wants
-  // `DailyPoint[] | undefined`. The element shape is structurally identical
-  // ({date,value}), so only null needs coercing.
-  const benchmark = d.btcBenchmark ?? undefined;
-  // Stabilize the array reference (mirrors `equityDailyPoints` above):
-  // a bare `?? []` allocates a fresh array each render, bypassing the
-  // EquityChart `EMPTY_OVERLAYS` stable-default and churning the
-  // enrichedOverlays → overlaySeries → projection memos whenever this
-  // wrapper re-renders (e.g. the gated minute tick).
-  // The boundary's `equityChartWidgetDataSchema` has already validated each
-  // overlay to the `{ id, label, color, points: { date, value }[] }` shape, so
-  // the cast to the local nominal `OverlaySeries` is sound — it bridges zod's
-  // structurally-loose inferred element type to the inner chart's prop type.
-  const overlays = useMemo<OverlaySeries[]>(
-    () => (d.equityOverlays ?? []) as OverlaySeries[],
-    [d.equityOverlays],
-  );
-  const stale = d.allKeysStale ?? false;
-  const lastSyncAt = d.lastSyncAt ?? null;
+  const payload = d.factsheetPayload as FactsheetPayload | null | undefined;
+  const benchmark = d.btcBenchmark?.length ? d.btcBenchmark : undefined;
   // Phase 167.2.1.1.1 (NAVMTM) plan 10, D-08: the schema carries the start as
   // `unknown` so a malformed value cannot blank this card; the one reader turns
   // it into a real day or null (a reason-only warning for a malformed value).
@@ -2271,383 +2266,152 @@ function EquityChartWidgetInner({
     () => parseMarksStart(d.marksTrailingSince),
     [d.marksTrailingSince],
   );
-  const hasBenchmark = !!benchmark && benchmark.length > 0;
-  // Phase 115.1 / RD-2 — honest provenance of the equity series. The source is
-  // "derived" or absent (first-connect / warm-up payloads omit the equity
-  // leaves); with no derived curve there is no provenance line at all, so the
-  // surface never claims a source it cannot back (DESIGN.md honesty; Phase 224
-  // DEAD-03). The derived label is NEVER given the accent `api_verified`
-  // treatment, it renders in muted steady-state copy.
-  const isDerivedCurve = d.equityCurveSource === "derived";
-  const derivedCurveComputedAt = d.derivedCurveComputedAt ?? null;
 
-  // `now` is null on first render to keep SSR/CSR output identical. The
-  // minute tick gates on label change: when the resolved relative-time
-  // bucket ("2h ago") would be unchanged, return the previous value so
-  // React skips the re-render. Without this gate, mounting EquityChart
-  // per strategy in an aggregate-across-strategies view fires N
-  // chart-subtree re-renders every minute with no visible change.
-  const [now, setNow] = useState<number | null>(null);
-  useEffect(() => {
-    function advance() {
-      setNow((prev) => {
-        const next = Date.now();
-        if (prev === null) return next;
-        // The tick must advance when ANY live relative-time label it drives would
-        // change bucket. Two labels ride this `now`: the sync stamp (lastSyncAt)
-        // AND the 115.1 derived-curve provenance stamp (derivedCurveComputedAt).
-        // Watching only lastSyncAt froze the provenance label for up to ~24h when
-        // keys were stale (its bucket flips slowly) but the derived curve had just
-        // been recomputed — a fresh "just now" stamp stuck reading stale.
-        const watchProvenance = isDerivedCurve && derivedCurveComputedAt !== null;
-        // Nothing with a live relative-time label to watch → advance (preserves
-        // the original !lastSyncAt fast-path).
-        if (!lastSyncAt && !watchProvenance) return next;
-        const syncChanged =
-          !!lastSyncAt &&
-          formatRelativeTime(lastSyncAt, prev) !==
-            formatRelativeTime(lastSyncAt, next);
-        const provenanceChanged =
-          isDerivedCurve &&
-          derivedCurveComputedAt !== null &&
-          formatRelativeTime(derivedCurveComputedAt, prev) !==
-            formatRelativeTime(derivedCurveComputedAt, next);
-        return syncChanged || provenanceChanged ? next : prev;
-      });
-    }
-    // setTimeout(0) defers the first set out of the render commit phase
-    // (satisfies react-hooks/set-state-in-effect).
-    const tick = setTimeout(advance, 0);
-    const interval = setInterval(advance, 60_000);
-    return () => {
-      clearTimeout(tick);
-      clearInterval(interval);
-    };
-  }, [lastSyncAt, derivedCurveComputedAt, isDerivedCurve]);
-  // B14 / NEW-C09-04 (H-1226): pass the minute-tick `now` (null on first
-  // render) so the resolved relative-time copy updates live; the shared
-  // `syncStampLabel` owns the never-synced / stale / fresh copy rules.
-  const syncStampCopy = syncStampLabel(lastSyncAt, stale, now);
-
-  // Phase 115.1 / RD-2 — muted provenance copy for the equity series. Derived:
-  // an honest description of the basis + a muted relative freshness stamp gated
-  // on `now` (SSR/CSR parity, mirroring syncStampLabel's nowMs===null branch).
-  // It carries no accent/`api_verified` treatment, and without a derived curve
-  // nothing is rendered.
-  const provenanceLabel = "Derived from per-key returns + flows";
-  const provenanceFreshness =
-    isDerivedCurve && derivedCurveComputedAt && now !== null
-      ? formatRelativeTime(derivedCurveComputedAt, now)
-      : null;
-
-  const [period, setPeriod] = useState<Period>(DEFAULT_PERIOD);
+  const [chosen, setChosen] = useState<Period | null>(null);
   const [customRange, setCustomRange] = useState<CustomRange | null>(null);
   const [pickerOpen, setPickerOpen] = useState(false);
+  const [withBtc, setWithBtc] = useState(false);
 
-  const anchored = useMemo(
-    () => anchorFromFirstPositive(equityDailyPoints),
-    [equityDailyPoints],
+  const returns = useMemo(
+    () => new Map(PERIODS.map((p) => [p, bookPeriodReturn(payload, p, customRange)])),
+    [payload, customRange],
   );
-
-  // CustomRangePicker `min` — first f7-anchored date so the picker can't
-  // resolve into the leading-zero warmup window. H-1224 c9: build via the
-  // local-midnight convention (NOT `new Date(parseISO(...))`, a UTC epoch)
-  // so the picker — which reads `min` with local-time accessors — agrees
-  // with this bound for users west of UTC instead of landing one day early.
-  // H-1227: the empty fallback is localMidnightToday() (NOT a wall-clock
-  // `new Date()`). Unlike the in-component EquityChart picker, this widget-level
-  // picker is NOT behind the `if (!projection) return` guard — the CUSTOM
-  // button is live even on a first-connect card with `equityDailyPoints: []`.
-  // A wall-clock `new Date()` (e.g. 14:30) would exceed `max=localMidnightToday()`
-  // (00:00), inverting min>max and rendering a fully dead popover (every cell
-  // disabled, Apply stuck). Anchoring min to today-midnight keeps min<=max so
-  // the no-data CUSTOM popover is at least openable on today.
-  const minDate = useMemo(
-    () =>
-      anchored.length > 0
-        ? localDateFromISO(anchored[0].date)
-        : localMidnightToday(),
-    [anchored],
+  // It opens on the year, or on the whole record when the record does not cover the year.
+  const period = chosen ?? (returns.get("YTD") == null ? "ALL" : "YTD");
+  const curve = useMemo(
+    () => bookPeriodCurve(payload, period, customRange),
+    [payload, period, customRange],
   );
+  const record = useMemo(() => bookPeriodCurve(payload, "ALL", null), [payload]);
+  const label = (p: Period) =>
+    p === "ALL" ? "All" : p === "CUSTOM" ? "Custom" : periodText(p, record);
+  // Without a record the picker is still usable on today (H-1227: min must not pass max).
+  const minDate = record.length > 0 ? localDateFromISO(record[0].date) : localMidnightToday();
 
-  // The return for the period, for the chip in the card header. Read from the factsheet
-  // payload, never from `equityDailyPoints`: those are account levels, so a deposit would
-  // read as a gain and a withdrawal as a loss.
-  const periodReturn = useMemo(
-    () => bookPeriodReturn(d.factsheetPayload as FactsheetPayload | null | undefined, period, customRange),
-    [d.factsheetPayload, period, customRange],
-  );
-
-  const handlePeriodClick = (p: Period) => {
-    if (p === "CUSTOM") {
-      setPickerOpen(true);
-      return;
-    }
-    setPeriod(p);
-    setCustomRange(null);
-  };
-
-  const applyCustom = (range: CustomRange) => {
-    setCustomRange(range);
-    setPeriod("CUSTOM");
-    setPickerOpen(false);
-  };
-
-  // Phase 11 / UI-BLOCK-01 — wire WidgetState v2 behind the feature flag.
-  // EquityChartWidget delegates its empty branch ("Equity data warming
-  // up") to the inner <EquityChart> component so the card title +
-  // period toggle + sync stamp survive even when data is empty. Per
-  // the UI-BLOCK-01 contract we forward the existing render through
-  // <WidgetState mode="success"> when the flag is ON to prove the
-  // primitive is consumed in production. The internal empty state
-  // render is owned by <EquityChart> and not duplicated here.
-  const v2 = isWidgetStateV2Enabled();
   const card = (
-    <div
-      role="region"
-      aria-label="Equity curve"
-      style={{
-        background: "var(--color-surface)",
-        border: "1px solid var(--color-border)",
-        borderRadius: "0.25rem",
-        overflow: "hidden",
-      }}
-    >
-      <div
-        style={{
-          padding: "10px 14px 8px",
-          borderBottom: "1px solid var(--color-border)",
-          display: "flex",
-          alignItems: "flex-start",
-          justifyContent: "space-between",
-          gap: 12,
-          flexWrap: "wrap",
-        }}
-      >
-        <div
-          style={{
-            display: "flex",
-            flexDirection: "column",
-            gap: 4,
-            minWidth: 0,
-          }}
-        >
-          <h3
-            className="text-sm font-semibold uppercase tracking-wider text-text-primary"
-            style={{ margin: 0 }}
-          >
-            Equity curve
-          </h3>
-          <div
-            aria-label="Series legend"
-            className="text-[11px] text-text-muted"
-            style={{
-              display: "flex",
-              alignItems: "center",
-              gap: 12,
-              flexWrap: "wrap",
-            }}
-          >
-            <HeaderLegendSwatch
-              color="var(--color-chart-strategy)"
-              label="Allocation"
+    <div role="region" aria-labelledby="overview-curve-heading">
+      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pb-2 pt-3">
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <h2 id="overview-curve-heading" className="text-h2 leading-tight font-semibold text-text-primary">
+            Cumulative return
+          </h2>
+          {curve.length > 1 && (
+            <p data-testid="equity-curve-range" className={cn("text-micro font-mono text-text-muted", period !== "CUSTOM" && "max-sm:hidden")}>
+              {formatDay(curve[1].date)} – {formatDay(curve[curve.length - 1].date)}
+            </p>
+          )}
+        </div>
+        {benchmark ? (
+          <label className="flex min-h-6 cursor-pointer items-center gap-2 text-small text-text-secondary pointer-coarse:min-h-[44px]">
+            <input
+              type="checkbox"
+              aria-label="Compare with BTC"
+              checked={withBtc}
+              onChange={(e) => setWithBtc(e.target.checked)}
+              className="h-4 w-4 accent-accent"
             />
-            {hasBenchmark && (
-              <HeaderLegendSwatch
-                color="var(--color-chart-benchmark)"
-                label="BTC"
-                dashed
-              />
-            )}
-            {overlays.map((o) => (
-              <HeaderLegendSwatch
-                key={o.id}
-                color={o.color}
-                label={o.label}
-              />
-            ))}
-          </div>
-          {/* Phase 115.1 / RD-2 — honest provenance of the equity series.
-              Muted micro copy per DESIGN.md (steady-state, honest-empty).
-              Rendered ONLY for a derived curve: with no derived source there is
-              nothing to attribute, and a false source line is worse than none
-              (Phase 224 DEAD-03). Never accent/`api_verified`-styled. */}
-          {isDerivedCurve && (
-            <div
-              data-testid="equity-provenance"
-              data-source="derived"
-              className="text-[10px] font-mono uppercase tracking-[0.14em] text-text-muted"
-              title={
-                // L2: gate the toLocaleString() title on `now !== null` exactly
-                // like the visible provenanceFreshness text below. toLocaleString is
-                // timezone/locale-dependent, so an UNGATED title renders a different
-                // string on the server (UTC) vs the client → a hydration attribute
-                // mismatch. On the first render (now === null, SSR/CSR parity) the
-                // title is absent; it appears after mount.
-                derivedCurveComputedAt && now !== null
-                  ? formatDayTime(derivedCurveComputedAt)
-                  : undefined
-              }
-            >
-              {provenanceLabel}
-              {provenanceFreshness ? ` · updated ${provenanceFreshness}` : ""}
-            </div>
-          )}
-        </div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-            flexWrap: "wrap",
-          }}
-        >
-          <div
-            role="tablist"
-            aria-label="Period"
-            style={{
-              display: "flex",
-              gap: 4,
-              position: "relative",
-              alignItems: "center",
-              flexWrap: "wrap",
-            }}
-          >
-            {PERIODS.map((p) => {
-              const active = period === p;
-              return (
-                <button
-                  key={p}
-                  type="button"
-                  role="tab"
-                  aria-selected={active}
-                  onClick={() => handlePeriodClick(p)}
-                  className={
-                    "cursor-pointer px-2 py-0.5 text-[10px] font-mono uppercase tracking-wider rounded-sm border transition-colors tabular-nums " +
-                    (active
-                      ? "bg-accent text-white border-accent"
-                      : "bg-surface-subtle text-text-2 border-border hover:bg-surface")
-                  }
-                >
-                  {periodText(p, anchored)}
-                </button>
-              );
-            })}
-            {pickerOpen && (
-              <CustomRangePicker
-                isOpen={pickerOpen}
-                onClose={() => setPickerOpen(false)}
-                onApply={applyCustom}
-                min={minDate}
-                // NEW-C23-02: local today-midnight (consistent with the
-                // localDateFromISO convention used for `min`) so day counts
-                // and disabled-cell comparisons are time-of-day immune.
-                max={localMidnightToday()}
-                initialRange={customRange}
-              />
-            )}
-          </div>
-        </div>
-        <div
-          style={{
-            display: "flex",
-            alignItems: "center",
-            gap: 12,
-          }}
-        >
-          {/* ADVERSARIAL-EQ-5 — always-visible period return summary so
-              the allocator doesn't need to hover or read the y-axis to
-              know "where the line ends up". Sits at the right edge of
-              the card header next to the sync stamp. A dash with its reason
-              when the record does not cover the period; hidden while the
-              chart has no point to draw (it shows its warm-up text). */}
-          {anchored.length > 0 && (
-            <div
-              aria-label={`Return over ${periodText(period, anchored)}`}
-              className="flex items-baseline gap-1 font-mono tabular-nums"
-            >
-              <span className="text-[10px] font-mono uppercase tracking-[0.14em] text-text-muted">
-                {periodText(period, anchored)}
-              </span>
-              <span
-                className="text-sm font-semibold tabular-nums"
-                style={{
-                  color: toneColor(signTone(periodReturn, 2, 100)),
-                }}
-              >
-                {formatFixedSigned(periodReturn, { dp: 2, scale: 100, suffix: "%", plus: true })}
-              </span>
-              {periodReturn === null && <span className="sr-only">{NO_PERIOD_RETURN_SR}</span>}
-            </div>
-          )}
-          <div
-            className="text-[10px] font-mono uppercase tracking-[0.14em] text-text-muted"
-            title={
-              lastSyncAt
-                ? formatDayTime(lastSyncAt)
-                : undefined
-            }
-          >
-            {syncStampCopy}
-          </div>
-        </div>
+            <span className="max-sm:hidden">Compare with BTC</span>
+            <span className="sm:hidden">with BTC</span>
+          </label>
+        ) : (
+          record.length > 0 && (
+            <p className="text-explanation text-text-muted">No BTC prices to compare with right now.</p>
+          )
+        )}
       </div>
-      <div style={{ padding: "10px 14px 14px" }}>
-        <EquityChart
-          equityDailyPoints={equityDailyPoints}
-          benchmark={benchmark}
-          overlays={overlays}
-          stale={stale}
-          period={period}
-          onPeriodChange={setPeriod}
-          customRange={customRange}
-          onCustomRangeChange={setCustomRange}
-          lastSyncAt={lastSyncAt}
-          marksStart={marksStart}
-          marksTrailingSince={marksTrailingSince}
-          nowMs={now}
-          hideHeader
-          hideLegend
-        />
+      <div className="relative">
+        <div
+          role="tablist"
+          aria-label="Period"
+          className="grid grid-cols-4 gap-px border-y border-border bg-border @xl:grid-cols-7"
+        >
+          {PERIODS.map((p) => {
+            const active = period === p;
+            const value = returns.get(p) ?? null;
+            return (
+              <button
+                key={p}
+                type="button"
+                role="tab"
+                aria-selected={active}
+                onClick={() => {
+                  if (p === "CUSTOM") return setPickerOpen(true);
+                  setChosen(p);
+                }}
+                className={cn(
+                  "min-h-[48px] px-1 py-1.5 text-center",
+                  FOCUS_RING_INSET,
+                  p === "CUSTOM" && "col-span-2 @xl:col-span-1",
+                  active
+                    ? "bg-page shadow-[inset_0_-2px_0_var(--color-accent)]"
+                    : "bg-surface hover:bg-page",
+                )}
+              >
+                <span className="block text-explanation text-text-secondary">{label(p)}</span>
+                {p === "CUSTOM" && customRange === null ? (
+                  <span className="block text-small text-text-muted">dates</span>
+                ) : (
+                  <span className="block font-mono text-small font-medium tabular-nums text-text-primary">
+                    {formatSignedPercent(value, 1)}
+                    {value === null && <span className="sr-only">{NO_PERIOD_RETURN_SR}</span>}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+        {pickerOpen && (
+          <CustomRangePicker
+            isOpen={pickerOpen}
+            onClose={() => setPickerOpen(false)}
+            onApply={(range) => {
+              setCustomRange(range);
+              setChosen("CUSTOM");
+              setPickerOpen(false);
+            }}
+            min={minDate}
+            // NEW-C23-02: local today-midnight (consistent with the localDateFromISO
+            // convention used for `min`) so day counts and disabled-cell comparisons
+            // are time-of-day immune.
+            max={localMidnightToday()}
+            initialRange={customRange}
+          />
+        )}
+      </div>
+      <div className="phone-chart-labels px-4 pb-3 pt-2">
+        {withBtc && benchmark && (
+          <div aria-label="Series legend" className="flex gap-3 text-caption">
+            <LegendSwatch color="var(--color-chart-strategy)" label="Allocation" />
+            <LegendSwatch color="var(--color-chart-benchmark)" label="BTC" dashed />
+          </div>
+        )}
+        {curve.length === 0 && record.length > 0 ? (
+          <p
+            className="flex items-center justify-center text-small text-text-secondary"
+            style={{ height: WIDGET_PLOT_HEIGHT }}
+          >
+            No return days in this range.
+          </p>
+        ) : (
+          // The curve is already the chosen period, so the chart draws all of it.
+          <EquityChart
+            equityDailyPoints={curve}
+            benchmark={withBtc ? benchmark : undefined}
+            stale={d.allKeysStale ?? false}
+            period="ALL"
+            lastSyncAt={d.lastSyncAt ?? null}
+            marksStart={marksStart}
+            marksTrailingSince={marksTrailingSince}
+            height={WIDGET_PLOT_HEIGHT}
+            endReturn={returns.get(period) ?? null}
+            hideHeader
+            hideLegend
+          />
+        )}
       </div>
     </div>
   );
-
-  if (v2) {
-    return <WidgetState mode="success">{card}</WidgetState>;
-  }
-  return card;
-}
-
-function HeaderLegendSwatch({
-  color,
-  label,
-  dashed,
-}: {
-  color: string;
-  label: string;
-  dashed?: boolean;
-}) {
-  return (
-    <span
-      style={{
-        display: "inline-flex",
-        alignItems: "center",
-        gap: 6,
-      }}
-    >
-      <span
-        aria-hidden
-        style={{
-          display: "inline-block",
-          width: 14,
-          height: 0,
-          borderTop: `${dashed ? "1.5px dashed" : "2px solid"} ${color}`,
-        }}
-      />
-      {label}
-    </span>
-  );
+  return isWidgetStateV2Enabled() ? <WidgetState mode="success">{card}</WidgetState> : card;
 }
 
 // B21: validate the dashboard payload against the equity-chart contract and

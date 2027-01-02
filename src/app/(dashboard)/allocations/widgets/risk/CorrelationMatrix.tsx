@@ -79,7 +79,7 @@ interface StrategyReturns extends Label {
  * dates BOTH strategies report, in a single shared order — so `pearson`
  * correlates same-calendar-day returns instead of pairing by raw array index
  * (which mis-correlates whenever two strategies have different start dates or
- * gaps). Mirrors RiskDecomposition.buildCovMatrix's common-date alignment.
+ * gaps).
  */
 function alignedPair(
   a: StrategyReturns,
@@ -196,7 +196,7 @@ function CorrelationMatrixInner({
   return (
     <div className="flex flex-col gap-3" data-testid="correlation-matrix">
       <ResponsiveTable label="Correlation matrix">
-        <table className="w-full border-collapse text-center" style={{ fontSize: 11 }}>
+        <table className="w-full border-collapse text-center text-small">
           <thead>
             <tr>
               <th className="p-1" />
@@ -264,7 +264,7 @@ function CorrelationMatrixInner({
 
       {/* Color legend */}
       <div className="flex items-center gap-2 px-1">
-        <span className="font-metric text-fixed-10" style={{ color: "#64748B" }}>
+        <span className="font-metric text-micro" style={{ color: "#64748B" }}>
           -1.0
         </span>
         <div
@@ -273,14 +273,14 @@ function CorrelationMatrixInner({
             background: "linear-gradient(to right, rgb(220,38,38), rgb(255,255,255) 50%, rgb(27,107,90))",
           }}
         />
-        <span className="font-metric text-fixed-10" style={{ color: "#64748B" }}>
+        <span className="font-metric text-micro" style={{ color: "#64748B" }}>
           +1.0
         </span>
       </div>
 
       {/* 288 FQ-2: one strategy has no pair, so the matrix is its own 1.00 and nothing else. */}
       {names.length === 1 && data.soleStrategy && (
-        <p className="text-caption text-text-secondary">
+        <p className="text-explanation text-text-secondary">
           {`Correlations appear once your allocation holds a second strategy. Each pair needs at least ${PEARSON_MIN_OVERLAP} overlapping days of returns.`}
         </p>
       )}

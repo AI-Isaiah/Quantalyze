@@ -427,20 +427,19 @@ describe("[140.3-07 / B-28] a malformed candidates payload is an error, not an e
  *
  *   1. its only refetch trigger is a `[portfolioId, strategyId]` dep change on
  *      a single mount-effect — there is no user-facing re-run control; and
- *   2. its SOLE parent, `BridgeTrigger.tsx`, mounts it under `{open && …}` from
- *      one insight, so those two props cannot change while it is mounted.
+ *   2. it has no parent: the Overview's insight strip, its only opener, went with
+ *      design build step 6, so nothing can change those two props while it is mounted.
  *
  * ⚠️ It is deliberately NOT fixed. Adding an invalidation here would convert a
  * pinned-latent member into a live one with no way to exercise the new code —
  * an untested path is worse than a structurally unreachable one. If a future
- * change adds a SECOND parent, or lets the props change while mounted, this pin
+ * change adds a parent that lets the props change while mounted, this pin
  * reddens and THAT is the moment to apply the locked `setCandidates(null)`
  * shape used at the two live members.
  */
 describe("[140.3-07 / M74] the latent third member stays structurally unreachable", () => {
   const SRC = join(process.cwd(), "src", "components", "portfolio");
   const panelSource = readFileSync(join(SRC, "ReplacementPanel.tsx"), "utf8");
-  const parentSource = readFileSync(join(SRC, "BridgeTrigger.tsx"), "utf8");
 
   it("has NO invalidation-before-refetch — the latent member is pinned, not fixed", () => {
     expect(panelSource).not.toMatch(/setCandidates\(null\)/);
@@ -458,8 +457,8 @@ describe("[140.3-07 / M74] the latent third member stays structurally unreachabl
     expect(panelSource).toContain("}, [portfolioId, strategyId]);");
   });
 
-  it("has exactly ONE parent, and that parent mounts it conditionally", () => {
-    // A second parent is the realistic way this member goes live: another
+  it("has no parent", () => {
+    // A new parent is the realistic way this member goes live: another
     // surface could hold it mounted while swapping strategyId.
     const parents = listFilesUnder(join(process.cwd(), "src")).filter(
       (file) =>
@@ -467,12 +466,7 @@ describe("[140.3-07 / M74] the latent third member stays structurally unreachabl
         !file.endsWith("ReplacementPanel.tsx") &&
         readFileSync(file, "utf8").includes("<ReplacementPanel"),
     );
-    expect(parents.map((p) => p.split("/").pop())).toEqual([
-      "BridgeTrigger.tsx",
-    ]);
-    // The conditional mount is what guarantees a fresh mount per open, so a
-    // new strategyId always arrives with a fresh, empty `candidates`.
-    expect(parentSource).toMatch(/\{open && \(\s*<ReplacementPanel/);
+    expect(parents.map((p) => p.split("/").pop())).toEqual([]);
   });
 
   it("BEHAVIOURAL: a re-render with unchanged props does not refetch", async () => {

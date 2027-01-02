@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { fireEvent, act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
 import type {
@@ -30,9 +30,6 @@ import type {
 // ---------------------------------------------------------------------------
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -97,14 +94,10 @@ function payload(over: Partial<Record<string, unknown>> = {}) {
 // 198-UAT-01 (D-10): the glance prints Sharpe and Max DD without the history (C7),
 // so the line names the history the section needs and not risk figures.
 const RISK_LINE = "This section needs your allocation's history. See the note above.";
-// The six widgets in the order the Risk section lists them (planning D-06).
+// The widgets in the order the Risk section lists them (planning D-06).
 const RISK_WIDGET_IDS = [
+  "book-drawdown",
   "var-expected-shortfall",
-  "tail-risk",
-  "risk-decomposition",
-  "alpha-beta-decomposition",
-  "regime-detector",
-  "correlation-matrix",
 ];
 
 /**
@@ -265,7 +258,7 @@ describe("Overview history matrix (D-04, D-07, D-09)", () => {
       expect(
         risk!.querySelector('[data-testid="overview-missing-data"]'),
       ).toBeNull();
-      expect(risk!.textContent).toBe(`RiskRisk · USD${RISK_LINE}`);
+      expect(risk!.textContent).toBe(`RiskUSD${RISK_LINE}`);
       expect(widgetIds(risk!)).toEqual([]);
       // The reason is stated by the section above, not repeated by the Risk line.
       expect(risk!.textContent).not.toContain("recomputed once a day");
@@ -345,7 +338,7 @@ describe("Overview history matrix (D-04, D-07, D-09)", () => {
         const panel = screen.getByTestId("overview-missing-data");
         expect(panel.textContent).toContain(sentence);
         // The Risk line names no key: the note above does.
-        expect(riskSection()!.textContent).toBe(`RiskRisk · USD${RISK_LINE}`);
+        expect(riskSection()!.textContent).toBe(`RiskUSD${RISK_LINE}`);
         cleanup();
       }
     });
@@ -388,7 +381,7 @@ describe("Overview history matrix (D-04, D-07, D-09)", () => {
 });
 
 describe("Overview Risk section — ready (ROUTE-07, D-02, D-04)", () => {
-  it("ready history, non-empty book: the curve renders and the Risk section holds the six widgets in order, after the factsheet body", async () => {
+  it("ready history, non-empty book: the curve renders and the Risk section holds its figures in order, before the closed factsheet", async () => {
     await readOverview(
       payload({
         hasConnectedKeys: true,
@@ -402,13 +395,18 @@ describe("Overview Risk section — ready (ROUTE-07, D-02, D-04)", () => {
     expect(screen.queryByTestId("overview-missing-data")).toBeNull();
     expect(screen.getByTestId("overview-equity-curve")).toBeInTheDocument();
     expect(risk.textContent).not.toContain(RISK_LINE);
-    expect(before(screen.getByTestId("mock-factsheet-body"), risk)).toBe(true);
+    // The factsheet costs nothing until somebody opens it.
+    const factsheet = screen.getByRole("button", { name: /Full factsheet of your allocation/ });
+    expect(before(risk, factsheet)).toBe(true);
+    expect(screen.queryByTestId("mock-factsheet-body")).toBeNull();
+    fireEvent.click(factsheet);
+    expect(screen.getByTestId("mock-factsheet-body")).toBeInTheDocument();
   });
 
   // Phase 167.1.2.1.2 D-04 (2026-10-20): a ready history of an all-closed book
   // shows figures. The Overview used to say "No positions to analyze yet." over
   // the same payload; the Risk widgets already rendered for it.
-  it("ready history, eligible key, all-closed book: six widgets and the curve (D-04)", async () => {
+  it("ready history, eligible key, all-closed book: the widgets and the curve (D-04)", async () => {
     await readOverview(
       payload({
         hasConnectedKeys: true,
@@ -424,7 +422,7 @@ describe("Overview Risk section — ready (ROUTE-07, D-02, D-04)", () => {
     expect(screen.queryByTestId("overview-missing-data")).toBeNull();
   });
 
-  it("ready but too little history for the factsheet panels: the Risk section follows the warm-up note", async () => {
+  it("ready but too little history for the factsheet panels: the Risk section stands above the warm-up note", async () => {
     builder.refuse = true;
     await readOverview(
       payload({
@@ -436,7 +434,7 @@ describe("Overview Risk section — ready (ROUTE-07, D-02, D-04)", () => {
     const risk = screen.getByRole("region", { name: "Risk" });
     await waitFor(() => expect(widgetIds(risk)).toEqual(RISK_WIDGET_IDS));
     expect(
-      before(screen.getByTestId("overview-factsheet-warmup"), risk),
+      before(risk, screen.getByTestId("overview-factsheet-warmup")),
     ).toBe(true);
   });
 
@@ -461,8 +459,8 @@ describe("Overview Risk section — ready (ROUTE-07, D-02, D-04)", () => {
 });
 
 // ---------------------------------------------------------------------------
-// Phase 198 plan 06 (D-02): the retired Mandate tab is the Overview's LAST
-// section. The order is the contract (UI-SPEC "Overview, top to bottom"), so a
+// Phase 198 plan 06 (D-02): the retired Mandate tab is a section of the
+// Overview, after Risk. The order is the contract (UI-SPEC "Overview, top to bottom"), so a
 // refactor that slides it above Risk, or leaves it behind the connect card,
 // fails here.
 // ---------------------------------------------------------------------------
@@ -470,7 +468,7 @@ describe("Overview Mandate section (D-02)", () => {
   it.each([
     ["ready", "ready"],
     ["rebuilding", "rebuilding"],
-  ])("%s history: #mandate is the last section, after #risk, labelled by an h2 'Mandate'", async (_label, state) => {
+  ])("%s history: #mandate directly follows #risk, labelled by an h2 'Your mandate'", async (_label, state) => {
     const container = await readOverview(
       payload({
         hasConnectedKeys: true,
@@ -481,14 +479,9 @@ describe("Overview Mandate section (D-02)", () => {
     const risk = riskSection()!;
     const mandate = container.querySelector<HTMLElement>("section#mandate");
     expect(mandate, "the Mandate section exists").not.toBeNull();
-    expect(screen.getByRole("region", { name: "Mandate" })).toBe(mandate);
-    expect(mandate!.querySelector("h2")?.textContent).toBe("Mandate");
-    expect(before(risk, mandate!)).toBe(true);
-    // Last: nothing follows it inside the Overview shell.
-    const shell = container.querySelector("[data-ui-v2-shell]")!;
-    expect(shell.lastElementChild).toBe(mandate);
-    // The snapshot and the Edit mandate link render inside it.
-    expect(mandate!.querySelector('[data-testid="mandate-snapshot"]')).not.toBeNull();
+    expect(screen.getByRole("region", { name: "Your mandate" })).toBe(mandate);
+    expect(mandate!.querySelector("h2")?.textContent).toBe("Your mandate");
+    expect(risk.nextElementSibling).toBe(mandate);
     expect(
       within(mandate!).getByRole("link", { name: "Edit mandate" }),
     ).toHaveAttribute("href", "/profile?tab=mandate");

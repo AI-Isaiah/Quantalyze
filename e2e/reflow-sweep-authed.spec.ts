@@ -60,6 +60,7 @@ import {
 import { getCleanupAdmin } from "./helpers/cleanup-test-project";
 import { isPostLoginPath } from "./helpers/login";
 import { assertNoReflow } from "./helpers/reflow";
+import { openFullFactsheet, openMoreRiskFigures } from "./helpers/open-advanced";
 
 // FLOW-01 place 2 of 2 — the spec's own seed-env self-skip guard. Without the
 // seed env the authed routes redirect to /login; skipping prevents a
@@ -282,6 +283,8 @@ for (const fixture of AUM_BREAKDOWN_FIXTURES) {
         if (res && res.status() >= 400) {
           throw new Error(`/allocations returned HTTP ${res.status()} — cannot run the ${fixture.name} reflow row`);
         }
+        await openMoreRiskFigures(page);
+        await openFullFactsheet(page);
         await assertNoReflow(page, 'h2:has-text("AUM by strategy")');
         // One row per seeded key: a fixture that seeded fewer would scan a smaller table.
         await expect(page.locator('[data-testid="aum-strategy-row"]')).toHaveCount(fixture.keyCount);
@@ -320,6 +323,8 @@ test.describe("reflow sweep (WCAG 1.4.10) @ V390/V640/V960 — /allocations AUM 
       if (res && res.status() >= 400) {
         throw new Error(`/allocations returned HTTP ${res.status()} — cannot run the incomplete-day reflow row`);
       }
+      await openMoreRiskFigures(page);
+      await openFullFactsheet(page);
       const anchor = '[data-testid="glance-aum-incomplete"]';
       await assertNoReflow(page, anchor);
       // The euro key's sentence first, then the BTC key's, behind one glyph.

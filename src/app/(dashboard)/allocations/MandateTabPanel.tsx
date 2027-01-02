@@ -2,156 +2,92 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { ClosedRow } from "@/components/ui/ClosedRow";
+import { Explanation } from "@/components/ui/Explanation";
+import { DataPanel } from "@/components/ui/DataPanel";
 import { Term } from "@/components/ui/Term";
+import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
+import { apiKeyLabelById } from "@/lib/api-key-label";
+import { formatNumber, formatPercent, cn, formatDay } from "@/lib/utils";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
+import { limitDp, mandateLimits, mandateSentence, type MandateLimit } from "./lib/mandate-limits";
 
 /**
- * Phase 198 plan 06 (D-02) — the Overview's Mandate section. The Mandate tab is
- * retired; this panel is mounted by `<section id="mandate">`, the last section
- * of the Overview. The snapshot and the edit link render as ONE data panel
- * (square corners, a 1px hairline, no shadow, an interior hairline above the
- * link), not two cards.
- *
- * Phase 09.1 D-06 — Mandate tab body (Plan 10).
- *
- * Decision (CONTEXT §D-06): keep the link-out to /profile?tab=mandate (the
- * MandateForm full surface) AND mount a read-only MandateSnapshot card above
- * the link. Reasons:
- *   - MandateForm is a full page surface with its own submit/validation path
- *     (Phase 2). Moving or iframing doubles the maintenance burden before
- *     Phase 11 reviews it.
- *   - The link-out from the Plan 02 stub is acceptable for bake.
- *
- * Snapshot fields are read defensively from the payload — `MyAllocationDashboardPayload`
- * does NOT currently project mandate columns, so the snapshot reads from
- * `(props as any).mandate ?? (props as any).allocatorPreferences ?? null`
- * and renders the empty-state when nothing is available. A future plan can
- * widen the payload to feed real values without touching this surface.
+ * The Overview's Mandate panel (198 D-02, design build step 7): the allocator's three limits
+ * against the allocation as it is, and the other criteria behind one closed line. The figures are
+ * read from the same payload the panels above read; while the history rebuilds they are dashes.
+ * The mandate itself is edited on the profile page, never here.
  */
 
-type MandateSnapshot = {
-  max_weight?: number | null;
-  correlation_ceiling?: number | null;
-  style_exclusions?: string[] | null;
-  liquidity_preference?: "high" | "medium" | "low" | null;
-  preferred_strategy_types?: string[] | null;
+const AUM_TIER_LABEL = { high: "$10M+", medium: "$1M – $10M", low: "<$1M" } as const;
+
+const LIMITS: Record<MandateLimit["key"], { label: ReactNode; format: (v: number, limit?: boolean) => string }> = {
+  weight: {
+    label: "Max weight per strategy",
+    format: (v, limit) => formatPercent(v, limit ? limitDp(v) : 1, { signed: false }),
+  },
+  drawdown: {
+    label: "Max drawdown tolerance",
+    format: (v, limit) => formatPercent(v, limit ? limitDp(v) : 2, { signed: false }),
+  },
+  correlation: {
+    // D-01: the registered word opens its definition; "ceiling" stays plain.
+    label: (
+      <>
+        <Term k="correlation">Correlation</Term> ceiling
+      </>
+    ),
+    format: (v) => formatNumber(v, 2),
+  },
 };
 
-function MandateSnapshotCard({
-  mandate,
-}: {
-  mandate: MandateSnapshot | null;
-}) {
-  if (!mandate) {
-    return (
-      <div
-        data-testid="mandate-snapshot"
-        className="p-4"
-      >
-        <div className="text-xs uppercase tracking-wider text-text-muted">
-          <Term k="mandate">Mandate</Term> snapshot
-        </div>
-        <div className="mt-2 text-sm text-text-secondary">
-          No mandate set yet. Set a maximum weight, a correlation limit and the
-          styles to leave out.
-        </div>
-      </div>
-    );
-  }
-
-  const rows: Array<{ id: string; label: ReactNode; value: string }> = [];
-  if (mandate.max_weight != null) {
-    rows.push({
-      id: "max_weight",
-      label: "Max weight",
-      value: `${(mandate.max_weight * 100).toFixed(1)}%`,
-    });
-  }
-  if (mandate.correlation_ceiling != null) {
-    rows.push({
-      id: "correlation_ceiling",
-      // D-01: the registered word opens its definition; "ceiling" stays plain.
-      label: (
-        <>
-          <Term k="correlation">Correlation</Term> ceiling
-        </>
-      ),
-      value: mandate.correlation_ceiling.toFixed(2),
-    });
-  }
-  if (mandate.liquidity_preference) {
-    // Phase 09.1 PR1 (dashboard parity) — UI-rename of "Liquidity
-    // preference" to "Minimum AUM". Underlying enum value is unchanged;
-    // value display maps the tier string to its dollar-amount label so
-    // the snapshot row reads coherently with the new field name.
-    const aumTierLabel: Record<NonNullable<typeof mandate.liquidity_preference>, string> = {
-      high: "$10M+",
-      medium: "$1M – $10M",
-      low: "<$1M",
-    };
-    rows.push({
-      id: "minimum_aum",
-      label: "Minimum AUM",
-      value: aumTierLabel[mandate.liquidity_preference],
-    });
-  }
-
+function LimitGauge({ limit: l }: { limit: MandateLimit }) {
+  const { label, format } = LIMITS[l.key];
+  const current = l.current ?? 0;
+  // The limit stands at four fifths of the bar unless a figure needs more room.
+  const full = Math.max((l.limit ?? 0) / 0.8, current, l.peak ?? 0);
+  const at = (v: number) => `${full > 0 ? (Math.min(Math.max(v, 0), full) / full) * 100 : 0}%`;
   return (
-    <div
-      data-testid="mandate-snapshot"
-      className="p-4"
-    >
-      <div className="text-xs uppercase tracking-wider text-text-muted">
-        <Term k="mandate">Mandate</Term> snapshot
-      </div>
-      {rows.length > 0 ? (
-        <dl className="mt-2 grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-          {rows.map((r) => (
-            <div key={r.id}>
-              <dt className="text-xs text-text-muted">{r.label}</dt>
-              <dd
-                className="mt-0.5 font-medium"
-                style={{ fontFamily: "var(--font-mono)" }}
-              >
-                {r.value}
-              </dd>
-            </div>
-          ))}
-        </dl>
-      ) : null}
-      {mandate.style_exclusions && mandate.style_exclusions.length > 0 ? (
-        <div className="mt-3">
-          <div className="text-xs text-text-muted">Style exclusions</div>
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {mandate.style_exclusions.map((s) => (
-              <span
-                key={s}
-                className="rounded bg-track px-2 py-0.5 text-fixed-11 text-text-secondary"
-              >
-                {s}
-              </span>
-            ))}
-          </div>
+    <div data-testid={`mandate-limit-${l.key}`} className="min-w-0 bg-surface px-4 py-3 max-sm:grid max-sm:grid-cols-[1fr_auto] max-sm:items-baseline max-sm:gap-x-3 [&>div]:max-sm:col-span-2">
+      {/* Two lines while three stand side by side in little room, so the bars stay on one line. */}
+      <p className="text-h3 max-sm:text-small font-semibold leading-tight text-text-primary @2xl:min-h-[2lh] @4xl:min-h-0">{label}</p>
+      <p className="mt-0.5 max-sm:mt-0 text-small text-text-secondary">
+        <span className="font-metric text-h3 font-medium tabular-nums text-text-primary max-sm:text-fixed-18 max-sm:font-semibold">
+          {l.current === null ? "—" : format(l.current)}
+        </span>{" "}
+        {l.limit === null ? (
+          "no limit set"
+        ) : (
+          <>
+            {l.over === true ? "above" : l.over === false ? "inside" : "limit"}{" "}
+            <strong className="font-semibold text-text-primary">{format(l.limit, true)}</strong>
+          </>
+        )}
+      </p>
+      {l.limit !== null && (
+        <div aria-hidden="true" className="relative mt-2 h-2 bg-track">
+          {l.peak !== undefined && (
+            <div className="absolute inset-y-0 left-0 bg-text-muted/40" style={{ width: at(l.peak) }} />
+          )}
+          <div
+            className={cn("absolute inset-y-0 left-0", l.over === true ? "bg-warning" : "bg-text-muted")}
+            style={{ width: at(current) }}
+          />
+          <div className="absolute -inset-y-1 w-0.5 bg-text-primary" style={{ left: at(l.limit) }} />
         </div>
-      ) : null}
-      {mandate.preferred_strategy_types &&
-      mandate.preferred_strategy_types.length > 0 ? (
-        <div className="mt-3">
-          <div className="text-xs text-text-muted">
-            Preferred strategy types
-          </div>
-          <div className="mt-1 flex flex-wrap gap-1.5">
-            {mandate.preferred_strategy_types.map((t) => (
-              <span
-                key={t}
-                className="rounded bg-accent/10 px-2 py-0.5 text-fixed-11 text-accent"
-              >
-                {t}
-              </span>
-            ))}
-          </div>
-        </div>
-      ) : null}
+      )}
+      <Explanation short={l.short === undefined ? l.detail : l.short} className="mt-2 wrap-anywhere max-sm:mt-1.5">
+        {l.detail}
+      </Explanation>
+    </div>
+  );
+}
+
+function Criterion({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div>
+      <dt className="text-explanation text-text-secondary">{label}</dt>
+      <dd className="mt-0.5 text-text-primary">{children}</dd>
     </div>
   );
 }
@@ -160,27 +96,95 @@ export function MandateTabPanel(props: MyAllocationDashboardPayload) {
   // `props.mandate` is the canonical `AllocatorOwnPreferences` projection
   // (src/lib/queries.ts) — the admin-only `founder_notes` / `edited_by_user_id`
   // columns are `Omit`-ted at the type level, so reading it directly cannot
-  // surface founder PII. (Previously this read through an
-  // `as unknown as Record<string, unknown>` cast that bypassed all type
-  // checking; M-0046 / H-0065.) `MandateSnapshot` is a structural subset of
-  // the mandate shape, so the assignment below is type-checked end-to-end.
-  const mandate: MandateSnapshot | null = props.mandate ?? null;
+  // surface founder PII.
+  const mandate = props.mandate ?? null;
+  const aum = allocationAum(props.equityHistoryState, props.equityDailyPoints);
+  const rows =
+    aum === null
+      ? null
+      : buildStrategyRows(
+          props.keyTerminals ?? null,
+          props.unpricedNativeAccounts ?? [],
+          apiKeyLabelById(props.apiKeys ?? []),
+        );
+  // Connected accounts with unknown capital that are no row: "inside" must not pass over them. One
+  // that is empty or dust was measured, and so was one that another key of the same account reads.
+  const keys = props.apiKeys ?? [];
+  const removed = new Set(keys.filter((k) => k.disconnected_at != null).map((k) => k.id));
+  const account = (id: string) => keys.find((k) => k.id === id)?.account_shared_with_api_key_id ?? id;
+  const measured = new Set((rows ?? []).map((r) => account(r.apiKeyId)));
+  const leftOut = new Set(
+    [
+      ...(props.keyOmissions ?? []).filter((o) => o.reason !== "dust" && o.reason !== "nonpositive"),
+      ...keys
+        .filter((k) => k.sync_status === "revoked" || k.sync_status === "sign_in_failed")
+        .map((k) => ({ apiKeyId: k.id })),
+      ...(props.unpricedNativeAccounts ?? []).filter((a) => a.kind !== "history"),
+      ...(props.failingKeyExits ?? []),
+    ]
+      .map((a) => a.apiKeyId)
+      .filter((id) => !removed.has(id) && !measured.has(account(id)))
+      .map(account),
+  ).size;
+  const limits = mandateLimits(
+    mandate,
+    aum,
+    rows,
+    props.equityDailyReturns ?? [],
+    props.perKeyReturnsByApiKeyId ?? {},
+    leftOut,
+  );
+  const exclusions = mandate?.style_exclusions ?? [];
+  const types = mandate?.preferred_strategy_types ?? [];
+  const minAum = mandate?.liquidity_preference ? AUM_TIER_LABEL[mandate.liquidity_preference] : null;
+  const summary = [types.join(", "), minAum, exclusions.length > 0 && `without ${exclusions.join(", ")}`].filter(Boolean).join(" · ");
+
+  const changed = mandate?.mandate_edited_at ? `Changed ${formatDay(mandate.mandate_edited_at)}` : null;
 
   return (
-    <div data-tab-panel="mandate" className="border border-border bg-surface">
-      <MandateSnapshotCard mandate={mandate ?? null} />
-      <div className="border-t border-border p-4 text-sm">
-        <p className="mb-2 text-text-secondary">
-          Edit your mandate in your profile. Changes apply at once to
-          the mandate check and the replacement suggestions.
-        </p>
-        <Link
-          href="/profile?tab=mandate"
-          className="text-accent hover:underline"
-        >
-          Edit mandate
+    <DataPanel
+      id="mandate"
+      data-tab-panel="mandate"
+      headingLevel={2}
+      section
+      title={
+        <>
+          Your <Term k="mandate">mandate</Term>
+        </>
+      }
+      sentence={mandateSentence(limits, aum?.asOfDay ?? null)}
+      phoneSentence={mandateSentence(limits, null)}
+      stamp={changed}
+      phoneStamp={false}
+      actions={
+        <Link href="/profile?tab=mandate" className="text-small text-accent hover:underline" aria-label="Edit mandate">
+          <span className="max-sm:hidden">Edit mandate</span>
+          <span className="sm:hidden">Edit</span>
         </Link>
+      }
+      flush
+      className="@container mb-3.5 scroll-mt-4"
+    >
+      <div className="grid gap-px bg-border @2xl:grid-cols-3">
+        {limits.map((l) => (
+          <LimitGauge key={l.key} limit={l} />
+        ))}
       </div>
-    </div>
+      <ClosedRow title="Other criteria and how they apply" note={summary || "None set"}>
+        <div className="border-t border-border px-4 py-3 text-small">
+          {(minAum !== null || exclusions.length > 0 || types.length > 0) && (
+            <dl className="mb-2 grid gap-x-4 gap-y-2 @2xl:grid-cols-3">
+              {types.length > 0 && <Criterion label="Preferred strategy types">{types.join(", ")}</Criterion>}
+              {exclusions.length > 0 && <Criterion label="Style exclusions">{exclusions.join(", ")}</Criterion>}
+              {minAum !== null && <Criterion label="Minimum AUM">{minAum}</Criterion>}
+            </dl>
+          )}
+          <p className="text-explanation text-text-secondary">
+            Changes apply at once to the mandate check and the replacement suggestions.
+            {changed && <span className="sm:hidden"> {changed}.</span>}
+          </p>
+        </div>
+      </ClosedRow>
+    </DataPanel>
   );
 }

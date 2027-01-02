@@ -1,5 +1,7 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { tinyBaseNote } from "@/app/factsheet/[id]/v2/record-notes";
+import { renderWithFactsheet as render } from "./render-with-factsheet.test-utils";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
@@ -16,9 +18,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // rendered and pinned by plan 07's FactsheetView test, not here.
 // ---------------------------------------------------------------------------
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -125,6 +124,7 @@ describe("AllocationDashboardV2 - 188 D-02, D-06 the tiny-base days reach the fa
     render(<AllocationDashboardV2 {...baseProps} tinyBaseDays={["2026-10-27", "2026-10-28"]} />);
     expect(lastMeta().tinyBaseDays).toEqual(["2026-10-27", "2026-10-28"]);
     expect(screen.getByTestId("fs-tiny").textContent).toBe('["2026-10-27","2026-10-28"]');
+    expect(document.body.textContent).toContain(tinyBaseNote(["2026-10-27", "2026-10-28"]));
   });
 
   it("tinyBaseDays absent (a legacy payload): the builder gets [] and the payload carries nothing", () => {

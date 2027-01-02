@@ -19,9 +19,6 @@ import { bookGlanceFigures } from "../lib/book-glance";
 // figure that does not exist must be a dash, never a zero.
 // ---------------------------------------------------------------------------
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -84,12 +81,13 @@ function renderTable(
 }
 
 const headers = () => screen.getAllByRole("columnheader").map((h) => h.textContent).join(" | ");
-const FIVE_COLUMNS = "Strategy | Capital | Share of AUM | Return YTD | Priced through";
-const SIX_COLUMNS = "Strategy | Capital | Share of AUM | Return YTD | Contribution YTD | Priced through";
+const WITHOUT_CONTRIBUTION = "Strategy | AUM | Share of AUM | Share of risk | Last day | Return YTD";
+const WITH_CONTRIBUTION = "Strategy | AUM | Share of AUM | Share of risk | Last day | Return YTD | Contribution YTD";
+const FIGURE = '[data-testid="aum-contribution-ytd"]';
 const contributionCells = () =>
-  screen.getAllByTestId("aum-strategy-row").map((r) => within(r).getAllByRole("cell")[4]);
+  screen.getAllByTestId("aum-strategy-row").map((r) => within(r).getAllByRole("cell")[6]);
 const totalCells = () => within(screen.getByTestId("aum-total-row")).getAllByRole("cell");
-const totalContribution = () => totalCells()[3];
+const totalContribution = () => totalCells()[5];
 
 // 1.10 * 1.05 * 1.00 - 1 = 0.155 year to date.
 const BOOK_RETURNS = [
@@ -152,20 +150,19 @@ beforeEach(() => {
 describe("293-09 S2: Contribution YTD (PERF-01)", () => {
   afterEach(() => cleanup());
 
-  it("tracer: each strategy's stored contribution in points, between Return YTD and Priced through, and the Total prints the YTD TWR's digits", () => {
+  it("tracer: each strategy's stored contribution in points, in the last column, and the Total prints the YTD TWR's digits", () => {
     renderTable([
       { apiKeyId: "b", contributionYtd: B },
       { apiKeyId: "a", contributionYtd: A },
     ]);
-    expect(headers()).toBe(SIX_COLUMNS);
+    expect(headers()).toBe(WITH_CONTRIBUTION);
     // Matched by key, not by position: the stored list is in the other order.
     expect(contributionCells().map((c) => c.textContent)).toEqual(["+10.3 pts", "+5.2 pts"]);
     for (const cell of contributionCells()) {
-      expect(cell.querySelector("span")).toHaveClass("text-positive");
+      expect(cell.querySelector(FIGURE)).toHaveClass("text-positive");
     }
     expect(totalContribution().textContent).toBe("+15.5 pts");
-    expect(totalContribution()).toHaveClass("font-semibold");
-    expect(totalCells()[2].textContent).toBe("+15.5%");
+    expect(totalCells()[4].textContent).toBe("+15.5%");
   });
 
   it("a key with no row stays in the Total: the Total contribution is the YTD TWR, not the sum of the rows shown", () => {
@@ -180,7 +177,7 @@ describe("293-09 S2: Contribution YTD (PERF-01)", () => {
     renderTable(list);
     expect(screen.getAllByTestId("aum-strategy-row")).toHaveLength(2);
     expect(totalContribution().textContent).toBe("+15.5 pts");
-    expect(totalCells()[2].textContent).toBe("+15.5%");
+    expect(totalCells()[4].textContent).toBe("+15.5%");
   });
 
   it("the dashboard hands the stored contributions to the table, and their sum is the glance's own YTD TWR", () => {
@@ -199,7 +196,7 @@ describe("293-09 S2: Contribution YTD (PERF-01)", () => {
     expect(Math.abs(A + B - (glance.ytd as number))).toBeLessThan(1e-12);
 
     render(<AllocationDashboardV2 {...mountPayload({ keyContributions })} />);
-    expect(headers()).toBe(SIX_COLUMNS);
+    expect(headers()).toBe(WITH_CONTRIBUTION);
     expect(contributionCells().map((c) => c.textContent)).toEqual(["+10.3 pts", "+5.2 pts"]);
     expect(totalContribution().textContent).toBe("+15.5 pts");
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+15.5%");
@@ -221,13 +218,13 @@ describe("293-09 S2: Contribution YTD (PERF-01)", () => {
       />,
     );
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+15.5%");
-    expect(totalCells()[2].textContent).toBe("\u2014No return to show for this year yet.");
+    expect(totalCells()[4].textContent).toBe("\u2014No return to show for this year yet.");
     expectNoContribution(totalContribution());
   });
 
-  it("a payload without the field keeps the five-column table on the dashboard", () => {
+  it("a payload without the field has no contribution column on the dashboard", () => {
     render(<AllocationDashboardV2 {...mountPayload()} />);
-    expect(headers()).toBe(FIVE_COLUMNS);
+    expect(headers()).toBe(WITHOUT_CONTRIBUTION);
   });
 });
 
@@ -241,25 +238,25 @@ function expectNoContribution(cell: HTMLElement) {
   expect(cell.innerHTML).not.toMatch(/text-(positive|negative)/);
 }
 
-const departedCaption = () => screen.queryByTestId("aum-departed-caption");
+const otherRow = () => screen.queryByTestId("aum-other-row");
 
 describe("293-09 S2: Contribution YTD states (OI-8, OI-9, OI-12, OI-17)", () => {
   afterEach(() => cleanup());
 
-  it("no stored list: the shipped five columns, no contribution cell and no caption (OI-9)", () => {
+  it("no stored list: no contribution column, no contribution cell and no caption (OI-9)", () => {
     renderTable(null);
-    expect(headers()).toBe(FIVE_COLUMNS);
-    expect(within(screen.getAllByTestId("aum-strategy-row")[0]).getAllByRole("cell")).toHaveLength(5);
-    expect(totalCells()).toHaveLength(4);
-    expect(departedCaption()).toBeNull();
+    expect(headers()).toBe(WITHOUT_CONTRIBUTION);
+    expect(within(screen.getAllByTestId("aum-strategy-row")[0]).getAllByRole("cell")).toHaveLength(6);
+    expect(totalCells()).toHaveLength(5);
+    expect(otherRow()).toBeNull();
   });
 
   it("a stored but empty list: every contribution is a dash with its reason, the Total included, never 0.0 pts", () => {
     renderTable([]);
-    expect(headers()).toBe(SIX_COLUMNS);
+    expect(headers()).toBe(WITH_CONTRIBUTION);
     contributionCells().forEach(expectNoContribution);
     expectNoContribution(totalContribution());
-    expect(departedCaption()).toBeNull();
+    expect(otherRow()).toBeNull();
   });
 
   it("a stored value that is not a number reaches the table as a dash, never a zero", () => {
@@ -290,7 +287,7 @@ describe("293-09 S2: Contribution YTD states (OI-8, OI-9, OI-12, OI-17)", () => 
     );
     contributionCells().forEach(expectNoContribution);
     expectNoContribution(totalContribution());
-    expect(departedCaption()).toBeNull();
+    expect(otherRow()).toBeNull();
   });
 
   it("a key with no stored entry is a dash with its reason, and the Total sums the entries there are", () => {
@@ -316,7 +313,7 @@ describe("293-09 S2: Contribution YTD states (OI-8, OI-9, OI-12, OI-17)", () => 
       },
     );
     expect(contributionCells().map((c) => c.textContent)).toEqual(["+2.1 pts", "-0.8 pts"]);
-    expect(contributionCells()[1].querySelector("span")).toHaveClass("text-negative");
+    expect(contributionCells()[1].querySelector(FIGURE)).toHaveClass("text-negative");
     expect(totalContribution().textContent).toBe("+1.3 pts");
   });
 
@@ -338,7 +335,7 @@ describe("293-09 S2: Contribution YTD states (OI-8, OI-9, OI-12, OI-17)", () => 
     });
     expect(contributionCells()[0].textContent).toBe("+15.5 pts");
     expect(totalContribution().textContent).toBe("+15.5 pts");
-    expect(totalCells()[2].textContent).toBe("+15.5%");
+    expect(totalCells()[4].textContent).toBe("+15.5%");
     expect(
       within(screen.getByTestId("aum-strategy-row")).getByTestId("aum-return-ytd").textContent,
     ).toBe("+15.5%");
@@ -354,51 +351,72 @@ describe("293-09 S2: the keys the Total counts that have no row", () => {
     ...departed.map((contributionYtd, i) => ({ apiKeyId: `gone-${i}`, contributionYtd })),
   ];
 
-  // Without the caption the rows shown do not reach the Total and nothing says why.
-  it("one muted caption under the table names their summed contribution", () => {
+  // Without the row the figures shown do not reach the Total and nothing says why. Such a key can
+  // still be connected (its key only stopped working), so the row never says it has left.
+  it("they share one row of their own, last above the Total, that claims nothing about why", () => {
     // 0.0042 + 0.0001 = 0.0043, so 0.43 pts.
     renderTable(withDeparted(0.0042, 0.0001));
-    expect(departedCaption()?.textContent).toBe(
-      "Includes +0.4 pts from keys no longer in your allocation.",
-    );
-    const caption = departedCaption() as HTMLElement;
-    expect(caption).toHaveClass("mt-4", "text-caption", "text-text-muted");
-    expect(caption.innerHTML).not.toMatch(/text-(positive|negative)/);
-    expect(screen.queryByTestId("aum-rounding-caption")).toBeNull();
-    expect(
-      screen.getByRole("table").compareDocumentPosition(caption) & Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
+    expect(otherRow()?.textContent).toBe("Accounts not in today's AUM+0.4 pts");
+    expect(screen.getByTestId("aum-by-strategy").textContent).not.toContain("no longer in your allocation");
+    const rows = screen.getAllByTestId("aum-strategy-row");
+    expect(rows[rows.length - 1].nextElementSibling).toBe(otherRow());
   });
 
   it("a loss keeps its minus", () => {
     renderTable(withDeparted(-0.0043));
-    expect(departedCaption()?.textContent).toBe(
-      "Includes -0.4 pts from keys no longer in your allocation.",
-    );
+    expect(otherRow()?.textContent).toBe("Accounts not in today's AUM-0.4 pts");
   });
 
   it("a sum that rounds to zero says nothing, and neither does a book with every key shown", () => {
     renderTable(withDeparted(0.0004));
-    expect(departedCaption()).toBeNull();
+    expect(otherRow()).toBeNull();
     cleanup();
     renderTable(withDeparted());
-    expect(departedCaption()).toBeNull();
+    expect(otherRow()).toBeNull();
+  });
+});
+
+describe("the contribution steps", () => {
+  afterEach(() => cleanup());
+
+  // jsdom 31 prints a style number with six significant digits, as browsers do: 66.6667. Two edges
+  // can then differ by 0.0002; three decimals allow that and stay far under a pixel.
+  const DRAWN = 3;
+
+  /** Where a bar starts and ends, in percent of the scale, read off its inline style. */
+  const bars = () =>
+    screen.getAllByTestId("aum-contribution-bar").map((b) => {
+      const left = parseFloat(b.style.left);
+      return { left, right: left + parseFloat(b.style.width) };
+    });
+
+  it("each bar starts where the one above ended, and the last one ends where the Total's bar ends", () => {
+    renderTable(
+      [
+        { apiKeyId: "a", contributionYtd: 0.06 },
+        { apiKeyId: "b", contributionYtd: -0.02 },
+        { apiKeyId: "gone", contributionYtd: 0.01 },
+      ],
+      { ytd: 0.05 },
+    );
+    const [a, b, other, total] = bars();
+    // The scale runs from 0 to 6 points: a fills it, b takes 2 back, the rest adds 1.
+    expect(a.left).toBe(0);
+    expect(a.right).toBeCloseTo(100, DRAWN);
+    expect(b.right).toBeCloseTo(a.right, DRAWN);
+    expect(b.left).toBeCloseTo((4 / 6) * 100, DRAWN);
+    expect(other.left).toBeCloseTo(b.left, DRAWN);
+    expect(total.left).toBe(0);
+    expect(other.right).toBeCloseTo(total.right, DRAWN);
+    expect(total.right).toBeCloseTo((5 / 6) * 100, DRAWN);
   });
 
-  it("the rounding caption follows it at 4px, and keeps its own gap when it stands alone", () => {
-    // 624,999.6 + 624,999.6 + 0.8 = 1,250,000, but the rows print 625,000 + 625,000 + 1.
-    const rows = [
-      row({ apiKeyId: "a", capitalUsd: 624_999.6 }),
-      row({ apiKeyId: "b", capitalUsd: 624_999.6 }),
-      row({ apiKeyId: "c", capitalUsd: 0.8 }),
-    ];
-    renderTable(withDeparted(0.0043), { rows });
-    const rounding = screen.getByTestId("aum-rounding-caption");
-    expect(departedCaption()?.nextElementSibling === rounding).toBe(true);
-    expect(rounding).toHaveClass("mt-1");
-    expect(rounding).not.toHaveClass("mt-4");
-    cleanup();
-    renderTable(withDeparted(), { rows });
-    expect(screen.getByTestId("aum-rounding-caption")).toHaveClass("mt-4");
+  it("a year that is down keeps zero inside the scale, and a key without a figure draws no bar", () => {
+    renderTable([{ apiKeyId: "a", contributionYtd: -0.04 }], { ytd: -0.04 });
+    const [a, total] = bars();
+    expect(bars()).toHaveLength(2);
+    expect(a.left).toBeCloseTo(0, DRAWN);
+    expect(a.right).toBeCloseTo(100, DRAWN);
+    expect(total).toEqual(a);
   });
 });

@@ -361,7 +361,7 @@ describe("AllocationsTabs — Phase 170 item (a) narrow header strip", () => {
   });
 
   // WHY: the action row must be allowed to shrink and wrap so Export and
-  // + Allocation drop to their own right-aligned row instead of widening
+  // Connect another account drop to their own right-aligned row instead of widening
   // the page. justify-end keeps that wrapped row right-aligned.
   it("[SC2-(a)] the action wrapper shrinks, wraps, and right-aligns", () => {
     setSearchParams("");
@@ -383,10 +383,10 @@ describe("AllocationsTabs — Phase 170 item (a) narrow header strip", () => {
 
   // WHY: below sm the hairline separator would sit on the action row with
   // no tabs beside it; hidden until sm. shrink-0 keeps Export and
-  // + Allocation from compressing when the row is tight.
+  // Connect another account from compressing when the row is tight.
   it("[SC2-(a)] the separator hides below sm and the action buttons do not shrink", () => {
     setSearchParams("");
-    render(<AllocationsTabs {...STUB_PROPS} />);
+    render(<AllocationsTabs {...STUB_PROPS} apiKeysCount={1} />);
     const tablist = screen.getByRole("tablist", { name: "Allocation surfaces" });
     const separator = Array.from(tablist.parentElement?.children ?? []).find(
       (el) => el.getAttribute("aria-hidden") === "true" && el.tagName === "SPAN",
@@ -398,32 +398,28 @@ describe("AllocationsTabs — Phase 170 item (a) narrow header strip", () => {
 
     const exportBtn = screen.getByRole("button", { name: "Export" });
     expect(exportBtn.className.split(/\s+/)).toContain("shrink-0");
-    const addBtn = screen.getByRole("button", {
-      name: /Add allocation|Add strategy/i,
-    });
-    expect(addBtn.className.split(/\s+/)).toContain("shrink-0");
+    const connect = screen.getByRole("link", { name: "Connect another account" });
+    expect(connect.className.split(/\s+/)).toContain("shrink-0");
   });
 
   // WHY: Phase 195 D-05 removed the Tweaks panel for every user. The header
-  // action row must read Export then the add button, with no Tweaks button and
+  // action row must read Export then Connect another account, with no Tweaks button and
   // no empty slot where it stood (UC-5): an allocator should never see a
   // control that no longer does anything.
-  it("[D-05] the header action row holds Export then the add button, and no Tweaks control", () => {
+  it("[D-05] the header action row holds Export then Connect another account, and no Tweaks control", () => {
     setSearchParams("");
-    const { container } = render(<AllocationsTabs {...STUB_PROPS} />);
+    const { container } = render(<AllocationsTabs {...STUB_PROPS} apiKeysCount={1} />);
     expect(container.querySelector("[data-tweaks-toggle]")).toBeNull();
     expect(
       screen.queryByRole("button", { name: /tweaks/i }),
     ).toBeNull();
     const exportBtn = screen.getByRole("button", { name: "Export" });
-    const addBtn = screen.getByRole("button", {
-      name: /Add allocation|Add strategy/i,
-    });
+    const connect = screen.getByRole("link", { name: "Connect another account" });
     const row = exportBtn.parentElement as HTMLElement;
-    expect(addBtn.parentElement).toBe(row);
-    // Export, then the add button, and nothing else between or after them.
-    expect(exportBtn.nextElementSibling).toBe(addBtn);
-    expect(addBtn.nextElementSibling).toBeNull();
+    expect(connect.parentElement).toBe(row);
+    // Export, then the link, and nothing else between or after them.
+    expect(exportBtn.nextElementSibling).toBe(connect);
+    expect(connect.nextElementSibling).toBeNull();
   });
 });
 

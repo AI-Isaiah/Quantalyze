@@ -1738,7 +1738,7 @@ export default async function StrategiesPage({ searchParams }: StrategiesPagePro
               explains the `#` every viewer sees. */}
           <p
             data-testid="comparison-set-note"
-            className="mb-6 text-small text-text-secondary"
+            className="mb-6 text-explanation text-text-secondary"
           >
             {noteParts.join(" ")}
           </p>

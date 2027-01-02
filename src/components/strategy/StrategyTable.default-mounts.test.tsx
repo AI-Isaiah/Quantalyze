@@ -194,6 +194,10 @@
  * 2026-12-30, two sources: BY HAND in every mount, the verified check left the row whose only
  * proof was a linked key, and the words "Source unavailable" follow the name of each row with
  * figures (the fixture rows carry no trust tier). The name row's gap and wrap class changed with it.
+ *
+ * 2026-12-31, one type scale: BY HAND in both fixtures, class names only: the table is `text-small`
+ * (3 + 3), the search and sort fields gain `max-sm:text-body` (9 + 9), and the note row of the
+ * owner lists is `text-explanation` (4). Not regenerated.
  */
 
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";

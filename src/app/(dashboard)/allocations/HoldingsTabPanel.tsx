@@ -72,6 +72,7 @@ import { apiKeyLabelById } from "@/lib/api-key-label";
 import { allocationAum } from "@/lib/aum-breakdown";
 import { holdingIsPriceGap } from "@/lib/holding-equity";
 import { keyNeedsAttention } from "@/lib/closed-sets";
+import { Explanation } from "@/components/ui/Explanation";
 import { Button } from "@/components/ui/Button";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
@@ -89,7 +90,7 @@ import {
   unreportedDerivativeCount,
 } from "./lib/book-figures";
 import { formatCloseDay } from "@/lib/factsheet/returns-unit";
-import { formatDay } from "@/lib/utils";
+import { cn, formatDay } from "@/lib/utils";
 
 /** Honest-empty optimizer state when the prop is absent (test harnesses). */
 /** A venue's display name. The exchange ids that need more than a capital. */
@@ -220,6 +221,14 @@ function staleReadGroups(
     else byKey.set(r.api_key_id, { asof: r.asof, venue: r.venue, symbols: [r.symbol] });
   }
   return Array.from(byKey.entries()).map(([keyId, group]) => ({ keyId, ...group }));
+}
+
+/** The read-day notes on a phone: how many accounts, and their oldest day. */
+function staleReadShort(...args: Parameters<typeof staleReadGroups>): string {
+  const days = staleReadGroups(...args).map((g) => g.asof).sort();
+  return days.length === 1
+    ? `1 account last read ${formatDay(days[0])}`
+    : `${days.length} accounts last read earlier, the oldest ${formatDay(days[0])}`;
 }
 
 /**
@@ -696,7 +705,7 @@ export function HoldingsTabPanel(
   // blowing out). No overflow-x-hidden and no px max-w: they would hide the
   // table instead of containing it (UI-SPEC scroller rule 4).
   return (
-    <div data-tab-panel="holdings" className="grid grid-cols-1 gap-8">
+    <div data-tab-panel="holdings" className="grid grid-cols-1 gap-8 max-sm:gap-6">
       {/* Section 1 — onboarded strategies (renders its own "Strategies" header). */}
       <HoldingsTable
         strategyRows={strategyRows}
@@ -731,18 +740,18 @@ export function HoldingsTabPanel(
       >
         <div
           data-testid="positions-header"
-          className="flex flex-wrap items-baseline gap-x-4 gap-y-1"
+          className="flex flex-wrap items-baseline gap-x-4 gap-y-1 max-sm:absolute"
         >
           <h2
             id="holdings-positions-heading"
-            className="text-sm font-semibold uppercase tracking-wider text-text-primary"
+            className="text-h2 font-semibold leading-tight text-text-primary max-sm:sr-only"
           >
             Positions
           </h2>
           {readDay !== null ? (
             <span
               data-testid="positions-read-day"
-              className="text-micro font-mono text-text-muted"
+              className="text-micro font-mono text-text-muted max-sm:hidden"
             >
               {` · read ${formatCloseDay(readDay)}`}
             </span>
@@ -756,7 +765,7 @@ export function HoldingsTabPanel(
           <p
             role="status"
             data-testid="positions-holdings-unpriced-check-note"
-            className="text-sm text-text-secondary [overflow-wrap:anywhere]"
+            className="text-small text-text-secondary [overflow-wrap:anywhere]"
           >
             <DegradeLine
               id="allocation.holdings-unpriced-check-failed"
@@ -767,7 +776,7 @@ export function HoldingsTabPanel(
         {unreportedCaption !== null ? (
           <p
             data-testid="positions-unreported-caption"
-            className="text-caption text-text-muted"
+            className="text-explanation text-text-muted"
           >
             {unreportedCaption}
           </p>
@@ -793,22 +802,23 @@ export function HoldingsTabPanel(
             hiddenRowIds={showSmall ? undefined : dustIds}
             flagged={flaggedRows}
             showRevoked={showRevoked}
+            stamp={readDay !== null ? `read ${formatCloseDay(readDay)}` : null}
             onShowRevokedChange={setShowRevoked}
           />
         </div>
-        {spotReadDayNotes.map((note) => (
-          <p
-            key={note}
-            data-testid="holdings-read-day-note"
-            className="text-xs text-text-muted [overflow-wrap:anywhere]"
-          >
-            {note}
-          </p>
-        ))}
+        {spotReadDayNotes.length > 0 ? (
+          <Explanation short={staleReadShort(spotHoldings, holdingsSummary, today)} className="wrap-anywhere">
+            {spotReadDayNotes.map((note) => (
+              <span key={note} data-testid="holdings-read-day-note" className="block">
+                {note}
+              </span>
+            ))}
+          </Explanation>
+        ) : null}
         {priceGapCount > 0 ? (
           <p
             data-testid="holdings-price-gap-note"
-            className="text-xs text-text-muted [overflow-wrap:anywhere]"
+            className="text-explanation text-text-muted [overflow-wrap:anywhere]"
           >
             {priceGapHoldingsNote(priceGapCount)}
           </p>
@@ -820,24 +830,24 @@ export function HoldingsTabPanel(
             flagged={flaggedRows}
           />
         </div>
-        {partialReadNotes.map((note) => (
-          <p
-            key={note}
-            data-testid="open-positions-partial-read-note"
-            className="text-xs text-text-muted"
-          >
-            {note}
-          </p>
-        ))}
-        {readDayNotes.map((note) => (
-          <p
-            key={note}
-            data-testid="open-positions-read-day-note"
-            className="text-xs text-text-muted"
-          >
-            {note}
-          </p>
-        ))}
+        {partialReadNotes.length > 0 ? (
+          <Explanation short={`Open positions of ${partialReadNotes.length} ${partialReadNotes.length === 1 ? "account" : "accounts"} not read`} className="wrap-anywhere">
+            {partialReadNotes.map((note) => (
+              <span key={note} data-testid="open-positions-partial-read-note" className="block">
+                {note}
+              </span>
+            ))}
+          </Explanation>
+        ) : null}
+        {readDayNotes.length > 0 ? (
+          <Explanation short={staleReadShort(derivativeHoldings, holdingsSummary, today)} className="wrap-anywhere">
+            {readDayNotes.map((note) => (
+              <span key={note} data-testid="open-positions-read-day-note" className="block">
+                {note}
+              </span>
+            ))}
+          </Explanation>
+        ) : null}
         {dustIds.size > 0 ? (
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1">
             <Button
@@ -849,7 +859,7 @@ export function HoldingsTabPanel(
             >
               {dustControlLabel(dustIds.size, showSmall)}
             </Button>
-            <p className="text-caption text-text-muted">{DUST_RULE_CAPTION}</p>
+            <p className={cn("text-explanation text-text-muted", !showSmall && "max-sm:hidden")}>{DUST_RULE_CAPTION}</p>
             <LiveRegion message={dustAnnounced} />
           </div>
         ) : null}
@@ -860,7 +870,7 @@ export function HoldingsTabPanel(
           holdings (Phase 170.4, D-01); the two over-time charts are fed by the
           distinct `exposure` prop (D-03) and render honest-empty when empty. */}
       <section aria-label="Exposure" className="grid grid-cols-1 gap-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h2 className="text-h2 font-semibold leading-tight text-text-primary max-sm:sr-only">
           Exposure
         </h2>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
@@ -882,7 +892,7 @@ export function HoldingsTabPanel(
       >
         <h2
           id="holdings-outcomes-heading"
-          className="text-sm font-semibold uppercase tracking-wider text-text-primary"
+          className="text-h2 font-semibold leading-tight text-text-primary max-sm:sr-only"
         >
           Outcomes
         </h2>
@@ -898,7 +908,7 @@ export function HoldingsTabPanel(
           idiom (DESIGN.md 2026-06-29). The parent grid's gap-8 gives the 32px
           section gap the UI-SPEC pins. */}
       <section aria-label="Watchlist & Optimizer" className="grid grid-cols-1 gap-4">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h2 className="text-h2 font-semibold leading-tight text-text-primary max-sm:sr-only">
           Watchlist &amp; Optimizer
         </h2>
         <div className="@container">

@@ -51,6 +51,10 @@ function getContrastRatio(fg: string, bg: string): number {
   return (lighter + 0.05) / (darker + 0.05);
 }
 
+/** A colour as globals.css ships it, so a lighter outline or line fails the ratio here. */
+const css = readFileSync(resolve(process.cwd(), "src/app/globals.css"), "utf-8");
+const cssToken = (name: string) => new RegExp(`${name}:\\s*(#[0-9A-Fa-f]{6})`).exec(css)?.[1] ?? "missing";
+
 // --- Resolved background context constants (one source-of-truth per surface) ---
 const PAGE_BG = "#F8F9FA"; // --color-page
 const SURFACE = "#FFFFFF"; // --color-surface
@@ -103,6 +107,9 @@ const PAIRS: ReadonlyArray<readonly [string, string, string, number]> = [
 // hairline `--color-border` #E2E8F0 divider is exempt (purely decorative).
 const NON_TEXT_PAIRS: ReadonlyArray<readonly [string, string, string, number]> = [
   ["border-focus #1B6B5A focus ring on surface #FFFFFF", ACCENT, SURFACE, 3],
+  ["field outline on surface #FFFFFF", cssToken("--color-field"), SURFACE, 3],
+  ["field outline on page #F8F9FA", cssToken("--color-field"), PAGE_BG, 3],
+  ["benchmark line on surface #FFFFFF", cssToken("--color-chart-benchmark"), SURFACE, 3],
 ];
 
 describe("palette WCAG-AA contrast (DS-05)", () => {
@@ -135,7 +142,6 @@ describe("palette WCAG-AA contrast (DS-05)", () => {
   // that still clears 4.5) would not fail the suite. Pin the exact tokens we
   // actually ship against globals.css so a wrong swap still breaks CI.
   it("globals.css pins the exact palette literals the math passes for", () => {
-    const css = readFileSync(resolve(process.cwd(), "src/app/globals.css"), "utf-8");
     expect(css).toMatch(/--color-accent:\s*#1B6B5A/);
     expect(css).toMatch(/--color-sidebar:\s*#0F172A/);
     expect(css).toMatch(/--color-sidebar-text:\s*#94A3B8/);

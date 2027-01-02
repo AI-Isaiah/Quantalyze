@@ -57,7 +57,6 @@ describe.each([
     render(
       <GlancePanel
         figures={bookGlanceFigures(payload)}
-        holdingsSummary={[]}
         noteBelow={false}
         aum={null}
         derivedCurveComputedAt={null}

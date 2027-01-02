@@ -1,196 +1,21 @@
-import { describe, it, expect } from "vitest";
-import { render, screen, within, fireEvent } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { render, screen, fireEvent } from "@testing-library/react";
 import "@testing-library/jest-dom/vitest";
 
 import EquityChartWidget from "./EquityChart";
-import type { OverlaySeries } from "./EquityChart";
-import type { DailyPoint } from "@/lib/portfolio-math-utils";
 
-// ---------------------------------------------------------------------------
-// M-1068 — EquityChartWidget single-row header rendering paths.
-//
-// PR4 #1 lifted period/customRange/pickerOpen state into EquityChartWidget
-// and added a ~180-line single-row header: title + HeaderLegendSwatch chips
-// (Portfolio always; BTC when `hasBenchmark`; one per overlay) +
-// period toggle + sync stamp ("data stale" vs "sync just now"). The whole
-// point of the lift is that the inner <EquityChart> is rendered with
-// `hideHeader`/`hideLegend` so the user does NOT see a duplicated header/
-// legend row.
-//
-// The only prior coverage (EquityChart.v2.test.tsx) mocks WidgetState and
-// asserts the "Equity curve" title renders — it never exercises the swatch
-// conditionals, the stale stamp, or the hideHeader/hideLegend dedup. These
-// tests pin those paths so a regression (e.g. dropping the `hideLegend`
-// prop) surfaces loudly.
-// ---------------------------------------------------------------------------
+// The header of the Overview's curve. Its figures against the real payload are pinned in
+// AllocationDashboardV2.curve-return-parity.test.tsx; this file holds the widget's own states.
 
-// next/navigation is consumed transitively by CustomRangePicker / chart
-// chrome — stub so the widget mounts under jsdom without a router context.
-import { vi } from "vitest";
 vi.mock("next/navigation", () => ({
-  useRouter: () => ({
-    push: vi.fn(),
-    replace: vi.fn(),
-    refresh: vi.fn(),
-    back: vi.fn(),
-    forward: vi.fn(),
-    prefetch: vi.fn(),
-  }),
+  useRouter: () => ({ push: vi.fn(), replace: vi.fn(), refresh: vi.fn() }),
 }));
 
-// A small positive-anchored series so the inner chart mounts an <svg> (not
-// the warm-up placeholder), which is what produces an inner legend row when
-// hideLegend is NOT honored.
-function makeSeries(n: number): DailyPoint[] {
-  const pts: DailyPoint[] = [];
-  const d = new Date(Date.UTC(2024, 0, 1));
-  let cumulative = 1.0;
-  for (let i = 0; i < n; i++) {
-    pts.push({ date: d.toISOString().slice(0, 10), value: cumulative });
-    cumulative *= 1.002;
-    d.setUTCDate(d.getUTCDate() + 1);
-  }
-  return pts;
-}
-
-describe("M-1068 — EquityChartWidget single-row header", () => {
-  it("renders the 'Equity curve' title and an always-present Portfolio legend swatch in the header strip", () => {
-    render(
-      <EquityChartWidget
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ equityDailyPoints: makeSeries(60) } as any}
-        timeframe="1YTD"
-        width={6}
-        height={4}
-      />,
-    );
-    expect(screen.getByText("Equity curve")).toBeInTheDocument();
-    // The header strip carries aria-label="Series legend"; Portfolio chip is
-    // unconditional inside it.
-    const legend = screen.getByLabelText("Series legend");
-    expect(within(legend).getByText("Allocation")).toBeInTheDocument();
-  });
-
-  it("renders the BTC swatch when btcBenchmark is present", () => {
-    // Phase 195 D-05: the benchmark overlay toggle is gone, so the chip is
-    // always shown when a benchmark exists.
-    render(
-      <EquityChartWidget
-        data={
-          {
-            equityDailyPoints: makeSeries(60),
-            btcBenchmark: makeSeries(60),
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any
-        }
-        timeframe="1YTD"
-        width={6}
-        height={4}
-      />,
-    );
-    const legend = screen.getByLabelText("Series legend");
-    expect(within(legend).getByText("BTC")).toBeInTheDocument();
-  });
-
-  it("does NOT render a BTC swatch when there is no benchmark", () => {
-    render(
-      <EquityChartWidget
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ equityDailyPoints: makeSeries(60) } as any}
-        timeframe="1YTD"
-        width={6}
-        height={4}
-      />,
-    );
-    const legend = screen.getByLabelText("Series legend");
-    expect(within(legend).queryByText("BTC")).toBeNull();
-  });
-
-  it("renders one HeaderLegendSwatch per equityOverlay (labels appear in the header strip)", () => {
-    const overlays: OverlaySeries[] = [
-      { id: "o1", label: "Momentum", color: "#FF6600", points: makeSeries(60) },
-      { id: "o2", label: "Carry", color: "#00AAFF", points: makeSeries(60) },
-    ];
-    render(
-      <EquityChartWidget
-        data={
-          {
-            equityDailyPoints: makeSeries(60),
-            equityOverlays: overlays,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any
-        }
-        timeframe="1YTD"
-        width={6}
-        height={4}
-      />,
-    );
-    const legend = screen.getByLabelText("Series legend");
-    expect(within(legend).getByText("Momentum")).toBeInTheDocument();
-    expect(within(legend).getByText("Carry")).toBeInTheDocument();
-  });
-
-  it("shows 'data stale' (and NOT 'sync just now') when allKeysStale=true with no lastSyncAt", () => {
-    const { container } = render(
-      <EquityChartWidget
-        data={
-          {
-            equityDailyPoints: makeSeries(60),
-            allKeysStale: true,
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any
-        }
-        timeframe="1YTD"
-        width={6}
-        height={4}
-      />,
-    );
-    expect(container.textContent).toContain("data stale");
-    expect(container.textContent).not.toContain("sync just now");
-  });
-
-  it("shows 'no sync yet' (NOT the 'sync just now' lie) when fresh with no lastSyncAt — B14 / NEW-C09-04 (H-1226)", () => {
-    // A null/absent lastSyncAt with allKeysStale falsy is the genuine
-    // never-synced state (e.g. a brand-new allocator who has not connected an
-    // exchange). The producer (getMyAllocationDashboard) always plumbs
-    // lastSyncAt, so this is NOT an unplumbed legacy call site. Rendering
-    // "sync just now" here would claim a sync just completed when none ever
-    // has — the exact staleness lie B14 exists to eliminate. The stamp must
-    // surface the honest onboarding copy instead. This assertion FAILS against
-    // the pre-fix `: "sync just now"` branch.
-    const { container } = render(
-      <EquityChartWidget
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        data={{ equityDailyPoints: makeSeries(60) } as any}
-        timeframe="1YTD"
-        width={6}
-        height={4}
-      />,
-    );
-    expect(container.textContent).toContain("no sync yet");
-    expect(container.textContent).not.toContain("sync just now");
-    expect(container.textContent).not.toContain("data stale");
-  });
-
-  it("renders exactly ONE 'Series legend' strip — the inner EquityChart receives hideHeader/hideLegend so its own legend is suppressed (no duplicate row)", () => {
-    const { container } = render(
-      <EquityChartWidget
-        data={
-          {
-            equityDailyPoints: makeSeries(60),
-            btcBenchmark: makeSeries(60),
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          } as any
-        }
-        timeframe="1YTD"
-        width={6}
-        height={4}
-      />,
-    );
-    // If hideLegend were dropped, the inner chart would render its OWN
-    // aria-label="Series legend" row and the user would see two legends.
-    const legends = container.querySelectorAll('[aria-label="Series legend"]');
-    expect(legends.length).toBe(1);
+describe("EquityChartWidget header", () => {
+  it("without a Bitcoin series it does not offer the comparison", () => {
+    render(<EquityChartWidget data={{ equityDailyPoints: [] }} timeframe="1YTD" />);
+    expect(screen.getByRole("region", { name: "Cumulative return" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox")).toBeNull();
   });
 
   // H-1227: the widget-level CUSTOM picker is NOT behind the inner chart's
@@ -212,7 +37,7 @@ describe("M-1068 — EquityChartWidget single-row header", () => {
       />,
     );
     // The header's period tabs render even while the inner chart body warms up.
-    fireEvent.click(screen.getByRole("tab", { name: "CUSTOM" }));
+    fireEvent.click(screen.getByRole("tab", { name: /^Custom/ }));
     // Day-grid cells are <button>s whose label is a bare day-of-month number.
     const dayCells = screen
       .getAllByRole("button")

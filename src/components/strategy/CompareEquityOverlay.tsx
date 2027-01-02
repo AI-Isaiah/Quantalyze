@@ -206,7 +206,7 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
     notes.length > 0 ? (
       <div className="mb-3 grid gap-1">
         {notes.map((n, i) => (
-          <p key={`${i}-${n}`} className="text-caption text-text-secondary">
+          <p key={`${i}-${n}`} className="text-explanation text-text-secondary">
             {n}
           </p>
         ))}
@@ -215,8 +215,8 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
 
   if (keys.length === 0) {
     return (
-      <DataPanel title={PANEL_TITLE} headingLevel={2}>
-        <p className="py-12 text-center text-sm text-text-muted">
+      <DataPanel title={PANEL_TITLE} headingLevel={2} section>
+        <p className="py-12 text-center text-small text-text-muted">
           No return series data available for overlay.
         </p>
         {notesBlock}
@@ -227,16 +227,20 @@ export function CompareEquityOverlay({ items }: { items: CompareItem[] }) {
   return (
     <DataPanel
       title={PANEL_TITLE}
-      headingLevel={2}
+      headingLevel={2} section
       stamp={`${formatDay(data[0].date)} to ${formatDay(data[data.length - 1].date)}`}
-      note="Percent. Each line is measured from the start of that strategy's own line."
+      note={
+        <>
+          <span className="max-sm:hidden">Percent. </span>Each line is measured from its own first day.
+        </>
+      }
     >
       {/* Legend */}
       <div className="flex flex-wrap gap-4 mb-3">
         {keys.map((k) => (
           <div key={k.key} className="flex items-center gap-1.5">
             <CompareSwatch index={k.index} />
-            <span className="text-xs text-text-secondary">{k.name}</span>
+            <span className="text-small text-text-secondary">{k.name}</span>
           </div>
         ))}
       </div>

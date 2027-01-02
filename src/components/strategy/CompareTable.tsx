@@ -145,7 +145,7 @@ export function CompareTable({
   removeHrefs?: Record<string, string>;
 }) {
   if (items.length === 0) {
-    return <p className="text-sm text-text-muted text-center py-8">Select strategies to compare.</p>;
+    return <p className="text-small text-text-muted text-center py-8">Select strategies to compare.</p>;
   }
 
   // Phase 09 / finding g4: separate holding items (full-width factsheet card) from
@@ -170,9 +170,25 @@ export function CompareTable({
       {strategyItems.length > 0 && (
         <DataPanel
           title="Metrics"
-          headingLevel={2}
+          headingLevel={2} section
           stamp={figuresThrough(strategyItems)}
-          note={`Returns, drawdown and volatility in percent, duration in days, the other figures are ratios.${strategyItems.length > 1 ? " A tick marks the best value." : ""}`}
+          note={
+            <>
+              <span className={strategyItems.length > 1 ? "max-sm:hidden" : undefined}>
+                Returns, drawdown and volatility in percent, duration in days, the other figures are ratios.
+              </span>
+              {strategyItems.length > 1 && " A tick marks the best value."}
+              {/* A phone has no hover text, so the reason for the dashes stands here. */}
+              {strategyItems.map(
+                (item, i) =>
+                  states[i] === "withheld" && (
+                    <span key={item.strategy.id} className="block sm:hidden">
+                      {`${item.strategy.name}: ${withheldCellTitle(item.figureRecord)}`}
+                    </span>
+                  ),
+              )}
+            </>
+          }
           flush
         >
           <ResponsiveTable label="Metrics" className="@container">
@@ -189,18 +205,18 @@ export function CompareTable({
                       key={item.strategy.id}
                       scope="col"
                       title={item.strategy.name}
-                      className="text-right px-4 @3xl:px-8 py-3 text-xs font-semibold text-text-primary whitespace-nowrap"
+                      className="text-right px-4 @3xl:px-8 py-3 text-small font-semibold text-text-primary whitespace-nowrap max-sm:px-2 max-sm:whitespace-normal"
                     >
-                      <span className="flex items-center justify-end gap-2">
+                      <span className="flex items-center justify-end gap-2 max-sm:flex-col max-sm:items-end max-sm:gap-1">
                         <CompareSwatch index={i} />
                         {/* A long name must not push the next column off a phone. */}
-                        <span className="max-w-40 truncate @3xl:max-w-none">{item.strategy.name}</span>
+                        <span className="max-w-40 truncate @3xl:max-w-none max-sm:whitespace-normal max-sm:wrap-break-word">{item.strategy.name}</span>
                       </span>
                       {removeHrefs?.[item.strategy.id] && (
                         <Link
                           href={removeHrefs[item.strategy.id]}
                           aria-label={`Remove ${item.strategy.name} from the comparison`}
-                          className="text-caption font-normal text-text-muted underline hover:text-text-primary"
+                          className="text-explanation font-normal text-text-muted underline hover:text-text-primary"
                         >
                           Remove
                         </Link>
@@ -215,7 +231,7 @@ export function CompareTable({
                   const gated = ANNUALIZED.has(metric.key);
                   return (
                     <tr key={metric.key} className="group border-b border-border last:border-b-0 hover:bg-page/50">
-                      <th scope="row" className={`${PINNED} px-4 @3xl:px-8 py-2.5 text-left text-xs font-normal text-text-muted group-hover:bg-page`}>{metric.term ? <Term k={metric.term}>{metric.label}</Term> : metric.label}</th>
+                      <th scope="row" className={`${PINNED} px-4 @3xl:px-8 py-2.5 text-left text-small font-normal max-sm:pr-2 text-text-muted group-hover:bg-page`}>{metric.term ? <Term k={metric.term}>{metric.label}</Term> : metric.label}</th>
                       {strategyItems.map((item, i) => {
                         const val = cellValue(item, metric.key, states[i]);
                         const record = item.figureRecord;
@@ -228,14 +244,14 @@ export function CompareTable({
                         const isWinner = winnerIdx === i && strategyItems.length > 1;
                         const qual = metric.qualKey ? getMetricLabel(metric.qualKey, val) : null;
                         return (
-                          <td key={item.strategy.id} className="text-right px-4 @3xl:px-8 py-2.5">
+                          <td key={item.strategy.id} className="text-right px-4 @3xl:px-8 py-2.5 max-sm:px-2">
                             <div className="flex items-center justify-end gap-2">
                               {qual && (
                                 // DS-04 / 52-UI-SPEC badge exception: the qual chip
                                 // uses the --text-micro tier (10→11px), permitted
                                 // ONLY for badge text. Migrated off the prior raw
                                 // font-px literal onto the named tier.
-                                <span className="rounded bg-page px-1.5 py-0.5 text-micro font-medium text-text-secondary">
+                                <span className="rounded bg-page px-1.5 py-0.5 text-micro font-medium text-text-secondary max-sm:hidden">
                                   {qual.label}
                                 </span>
                               )}
@@ -245,7 +261,7 @@ export function CompareTable({
                               <span
                                 title={withheld ? withheldCellTitle(record) : undefined}
                                 className={cn(
-                                  "text-xs font-metric tabular-nums",
+                                  "text-small font-metric tabular-nums",
                                   isLoss ? "text-negative" : isWinner ? "text-text-primary" : "text-text-secondary",
                                   isWinner && "font-semibold",
                                 )}

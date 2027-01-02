@@ -71,7 +71,7 @@ export function buildNetChartData(
 /** A single inline legend chip (swatch + label) rendered above the chart. */
 function LegendChip({ label, filled }: { label: string; filled: boolean }) {
   return (
-    <span className="flex items-center gap-1 text-caption text-text-secondary">
+    <span className="flex items-center gap-1 text-explanation text-text-secondary">
       <span
         className="inline-block h-2.5 w-2.5 rounded-sm"
         style={{ backgroundColor: CHART_ACCENT, opacity: filled ? 0.2 : 1 }}
@@ -105,7 +105,7 @@ export function NetExposureChart({
     return (
       <div className="rounded-lg border border-border bg-surface px-4 py-8 text-center">
         <p className="text-small text-text-muted">No exposure history yet.</p>
-        <p className="text-caption text-text-muted">
+        <p className="text-explanation text-text-muted">
           The series builds as daily position snapshots accrue.
         </p>
       </div>
@@ -118,8 +118,8 @@ export function NetExposureChart({
   return (
     <Card padding="sm">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-small font-semibold text-text-primary">Net exposure over time</h3>
-        <span className="text-caption font-metric text-text-muted">
+        <h3 className="text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">Net exposure over time</h3>
+        <span className="text-micro font-mono text-text-muted">
           as of {formatDay(points.at(-1)!.asof)}
         </span>
       </div>
@@ -128,7 +128,7 @@ export function NetExposureChart({
         <LegendChip label="Gross exposure" filled={true} />
       </div>
       <div
-        className="mt-2"
+        className="phone-chart-labels mt-2"
         role="img"
         aria-label="Net and gross exposure over time in US dollars"
       >
@@ -136,7 +136,7 @@ export function NetExposureChart({
           <ComposedChart
             accessibilityLayer={false}
             data={rows}
-            margin={{ top: 5, right: 5, bottom: 5, left: 5 }}
+            margin={{ top: 5, right: 20, bottom: 5, left: 5 }}
           >
             {renderGapAreas(bands, patternId)}
             <ReferenceLine

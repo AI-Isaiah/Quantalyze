@@ -23,7 +23,7 @@ export function PageHeader({ title, description, actions, meta, breadcrumb }: Pa
       {breadcrumb && breadcrumb.length > 0 && <Breadcrumb items={breadcrumb} />}
       <div className="mb-8 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
       <div className="min-w-0">
-        <h1 className="font-display text-page-title tracking-tight text-text-primary">
+        <h1 className="font-display text-page-title tracking-tight text-text-primary wrap-anywhere max-sm:leading-tight">
           {title}
         </h1>
         {description && (

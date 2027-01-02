@@ -30,7 +30,7 @@ function RegimeDetectorInner({ data }: { data: RiskWidgetData } & BaseWidgetProp
     // 90%-weight winner among nine 1%-weight losers showed the losers'
     // regime. Use the shared weighted composite (date-keyed, per-date
     // renormalized — F2 H-0158) like the sibling risk widgets
-    // (TailRisk / VarExpectedShortfall / RiskDecomposition).
+    // (BookDrawdown / VarExpectedShortfall).
     const composite =
       data.compositeReturns ?? buildCompositeReturns(data.strategies);
 
@@ -58,7 +58,7 @@ function RegimeDetectorInner({ data }: { data: RiskWidgetData } & BaseWidgetProp
   if (!regime) {
     return (
       <div className="flex h-full items-center justify-center">
-        <span className="text-small text-text-muted">
+        <span className="text-explanation text-text-muted">
           Needs at least 200 days of returns
         </span>
       </div>
@@ -76,8 +76,8 @@ function RegimeDetectorInner({ data }: { data: RiskWidgetData } & BaseWidgetProp
 
   return (
     <div className="flex h-full flex-col items-center justify-center gap-3">
-      <p className={`text-h2 font-medium ${cfg.tone}`}>{cfg.label}</p>
-      <p className="text-caption text-text-muted">
+      <p className={`text-h3 font-medium ${cfg.tone}`}>{cfg.label}</p>
+      <p className="text-explanation text-text-muted">
         <span>
           Since <span className="font-metric tabular-nums">{formatDay(regime.startDate)}</span>
         </span>

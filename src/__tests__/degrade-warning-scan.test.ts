@@ -93,17 +93,16 @@ const FS_SHARE = "src/app/factsheet-share/[token]";
 /** One row per scanned file. A count moves only with its reason. */
 const SCAN_LEDGER: Record<string, LedgerRow> = {
   [DASHBOARD]: {
-    tripHits: 7,
+    tripHits: 6,
     ids: [
       "allocation.departed-history",
-      "allocation.holdings-unpriced-check-failed",
       "allocation.staleness",
       "allocation.staleness-never",
       "allocation.unpriced-history",
       "allocation.unpriced-history-eur",
     ],
     reason:
-      "My allocation notes: the key/day notes render registry text through DegradeLine (the history note with one registry line per price input, the euro one being 291's EUR history line; the failing-key and whole-unpriced lines moved to NotInAumList, Phase 289 plan 08, and the latest-day line to GlancePanel, 291 G8), and the unpriced-check note (read_failure) renders through DegradeLine inside its role=status paragraph (Phase 235 HOLD-04); the hit count also covers the Risk loading line and the factsheet warm-up note, which are in_progress and empty states, not degrade warnings",
+      "My allocation notes: the key/day notes render registry text through DegradeLine (the history note with one registry line per price input, the euro one being 291's EUR history line; the failing-key and whole-unpriced lines moved to NotInAumList, Phase 289 plan 08, and the latest-day line to GlancePanel, 291 G8); the hit count also covers the Risk loading line and the factsheet warm-up note, which are in_progress and empty states, not degrade warnings",
   },
   [HOLDINGS_PANEL]: {
     tripHits: 1,
@@ -157,6 +156,8 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
       "allocation.aum-by-strategy.wallet-only",
       "allocation.failing-key-read-incomplete",
       "allocation.failing-key-sync-failing",
+      "allocation.risk.few-shared-days",
+      "allocation.risk.no-returns-excluded",
     ],
     reason:
       "provenance: the S2 row captions `not priced for {day}` and `Counted as wallet balance only: ...`, each through DegradeLine; the two hits are the two amber `text-warning` class names. A key that holds a terminal and is named by a failing exit also gets the shipped failing-key sentence as a muted line (plan 289-13 q9-s2line), through DegradeLine, no warning styling",
@@ -192,19 +193,6 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     ],
     reason:
       "degrade: every S3 line renders registry text through DegradeLine inside its own <p> (muted, not role=status), so the file has no warning styling of its own",
-  },
-  // Phase 293 plans 07 and 08 (EXPO-03; 288 S7): the risk decomposition's pending line and
-  // its two left-out lines, through DegradeLine; the widget has no warning styling.
-  [`${A}/widgets/risk/RiskDecomposition.tsx`]: {
-    tripHits: 0,
-    ids: [
-      "allocation.risk.decomposition-pending",
-      "allocation.risk.few-shared-days",
-      "allocation.risk.no-returns-excluded",
-      "allocation.risk.not-priced-excluded",
-    ],
-    reason:
-      "in_progress: with two or more keys and no capital levels the widget says when the decomposition appears, instead of splitting the risk by weights it does not have; provenance: the keys with capital that are not in the decomposition, each named with the reason",
   },
   // 199-05 Task 3: the six files whose warning is registered, marker only (the shared
   // banners do not forward data-* props, so the marker sits on an element the file owns).
@@ -288,11 +276,6 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     tripHits: 1,
     ids: [],
     reason: "a confirmation, not a warning: the role=status that says the interest is recorded",
-  },
-  [`${A}/widgets/risk/VarExpectedShortfall.tsx`]: {
-    tripHits: 1,
-    ids: [],
-    reason: "a value band, not a warning: the word Medium beside a value at risk of 2 to 5%",
   },
   [`${LIST_ROOT}/loading.tsx`]: {
     tripHits: 1,
@@ -433,6 +416,11 @@ const SCAN_LEDGER: Record<string, LedgerRow> = {
     tripHits: 1,
     ids: [],
     reason: "not a warning: AMBER_CHIP_STYLE, a chip",
+  },
+  [`${A}/components/PhoneRow.tsx`]: {
+    tripHits: 1,
+    ids: [],
+    reason: "not a warning: the key-attention chip's words on a phone, where they take the place of the row's fact",
   },
   [`${A}/components/WidgetState.tsx`]: {
     tripHits: 1,

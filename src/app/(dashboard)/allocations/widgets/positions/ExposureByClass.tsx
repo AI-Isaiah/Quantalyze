@@ -68,7 +68,7 @@ export function ExposureByClass({ snapshot }: { snapshot: ExposureSnapshot | nul
     return (
       <div className="rounded-lg border border-border bg-surface px-4 py-8 text-center">
         <p className="text-small text-text-muted">No current positions.</p>
-        <p className="text-caption text-text-muted">
+        <p className="text-explanation text-text-muted">
           Exposure appears once a key&apos;s latest sync reads a position.
         </p>
       </div>
@@ -92,9 +92,9 @@ export function ExposureByClass({ snapshot }: { snapshot: ExposureSnapshot | nul
   return (
     <Card padding="sm">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-small font-semibold text-text-primary">Exposure by asset class</h3>
+        <h3 className="text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">Exposure by asset class</h3>
         {stamp !== null && (
-          <span className="text-caption font-metric text-text-muted">{stamp}</span>
+          <span className="text-micro font-mono text-text-muted">{stamp}</span>
         )}
       </div>
 
@@ -107,7 +107,7 @@ export function ExposureByClass({ snapshot }: { snapshot: ExposureSnapshot | nul
           <p data-testid="kpi-net" className="text-h3 font-semibold font-metric text-text-primary">
             {formatUsd(net)}
           </p>
-          <p data-testid="net-caption" className="text-caption text-text-muted">
+          <p data-testid="net-caption" className="text-explanation text-text-muted">
             {netCaption}
           </p>
         </div>

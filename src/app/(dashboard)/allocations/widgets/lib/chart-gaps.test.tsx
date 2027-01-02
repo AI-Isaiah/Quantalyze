@@ -162,14 +162,20 @@ describe("268 DEBT-01: a withheld_okx_cash_open_profit band says Withheld, not N
     return container;
   }
 
-  it("titles a 6-day withheld band and labels it '6d — withheld'", () => {
+  it("a band wide enough says withheld in the chart itself", () => {
+    const c = renderBands([withheldBand("2026-01-20", 18)], "gap-withheld-wide");
+    expect(c.textContent).toContain("18d — withheld");
+  });
+
+  it("titles a narrow withheld band and labels it with its days alone", () => {
     const c = renderBands([withheldBand("2026-01-09", 6)], "gap-withheld-a");
     const titles = Array.from(c.querySelectorAll("title")).map((t) => t.textContent);
     expect(titles).toContain(
       "Withheld 2026-01-04 → 2026-01-09 (6 days): OKX cash balances read on these days counted open profit twice",
     );
     expect(titles.some((t) => t?.startsWith("No data"))).toBe(false);
-    expect(c.textContent).toContain("6d — withheld");
+    const labels = Array.from(c.querySelectorAll("text")).map((t) => t.textContent);
+    expect(labels).toContain("6d");
     expect(c.textContent).not.toContain("no data");
   });
 

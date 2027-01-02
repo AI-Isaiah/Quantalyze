@@ -11,9 +11,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // an anchor that did not exist. The mandate is not tied to a key, so the early
 // branch renders it too.
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div />,
-}));
 vi.mock("./components/AlertBanner", () => ({ AlertBanner: () => <div /> }));
 vi.mock("./widgets/performance/EquityChart", () => ({
   default: () => <div />,
@@ -37,20 +34,19 @@ const props = {
 } as unknown as MyAllocationDashboardPayload;
 
 describe("AllocationDashboardV2 with no eligible key (WR-04)", () => {
-  it("still renders the Mandate section, so #mandate exists and the snapshot is reachable", () => {
+  it("still renders the Mandate section, so #mandate exists and the limits are reachable", () => {
     const { container } = render(<AllocationDashboardV2 {...props} />);
     expect(container.querySelector("#mandate")).not.toBeNull();
-    expect(screen.getByTestId("mandate-snapshot")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Mandate" })).toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "Your mandate" })).toBe(container.querySelector("#mandate"));
   });
 
   // Phase 201 plan 12 (D-02, D-06): the Mandate heading is a registered term, so the allocator can
-  // read what the word means where it first meets it. The heading's accessible name stays "Mandate".
+  // read what the word means where it first meets it. The heading's accessible name is "Your mandate".
   it("renders the Mandate heading through Term with the mandate key (201-12 D-06)", () => {
     render(<AllocationDashboardV2 {...props} />);
-    const heading = screen.getByRole("heading", { name: "Mandate" });
+    const heading = screen.getByRole("heading", { name: "Your mandate" });
     const term = heading.querySelector<HTMLElement>('[data-term="mandate"]');
     expect(term).not.toBeNull();
-    expect(term!.textContent).toBe("Mandate");
+    expect(term!.textContent).toBe("mandate");
   });
 });

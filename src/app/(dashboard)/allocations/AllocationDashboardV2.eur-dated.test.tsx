@@ -13,9 +13,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // is the control that the assertion can see the text at all.
 // ---------------------------------------------------------------------------
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));

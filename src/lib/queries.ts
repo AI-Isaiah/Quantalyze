@@ -7006,7 +7006,7 @@ export const getMyAllocationDashboard = cache(
       //
       // The blocking aggregator sweep is complete (see the eight `?? 0`
       // call sites): every weight consumer either NORMALIZES (HHI /
-      // TrackingError / RiskDecomposition — `w / totalWeight`, so null→0 is
+      // TrackingError — `w / totalWeight`, so null→0 is
       // identical to excluding the row), EXPLICITLY EXCLUDES zero-weight
       // rows (composite-returns `if (w === 0) continue`, AllocationByStyle
       // `if (w <= 0) continue`), or falls back to an equal-weight target

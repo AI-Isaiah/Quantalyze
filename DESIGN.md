@@ -94,13 +94,23 @@ breakpoints. The named tiers map the px scale 1:1:
 | Tier | Token | px endpoints (min→max) | clamp |
 |------|-------|------------------------|-------|
 | Hero | `--text-hero` | 32→48 | `clamp(2rem, 1.5rem + 2.5vw, 3rem)` |
-| Page title | `--text-page-title` | 24→32 | `clamp(1.5rem, 1.2rem + 1.5vw, 2rem)` |
+| Page title | `--text-page-title` | 32→32 | `clamp(2rem, 2rem + 0vw, 2rem)` |
 | H2 | `--text-h2` | 20→24 | `clamp(1.25rem, 1.1rem + 0.75vw, 1.5rem)` |
 | H3 | `--text-h3` | 16→18 | `clamp(1rem, 0.95rem + 0.25vw, 1.125rem)` |
-| Body | `--text-body` | 14→16 | `clamp(0.875rem, 0.85rem + 0.125vw, 1rem)` |
+| Body | `--text-body` | 14→16, and 16 below 640px | `clamp(0.875rem, 0.85rem + 0.125vw, 1rem)` |
 | Small | `--text-small` | 13→14 | `clamp(0.8125rem, 0.8rem + 0.0625vw, 0.875rem)` |
 | Caption | `--text-caption` | 12→13 | `clamp(0.75rem, 0.73rem + 0.0625vw, 0.8125rem)` |
 | Micro | `--text-micro` | 10→11 | `clamp(0.625rem, 0.61rem + 0.0625vw, 0.6875rem)` |
+| Explanation | `text-explanation` | 12, and 11 below 640px | line height 1.5, and 1.35 below 640px |
+
+**One order on every page.** Page title 32 > section title H2 > sub-heading H3 > text and table
+Small > explanation > label Micro. Figures apart: main figure 32 > key figures H2 > figures in a
+section H3 > table figures Small. The same role has the same size, open or closed, and nothing
+inside a section is as large as its title.
+
+**Below 640px:** figures in a section 18, key figures 22, chart marks 10. An explanation is one
+line at most, and only where the figure or the chart does not show it. A loss, a broken limit, an
+unread account or a gap is never cut. A limit is one row: name left (Small), figure right.
 
 **Where they live:** the tokens sit in a **plain `@theme { … }` block** in
 `src/app/globals.css` — deliberately NOT `@theme inline`. A plain `@theme` keeps
@@ -205,7 +215,8 @@ and drift-auditable.
 - **Surface subtle:** #FBFCFD — near-white tint for nested panels (expanded rows, secondary surfaces) where surface-on-surface needs separation without a border
 - **Track:** #F1F5F9 — neutral progress-bar / slider rail background; lighter than --color-border so the filled portion stays visually dominant
 - **Chart strategy:** #1B6B5A — equity curve color
-- **Chart benchmark:** #94A3B8 — benchmark overlay (muted)
+- **Field:** #8290A5 — outline of a field and of a second button, 3.2:1 on white. Hairlines between content stay `#E2E8F0`
+- **Chart benchmark:** #64748B — benchmark overlay (muted), 4.8:1 on white
 - **Dark mode:** Not planned. Institutional finance is light mode.
 
 ### Semantic-color gates (normative)
@@ -231,10 +242,10 @@ absence.
 
 ## Spacing
 - **Base unit:** 4px
-- **Density:** Comfortable — tighter than typical SaaS, not as dense as Bloomberg
+- **Density:** Dense, no dead space: rather a full page than an empty one. The link card is the exception and stays calm
 - **Scale:** 2px(0.5) 4px(1) 8px(2) 12px(3) 16px(4) 24px(6) 32px(8) 48px(12) 64px(16)
 - **Card padding:** 16-20px (sm), 24px (md)
-- **Section gaps:** 24-32px between content sections
+- **Section gaps:** 14px (`gap-3.5`) between boxes, the same on every page. A headline stands inside its box, on the same left edge as the text below it, with more space above it (12px) than below it (8px)
 - **Table row height:** ~44px (touch-target compliant)
 
 ### Spacing tokens (CSS custom properties)
@@ -328,11 +339,11 @@ interior divider, and never use a hairline where the document edge wants a frame
 The parts below live in `src/components/ui` and `src/components/error`. A page uses
 them; it does not draw its own.
 
-- **Data panel** (`DataPanel`): eyebrow, title, a dated stamp on the right, body, one caption note at the foot. Every chart, table and KPI strip sits in one, and its skeleton has the same frame.
+- **Data panel** (`DataPanel`): title and one sentence on the same line, a dated stamp on the right, body, one caption note at the foot. Every chart, table and KPI strip sits in one, and its skeleton has the same frame.
 - **Tables** (`Table`): a data panel — **square corners**, wrapped in a 1px hairline outer border (`border border-border`), no radius, no shadow. Header row with bottom border, header labels in the data voice: `text-micro`, Geist Mono, uppercase, 0.14em, muted. The sorted column darkens and shows ↑ or ↓. Rows separated by hairline borders. Hover state with subtle background.
-- **Buttons** (`Button`; `ButtonLink` for a link that looks like one): Primary (accent bg, white text), Secondary (surface, border), Ghost (transparent, no border), Danger (negative bg, white text). One primary per view. At least 44px high on a phone.
+- **Buttons** (`Button`; `ButtonLink` for a link that looks like one): Primary (accent bg, white text), Secondary (surface, `#8290A5` outline), Ghost (transparent, no border), Danger (negative bg, white text). One primary per view. At least 44px high on a phone.
 - **Badges** (`Badge`): 4px radius, uppercase 11px, medium weight. The tint and ink pairs are `TONE_CHIP` in `src/lib/design-tokens/tone.ts`, each at least 4.5:1. The caps are CSS; the text stays sentence case.
-- **Inputs** (`Input`, `Select`, `Textarea`): 6px radius, 1px border, accent border and ring on focus. An error is tied to its field and announced (`FormError` for the whole form).
+- **Inputs** (`Input`, `Select`, `Textarea`): 6px radius, 1px `#8290A5` outline, accent border and ring on focus. An error is tied to its field and announced (`FormError` for the whole form).
 - **Focus:** a solid 2px accent ring with a 2px gap (`FOCUS_RING`), or inset where an ancestor clips (`FOCUS_RING_INSET`). Never a transparent accent: at 50% it is 2.2:1, below the 3:1 a focus indicator needs.
 - **Drawer** (`Drawer`): slides in from the right edge, for work that needs the page behind it. Full width on a phone.
 - **Modal** (`Modal`): centred, 512px, for confirmations and short forms. Both share one backdrop (black at 40%), one title size and one 44px close button.
@@ -558,5 +569,10 @@ each surface is cleaned:
 | 2026-12-23 | A chart palette that means nothing by colour (Phase 312 UIKIT) | The eight strategy lines (`STRATEGY_PALETTE`, `src/lib/utils.ts`) contained the loss red and the warning amber, so a healthy strategy could be drawn as a loss, and two pairs were the same colour to a colour-blind reader. The new eight start with the accent, keep away from red, amber and green, and are told apart as neighbours with normal, protan and deutan vision (`tests/a11y/strategy-palette.test.ts`). Three are muted mauves: identity in a chart, not decoration, so the rule against purple decoration stands. |
 | 2026-12-23 | The sidebar starts at 1024px, not 768px (Phase 312 UIKIT) | This file always said "desktop only" and gave no width; the shell drew the sidebar from 768px. On a tablet it took a third of the screen and squeezed every signed-in page, which is where most layout breaks of the 2026-12-23 review were. |
 | 2026-12-30 | Under one year (365 covered days), Total return and Sortino take the place of CAGR and Calmar (`isUnderOneYear`) | Founder approval 2026-12-30, with the phone lists. |
+| 2026-12-30 | Fields one can see, text one can read, one gap of 14px, title and sentence on one line, headline inside its box | Founder approval 2026-12-30. Spacing, `DataPanel`, fields and the benchmark line follow it; a page takes the 14px gap when it is rebuilt. |
+| 2026-12-30 | My allocation opens with one box: AUM and its figures on the left, the cumulative return beside them, opening on the year without Bitcoin | Founder approval 2026-12-30. The curve is the compounded daily returns, so money paid in or out does not move it, and its end is the year's figure in the panel, on the button and in the table. |
+| 2026-12-30 | Directly under the curve, one box "AUM by strategy": AUM, share of AUM, share of risk, last day, return and contribution, with stepped contribution bars that end at the total | Founder rules 2026-12-30. It replaces the separate risk card and the insight strip. Under the table width each account is a block with the same figures, never a cut-off table. Native amounts stand behind "Held as"; accounts not in AUM are one line in the same box. Open items stand last on the page; the first box carries only their number. |
+| 2026-12-30 | My allocation shows risk as two pictures, drawdown and one day, then the mandate as three limits with gauges; everything else is one closed line (`ClosedRow`) | Founder rules 2026-12-30 (short page, dense, no repeated labels). "More risk figures", the other mandate criteria and the full factsheet open on demand. The figures of one day are ink, the loss itself is the red. A limit reads "inside" only when every strategy could be measured. |
+| 2026-12-31 | One order of type sizes on every page, and a phone scale of its own with less explanation | Founder approval 2026-12-31 ("Font sizes seem to not be hierarchical"; "Explanation too overcrowded", for normal eyesight, one can zoom). My allocation first, then Holdings, the lists, Compare and admin usage; the factsheet with its own steps. A drawdown limit that was broken and has recovered reads "inside" and names the day it was broken. |
 | 2026-12-30 | A record has two sources: "API verified" and "CSV uploaded, not verified" | Founder approval 2026-12-30. "Self-reported" and "verification pending" are gone; a missing source reads "Source unavailable". "CSV + API", for a record that begins with a CSV and continues with a key, is approved as a label and not yet in use. |
 | 2026-12-30 | Under 640 px, public strategy lists are blocks, not a scrolling table | Founder approval 2026-12-30, with the phone lists. Supersedes 170.6.1 D-01/D-09 for phones; the overflow fade stays for the table from 640 px. |
