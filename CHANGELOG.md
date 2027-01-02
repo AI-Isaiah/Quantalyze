@@ -15,6 +15,7 @@ Three small repairs to the new My allocation page, and the founder's rule for th
 ### Tests
 - The opening period under a fixed clock: 2 January, the middle of a year, a record under 12 months, and the reader's own choice.
 - One test per repaired label; each failed on the old code.
+- The `computed_at` reader census counts the third read in `ledger_refresh_staleness`, which the re-dump of v0.133.162.197 brought into `baseline.sql`, and classes the view as a reader. The census was red on `main` since that commit.
 
 ### Notes
 - The bold value at the end of the curve keeps one decimal, like the period button and the panel it has to match.
