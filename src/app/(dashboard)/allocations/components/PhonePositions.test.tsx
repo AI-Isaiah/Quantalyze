@@ -290,6 +290,14 @@ describe("Strategies on a phone", () => {
     expect(onEditAllocation).toHaveBeenCalledTimes(1);
   });
 
+  it.each(["mobile", "desktop"])("offers the money action for own capital only (%s)", (size) => {
+    screenSize.now = size;
+    const rows = [strategy(), strategy({ id: "s2", allocation: null, weight: null }), strategy({ id: "s3", capitalOwnership: null })];
+    render(<HoldingsTable strategyRows={rows} hasAnyStrategies />);
+    if (size === "mobile") for (const r of rows) fireEvent.click(face(r.id));
+    expect(screen.getAllByRole("button", { name: /allocat.*…/i }).map((b) => b.textContent)).toEqual(["Edit allocation…", "Allocate…"]);
+  });
+
   it("says in the opened row what the <1y marker means, in words one can see", () => {
     render(<HoldingsTable strategyRows={[strategy({ sharpeState: "short", sharpeSpanDays: 200 })]} hasAnyStrategies />);
     fireEvent.click(face("s1"));

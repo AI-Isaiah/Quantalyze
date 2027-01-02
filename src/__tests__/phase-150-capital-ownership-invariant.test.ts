@@ -142,8 +142,10 @@ function anchorIndex(text: string, anchor: string, from = 0): number {
  *       derives `capitalOwnership` through the IMPORTED vocabulary
  *       (`isAllocatable` / `OWN_CAPITAL`) with no ad-hoc literal, and the union
  *       row set is never FILTERED — an unmarked positioned row keeps its row and
- *       its money. Separately, HoldingsTable's action cell renders the
- *       Allocate/Edit control only inside an `isOwnCapital` guard window.
+ *       its money. Separately, HoldingsTable holds ONE Allocate/Edit button, in
+ *       `AllocationButton` together with its `isOwnCapital` guard; the desktop
+ *       row and the phone row both mount that, and nothing else can call the
+ *       money handlers.
  *   P6. ATOMIC FLIP. The ownership route's comment-stripped source calls
  *       `flip_capital_ownership_to_team_review` and contains NO row-removal
  *       method call. Two sequential PostgREST statements can strand a position
@@ -1038,9 +1040,28 @@ describe("OWN-03 / D-12-A — the union row set keeps the money and gates only t
     // wired a handler — so the guard is the only thing standing between a
     // read-only unmarked row and a money action the server will refuse with a
     // 23514 the user cannot act on (T-150-33).
-    expect(holdingsTableSrc).toContain(
-      "const isOwnCapital = row.capitalOwnership === OWN_CAPITAL;",
-    );
+    //
+    // Desktop and phone share one component, so the guard cannot be missing in one of them.
+    const button = functionBody(holdingsTableSrc, "AllocationButton");
+    expect(button).toContain("const isOwnCapital = row.capitalOwnership === OWN_CAPITAL;");
+    expect(button).toContain("return isOwnCapital ? (");
+    expect(countOccurrences(button, "return")).toBe(1);
+    expect(countOccurrences(button, "<Button")).toBe(1);
+    expect(countOccurrences(holdingsTableSrc, "<AllocationButton")).toBe(2);
+    // A further button has to call or pass on a money handler. Each is called once in this file, in
+    // the guarded component, and handed on only as a prop of its own name to these three.
+    for (const handler of ["onAllocate", "onEditAllocation"]) {
+      expect(button).toContain(`${handler}?.(row)`);
+      expect(countOccurrences(holdingsTableSrc, `${handler}?.(`)).toBe(1);
+      expect(holdingsTableSrc).not.toMatch(new RegExp(`\\b${handler}(\\(|!|\\.)`));
+      const handedOn = holdingsTableSrc.match(new RegExp(`\\S+=\\{(props\\.)?${handler}\\b`, "g")) ?? [];
+      expect(handedOn.sort()).toEqual([
+        `${handler}={${handler}`,
+        `${handler}={${handler}`,
+        `${handler}={${handler}`,
+        `${handler}={props.${handler}`,
+      ]);
+    }
     for (const label of ['"Allocate…"', '"Edit allocation…"']) {
       const at = holdingsTableSrc.indexOf(label);
       expect(at, `${label} is missing from ${HOLDINGS_TABLE}`).toBeGreaterThan(
@@ -1049,14 +1070,11 @@ describe("OWN-03 / D-12-A — the union row set keeps the money and gates only t
       // ONE label each: a second mount elsewhere in the file could sit outside
       // the guard while this window stayed green.
       expect(countOccurrences(holdingsTableSrc, label)).toBe(1);
-      const guardWindow = holdingsTableSrc.slice(Math.max(0, at - 500), at);
-      expect(guardWindow).toContain("isOwnCapital ? (");
+      expect(button).toContain(label);
     }
     // D-13's UI half, structurally: WHICH label shows is derived from the
     // allocation's null-ness, so one row can never offer both.
-    expect(holdingsTableSrc).toContain(
-      "const isAllocated = row.allocation != null;",
-    );
+    expect(button).toContain("const isAllocated = row.allocation != null;");
   });
 
   it("P9 — the OWN-05 owner-name carve-out is scoped to the MARKED set, never the joined row", () => {

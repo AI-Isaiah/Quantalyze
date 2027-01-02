@@ -79,7 +79,7 @@ import { OWN_CAPITAL } from "@/lib/capital-ownership";
 import { OwnershipTag } from "@/components/strategy/OwnershipTag";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { termDefinition, type TermKey } from "@/lib/glossary";
+import { termDefinition, termLabel, type TermKey } from "@/lib/glossary";
 import { dustHiddenLine } from "../lib/dust";
 import type { DesignHoldingRow } from "../lib/holdings-adapter";
 import type { StrategyRow } from "../lib/strategies-row-adapter";
@@ -686,27 +686,8 @@ function StrategyRowsTable({
                 <td className="px-4 py-2 text-right tabular-nums">
                   {formatDays(row.age)}
                 </td>
-                {/* The affordance's EXISTENCE is a pure function of the row
-                    state, never of whether a host happened to wire a handler:
-                    gating the render on `onAllocate` would let a wiring
-                    regression silently delete the phase's primary CTA with
-                    every render test still green. The handler is invoked
-                    optionally; the button is secondary (accent primary lives
-                    inside the dialog, so a column of accent buttons cannot
-                    blow the 10% accent budget). */}
                 <td className="px-4 py-2 text-right">
-                  {isOwnCapital ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() =>
-                        isAllocated ? onEditAllocation?.(row) : onAllocate?.(row)
-                      }
-                    >
-                      {isAllocated ? "Edit allocation…" : "Allocate…"}
-                    </Button>
-                  ) : null}
+                  <AllocationButton row={row} onAllocate={onAllocate} onEditAllocation={onEditAllocation} />
                 </td>
               </tr>
               );
@@ -717,6 +698,39 @@ function StrategyRowsTable({
       )}
     </section>
   );
+}
+
+/**
+ * The one money action of a strategy row, on the desktop and on the phone: the own-capital guard
+ * and the button are in one place, so no layout can show the button without the guard.
+ *
+ * The affordance's EXISTENCE is a pure function of the row state, never of whether a host happened
+ * to wire a handler: gating the render on `onAllocate` would let a wiring regression silently
+ * delete the phase's primary CTA with every render test still green. The handler is invoked
+ * optionally; the button is secondary (accent primary lives inside the dialog, so a column of
+ * accent buttons cannot blow the 10% accent budget).
+ */
+function AllocationButton({
+  row,
+  onAllocate,
+  onEditAllocation,
+}: {
+  row: StrategyRow;
+  onAllocate?: (row: StrategyRow) => void;
+  onEditAllocation?: (row: StrategyRow) => void;
+}) {
+  const isOwnCapital = row.capitalOwnership === OWN_CAPITAL;
+  const isAllocated = row.allocation != null;
+  return isOwnCapital ? (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      onClick={() => (isAllocated ? onEditAllocation?.(row) : onAllocate?.(row))}
+    >
+      {isAllocated ? "Edit allocation…" : "Allocate…"}
+    </Button>
+  ) : null;
 }
 
 const STRATEGY_PHONE_GRID = "grid grid-cols-[minmax(0,1fr)_4.75rem_3.5rem_3.75rem] items-baseline gap-x-1.5 max-[359px]:grid-cols-[minmax(0,1fr)_4.75rem_3.75rem]";
@@ -737,7 +751,7 @@ function StrategyPhoneRows({
         <span />
         <span>Allocation</span>
         <span className="max-[359px]:hidden">MTD</span>
-        <span>Max DD</span>
+        <span>{termLabel("max_drawdown")}</span>
       </div>
       <ul aria-label="Strategies">
         {rows.map((row) => {
@@ -751,7 +765,7 @@ function StrategyPhoneRows({
               detail={
                 <>
                   <p className="font-medium text-text-primary wrap-anywhere">{row.strategy}</p>
-                  <PhoneFact label="Sharpe">{strategySharpeCell(row)}</PhoneFact>
+                  <PhoneFact label={termLabel("sharpe")}>{strategySharpeCell(row)}</PhoneFact>
                   {withheld && <p className="text-explanation text-text-muted">{withheldCellTitle(row.sharpeRecord)}</p>}
                   {row.sharpeState === "short" && row.sharpe != null && row.sharpeSpanDays != null && (
                     <p className="text-explanation text-text-muted">{shortTrackMarkerTitle(row.sharpeSpanDays)}</p>
@@ -768,16 +782,7 @@ function StrategyPhoneRows({
                         Open factsheet
                       </Link>
                     )}
-                    {isOwnCapital && (
-                      <Button
-                        type="button"
-                        variant="secondary"
-                        size="sm"
-                        onClick={() => (isAllocated ? onEditAllocation?.(row) : onAllocate?.(row))}
-                      >
-                        {isAllocated ? "Edit allocation…" : "Allocate…"}
-                      </Button>
-                    )}
+                    <AllocationButton row={row} onAllocate={onAllocate} onEditAllocation={onEditAllocation} />
                   </div>
                 </>
               }
