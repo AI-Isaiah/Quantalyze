@@ -79,7 +79,7 @@ function BookDrawdownInner({ data }: { data: z.infer<typeof drawdownDataSchema> 
       <p className="sr-only sm:hidden">{drawdownSentence(dd)}</p>
       <div className="phone-chart-labels mt-2 h-52 max-sm:h-40">
         <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 100, height: 100 }}>
-          <AreaChart accessibilityLayer={false} data={dd.days} margin={{ top: 6, right: 8, bottom: 0, left: 0 }}>
+          <AreaChart accessibilityLayer={false} data={dd.days} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <XAxis
               dataKey="date"
               ticks={months.map((d) => d.date)}
