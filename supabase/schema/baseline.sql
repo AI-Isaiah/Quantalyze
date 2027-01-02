@@ -16883,18 +16883,49 @@ CREATE OR REPLACE VIEW "public"."ledger_refresh_staleness" WITH ("security_invok
             ELSE NULL::"text"
         END AS "stale_reason",
     "cl"."is_closed",
-    "cl"."closed_through"
-   FROM ((((("strategy_venue" "sv"
+    "cl"."closed_through",
+    "rr"."last_return_row_date"
+   FROM (((((((("strategy_venue" "sv"
      CROSS JOIN "ledger_venue_set" "lv")
      LEFT JOIN "public"."strategy_analytics" "sa" ON (("sa"."strategy_id" = "sv"."strategy_id")))
      LEFT JOIN "public"."strategy_analytics_series" "sas" ON ((("sas"."strategy_id" = "sv"."strategy_id") AND ("sas"."kind" = 'daily_returns_grid'::"text"))))
-     CROSS JOIN LATERAL ( SELECT "max"("public"."ledger_refresh_parse_series_date"(("e"."elem" ->> 'date'::"text"))) AS "last_return_date"
+     CROSS JOIN LATERAL ( SELECT "max"("public"."ledger_refresh_parse_series_date"(("e"."elem" ->> 'date'::"text"))) AS "last_return_row_date"
            FROM "jsonb_array_elements"(
                 CASE
                     WHEN ("jsonb_typeof"("sa"."returns_series") = 'array'::"text") THEN "sa"."returns_series"
                     ELSE '[]'::"jsonb"
                 END) "e"("elem")
-          WHERE (("jsonb_typeof"("e"."elem") = 'object'::"text") AND (("e"."elem" ->> 'date'::"text") ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'::"text"))) "lr")
+          WHERE (("jsonb_typeof"("e"."elem") = 'object'::"text") AND (("e"."elem" ->> 'date'::"text") ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'::"text"))) "rr")
+     CROSS JOIN LATERAL ( SELECT
+                CASE
+                    WHEN (COALESCE(("sa"."data_quality_flags" ->> 'cumulative_method'::"text"), ''::"text") <> ''::"text") THEN ("sa"."data_quality_flags" -> 'tiny_base_days'::"text")
+                    WHEN (
+                    CASE
+                        WHEN "pg_input_is_valid"(("sa"."data_quality_flags" #>> '{last_success_snapshot,computed_at}'::"text"[]), 'timestamptz'::"text") THEN ((("sa"."data_quality_flags" #>> '{last_success_snapshot,computed_at}'::"text"[]))::timestamp with time zone = "sa"."computed_at")
+                        ELSE false
+                    END AND (COALESCE(("sa"."data_quality_flags" #>> '{last_success_snapshot,flags,cumulative_method}'::"text"[]), ''::"text") <> ''::"text")) THEN ("sa"."data_quality_flags" #> '{last_success_snapshot,flags,tiny_base_days}'::"text"[])
+                    ELSE NULL::"jsonb"
+                END AS "stated_days") "pf")
+     CROSS JOIN LATERAL ( SELECT
+                CASE
+                    WHEN "bool_and"(("d"."day" IS NOT NULL)) THEN "max"("d"."day")
+                    ELSE NULL::"date"
+                END AS "last_stated_day"
+           FROM ( SELECT
+                        CASE
+                            WHEN ("x"."val" ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'::"text") THEN "public"."ledger_refresh_parse_series_date"("x"."val")
+                            ELSE NULL::"date"
+                        END AS "day"
+                   FROM "jsonb_array_elements_text"(
+                        CASE
+                            WHEN ("jsonb_typeof"("pf"."stated_days") = 'array'::"text") THEN "pf"."stated_days"
+                            ELSE '[]'::"jsonb"
+                        END) "x"("val")) "d") "st")
+     CROSS JOIN LATERAL ( SELECT
+                CASE
+                    WHEN ("rr"."last_return_row_date" IS NULL) THEN NULL::"date"
+                    ELSE GREATEST("rr"."last_return_row_date", "st"."last_stated_day")
+                END AS "last_return_date") "lr")
      CROSS JOIN LATERAL ( SELECT COALESCE("c"."closed_raw", false) AS "is_closed",
                 CASE
                     WHEN ("c"."closed_raw" IS TRUE) THEN ("c"."max_window_end" - 1)
@@ -16910,7 +16941,7 @@ CREATE OR REPLACE VIEW "public"."ledger_refresh_staleness" WITH ("security_invok
 ALTER VIEW "public"."ledger_refresh_staleness" OWNER TO "postgres";
 
 
-COMMENT ON VIEW "public"."ledger_refresh_staleness" IS 'Phase 161.1 / LEDGER-03: one row per ledger-backed strategy (deribit/sfox/mt5, single-key AND composite) with a freshness verdict that a job status transition cannot fake. Read-only; service_role only; security_invoker. The venue array in its body is the single SQL home of the ledger venue set (D-05) and mirrors _LEDGER_BACKED_SOURCES in long_fetch.py. Phase 214: a composite whose member windows have all closed and whose series has reached the end of them reads is_closed = TRUE and is not stale for series_behind; every other stale reason is unchanged.';
+COMMENT ON VIEW "public"."ledger_refresh_staleness" IS 'Phase 161.1 / LEDGER-03: one row per ledger-backed strategy (deribit/sfox/mt5, single-key AND composite) with a freshness verdict that a job status transition cannot fake. Read-only; service_role only; security_invoker. The venue array in its body is the single SQL home of the ledger venue set (D-05) and mirrors _LEDGER_BACKED_SOURCES in long_fetch.py. Phase 214: a composite whose member windows have all closed and whose series has reached the end of them reads is_closed = TRUE and is not stale for series_behind; every other stale reason is unchanged. Phase 302: a day the last finished compute states in tiny_base_days was measured without a return row by design, so it covers the series too.';
 
 
 
@@ -16926,7 +16957,7 @@ COMMENT ON COLUMN "public"."ledger_refresh_staleness"."series_written_at" IS 'IN
 
 
 
-COMMENT ON COLUMN "public"."ledger_refresh_staleness"."last_return_date" IS 'THE freshness key (D-03): max date across strategy_analytics.returns_series. Written only by real analytics runs — the single-key/CSV runner and run_stitch_composite_job — and never by a status transition, so it advances if and only if a run persisted a later day. NULL when the series is absent, empty, or entirely malformed, which reads as stale.';
+COMMENT ON COLUMN "public"."ledger_refresh_staleness"."last_return_date" IS 'Phase 302: the last COVERED day: the later of last_return_row_date and the last day the last finished compute states in data_quality_flags.tiny_base_days. NULL when the series has no return row at all, whatever is stated.';
 
 
 
@@ -16939,6 +16970,10 @@ COMMENT ON COLUMN "public"."ledger_refresh_staleness"."is_closed" IS 'Phase 214 
 
 
 COMMENT ON COLUMN "public"."ledger_refresh_staleness"."closed_through" IS 'Phase 214 / SC-3: the last day a closed strategy''s series can carry, which is the day before its latest window_end. NULL whenever is_closed is FALSE.';
+
+
+
+COMMENT ON COLUMN "public"."ledger_refresh_staleness"."last_return_row_date" IS 'Phase 302: the last day that has a return ROW in returns_series. It can be earlier than last_return_date, because a day under the small-balance rule is measured and stated without a row. Read this one to see whether new bars landed.';
 
 
 

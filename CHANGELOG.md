@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.133.162.197] - 2027-01-02 — BASELINE: automated re-dump after the PROD apply of 868fccad
+
+### Changed
+- `supabase/schema/baseline.sql` re-dumped from PRODUCTION by Supabase Migrate run `53318982904`, after the PROD apply of merge `868fccad`: sha256 `66d965b4…` → `204d7720…`.
+- Shape, old → new: tables 72 → 72, policies 153 → 153, function statements 171 → 171, distinct function names 169 → 169, data statements 0 → 0.
+- Migrations the dump newly carries, from the marker diff: `20261224060000_ledger_staleness_covers_stated_days.sql`.
+- `supabase/schema/BASELINE.md` gets the new `## Provenance` capture rows and a dated `### Regenerated 2027-01-02` section; `baseline-carried-migrations.txt` is regenerated from the merge tree; VERSION and package.json 0.133.162.196 → 0.133.162.197.
+- The gates on the composed tree, verbatim: `baseline-currency: carried=395 replay=0 marker-sha=match defects=0`, `baseline-content-drift: functions compared 171 — MATCH 168, DRIFT 3, SNAPSHOT_MISSING 0, SNAPSHOT_ONLY 0, UNCOMPARABLE 0`, `baseline-content-drift: findings 0`.
+
+### Notes
+- The dump was taken read-only by the `redump-dump` job after the `apply` job of Supabase Migrate run `53318982904` succeeded, and this entry was composed and pushed straight to `main` by the `redump-push` job. Run `53318982904` is the provenance anchor.
+- The "what it adds" judgment for each newly carried migration is a human one, so the bot does not write it. Every figure above is measured.
+
 ## [0.133.162.196] - 2027-01-02 — Phase 302 plan 04: a small account no longer looks stale to the refreshers
 
 Phase 302 plan 04. It changes when MT5 strategies are recomputed and writes no figure itself. Merging applies one migration to TEST and then to PROD.
