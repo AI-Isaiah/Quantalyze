@@ -15,8 +15,8 @@ import { StarToggle } from "./StarToggle";
 import { SelectCheckbox } from "./SelectCheckbox";
 import { formatPercent, formatCurrency, metricColor } from "@/lib/utils";
 import { buildFactsheetHref, type FactsheetOrigin } from "@/lib/factsheet/origin";
-import { gateAnnualized, gatedValue } from "@/lib/figure-gate";
-import { annualizedCell, rowRecord } from "./annualized-cell";
+import { gateAnnualized, gatedValue, isUnderOneYear } from "@/lib/figure-gate";
+import { cagrOrSortinoCell, rowRecord } from "./annualized-cell";
 import { DISCOVERY_COLUMNS, type DiscoveryColumn } from "./discovery-columns";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { termDefinition } from "@/lib/glossary";
@@ -126,7 +126,8 @@ export function StrategyGrid({
         // record under a year (D-15, D-69).
         const record = rowRecord(s);
         const gate = gateAnnualized(record);
-        const cagrShown = gatedValue(s.analytics.cagr, gate);
+        const short = isUnderOneYear(record);
+        const cagrOrSortino = gatedValue(short ? s.analytics.sortino : s.analytics.cagr, gate);
         const seriesVerdict = seriesVerdicts?.get(s.id);
         return (
         <div key={s.id} className="relative">
@@ -285,9 +286,9 @@ export function StrategyGrid({
                   </span>
                 </div>
                 <div className="text-xs">
-                  <span className="text-text-muted">{CAGR_FOOTER_LABEL} </span>
-                  <span className={`font-metric font-medium ${metricColor(cagrShown, "percent")}`}>
-                    {annualizedCell(formatPercent(cagrShown), gate, record)}
+                  {!short && <span className="text-text-muted">{CAGR_FOOTER_LABEL} </span>}
+                  <span className={`font-metric font-medium ${metricColor(cagrOrSortino, short ? "ratio" : "percent")}`}>
+                    {cagrOrSortinoCell(s, gate, record)}
                   </span>
                 </div>
               </div>

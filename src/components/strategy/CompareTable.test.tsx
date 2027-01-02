@@ -204,6 +204,8 @@ describe("CompareTable — @container migration contract (52-03 / TYPE-04 / TYPE
 // --- 194 plan 10: the annualised rows through the total-record gate (D-04 / D-15) --
 
 const FIVE_ROWS = ["CAGR", "Sharpe", "Sortino", "Calmar", "Volatility"] as const;
+/** What is left of them under one year. */
+const SHORT_ROWS = ["Sharpe", "Sortino", "Volatility"] as const;
 
 function tableRow(label: string): HTMLTableRowElement {
   const found = Array.from(document.querySelectorAll("tbody tr")).find(
@@ -282,7 +284,7 @@ describe("CompareTable: annualised rows follow the total record (D-04 as superse
 
   it("a non-crypto column with 59 stored observations is withheld and names 60 trading days", () => {
     render(<CompareTable items={[makeItem(STRATEGY_ID_A, "A", traditional(84, 59))]} />);
-    for (const label of FIVE_ROWS) {
+    for (const label of SHORT_ROWS) {
       expect(valueSpan(cell(label, 0)).getAttribute("title")).toBe(
         "Withheld until the record reaches 60 trading days (59 so far).",
       );
@@ -291,8 +293,8 @@ describe("CompareTable: annualised rows follow the total record (D-04 as superse
 
   it("a non-crypto column with 60 observations over 84 days shows the figures with the <1y marker", () => {
     render(<CompareTable items={[makeItem(STRATEGY_ID_A, "A", traditional(84, 60))]} />);
-    const td = cell("CAGR", 0);
-    expect(valueSpan(td).textContent).toContain("+18.12%");
+    const td = cell("Sortino", 0);
+    expect(valueSpan(td).textContent).toContain("1.91");
     const marker = Array.from(td.querySelectorAll("span[title]")).find(
       (s) => s.getAttribute("title") === "Annualized from 84 days of record, under one year.",
     );
@@ -315,7 +317,7 @@ describe("CompareTable: annualised rows follow the total record (D-04 as superse
 
   it("a 200-day column shows the figures with the <1y marker on every annualised row", () => {
     render(<CompareTable items={[makeItem(STRATEGY_ID_A, "A", crypto(200))]} />);
-    for (const label of FIVE_ROWS) {
+    for (const label of SHORT_ROWS) {
       expect(cell(label, 0).textContent).toContain("<1y");
     }
     // A row the gate does not own never carries the marker.
@@ -358,7 +360,7 @@ describe("CompareTable: annualised rows follow the total record (D-04 as superse
     expect(screen.getByTestId("holding-panel")).toBeDefined();
     expect(holdingPanelItems).toHaveLength(1);
     expect(holdingPanelItems[0]).toBe(holding);
-    expect(valueSpan(cell("CAGR", 0)).textContent).toContain("—");
+    expect(valueSpan(cell("Sharpe", 0)).textContent).toContain("—");
   });
 });
 
@@ -494,5 +496,53 @@ describe("CompareTable: panel, swatches and semantics (315)", () => {
     const grid = render(<CompareCorrelationMatrix items={items} />).container;
     expect(colours(grid, "thead th")).toEqual(legend);
     expect(colours(grid, "tbody th")).toEqual(legend);
+  });
+});
+
+// Founder, 2026-12-30: under one year Total return and Sortino take the place of CAGR and Calmar,
+// and where records are compared only a loss is red.
+describe("CompareTable: records under one year, and one red", () => {
+  const labels = () => Array.from(document.querySelectorAll("tbody th[scope='row']")).map((th) => th.textContent);
+
+  it("364 days next to 365: the short column has no CAGR and no Calmar, says why, and cannot win them", () => {
+    render(
+      <CompareTable
+        items={[
+          makeItem(STRATEGY_ID_A, "A", crypto(364), { cagr: 0.9, calmar: 9 }),
+          makeItem(STRATEGY_ID_B, "B", crypto(365), { cagr: 0.18, calmar: 1.1 }),
+        ]}
+      />,
+    );
+    for (const label of ["CAGR", "Calmar"]) {
+      expect(valueSpan(cell(label, 0)).textContent).toBe("—under one year");
+      expect(cell(label, 1).textContent).toContain("✓");
+    }
+    expect(valueSpan(cell("Cumulative Return", 0)).textContent).toContain("+42.31%");
+    expect(valueSpan(cell("Sortino", 0)).textContent).toContain("1.91");
+  });
+
+  it("only short records: the two rows are left out instead of printing dashes", () => {
+    render(<CompareTable items={[makeItem(STRATEGY_ID_A, "A", crypto(200)), makeItem(STRATEGY_ID_B, "B", crypto(300))]} />);
+    expect(labels()).toEqual([
+      "Cumulative Return", "Sharpe", "Sortino", "Max Drawdown", "DD Duration", "Volatility", "6 Month Return",
+    ]);
+  });
+
+  it("a lost return is red, even when it is the better one; gains, drawdowns and words are ink", () => {
+    render(
+      <CompareTable
+        items={[
+          makeItem(STRATEGY_ID_A, "A", crypto(400), { cumulative_return: -0.05, cagr: -0.04, six_month_return: 0.02, sharpe: -0.4 }),
+          makeItem(STRATEGY_ID_B, "B", crypto(400), { cumulative_return: -0.09, cagr: 0.2, six_month_return: -0.01, sharpe: 2 }),
+        ]}
+      />,
+    );
+    const red = Array.from(document.querySelectorAll("tbody tr")).flatMap((tr) =>
+      Array.from(tr.querySelectorAll("td")).flatMap((td, i) =>
+        td.querySelector(".text-negative") ? [`${tr.querySelector("th")!.textContent} ${"AB"[i]}`] : [],
+      ),
+    );
+    expect(red).toEqual(["Cumulative Return A", "Cumulative Return B", "CAGR A", "6 Month Return B"]);
+    expect(document.querySelector("tbody .text-positive, tbody .text-warning")).toBeNull();
   });
 });

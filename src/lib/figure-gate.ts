@@ -402,15 +402,19 @@ export function withheldCellTitle(record: FigureRecord): string {
   return `Withheld until the record reaches ${MIN_ANNUALIZATION_DAYS} days (${days(record.spanDays ?? 0)} so far).`;
 }
 
-/** The one muted note when a cleared record's window is under one year. */
-export function shortTrackNote(scope: "record" | "range" | "blend", n: number): string {
+/**
+ * The one muted note when a cleared record's window is under one year. `noYearlyRate`: the figures
+ * beside it leave out CAGR and Calmar (`isUnderOneYear`), so the note does not name them.
+ */
+export function shortTrackNote(scope: "record" | "range" | "blend", n: number, noYearlyRate = false): string {
   const tail =
     scope === "blend"
       ? `${days(n)} of overlapping record`
       : scope === "range"
         ? `${days(n)} of the selected range`
         : `${days(n)} of record`;
-  return `CAGR, volatility, Sharpe, Sortino and Calmar are annualized from ${tail}, under one year.`;
+  const figures = noYearlyRate ? "Volatility, Sharpe and Sortino" : "CAGR, volatility, Sharpe, Sortino and Calmar";
+  return `${figures} are annualized from ${tail}, under one year.`;
 }
 
 /** The `<1y` marker's `title` / sr-only text. */

@@ -176,9 +176,9 @@ describe("a flat strategy leg on the factsheet (D-04, B13), the KPI strip", () =
     expect(four).toHaveLength(1);
   });
 
-  it("the strip keeps its nine cells", () => {
+  it("the strip keeps the two cells beside its own five (a record under one year has no CAGR and no Calmar)", () => {
     mount({ ...build(), activeComparator: "btc" });
-    expect(screen.getAllByTestId("factsheet-kpi-value")).toHaveLength(9);
+    expect(screen.getAllByTestId("factsheet-kpi-value")).toHaveLength(7);
   });
 
   it("control: a leg that varies shows numbers in the α/IR cells and no flat-leg line anywhere", () => {
@@ -191,7 +191,7 @@ describe("a flat strategy leg on the factsheet (D-04, B13), the KPI strip", () =
 
   it("no comparator selected: no α/IR cells and no reason line", () => {
     mount({ ...build(), activeComparator: "none" });
-    expect(screen.getAllByTestId("factsheet-kpi-value")).toHaveLength(7);
+    expect(screen.getAllByTestId("factsheet-kpi-value")).toHaveLength(5);
     expect(reasonsBySlot()).toEqual({ strip: [], four: [] });
   });
 

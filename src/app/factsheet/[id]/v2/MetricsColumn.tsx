@@ -13,7 +13,7 @@ import { endedYear } from "@/lib/ended-year";
 import { COMPARATOR_CALENDARS, isPastCoverage, startsAfterCoverage, type WeekdayCalendar } from "@/lib/factsheet/align";
 import { yearlyFromCumulative } from "@/lib/factsheet/comparator-block";
 import { OPTIONS_CASH_WALLET_CAUSE, OPTIONS_CASH_WALLET_PHRASES, joinGuardPhrases } from "@/lib/factsheet/headline-basis";
-import { nativeUnitReason, withUnit } from "@/lib/factsheet/returns-unit";
+import { withUnit } from "@/lib/factsheet/returns-unit";
 import { unitSwitchKpiNote } from "@/lib/factsheet/unit-segments";
 import { markGapKpiNote, markGapUnavailableNote } from "@/lib/factsheet/mark-gap-days";
 import { drawdownTone, signTone } from "@/lib/factsheet/display-sign";
@@ -21,6 +21,7 @@ import {
   VAR_METHOD_LINE,
   benchCoverageNote,
   gateAnnualized,
+  isUnderOneYear,
   gatedValue,
   shortTrackNote,
   coveredDays,
@@ -149,7 +150,7 @@ export function headlineCoverageNote(
   dataQuality: FactsheetPayload["dataQuality"],
   basis: Basis,
   slot: HeadlineNoteSlot,
-  opts: { benchShown?: boolean } = {},
+  opts: { benchShown?: boolean; noYearlyRate?: boolean } = {},
 ): HeadlineNote | null {
   if (basis !== "cash_settlement") return null;
   // Phase 252 DERIBITOPTIONS: the options-book cause names its own reason and needs no chain
@@ -205,7 +206,7 @@ export function headlineCoverageNote(
     case "main":
       return {
         variant: "dated",
-        text: `${lead} Cumulative Return, CAGR, Ann. Volatility, Sharpe, Sortino and Calmar cover only that span${both}; Skew, Kurtosis and the chart cover the whole record.`,
+        text: `${lead} ${opts.noYearlyRate ? "Cumulative Return, Ann. Volatility, Sharpe and Sortino" : "Cumulative Return, CAGR, Ann. Volatility, Sharpe, Sortino and Calmar"} cover only that span${both}; Skew, Kurtosis and the chart cover the whole record.`,
       };
     case "returns":
       return {
@@ -434,7 +435,9 @@ export function MetricsColumn({
   const eoyReturnsPanel = wholeRecordPanelOmitted ? null : (
     <EoyReturnsPanel scopeNote={selected ? FULL_HISTORY_NOTE : undefined} withheldNote={wholeRecordPanelNote} />
   );
-  const calmarByYearPanel = wholeRecordPanelOmitted ? null : (
+  // Under one year neither CAGR nor Calmar (`isUnderOneYear`); a scenario blend keeps both.
+  const noYearlyRate = !scenarioMode && payload.figureRecord != null && isUnderOneYear(payload.figureRecord);
+  const calmarByYearPanel = wholeRecordPanelOmitted || noYearlyRate ? null : (
     <CalmarByYearPanel withheldBody={wholeRecordPanelNote ? <PanelWithheldNote note={wholeRecordPanelNote} /> : undefined} />
   );
   const styleDriftPanel = wholeRecordPanelOmitted ? null : (
@@ -478,7 +481,7 @@ export function MetricsColumn({
   const benchShown = cmpKey !== "none";
   const spanNote = selected
     ? windowCoverageNote(payload.dataQuality, railBasis, scope.start)
-    : headlineCoverageNote(payload.dataQuality, railBasis, "main", { benchShown });
+    : headlineCoverageNote(payload.dataQuality, railBasis, "main", { benchShown, noYearlyRate });
   // UI-SPEC 1.3 S3 and S4, full history only: while a range is selected the trailing
   // rows are hidden (the `window-trailing-note` speaks) and the range sentence above
   // carries the span, so the labels would restate a span the panel no longer shows.
@@ -501,7 +504,7 @@ export function MetricsColumn({
     figureRec && gateState === "withheld"
       ? withheldReason(scenarioMode ? "blend" : "record", figureRec)
       : figureRec && gateState === "short"
-        ? shortTrackNote(scenarioMode ? "blend" : selected ? "range" : "record", gateWindowSpan ?? figureRec.spanDays ?? 0)
+        ? shortTrackNote(scenarioMode ? "blend" : selected ? "range" : "record", gateWindowSpan ?? figureRec.spanDays ?? 0, noYearlyRate)
         : null;
   const gv = (value: number | null | undefined) => gatedValue(value, gateState);
   // Phase 236 plan 11 (FIG-04, CONTEXT Q1): the span CAGR covers, one muted line under the CAGR
@@ -540,7 +543,7 @@ export function MetricsColumn({
       : bn != null && selected && gateState !== "withheld" && hb != null && cmpKey !== "none"
         ? selectedRangeBenchNote(bn, jointCmp, scope, COMPARATOR_CALENDARS[cmpKey])
         : bn != null && !selected && gateState !== "withheld" && hb != null && jointCmp.coveredShortSpanDays != null
-          ? `${bn}: ${shortTrackNote("record", jointCmp.coveredShortSpanDays)}`
+          ? `${bn}: ${shortTrackNote("record", jointCmp.coveredShortSpanDays, noYearlyRate)}`
           : null;
 
   // Phase 196 (D-04): Style drift is the one Style panel that can render nothing on a
@@ -814,8 +817,8 @@ export function MetricsColumn({
               above stands for both columns. D-19: the benchmark cells are withheld only with the strategy's TOTAL record (the same `gv`); no overlap or window length withholds them. */}
           <Kpm>
             <Row label={withUnit("Cumulative Return", payload.returnsUnit ?? null)} value={rw(pctSigned(m.cum_ret, 2))} bench={pctSigned(hb?.cum_ret, 2)} />
-            <Row term="cagr" label={withUnit("CAGR", payload.returnsUnit ?? null)} value={rw(pctSigned(gv(m.cagr), 2))} bench={pctSigned(gv(hb?.cagr), 2)} />
-            {cagrSpanText && (
+            {!noYearlyRate && <Row term="cagr" label={withUnit("CAGR", payload.returnsUnit ?? null)} value={rw(pctSigned(gv(m.cagr), 2))} bench={pctSigned(gv(hb?.cagr), 2)} />}
+            {!noYearlyRate && cagrSpanText && (
               <tr data-testid="cagr-span-row">
                 <td colSpan={3} className="pb-1.5 text-caption text-text-muted" data-testid="cagr-span">
                   {cagrSpanText}
@@ -825,7 +828,7 @@ export function MetricsColumn({
             <Row term="volatility" label="Ann. Volatility" value={rw(pct(gv(m.ann_vol), 2))} bench={pct(gv(hb?.ann_vol), 2)} />
             <Row term="sharpe" label="Sharpe" value={rw(ratio(gv(m.sharpe)))} bench={ratio(gv(hb?.sharpe))} accent />
             <Row term="sortino" label="Sortino" value={rw(ratio(gv(m.sortino)))} bench={ratio(gv(hb?.sortino))} />
-            <Row term="calmar" label="Calmar" value={rw(ratio(gv(m.calmar)))} bench={ratio(gv(hb?.calmar))} />
+            {!noYearlyRate && <Row term="calmar" label="Calmar" value={rw(ratio(gv(m.calmar)))} bench={ratio(gv(hb?.calmar))} />}
             <Row term="skew" label="Skew" value={wr(signed(m.skew))} bench="" />
             <Row term="kurtosis" label="Kurtosis" value={wr(ratio(m.kurt))} bench="" />
           </Kpm>
@@ -863,7 +866,7 @@ export function MetricsColumn({
         {eoyReturnsPanel}
         <RollingMetricsPanel scope={scope} wholeRecordWithheld={wholeRecordWithheld} record={figureRec} />
         {/* D-04: the panel mounts at full history only, so `gateState` here is the RECORD-scope verdict. */}
-        {!selected && <CumulativeReturnsPanel figureState={gateState} />}
+        {!selected && <CumulativeReturnsPanel figureState={gateState} noYearlyRate={noYearlyRate} />}
       </>
         ),
       },
@@ -1577,7 +1580,7 @@ function RollingRow({
  * 1Y / 3Y / 5Y / inception. Distinct from the "Returns" panel (which is the
  * trailing-window snapshot); this one walks every period for skim-readers.
  */
-function CumulativeReturnsPanel({ figureState }: { figureState: FigureState }) {
+function CumulativeReturnsPanel({ figureState, noYearlyRate }: { figureState: FigureState; noYearlyRate: boolean }) {
   // Phase 103 (MTM-04, root-cause flip): the WHOLE panel follows the active basis.
   // Every row is a calendar window from compute() on the active basis, read from
   // the VIEW's strategyMetrics (the bundle's compute() on the MTM series under
@@ -1613,7 +1616,7 @@ function CumulativeReturnsPanel({ figureState }: { figureState: FigureState }) {
         {m.p5y != null && <Row label="5 Year" value={pctSigned(m.p5y, 2)} bench="" />}
         <Row label="Since Inception" value={pctSigned(m.cum_ret, 2)} bench="" accent />
         {/* Phase 194 (D-04 as superseded by D-15): the one rail CAGR plan 04 did not route. */}
-        <Row term="cagr" label="CAGR" value={pctSigned(gatedValue(m.cagr, figureState), 2)} bench="" />
+        {!noYearlyRate && <Row term="cagr" label="CAGR" value={pctSigned(gatedValue(m.cagr, figureState), 2)} bench="" />}
       </Kpm>
     </Panel>
   );

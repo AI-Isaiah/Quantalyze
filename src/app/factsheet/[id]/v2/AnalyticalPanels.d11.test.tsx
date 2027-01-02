@@ -156,21 +156,20 @@ describe("Bootstrap 95% Confidence - the low-observation sentence is muted (D-13
 });
 
 describe("Calmar by Year - deliberately NOT gated (A-194-D13-02)", () => {
-  it("on a 60-day record every row still prints its Return, Max DD and Calmar, and the partial-year marker keeps its warning colour", () => {
+  it("under one year there is no Calmar at all, headline or by year (founder 2026-12-30)", () => {
+    mount(buildWith(61, crypto(60)));
+    expect([...document.querySelectorAll("h3, td")].filter((el) => /Calmar/.test(el.textContent ?? ""))).toEqual([]);
+  });
+
+  it("on a 400-day record every row prints its Return, Max DD and Calmar, and the partial-year marker keeps its warning colour", () => {
     // A-194-D13-02: per-year Calmar is a calendar-year return over that year's drawdown, not an
-    // annualized figure, so a 60-day record shows it while the headline Calmar is withheld.
+    // annualized figure, so the total-record gate does not dash it.
     // Its amber partial-year marker is a comparability caveat (a stub year is not comparable to
     // a full one), not a short-record warning, so D-13's muting does not apply to it.
-    const payload = buildWith(61, crypto(60));
+    const payload = buildWith(401, crypto(400));
     expect(payload.calmarByYear.length).toBeGreaterThan(0);
     expect(payload.calmarByYear.some((r) => Number.isFinite(r.calmar))).toBe(true);
     mount(payload);
-    // The headline Calmar on the same rail IS withheld: the pin is about the contrast.
-    const mainCalmar = [...panel("Main Metrics").querySelectorAll("tr")].find(
-      (r) => r.querySelector("td")?.textContent === "Calmar",
-    );
-    expect(mainCalmar?.querySelectorAll("td")[1].textContent).toBe("—");
-
     const rows = [...panel("Calmar by Year").querySelectorAll("tbody tr")];
     expect(rows).toHaveLength(payload.calmarByYear.length);
     rows.forEach((tr, i) => {

@@ -116,13 +116,14 @@ function badge(label: string): HTMLElement {
 }
 
 describe("TearSheet page - rank badges carry the short-track marker (D-15)", () => {
-  it("a 200-day record: CAGR, Sharpe, Sortino and Volatility badges carry <1y; Max DD does not", async () => {
+  it("a 200-day record: no CAGR rank; Sharpe, Sortino and Volatility carry <1y; Max DD does not", async () => {
     // 2025-09-01 -> 2026-03-19 covers 200 days (D-20 counts both ends); 140 observations clears the 60 minimum.
     stub({ start: "2025-09-01", end: "2026-03-19", observations: 140 });
     await renderPage();
 
     const reason = shortTrackMarkerTitle(200);
-    for (const label of ["CAGR", "Sharpe", "Sortino", "Volatility"]) {
+    expect(() => badge("CAGR")).toThrow("no CAGR badge");
+    for (const label of ["Sharpe", "Sortino", "Volatility"]) {
       const b = badge(label);
       expect(b, label).toHaveTextContent("<1y");
       expect(within(b).getByTitle(reason), label).toBeInTheDocument();

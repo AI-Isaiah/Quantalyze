@@ -174,6 +174,7 @@ import { CHART_CONFIGS, applyChartUnit } from "./chart-configs";
 import { RollingWindowChoice, applyRollingWindowChoice, type RollingChoice } from "./rolling-window-choice";
 import {
   gateAnnualized,
+  isUnderOneYear,
   gatedValue,
   shortTrackNote,
   coveredDays,
@@ -2336,6 +2337,9 @@ function KpiStrip({
   const gateWindowSpan = selected ? coveredDays(scope.start, scope.end) : undefined;
   const gateState = figureRec ? gateAnnualized(figureRec, gateWindowSpan) : "null";
   const gv = (value: number | null | undefined) => gatedValue(value, gateState);
+  // The whole record decides, not a selected range: a range of a long record keeps its CAGR.
+  // A scenario blend is no strategy record and keeps both figures.
+  const noYearlyRate = !scenarioMode && figureRec != null && isUnderOneYear(figureRec);
   // 169.4 review round 2 (SFH-R2 MEDIUM-2): below the paired floor the joint is
   // withheld, not absent. The α/IR cells stay (9 cells) and read "—", and one
   // muted line under the strip names the cause in the widget's words. Inside a
@@ -2397,7 +2401,10 @@ function KpiStrip({
     { label: "Max DD", value: formatUnsignedPercent(m.max_dd, 2), tone: percentTone(m.max_dd, 2) === "negative" ? "negative" : undefined, bench: benchLines?.max_dd, term: "max_drawdown" },
     { label: "Ann. Vol", value: pct(gv(m.ann_vol), 1), bench: benchLines?.ann_vol, term: "volatility" },
   ];
-  const items = rangeWithheld ? rawItems.map((it) => ({ ...it, value: "—", tone: undefined })) : rawItems;
+  const shownItems = noYearlyRate ? rawItems.filter((it) => it.term !== "cagr" && it.term !== "calmar") : rawItems;
+  const items = rangeWithheld ? shownItems.map((it) => ({ ...it, value: "—", tone: undefined })) : shownItems;
+  // How many cells stand before alpha and IR join them.
+  const headlineCells = items.length;
   // Phase 164.6.6.3.3 plan 13 (D-15, review WR-04): on a Withheld row at full history the
   // note under the strip says the headline figures are withheld, and α and IR are the
   // whole-record joint, which compounds across the very break that note names, so they
@@ -2482,7 +2489,7 @@ function KpiStrip({
   // D-15: a Withheld full-history strip dashes those cells (`relativeShown` false), so the line
   // is silent there too and the Withheld note stays the one stated cause.
   const flatLegLine =
-    j != null && relativeShown && items.length > 7 && cmpKey !== "none" && wv.comparators[cmpKey].flatLeg === true
+    j != null && relativeShown && items.length > headlineCells && cmpKey !== "none" && wv.comparators[cmpKey].flatLeg === true
       ? flatLegReason(jointScope(wv.comparators[cmpKey], selected))
       : null;
   // Phase 194 (D-13, D-15): the strip keeps ONE muted note. Its first sentence is the rail's
@@ -2493,13 +2500,13 @@ function KpiStrip({
     figureRec && gateState === "withheld"
       ? withheldReason(scenarioMode ? "blend" : "record", figureRec)
       : figureRec && gateState === "short"
-        ? shortTrackNote(scenarioMode ? "blend" : selected ? "range" : "record", gateWindowSpan ?? figureRec.spanDays ?? 0)
+        ? shortTrackNote(scenarioMode ? "blend" : selected ? "range" : "record", gateWindowSpan ?? figureRec.spanDays ?? 0, noYearlyRate)
         : null;
   const jointAnnualization = wv.comparators[cmpKey].jointAnnualization;
   const sessionsNote =
-    j != null && relativeShown && items.length > 7 && cmpKey !== "none" ? jointSessionsNote(wv.comparators[cmpKey]) : null;
+    j != null && relativeShown && items.length > headlineCells && cmpKey !== "none" ? jointSessionsNote(wv.comparators[cmpKey]) : null;
   const overlapNote =
-    jointAnnualization && j != null && relativeShown && items.length > 7 && cmpKey !== "none"
+    jointAnnualization && j != null && relativeShown && items.length > headlineCells && cmpKey !== "none"
       ? jointAnnualization.state === "withheld"
         ? jointAnnualization.unreadable
           ? widenedWithheldReason("overlap", {
@@ -2534,7 +2541,9 @@ function KpiStrip({
   const containerCols =
     longest > 8
       ? "grid-cols-1 @md:grid-cols-2 @2xl:grid-cols-3"
-      : items.length !== 9
+      : items.length === 5
+        ? "grid-cols-2 @3xl:grid-cols-5"
+        : items.length !== 9
         ? "grid-cols-2 @md:grid-cols-3 @5xl:grid-cols-7"
         : longest > 7
           ? "grid-cols-2 @md:grid-cols-3 @[79rem]:grid-cols-9"
@@ -2543,7 +2552,9 @@ function KpiStrip({
   const lastCell =
     longest > 8
       ? "@md:@max-2xl:last:odd:col-span-2 @2xl:last:nth-[3n+1]:col-span-3"
-      : items.length !== 9
+      : items.length === 5
+        ? "@max-3xl:last:odd:col-span-2"
+        : items.length !== 9
         ? "@max-md:last:odd:col-span-2 @md:@max-5xl:last:nth-[3n+1]:col-span-3"
         : "@max-md:last:odd:col-span-2";
   return (

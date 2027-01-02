@@ -124,13 +124,13 @@ describe("the CAGR span line (FIG-04, Q1)", () => {
 });
 
 describe("an emptied stretch stays inside the span (Q1)", () => {
-  // Days 0..119 and 160..299 are observed: a 40-day hole, days 120..159.
-  const offsets = [...Array.from({ length: 120 }, (_, i) => i), ...Array.from({ length: 140 }, (_, i) => 160 + i)];
+  // Days 0..119 and 160..399 are observed: a 40-day hole, days 120..159, in a record of over a year.
+  const offsets = [...Array.from({ length: 120 }, (_, i) => i), ...Array.from({ length: 240 }, (_, i) => 160 + i)];
 
   it("full history: the stored first-to-last span covers the 40 empty days", () => {
-    mount({ ...build(offsets), cagrStart: "2024-01-01", cagrEnd: "2024-10-26" });
-    // 2024-01-01 to 2024-10-26 is 299 days: the hole is counted, not 259 observed days.
-    expect(spanLine()).toBe("CAGR over Jan\u00a01,\u00a02024 to Oct\u00a026,\u00a02024 (299 days)");
+    mount({ ...build(offsets), cagrStart: "2024-01-01", cagrEnd: "2025-02-03" });
+    // 2024-01-01 to 2025-02-03 is 399 days: the hole is counted, not 359 observed days.
+    expect(spanLine()).toBe("CAGR over Jan\u00a01,\u00a02024 to Feb\u00a03,\u00a02025 (399 days)");
   });
 
   it("a range across the hole counts it: first to last observed day of the window", async () => {

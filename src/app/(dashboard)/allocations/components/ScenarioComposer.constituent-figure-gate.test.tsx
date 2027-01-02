@@ -343,8 +343,11 @@ async function drawerLeg(body: Record<string, unknown>) {
   await answer(returnsBody(body));
 }
 
+/** Founder 2026-12-30: a strategy under one year has no CAGR, here as on its factsheet. */
+const noCagr = (...id: Parameters<typeof panel>) => expect(panel(...id).textContent).not.toMatch(/CAGR|50\.0%/);
+
 describe("ScenarioComposer — drawer-added leg's own record gates its CAGR and Sharpe (194.1 B8)", () => {
-  it("40 days of crypto record: both cells are a muted dash carrying the withheld reason, and no absence note", async () => {
+  it("40 days of crypto record: no CAGR, and the Sharpe is a muted dash carrying the withheld reason, and no absence note", async () => {
     await drawerLeg({
       cagr: 0.5,
       sharpe: 2.1,
@@ -354,10 +357,10 @@ describe("ScenarioComposer — drawer-added leg's own record gates its CAGR and 
     });
     const reason = "Withheld until the record reaches 90 days (40 days so far).";
 
-    await waitFor(() => expect(cagrCell().textContent).toContain("—"));
-    for (const cell of [cagrCell(), sharpeCell()]) {
+    await waitFor(() => expect(titlesIn(sharpeCell())).toContain(reason));
+    noCagr();
+    for (const cell of [sharpeCell()]) {
       expect(cell.textContent).toContain("—");
-      expect(cell.textContent).not.toContain("50.0%");
       expect(cell.textContent).not.toContain("2.10");
       expect(titlesIn(cell)).toContain(reason);
       expect(cell.className).toContain("text-text-muted");
@@ -394,7 +397,7 @@ describe("ScenarioComposer — drawer-added leg's own record gates its CAGR and 
     expect(unavailableNoteCount()).toBe(0);
   });
 
-  it("200 days of crypto record: the figures plus the <1y marker and its title", async () => {
+  it("200 days of crypto record: no CAGR, and the Sharpe plus the <1y marker and its title", async () => {
     await drawerLeg({
       cagr: 0.5,
       sharpe: 2.1,
@@ -404,9 +407,9 @@ describe("ScenarioComposer — drawer-added leg's own record gates its CAGR and 
     });
     const reason = "Annualized from 200 days of record, under one year.";
 
-    await waitFor(() => expect(cagrCell().textContent).toContain("+50.0%"));
-    expect(sharpeCell().textContent).toContain("2.10");
-    for (const cell of [cagrCell(), sharpeCell()]) {
+    await waitFor(() => expect(sharpeCell().textContent).toContain("2.10"));
+    noCagr();
+    for (const cell of [sharpeCell()]) {
       expect(cell.textContent).toContain("<1y");
       expect(titlesIn(cell)).toContain(reason);
       expect(cell.className).toContain("text-text-primary");
@@ -439,9 +442,8 @@ describe("ScenarioComposer — constituent figure states beyond the 40 / 200 day
       figure_crypto: false,
     });
     const reason = "Withheld until the record reaches 60 trading days (59 so far).";
-    await waitFor(() => expect(titlesIn(cagrCell())).toContain(reason));
-    expect(titlesIn(sharpeCell())).toContain(reason);
-    expect(cagrCell().textContent).not.toContain("50.0%");
+    await waitFor(() => expect(titlesIn(sharpeCell())).toContain(reason));
+    noCagr();
     expect(noteCount()).toBe(0);
   });
 
@@ -560,11 +562,9 @@ describe("ScenarioComposer — book legs read the payload's record scalars (194.
   it("a 40-day crypto book leg is withheld with the 40-day reason", () => {
     renderBook({ figure_span_days: 40, figure_observations: null, figure_crypto: true });
     const reason = "Withheld until the record reaches 90 days (40 days so far).";
-    expect(titlesIn(cagrCell(BOOK_ID))).toContain(reason);
     expect(titlesIn(sharpeCell(BOOK_ID))).toContain(reason);
-    expect(cagrCell(BOOK_ID).textContent).not.toContain("50.0%");
+    noCagr(BOOK_ID);
     expect(sharpeCell(BOOK_ID).textContent).not.toContain("2.10");
-    expect(cagrCell(BOOK_ID).className).toContain("text-text-muted");
     expect(noteCount(BOOK_ID)).toBe(0);
   });
 

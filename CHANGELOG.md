@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.133.162.193] - 2027-01-02 — under one year, every page shows Total return and Sortino instead of a yearly rate
+
+A yearly rate says little about a few months. The phone lists already showed total return and Sortino in its place; now every page does (founder approval 2026-12-30). No migration, and no figure is computed another way.
+
+### Changed
+- **Under one year (365 covered days) no page shows a strategy's CAGR or Calmar.** The factsheet strip and its metrics column, the tear sheet, Compare, Recommendations, the scenario builder and the wizard's preview leave them out. Total return and Sortino stand beside what is left. The note on a short record no longer names figures that are not shown.
+- **My allocation follows the same rule.** A book under one year shows Total return and Sortino, and neither CAGR nor Calmar.
+- **In a list that mixes long and short records** the CAGR column shows "Sortino 0.41" for a short one. Such a row has no CAGR to sort or filter by and stands last, as on the phone since .186.
+- In Compare a short record says "under one year" in the CAGR and Calmar rows, and the two rows are gone when every strategy is short.
+- **In Compare and Recommendations only a loss is red.** A gain, a drawdown and a word like "Good" are ink. In Compare the best value is bold.
+- Peer ranks leave out CAGR for a short record.
+- Search engines no longer get a yearly rate for a short record. Until now it was published with a note.
+- A selected range of a long record keeps its CAGR, and a scenario blend keeps both figures: neither is a short strategy record. In the comparison of saved scenarios the live allocation is one column beside them and keeps its CAGR too, marked "<1y".
+
+### Removed
+- `LABEL_COLORS`, which nothing uses any more.
+
+### Notes
+- Sharpe, Sortino and volatility keep their "<1y" mark, and figures under about three months stay withheld, as before.
+
+### Tests
+- The factsheet, My allocation, Compare, Recommendations, list, card, wizard, scenario and share-card tests cover a record under one year beside one over it. The search-engine test checks that a short record publishes no yearly rate.
+
 ## [0.133.162.192] - 2027-01-02 — the risk figures of an MT5 account follow the days its markets are open
 
 ### Fixed

@@ -44,8 +44,8 @@ import { EXCEPTIONS, EXCLUDED_FILES, POLICY, isValidReason, type ExceptionRow } 
 const REPO_ROOT = process.cwd();
 const RULES: readonly CensusRule[] = ["A", "B", "C"];
 
-/** The merged exception count the census pins: the 4 policy rows, the 31 folded from the ledgers, and 1 rule C row from plan 201-40. */
-const PINNED_EXCEPTION_COUNT = 36;
+/** The merged exception count the census pins: the 4 policy rows, the 31 folded from the ledgers, 1 rule C row from plan 201-40, and the list cell's "Sortino" of 2026-12-30. */
+const PINNED_EXCEPTION_COUNT = 37;
 
 const norm = (s: string): string => s.replace(/\s+/g, " ").trim();
 
@@ -189,6 +189,7 @@ describe("copy census (201 plan 23): the live tree against the exception list", 
       { rule: "A", file: "src/lib/portfolio-exposure.ts", literal: "portfolio-exposure: api_keys identity read reached the row cap (" },
       { rule: "A", file: "src/lib/queries.ts", literal: "getAllocatorAggregates portfolios failed:" },
       { rule: "B", file: "src/app/(dashboard)/allocations/components/ScenarioCompareTable.tsx", literal: "Scenario comparison" },
+      { rule: "B", file: "src/components/strategy/annualized-cell.tsx", literal: "Sortino" },
       // Plan 201-40: the raw date field review R3-01 excluded (an unmounted component). The two MasterBrush rows are gone (GC-03): that readout now prints through formatDay.
       { rule: "C", file: "src/components/strategy/StrategyHeader.tsx", literal: "{strategy.start_date}" },
     ];

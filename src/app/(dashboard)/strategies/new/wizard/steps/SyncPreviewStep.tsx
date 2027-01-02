@@ -34,6 +34,7 @@ import { parseRetryAfterSeconds } from "@/lib/retry/retry-after";
 import { isComputedAnalytics } from "@/lib/closed-sets";
 import {
   gateAnnualized,
+  isUnderOneYear,
   gatedValue,
   shortTrackNote,
   withheldReason,
@@ -452,14 +453,16 @@ export function formatCagr(value: number | null): string {
 function draftFigureVerdict(
   row: RecordScalarRow | null | undefined,
   assetClass: string | null | undefined,
-): { state: FigureState; note: string | null } {
+): { state: FigureState; note: string | null; noYearlyRate: boolean } {
   const record = recordFromScalars(row, assetClass);
   const state = gateAnnualized(record);
-  if (state === "withheld") return { state, note: withheldReason("record", record) };
+  // Under one year the preview leaves out the CAGR, as the factsheet does.
+  const noYearlyRate = isUnderOneYear(record);
+  if (state === "withheld") return { state, note: withheldReason("record", record), noYearlyRate };
   if (state === "short" && record.spanDays != null) {
-    return { state, note: shortTrackNote("record", record.spanDays) };
+    return { state, note: shortTrackNote("record", record.spanDays, noYearlyRate), noYearlyRate };
   }
-  return { state, note: null };
+  return { state, note: null, noYearlyRate };
 }
 
 /**
@@ -1783,16 +1786,20 @@ export function SyncPreviewStep({
                 ?.asset_class,
             );
             const compositeMetrics: FactsheetPreviewMetric[] = [
-              {
-                label: "CAGR",
-                term: "cagr",
-                value: formatCagr(
-                  gatedValue(
-                    (analyticsRow?.cagr as number) ?? null,
-                    compositeVerdict.state,
-                  ),
-                ),
-              },
+              ...(compositeVerdict.noYearlyRate
+                ? []
+                : [
+                    {
+                      label: "CAGR",
+                      term: "cagr" as const,
+                      value: formatCagr(
+                        gatedValue(
+                          (analyticsRow?.cagr as number) ?? null,
+                          compositeVerdict.state,
+                        ),
+                      ),
+                    },
+                  ]),
               {
                 label: "Sharpe",
                 term: "sharpe",
@@ -2224,11 +2231,9 @@ export function SyncPreviewStep({
             (assetClassRes.data as { asset_class?: string | null } | null)?.asset_class,
           );
           const metrics: FactsheetPreviewMetric[] = [
-            {
-              label: "CAGR",
-              term: "cagr",
-              value: formatCagr(gatedValue(analytics?.cagr, verdict.state)),
-            },
+            ...(verdict.noYearlyRate
+              ? []
+              : [{ label: "CAGR", term: "cagr" as const, value: formatCagr(gatedValue(analytics?.cagr, verdict.state)) }]),
             {
               label: "Sharpe",
               term: "sharpe",

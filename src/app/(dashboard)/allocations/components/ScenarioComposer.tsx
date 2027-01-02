@@ -90,6 +90,7 @@ import {
   gateDelta,
   gateRollingWindow,
   gatedValue,
+  isUnderOneYear,
   shortTrackNote,
   shorterSpan,
   widenedShortNote,
@@ -8851,7 +8852,8 @@ function CompositionList({
                         "unknown", which is the true statement in both. */}
                     {(
                       <>
-                        <div className="flex items-center gap-2">
+                        {/* Founder 2026-12-30: a strategy under one year has no CAGR on any page. */}
+                        {!isUnderOneYear(metrics.figureRecord) && <div className="flex items-center gap-2">
                           {/* UI-SPEC E2 — the value is this strategy's OWN stored
                               CAGR, in its own unit; the eyebrow says so. The
                               literal is upper-case (DETAIL_EYEBROW voice). */}
@@ -8872,7 +8874,7 @@ function CompositionList({
                           >
                             {constituentCell(metrics.cagr, metrics, (v) => formatPercent(v, 1))}
                           </span>
-                        </div>
+                        </div>}
                         <div className="flex items-center gap-2">
                           <span className={DETAIL_EYEBROW}>SHARPE</span>
                           <span

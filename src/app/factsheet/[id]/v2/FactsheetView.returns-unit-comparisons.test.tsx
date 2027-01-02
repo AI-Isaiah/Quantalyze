@@ -62,10 +62,10 @@ import { CorrelationStripPanel, CorrelationsMatrixPanel, EndOfYearBarsPanel } fr
 import { StressWindowsPanel } from "./StressWindowsPanel";
 
 const DAY = 86_400_000;
-const START = Date.parse("2025-06-01T00:00:00Z");
+const START = Date.parse("2024-06-01T00:00:00Z");
 
 /** The SAME series for every payload in this file, unit or not. */
-const DAILY = Array.from({ length: 200 }, (_, i) => ({
+const DAILY = Array.from({ length: 565 }, (_, i) => ({
   date: new Date(START + i * DAY).toISOString().slice(0, 10),
   value: (i % 2 === 0 ? 1 : -1) * (0.004 + (i % 5) * 0.001),
 }));

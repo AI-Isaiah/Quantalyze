@@ -93,8 +93,9 @@ describe("D-19 on the rendered rail: a 5-day record withholds the benchmark colu
   });
 
   // The 5-day TOTAL record is under D-15's minimum, so the strategy column AND the benchmark
-  // column read "—" for the five annualized cells (founder D-19, 2026-11-07).
-  it.each(["Sharpe", "Sortino", "Calmar", "CAGR", "Ann. Volatility"])(
+  // column read "—" for the annualized cells (founder D-19, 2026-11-07). CAGR and Calmar have no row
+  // under one year.
+  it.each(["Sharpe", "Sortino", "Ann. Volatility"])(
     "Main Metrics: the strategy and the SPX %s cells both read —",
     label => {
       const container = rail();
