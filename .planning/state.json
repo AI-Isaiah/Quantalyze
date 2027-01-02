@@ -46,7 +46,7 @@
     {
       "number": "289",
       "name": "BOOKAUM",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "290",
@@ -56,7 +56,7 @@
     {
       "number": "291",
       "name": "FXCONVERT",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "292",
@@ -66,12 +66,12 @@
     {
       "number": "293",
       "name": "BOOKPERF",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "294",
       "name": "KEYREMOVAL",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "295",
@@ -106,22 +106,22 @@
     {
       "number": "301",
       "name": "UTAMARK",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "302",
       "name": "NOCAPDAY",
-      "status": "pending"
+      "status": "in_progress"
     },
     {
       "number": "303",
       "name": "ERASEBOOK",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "304",
       "name": "SENTRYALERTS",
-      "status": "pending"
+      "status": "complete"
     },
     {
       "number": "305",
@@ -132,12 +132,27 @@
       "number": "309",
       "name": "FLOWCARRY",
       "status": "in_progress"
+    },
+    {
+      "number": "311",
+      "name": "ROLEWALK",
+      "status": "in_progress"
+    },
+    {
+      "number": "313",
+      "name": "FACTSHEETLOOK",
+      "status": "complete"
+    },
+    {
+      "number": "315",
+      "name": "APPPAGES",
+      "status": "in_progress"
     }
   ],
   "next": {
     "command": "/gsd-progress --next",
     "label": "Advance to the next step",
-    "reason": "Phase 7 of 21 · 24% · executing"
+    "reason": "11 of 29 phases complete · 37% · executing"
   },
-  "updated_at": "2026-12-21T01:16:30.613Z"
+  "updated_at": "2026-12-30T21:17:12.630Z"
 }

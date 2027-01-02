@@ -1,5 +1,22 @@
 # Changelog
 
+## [Unreleased] — records: Phases 289, 301, 303 and 304 are complete
+
+Records only. No code, migration or figure changes. It closes four phases of v1.25 PORTFOLIO whose code has been live for days, and joins the phase files of 301, 303 and 304 that were missing here.
+
+### Changed
+- **Phase 289 BOOKAUM is complete.** The founder confirmed on 2026-12-30 that the AUM, what it is made of and the list of accounts that are not counted are right. The question set the new layout apart and did not name Profile → Exchanges, which rests on tests and on the reading of the stored data of 2026-12-24. BAUM-01 to BAUM-05 and EXPO-02 are ticked.
+- **Phase 301 UTAMARK is complete.** The live Bybit key is marked again every night since mark day 2026-12-21, read on PROD on 2026-12-22. Its verification, plan and review files are added. The dollar figures of the key are withheld in them, because this repository is public.
+- **Phase 303 ERASEBOOK is complete.** The last open line closed with the nightly run of 2026-12-23, which wrote the derived book with the new trigger in place.
+- **Phase 304 SENTRYALERTS is complete, with two founder overrides of 2026-12-30.** A strategy rejected and sent in again within the same hour may bring no second email. Several calculations failing within the same hour may bring only one email, and an alert Sentry does not accept is not sent again.
+- **Phase 296 BOOKVIEW now names the Bybit rule from 301:** a held BTC balance counts at the stored daily close, and the book shows the date the rule applies from.
+
+### Notes
+- Known limit of 301, not put to the founder: a book whose only key is a Bybit key that holds BTC and was never marked shows "rebuilding" for one night when that day's BTC price is late.
+- The admin alerts list that is meant to show failures without email is planned and not live.
+- All four were checked again on main on 2027-01-02. The verifications of 301 and 304 were written by the agent that prepared these records, not by a separate verifier.
+- No `TODOS.md` entry was left to delete for these phases: 304 removed its entries when it shipped, and the three `303-` entries are follow-ups outside its criteria.
+
 ## [0.133.162.198] - 2027-01-02 — My allocation opens on the last 12 months, and its charts never repeat or cut a label
 
 Three small repairs to the new My allocation page, and the founder's rule for the period its curve opens on (2027-01-02). No migration, no figure moves.
