@@ -21,9 +21,6 @@ import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocat
 // so the builder is REAL here; the live baseline below is a trap no cell may print.
 // ---------------------------------------------------------------------------
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -147,11 +144,7 @@ const recordOf = (dailyReturns: ReturnType<typeof returnsEnding>) =>
     .figureRecord!;
 
 function glance() {
-  return screen.getByRole("region", { name: "Allocation at a glance" });
-}
-
-function glanceCaption() {
-  return within(glance()).getByText(/^Return and risk:/).textContent;
+  return screen.getByRole("region", { name: /^(As of|Your allocation)/ });
 }
 
 // ---------------------------------------------------------------------------
@@ -201,23 +194,23 @@ beforeEach(() => {
 describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
   afterEach(() => cleanup());
 
-  it("tracer: the figure is the curve's last point, with its two-part stamp and the one-key line, never the holdings sum", () => {
+  it("tracer: the figure is the curve's last point, with its day, its compute time and the one-key line, never the holdings sum", () => {
     render(<AllocationDashboardV2 {...aumPayload()} />);
     const row = screen.getByTestId("glance-aum-row");
     expect(within(row).getByText("AUM")).toBeInTheDocument();
     const figure = within(row).getByTestId("glance-aum");
     expect(figure.textContent).toBe("$1,250,000");
-    const stamp = within(row).getByTestId("glance-aum-stamp");
-    expect(stamp.textContent).toBe(
-      "As of Mar\u00a015,\u00a02027 \u00b7 computed Mar\u00a016,\u00a02027, 01:52\u00a0UTC",
+    // The figure's day is the panel's title, and the figure is described by it.
+    const day = within(glance()).getByRole("heading", { name: "As of Mar\u00a015,\u00a02027" });
+    expect(figure.getAttribute("aria-describedby")).toBe(day.id);
+    expect(screen.getByTestId("glance-aum-stamp").textContent).toBe(
+      "Computed Mar\u00a016,\u00a02027, 01:52\u00a0UTC",
     );
-    expect(figure.getAttribute("aria-describedby")).toBe(stamp.id);
-    expect(stamp.id).not.toBe("");
     expect(within(row).getByTestId("glance-aum-line").textContent).toBe(
       "OKX \u2014 Main is the only strategy in your allocation.",
     );
-    // The holdings sum (310,000) is on the page, in the Holdings group, never in the AUM row.
-    expect(row.textContent).not.toContain("310,000");
+    // The holdings sum on this page is 310,000: the panel never prints it.
+    expect(glance().textContent).not.toContain("310,000");
   });
 
   it("the AUM eyebrow is a Term on the aum key whose tooltip is the allocation context, not the discovery text (289-12 d1-shorten)", () => {
@@ -311,7 +304,6 @@ describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
       expect(within(row).getByTestId("glance-aum-caption").textContent).toBe(
         "AUM appears with your allocation's history. See the note below.",
       );
-      expect(within(row).queryByTestId("glance-aum-stamp")).toBeNull();
       expect(within(row).queryByTestId("glance-aum-line")).toBeNull();
       // 310,000 is the holdings sum on this page: it is never the figure.
       expect(row.textContent).not.toContain("310,000");
@@ -334,18 +326,7 @@ describe("289-05 S1: the AUM row opens the glance (BAUM-01, EXPO-02)", () => {
     expect(screen.getByTestId("glance-aum-row").textContent).not.toMatch(/0 strategies/);
   });
 
-  it("stamp halves: each half renders only when its value exists", () => {
-    render(<AllocationDashboardV2 {...aumPayload({ derivedCurveComputedAt: null })} />);
-    expect(screen.getByTestId("glance-aum-stamp").textContent).toBe("As of Mar\u00a015,\u00a02027");
-  });
 
-  it("the AUM row sits inside the panel's own container, so its stamp wraps on the panel's width", () => {
-    render(<AllocationDashboardV2 {...aumPayload()} />);
-    const host = glance().querySelector(".\\@container");
-    expect(host).not.toBeNull();
-    expect(host!.contains(screen.getByTestId("glance-aum-row"))).toBe(true);
-    expect(screen.getByTestId("glance-aum-row").outerHTML).not.toMatch(/(^|\s)(sm|md|lg|xl):/);
-  });
 });
 
 // ---------------------------------------------------------------------------
@@ -383,7 +364,7 @@ describe("291-13 S1: the incomplete-day line (FX-06)", () => {
     expect(line.className).toContain("text-warning");
     expect(line.className).not.toMatch(/bg-|text-negative/);
     expect(line.hasAttribute("role")).toBe(false);
-    expect(screen.getByTestId("glance-aum-line").nextElementSibling).toBe(line);
+    expect(screen.getByTestId("glance-aum-line").parentElement?.nextElementSibling).toBe(line);
   });
 
   it("both inputs missing on one day: one line, the euro sentence first, one glyph", () => {
@@ -450,12 +431,12 @@ describe("291-13 S1: the incomplete-day line (FX-06)", () => {
     expect(incomplete()!.textContent).toBe(`\u26a0 ${EUR("15", "A")}`);
   });
 
-  it("the figure is described by its stamp and then the line; the glyph is hidden from a screen reader", () => {
+  it("the figure is described by its day and then the line; the glyph is hidden from a screen reader", () => {
     renderWith([dated("A", "2027-03-15", "btc_close")]);
     const line = incomplete()!;
     expect(line.id).not.toBe("");
     expect(screen.getByTestId("glance-aum").getAttribute("aria-describedby")).toBe(
-      `${screen.getByTestId("glance-aum-stamp").id} ${line.id}`,
+      `${within(glance()).getByRole("heading").id} ${line.id}`,
     );
     expect(line.firstElementChild?.textContent).toBe("\u26a0");
     expect(line.firstElementChild?.getAttribute("aria-hidden")).toBe("true");
@@ -465,15 +446,14 @@ describe("291-13 S1: the incomplete-day line (FX-06)", () => {
 describe("GlancePanel on the Overview (198 plan 01)", () => {
   afterEach(() => cleanup());
 
-  it("a ready payload with a 400-day record prints the series' figures and the holdings figures", () => {
+  it("a ready payload with a 400-day record prints the series' figures", () => {
     render(<AllocationDashboardV2 {...payload()} />);
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("0.43");
     expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.00%");
     // 289 G1: the holdings sum (50,000 + 2,000) no longer prints as capital, and the
-    // baseline's `aum` trap never did. The cell that stood here counts strategies.
+    // baseline's `aum` trap never did.
     expect(screen.queryByTestId("glance-book-equity")).toBeNull();
-    expect(screen.getByTestId("glance-positions").textContent).toBe("2");
     expect(screen.getByTestId("glance-ytd").className).toContain(
       "text-positive",
     );
@@ -482,26 +462,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     );
   });
 
-  it("Positions counts every row, and the holdings sum of spot value plus derivative P&L prints nowhere in the glance", () => {
-    render(
-      <AllocationDashboardV2
-        {...payload({
-          holdingsSummary: [spot(10_000), deriv(1_500), deriv(-500)],
-        })}
-      />,
-    );
-    expect(screen.getByTestId("glance-positions").textContent).toBe("3");
-    // 10,000 + 1,500 - 500 = 11,000 was the figure the removed cell printed.
-    expect(glance().textContent).not.toContain("11,000");
-  });
 
-  it("Positions prints thousands separators", () => {
-    const rows = Array.from({ length: 1234 }, (_, i) =>
-      spot(1, { symbol: `S${i}` }),
-    );
-    render(<AllocationDashboardV2 {...payload({ holdingsSummary: rows })} />);
-    expect(screen.getByTestId("glance-positions").textContent).toBe("1,234");
-  });
 
   it("a 60-day record withholds Sharpe: a toneless dash, the 194 reason in title and sr-only text", () => {
     // 60 days ending 2026-03-01 start on 1 January, so the year is covered and YTD prints.
@@ -533,7 +494,7 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     );
   });
 
-  it("293 PERF-01 (supersedes 198 C7): a rebuilding history prints dashes for Return and Risk and keeps Holdings", () => {
+  it("293 PERF-01 (supersedes 198 C7): a rebuilding history prints dashes for Return and Risk ", () => {
     render(
       <AllocationDashboardV2
         {...payload({ equityHistoryState: "rebuilding" })}
@@ -546,15 +507,13 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
       expect(screen.getByTestId(id).textContent, id).not.toMatch(/\d/);
       expect(screen.getByTestId(id).className, id).not.toMatch(/text-(positive|negative)/);
     }
-    expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 
-  it("allKeysStale keeps the three return and risk values, as the factsheet does (293 OI-11), and Holdings", () => {
+  it("allKeysStale keeps the three return and risk values, as the factsheet does (293 OI-11)", () => {
     render(<AllocationDashboardV2 {...payload({ allKeysStale: true })} />);
     expect(screen.getByTestId("glance-ytd").textContent).toBe("+4.5%");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("0.43");
     expect(screen.getByTestId("glance-maxdd").textContent).toBe("-5.00%");
-    expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 
   it("the glance no longer prints the unreported-derivative caption: it described the figure that left (288 OI-1)", () => {
@@ -572,70 +531,22 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
         {...payload({ holdingsSummary: [], hasConnectedKeys: false })}
       />,
     );
-    expect(screen.queryByRole("region", { name: "Allocation at a glance" })).toBeNull();
+    expect(screen.queryByRole("region", { name: /^(As of|Your allocation)/ })).toBeNull();
     expect(screen.queryByTestId("glance-ytd")).toBeNull();
   });
 
-  it("the stamp names the series' last day and the newest holdings read, from the payload and never a clock", () => {
-    render(
-      <AllocationDashboardV2
-        {...payload({
-          holdingsSummary: [
-            spot(1, { asof: "2026-11-05" }),
-            spot(1, { symbol: "ETH", asof: "2026-11-07" }),
-          ],
-        })}
-      />,
-    );
-    expect(glance().textContent).toContain(
-      "Figures through Nov\u00a06,\u00a02026 · holdings read Nov\u00a07,\u00a02026",
-    );
-  });
 
-  it("with no asof on any row only the first half of the stamp renders", () => {
-    render(<AllocationDashboardV2 {...payload()} />);
-    expect(glance().textContent).toContain("Figures through Nov\u00a06,\u00a02026");
-    expect(glance().textContent).not.toContain("holdings read");
-  });
 
-  // 293 G6: the reader learns which series the figures are, and how old it is.
-  it("293 G6: the caption names the one series and the allocation's stored compute time", () => {
-    render(
-      <AllocationDashboardV2
-        {...payload({ derivedCurveComputedAt: "2027-03-16T01:52:00Z" })}
-      />,
-    );
-    expect(within(glance()).getByText("YTD TWR")).toBeInTheDocument();
-    expect(glanceCaption()).toBe(
-      "Return and risk: one series for your allocation, each strategy weighted by its capital the day before. Computed Mar\u00a016,\u00a02027, 01:52\u00a0UTC.",
-    );
-  });
 
-  it("293 G6: with no compute time the caption says nothing about time", () => {
-    render(<AllocationDashboardV2 {...payload({ derivedCurveComputedAt: null })} />);
-    expect(glanceCaption()).toBe(
-      "Return and risk: one series for your allocation, each strategy weighted by its capital the day before.",
-    );
-  });
 
-  // 293 OI-13: a figure in dollars says so, beside the group it belongs to.
-  it("293 OI-13: the Return and Risk groups name the USD view; Holdings counts things and does not", () => {
-    render(<AllocationDashboardV2 {...payload()} />);
-    const eyebrowOf = (testId: string) =>
-      screen.getByTestId(testId).closest(".grid")!.previousElementSibling!.textContent;
-    expect(eyebrowOf("glance-ytd")).toBe("Return \u00b7 USD");
-    expect(eyebrowOf("glance-sharpe")).toBe("Risk \u00b7 USD");
-    expect(eyebrowOf("glance-positions")).toBe("Holdings");
-  });
 
   it.each(["ready", "rebuilding"] as const)(
-    "293 OI-13: the Risk section says it is in USD beside its heading, and stays named Risk (%s history)",
+    "293 OI-13: the Risk section says it is in USD in its heading line, and stays named Risk (%s history)",
     (equityHistoryState) => {
       render(<AllocationDashboardV2 {...payload({ equityHistoryState })} />);
-      const heading = within(screen.getByRole("region", { name: "Risk" })).getByRole("heading", {
-        name: "Risk",
-      });
-      expect(heading.nextElementSibling?.textContent).toBe("Risk \u00b7 USD");
+      const risk = screen.getByRole("region", { name: "Risk" });
+      expect(within(risk).getByRole("heading", { name: "Risk" })).toBeInTheDocument();
+      expect(within(risk).getByText(/^USD(, through |$)/)).toBeInTheDocument();
     },
   );
 
@@ -643,75 +554,59 @@ describe("GlancePanel on the Overview (198 plan 01)", () => {
     render(<AllocationDashboardV2 {...payload({ equityDailyReturns: [] })} />);
     expect(screen.getByTestId("glance-ytd").textContent).toBe("—No return to show for this year yet.");
     expect(screen.getByTestId("glance-sharpe").textContent).toBe("—");
-    expect(screen.getByTestId("glance-positions").textContent).toBe("2");
   });
 
-  it("stacks on its own container's width, never a viewport breakpoint (E2)", () => {
-    render(<AllocationDashboardV2 {...payload()} />);
-    const html = glance().outerHTML;
-    expect(html).toContain("@container");
-    // Not earlier: at 655px (a tablet) a seven-figure amount ran into the next cell.
-    expect(html).toContain("@4xl:grid-cols-3");
-    // The AUM row above holds one figure, so its label and date may share a line earlier.
-    expect(html).not.toMatch(/@(sm|md|lg|xl|2xl|3xl):(grid-cols-\d|border)/);
-    expect(html).not.toMatch(/(^|\s)(sm|md|lg|xl):grid-cols/);
-  });
 });
 
-describe("289-05 G1: the Strategies cell takes the place of Allocation equity", () => {
+describe("the approved first panel (2026-12-30): last day, spans, and the curve beside the figures", () => {
   afterEach(() => cleanup());
 
-  const THREE = [
-    { id: "key-okx", exchange: "okx", label: "Main", is_active: true },
-    { id: "key-bin", exchange: "binance", label: "Spot", is_active: true },
-    { id: "key-byb", exchange: "bybit", label: "Perp", is_active: true },
-  ];
-
-  it("prints the number of strategy rows in the shipped Cell value style", () => {
-    render(
-      <AllocationDashboardV2
-        {...aumPayload({
-          apiKeys: THREE as never,
-          keyTerminals: [
-            terminal({ apiKeyId: "key-okx", levelUsd: 500_000 }),
-            terminal({ apiKeyId: "key-bin", levelUsd: 450_000 }),
-            terminal({ apiKeyId: "key-byb", levelUsd: 300_000 }),
-          ] as never,
-        })}
-      />,
-    );
-    const cell = screen.getByTestId("glance-strategies");
-    expect(cell.textContent).toBe("3");
-    expect(cell.className).toContain("font-mono text-lg font-medium tabular-nums");
-    expect(within(glance()).getByText("Strategies")).toBeInTheDocument();
-    // It sits in the Holdings group beside Positions.
-    expect(cell.closest("div[class*='grid-cols-2']")).toBe(
-      screen.getByTestId("glance-positions").closest("div[class*='grid-cols-2']"),
-    );
+  it("prints the last day's own return at two decimals, not the year's", () => {
+    const returns = returnsEnding("2026-11-06", 400);
+    returns[returns.length - 1].value = 0.0016;
+    render(<AllocationDashboardV2 {...payload({ equityDailyReturns: returns })} />);
+    expect(screen.getByTestId("glance-last-day").textContent).toBe("+0.16%");
+    expect(screen.getByTestId("glance-last-day").className).toContain("text-positive");
   });
 
-  it("Rule 9: the removed cell, its label and its holdings-sum figure are gone from the glance", () => {
+  it("names the last day when it is not the day of the AUM beside it, and says nothing when it is", () => {
+    const returns = returnsEnding("2026-11-06", 400);
+    const at = (date: string) => payload({
+      equityDailyReturns: returns,
+      equityDailyPoints: [{ date, value: 1_000 }] as never,
+    });
+    const { unmount } = render(<AllocationDashboardV2 {...at("2026-11-07")} />);
+    const under = () => screen.getByTestId("glance-last-day").nextElementSibling?.textContent;
+    expect(under()).toBe("Nov\u00a06,\u00a02026");
+    unmount();
+    render(<AllocationDashboardV2 {...at("2026-11-06")} />);
+    expect(under()).toBeUndefined();
+  });
+
+  it("the drawdown says 12 months only for a record longer than that", () => {
+    const under = () => screen.getByTestId("glance-maxdd").nextElementSibling?.textContent;
+    const { unmount } = render(<AllocationDashboardV2 {...payload()} />);
+    expect(under()).toBe("last 12 months");
+    unmount();
+    render(<AllocationDashboardV2 {...payload({ equityDailyReturns: returnsEnding("2026-11-06", 200) })} />);
+    expect(under()).toBe("since Apr\u00a021,\u00a02026");
+  });
+
+  it("the curve is part of the panel, and is absent, with no empty place, while the history rebuilds", () => {
+    const { unmount } = render(<AllocationDashboardV2 {...payload()} />);
+    expect(glance()).toContainElement(screen.getByTestId("mock-equity-chart"));
+    unmount();
+    render(<AllocationDashboardV2 {...payload({ equityHistoryState: "rebuilding" })} />);
+    expect(screen.queryByTestId("mock-equity-chart")).toBeNull();
+    expect(screen.queryByTestId("overview-equity-curve")).toBeNull();
+  });
+
+  it("does not count positions or strategies in cells of their own, and never prints the holdings sum", () => {
     render(<AllocationDashboardV2 {...aumPayload()} />);
+    expect(screen.queryByTestId("glance-positions")).toBeNull();
+    expect(screen.queryByTestId("glance-strategies")).toBeNull();
     expect(screen.queryByTestId("glance-book-equity")).toBeNull();
-    expect(within(glance()).queryByText("Allocation equity")).toBeNull();
-    expect(glance().textContent).not.toContain("Allocation equity");
-    // The holdings sum on this page is 310,000: no cell of the glance prints it.
     expect(glance().textContent).not.toContain("310,000");
-  });
-
-  it.each([
-    ["the terminals are not known (a row written before 289)", { keyTerminals: null }],
-    ["the history is rebuilding", { equityHistoryState: "rebuilding", equityDailyPoints: [] }],
-  ] as const)("a dash with no tone when %s (OI-8 interim)", (_name, over) => {
-    render(<AllocationDashboardV2 {...aumPayload(over as never)} />);
-    const cell = screen.getByTestId("glance-strategies");
-    expect(cell.textContent).toBe("\u2014");
-    expect(cell.className).not.toMatch(/text-(positive|negative|warning|accent)/);
-  });
-
-  it("a ready curve whose terminal list is empty has no S2 rows to count: a dash, never a 0 beside a printed AUM", () => {
-    render(<AllocationDashboardV2 {...aumPayload({ keyTerminals: [] })} />);
-    expect(screen.getByTestId("glance-strategies").textContent).toBe("\u2014");
   });
 });
 
@@ -783,7 +678,7 @@ describe("198-UAT-01: the glance and the missing-data note agree on a rebuilding
       expect(
         document.body.textContent!.replace(aumRowText, "").replaceAll(pointer, ""),
       ).not.toMatch(/note below/i);
-      const riskLine = document.querySelector("#risk > p");
+      const riskLine = document.querySelector("#risk p.text-small");
       expect(riskLine, "the Risk section's not-ready line").not.toBeNull();
       expect(namesReturnOrRisk(riskLine!.textContent!)).toBe(false);
       expect(riskLine!.textContent).toContain("See the note above.");
@@ -837,10 +732,6 @@ describe("198-14 SFH-01: the sr-only pointer is narrow", () => {
       expect(cell.textContent, id).toBe(`—${POINTER}`);
       expect(cell.querySelector(".sr-only")?.textContent, id).toBe(POINTER);
     }
-    // Holdings cells are not Return or Risk cells and carry no pointer.
-    expect(screen.getByTestId("glance-positions").textContent).not.toContain(
-      POINTER,
-    );
   });
 
   it("with every key stale and the history rebuilding the dashes still point at the note: stale blanks nothing (293 OI-11)", () => {

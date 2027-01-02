@@ -393,7 +393,7 @@ export default async function ComparePage({
           the user cannot widen is not "deliberate", it is clipped. Width is now
           owned solely by DashboardChrome's `isWide` arm. */}
       <div>
-        <div className="space-y-8">
+        <div className="space-y-3.5">
           {items.length >= COMPARE_MAX_ITEMS ? (
             <p className="text-caption text-text-muted">
               Comparing {COMPARE_MAX_ITEMS} strategies, the maximum. Remove one to add another.

@@ -17,14 +17,14 @@ import type { RiskWidgetData } from "./widget-data";
  * from), as they come: no reweighting, no reordering.
  *
  * It also replaces `strategies` with the per-key set the Scenario runs over
- * (see `perKeyStrategies`), so risk decomposition and the correlation matrix
- * describe the same keys the Scenario does, and drops the precomputed
+ * (see `perKeyStrategies`), so the correlation matrix
+ * describes the same keys the Scenario does, and drops the precomputed
  * `analytics.correlation_matrix`, which was computed over the legacy set and
  * would otherwise win over the per-key computation in CorrelationMatrix.
  *
  * It returns the WHOLE payload and overrides only the fields it owns
  * (`compositeReturns`, `strategies`, `analytics.correlation_matrix`,
- * `capitalWeightsKnown`, `soleStrategy`, `decompositionExcluded`), so every other field a widget
+ * `soleStrategy`), so every other field a widget
  * reads (169.4-02's BTC series among them) passes through unchanged. Call it only when
  * `equityHistoryState` is "ready": while the history is rebuilding
  * `equityDailyReturns` is `[]` by contract, and the Risk tab shows the
@@ -37,18 +37,11 @@ export type BookRiskInput = Omit<
   strategies: RiskWidgetData["strategies"];
   analytics: Omit<NonNullable<MyAllocationDashboardPayload["analytics"]>, "correlation_matrix"> | null;
   compositeReturns: MyAllocationDashboardPayload["equityDailyReturns"];
-  /** False when the payload carries no per-key capital levels: every weight is then null. */
-  capitalWeightsKnown: boolean;
   /**
    * True only when the allocation provably holds one strategy: one row, or, with the
    * capital levels unknown, an account with one key.
    */
   soleStrategy: boolean;
-  /** The allocation's keys the risk decomposition leaves out, by label, one group per reason and day. */
-  decompositionExcluded: {
-    noReturns: string[];
-    notPriced: { day: string; labels: string[] }[];
-  };
 };
 
 export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskInput {
@@ -58,15 +51,12 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
     payload.unpricedNativeAccounts ?? [],
     apiKeyLabelById(payload.apiKeys ?? []),
   );
-  const strategies = perKeyStrategies(payload, rows);
   return {
     ...payload,
-    strategies,
+    strategies: perKeyStrategies(payload, rows),
     analytics: withoutPrecomputedCorrelation(payload.analytics),
     compositeReturns: payload.equityDailyReturns ?? [],
-    capitalWeightsKnown: rows !== null,
     soleStrategy: (rows ?? payload.apiKeys ?? []).length === 1,
-    decompositionExcluded: excludedKeys(rows ?? [], strategies),
   };
 }
 
@@ -75,7 +65,7 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
  * rules (ScenarioComposer `perKeyAdapterOutput` +
  * `buildPerKeyStrategyForBuilderSet`):
  * - with the capital levels known, exactly the keys in `rows` (293 UI-SPEC S7): a
- *   key with returns and no capital in the allocation is in neither widget;
+ *   key with returns and no capital in the allocation is not in the matrix;
  * - with them unknown, the keys eligible for the allocation;
  * - a key with an empty series is skipped;
  * - named by `apiKeyLabelById`, falling back to the Scenario's neutral
@@ -83,7 +73,7 @@ export function bookRiskInput(payload: MyAllocationDashboardPayload): BookRiskIn
  * - weighted by the key's capital, the USD level the daily compose stored for it
  *   (`keyTerminals`, Phase 293 EXPO-03). A key without one has a null weight,
  *   never 0 and never its holdings: a key can hold capital and report no holdings
- *   rows (Deribit). RiskDecomposition divides by the sum.
+ *   rows (Deribit).
  */
 function perKeyStrategies(
   payload: MyAllocationDashboardPayload,
@@ -111,31 +101,6 @@ function perKeyStrategies(
     });
   }
   return out;
-}
-
-/**
- * The rows that are not in the decomposition: no returns to use, or (still in the
- * correlation matrix) not priced for a day, so without a weight.
- */
-function excludedKeys(
-  rows: StrategyRow[],
-  strategies: RiskWidgetData["strategies"],
-): BookRiskInput["decompositionExcluded"] {
-  const withReturns = new Set(strategies.map((s) => s.strategy_id));
-  const noReturns: string[] = [];
-  const byDay = new Map<string, string[]>();
-  for (const { apiKeyId, label, incompleteDay } of rows) {
-    if (!withReturns.has(apiKeyId)) noReturns.push(label);
-    else if (incompleteDay !== null)
-      byDay.set(incompleteDay, [...(byDay.get(incompleteDay) ?? []), label]);
-  }
-  const sorted = (labels: string[]) => labels.sort((a, b) => a.localeCompare(b));
-  return {
-    noReturns: sorted(noReturns),
-    notPriced: [...byDay.keys()]
-      .sort()
-      .map((day) => ({ day, labels: sorted(byDay.get(day)!) })),
-  };
 }
 
 function withoutPrecomputedCorrelation(

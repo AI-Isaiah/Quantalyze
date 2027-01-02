@@ -1,5 +1,38 @@
 # Changelog
 
+## [0.133.162.195] - 2027-01-02 — design steps 4 to 8: My allocation opens with its capital on one short page, and Holdings and Compare fit a phone
+
+Design steps 4 to 8 in one release, because they were built on each other and read well only together (founder approvals 2026-12-30 and 2026-12-31). My allocation is a short page that opens with its capital, Holdings and Compare fit a phone, and every rebuilt page follows one order of type sizes. No migration. No stored figure changes.
+
+### Changed
+- **My allocation opens with one box:** AUM, the last day, the year, Sharpe and max drawdown, with the cumulative return beside them. It opens on the year and without Bitcoin. The head offers "Connect another account"; adding an allocation is in the menu.
+- **One table stands directly under the curve:** AUM, share of AUM, share of risk, last day, return and contribution, with stepped bars that end at the total. On a phone each account is a block with every figure. Native amounts are behind "Held as", accounts that are not in AUM stand in the same box, and open items are last on the page with their number at the top.
+- **Risk is two pictures, the mandate is three limits.** The fall from the last high and the loss of one day stand side by side. The mandate says "inside" only when every connected account could be measured. A drawdown limit that was broken and has recovered reads "inside" and names the day it was broken. Further risk figures and the full factsheet open with a click.
+- **On a phone, Holdings shows each position in two lines and each strategy in one** (two on very narrow phones), and the rest opens with a tap. Three strategies fit side by side in Compare. A loss, a broken limit, an unread account, a missing price or a data gap is never cut.
+- **One order of type sizes for phone and desktop** is in `DESIGN.md`, and My allocation, Holdings, the strategy lists, Compare and admin usage follow it. Page titles are 32px on a phone too, an explanation there is one small line that opens, and body text is 16px below 640px.
+- **The outline of a field and of a second button is dark enough to see** (`#8290A5`, 3.2:1 on white), and so is the benchmark line in the charts (`#64748B`, 4.8:1). A field in error stays red.
+- **A panel can carry one sentence on the line of its title** (`DataPanel`), and rebuilt pages take one gap of 14px between boxes.
+
+### Fixed
+- **The Overview curve no longer moves with deposits and withdrawals.** It is the compounded daily returns, and its end, the period button, the panel and the table total print one figure.
+- The mandate no longer says "inside" while an account is unread or has no price, and it counts accounts, not keys.
+- Contributions of accounts that are not in today's AUM are no longer described as "keys no longer in your allocation".
+- A holding note that could not be saved stays open with its text and the error until a save works. Closing it or opening another note used to discard both.
+- Search and filter fields, the holding note and the factsheet's leverage field no longer make an iPhone zoom in.
+
+### Removed
+- The separate risk-by-strategy card, the tail risk card (its figures are in "One day") and the insight strip with its "Find Replacement" link. The window behind that link keeps its code, but no page opens it until the Scenario step.
+- The positions count, the sync time and the provenance line on the Overview.
+
+### Tests
+- The contrast of the field outline and of the benchmark line is read from the shipped CSS and held at 3:1 or more.
+- New tests cover the order of type sizes, the phone rows, the drawdown and mandate limits and the share of risk.
+- The browser checks of My allocation open the closed rows first, so the charts, accessibility and narrow-width checks still cover what is inside them.
+- The ownership test now checks that the only button that allocates a holding sits behind the own-capital check in both views, and the contribution bars are compared to three decimals, because newer jsdom rounds them.
+
+### Notes
+- Known limit: an unsaved holding note is still lost when the tab changes or a filter hides its row. Recorded in `TODOS.md` as `[DESIGN-HOLDING-NOTE-UNSAVED-LEAVE]`.
+
 ## [0.133.162.194] - 2027-01-02 — a one-off script refills a hole in a Bybit strategy's stored trades
 
 Every regular read of a strategy's trades starts at the newest stored one, so a hole behind it is never read again. The trade counts on the factsheet are then worked out from an incomplete list.

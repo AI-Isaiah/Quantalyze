@@ -95,9 +95,7 @@ export function SimulateImpactButton({
           }}
           // DESIGN.md DM Sans body + muted teal accent; the inline style
           // pins the accent colour since the shared `.border-accent` token
-          // already matches but we want explicit visual parity with the
-          // "Find Replacement" link (BridgeTrigger) which hard-codes
-          // #1B6B5A.
+          // already matches.
         >
           Simulate Impact
         </button>

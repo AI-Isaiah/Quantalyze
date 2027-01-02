@@ -588,30 +588,6 @@ describe("AllocationsTabs — scenario panel v2 branching (Plan 06b Task 2)", ()
   });
 
   // -------------------------------------------------------------------------
-  // T_AT9 — Sentinel (Phase 198 D-03): the header chip's accessible name states
-  //         the REAL action on every tab, and it no longer mentions the Scenario
-  //         tab. The retired routes-to-scenario mislabel is gone; the button
-  //         opens the allocator's own add-allocation flow (a pick and an
-  //         amount), not an exchange connect or a CSV upload.
-  //         (No click here — the dispatch and flow wiring are covered by
-  //         AllocationsTabs.addalloc.test.tsx. The literal retired phrase is
-  //         intentionally NOT spelled out so the whole-repo mislabel grep gate
-  //         stays at 0 hits — the substring assertion below is the sentinel.)
-  // -------------------------------------------------------------------------
-  it("T_AT9 header chip states the real action on overview; the routes-to-scenario mislabel is gone", () => {
-    setSearchParams("");
-    render(<AllocationsTabs {...STUB_PROPS} />);
-    // The corrected accessible name is present on the default (overview) tab.
-    const btn = screen.getByRole("button", {
-      name: /Add allocation — pick a strategy and enter an amount/i,
-    });
-    expect(btn).toBeInTheDocument();
-    // The stale mislabel routed the button to the Scenario tab — its accessible
-    // name must no longer mention "Scenario tab" on the Holdings/Overview action.
-    expect(btn.getAttribute("aria-label")).not.toContain("Scenario tab");
-  });
-
-  // -------------------------------------------------------------------------
   // T_AT10 — SSR-stable initial render (review-pass P1 fix). The scenario
   //          panel must initialize with `isUiV2 = true` (matches SSR's
   //          loadUiV2Flag default) regardless of what's in localStorage,

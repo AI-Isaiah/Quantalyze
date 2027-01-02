@@ -70,8 +70,8 @@ export function WatchlistPanel({
 
   const heading = (
     <div className="mb-4">
-      <h3 className="text-h3 font-semibold text-text-primary">Watchlist</h3>
-      <p className="mt-0.5 text-caption text-text-muted">
+      <h3 className="text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">Watchlist</h3>
+      <p className="mt-0.5 text-explanation text-text-muted max-sm:hidden">
         Strategies you&apos;re tracking but haven&apos;t allocated to.
       </p>
     </div>
@@ -297,7 +297,7 @@ export function WatchlistPanel({
     );
 
   return (
-    <Card>
+    <Card padding="sm">
       {heading}
       {/* Stable across both states so bulk-remove announcements survive an
           empty transition (F-3). */}

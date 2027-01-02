@@ -134,7 +134,9 @@ function GapBandShape(props: {
           fontFamily="var(--font-mono)"
           fill="var(--color-text-muted)"
         >
-          {withheld ? `${band.days}d — withheld` : `${band.days}d — no data`}
+          {/* A narrow withheld band prints its days alone, so the words do not run over the axis:
+              the line under the chart says they are withheld. A gap with no such line keeps its words. */}
+          {!withheld ? `${band.days}d — no data` : width > 0 && width < 90 ? `${band.days}d` : `${band.days}d — withheld`}
         </text>
       )}
     </g>

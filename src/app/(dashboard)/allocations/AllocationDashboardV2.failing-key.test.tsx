@@ -18,9 +18,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 import { vi } from "vitest";
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -142,8 +139,7 @@ describe("AllocationDashboardV2: the key the total stopped counting is named in 
     expect(line.getAttribute("role")).toBeNull();
     expect(line.tagName).toBe("P");
     expect(line.className).toContain("max-w-prose");
-    expect(line.className).toContain("text-sm text-text-secondary");
-    expect(screen.getByTestId(TID).firstElementChild?.textContent).toBe("Not in AUM");
+    expect(screen.getByTestId(TID).textContent).toMatch(/^Not in AUM/);
   });
 
   it("a read that came back incomplete: the total holds the last complete day", () => {

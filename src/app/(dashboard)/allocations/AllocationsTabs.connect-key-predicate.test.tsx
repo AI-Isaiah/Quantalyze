@@ -49,9 +49,6 @@ vi.mock("next/link", () => ({
 // --- inert leaves: charts, drawers and the shared optimizer -----------------
 
 vi.mock("@/lib/sentry-capture", () => ({ captureToSentry: vi.fn() }));
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));

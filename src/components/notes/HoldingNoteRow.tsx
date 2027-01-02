@@ -123,6 +123,8 @@ export interface HoldingNoteRowProps {
   holding_type: "spot" | "derivative";
   initialContent: string;
   initialLastSavedAt: Date | null;
+  /** Told while the text is not stored yet, so the row is not taken away with it. Must be stable. */
+  onUnsavedChange?: (rowId: string, unsaved: boolean) => void;
 }
 
 export function HoldingNoteRow(props: HoldingNoteRowProps) {
@@ -230,6 +232,15 @@ export function HoldingNoteRow(props: HoldingNoteRowProps) {
     if (saveState === "saved") setPersisted(pendingSaveRef.current);
   }, [saveState]);
 
+  const { rowId, onUnsavedChange } = props;
+  // `persisted` follows a save one render late, so while editing a fresh "saved" does not count yet.
+  const unsaved =
+    saveState === "saving" || saveState === "error" || (editing && (saveState === "saved" || draft !== persisted));
+  useEffect(() => {
+    onUnsavedChange?.(rowId, unsaved);
+    return () => onUnsavedChange?.(rowId, false);
+  }, [rowId, unsaved, onUnsavedChange]);
+
   // Focus moves only from an explicit Edit click, once the textarea mounts.
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const focusOnEditRef = useRef(false);
@@ -311,7 +322,7 @@ export function HoldingNoteRow(props: HoldingNoteRowProps) {
               placeholder="No note yet. Start typing to add one."
               ref={textareaRef}
               rows={4}
-              className="w-full resize-none rounded border border-border p-2 font-mono text-fixed-13 leading-[1.6] focus:border-accent focus:outline-none"
+              className="w-full resize-none rounded border border-border p-2 font-mono text-fixed-13 max-sm:text-body leading-[1.6] focus:border-accent focus:outline-none"
             />
           ) : (
             <div>

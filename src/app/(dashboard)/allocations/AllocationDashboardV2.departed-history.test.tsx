@@ -14,9 +14,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 
 import { vi } from "vitest";
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));

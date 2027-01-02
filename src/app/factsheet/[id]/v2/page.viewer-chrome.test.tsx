@@ -364,7 +364,7 @@ describe("signed-in viewer matrix: the back link always, the actions by role", (
     await renderPage();
     const add = screen.getByRole("link", { name: "Add to my allocation" });
     expect(add.className).toMatch(/\bmin-h-\[44px\]/);
-    expect(add.className).toMatch(/\bborder-border\b/);
+    expect(add.className).toMatch(/\bborder-field\b/);
   });
 });
 

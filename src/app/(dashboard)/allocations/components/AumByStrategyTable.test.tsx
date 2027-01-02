@@ -1,5 +1,5 @@
 import { describe, it, expect, afterEach, vi, beforeEach } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 
 // queries.ts is server-only; the mount arm below renders the dashboard, which imports it.
 vi.mock("server-only", () => ({}));
@@ -17,9 +17,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // joins its parts with U+00A0.
 // ---------------------------------------------------------------------------
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -93,10 +90,11 @@ describe("289-06 S2: the breakdown table (BAUM-03, EXPO-02)", () => {
     const cells = bodyRows.map((r) => within(r).getAllByRole("cell").map((c) => c.textContent));
     expect(cells.map((c) => c[1])).toEqual(["$600,000", "$400,000", "$250,000"]);
     expect(cells.map((c) => c[2])).toEqual(["48.0%", "32.0%", "20.0%"]);
-    expect(cells.map((c) => c[4])).toEqual([
-      formatDay("2027-03-15"),
-      formatDay("2027-03-14"),
-      formatDay("2027-03-13"),
+    // A row says its own day only when it is not the AUM day.
+    expect(bodyRows.map((r) => within(r).queryByTestId("aum-priced-through")?.textContent)).toEqual([
+      undefined,
+      `Priced through ${formatDay("2027-03-14")}`,
+      `Priced through ${formatDay("2027-03-13")}`,
     ]);
 
     const total = within(table).getByTestId("aum-total-row");
@@ -106,10 +104,11 @@ describe("289-06 S2: the breakdown table (BAUM-03, EXPO-02)", () => {
     expect(totalCells[1]).toBe("100.0%");
     expect(screen.getAllByRole("columnheader").map((h) => h.textContent)).toEqual([
       "Strategy",
-      "Capital",
+      "AUM",
       "Share of AUM",
+      "Share of risk",
+      "Last day",
       "Return YTD",
-      "Priced through",
     ]);
   });
 
@@ -178,7 +177,7 @@ describe("289-06 S2: one strategy, the incomplete row, the basis caption, the ro
     expect(cells[1].className).not.toMatch(/text-(positive|negative|warning)/);
     const sr = cells[1].querySelector(".sr-only");
     expect(sr?.textContent).toBe(`not priced for ${formatDay("2027-03-15")}`);
-    expect(cells[2].textContent).toBe("\u2014");
+    expect(cells[2].textContent).toBe(`\u2014not priced for ${formatDay("2027-03-15")}`);
     // The visible amber caption: one DegradeLine in the Strategy cell.
     const caption = cells[0].querySelector('[data-degrade-id="allocation.aum-by-strategy.not-priced"]');
     expect(caption?.textContent).toBe(`not priced for ${formatDay("2027-03-15")}`);
@@ -260,7 +259,7 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
         ],
       },
     );
-    const cell = cellsOf(screen.getByTestId("aum-strategy-row"))[3];
+    const cell = cellsOf(screen.getByTestId("aum-strategy-row"))[5];
     expect(cell.textContent).toBe(`+1.9%from ${formatDay("2027-01-02")}`);
     const figure = cell.querySelector('[data-testid="aum-return-ytd"]');
     expect(figure?.textContent).toBe("+1.9%");
@@ -279,7 +278,7 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
         ],
       },
     );
-    const cell = cellsOf(screen.getByTestId("aum-strategy-row"))[3];
+    const cell = cellsOf(screen.getByTestId("aum-strategy-row"))[5];
     expect(cell.textContent).toBe("+1.0%");
   });
 
@@ -293,8 +292,8 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
       },
     );
     const [ra, rb] = screen.getAllByTestId("aum-strategy-row");
-    const a = cellsOf(ra)[3].querySelector('[data-testid="aum-return-ytd"]');
-    const b = cellsOf(rb)[3].querySelector('[data-testid="aum-return-ytd"]');
+    const a = cellsOf(ra)[5].querySelector('[data-testid="aum-return-ytd"]');
+    const b = cellsOf(rb)[5].querySelector('[data-testid="aum-return-ytd"]');
     expect(a?.textContent).toBe("-5.0%");
     expect(a?.className).toMatch(/text-negative/);
     expect(b?.textContent).toBe("0.0%");
@@ -308,7 +307,7 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
       { a: [{ date: "2027-01-02", value: Number.NaN }] },
     );
     for (const r of screen.getAllByTestId("aum-strategy-row")) {
-      const cell = cellsOf(r)[3];
+      const cell = cellsOf(r)[5];
       expect(cell.textContent).toBe(`\u2014${NO_RETURN_SR}`);
       expect(cell.className).not.toMatch(/text-(positive|negative|warning)/);
       expect(cell.querySelector(".sr-only")?.textContent).toBe(NO_RETURN_SR);
@@ -317,7 +316,7 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
 
   it("is never withheld by the record-length gate: a one-day record still prints", () => {
     renderTable([one("a", "A", 1_250_000)], AUM, { a: [{ date: "2027-03-15", value: 0.02 }] });
-    expect(cellsOf(screen.getByTestId("aum-strategy-row"))[3].textContent).toContain("+2.0%");
+    expect(cellsOf(screen.getByTestId("aum-strategy-row"))[5].textContent).toContain("+2.0%");
   });
 
   it("the Total row prints the glance's YTD TWR at 1 decimal, signed, in its tone", () => {
@@ -330,15 +329,65 @@ describe("289-06 S2: Return YTD (BAUM-03)", () => {
 
   it("the Total row prints a dash when the glance has none", () => {
     renderTable([one("a", "A", 1_250_000)], AUM, {}, null);
-    expect(cellsOf(screen.getByTestId("aum-total-row"))[2].textContent).toBe(`\u2014${NO_RETURN_SR}`);
+    expect(cellsOf(screen.getByTestId("aum-total-row"))[4].textContent).toBe(`\u2014${NO_RETURN_SR}`);
   });
 
-  it("q7-asof: the Total row's Priced through cell prints the S1 as-of day, in the Total row's weight", () => {
-    renderTable([one("a", "A", 1_250_000)], AUM, {}, null);
-    const cell = cellsOf(screen.getByTestId("aum-total-row"))[3];
-    expect(cell.textContent).toBe(formatDay("2027-03-15"));
-    expect(cell.className).toContain("font-semibold");
-    expect(cell.className).toContain("tabular-nums");
+  // The two columns of design build step 6. K1 and K2 each move 1% a day in patterns that cancel
+  // over 4 days: equal variance, covariance 0, so a share of risk is w^2 / (sum of w^2).
+  const moves = (every: number) =>
+    Array.from({ length: 28 }, (_, i) => ({
+      date: `2027-02-${String(i + 1).padStart(2, "0")}`,
+      value: Math.floor(i / every) % 2 === 0 ? 0.01 : -0.01,
+    }));
+  const lastDay = (value: number) => [{ date: "2027-03-15", value }];
+  const table = () => screen.getByTestId("aum-by-strategy");
+
+  it("share of risk beside share of AUM, the last day of each strategy, and one sentence that compares them", () => {
+    render(
+      <AumByStrategyTable
+        aum={{ usd: 1_000_000, asOfDay: "2027-03-15" }}
+        rows={[one("a", "A", 600_000), one("b", "B", 400_000)]}
+        perKeyReturnsByApiKeyId={{ a: [...moves(1), ...lastDay(0.0123)], b: moves(2) }}
+        totalYtdTwr={null}
+        totalLastDay={-0.0042}
+      />,
+    );
+    const [a, b] = screen.getAllByTestId("aum-strategy-row");
+    // 0.36 / 0.52 and 0.16 / 0.52.
+    expect(cellsOf(a).slice(2, 5).map((c) => c.textContent)).toEqual(["60.0%", "69.2%", "+1.23%"]);
+    expect(cellsOf(b).slice(2, 4).map((c) => c.textContent)).toEqual(["40.0%", "30.8%"]);
+    // B has no return for the AUM day: a dash with the day, never an older day's figure.
+    expect(cellsOf(b)[4].textContent).toBe(`\u2014No return to show for ${formatDay("2027-03-15")}.`);
+    const total = cellsOf(screen.getByTestId("aum-total-row")).map((c) => c.textContent);
+    expect(total.slice(1, 4)).toEqual(["100.0%", "100.0%", "-0.42%"]);
+    expect(table().textContent).toContain("A carries 69% of the risk on 60% of AUM.");
+  });
+
+  it("without enough shared days: dashes with the reason, the same reason in words below, and no sentence", () => {
+    renderTable([one("a", "A", 750_000), one("b", "B", 500_000)], AUM, {
+      a: moves(1).slice(0, 9),
+      b: moves(2),
+    });
+    for (const r of screen.getAllByTestId("aum-strategy-row")) {
+      expect(cellsOf(r)[3].textContent).toBe("\u2014Too few shared days of returns yet.");
+    }
+    expect(table().textContent).toContain("share at least 10 days of returns.");
+    expect(table().textContent).not.toContain("of the risk on");
+  });
+
+  it("a strategy with no returns is a dash with its reason and is named below; the others still split the risk", () => {
+    renderTable([one("a", "A", 750_000), one("b", "B", 250_000), one("c", "C", 250_000)], AUM, {
+      a: moves(1),
+      c: moves(2),
+    });
+    const [a, b, c] = screen.getAllByTestId("aum-strategy-row");
+    // 0.75^2 / (0.75^2 + 0.25^2) and the rest.
+    expect(cellsOf(a)[3].textContent).toBe("90.0%");
+    expect(cellsOf(c)[3].textContent).toBe("10.0%");
+    expect(cellsOf(b)[3].textContent).toBe("\u2014No daily returns yet.");
+    expect(table().textContent).toContain("B is not in the share of risk or the correlation matrix");
+    // "A carries 90% of the risk on 60% of AUM" would be false: nobody measured B.
+    expect(table().textContent).not.toContain("of the risk on");
   });
 });
 
@@ -419,7 +468,7 @@ describe("289-06 S2: the mount under the glance (BAUM-03)", () => {
 
   it("renders the section from the payload's terminals, below the glance", () => {
     render(<AllocationDashboardV2 {...mountPayload()} />);
-    const glance = screen.getByRole("region", { name: "Allocation at a glance" });
+    const glance = screen.getByRole("region", { name: /^(As of|Your allocation)/ });
     const heading = screen.getByRole("heading", { level: 2, name: "AUM by strategy" });
     expect(glance.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     const table = screen.getByRole("table");
@@ -460,7 +509,7 @@ describe("289-06 S2: the mount under the glance (BAUM-03)", () => {
     render(<AllocationDashboardV2 {...mountPayload({ equityDailyReturns: [] })} />);
     expect(screen.getByTestId("glance-ytd").textContent).toContain("\u2014");
     const total = screen.getByTestId("aum-total-row");
-    expect(cellsOf(total)[2].textContent).toBe(`\u2014${NO_RETURN_SR}`);
+    expect(cellsOf(total)[4].textContent).toBe(`\u2014${NO_RETURN_SR}`);
   });
 
   it("a key that holds a terminal and is also named by an exit list still renders in S2 (review WR-01)", () => {
@@ -513,7 +562,7 @@ describe("289-13 S2 q9-s2line: a failing key that holds a terminal gets a muted 
       `The total counts OKX \u2014 Main through ${formatDay("2027-03-15")}: the latest read of its exchange history came back incomplete, so the total holds its last complete day. Wait for the next sync, or reconnect the key on the Exchanges page if this persists.`,
     );
     expect(el?.tagName).toBe("P");
-    expect(el?.className).toContain("text-caption");
+    expect(el?.className).toContain("text-explanation");
     expect(el?.className).toContain("text-text-muted");
     expect(el?.className).not.toMatch(/text-warning/);
     expect(lineIn("b")).toBeNull();
@@ -595,7 +644,7 @@ describe("289-07 S2: the Strategy cell's second line (BAUM-03)", () => {
     const line = line2Of("k1");
     expect(line).not.toBeNull();
     expect(line?.textContent).toBe("OKX · USDT · feeds Alpha");
-    expect(line?.className).toContain("text-caption");
+    expect(line?.className).toContain("text-explanation");
     expect(line?.className).toContain("text-text-secondary");
     // Under the label, in the same cell.
     const cell = line?.closest("td") as HTMLElement;
@@ -668,7 +717,7 @@ describe("289-07 S2: the Strategy cell's second line (BAUM-03)", () => {
 // in its own unit and the dated rate that converted it. Capital stays in USD.
 // ---------------------------------------------------------------------------
 
-describe("291-14 S2: the native amount and its rate on the second line", () => {
+describe("291-14 S2: the native amount and its rate, behind Held as", () => {
   afterEach(() => cleanup());
 
   const EUR_NATIVE = { unit: "EUR", level: 400_000, rateUsd: 1.1, rateDay: "2027-03-15" } as const;
@@ -688,31 +737,37 @@ describe("291-14 S2: the native amount and its rate on the second line", () => {
     );
   }
   const capital = () => cellsOf(screen.getByTestId("aum-strategy-row"))[1];
+  const heldAs = () => screen.queryByTestId("aum-held-as")?.textContent;
+  const toggle = () => screen.queryByRole("button", { name: /held as/i });
 
-  it("BTC: the amount at the daily close and its day, after the unit and before the feeds", () => {
+  it("BTC: the amount at the daily close and its day, behind the toggle", () => {
     renderKey("BTC", { capitalUsd: 50_000, native: BTC_NATIVE });
-    expect(line2Of("k1")?.textContent).toBe(
-      `MT5 · BTC · 0.5 BTC at $100,000.00, daily BTC close of ${DAY} · feeds Alpha Fund`,
-    );
+    expect(line2Of("k1")?.textContent).toBe("MT5 · BTC · feeds Alpha Fund");
+    expect(heldAs()).toBeUndefined();
+    fireEvent.click(toggle() as HTMLElement);
+    expect(heldAs()).toBe(`0.5 BTC at $100,000.00, daily BTC close of ${DAY}`);
+    fireEvent.click(toggle() as HTMLElement);
+    expect(heldAs()).toBeUndefined();
     expect(capital().textContent).toBe("$50,000");
   });
 
   it("EUR: the amount at the ECB rate and its fixing day", () => {
     renderKey("EUR", { capitalUsd: 440_000, native: EUR_NATIVE });
-    expect(line2Of("k1")?.textContent).toBe(
-      `MT5 · EUR · €400,000 at 1 EUR = 1.1000 USD, ECB fixing of ${DAY} · feeds Alpha Fund`,
-    );
+    fireEvent.click(toggle() as HTMLElement);
+    expect(heldAs()).toBe(`€400,000 at 1 EUR = 1.1000 USD, ECB fixing of ${DAY}`);
     expect(capital().textContent).toBe("$440,000");
   });
 
   it("a native part in another unit than the account's prints nothing: the line never contradicts itself", () => {
     renderKey("USDT", { capitalUsd: 440_000, native: EUR_NATIVE });
     expect(line2Of("k1")?.textContent).toBe("MT5 · USDT · feeds Alpha Fund");
+    expect(toggle()).toBeNull();
   });
 
   it("without the native part the line keeps its 289 form, and no rate is derived", () => {
     renderKey("EUR", { capitalUsd: 440_000 });
     expect(line2Of("k1")?.textContent).toBe("MT5 · EUR · feeds Alpha Fund");
+    expect(toggle()).toBeNull();
   });
 
   it("the mount: a euro key left out of the latest day keeps its row, not priced, with no amount and no rate", () => {
@@ -733,5 +788,29 @@ describe("291-14 S2: the native amount and its rate on the second line", () => {
     expect(line2Of("key-eur")?.textContent).toBe("MT5 · EUR");
     expect(cellsOf(r)[1].textContent).toBe(`—not priced for ${DAY}`);
     expect(r.querySelector(".text-warning")?.textContent).toBe(`not priced for ${DAY}`);
+  });
+});
+
+describe("open items: the list stands last on the page, the first panel carries its number", () => {
+  afterEach(() => cleanup());
+
+  const flagged = (n: number) =>
+    Array.from({ length: n }, (_, i) => ({ venue: "okx", symbol: `S${i}`, holding_type: "spot" })) as never;
+
+  it("the number at the top is the number in the list, and links to it", () => {
+    render(<AllocationDashboardV2 {...mountPayload({ flaggedHoldings: flagged(2) })} />);
+    const link = screen.getByRole("link", { name: "2 open items" });
+    const list = screen.getByRole("region", { name: "Open items" });
+    expect(link).toHaveAttribute("href", `#${list.id}`);
+    expect(list.textContent).toContain("2 holdings outside your mandate");
+    // Below everything else, the mandate included.
+    const mandate = document.getElementById("mandate") as HTMLElement;
+    expect(mandate.compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(list.nextElementSibling).toBeNull();
+  });
+
+  it("nothing waits: no number and no empty box", () => {
+    render(<AllocationDashboardV2 {...mountPayload()} />);
+    expect(screen.queryByText(/open item/i)).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { render, screen, within } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 
 /**
  * Phase 198 plan 11 (C5, SC-2) and 289-10 (G2, EXPO-02): the Holdings
@@ -14,8 +14,6 @@ vi.mock("@/components/portfolio/PortfolioOptimizer", () => ({
 }));
 
 import { HoldingsTabPanel } from "./HoldingsTabPanel";
-import { GlancePanel } from "./components/GlancePanel";
-import { bookGlanceFigures } from "./lib/book-glance";
 import { EMPTY_EXPOSURE } from "./lib/exposure-props";
 
 const spot = (symbol: string, value_usd: number, asof?: string) => ({
@@ -76,29 +74,10 @@ function payload(holdingsSummary: unknown[]) {
   };
 }
 
-/** Renders the Holdings panel and the glance from the SAME payload object. */
-function renderBoth(holdingsSummary: unknown[]) {
-  const p = payload(holdingsSummary);
-  render(
-    <>
-      <GlancePanel
-        figures={bookGlanceFigures(null)}
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        holdingsSummary={p.holdingsSummary as any}
-        noteBelow={false}
-        aum={null}
-        derivedCurveComputedAt={null}
-        strategyRows={null}
-        unpricedNativeAccounts={[]}
-      />
-      {/* eslint-disable-next-line @typescript-eslint/no-explicit-any */}
-      <HoldingsTabPanel {...(p as any)} />
-    </>,
-  );
-  const glance = (id: string) => screen.getByTestId(id);
-  const positions = () =>
-    document.querySelector("section#positions") as HTMLElement;
-  return { glance, positions };
+function renderPanel(holdingsSummary: unknown[]) {
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  render(<HoldingsTabPanel {...(payload(holdingsSummary) as any)} />);
+  return { positions: () => document.querySelector("section#positions") as HTMLElement };
 }
 
 const BOOK = [
@@ -114,58 +93,46 @@ const headerText = () =>
 
 describe("Positions header: the section and its read day, never a holdings sum (289 G2)", () => {
   it("tracer: reads 'Positions · read {day}' with formatDay's string, and no 'Allocation equity' anywhere in the section", () => {
-    const { positions } = renderBoth(BOOK);
+    const { positions } = renderPanel(BOOK);
     expect(headerText()).toBe("Positions · read Nov\u00a07,\u00a02026");
     expect(screen.getByTestId("positions-read-day").textContent).toContain("read Nov\u00a07,\u00a02026");
     expect(positions().textContent).not.toMatch(/Allocation equity/);
-    expect(screen.queryByTestId("glance-book-equity")).toBeNull();
   });
 
   it("prints no holdings-sum figure: neither the all-rows sum nor the spot-only sum appears in the header", () => {
     // WHY: the header used to print the holdings sum ($43,700 here) as capital (EXPO-02).
-    renderBoth(BOOK);
+    renderPanel(BOOK);
     const text = screen.getByTestId(HEADER).textContent ?? "";
     expect(text).not.toContain("$");
     expect(text).not.toContain("43,700");
     expect(text).not.toContain("42,500");
   });
 
-  it("the glance's Positions count equals the position rows the section lists", () => {
-    const { glance, positions } = renderBoth(BOOK);
-    const rows = within(positions())
-      .getAllByRole("row")
-      .filter((r) => r.closest("tbody") !== null);
-    expect(rows).toHaveLength(3);
-    expect(glance("glance-positions").textContent).toBe(String(rows.length));
-  });
-
-  it("states the unreported-derivative caption in the Positions header only, plural (289 G1, OI-1)", () => {
-    renderBoth([spot("BTC", 40_000), perp("A-PERP", null), perp("B-PERP", null)]);
+  it("states the unreported-derivative caption in the Positions header, plural (289 G1, OI-1)", () => {
+    renderPanel([spot("BTC", 40_000), perp("A-PERP", null), perp("B-PERP", null)]);
     const line = "Excludes 2 derivative positions with no reported P&L.";
     expect(screen.getByTestId("positions-unreported-caption").textContent).toBe(line);
-    expect(screen.getByRole("region", { name: "Allocation at a glance" }).textContent).not.toContain("Excludes");
   });
 
   it("keeps the singular for one derivative", () => {
-    renderBoth([spot("BTC", 40_000), perp("A-PERP", null)]);
+    renderPanel([spot("BTC", 40_000), perp("A-PERP", null)]);
     const line = "Excludes 1 derivative position with no reported P&L.";
     expect(screen.getByTestId("positions-unreported-caption").textContent).toBe(line);
-    expect(screen.getByRole("region", { name: "Allocation at a glance" }).textContent).not.toContain("Excludes");
   });
 
   it("shows no caption when every derivative reports its P&L", () => {
-    renderBoth(BOOK);
+    renderPanel(BOOK);
     expect(screen.queryByTestId("positions-unreported-caption")).toBeNull();
   });
 
   it("with no read day the header reads 'Positions' alone, never an invented day", () => {
-    renderBoth([spot("BTC", 40_000), spot("ETH", 2_500), perp("BTC-PERP", 1_200)]);
+    renderPanel([spot("BTC", 40_000), spot("ETH", 2_500), perp("BTC-PERP", 1_200)]);
     expect(headerText()).toBe("Positions");
     expect(screen.queryByTestId("positions-read-day")).toBeNull();
   });
 
   it("an empty book reads 'Positions' alone, never a $0 or a dash figure", () => {
-    renderBoth([]);
+    renderPanel([]);
     expect(headerText()).toBe("Positions");
     expect(screen.getByTestId(HEADER).textContent).not.toMatch(/\$|—/);
   });

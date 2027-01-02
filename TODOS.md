@@ -249,6 +249,11 @@ founder can take.
 
 ## 🟡 FIX MID-TERM
 
+- [ ] **`[DESIGN-HOLDING-NOTE-UNSAVED-LEAVE]` A holding note that could not be saved is lost when the user changes the tab on My allocation or filters its row away** (logged 2026-12-31, design step 8 review; MEDIUM, user-facing, data loss; owner: unowned; trigger: the next change to the Holdings tab or to notes)
+  - **What:** since design step 8 an unsaved note stays open with its text and its error when it is closed or another note is opened. Two ways out still discard it without a message: (a) `AllocationsTabs.tsx` mounts `HoldingsTabPanel` only while its tab is active, so a tab change unmounts the note, and a save that fails afterwards is shown nowhere; (b) in `HoldingsTable.tsx`, the filter for keys that need attention (`visibleHoldings`) and the filter for small holdings (`hiddenRowIds`) remove the row without asking `unsavedNoteIds`.
+  - **Fix direction:** for (b), keep rows whose id is in `unsavedNoteIds` in both filters and leave them out of `hiddenCount` and `dustHiddenCount`; for (a), keep the Holdings panel mounted but hidden while a note is unsaved, or ask before leaving. The other tabs keep unmounting on purpose.
+  - **Gate:** a test per way out fails on the old code and shows the text and "Save failed" after coming back.
+
 - [ ] **`[308-HOLDINGS-LEVEL-AT-MIDNIGHT]` A large coin deposit into a switched OKX account just after midnight can be refused as missing money** (logged 2026-12-30, Phase 308 TRUEPANELS, code review; MEDIUM, user-facing: the account stops updating; owner: Phase 308; in the code since v0.133.162.161; trigger: an `outflow_unexplained` refusal on an account with a coin deposit shortly after 00:00Z)
   - **What:** `_book_switched_series` (`analytics-service/services/job_worker.py`) dates a stored holdings level at 00:00Z, although the poll reads it at about 01:00Z. A deposit in between is already inside the level and is counted once more on top, so the next level looks short by the whole deposit. Every retry reads the same input, so the refusal lasts until the day leaves the bills window, about three months.
   - **Limits:** only before the account's first stored mark, and only a deposit of more than about half the account. After the first mark the marks are the levels.

@@ -32,9 +32,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // registry. Day strings are built with `formatDay` (it joins its parts with U+00A0).
 // ---------------------------------------------------------------------------
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -116,9 +113,7 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
       />,
     );
     const section = screen.getByTestId("aum-not-in-aum");
-    expect(section.firstElementChild?.textContent).toBe("Not in AUM");
-    expect(section.firstElementChild?.className).toContain("uppercase");
-    expect(section.firstElementChild?.className).toContain("font-mono");
+    expect(section.textContent).toMatch(/^Not in AUM/);
     const lines = container.querySelectorAll("p[data-degrade-id]");
     expect(lines).toHaveLength(1);
     const p = lines[0];
@@ -129,7 +124,6 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
     expect(p.getAttribute("role")).toBeNull();
     expect(section.getAttribute("role")).toBeNull();
     expect(p.className).toContain("max-w-prose");
-    expect(p.className).toContain("text-sm text-text-secondary");
     // The label is the registry's semibold key label.
     const label = p.querySelector("span.font-semibold");
     expect(label?.textContent).toBe("Bybit — Desk");
@@ -143,7 +137,7 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
     expect(screen.queryByText("Not in AUM")).toBeNull();
   });
 
-  it("zero, one and many render the same way: one <p> per key, ordered by key label", () => {
+  it("many fold into one line that says how many; inside, one <p> per key, ordered by key label", () => {
     const apiKeys = [key("z", { label: "Zed" }), key("a", { label: "Alpha" }), key("m", { label: "Mid" })];
     const keyOmissions = [omit("z", "balance_error"), omit("a", "nonfinite"), omit("m", "balance_error")];
     const { container } = render(<NotInAumList {...input({ apiKeys, keyOmissions })} />);
@@ -153,11 +147,16 @@ describe("289-08 S3: Not in AUM (BAUM-03)", () => {
       "Bybit — Mid",
       "Bybit — Zed",
     ]);
-    const manyClass = container.querySelector("section")?.className;
+    expect(container.querySelector("summary")?.textContent).toBe("Not in AUM: 3 accounts");
+    expect(container.querySelector("details")?.open).toBe(false);
+    cleanup();
+    // Without the table above it the reasons are all there is to read, so they stand open.
+    const alone = render(<NotInAumList ownBox {...input({ apiKeys, keyOmissions })} />);
+    expect(alone.container.querySelector("details")?.open).toBe(true);
     cleanup();
     const one = render(<NotInAumList {...input({ apiKeys, keyOmissions: [omit("a", "nonfinite")] })} />);
     expect(one.container.querySelectorAll("p[data-degrade-id]")).toHaveLength(1);
-    expect(one.container.querySelector("section")?.className).toBe(manyClass);
+    expect(one.container.querySelector("details")).toBeNull();
   });
 
   describe("each reason prints 288's sentence, verbatim, with its one action", () => {
@@ -752,14 +751,17 @@ function mountPayload(over: Partial<MyAllocationDashboardPayload> = {}): MyAlloc
 describe("289-08 S3: the mount under S2 (BAUM-03)", () => {
   afterEach(() => cleanup());
 
-  it("tracer: the line sits directly under S2, and the key is named in S3 only", () => {
+  it("tracer: the line stands under the rows, in the same box, and the key is in no row", () => {
     render(<AllocationDashboardV2 {...mountPayload()} />);
     const s2 = screen.getByTestId("aum-by-strategy");
     const s3 = screen.getByTestId("aum-not-in-aum");
-    expect(s2.nextElementSibling).toBe(s3);
-    expect(s3.className).toContain("mt-6");
+    expect(s2.contains(s3)).toBe(true);
+    expect(
+      screen.getByRole("table", { name: "AUM by strategy" }).compareDocumentPosition(s3) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     expect(s3.textContent).toContain("Bybit — Desk: its latest balance read failed");
-    expect(s2.textContent).not.toContain("Desk");
+    for (const r of screen.getAllByTestId("aum-strategy-row")) expect(r.textContent).not.toContain("Desk");
   });
 
   it("a refused book still names its omissions: S3 sits under the missing-data message when S2 is not rendered", () => {

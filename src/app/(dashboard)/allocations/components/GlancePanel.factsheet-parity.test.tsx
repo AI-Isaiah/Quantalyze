@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, screen } from "@testing-library/react";
+import { renderWithFactsheet as render } from "../render-with-factsheet.test-utils";
 
 import { AllocationDashboardV2 } from "../AllocationDashboardV2";
 import { bookGlanceFigures } from "../lib/book-glance";
@@ -28,9 +29,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/allocations",
   useSearchParams: () => new URLSearchParams(),
-}));
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
 }));
 vi.mock("./AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
@@ -269,9 +267,7 @@ describe("the glance prints the factsheet's own figures (293 PERF-01, SC-1, G3)"
     );
     expect(cell("glance-sharpe").textContent).toBe(stripValue("sharpe"));
     expect(cell("glance-maxdd").textContent).toMatch(/^-\d+\.\d\d%$/);
-    expect(
-      screen.getByRole("region", { name: "Allocation at a glance" }).textContent,
-    ).toContain("Figures through Dec\u00a020,\u00a02026");
+    expect(screen.getByRole("region", { name: "As of Dec\u00a020,\u00a02026" })).toBeInTheDocument();
   });
 
   it("derives the figures once per payload: a re-render with the same payload adds no call", () => {
@@ -308,9 +304,7 @@ describe("the glance's states read as the factsheet's do (293 UI-SPEC S4)", () =
       expectNoTone(id);
     }
     // The row keeps a compute time while the page withholds its series: no "Computed" under dashes.
-    expect(
-      screen.getByRole("region", { name: "Allocation at a glance" }).textContent,
-    ).not.toContain("Computed");
+    expect(screen.getByRole("region", { name: "Your allocation" }).textContent).not.toContain("Computed");
   });
 
   it("warm-up (one return): dashes, and the pointer only when a note renders below", () => {

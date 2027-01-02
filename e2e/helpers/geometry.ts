@@ -214,6 +214,74 @@ export async function assertScrollsInside(
 }
 
 /**
+ * The position rows of a phone list (design step 8). On the closed face of every row: each figure
+ * is there, whole, at 11 px or more, on the screen, touching no other text and covered by nothing.
+ * A name may be cut, a figure never.
+ */
+export async function assertPhoneRowsReadable(
+  rows: Locator,
+  label: string,
+  figuresPerRow: number,
+): Promise<void> {
+  const count = await rows.count();
+  if (count === 0) {
+    throw new Error(`${label}: locator resolved to 0 elements — an empty list must not pass (W-02)`);
+  }
+  const problems = await rows.evaluateAll(
+    (lis, wanted) =>
+      lis.flatMap((li, i) => {
+        const out: string[] = [];
+        li.scrollIntoView({ block: "center" });
+        const face = li.querySelector("button")!;
+        // The visible words themselves, cut where an ancestor cuts them; never the spoken text.
+        const texts: { text: string; figure: boolean; whole: DOMRect; seen: DOMRect; el: Element }[] = [];
+        const walker = document.createTreeWalker(face, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+          const el = walker.currentNode.parentElement!;
+          if (!walker.currentNode.textContent?.trim() || el.closest(".sr-only, [aria-hidden=true]")) continue;
+          const range = document.createRange();
+          range.selectNodeContents(walker.currentNode);
+          const whole = range.getBoundingClientRect();
+          let { left, right } = whole;
+          for (let p: Element | null = el; p && p !== li; p = p.parentElement) {
+            if (getComputedStyle(p).overflowX === "visible") continue;
+            const r = p.getBoundingClientRect();
+            left = Math.max(left, r.left);
+            right = Math.min(right, r.right);
+          }
+          texts.push({
+            text: walker.currentNode.textContent,
+            figure: el.closest(".font-metric") !== null,
+            whole,
+            seen: new DOMRect(left, whole.top, Math.max(0, right - left), whole.height),
+            el,
+          });
+        }
+        const figures = texts.filter((t) => t.figure);
+        if (figures.length !== wanted) out.push(`row ${i}: ${figures.length} figures, expected ${wanted}`);
+        for (const f of figures) {
+          const size = parseFloat(getComputedStyle(f.el).fontSize);
+          if (size < 11) out.push(`row ${i}: "${f.text}" is ${size}px`);
+          if (f.seen.width < f.whole.width - 1) out.push(`row ${i}: "${f.text}" is cut`);
+          if (f.whole.left < 0 || f.whole.right > innerWidth) out.push(`row ${i}: "${f.text}" leaves the screen`);
+          const hit = document.elementFromPoint(f.whole.x + f.whole.width / 2, f.whole.y + f.whole.height / 2);
+          if (!hit || !(hit === f.el || f.el.contains(hit))) out.push(`row ${i}: "${f.text}" is covered`);
+          for (const o of texts) {
+            if (o === f) continue;
+            const sameLine = o.seen.top < f.seen.bottom - 2 && f.seen.top < o.seen.bottom - 2;
+            if (sameLine && o.seen.left < f.seen.right && f.seen.left < o.seen.right) {
+              out.push(`row ${i}: "${f.text}" touches "${o.text}"`);
+            }
+          }
+        }
+        return out;
+      }),
+    figuresPerRow,
+  );
+  expect(problems, label).toEqual([]);
+}
+
+/**
  * GC-01 (2026-09-30): a tab strip stays on ONE line and scrolls inside itself
  * only when its children do not fit. It never wraps onto a second line, and it
  * never overflows without being a scroller (that content would be cut off or

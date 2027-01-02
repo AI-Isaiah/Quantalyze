@@ -97,10 +97,10 @@ export function OptimizerPanel({
 
   const heading = (
     <div className="mb-1">
-      <h3 className="text-h3 font-semibold text-text-primary">
+      <h3 className="text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">
         Diversification optimizer
       </h3>
-      <p className="mt-0.5 text-caption text-text-muted">
+      <p className="mt-0.5 text-explanation text-text-muted max-sm:hidden">
         Strategies modeled to improve your allocation&apos;s risk-adjusted return.
       </p>
     </div>
@@ -195,7 +195,7 @@ export function OptimizerPanel({
         ))}
       </dl>
 
-      <p className="text-caption text-text-muted">{FOOTER}</p>
+      <p className="text-explanation text-text-muted">{FOOTER}</p>
     </div>
   );
 }

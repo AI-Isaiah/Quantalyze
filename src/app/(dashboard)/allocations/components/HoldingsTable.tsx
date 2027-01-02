@@ -32,7 +32,7 @@
  * unconditionally intact and lets the new mode evolve independently.
  */
 
-import { Fragment, useMemo, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useMemo, useState, type CSSProperties } from "react";
 import type { FlaggedRows } from "../lib/flagged-position-map";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -44,7 +44,8 @@ import {
   HoldingNoteRow,
 } from "@/components/notes/HoldingNoteRow";
 import { buildHoldingScopeRef } from "@/lib/notes/scope-ref";
-import { formatNumber, formatPercent } from "@/lib/utils";
+import { cn, formatNumber, formatPercent } from "@/lib/utils";
+import { useBreakpoint } from "@/hooks/useBreakpoint";
 import { venueLabel } from "@/lib/display-labels";
 import { formatCloseDay, nativeAmount, parseReturnsUnit } from "@/lib/factsheet/returns-unit";
 import type { PriceBasis } from "@/lib/price-basis";
@@ -78,7 +79,7 @@ import { OWN_CAPITAL } from "@/lib/capital-ownership";
 import { OwnershipTag } from "@/components/strategy/OwnershipTag";
 import { Button } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { termDefinition, type TermKey } from "@/lib/glossary";
+import { termDefinition, termLabel, type TermKey } from "@/lib/glossary";
 import { dustHiddenLine } from "../lib/dust";
 import type { DesignHoldingRow } from "../lib/holdings-adapter";
 import type { StrategyRow } from "../lib/strategies-row-adapter";
@@ -89,6 +90,7 @@ import {
 } from "@/lib/figure-gate";
 import { BridgeOutcomeBanner } from "./BridgeOutcomeBanner";
 import { HoldingDetail } from "./HoldingDetail";
+import { PhoneFact, PhoneOutcomeButton, PhonePositions, PhoneRow, usePhoneRows } from "./PhoneRow";
 
 // ─────────────────────────────────────────────────────────── shared utilities
 
@@ -282,6 +284,8 @@ interface HoldingsTableCommonProps {
   flagged?: FlaggedRows;
   showRevoked?: boolean;
   onShowRevokedChange?: (next: boolean) => void;
+  /** The day of the read, printed on a phone. */
+  stamp?: string | null;
   notesByHoldingScopeRef?: Record<
     string,
     { content: string; updated_at: string } | undefined
@@ -352,6 +356,7 @@ export function HoldingsTable(props: HoldingsTableProps) {
       showRevoked={props.showRevoked ?? true}
       onShowRevokedChange={props.onShowRevokedChange ?? (() => {})}
       notesByHoldingScopeRef={props.notesByHoldingScopeRef ?? {}}
+      stamp={props.stamp}
     />
   );
 }
@@ -467,6 +472,7 @@ function StrategyRowsTable({
   onAllocate?: (row: StrategyRow) => void;
   onEditAllocation?: (row: StrategyRow) => void;
 }) {
+  const isPhone = useBreakpoint() === "mobile";
   const [sort, setSort] = useState<{ key: StrategySortKey; dir: SortDir }>({
     key: "allocation",
     dir: "desc",
@@ -493,7 +499,7 @@ function StrategyRowsTable({
   return (
     <section className="rounded-sm border border-border bg-surface">
       <div className="flex items-center justify-between border-b border-border px-4 py-3">
-        <h2 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h2 className="text-h2 font-semibold leading-tight text-text-primary">
           Strategies
         </h2>
       </div>
@@ -592,9 +598,12 @@ function StrategyRowsTable({
         </div>
       )}
 
-      {sortedRows.length > 0 && (
+      {sortedRows.length > 0 && isPhone && (
+        <StrategyPhoneRows rows={sortedRows} onAllocate={onAllocate} onEditAllocation={onEditAllocation} />
+      )}
+      {sortedRows.length > 0 && !isPhone && (
         <ResponsiveTable label="Strategies">
-        <table className="w-full text-sm" data-table="strategies">
+        <table className="w-full text-small" data-table="strategies">
           <thead>
             <tr className="border-b border-border text-left text-micro uppercase tracking-wider text-text-muted">
               <StrategySortableHeader label="Strategy" sortKey="strategy" sort={sort} onSort={toggleSort} />
@@ -657,7 +666,7 @@ function StrategyRowsTable({
                   {isOwnCapital && !isAllocated ? (
                     <>
                       <span className="font-metric">—</span>{" "}
-                      <span className="text-caption text-text-muted">
+                      <span className="text-explanation text-text-muted">
                         no amount entered
                       </span>
                     </>
@@ -677,27 +686,8 @@ function StrategyRowsTable({
                 <td className="px-4 py-2 text-right tabular-nums">
                   {formatDays(row.age)}
                 </td>
-                {/* The affordance's EXISTENCE is a pure function of the row
-                    state, never of whether a host happened to wire a handler:
-                    gating the render on `onAllocate` would let a wiring
-                    regression silently delete the phase's primary CTA with
-                    every render test still green. The handler is invoked
-                    optionally; the button is secondary (accent primary lives
-                    inside the dialog, so a column of accent buttons cannot
-                    blow the 10% accent budget). */}
                 <td className="px-4 py-2 text-right">
-                  {isOwnCapital ? (
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="sm"
-                      onClick={() =>
-                        isAllocated ? onEditAllocation?.(row) : onAllocate?.(row)
-                      }
-                    >
-                      {isAllocated ? "Edit allocation…" : "Allocate…"}
-                    </Button>
-                  ) : null}
+                  <AllocationButton row={row} onAllocate={onAllocate} onEditAllocation={onEditAllocation} />
                 </td>
               </tr>
               );
@@ -707,6 +697,120 @@ function StrategyRowsTable({
         </ResponsiveTable>
       )}
     </section>
+  );
+}
+
+/**
+ * The one money action of a strategy row, on the desktop and on the phone: the own-capital guard
+ * and the button are in one place, so no layout can show the button without the guard.
+ *
+ * The affordance's EXISTENCE is a pure function of the row state, never of whether a host happened
+ * to wire a handler: gating the render on `onAllocate` would let a wiring regression silently
+ * delete the phase's primary CTA with every render test still green. The handler is invoked
+ * optionally; the button is secondary (accent primary lives inside the dialog, so a column of
+ * accent buttons cannot blow the 10% accent budget).
+ */
+function AllocationButton({
+  row,
+  onAllocate,
+  onEditAllocation,
+}: {
+  row: StrategyRow;
+  onAllocate?: (row: StrategyRow) => void;
+  onEditAllocation?: (row: StrategyRow) => void;
+}) {
+  const isOwnCapital = row.capitalOwnership === OWN_CAPITAL;
+  const isAllocated = row.allocation != null;
+  return isOwnCapital ? (
+    <Button
+      type="button"
+      variant="secondary"
+      size="sm"
+      onClick={() => (isAllocated ? onEditAllocation?.(row) : onAllocate?.(row))}
+    >
+      {isAllocated ? "Edit allocation…" : "Allocate…"}
+    </Button>
+  ) : null;
+}
+
+const STRATEGY_PHONE_GRID = "grid grid-cols-[minmax(0,1fr)_4.75rem_3.5rem_3.75rem] items-baseline gap-x-1.5 max-[359px]:grid-cols-[minmax(0,1fr)_4.75rem_3.75rem]";
+
+/** The strategies on a phone: one line each, what a loss shows in included; the rest opens. */
+function StrategyPhoneRows({
+  rows,
+  onAllocate,
+  onEditAllocation,
+}: {
+  rows: StrategyRow[];
+  onAllocate?: (row: StrategyRow) => void;
+  onEditAllocation?: (row: StrategyRow) => void;
+}) {
+  return (
+    <>
+      <div aria-hidden="true" className={cn(STRATEGY_PHONE_GRID, "px-4 pt-3 pr-8 text-right text-micro uppercase tracking-wider text-text-muted")}>
+        <span />
+        <span>Allocation</span>
+        <span className="max-[359px]:hidden">MTD</span>
+        <span>{termLabel("max_drawdown")}</span>
+      </div>
+      <ul aria-label="Strategies">
+        {rows.map((row) => {
+          const isOwnCapital = row.capitalOwnership === OWN_CAPITAL;
+          const isAllocated = row.allocation != null;
+          const withheld = row.sharpeRecord.withheldBy || row.sharpeState === "withheld";
+          return (
+            <PhoneRow
+              key={row.id}
+              id={row.id}
+              detail={
+                <>
+                  <p className="font-medium text-text-primary wrap-anywhere">{row.strategy}</p>
+                  <PhoneFact label={termLabel("sharpe")}>{strategySharpeCell(row)}</PhoneFact>
+                  {withheld && <p className="text-explanation text-text-muted">{withheldCellTitle(row.sharpeRecord)}</p>}
+                  {row.sharpeState === "short" && row.sharpe != null && row.sharpeSpanDays != null && (
+                    <p className="text-explanation text-text-muted">{shortTrackMarkerTitle(row.sharpeSpanDays)}</p>
+                  )}
+                  {row.weight != null && (
+                    <PhoneFact label="Share of allocated capital">{formatPercent(row.weight, 2, { signed: false })}</PhoneFact>
+                  )}
+                  {isOwnCapital && !isAllocated && <PhoneFact label="Allocation">no amount entered</PhoneFact>}
+                  {row.manager && <PhoneFact label="Manager">{row.manager}</PhoneFact>}
+                  {row.age != null && <PhoneFact label="Age">{formatDays(row.age)}</PhoneFact>}
+                  <div className="flex flex-wrap items-center gap-4 pt-1">
+                    {!row.closed && (
+                      <Link href={buildFactsheetHref(row.id, { key: "allocations" })} className="text-accent hover:underline">
+                        Open factsheet
+                      </Link>
+                    )}
+                    <AllocationButton row={row} onAllocate={onAllocate} onEditAllocation={onEditAllocation} />
+                  </div>
+                </>
+              }
+            >
+              <span className={cn(STRATEGY_PHONE_GRID, "text-right text-small tabular-nums text-text-primary")}>
+                <span className="truncate text-left font-medium">{row.strategy}</span>
+                <span>
+                  <span className="sr-only">Allocation </span>
+                  {formatUsd(row.allocation)}
+                </span>
+                <span className="max-[359px]:hidden">
+                  <span className="sr-only">MTD </span>
+                  {strategyCashFigureCell(row, row.mtd)}
+                </span>
+                <span>
+                  <span className="sr-only">Max drawdown </span>
+                  {strategyCashFigureCell(row, row.maxDd)}
+                </span>
+                {/* Too narrow for the column: the month takes a line of its own, a loss included. */}
+                <span className="col-span-full text-left text-explanation text-text-muted min-[360px]:hidden">
+                  MTD {strategyCashFigureCell(row, row.mtd)}
+                </span>
+              </span>
+            </PhoneRow>
+          );
+        })}
+      </ul>
+    </>
   );
 }
 
@@ -756,6 +860,8 @@ function StrategySortableHeader({
 // ──────────────────────────────────────────────────────────── LEGACY MODE
 
 interface LegacyProps {
+  /** The day of the read, on a phone, where the section has no heading of its own. */
+  stamp?: string | null;
   holdings: HoldingRow[];
   openPositionCount: number;
   hiddenRowIds?: ReadonlySet<string>;
@@ -776,6 +882,7 @@ function LegacyHoldingsTable({
   showRevoked,
   onShowRevokedChange,
   notesByHoldingScopeRef,
+  stamp,
 }: LegacyProps) {
   // D-16 sites 1 and 2 — filter + hidden counter. They MUST stay in lockstep:
   // a filter that hides a row a counter does not count is a row that vanishes
@@ -809,23 +916,41 @@ function LegacyHoldingsTable({
   const [expandedNoteRowId, setExpandedNoteRowId] = useState<string | null>(
     null,
   );
+  // A note whose text is not stored stays open, whatever is closed or opened: taking it away would
+  // lose the text and hide that the save failed.
+  const [unsavedNoteIds, setUnsavedNoteIds] = useState<readonly string[]>([]);
+  const onNoteUnsaved = useCallback((id: string, unsaved: boolean) => {
+    setUnsavedNoteIds((prev) =>
+      prev.includes(id) === unsaved ? prev : unsaved ? [...prev, id] : prev.filter((x) => x !== id),
+    );
+  }, []);
+  const noteOpen = (id: string) => expandedNoteRowId === id || unsavedNoteIds.includes(id);
+  const isPhone = usePhoneRows(expandedNoteRowId !== null || unsavedNoteIds.length > 0 || (flagged?.openRowId ?? null) !== null);
 
   const TOTAL_COLUMNS = 7;
 
+  const revokedFilter = (
+    <label className="flex cursor-pointer items-center gap-2 text-explanation text-text-muted">
+      <input
+        type="checkbox"
+        checked={showRevoked}
+        onChange={(e) => onShowRevokedChange(e.target.checked)}
+      />
+      <span>Show holdings from {UNTRUSTED_KEY_SET_NOUN}</span>
+    </label>
+  );
+
   return (
-    <section className="@container mt-6 rounded-sm border border-border bg-surface">
+    <section className="@container rounded-sm border border-border bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Holdings</h3>
-        <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted">
-          <input
-            type="checkbox"
-            checked={showRevoked}
-            onChange={(e) => onShowRevokedChange(e.target.checked)}
-          />
-          <span>Show holdings from {UNTRUSTED_KEY_SET_NOUN}</span>
-        </label>
-        {renderedHoldings.length > 0 ? (
-          <p aria-hidden="true" className="w-full text-caption text-text-muted @[40rem]:hidden">
+        <h3 className="text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">Holdings</h3>
+        {isPhone ? (
+          stamp && <span className="text-micro font-mono text-text-muted">{stamp}</span>
+        ) : (
+          revokedFilter
+        )}
+        {renderedHoldings.length > 0 && !isPhone ? (
+          <p aria-hidden="true" className="w-full text-explanation text-text-muted @[40rem]:hidden">
             Scroll for more columns →
           </p>
         ) : null}
@@ -834,7 +959,7 @@ function LegacyHoldingsTable({
       {renderedHoldings.length === 0 && dustHiddenCount > 0 ? (
         // Phase 198 D-04: every row that would show is dust, so say so instead
         // of reading as an empty book.
-        <p className="px-4 py-6 text-sm text-text-muted">
+        <p className="px-4 py-6 text-small text-text-muted">
           {dustHiddenLine(dustHiddenCount)}
         </p>
       ) : visibleHoldings.length === 0 ? (
@@ -843,7 +968,7 @@ function LegacyHoldingsTable({
         // the no-spot-holdings line would be false of it; that case keeps the
         // original line and the hidden-count footer below.
         holdings.length === 0 && openPositionCount > 0 ? (
-          <p className="px-4 py-6 text-sm text-text-muted">
+          <p className="px-4 py-6 text-small text-text-muted">
             <span className="block">No spot holdings.</span>
             <span className="block">
               {openPositionCount === 1
@@ -852,13 +977,95 @@ function LegacyHoldingsTable({
             </span>
           </p>
         ) : (
-          <p className="px-4 py-6 text-sm text-text-muted">
+          <p className="px-4 py-6 text-small text-text-muted">
             No holdings to display.
           </p>
         )
+      ) : isPhone ? (
+        <PhonePositions
+          label="Holdings"
+          figures="Value · P&L"
+          positions={renderedHoldings.map((h) => {
+            const attention = keyAttentionChipLabel({
+              sync_status: h.source_key_sync_status,
+              disconnected_at: h.source_key_disconnected_at,
+            });
+            const cash = isCashHolding(h);
+            const unit = parseReturnsUnit(h.quantity_unit);
+            const quantity = unit !== null ? nativeAmount(h.quantity, unit) : formatQuantity(h.quantity);
+            const type = cash ? "Cash" : h.holding_type === "spot" ? "Spot" : "Derivative";
+            const priceGap = holdingIsPriceGap(h);
+            const basis = priceGap ? null : valueBasis(h, unit);
+            const isFlagged = flagged?.flaggedRowIds.has(h.id) ?? false;
+            const note =
+              notesByHoldingScopeRef[
+                buildHoldingScopeRef({ venue: h.venue, symbol: h.symbol, holding_type: h.holding_type })
+              ];
+            return {
+              id: h.id,
+              venue: venueLabel(h.venue),
+              symbol: h.symbol,
+              apiKeyId: h.api_key_id,
+              account: h.key_label ?? null,
+              flagged: isFlagged,
+              warning: attention ?? (h.source_key_missing === true ? UNKNOWN_KEY_STATUS_ROW_LABEL : null),
+              fact: cash ? type : `${type} ${quantity}`,
+              value: priceGap ? "No price" : formatUsd(h.value_usd),
+              pnl: cash ? undefined : h.unrealized_pnl_usd,
+              struck: attention !== null,
+              held: unsavedNoteIds.includes(h.id),
+              detail: (
+                <>
+                  <p className="font-medium text-text-primary wrap-anywhere">{`${venueLabel(h.venue)} · ${h.symbol}`}</p>
+                  <PhoneFact label={type}>{quantity}</PhoneFact>
+                  <PhoneFact label="Account">{h.key_label ?? venueLabel(h.venue)}</PhoneFact>
+                  {h.entry_price !== null && <PhoneFact label="Entry price">{formatUsdPrice(h.entry_price)}</PhoneFact>}
+                  {basis !== null ? (
+                    <p className="text-explanation text-text-muted">{basis}</p>
+                  ) : (
+                    !cash &&
+                    !priceGap &&
+                    h.mark_price_usd != null && (
+                      <PhoneFact label="Price when read">{formatUsdPrice(h.mark_price_usd)}</PhoneFact>
+                    )
+                  )}
+                  <div className="flex flex-wrap gap-x-6">
+                    {isFlagged && flagged && <PhoneOutcomeButton flagged={flagged} rowId={h.id} />}
+                    <button
+                      type="button"
+                      aria-expanded={noteOpen(h.id)}
+                      aria-label={`Note for ${h.symbol}`}
+                      onClick={() => setExpandedNoteRowId((prev) => (prev === h.id ? null : h.id))}
+                      className="min-h-[44px] text-accent"
+                    >
+                      Note
+                    </button>
+                  </div>
+                  {flagged?.openRowId === h.id && <div className="-mx-4">{flagged.renderOutcome(h.id)}</div>}
+                  {noteOpen(h.id) && (
+                    <table className="w-full">
+                      <tbody>
+                        <HoldingNoteRow
+                          rowId={h.id}
+                          colSpan={1}
+                          venue={h.venue}
+                          symbol={h.symbol}
+                          holding_type={h.holding_type}
+                          initialContent={note?.content ?? ""}
+                          initialLastSavedAt={note?.updated_at ? new Date(note.updated_at) : null}
+                          onUnsavedChange={onNoteUnsaved}
+                        />
+                      </tbody>
+                    </table>
+                  )}
+                </>
+              ),
+            };
+          })}
+        />
       ) : (
         <ResponsiveTable label="Holdings">
-        <table className="w-full text-sm">
+        <table className="w-full text-small">
           <thead>
             <tr className="border-b border-border text-left text-micro uppercase tracking-wider text-text-muted">
               <th className="px-4 py-2 font-semibold">Venue / Symbol</th>
@@ -895,7 +1102,7 @@ function LegacyHoldingsTable({
                 holding_type: h.holding_type,
               });
               const noteEntry = notesByHoldingScopeRef[scopeRef];
-              const isExpanded = expandedNoteRowId === h.id;
+              const isExpanded = noteOpen(h.id);
               // Phase 164.6.6.2.1 plan 17: the stored unit only, parsed.
               const nativeUnit = parseReturnsUnit(h.quantity_unit);
               // Phase 167.2.1.1.1.1 D-07 (founder 2026-10-27, "Show no price"): a
@@ -932,7 +1139,7 @@ function LegacyHoldingsTable({
                           // not hidden by the untrusted filter.
                           <span
                             data-testid="holding-key-status-unknown"
-                            className="text-xs text-text-muted"
+                            className="text-explanation text-text-muted"
                           >
                             {UNKNOWN_KEY_STATUS_ROW_LABEL}
                           </span>
@@ -947,7 +1154,7 @@ function LegacyHoldingsTable({
                               aria-expanded={flagged.openRowId === h.id}
                               aria-controls={`flagged-outcome-${h.id}`}
                               onClick={() => flagged.onToggle(h.id)}
-                              className="min-h-[44px] rounded px-2 text-xs text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                              className="min-h-[44px] rounded px-2 text-explanation text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                             >
                               Record outcome…
                             </button>
@@ -957,13 +1164,13 @@ function LegacyHoldingsTable({
                       {h.key_label ? (
                         <div
                           data-testid="holding-key-label"
-                          className="text-caption text-text-muted"
+                          className="text-explanation text-text-muted"
                         >
                           {h.key_label}
                         </div>
                       ) : null}
                     </td>
-                    <td className="px-4 py-2 text-xs text-text-secondary">
+                    <td className="px-4 py-2 text-small text-text-secondary">
                       {isCashHolding(h)
                         ? "Cash"
                         : h.holding_type === "spot"
@@ -984,7 +1191,7 @@ function LegacyHoldingsTable({
                         <span aria-hidden="true">{formatUsd(null)}</span>
                         <span
                           data-testid="holding-price-gap-label"
-                          className="block font-sans text-caption text-text-muted"
+                          className="block font-sans text-explanation text-text-muted"
                         >
                           No price
                         </span>
@@ -1042,6 +1249,7 @@ function LegacyHoldingsTable({
                           ? new Date(noteEntry.updated_at)
                           : null
                       }
+                      onUnsavedChange={onNoteUnsaved}
                     />
                   ) : null}
                 </Fragment>
@@ -1052,8 +1260,12 @@ function LegacyHoldingsTable({
         </ResponsiveTable>
       )}
 
+      {/* Below the rows on a phone, and only where it would change them. */}
+      {isPhone && showRevoked && holdings.some((h) => keyNeedsAttention({ sync_status: h.source_key_sync_status, disconnected_at: h.source_key_disconnected_at })) && (
+        <div className="border-t border-border px-4 py-3">{revokedFilter}</div>
+      )}
       {!showRevoked && hiddenCount > 0 ? (
-        <p className="px-4 py-2 text-xs text-text-muted">
+        <p className="px-4 py-2 text-explanation text-text-muted">
           {hiddenCount} {hiddenCount === 1 ? "holding" : "holdings"} hidden from{" "}
           {UNTRUSTED_KEY_SET_NOUN} ·{" "}
           <button
@@ -1177,9 +1389,9 @@ function DesignHoldingsTable({
   return (
     <section className="@container rounded-sm border border-border bg-surface">
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">Holdings</h3>
+        <h3 className="text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">Holdings</h3>
         {onShowRevokedChange ? (
-          <label className="flex cursor-pointer items-center gap-2 text-xs text-text-muted">
+          <label className="flex cursor-pointer items-center gap-2 text-explanation text-text-muted">
             <input
               type="checkbox"
               checked={showRevoked}
@@ -1189,19 +1401,19 @@ function DesignHoldingsTable({
           </label>
         ) : null}
         {sortedRows.length > 0 ? (
-          <p aria-hidden="true" className="w-full text-caption text-text-muted @3xl:hidden">
+          <p aria-hidden="true" className="w-full text-explanation text-text-muted @3xl:hidden">
             Scroll for more columns →
           </p>
         ) : null}
       </div>
 
       {sortedRows.length === 0 ? (
-        <p className="px-4 py-6 text-sm text-text-muted">
+        <p className="px-4 py-6 text-small text-text-muted">
           No holdings to display.
         </p>
       ) : (
         <ResponsiveTable label="Holdings">
-        <table className="w-full text-sm">
+        <table className="w-full text-small">
           <thead>
             <tr className="border-b border-border text-left text-micro uppercase tracking-wider text-text-muted">
               <th className="w-3 px-2 py-2">
@@ -1317,7 +1529,7 @@ function DesignHoldingsTable({
                         ) : null}
                       </div>
                     </td>
-                    <td className="px-4 py-2 text-xs text-text-secondary">
+                    <td className="px-4 py-2 text-small text-text-secondary">
                       {venueLabel(row.venue)} · {row.symbol}
                     </td>
                     <td className={numericCell}>{formatPercent(row.weight, 2, { signed: false })}</td>
@@ -1400,7 +1612,7 @@ function DesignHoldingsTable({
       )}
 
       {!showRevoked && hiddenCount > 0 && onShowRevokedChange ? (
-        <p className="px-4 py-2 text-xs text-text-muted">
+        <p className="px-4 py-2 text-explanation text-text-muted">
           {hiddenCount} {hiddenCount === 1 ? "holding" : "holdings"} hidden from{" "}
           {UNTRUSTED_KEY_SET_NOUN} ·{" "}
           <button

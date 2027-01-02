@@ -123,6 +123,9 @@ describe("bookGlanceFigures", () => {
         sharpeState: "null",
         sharpeRecord: null,
         maxDd12m: null,
+        maxDdWholeRecord: false,
+        lastDay: null,
+        seriesStartDay: null,
         seriesEndDay: null,
       });
     }

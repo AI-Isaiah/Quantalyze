@@ -64,7 +64,7 @@ function UsagePanel({
   children: ReactNode;
 }) {
   return (
-    <DataPanel title={title} headingLevel={2} note={hasRows ? error : undefined} flush={hasRows}>
+    <DataPanel title={title} headingLevel={2} section note={hasRows ? error : undefined} flush={hasRows}>
       {hasRows ? (
         <ResponsiveTable label={title}>{children}</ResponsiveTable>
       ) : (
@@ -133,7 +133,7 @@ export default async function AdminUsagePage() {
 
       {/* Not connected, or down: one reason, not the same sentence in three boxes. */}
       {nothingToShow ? (
-        <DataPanel title="No usage figures" headingLevel={2}>
+        <DataPanel title="No usage figures" headingLevel={2} section>
           <p className="text-small text-text-secondary">
             {funnel.error}. Daily activity, panel views and sessions appear here once PostHog answers.
           </p>
@@ -146,7 +146,7 @@ export default async function AdminUsagePage() {
             empty="No usage events yet."
             hasRows={funnel.rows.length > 0}
           >
-            <Table aria-label="Usage per day">
+            <Table aria-label="Usage per day" className="text-small">
               <TableHead>
                 <tr>
                   <TableHeaderCell>Day</TableHeaderCell>
@@ -178,7 +178,7 @@ export default async function AdminUsagePage() {
             empty="No panel views yet."
             hasRows={widgets.rows.length > 0}
           >
-            <Table aria-label="Views per panel">
+            <Table aria-label="Views per panel" className="text-small">
               <TableHead>
                 <tr>
                   <TableHeaderCell>Panel</TableHeaderCell>
@@ -204,7 +204,7 @@ export default async function AdminUsagePage() {
             empty="No sessions yet."
             hasRows={heatmapRows.length > 0}
           >
-            <Table aria-label="Sessions per allocator and day">
+            <Table aria-label="Sessions per allocator and day" className="text-small">
               <TableHead>
                 <tr>
                   <TableHeaderCell>Allocator</TableHeaderCell>

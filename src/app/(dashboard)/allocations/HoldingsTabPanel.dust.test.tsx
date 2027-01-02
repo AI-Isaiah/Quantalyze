@@ -146,6 +146,10 @@ describe("dust is hidden by default behind one control", () => {
     expect(button.getAttribute("aria-expanded")).toBe("false");
     expect(button.getAttribute("aria-controls")).toBe("positions-spot positions-derivatives");
     expect(screen.getByText(DUST_RULE_CAPTION)).toBeTruthy();
+    // On a phone the rule waits for the tap that shows the positions.
+    expect(screen.getByText(DUST_RULE_CAPTION)).toHaveClass("max-sm:hidden");
+    fireEvent.click(button);
+    expect(screen.getByText(DUST_RULE_CAPTION)).not.toHaveClass("max-sm:hidden");
   });
 
   it("shows them in their normal sort position, announces it, and hides again on a second press", () => {

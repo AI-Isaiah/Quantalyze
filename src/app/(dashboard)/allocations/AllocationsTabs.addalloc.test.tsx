@@ -1,27 +1,15 @@
 /**
- * Phase 198 D-03 — the header "+ Allocation" opens the allocator's own flow on
- * EVERY tab (AllocationsTabs.tsx).
- *
- * WHY this file exists: Phase 116 gave the header button three jobs (open the
- * manager's wizard on Overview and Holdings, open the composer's picker on
- * Scenario, open the wizard again on the rollback path). D-03 replaced all of
- * them with one: an allocator picks a strategy and enters an amount in
- * AddAllocationFlow, and never lands in the manager's strategy wizard from
- * their own header. This pins that wiring:
- *   - the label and accessible name are the same on every tab, Scenario and the
- *     rollback (isUiV2 === false) surface included;
- *   - the click mounts the flow (open, no deep link) and never WizardClient,
+ * Phase 198 D-03, changed by the approved Overview of 2026-12-30: the allocator's own
+ * add-allocation flow opens from the menu ("Add allocation", `/allocations?add=`) on every
+ * tab, and the page head offers "Connect another account" in its place. This pins:
+ *   - the menu entry opens the flow with no deep link and never the manager's WizardClient,
  *     which this file mocks to a sentinel so ANY path into it is caught;
- *   - the flow gets the held set (Holdings plus allocated outcomes), Book
- *     equity and the stale flag from the payload;
- *   - close and success return focus to the header button, and success is
- *     announced through the page's polite live region and refreshes the
- *     payload exactly once;
- *   - the flow's callbacks keep one identity across a parent re-render (the 30s
- *     Overview poll), or the flow's open effect would steal focus from a typing
- *     allocator;
- *   - the composer on Scenario gets no host Browse seam, so its own
- *     "Browse strategies" stays the way to add a strategy to a model.
+ *   - the flow gets the held set, AUM and the stale flag from the payload;
+ *   - focus returns to what opened the flow, and success is announced through the page's
+ *     polite live region and refreshes the payload exactly once;
+ *   - the flow's callbacks keep one identity across a parent re-render (the 30s Overview
+ *     poll), or the flow's open effect would steal focus from a typing allocator;
+ *   - the composer on Scenario gets no host Browse seam.
  *
  * The flow, the composer and the WizardClient are mocked: this asserts the
  * WIRING without pulling the real surfaces into jsdom. Harness idiom copied from
@@ -288,13 +276,11 @@ function setSearchParams(query: string): void {
   );
 }
 
-const ADD_NAME = /Add allocation — pick a strategy and enter an amount/i;
-
 // ---------------------------------------------------------------------------
 // Test suite
 // ---------------------------------------------------------------------------
 
-describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on every tab (Phase 198 D-03)", () => {
+describe("AllocationsTabs — the menu's Add allocation opens the allocator flow on every tab", () => {
   beforeEach(() => {
     lsStore.clear();
     mockReplace.mockReset();
@@ -314,69 +300,56 @@ describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on 
     } as unknown as ReturnType<typeof useRouter>);
   });
 
-  // Each surface the button lives on, as [name, query, body to wait for, flag].
-  const SURFACES: ReadonlyArray<{
-    name: string;
-    query: string;
-    body: string;
-    rollback: boolean;
-  }> = [
+  /** The menu's "Add allocation" entry: a link to `/allocations?add=`, focused as it is pressed. */
+  function openFromMenu(tab = "") {
+    const link = document.createElement("a");
+    link.href = "/allocations?add=";
+    document.body.append(link);
+    link.focus();
+    setSearchParams(`${tab}${tab && "&"}add=`);
+    const view = render(<AllocationsTabs {...STUB_PROPS} />);
+    return { link, ...view };
+  }
+
+  const SURFACES = [
     { name: "Overview", query: "", body: "overview-v2", rollback: false },
-    {
-      name: "Holdings",
-      query: "tab=holdings",
-      body: "holdings-body",
-      rollback: false,
-    },
-    {
-      name: "Scenario",
-      query: "tab=scenario",
-      body: "scenario-composer-body",
-      rollback: false,
-    },
-    {
-      name: "Scenario rollback (isUiV2 false)",
-      query: "tab=scenario",
-      body: "scenario-stub-body",
-      rollback: true,
-    },
+    { name: "Holdings", query: "tab=holdings", body: "holdings-body", rollback: false },
+    { name: "Scenario", query: "tab=scenario", body: "scenario-composer-body", rollback: false },
+    { name: "Scenario rollback (isUiV2 false)", query: "tab=scenario", body: "scenario-stub-body", rollback: true },
   ];
 
-  for (const surface of SURFACES) {
-    it(`T_ADDALLOC_1 ${surface.name}: label '+ Allocation', allocator accessible name, click opens the flow, never the manager wizard, no navigation`, async () => {
-      // WHY (D-03): an allocator must never be dropped into the manager's
-      // strategy wizard from their own header, on any tab or on the rollback
-      // path. The WizardClient sentinel is the proof of absence.
-      if (surface.rollback) lsStore.set("allocations.ui_v2", "false");
-      setSearchParams(surface.query);
-      render(<AllocationsTabs {...STUB_PROPS} />);
-      await screen.findByTestId(surface.body);
-
-      const btn = screen.getByRole("button", { name: ADD_NAME });
-      expect(btn).toHaveTextContent("+ Allocation");
-      // The retired per-tab labels are gone, so Scenario reads the same.
-      expect(screen.queryByRole("button", { name: /Add strategy/i })).toBeNull();
-      expect(screen.queryByRole("dialog", { name: "Add allocation" })).toBeNull();
-
-      fireEvent.click(btn);
-
-      expect(
-        screen.getByRole("dialog", { name: "Add allocation" }),
-      ).toBeInTheDocument();
-      expect(harness.flowProps?.open).toBe(true);
+  it.each(SURFACES)(
+    "T_ADDALLOC_1 $name: the menu entry opens the allocator's flow, never the manager wizard",
+    async ({ query, body, rollback }) => {
+      // WHY (D-03): an allocator must never be dropped into the manager's strategy wizard, on
+      // any tab or on the rollback path. The WizardClient sentinel is the proof of absence.
+      if (rollback) lsStore.set("allocations.ui_v2", "false");
+      openFromMenu(query);
+      await screen.findByTestId(body);
+      expect(screen.getByRole("dialog", { name: "Add allocation" })).toBeInTheDocument();
       expect(harness.flowProps?.deepLink).toBeNull();
       expect(screen.queryByTestId("wizard-client-sentinel")).toBeNull();
       expect(mockPush).not.toHaveBeenCalled();
       expect(mockReplace).not.toHaveBeenCalled();
-    });
-  }
+    },
+  );
 
-  it("T_ADDALLOC_2 the accessible name never mentions the Scenario tab", () => {
-    setSearchParams("");
-    render(<AllocationsTabs {...STUB_PROPS} />);
-    const btn = screen.getByRole("button", { name: ADD_NAME });
-    expect(btn.getAttribute("aria-label")).not.toContain("Scenario tab");
-  });
+  it.each(SURFACES)(
+    "T_ADDALLOC_2 $name: the head offers to connect another account, once one is connected",
+    async ({ query, body, rollback }) => {
+      if (rollback) lsStore.set("allocations.ui_v2", "false");
+      setSearchParams(query);
+      const { rerender } = render(<AllocationsTabs {...STUB_PROPS} />);
+      await screen.findByTestId(body);
+      expect(screen.getByRole("link", { name: "Connect another account" })).toHaveAttribute(
+        "href",
+        "/profile?tab=exchanges",
+      );
+      expect(screen.queryByRole("button", { name: /allocation/i })).toBeNull();
+      rerender(<AllocationsTabs {...STUB_PROPS} apiKeysCount={0} />);
+      expect(screen.queryByRole("link", { name: "Connect another account" })).toBeNull();
+    },
+  );
 
   it("T_ADDALLOC_3 the flow gets the held set (Holdings plus allocated outcomes), the AUM (the curve's last point, never the holdings sum) and the stale flag from the payload", () => {
     // WHY: the commit route has no per-strategy uniqueness, so the held set is
@@ -430,29 +403,38 @@ describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on 
     expect(harness.flowProps!.aumUsd).toBeNull();
   });
 
-  it("T_ADDALLOC_4 focus return: closing the header-opened flow returns focus to the header button", () => {
-    setSearchParams("");
-    render(<AllocationsTabs {...STUB_PROPS} />);
-
-    const btn = screen.getByRole("button", { name: ADD_NAME });
-    fireEvent.click(btn);
+  it("T_ADDALLOC_4 closing the flow returns focus to the menu entry that opened it", () => {
+    const { link } = openFromMenu();
+    screen.getByTestId("flow-invoke-close").focus();
     fireEvent.click(screen.getByTestId("flow-invoke-close"));
 
     expect(screen.queryByRole("dialog", { name: "Add allocation" })).toBeNull();
-    expect(document.activeElement).toBe(btn);
+    expect(document.activeElement).toBe(link);
     // A plain close records nothing, so it neither refreshes nor announces.
     expect(mockRefresh).not.toHaveBeenCalled();
+    link.remove();
+  });
+
+  it("T_ADDALLOC_4b with the opener gone (a closed phone menu, a deep link) focus goes to the page title", () => {
+    const { link } = openFromMenu();
+    link.remove();
+    fireEvent.click(screen.getByTestId("flow-invoke-close"));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "My allocation" }));
+  });
+
+  it("T_ADDALLOC_4c a deep link opens with nothing focused: after a save that dropped focus, it goes to the title", () => {
+    setSearchParams("add=");
+    render(<AllocationsTabs {...STUB_PROPS} />);
+    expect(document.activeElement).toBe(document.body);
+    fireEvent.click(screen.getByTestId("flow-invoke-recorded"));
+    expect(document.activeElement).toBe(screen.getByRole("heading", { name: "My allocation" }));
   });
 
   it("T_ADDALLOC_5 recorded: the success line is announced in the live region, the payload refreshes exactly once, focus returns once the flow closes", async () => {
     // WHY: the flow's own success line says where the allocation landed, and the
     // host owns the page's one polite live region and the refresh that makes the
     // new row appear without waiting for the 30s poll.
-    setSearchParams("");
-    render(<AllocationsTabs {...STUB_PROPS} />);
-
-    const btn = screen.getByRole("button", { name: ADD_NAME });
-    fireEvent.click(btn);
+    const { link } = openFromMenu();
     fireEvent.click(screen.getByTestId("flow-invoke-recorded"));
     // The microtask-clear idiom commits "" first, then the message.
     await act(async () => {
@@ -464,7 +446,8 @@ describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on 
     );
     expect(mockRefresh).toHaveBeenCalledTimes(1);
     expect(screen.queryByRole("dialog", { name: "Add allocation" })).toBeNull();
-    expect(document.activeElement).toBe(btn);
+    expect(document.activeElement).toBe(link);
+    link.remove();
   });
 
   it("T_ADDALLOC_5b a throwing router.refresh is caught and breadcrumbed, and the announcement still lands", async () => {
@@ -474,10 +457,7 @@ describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on 
     mockRefresh.mockImplementation(() => {
       throw new Error("simulated route-handler 5xx");
     });
-    setSearchParams("");
-    render(<AllocationsTabs {...STUB_PROPS} />);
-
-    fireEvent.click(screen.getByRole("button", { name: ADD_NAME }));
+    openFromMenu();
     expect(() =>
       fireEvent.click(screen.getByTestId("flow-invoke-recorded")),
     ).not.toThrow();
@@ -502,10 +482,7 @@ describe("AllocationsTabs — header '+ Allocation' opens the allocator flow on 
     // and pulls focus into the panel, so a NEW onClose identity on each poll
     // would yank focus from the amount the allocator is typing. useCallback pins
     // the identities; this fails (identities differ) if either is unwrapped.
-    setSearchParams("");
-    const { rerender } = render(<AllocationsTabs {...STUB_PROPS} />);
-
-    fireEvent.click(screen.getByRole("button", { name: ADD_NAME }));
+    const { rerender } = openFromMenu();
     const closeBefore = harness.onClose.at(-1);
     const recordedBefore = harness.onRecorded.at(-1);
     expect(closeBefore).toBeTypeOf("function");

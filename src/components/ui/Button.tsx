@@ -9,7 +9,7 @@ type Size = "sm" | "md" | "lg";
 const variantStyles: Record<Variant, string> = {
   primary: "bg-accent text-white hover:bg-accent-hover",
   secondary:
-    "bg-surface text-text-primary border border-border hover:bg-page",
+    "bg-surface text-text-primary border border-field hover:bg-page",
   ghost: "text-text-secondary hover:bg-page",
   danger: "bg-negative text-white hover:brightness-90",
 };

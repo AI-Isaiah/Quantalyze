@@ -1550,7 +1550,7 @@ export function StrategyTable({
               className="@container"
               scrollRef={scrollContainerRef}
             >
-              <table className="w-full text-body">
+              <table className="w-full text-small">
                 <thead>
                   <tr className="border-b border-border">
                     {/* Phase 197 / ROUTE-05 (D-04) - the leading select column, only when
@@ -2315,7 +2315,7 @@ export function StrategyTable({
                           <td colSpan={emptyRowColSpan} className="p-0">
                             <div
                               data-testid="strategy-row-footer"
-                              className="sticky left-0 w-[100cqw] space-y-2 pb-3 pl-4 pr-12 @3xl:pl-[calc(var(--pin-strategy-left)+1rem)] overflow-visible text-caption"
+                              className="sticky left-0 w-[100cqw] space-y-2 pb-3 pl-4 pr-12 @3xl:pl-[calc(var(--pin-strategy-left)+1rem)] overflow-visible text-explanation"
                             >
                               {rowNote}
                             </div>
@@ -2618,9 +2618,12 @@ export function StrategyTable({
                     />
                   ))}
                 </ul>
-                <p className="border-t border-border px-4 py-2 text-caption text-text-muted">
-                  Return, Max DD and the annualized figures (Sharpe, Sortino, CAGR, volatility) cover
-                  the full record.{showAum && " AUM is stated by the manager."}
+                <p className="border-t border-border px-4 py-2 text-explanation text-text-muted">
+                  <span className={showAum ? "max-sm:hidden" : undefined}>
+                    Return, Max DD and the annualized figures (Sharpe, Sortino, CAGR, volatility) cover
+                    the full record.
+                  </span>
+                  {showAum && " AUM is stated by the manager."}
                 </p>
               </>
             )}

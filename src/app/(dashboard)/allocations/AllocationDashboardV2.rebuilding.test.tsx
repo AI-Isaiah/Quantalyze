@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, screen } from "@testing-library/react";
+import { renderWithFactsheet as render } from "./render-with-factsheet.test-utils";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
@@ -14,8 +15,7 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // `equityHistoryState === "rebuilding"` the Overview must show NONE of it: no
 // curve, no factsheet KPI built from the curve, and not the warm-up copy (which
 // would promise panels once enough days of history are available — a wrong
-// reason, since the history is withheld, not short). Holdings-backed chrome
-// (InsightStrip) stays. Phase 167.1.2 D-15 (2026-09-27) supersedes IN-01
+// reason, since the history is withheld, not short). Phase 167.1.2 D-15 (2026-09-27) supersedes IN-01
 // (2026-09-25): the copy is chosen by state, never by a snapshot count, so a
 // brand-new book under "rebuilding" gets the panel and its reason too. The
 // warm-up note renders only in the "ready" branch, where more days do build
@@ -40,9 +40,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // The glance reads the payload too (293 PERF-01), so the stub is an empty one.
 const buildPayloadSpy = vi.fn((..._args: unknown[]) => ({ dates: [], strategyMetrics: {} }));
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -199,7 +196,7 @@ describe("AllocationDashboardV2 — 167.1.2 D-02 rebuilding state", () => {
     buildPayloadSpy.mockClear();
   });
 
-  it("rebuilding: the missing-data section renders under the glance; no curve, no factsheet, no warm-up copy, no Sharpe; InsightStrip stays", () => {
+  it("rebuilding: the missing-data section renders under the glance; no curve, no factsheet, no warm-up copy, no Sharpe", () => {
     render(
       <AllocationDashboardV2 {...baseProps} equityHistoryState="rebuilding" />,
     );
@@ -220,8 +217,6 @@ describe("AllocationDashboardV2 — 167.1.2 D-02 rebuilding state", () => {
     expect(screen.queryByText("Factsheet Sharpe")).toBeNull();
     // No KPI is even computed from a curve while rebuilding.
     expect(buildPayloadSpy).not.toHaveBeenCalled();
-
-    expect(screen.getByTestId("mock-insight-strip")).toBeInTheDocument();
   });
 
   // Phase 201 plan 12 (D-06): the Mandate heading on the full Overview is a registered term too.
@@ -229,8 +224,8 @@ describe("AllocationDashboardV2 — 167.1.2 D-02 rebuilding state", () => {
     render(
       <AllocationDashboardV2 {...baseProps} equityHistoryState="rebuilding" />,
     );
-    const heading = screen.getByRole("heading", { name: "Mandate" });
-    expect(heading.querySelector('[data-term="mandate"]')?.textContent).toBe("Mandate");
+    const heading = screen.getByRole("heading", { name: "Your mandate" });
+    expect(heading.querySelector('[data-term="mandate"]')?.textContent).toBe("mandate");
   });
 
   it("a payload WITHOUT equityHistoryState is treated as rebuilding (fail-closed)", () => {
@@ -571,7 +566,7 @@ describe("AllocationDashboardV2 — 167.1.2 D-02 rebuilding state", () => {
   // D-01, the point of the phase: a payload with a keyDataGaps entry names the
   // key, the days and the action. The key is labelled through the one key-label
   // rule.
-  it("a keyDataGaps entry for K1 prints K1's named line with its range, directly after the glance and before InsightStrip", () => {
+  it("a keyDataGaps entry for K1 prints K1's named line with its range, directly after the glance", () => {
     render(
       <AllocationDashboardV2
         {...baseProps}
@@ -597,12 +592,10 @@ describe("AllocationDashboardV2 — 167.1.2 D-02 rebuilding state", () => {
     // One fact, one sentence: the gap line replaces the unnamed fallback.
     expect(section.textContent).not.toContain("One of your keys");
 
-    const glance = screen.getByRole("region", { name: "Allocation at a glance" });
-    const insight = screen.getByTestId("mock-insight-strip");
+    const glance = screen.getByRole("region", { name: /^(As of|Your allocation)/ });
     const after = (a: Node, b: Node) =>
       Boolean(a.compareDocumentPosition(b) & Node.DOCUMENT_POSITION_FOLLOWING);
     expect(after(glance, section)).toBe(true);
-    expect(after(section, insight)).toBe(true);
     expect(glance.nextElementSibling).toBe(section);
 
     // 198-14 SFH-01: the history is rebuilding, so the glance is
@@ -628,7 +621,7 @@ describe("AllocationDashboardV2 — 167.1.2 D-02 rebuilding state", () => {
       const section = screen.getByTestId("overview-missing-data");
       expect(section.querySelectorAll("p").length).toBeGreaterThanOrEqual(2);
       const glanceText = screen.getByRole("region", {
-        name: "Allocation at a glance",
+        name: /^(As of|Your allocation)/,
       }).textContent;
       // The history is rebuilding, so each dash cell points at the note that exists.
       expect(glanceText).toContain(NO_LIVE_FIGURES_POINTER);

@@ -1,8 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
+import { renderWithFactsheet as render } from "./render-with-factsheet.test-utils";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
-import { bookPeriodReturn } from "./lib/book-period-return";
+import { bookPeriodCurve, bookPeriodReturn } from "./lib/book-period-return";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
 import type { DailyReturn, FactsheetPayload } from "@/lib/factsheet/types";
@@ -22,7 +23,6 @@ vi.mock("next/navigation", () => ({
   usePathname: () => "/allocations",
   useSearchParams: () => new URLSearchParams(),
 }));
-vi.mock("@/components/portfolio/InsightStrip", () => ({ InsightStrip: () => null }));
 vi.mock("./components/AlertBanner", () => ({ AlertBanner: () => null }));
 // A label names a year once it is over (`endedYear`), so the clock stands still inside the fixtures' year.
 beforeEach(() => {
@@ -121,10 +121,15 @@ function build(returns: DailyReturn[]): FactsheetPayload {
   return payload;
 }
 
-/** What the chart's header prints for `period`, without the period's own label. */
-function chipFor(period: string): string {
-  fireEvent.click(screen.getByRole("tab", { name: period }));
-  return (screen.getByLabelText(`Return over ${period}`).textContent ?? "").replace(period, "");
+const tab = (period: string) => screen.getByRole("tab", { name: new RegExp(`^${period}`) });
+
+/** What `period`'s button prints. */
+const buttonFor = (period: string) => (tab(period).textContent ?? "").replace(period, "");
+
+/** What stands at the end of the drawn curve once `period` is chosen. */
+function curveEndFor(period: string): string {
+  fireEvent.click(tab(period));
+  return screen.getByTestId("equity-chart-end").textContent ?? "";
 }
 
 /** The value of the factsheet rail's row labelled `label`. */
@@ -148,45 +153,137 @@ describe("the return beside the equity curve ignores deposits and withdrawals", 
     }
   });
 
-  it("each period prints the compounded daily returns, and the digits the factsheet prints for that period", () => {
+  it("each button prints the compounded daily returns, and the curve ends on the same figure", () => {
     render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
     // The windows' first days: the day after the last day minus 30, 91, 182 and 365 days.
-    expect(chipFor("1M")).toBe(print(byHand(RETURNS, "2026-11-21"), 2));
-    expect(chipFor("3M")).toBe(print(byHand(RETURNS, "2026-09-21"), 2));
-    expect(chipFor("6M")).toBe(print(byHand(RETURNS, "2026-06-22"), 2));
-    expect(chipFor("1Y")).toBe(print(byHand(RETURNS, "2025-12-21"), 2));
-    expect(chipFor("YTD")).toBe(print(byHand(RETURNS, "2026-01-01"), 2));
-    expect(chipFor("ALL")).toBe(print(byHand(RETURNS, "2025-06-01"), 2));
-
-    expect(chipFor("3M")).toBe(railValue("3 Month"));
-    expect(chipFor("6M")).toBe(railValue("6 Month"));
-    expect(chipFor("1Y")).toBe(railValue("1 Year"));
-    expect(chipFor("YTD")).toBe(railValue("Year-to-date"));
-    expect(chipFor("ALL")).toBe(railValue("Since Inception"));
+    for (const [period, from] of [
+      ["1M", "2026-11-21"],
+      ["3M", "2026-09-21"],
+      ["6M", "2026-06-22"],
+      ["1Y", "2025-12-21"],
+      ["YTD", "2026-01-01"],
+      ["All", "2025-06-01"],
+    ]) {
+      const expected = print(byHand(RETURNS, from), 1);
+      expect(buttonFor(period), period).toBe(expected);
+      expect(curveEndFor(period), period).toBe(expected);
+    }
   });
 
-  it("YTD agrees with the YTD TWR in the glance above it", () => {
-    render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
-    const ytd = byHand(RETURNS, "2026-01-01");
-    expect(screen.getByTestId("glance-ytd").textContent).toContain(print(ytd, 1));
-    expect(chipFor("YTD")).toBe(print(ytd, 2));
+  it("it opens on the year, and the year is one figure in the panel, the button, the curve's end and the table's total", () => {
+    const props = dashboard(RETURNS);
+    render(
+      <AllocationDashboardV2
+        {...props}
+        keyTerminals={[{ apiKeyId: "key-okx", levelUsd: 1, pricedThrough: LAST, readingDay: LAST, basis: "account_equity" }] as never}
+      />,
+    );
+    const ytd = print(byHand(RETURNS, "2026-01-01"), 1);
+    expect(tab("YTD")).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByTestId("glance-ytd").textContent).toBe(ytd);
+    expect(buttonFor("YTD")).toBe(ytd);
+    expect(screen.getByTestId("equity-chart-end").textContent).toBe(ytd);
+    expect(
+      screen.getByTestId("aum-total-row").querySelector('[data-testid="aum-return-ytd"]')?.textContent,
+    ).toBe(ytd);
+    expect(railValue("Year-to-date")).toBe(print(byHand(RETURNS, "2026-01-01"), 2));
+    expect(screen.getByTestId("equity-curve-range").textContent).toBe(
+      "Jan\u00a01,\u00a02026 \u2013 Dec\u00a020,\u00a02026",
+    );
   });
 
-  it("the custom picker's default range is the whole curve, so it prints what ALL prints", () => {
-    render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
-    fireEvent.click(screen.getByRole("tab", { name: "CUSTOM" }));
-    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
-    const chip = (screen.getByLabelText("Return over CUSTOM").textContent ?? "").replace("CUSTOM", "");
-    expect(chip).toBe(print(byHand(RETURNS, "2025-06-01"), 2));
-  });
-
-  it("a record that starts after the period does: a dash with its reason, never a part-period figure", () => {
+  it("a record that does not cover the year opens on all of it, and the year is a dash with its reason", () => {
     const short = series("2026-09-15");
     render(<AllocationDashboardV2 {...dashboard(short)} />);
-    expect(chipFor("YTD")).toBe(`—${NO_PERIOD_RETURN}`);
-    expect(chipFor("6M")).toBe(`—${NO_PERIOD_RETURN}`);
-    expect(chipFor("3M")).toBe(print(byHand(short, "2026-09-21"), 2));
-    expect(chipFor("ALL")).toBe(print(byHand(short, "2026-09-15"), 2));
+    expect(tab("All")).toHaveAttribute("aria-selected", "true");
+    expect(buttonFor("YTD")).toBe(`—${NO_PERIOD_RETURN}`);
+    expect(buttonFor("6M")).toBe(`—${NO_PERIOD_RETURN}`);
+    expect(buttonFor("3M")).toBe(print(byHand(short, "2026-09-21"), 1));
+    expect(buttonFor("All")).toBe(print(byHand(short, "2026-09-15"), 1));
+    // Chosen anyway, the curve shows what there is and claims no figure for the year.
+    fireEvent.click(tab("YTD"));
+    expect(screen.queryByTestId("equity-chart-end")).toBeNull();
+    expect(screen.getByTestId("equity-curve-range").textContent).toContain("Sep\u00a015,\u00a02026");
+  });
+
+  it("the custom picker's default range is the whole curve, so it prints what All prints", () => {
+    render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
+    expect(buttonFor("Custom")).toBe("dates");
+    fireEvent.click(tab("Custom"));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(buttonFor("Custom")).toBe(print(byHand(RETURNS, "2025-06-01"), 1));
+    expect(screen.getByTestId("equity-chart-end").textContent).toBe(buttonFor("All"));
+  });
+
+  it("a book that compounded to six digits keeps an axis one can read, and no label touches the end value", () => {
+    const steep = RETURNS.map((r) => ({ ...r, value: r.value + 0.02 }));
+    render(<AllocationDashboardV2 {...dashboard(steep)} />);
+    const end = screen.getByTestId("equity-chart-end");
+    const axis = [...end.closest("svg")!.querySelectorAll("text")].filter((t) => t.getAttribute("x") === end.getAttribute("x"));
+    expect(end.textContent).toMatch(/^\+\d{6}/);
+    const ys = axis.map((t) => Number(t.getAttribute("y"))).sort((a, b) => a - b);
+    expect(ys.length).toBeGreaterThan(3);
+    for (let i = 1; i < ys.length; i++) expect(ys[i] - ys[i - 1]).toBeGreaterThanOrEqual(12);
+  });
+
+  it("opens without Bitcoin, and draws it only when asked", () => {
+    const prices = levels(RETURNS).map((p) => ({ date: p.date, close: p.value }));
+    render(<AllocationDashboardV2 {...dashboard(RETURNS)} btcBenchmarkPrices={{ prices, through: LAST, dropped: [] }} />);
+    const chart = within(screen.getByTestId("overview-equity-curve"));
+    expect(chart.queryByText("BTC")).toBeNull();
+    fireEvent.click(chart.getByRole("checkbox", { name: "Compare with BTC" }));
+    expect(chart.getByText("BTC")).toBeInTheDocument();
+  });
+
+  it("says so when the BTC prices cannot be read, and takes the BTC legend away with them", () => {
+    const prices = levels(RETURNS).map((p) => ({ date: p.date, close: p.value }));
+    const { rerender } = render(
+      <AllocationDashboardV2 {...dashboard(RETURNS)} btcBenchmarkPrices={{ prices, through: LAST, dropped: [] }} />,
+    );
+    fireEvent.click(screen.getByRole("checkbox", { name: "Compare with BTC" }));
+    rerender(<AllocationDashboardV2 {...dashboard(RETURNS)} btcBenchmarkPrices={{ unavailable: true }} />);
+    const chart = within(screen.getByTestId("overview-equity-curve"));
+    expect(chart.queryByRole("checkbox")).toBeNull();
+    expect(chart.queryByText("BTC")).toBeNull();
+    expect(chart.getByText("No BTC prices to compare with right now.")).toBeInTheDocument();
+  });
+
+  it("a chosen range without a return day says that, never that the data is still warming up", () => {
+    // On New Year's Day the year to date holds one day, and the record ends before it.
+    vi.setSystemTime(new Date("2027-01-01T12:00:00Z"));
+    render(<AllocationDashboardV2 {...dashboard(RETURNS)} />);
+    fireEvent.click(tab("Custom"));
+    fireEvent.click(screen.getByRole("button", { name: "Year to date" }));
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByText("No return days in this range.")).toBeInTheDocument();
+    expect(screen.queryByText("Equity data warming up")).toBeNull();
+    expect(buttonFor("Custom")).toBe(`—${NO_PERIOD_RETURN}`);
+  });
+});
+
+describe("bookPeriodCurve", () => {
+  const RETURNS = series("2025-06-01");
+  const payload = build(RETURNS);
+
+  it.each(["1M", "3M", "6M", "YTD", "1Y", "ALL"] as const)("%s ends exactly on that period's return", (period) => {
+    const curve = bookPeriodCurve(payload, period, null);
+    expect(curve[0].value).toBe(1);
+    expect(curve[curve.length - 1].value - 1).toBeCloseTo(bookPeriodReturn(payload, period, null)!, 12);
+  });
+
+  it("starts at zero on the day before the period, so the first day's own return is on the curve", () => {
+    const curve = bookPeriodCurve(payload, "YTD", null);
+    expect(curve[0].date).toBe("2025-12-31");
+    expect(curve[1]).toEqual({ date: "2026-01-01", value: 1 + RETURNS.find((r) => r.date === "2026-01-01")!.value });
+  });
+
+  it("a custom range holds both of its end days; no payload and a range outside the record draw nothing", () => {
+    const range = { start: "2026-11-01", end: "2026-11-30" };
+    const curve = bookPeriodCurve(payload, "CUSTOM", range);
+    expect([curve[0].date, curve[curve.length - 1].date]).toEqual(["2026-10-31", "2026-11-30"]);
+    expect(curve[curve.length - 1].value - 1).toBeCloseTo(byHand(RETURNS, range.start, range.end), 12);
+    expect(bookPeriodCurve(null, "ALL", null)).toEqual([]);
+    expect(bookPeriodCurve(payload, "CUSTOM", { start: "2027-01-01", end: "2027-01-31" })).toEqual([]);
   });
 });
 

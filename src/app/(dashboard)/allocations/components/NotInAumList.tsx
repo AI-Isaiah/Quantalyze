@@ -18,11 +18,12 @@ import {
   type DegradeSegment,
 } from "@/lib/degrade-warnings";
 import type { FailingKeyExit, UnpricedNativeAccount } from "@/lib/queries";
+import { cn } from "@/lib/utils";
 
 /**
  * Phase 289 plan 08 (BAUM-03, EXPO-02; 288 S3 "Not in AUM"). Every key the allocation does not
  * count, named once with its reason, directly under S2 (or under the missing-data message when
- * S2 is not rendered), always expanded. One muted `<p>` per key, ordered by key label, each a
+ * S2 is not rendered). One muted `<p>` per key, ordered by key label, each a
  * degrade-registry entry through `DegradeLine`. Static at first render, so it is not
  * `role="status"`. When no key is out of AUM it renders nothing: no eyebrow, no empty shell.
  *
@@ -417,25 +418,44 @@ function dustLine(label: string): { id: DegradeId; segments: DegradeSegment[] } 
   };
 }
 
-export function NotInAumList(props: NotInAumInput) {
-  const lines = notInAumLines(props);
+/**
+ * Design build step 6: one line under the "AUM by strategy" rows, in the same box. Several
+ * accounts fold into one line; `ownBox` is for the state without that table, where the reasons
+ * are all there is to read, so they stand open.
+ */
+export function NotInAumList({ ownBox = false, ...input }: NotInAumInput & { ownBox?: boolean }) {
+  const lines = notInAumLines(input);
   if (lines.length === 0) return null;
+  const sentences = lines.map((line) => (
+    <DegradeLine
+      key={line.apiKeyId}
+      element="p"
+      id={line.id}
+      segments={line.segments}
+      className="max-w-prose"
+    />
+  ));
   return (
-    <section data-testid="aum-not-in-aum" className="mt-6 px-1">
-      <p className="text-micro font-mono font-semibold uppercase tracking-[0.18em] text-text-muted">
-        Not in AUM
-      </p>
-      <div className="mt-2 space-y-2">
-        {lines.map((line) => (
-          <DegradeLine
-            key={line.apiKeyId}
-            element="p"
-            id={line.id}
-            segments={line.segments}
-            className="max-w-prose text-sm text-text-secondary"
-          />
-        ))}
-      </div>
+    <section
+      data-testid="aum-not-in-aum"
+      className={cn(
+        "border-border px-4 py-3 text-explanation text-text-secondary",
+        ownBox ? "mb-3.5 border bg-surface" : "border-t",
+      )}
+    >
+      {lines.length === 1 ? (
+        <div className="flex flex-wrap items-baseline gap-x-3">
+          <p className="text-small font-semibold text-text-primary">Not in AUM</p>
+          {sentences}
+        </div>
+      ) : (
+        <details open={ownBox}>
+          <summary className="cursor-pointer text-small font-semibold text-text-primary">
+            Not in AUM: {lines.length} accounts
+          </summary>
+          <div className="mt-2 space-y-2">{sentences}</div>
+        </details>
+      )}
     </section>
   );
 }

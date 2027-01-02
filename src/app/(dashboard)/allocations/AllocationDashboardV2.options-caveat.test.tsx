@@ -1,6 +1,8 @@
 import { describe, it, expect } from "vitest";
 import { vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { OPTIONS_CASH_NOTE } from "@/app/factsheet/[id]/v2/record-notes";
+import { renderWithFactsheet as render } from "./render-with-factsheet.test-utils";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
@@ -16,9 +18,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // the prop did.
 // ---------------------------------------------------------------------------
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));
@@ -113,6 +112,8 @@ describe("AllocationDashboardV2 - 185 D-04 the options caveat reaches the factsh
   it("optionsCashBasis true: the payload handed to the body carries it", () => {
     render(<AllocationDashboardV2 {...baseProps} optionsCashBasis />);
     expect(screen.getByTestId("fs-options").textContent).toBe("true");
+    // The body is a stand-in here, so this sentence is the page's own: it is there unopened too.
+    expect(screen.getByText(OPTIONS_CASH_NOTE)).toBeInTheDocument();
   });
 
   it("optionsCashBasis false: the payload carries nothing", () => {

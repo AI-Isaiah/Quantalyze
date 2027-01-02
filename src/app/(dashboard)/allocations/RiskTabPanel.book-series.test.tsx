@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, afterEach } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { fireEvent, cleanup, render, screen, within } from "@testing-library/react";
 import type React from "react";
 
 // Keep this line above the panel. Four of the panel's widgets import recharts at once, and in
@@ -117,7 +117,6 @@ describe("RiskTabPanel — decomposition and correlation over the Scenario's per
       ],
       perKeyReturnsByApiKeyId: { [keyA]: perKey(3), [keyB]: perKey(7) },
       contributingApiKeyIds: [keyA, keyB],
-      // The decomposition needs each key's capital level to weigh it.
       keyTerminals: [keyA, keyB].map((apiKeyId) => ({
         apiKeyId,
         levelUsd: 50_000,
@@ -130,6 +129,7 @@ describe("RiskTabPanel — decomposition and correlation over the Scenario's per
 
   it("the correlation matrix names the two keys the way the Scenario does, in full", async () => {
     render(<RiskTabPanel {...twoKeyBook()} />);
+    fireEvent.click(screen.getByRole("button", { name: /More risk figures/ }));
     const matrix = await screen.findByTestId("correlation-matrix");
     const headers = [...matrix.querySelectorAll("thead th[title]")].map((th) =>
       th.getAttribute("title"),
@@ -137,17 +137,5 @@ describe("RiskTabPanel — decomposition and correlation over the Scenario's per
     expect(headers).toEqual(["Binance — Main", "Binance — Hedge"]);
     expect(within(matrix).queryByText("Legacy")).toBeNull();
     expect(matrix.textContent).not.toContain(keyA);
-  });
-
-  it("the risk decomposition has one row per key", async () => {
-    render(<RiskTabPanel {...twoKeyBook()} />);
-    const decomposition = await screen.findByTestId("risk-decomposition");
-    expect(decomposition.querySelectorAll(".recharts-bar-rectangle")).toHaveLength(2);
-    const ticks = [
-      ...decomposition.querySelectorAll(".recharts-cartesian-axis-tick-value"),
-    ].map((t) => t.textContent);
-    expect(ticks).toContain("Binance — Main");
-    expect(ticks).toContain("Binance — Hedge");
-    expect(ticks).not.toContain("Legacy");
   });
 });

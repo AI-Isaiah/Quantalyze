@@ -167,7 +167,6 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
     const [a, b] = out.strategies;
     expect(b.current_weight).toBe(40_000); // no holdings row
     expect(a.current_weight).toBe(60_000);
-    expect(out.capitalWeightsKnown).toBe(true);
   });
 
   it("a key not priced on the latest day has no weight (null), never 0 and never its holdings", () => {
@@ -180,7 +179,6 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
       }),
     );
     expect(out.strategies.map((s) => s.current_weight)).toEqual([60_000, null]);
-    expect(out.capitalWeightsKnown).toBe(true);
   });
 
   it.each([
@@ -189,11 +187,10 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
   ])("capital levels %s: no key has a weight, whatever its holdings say", (_state, keyTerminals) => {
     const out = bookRiskInput(perKeyPayload({ keyTerminals }));
     expect(out.strategies.map((s) => s.current_weight)).toEqual([null, null]);
-    expect(out.capitalWeightsKnown).toBe(false);
   });
 
-  // The matrix covers every key of the allocation that has returns; the split only
-  // those it can weigh. A key in the first set and not the second has a null weight.
+  // The matrix covers every key of the allocation that has returns; one that cannot be
+  // weighed has a null weight.
   describe("with the capital levels known, the allocation decides which keys are in", () => {
     const setOf = (over: Partial<Record<string, unknown>> = {}) =>
       bookRiskInput(
@@ -224,25 +221,16 @@ describe("bookRiskInput — the per-key set the Scenario uses", () => {
       expect(setOf({ keyTerminals: null, apiKeys: oneKey }).soleStrategy).toBe(true);
     });
 
-    it("B and C are listed as left out of the decomposition; D is not", () => {
-      expect(setOf().decompositionExcluded).toEqual({
-        noReturns: ["Binance — B"],
-        notPriced: [{ day: "2027-03-15", labels: ["Binance — C"] }],
-      });
-    });
-
     // A revoked key leaves `allocatorEligibleApiKeyIds` at once and keeps its capital and its
-    // returns until the next recompute: "it has no daily returns yet" would be false.
+    // returns until the next recompute.
     it("a key with capital and returns stays in, whether or not it still contributes to the Scenario", () => {
       const out = setOf({ allocatorEligibleApiKeyIds: ["A", "C", "D"] });
       expect(weights(out)).toEqual({ A: 60_000, C: null, E: 40_000 });
-      expect(out.decompositionExcluded.noReturns).toEqual(["Binance — B"]);
     });
 
-    it("capital levels not known: every contributing key with returns, as before, and nothing listed", () => {
+    it("capital levels not known: every contributing key with returns, as before", () => {
       const out = setOf({ keyTerminals: null });
       expect(Object.keys(weights(out))).toEqual(["A", "C", "D", "E"]);
-      expect(out.decompositionExcluded).toEqual({ noReturns: [], notPriced: [] });
     });
   });
 

@@ -56,10 +56,19 @@ const FORMAT_MID = "Mar\u00a01,\u00a02024";
 const MARKER = '[data-testid="marks-start-marker"]';
 const NOTE = '[data-testid="marks-start-note"]';
 
+/** The part of the factsheet payload the widget draws: the daily returns behind `points`. */
+function payloadOf(points: DailyPoint[]) {
+  return {
+    dates: points.slice(1).map((p) => p.date),
+    strategyReturns: points.slice(1).map((p, i) => p.value / points[i].value - 1),
+    strategyMetrics: {},
+  };
+}
+
 function renderWidget(extra: Record<string, unknown>) {
   return render(
     <EquityChartWidget
-      data={{ equityDailyPoints: makeSeries(N), ...extra } as never}
+      data={{ factsheetPayload: payloadOf(makeSeries(N)), ...extra } as never}
       {...base}
     />,
   );
@@ -67,7 +76,7 @@ function renderWidget(extra: Record<string, unknown>) {
 
 function pickPeriod(name: string) {
   act(() => {
-    fireEvent.click(screen.getByRole("tab", { name }));
+    fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${name}`, "i") }));
   });
 }
 

@@ -133,11 +133,11 @@ function WidgetHeader({ pendingCount }: { pendingCount: number }) {
   return (
     <div className="flex items-start justify-between border-b border-[var(--color-border)] px-4 py-2.5">
       <div>
-        <h3 className="m-0 text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="m-0 text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">
           Replacement outcomes
         </h3>
         <div
-          className="mt-0.5 text-fixed-12"
+          className="mt-0.5 text-explanation max-sm:hidden"
           style={{ color: "var(--color-text-muted)" }}
         >
           Realized delta from reallocations made on a replacement suggestion
@@ -146,7 +146,7 @@ function WidgetHeader({ pendingCount }: { pendingCount: number }) {
       </div>
       <a
         href="/allocations?tab=holdings"
-        className="inline-flex items-center rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
+        className="inline-flex items-center whitespace-nowrap rounded-md border px-3 py-1.5 text-xs font-medium transition-colors"
         style={{
           borderColor: "var(--color-border)",
           color: "var(--color-text-primary)",
@@ -638,7 +638,7 @@ function TimelineRow({
             Designer comp shows $-amount, but allocator AUM isn't wired
             through the payload yet. Showing the honest percent avoids
             fabricating a $-figure from a magic-number proxy. */}
-        <td className="px-4 py-3 text-right font-mono text-fixed-13 tabular-nums">
+        <td className="px-4 py-3 text-right max-sm:px-1.5 font-mono text-fixed-13 tabular-nums">
           {sizePercent != null ? (
             <span style={{ color: "var(--color-text-primary)" }}>
               {sizePercent.toFixed(1)}%
@@ -650,21 +650,21 @@ function TimelineRow({
 
         {/* Recorded */}
         <td
-          className="px-4 py-3 text-fixed-12"
+          className="px-4 py-3 text-fixed-12 max-sm:hidden"
           style={{ color: "var(--color-text-secondary)" }}
         >
           {formatDate(dateIso)}
         </td>
 
         {/* Δ 30d */}
-        <td className="px-4 py-3 text-right">{deltaCell(outcome.delta_30d)}</td>
+        <td className="px-4 py-3 text-right max-sm:px-1.5">{deltaCell(outcome.delta_30d)}</td>
         {/* Δ 90d */}
-        <td className="px-4 py-3 text-right">{deltaCell(outcome.delta_90d)}</td>
+        <td className="px-4 py-3 text-right max-sm:px-1.5">{deltaCell(outcome.delta_90d)}</td>
         {/* Δ 180d */}
-        <td className="px-4 py-3 text-right">{deltaCell(outcome.delta_180d)}</td>
+        <td className="px-4 py-3 text-right max-sm:px-1.5">{deltaCell(outcome.delta_180d)}</td>
 
         {/* Caret */}
-        <td className="px-4 py-3 text-right">
+        <td className="px-4 py-3 text-right max-sm:px-1.5">
           <button
             type="button"
             onClick={(e) => {
@@ -892,37 +892,37 @@ function OutcomesWidgetInner({
                 Reallocation
               </th>
               <th
-                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right text-fixed-11 font-semibold uppercase tracking-wider"
+                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right max-sm:px-1.5 text-fixed-11 font-semibold uppercase tracking-wider"
                 style={{ color: "var(--color-text-muted)" }}
               >
                 Size
               </th>
               <th
-                className="border-b border-[var(--color-border)] px-4 py-2.5 text-left text-fixed-11 font-semibold uppercase tracking-wider"
+                className="border-b border-[var(--color-border)] max-sm:hidden px-4 py-2.5 text-left text-fixed-11 font-semibold uppercase tracking-wider"
                 style={{ color: "var(--color-text-muted)" }}
               >
                 Recorded
               </th>
               <th
-                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right text-fixed-11 font-semibold uppercase tracking-wider whitespace-nowrap"
+                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right max-sm:px-1.5 text-fixed-11 font-semibold uppercase tracking-wider whitespace-nowrap"
                 style={{ color: "var(--color-text-muted)" }}
               >
                 {"Δ 30d"}
               </th>
               <th
-                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right text-fixed-11 font-semibold uppercase tracking-wider whitespace-nowrap"
+                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right max-sm:px-1.5 text-fixed-11 font-semibold uppercase tracking-wider whitespace-nowrap"
                 style={{ color: "var(--color-text-muted)" }}
               >
                 {"Δ 90d"}
               </th>
               <th
-                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right text-fixed-11 font-semibold uppercase tracking-wider whitespace-nowrap"
+                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right max-sm:px-1.5 text-fixed-11 font-semibold uppercase tracking-wider whitespace-nowrap"
                 style={{ color: "var(--color-text-muted)" }}
               >
                 {"Δ 180d"}
               </th>
               <th
-                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right text-fixed-11 font-semibold uppercase tracking-wider"
+                className="border-b border-[var(--color-border)] px-4 py-2.5 text-right max-sm:px-1.5 text-fixed-11 font-semibold uppercase tracking-wider"
                 style={{ color: "var(--color-text-muted)", width: 48 }}
                 aria-hidden="true"
               />
@@ -952,7 +952,7 @@ function OutcomesWidgetInner({
         style={{ backgroundColor: "var(--color-page)" }}
       >
         <span
-          className="text-fixed-11"
+          className="text-explanation"
           style={{ color: "var(--color-text-muted)" }}
         >
           Hit rate and avg α exclude positions under 1% and rejected decisions

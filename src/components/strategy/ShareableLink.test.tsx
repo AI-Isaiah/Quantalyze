@@ -497,9 +497,9 @@ describe("ShareableLink — share failures say what happened (Phase 208, D-05..D
  */
 describe("ShareableLink — size (170-05)", () => {
   const MD_BUTTON =
-    "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none bg-surface text-text-primary border border-border hover:bg-page min-h-[44px] px-4 py-2.5 text-body";
+    "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none bg-surface text-text-primary border border-field hover:bg-page min-h-[44px] px-4 py-2.5 text-body";
   const SM_BUTTON =
-    "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none bg-surface text-text-primary border border-border hover:bg-page pointer-coarse:min-h-[44px] px-3 py-1.5 text-caption";
+    "inline-flex items-center justify-center rounded-md font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 disabled:opacity-50 disabled:pointer-events-none bg-surface text-text-primary border border-field hover:bg-page pointer-coarse:min-h-[44px] px-3 py-1.5 text-caption";
 
   function iconClass(button: HTMLElement): string {
     return button.querySelector("svg")?.getAttribute("class") ?? "";

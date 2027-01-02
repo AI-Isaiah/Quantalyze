@@ -567,9 +567,9 @@ function DateInput({
         min={min}
         max={max}
         onChange={(e) => onChange(e.target.value)}
-        className="min-h-[44px] w-full px-2 py-1.5 sm:min-h-0 sm:w-[140px]"
+        // 16px on a phone: below that iOS zooms into the field.
+        className="min-h-[44px] w-full px-2 py-1.5 text-body sm:min-h-0 sm:w-[140px] sm:text-fixed-12"
         style={{
-          fontSize: 12,
           fontFamily: "var(--font-mono)",
           border: "1px solid var(--color-border)",
           borderRadius: 6,

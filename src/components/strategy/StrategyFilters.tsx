@@ -253,7 +253,7 @@ function RangeInput({
         placeholder="From"
         value={range.from}
         onChange={(e) => onChange({ ...range, from: e.target.value })}
-        className="w-24 rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary placeholder:text-text-muted"
+        className="w-24 rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary max-sm:text-body placeholder:text-text-muted"
       />
       <span className="text-text-muted text-xs">to</span>
       <input
@@ -261,7 +261,7 @@ function RangeInput({
         placeholder="To"
         value={range.to}
         onChange={(e) => onChange({ ...range, to: e.target.value })}
-        className="w-24 rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary placeholder:text-text-muted"
+        className="w-24 rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary max-sm:text-body placeholder:text-text-muted"
       />
     </div>
   );
@@ -360,7 +360,7 @@ export function StrategyFilters({
           onChange={(e) => onSearchChange(e.target.value)}
           placeholder="Search strategies..."
           aria-label="Search strategies"
-          className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary placeholder:text-text-muted w-64"
+          className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary max-sm:text-body placeholder:text-text-muted w-64"
         />
 
         {/* All filters button */}
@@ -399,7 +399,7 @@ export function StrategyFilters({
               value={sortKey}
               onChange={(e) => onSortKeyChange(e.target.value as SortKey)}
               aria-label="Sort by"
-              className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary"
+              className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary max-sm:text-body"
             >
               {SORT_OPTIONS.filter((o) => showAum || o.value !== "aum").map((o) => (
                 <option key={o.value} value={o.value}>
@@ -411,7 +411,7 @@ export function StrategyFilters({
               value={sortDir}
               onChange={(e) => onSortDirChange(e.target.value as SortDir)}
               aria-label="Sort direction"
-              className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary"
+              className="rounded-lg border border-border bg-surface px-2 py-1.5 text-sm text-text-primary max-sm:text-body"
             >
               {SORT_DIR_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>
@@ -529,7 +529,7 @@ export function StrategyFilters({
                 aria-label="Minimum track record"
                 value={draft.minTrackRecord}
                 onChange={(e) => setDraft({ ...draft, minTrackRecord: e.target.value })}
-                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary w-full"
+                className="rounded-lg border border-border bg-surface px-3 py-2 text-sm text-text-primary max-sm:text-body w-full"
               >
                 <option value="">Any</option>
                 <option value="30">1 month+</option>
