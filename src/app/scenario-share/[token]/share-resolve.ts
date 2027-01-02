@@ -32,6 +32,7 @@ import {
   type ScenarioDraft,
 } from "@/app/(dashboard)/allocations/lib/scenario-state";
 import {
+  blendRecordPeriods,
   computeScenario,
   buildDateMapCache,
   type ComputedMetrics,
@@ -40,6 +41,7 @@ import {
   type DailyPoint,
 } from "@/lib/scenario";
 import { blendPeriodsPerYear } from "@/lib/closed-sets";
+import type { WeekendMarket } from "@/lib/weekend-market";
 import { coverageSpanOf, defaultWindowFor } from "@/lib/scenario-window";
 // The LEAF specifier (Phase 147). This module is documented PURE and is read by
 // the phase-63 series-space source scan, so its import graph must stay free of
@@ -101,6 +103,8 @@ export interface ResolvedOk {
    * pre-84 default (the whole no-lookup suite is that regression pin).
    */
   periodsPerYear: number;
+  /** What the blend's record length is judged on (`blendRecordPeriods`). */
+  recordPeriodsPerYear: number;
   /**
    * LEV-02 (Phase 90.5 round-2 H-1) — TRUE when the saved draft applies a
    * per-strategy leverage multiplier ≠ 1 to a SELECTED, WEIGHTED added leg (the
@@ -227,6 +231,8 @@ export function resolveSharedScenario(
    * / undefined lookup -> no named days, byte-identical to before.
    */
   tinyBaseDaysById?: Record<string, readonly string[]>,
+  /** Strategy id -> its stored MT5 weekend marker, caller-side too. */
+  weekendMarketById?: Record<string, WeekendMarket | null>,
 ): ResolvedSharedScenario {
   // The codec's `decode` takes a raw STRING (localStorage shape). The RPC hands
   // us a parsed jsonb object, so re-serialize it to drive the same trichotomy.
@@ -285,6 +291,7 @@ export function resolveSharedScenario(
   for (const added of draft.addedStrategies) {
     const id = added.id as string;
     const daily = seriesById.get(id) ?? [];
+    const marker = weekendMarketById?.[id];
     // 311 D-04: these labels reach the anonymous browser. A strategy the RPC returned
     // no series for keeps a neutral label, never its name.
     strategyNames[id] = seriesById.has(id) ? added.name : "Strategy with no published returns";
@@ -309,6 +316,8 @@ export function resolveSharedScenario(
       ...(tinyBaseDaysById?.[id]?.length
         ? { undefined_return_days: tinyBaseDaysById[id] }
         : {}),
+      // A leg in a coin blends its USD series, which moves with the coin every day.
+      ...(marker ? { weekend_market: returnsUnitById?.[id] ? ("open" as const) : marker } : {}),
     });
     // An added strategy is "selected" when its ref is toggled on (default true
     // when the toggle entry is absent — added strategies enter enabled). This
@@ -437,9 +446,8 @@ export function resolveSharedScenario(
   // published-rows read, not a traditional leg — and now derives √365, the
   // conservative RISK clock. Only a stated-traditional blend keeps √252.
   // A leg without returns is not in the blend, so it has no say in its basis.
-  const basis = blendPeriodsPerYear(
-    strategies.filter((s) => selected[s.id] && s.daily_returns.length > 0),
-  );
+  const basisLegs = strategies.filter((s) => selected[s.id] && s.daily_returns.length > 0);
+  const basis = blendPeriodsPerYear(basisLegs);
   const metrics = computeScenario(strategies, state, dateMapCache, basis);
 
   const portfolioDaily = metrics.portfolio_daily_returns ?? [];
@@ -471,6 +479,7 @@ export function resolveSharedScenario(
     // Phase 84 (BLEND-01) — the basis the projection actually used, so the page
     // threads the IDENTICAL clock into ScenarioBenchmarkSection.
     periodsPerYear: basis,
+    recordPeriodsPerYear: blendRecordPeriods(basisLegs),
     // LEV-02 (round-2 H-1) — surface the modeled-leverage caption when a
     // selected, weighted leg carries a multiplier ≠ 1.
     leveraged,

@@ -32,6 +32,7 @@
  */
 import type { DailyPoint, ScenarioState, StrategyForBuilder } from "@/lib/scenario";
 import { assetClassForExchange } from "@/lib/closed-sets";
+import type { WeekendMarket } from "@/lib/weekend-market";
 import { type AddedStrategy } from "./scenario-state";
 
 /**
@@ -70,7 +71,7 @@ function buildAddedUnits(
   addedStrategyReturnsLookup: Record<StrategyForBuilderId, DailyPoint[]>,
   addedStrategyMetadataLookup: Record<
     StrategyForBuilderId,
-    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days">
+    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market">
   >,
 ): StrategyForBuilder[] {
   return addedStrategies.map((a) => {
@@ -104,6 +105,7 @@ function buildAddedUnits(
       ...(meta.undefined_return_days?.length
         ? { undefined_return_days: meta.undefined_return_days }
         : {}),
+      ...(meta.weekend_market ? { weekend_market: meta.weekend_market } : {}),
     };
   });
 }
@@ -159,6 +161,8 @@ function buildAddedUnits(
  *   pure mt5 set blends on 252 and a mixed or crypto set on 365. A key missing from
  *   the map (or the whole argument omitted) is null, which the blend reads as the
  *   conservative 365, so an unwired caller never moves a crypto book.
+ * @param weekendMarketByApiKeyId  api_key_id → the key's stored MT5 weekend marker
+ *   (`weekend-market.ts`), carried onto its unit. A key without one gets no field.
  */
 export function buildPerKeyStrategyForBuilderSet(
   perKeyReturnsByApiKeyId: Record<string, DailyPoint[]>,
@@ -166,6 +170,7 @@ export function buildPerKeyStrategyForBuilderSet(
   labelById: ReadonlyMap<string, string>,
   tinyBaseDaysByApiKeyId: Readonly<Record<string, readonly string[]>> = {},
   exchangeByApiKeyId: Readonly<Record<string, string>> = {},
+  weekendMarketByApiKeyId: Readonly<Record<string, WeekendMarket>> = {},
 ): { strategies: StrategyForBuilder[]; state: ScenarioState } {
   const strategies: StrategyForBuilder[] = [];
   const selected: Record<string, boolean> = {};
@@ -199,6 +204,9 @@ export function buildPerKeyStrategyForBuilderSet(
       // 188 D-07: only a key with named days carries the field.
       ...(tinyBaseDaysByApiKeyId[apiKeyId]?.length
         ? { undefined_return_days: tinyBaseDaysByApiKeyId[apiKeyId] }
+        : {}),
+      ...(weekendMarketByApiKeyId[apiKeyId]
+        ? { weekend_market: weekendMarketByApiKeyId[apiKeyId] }
         : {}),
     });
     selected[apiKeyId] = true; // default included (CONTEXT Area 1)
@@ -246,7 +254,7 @@ export function mergeAddedIntoPerKeySet(
   addedStrategyReturnsLookup: Record<StrategyForBuilderId, DailyPoint[]>,
   addedStrategyMetadataLookup: Record<
     StrategyForBuilderId,
-    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days">
+    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market">
   >,
 ): { strategies: StrategyForBuilder[]; state: ScenarioState } {
   if (addedStrategies.length === 0) return perKey;
@@ -311,7 +319,7 @@ export function buildAddedOnlySet(
   addedStrategyReturnsLookup: Record<StrategyForBuilderId, DailyPoint[]>,
   addedStrategyMetadataLookup: Record<
     StrategyForBuilderId,
-    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days">
+    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market">
   >,
 ): { strategies: StrategyForBuilder[]; state: ScenarioState } {
   const addedAsBuilder = buildAddedUnits(

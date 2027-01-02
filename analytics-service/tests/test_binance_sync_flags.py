@@ -196,6 +196,15 @@ def test_the_guarded_read_carries_the_okx_flag() -> None:
     assert read_binance_sync_flags(client, "strat-1") == {"okx_fills_reach_clamped": True}
 
 
+def test_a_failure_stamp_keeps_the_mt5_weekend_marker_with_the_series_it_describes() -> None:
+    """A failed derive replaces the flags but leaves the last series on the row, and portfolios
+    and Scenario still blend it. Without its marker their volatility would silently change."""
+    stored = {"csv_source": True, "weekend_market": "open"}
+    assert read_binance_sync_flags(_client({"data_quality_flags": stored}), "s") == {"weekend_market": "open"}
+    stored["weekend_market"] = "shut"
+    assert read_binance_sync_flags(_client({"data_quality_flags": stored}), "s") == {}
+
+
 def test_clear_with_okx_keys_pops_only_the_okx_key() -> None:
     """The clear is venue-scoped through `keys`: an OKX read must never pop a Binance key."""
     existing: dict[str, Any] = {**_VALID, "okx_fills_reach_clamped": True, "csv_source": True}

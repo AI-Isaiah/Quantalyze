@@ -125,7 +125,8 @@ import {
   type NoCapitalExitReason,
   type NoCapitalExitedKey,
 } from "@/lib/aum-breakdown";
-import { bookAssetClass } from "@/lib/book-asset-class";
+import { bookAssetClass, bookWeekendMarket } from "@/lib/book-asset-class";
+import { parseWeekendMarket, type WeekendMarket } from "@/lib/weekend-market";
 import {
   readKeyContributions,
   readReturnLegs,
@@ -3083,6 +3084,12 @@ export interface MyAllocationDashboardPayload {
        */
       tiny_base_days?: string[];
       /**
+       * The stored MT5 weekend marker (`weekend-market.ts`), carried onto the book leg for the
+       * blend's risk clock. "open" for a strategy in a coin, whose USD series moves with the coin
+       * every day. Present only when the strategy has one.
+       */
+      weekend_market?: WeekendMarket;
+      /**
        * Phase 147 / SCEN-01 — what an EMPTY `strategy_analytics.daily_returns`
        * MEANS for this book row: a live job ("computing"), or genuine absence
        * ("empty"). Derived server-side by `deriveEmptySeriesState`, the SAME
@@ -3451,6 +3458,11 @@ export interface MyAllocationDashboardPayload {
    */
   bookAssetClass?: "crypto" | "traditional";
   /**
+   * The book's MT5 weekend marker (`bookWeekendMarket`), read beside `bookAssetClass` by the same
+   * two surfaces. Present only on a "traditional" book with a marked leg.
+   */
+  bookWeekendMarket?: WeekendMarket;
+  /**
    * Phase 293 (PERF-01). The per-key YTD contributions of the stored curve, read by
    * `readKeyContributions`. `null` when the curve is not shown (rebuilding) or the
    * row carries no list; `[]` when the list is empty or unreadable. Optional so
@@ -3546,6 +3558,11 @@ export interface MyAllocationDashboardPayload {
    * valid list has no entry.
    */
   tinyBaseDaysByApiKeyId?: Record<string, string[]>;
+  /**
+   * Each drawn key's stored MT5 weekend marker, keyed by api_key id, for the per-key scenario
+   * builders. Present only when at least one key has one.
+   */
+  weekendMarketByApiKeyId?: Record<string, WeekendMarket>;
   /**
    * Review C4 round 2 WR-R2-03. The keys whose rows in `holdingsSummary` were
    * written, on `asof`, by a poll that could not read their open positions
@@ -4096,6 +4113,7 @@ export function liveBaselineMetricsFromPerKeyDailies(
   tinyBaseDaysByApiKeyId: Readonly<Record<string, readonly string[]>> = {},
   exchangeByApiKeyId: Readonly<Record<string, string>> = {},
   capitalUsdByKeyId: Readonly<Record<string, number>> = capitalByKeyId(undefined, holdingsSummary),
+  weekendMarketByApiKeyId: Readonly<Record<string, WeekendMarket>> = {},
 ): MyAllocationDashboardPayload["liveBaselineMetrics"] {
   // D2: AUM is unchanged — summed from holdings equity contribution, identical
   // to the gate=false emptyDefault branch (`emptyLiveBaselineMetrics`).
@@ -4152,6 +4170,9 @@ export function liveBaselineMetricsFromPerKeyDailies(
       // 188 D-07: only a key with named days carries the field.
       ...(tinyBaseDaysByApiKeyId[apiKeyId]?.length
         ? { undefined_return_days: tinyBaseDaysByApiKeyId[apiKeyId] }
+        : {}),
+      ...(weekendMarketByApiKeyId[apiKeyId]
+        ? { weekend_market: weekendMarketByApiKeyId[apiKeyId] }
         : {}),
     });
     selected[apiKeyId] = true;
@@ -4347,6 +4368,9 @@ const KEY_INPUTS_KIND_PREFIX = "key_inputs:";
  * `departedHistoryUnavailable`: a key's list describes that key's own stored series,
  * not the drawn curve, and only a unit the builders build from the contributing set
  * ever reads it.
+ *
+ * The same rows carry each MT5 key's weekend marker (`weekendMarketByKeyId`). Same read; a failed
+ * one names none, which leaves every risk figure on the clock it had without the marker.
  */
 async function readMarksStart(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -4361,6 +4385,7 @@ async function readMarksStart(
   optionsCashBasis: boolean;
   tinyBaseDays: string[];
   tinyBaseDaysByKeyId: Record<string, string[]>;
+  weekendMarketByKeyId: Record<string, WeekendMarket>;
 }> {
   const drawsDeribit = drawnDeribitKeyIds.size > 0;
   if (includedKeyIds.length === 0) {
@@ -4370,6 +4395,7 @@ async function readMarksStart(
       optionsCashBasis: false,
       tinyBaseDays: [],
       tinyBaseDaysByKeyId: {},
+      weekendMarketByKeyId: {},
     };
   }
   const { data, error } = await supabase
@@ -4394,6 +4420,7 @@ async function readMarksStart(
       optionsCashBasis: drawsDeribit,
       tinyBaseDays: [],
       tinyBaseDaysByKeyId: {},
+      weekendMarketByKeyId: {},
     };
   }
   let earliest: { day: string; keyId: string } | null = null;
@@ -4401,6 +4428,7 @@ async function readMarksStart(
   let optionsCashBasis = false;
   const classifiedKeyIds = new Set<string>();
   const tinyBaseDaysByKeyId = new Map<string, string[]>();
+  const weekendMarketByKeyId: Record<string, WeekendMarket> = {};
   for (const row of data ?? []) {
     const payload = row.payload as Record<string, unknown> | null;
     const keyId = row.kind.slice(KEY_INPUTS_KIND_PREFIX.length);
@@ -4414,6 +4442,8 @@ async function readMarksStart(
     }
     if (isOptionsCashBasis(payload?.[OPTIONS_CASH_BASIS_FLAG])) optionsCashBasis = true;
     if (typeof payload?.[OPTIONS_ACTIVITY_FLAG] === "boolean") classifiedKeyIds.add(keyId);
+    const weekendMarket = parseWeekendMarket(payload?.weekend_market);
+    if (weekendMarket) weekendMarketByKeyId[keyId] = weekendMarket;
     const rawTinyDays = payload?.[TINY_BASE_DAYS_FLAG];
     const tinyDays = readTinyBaseDays(rawTinyDays);
     if (tinyDays.length > 0) {
@@ -4454,6 +4484,7 @@ async function readMarksStart(
     // ISO calendar days compare chronologically as strings.
     tinyBaseDays: [...tinyBaseDays].sort(),
     tinyBaseDaysByKeyId: Object.fromEntries(tinyBaseDaysByKeyId),
+    weekendMarketByKeyId,
   };
 }
 
@@ -5299,7 +5330,10 @@ export function derivePhase07Fields(
   | "holdingsFingerprintRows"
   | "activeVenues"
   | "hasConnectedKeys"
-> {
+> & {
+  /** The drawn curve's leg roster; the caller reads it and does not ship it. */
+  bookLegKeyIds: string[] | null;
+} {
   const activeKeys = apiKeys.filter((k) => k.is_active);
   // DOGFOOD-1 (Phase 110.1): the connected-keys SIGNAL uses the canonical
   // isPerKeyDailiesEligibleKey predicate, NOT `activeKeys.length` — a
@@ -5379,8 +5413,9 @@ export function derivePhase07Fields(
     equityHistoryState === "ready" ? readKeyTerminals(derivedPayload, apiKeys) : null;
   // Phase 293 (PERF-02, PERF-01). `apiKeys` is every key of the user, so a
   // disconnected or deleted leg keeps its venue; an id with no row reads crypto.
+  const bookLegKeyIds = equityHistoryState === "ready" ? readReturnLegs(derivedPayload) : null;
   const bookClock = bookAssetClass(
-    equityHistoryState === "ready" ? readReturnLegs(derivedPayload) : null,
+    bookLegKeyIds,
     Object.fromEntries(apiKeys.map((k) => [k.id, k.exchange])),
   );
   const keyContributions =
@@ -5523,6 +5558,7 @@ export function derivePhase07Fields(
     failingKeyExits,
     keyTerminals,
     bookAssetClass: bookClock,
+    bookLegKeyIds,
     keyContributions,
     keyOmissions,
     noCapitalExitedKeys,
@@ -6055,7 +6091,7 @@ export const getMyAllocationDashboard = cache(
       updated_at: string;
     }>;
 
-    const phase07 = derivePhase07Fields(
+    const { bookLegKeyIds, ...phase07 } = derivePhase07Fields(
       apiKeys,
       holdingsRows,
       // Phase 115.1 / BACKBONE-02 (RD-1) — the derived $-equity row (or null)
@@ -6281,6 +6317,7 @@ export const getMyAllocationDashboard = cache(
       optionsCashBasis,
       tinyBaseDays,
       tinyBaseDaysByKeyId,
+      weekendMarketByKeyId,
     } = await readMarksStart(
       supabase,
       userId,
@@ -6293,6 +6330,17 @@ export const getMyAllocationDashboard = cache(
           .map((k) => k.id),
       ),
     );
+    // Spread into both return branches below, so a book with no marked key ships today's payload.
+    const bookMarker =
+      phase07.bookAssetClass === "traditional" && bookLegKeyIds
+        ? bookWeekendMarket(bookLegKeyIds, weekendMarketByKeyId)
+        : null;
+    const weekendMarkets = {
+      ...(bookMarker ? { bookWeekendMarket: bookMarker } : {}),
+      ...(Object.keys(weekendMarketByKeyId).length > 0
+        ? { weekendMarketByApiKeyId: weekendMarketByKeyId }
+        : {}),
+    };
     // RT1 (Phase 37 DSRC-03) parity for the live-book BASELINE source.
     // `liveBaselineMetrics` is the "your current live book" reference the Scenario
     // composer lifts (liveBaselineToComputedMetrics) to compare a hypothetical
@@ -6372,6 +6420,7 @@ export const getMyAllocationDashboard = cache(
           // rows already loaded above; no extra read.
           Object.fromEntries(apiKeys.map((k) => [k.id, k.exchange])),
           capitalUsdByKeyId,
+          weekendMarketByKeyId,
         )
       : emptyLiveBaselineMetrics(phase07.holdingsSummary);
 
@@ -6484,6 +6533,7 @@ export const getMyAllocationDashboard = cache(
         ...(Object.keys(tinyBaseDaysByKeyId).length > 0
           ? { tinyBaseDaysByApiKeyId: tinyBaseDaysByKeyId }
           : {}),
+        ...weekendMarkets,
       };
     }
 
@@ -6732,13 +6782,15 @@ export const getMyAllocationDashboard = cache(
       // 237 WR-01: the flags that belong to the stored numbers (the bound snapshot's inside a
       // derive prestamp window), the same read the returns API and the factsheet make.
       const dqf = effectiveDataQualityFlags(analyticsObj).flags as
-        | { composite?: unknown; native_unit?: unknown; cumulative_method?: unknown; tiny_base_days?: unknown }
+        | { composite?: unknown; native_unit?: unknown; cumulative_method?: unknown; tiny_base_days?: unknown; weekend_market?: unknown }
         | null
         | undefined;
       const is_composite = dqf?.composite === true;
       // Phase 164.6.6.2 (D-18, D-22) — strict coercion, same boundary as the
       // factsheet: anything that is not a well-formed unit code reads as USD.
       const returns_unit = parseReturnsUnit(dqf?.native_unit);
+      const storedMarker = parseWeekendMarket(dqf?.weekend_market);
+      const weekendMarket = storedMarker && returns_unit !== null ? "open" : storedMarker;
       // 188 D-07 — the strategy's own tiny-base days, strictly parsed (a malformed list is none).
       const strategyTinyBaseDays = readTinyBaseDays(dqf?.tiny_base_days);
       const rawStrategyTinyDays = dqf?.tiny_base_days;
@@ -6982,6 +7034,7 @@ export const getMyAllocationDashboard = cache(
             returns_unit,
             native_unpriced,
             ...(strategyTinyBaseDays.length > 0 ? { tiny_base_days: strategyTinyBaseDays } : {}),
+            ...(weekendMarket ? { weekend_market: weekendMarket } : {}),
             series_state,
             analytics_updating,
             ...figureRecordScalars({
@@ -7077,6 +7130,7 @@ export const getMyAllocationDashboard = cache(
       ...(Object.keys(tinyBaseDaysByKeyId).length > 0
         ? { tinyBaseDaysByApiKeyId: tinyBaseDaysByKeyId }
         : {}),
+      ...weekendMarkets,
     };
   },
 );

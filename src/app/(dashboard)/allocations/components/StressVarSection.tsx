@@ -84,6 +84,8 @@ interface StressVarSectionProps {
   btc: BtcCloses | null;
   /** Phase 308: the selected legs' `undefined_return_days`, for the BTC pairing. */
   tinyBaseDays?: readonly string[];
+  /** The blend's `folds_weekends`: β pairs on the same days as the benchmark section. */
+  foldsWeekends?: boolean;
   /** The scenario N (the VaR-window overlap) — `scenarioMetrics.n`. */
   n: number;
   /**
@@ -128,6 +130,7 @@ export function StressVarSection({
   portfolioDaily,
   btc,
   tinyBaseDays,
+  foldsWeekends,
   n,
   strategyCount,
 }: StressVarSectionProps) {
@@ -139,8 +142,8 @@ export function StressVarSection({
   // on the active shock (and the inputs); the lib is pure so this is cheap.
   const result = useMemo(
     () =>
-      computeScenarioStress(portfolioDaily, btc, { shock: Number(shockId), tinyBaseDays }),
-    [portfolioDaily, btc, shockId, tinyBaseDays],
+      computeScenarioStress(portfolioDaily, btc, { shock: Number(shockId), tinyBaseDays, foldsWeekends }),
+    [portfolioDaily, btc, shockId, tinyBaseDays, foldsWeekends],
   );
 
   // ── Empty-state routing (FIXED order — #509; the body names the TRUE cause) ──

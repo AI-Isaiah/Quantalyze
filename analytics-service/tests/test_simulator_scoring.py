@@ -476,7 +476,7 @@ class TestRedteamRegressions:
 class TestAnnualizationPeriods:
     """194 D-15: the ok response names the risk clock both Sharpes ran at."""
 
-    def _run(self, asset_classes):
+    def _run(self, asset_classes, **kw):
         port = {"s1": _make_returns(1, n=200), "s2": _make_returns(2, n=200)}
         return simulate_add_candidate(
             portfolio_returns=port,
@@ -484,6 +484,7 @@ class TestAnnualizationPeriods:
             candidate_returns=_make_returns(10, n=200),
             weights={"s1": 0.5, "s2": 0.5},
             asset_classes=asset_classes,
+            **kw,
         )
 
     def test_crypto_book_leg_gives_365(self):
@@ -499,6 +500,13 @@ class TestAnnualizationPeriods:
         """D-08: the book's clock, never the candidate's."""
         r = self._run({"s1": "traditional", "s2": "traditional", "c1": "crypto"})
         assert r["annualization_periods"] == 252
+
+    def test_an_mt5_weekend_marker_never_moves_the_record_minimum(self):
+        """The page withholds a Sharpe change by this basis (365: 90 days, 252: 60 observations).
+        A marker moves the clock of the Sharpe, never how long a record has to be."""
+        for marker in ("open", "closed"):
+            r = self._run({"s1": "traditional", "s2": "traditional"}, weekend_market=marker)
+            assert r["annualization_periods"] == 252
 
     def test_legacy_call_without_classes_is_252(self):
         assert self._run(None)["annualization_periods"] == 252

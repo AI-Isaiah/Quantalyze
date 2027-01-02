@@ -259,6 +259,15 @@ describe("decideFinalizeRerun", () => {
   // a retry (the first request committed the write, then was rejected), so the
   // decision compares the strategy's current clock with the one stored with the
   // result. Hand-typed periods: 365 crypto, 252 traditional.
+  it("a weekend-market MT5 result (365 on a traditional strategy) is current, not a changed clock", async () => {
+    const f = fakeAdmin({
+      analytics: { data: COMPLETE, error: null },
+      conventions: { data: { conventions: { periods_per_year: 365, weekend_market: "open" } }, error: null },
+    });
+    const d = await decideFinalizeRerun(f.admin, "s1", BASE);
+    expect(d).toEqual({ enqueue: false, reason: "already_current" });
+  });
+
   it("queues when the stored result was annualized on another clock than the current asset class, with no request-local change flag", async () => {
     const f = fakeAdmin({
       analytics: { data: COMPLETE, error: null },

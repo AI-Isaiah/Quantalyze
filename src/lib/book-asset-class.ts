@@ -3,6 +3,7 @@ import {
   assetClassForExchange,
   blendPeriodsPerYear,
 } from "@/lib/closed-sets";
+import type { WeekendMarket } from "@/lib/weekend-market";
 
 /**
  * Phase 293 plan 02 (PERF-02): the one rule that turns a book's LEG ROSTER into
@@ -47,4 +48,19 @@ export function bookAssetClass(
   return blendPeriodsPerYear(legs) === annualizationPeriods("traditional")
     ? "traditional"
     : "crypto";
+}
+
+/**
+ * The weekend marker of a book whose class is "traditional" (`weekend-market.ts`), from its legs'
+ * stored markers: a leg on a weekend market puts the book on 365, then a leg that may be, and
+ * otherwise one "closed" leg makes it count weekend returns on the next weekday (the blend's own
+ * rule, `blendPeriodsPerYear` and `blendFoldsWeekends`). Null, today's figure, when no leg has one.
+ * It stays beside the class and never changes it, so the book's minimum record does not move.
+ */
+export function bookWeekendMarket(
+  legKeyIds: readonly string[],
+  markerById: Readonly<Record<string, WeekendMarket>>,
+): WeekendMarket | null {
+  const markers = new Set(legKeyIds.map((id) => markerById[id]));
+  return (["open", "unknown", "closed"] as const).find((m) => markers.has(m)) ?? null;
 }

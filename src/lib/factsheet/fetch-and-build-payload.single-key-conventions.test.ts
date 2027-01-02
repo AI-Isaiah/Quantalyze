@@ -409,3 +409,41 @@ describe("169.1-04 D-83 (a): a probe issues no conventions query", () => {
     });
   }
 });
+
+// The MT5 weekend marker rides the strategy's flags (`src/lib/weekend-market.ts`).
+describe("the MT5 weekend marker reaches the build", () => {
+  const buildMarked = async (data_quality_flags: Row, assetClass = "traditional", status = "complete") => {
+    seedStrategy(null, COMPOUND);
+    const row = fake.strategyResult.data as Row & { strategy_analytics: Row };
+    row.asset_class = assetClass;
+    row.strategy_analytics = { ...row.strategy_analytics, data_quality_flags, computation_status: status };
+    return (await fetchAndBuildPayload(STRATEGY_ID, publicVisibility))!;
+  };
+
+  it("closed folds, open moves to 365, and a crypto row ignores a stale marker", async () => {
+    const closed = await buildMarked({ weekend_market: "closed" });
+    expect([closed.periodsPerYear, closed.foldWeekends]).toEqual([252, true]);
+    const open = await buildMarked({ weekend_market: "open" });
+    expect([open.periodsPerYear, "foldWeekends" in open]).toEqual([365, false]);
+    const crypto = await buildMarked({ weekend_market: "closed" }, "crypto");
+    expect([crypto.periodsPerYear, "foldWeekends" in crypto]).toEqual([365, false]);
+  });
+
+  // The stored headline of a row being refreshed is the last run's, so its marker must be too:
+  // a page may never show one run's volatility beside another run's clock.
+  it("while a refresh is in flight the page keeps the last run's marker", async () => {
+    const payload = await buildMarked(
+      {
+        weekend_market: "open",
+        last_success_snapshot: {
+          computed_at: "2024-08-01T00:00:00Z",
+          flags: { cumulative_method: "geometric", weekend_market: "closed" },
+        },
+      },
+      "traditional",
+      "computing",
+    );
+    expect(payload.analyticsUpdating).toBe(true);
+    expect([payload.periodsPerYear, payload.foldWeekends]).toEqual([252, true]);
+  });
+});

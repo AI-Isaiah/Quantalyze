@@ -60,6 +60,7 @@ from services.benchmark import get_btc_closes
 from services.db import get_supabase, one, rows
 from services.native_to_usd import UsdSeriesConverter, native_units_by_id
 from services.wealth_returns import daily_returns_from_row
+from services.weekend_market import blend_weekend_market
 # PYAPI-05 — the shared status contract (analytics-service/docs/STATUS_CONTRACT.md).
 from services.error_contract import service_error
 from services.portfolio_limits import assert_portfolio_within_cap
@@ -403,6 +404,7 @@ async def portfolio_simulator(request: Request, req: SimulatorRequest) -> dict[s
                 },
                 req.candidate_strategy_id: candidate.get("asset_class"),
             },
+            weekend_market=blend_weekend_market(rows_by_id.values(), portfolio_returns),
         )
     except Exception as exc:
         logger.exception(

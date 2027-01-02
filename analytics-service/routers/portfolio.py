@@ -60,6 +60,7 @@ from services.transforms import trades_to_daily_returns
 # strategy_analytics row to DAILY RETURNS, plus the endpoint-ratio scaffold the
 # TWRs are read from.
 from services.wealth_returns import daily_returns_from_row, equity_from_daily_returns
+from services.weekend_market import blend_weekend_market, fold_weekends, risk_clock
 # NEW-C19-07: OWN-membership cap lives in a shared module so every OWN-portfolio
 # O(N^2) path imports the same guard (no router-to-router import / cycle).
 from services.portfolio_limits import (
@@ -1036,6 +1037,20 @@ async def _compute_portfolio_analytics(portfolio_id: str) -> dict[str, Any]:
         # unbound when `get_benchmark_returns` itself raises.
         benchmark_stale: bool = False
         benchmark_note: str | None = None
+        # WR-01 (founder rule): risk is annualized by frequency, and a blend uses
+        # 365 if ANY strategy blended into it is crypto, else 252. Read from the
+        # strategies actually blended (post-drop), not the whole membership.
+        blend_ppy = blend_periods_per_year(
+            (row.get("strategies") or {}).get("asset_class")
+            for row in portfolio_strategies
+            if row["strategy_id"] in strategy_returns
+        )
+        risk_ppy, fold = risk_clock(
+            blend_ppy, blend_weekend_market(analytics_rows.values(), strategy_returns)
+        )
+        # The days every risk figure reads, the BTC correlation included.
+        risk_series = fold_weekends(portfolio_returns_series) if fold else portfolio_returns_series
+
         try:
             # Phase 170.2 (SC-5): read the benchmark from the first date of the
             # series it is paired with, not a fixed trailing window.
@@ -1066,7 +1081,12 @@ async def _compute_portfolio_analytics(portfolio_id: str) -> dict[str, Any]:
                     # Phase 166.1 (C6, D-02): no correlation when either leg
                     # does not disperse (a constant-yield portfolio), as for
                     # an all-zero one; pandas divides by the residue std.
-                    corr = _safe_float(pairwise_correlation_or_none(aligned, b_aligned))
+                    risk_pair = (
+                        interval_matched_benchmark_pair(risk_series, benchmark_rets)
+                        if fold
+                        else (aligned, b_aligned)
+                    )
+                    corr = _safe_float(pairwise_correlation_or_none(*risk_pair))
                     # Same day convention as `portfolio_twr` (days 1..n, first day
                     # INCLUDED): BenchmarkComparison.tsx shows the two side by
                     # side as a delta, so the pair must cover the same convention.
@@ -1126,16 +1146,8 @@ async def _compute_portfolio_analytics(portfolio_id: str) -> dict[str, Any]:
         # Portfolio-level sharpe and volatility. Track WHY the metric is None
         # so the dashboard can show the right empty-state instead of conflating
         # "insufficient history" with "flat vol" with "broken compute".
-        # WR-01 (founder rule): risk is annualized by frequency, and a blend uses
-        # 365 if ANY strategy blended into it is crypto, else 252. Read from the
-        # strategies actually blended (post-drop), not the whole membership.
-        blend_ppy = blend_periods_per_year(
-            (row.get("strategies") or {}).get("asset_class")
-            for row in portfolio_strategies
-            if row["strategy_id"] in strategy_returns
-        )
         vol, sharpe, sharpe_status = sharpe_vol_status_from_backbone(
-            portfolio_returns_series, periods_per_year=blend_ppy
+            risk_series, periods_per_year=risk_ppy
         )
         vol_status = "insufficient_history" if sharpe_status == "insufficient_history" else "ok"
 
@@ -2011,7 +2023,8 @@ async def portfolio_optimizer(request: Request, req: PortfolioOptimizerRequest) 
         )
 
     suggestions = find_improvement_candidates(
-        portfolio_returns, candidate_returns, weights, asset_classes=asset_classes
+        portfolio_returns, candidate_returns, weights, asset_classes=asset_classes,
+        weekend_market=blend_weekend_market(rows(sa_in_result), portfolio_returns),
     )
     # Hydrate suggestions with strategy names so the UI can render them without an extra round-trip.
     for s in suggestions:
@@ -2384,6 +2397,7 @@ async def portfolio_bridge(request: Request, req: BridgeRequest) -> dict[str, An
         weights,
         req.underperformer_strategy_id,
         asset_classes=asset_classes,
+        weekend_market=blend_weekend_market(rows(sa_in_result), portfolio_returns),
     )
 
     # Hydrate with strategy names (allocator-safe, no emails/profiles)

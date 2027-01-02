@@ -69,6 +69,7 @@ import {
 import { parseReturnsUnit } from "@/lib/factsheet/returns-unit";
 import { parseUnitSwitch } from "@/lib/factsheet/unit-segments";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
+import { parseWeekendMarket, type WeekendMarket } from "@/lib/weekend-market";
 import { deriveEmptySeriesState, isComputedAnalytics, type SeriesState } from "@/lib/closed-sets";
 import { analyticsHold } from "@/lib/analytics-hold";
 import { effectiveDataQualityFlags, hasUnboundDerivePrestamp } from "@/lib/stored-analytics-result";
@@ -247,6 +248,12 @@ export interface ReturnsResponse {
    * amount; emitted after the same published-or-owner probe as every field here.
    */
   tiny_base_days: string[];
+  /**
+   * The strategy's stored MT5 weekend marker (`weekend-market.ts`), carried onto the leg for the
+   * blend's risk clock. "open" for a strategy in a coin: the composer blends its USD series, which
+   * moves with the coin every day. ABSENT (no key) for every strategy without a marker.
+   */
+  weekend_market?: WeekendMarket;
   /**
    * Phase 237 / FACT-02 (surface S6) — `true` only while a re-run is in flight over a stored
    * success result: the row is `pending` or `computing`, and the series, `cagr`, `sharpe` and
@@ -603,7 +610,7 @@ export async function GET(
       // Phase 237: from the EFFECTIVE flags (see `effectiveFlags` above), so a held row in the
       // prestamp window reports the last success's composite, unit and tiny-base days.
       const dqf = effectiveFlags as
-        | { composite?: unknown; native_unit?: unknown; tiny_base_days?: unknown; unit_switch?: unknown }
+        | { composite?: unknown; native_unit?: unknown; tiny_base_days?: unknown; unit_switch?: unknown; weekend_market?: unknown }
         | null
         | undefined;
       const is_composite = dqf?.composite === true;
@@ -663,6 +670,9 @@ export async function GET(
         }
       }
 
+      const storedMarker = parseWeekendMarket(dqf?.weekend_market);
+      const weekend_market = storedMarker && returns_unit !== null ? "open" : storedMarker;
+
       const body: ReturnsResponse = {
         daily_returns,
         asset_class,
@@ -689,6 +699,7 @@ export async function GET(
         daily_returns_usd,
         native_unpriced,
         tiny_base_days,
+        ...(weekend_market ? { weekend_market } : {}),
         analytics_updating: hold.updating,
       };
       return NextResponse.json(body, { status: 200, headers: NO_STORE_HEADERS });

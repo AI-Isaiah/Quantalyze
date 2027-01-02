@@ -51,6 +51,7 @@ vi.mock("../lib/scenario-compare", async (importOriginal) => {
     ) => ({
       metrics: mockComputeMetricsForDraft(draft, inputs, ...rest),
       periodsPerYear: 365,
+      recordPeriodsPerYear: 365,
     }),
     buildLiveBookDraft: () => mockBuildLiveBookDraft(),
   };
@@ -540,6 +541,7 @@ describe("ScenarioComparePanel (Plan 23-05 Task 2)", () => {
             disclosure_tier: "public",
             asset_class: "crypto",
             tiny_base_days: ["2026-03-03", "2026-03-04"],
+            weekend_market: "closed",
             strategy_analytics: { daily_returns: [], cagr: null, sharpe: null },
           },
         },
@@ -568,6 +570,9 @@ describe("ScenarioComparePanel (Plan 23-05 Task 2)", () => {
       "2026-03-04",
     ]);
     expect("undefined_return_days" in inputs.addedStrategyMetadataLookup["strat-y"]).toBe(false);
+    // The MT5 weekend marker rides the same row, and is absent when the strategy has none.
+    expect(inputs.addedStrategyMetadataLookup["strat-x"].weekend_market).toBe("closed");
+    expect("weekend_market" in inputs.addedStrategyMetadataLookup["strat-y"]).toBe(false);
   });
 
   // -------------------------------------------------------------------------

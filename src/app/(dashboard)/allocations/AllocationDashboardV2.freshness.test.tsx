@@ -160,6 +160,13 @@ describe("Overview factsheet risk clock: the dashboard hands the leg-derived cla
     expect(stripSharpe(container)).toBe(sharpeOf("traditional"));
   });
 
+  it("a traditional book marked open prints the 365 Sharpe: its MT5 account trades at weekends", () => {
+    const { container } = render(
+      <AllocationDashboardV2 {...payload({ bookAssetClass: "traditional", bookWeekendMarket: "open" })} />,
+    );
+    expect(stripSharpe(container)).toBe(sharpeOf("crypto"));
+  });
+
   it("a payload with no class prints the 365 Sharpe", () => {
     const { container } = render(<AllocationDashboardV2 {...payload({})} />);
     expect(stripSharpe(container)).toBe(sharpeOf("crypto"));

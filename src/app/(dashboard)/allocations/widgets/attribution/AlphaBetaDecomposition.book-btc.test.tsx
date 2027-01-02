@@ -101,6 +101,27 @@ describe("AlphaBetaDecomposition — the book against BTC (169.4-02, D-69)", () 
     expect(computeBookAlphaBeta(data)).toMatchObject({ kind: "ok", pairedCount: 57 });
   });
 
+  it.each(["closed", "open"] as const)(
+    "parity holds on an MT5 book marked %s, and the marker moves alpha but never the book's return",
+    (marker) => {
+      const joint = buildAllocatorPortfolioFactsheetPayload([], {
+        allocatorId: "a-1",
+        dailyReturns: [...PRE, ...BOOK],
+        btcBenchmarkPrices: BTC,
+        assetClass: "traditional",
+        weekendMarket: marker,
+      })!.comparators.btc.joint!;
+      const data = { ...readyData(BTC), bookAssetClass: "traditional" as const };
+      // Through the boundary's own schema, so a key it drops cannot pass here.
+      const widget = computeBookAlphaBeta(alphaBetaWidgetDataSchema.parse({ ...data, bookWeekendMarket: marker }));
+      const plain = computeBookAlphaBeta(data);
+      if (widget.kind !== "ok" || plain.kind !== "ok") throw new Error("expected figures");
+      expect(widget).toMatchObject({ alpha: joint.alpha, beta: joint.beta });
+      expect(widget.alpha).not.toBeCloseTo(plain.alpha, 4);
+      expect(widget.totalReturn).toBe(plain.totalReturn);
+    },
+  );
+
   it("parity: alpha and beta equal the Overview's BTC comparator block for the same book and closes", () => {
     const overview = buildAllocatorPortfolioFactsheetPayload([], {
       allocatorId: "a-1",

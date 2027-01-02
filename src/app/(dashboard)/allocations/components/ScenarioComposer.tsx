@@ -74,6 +74,7 @@ import {
 } from "react";
 import Link from "next/link";
 import {
+  blendRecordPeriods,
   buildDateMapCache,
   computeScenario,
   type ComputedMetrics,
@@ -123,6 +124,7 @@ import type {
 import { normalizeDailyReturns } from "@/lib/portfolio-math-utils";
 import { parseReturnsUnit, withUnit } from "@/lib/factsheet/returns-unit";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
+import { foldWeekends, parseWeekendMarket, type WeekendMarket } from "@/lib/weekend-market";
 import { ReturnsUnitChip } from "@/components/strategy/ReturnsUnitChip";
 import { deriveBlendPanels } from "@/lib/scenario-blend-adapter";
 import {
@@ -1371,6 +1373,11 @@ export function ScenarioComposer({
   const [addedTinyBaseDaysById, setAddedTinyBaseDaysById] = useState<
     Record<string, string[]>
   >({});
+  // The lazily-fetched MT5 weekend marker of a drawer-added strategy, with the same lifecycle; it
+  // reaches the leg as `weekend_market` (the blend's risk clock and days).
+  const [addedWeekendMarketById, setAddedWeekendMarketById] = useState<
+    Record<string, WeekendMarket | null>
+  >({});
   // Phase 164.6.6.2 plan 11 (D-18, D-22, D-23) — the lazily-fetched returns UNIT
   // and the server-converted USD series for a drawer-added, NON-book strategy,
   // keyed by id. Exactly the addedProvenanceById lifecycle: written by
@@ -1594,9 +1601,11 @@ export function ScenarioComposer({
       native: { unit: string | null; usdSeries: DailyPoint[]; unpriced: boolean },
       tinyBaseDays: string[],
       analyticsUpdating: boolean,
+      weekendMarket: WeekendMarket | null,
     ) => {
       setAddedReturnsById((prev) => ({ ...prev, [id]: series }));
       setAddedTinyBaseDaysById((prev) => ({ ...prev, [id]: tinyBaseDays }));
+      setAddedWeekendMarketById((prev) => ({ ...prev, [id]: weekendMarket }));
       // 164.6.6.2 plan 11 — the unit and the server-converted series, beside the
       // raw one. Written unconditionally (a USD leg writes null / []), so the
       // settled entry is always a complete answer and a purge is a clean slate.
@@ -1671,6 +1680,7 @@ export function ScenarioComposer({
           daily_returns_usd?: unknown;
           native_unpriced?: unknown;
           tiny_base_days?: unknown;
+          weekend_market?: unknown;
           analytics_updating?: unknown;
         }) => {
           // A 200 with a non-array body is a malformed/failed response, NOT a
@@ -1745,6 +1755,7 @@ export function ScenarioComposer({
             // value is "not claimed updating", so no line is ever printed on a
             // guess.
             d.analytics_updating === true,
+            parseWeekendMarket(d.weekend_market),
           );
         },
       )
@@ -2743,6 +2754,11 @@ export function ScenarioComposer({
         const { [id]: _dropTiny, ...rest } = prev;
         return rest;
       });
+      setAddedWeekendMarketById((prev) => {
+        if (!(id in prev)) return prev;
+        const { [id]: _dropMarker, ...rest } = prev;
+        return rest;
+      });
       // SCEN-01 — purge the fetched series_state identically, or a re-add would
       // render a STALE "Syncing" against a retry that has not answered yet.
       setAddedSeriesStateById((prev) => {
@@ -2787,7 +2803,7 @@ export function ScenarioComposer({
       string,
       Pick<
         StrategyForBuilder,
-        "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days"
+        "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market"
       > & {
         // CONSTIT-02 — presentation-only provenance metadata carried BESIDE the
         // engine-facing Pick fields. Deliberately NOT part of StrategyForBuilder
@@ -2820,7 +2836,7 @@ export function ScenarioComposer({
       string,
       Pick<
         StrategyForBuilder,
-        "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days"
+        "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market"
       > & {
         trust_tier: string | null;
         is_composite: boolean;
@@ -2841,6 +2857,8 @@ export function ScenarioComposer({
       const lazyPair = lazyMetrics === "unavailable" ? undefined : lazyMetrics;
       const tinyBaseDays =
         found != null ? found.strategy.tiny_base_days : addedTinyBaseDaysById[a.id];
+      const weekendMarket =
+        found != null ? found.strategy.weekend_market : addedWeekendMarketById[a.id];
       // BLEND-01 — build an entry for EVERY added strategy, book or drawer.
       // Previously only book strategies (`if (found)`) got an entry and a
       // non-book leg fell through to the adapter's default meta (public / null
@@ -2910,6 +2928,7 @@ export function ScenarioComposer({
         // 188 D-07 — the days the tiny-base rule left out of this leg's series; book wins whole
         // (the payload is authoritative for a book leg), a drawer-added leg reads the route's.
         ...(tinyBaseDays?.length ? { undefined_return_days: tinyBaseDays } : {}),
+        ...(weekendMarket ? { weekend_market: weekendMarket } : {}),
       };
     }
     return map;
@@ -2921,6 +2940,7 @@ export function ScenarioComposer({
     addedReturnsUnitById,
     addedNativeUnpricedById,
     addedTinyBaseDaysById,
+    addedWeekendMarketById,
     addedMetricsById,
   ]);
 
@@ -3132,11 +3152,13 @@ export function ScenarioComposer({
       apiKeyLabelById,
       payload.tinyBaseDaysByApiKeyId ?? {},
       exchangeByApiKeyId,
+      payload.weekendMarketByApiKeyId ?? {},
     );
   }, [
     payload.perKeyReturnsByApiKeyId,
     payload.contributingApiKeyIds,
     payload.tinyBaseDaysByApiKeyId,
+    payload.weekendMarketByApiKeyId,
     equityByApiKeyId,
     apiKeyLabelById,
     exchangeByApiKeyId,
@@ -3193,7 +3215,7 @@ export function ScenarioComposer({
           import("../lib/scenario-adapter").StrategyForBuilderId,
           Pick<
             StrategyForBuilder,
-            "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days"
+            "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market"
           >
         >,
       );
@@ -3212,7 +3234,7 @@ export function ScenarioComposer({
         import("../lib/scenario-adapter").StrategyForBuilderId,
         Pick<
           StrategyForBuilder,
-          "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days"
+          "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market"
         >
       >,
     );
@@ -3739,24 +3761,25 @@ export function ScenarioComposer({
   // crypto-selected scenarios (never breaks tradfi byte-identity); deriving over
   // `members` would mean replicating the engine's coverage filter caller-side.
   // The composer's auto-exclude UX makes a fully-out-of-window selected leg rare.
-  const blendBasis = useMemo(
+  const basisLegs = useMemo(
     () =>
-      blendPeriodsPerYear(
-        // A leg that answered with no returns, or is gone (404), is not in the blend, so it
-        // has no say in its basis. One that never answered (a failed fetch) still reads 365 (213, decision d).
-        engineSet.strategies.filter(
-          (s) =>
-            engineState.selected[s.id] &&
-            (s.daily_returns.length > 0 ||
-              !(
-                strategyById.has(s.id) ||
-                addedReturnsById[s.id] !== undefined ||
-                closedById[s.id]
-              )),
-        ),
+      // A leg that answered with no returns, or is gone (404), is not in the blend, so it
+      // has no say in its basis. One that never answered (a failed fetch) still reads 365 (213, decision d).
+      engineSet.strategies.filter(
+        (s) =>
+          engineState.selected[s.id] &&
+          (s.daily_returns.length > 0 ||
+            !(
+              strategyById.has(s.id) ||
+              addedReturnsById[s.id] !== undefined ||
+              closedById[s.id]
+            )),
       ),
     [engineSet, engineState, strategyById, addedReturnsById, closedById],
   );
+  const blendBasis = blendPeriodsPerYear(basisLegs);
+  // What the blend's record length is judged on: the same legs without the MT5 weekend marker.
+  const recordBasis = blendRecordPeriods(basisLegs);
 
   // Phase 213 decision (d) / SC-4 — the ONE pending boolean. A leg is pending
   // while its asset-class probe is open, so the basis above is still the interim
@@ -3787,6 +3810,7 @@ export function ScenarioComposer({
       computeScenario(engineSet.strategies, engineState, dateMapCache, blendBasis),
     [engineSet, engineState, dateMapCache, blendBasis],
   );
+  const foldsWeekends = scenarioMetrics.folds_weekends === true;
 
   // Phase 308: the days the legs in the figures were left out, for the two BTC pairings below.
   const blendTinyBaseDays = useMemo(
@@ -4170,9 +4194,9 @@ export function ScenarioComposer({
         seriesEnd: blendEffectiveEnd,
         headlineSince: null,
         observations: peerN,
-        periodsPerYear: blendBasis,
+        periodsPerYear: recordBasis,
       }),
-    [blendEffectiveStart, blendEffectiveEnd, peerN, blendBasis],
+    [blendEffectiveStart, blendEffectiveEnd, peerN, recordBasis],
   );
   const blendGateState = gateAnnualized(blendRecord);
   const peerRequestBody = buildScenarioPeerRankRequest({
@@ -4336,26 +4360,29 @@ export function ScenarioComposer({
         : undefined,
     [showBenchmark, btc, scenarioFirstDate],
   );
-  const blendPanels = useMemo(
+  // The days the blend's risk figures stand on (`folds_weekends`), for its rolling panels.
+  const riskDaily = useMemo(
+    () => (foldsWeekends ? foldWeekends(portfolioDaily) : portfolioDaily),
+    [foldsWeekends, portfolioDaily],
+  );
+  const blendPanels = useMemo(() => {
     // BLEND-01 — the rolling-window blend panels ride the SAME derived blend
     // basis as the headline KPIs (√365 if any selected leg is crypto, else 252).
-    () =>
-      deriveBlendPanels(
-        portfolioDaily,
-        rollingWindow === ROLLING_1Y_ID
-          ? { calendarDays: ROLL_WINDOW_1Y_DAYS }
-          : rollingWindow,
-        blendBasis,
-      ),
-    [portfolioDaily, rollingWindow, blendBasis],
-  );
+    const window =
+      rollingWindow === ROLLING_1Y_ID ? { calendarDays: ROLL_WINDOW_1Y_DAYS } : rollingWindow;
+    const panels = deriveBlendPanels(riskDaily, window, blendBasis);
+    if (riskDaily === portfolioDaily) return panels;
+    // The return distribution keeps every day.
+    const { histogramSeries, quantiles } = deriveBlendPanels(portfolioDaily, window, blendBasis);
+    return { ...panels, histogramSeries, quantiles };
+  }, [riskDaily, portfolioDaily, rollingWindow, blendBasis]);
   // 194 D-11 / D-14 / D-15 — the rolling panel's verdict, once per render, on the blend's
   // TOTAL record (`blendRecord`, record check first): withheld when the record fails the gate
   // (cause `gate`) or holds no full window (cause `record`); short (window under one year)
   // draws with one muted note; the calendar window, once filled, draws plain. `enough` is
   // the row window's full-window count, or the dates spanning the calendar window.
   const rollingVerdict = useMemo(() => {
-    const dates = portfolioDaily.map((p) => p.date);
+    const dates = riskDaily.map((p) => p.date);
     if (rollingWindow === ROLLING_1Y_ID) {
       const spans =
         dates.length >= 2 &&
@@ -4373,7 +4400,7 @@ export function ScenarioComposer({
       { rows: rollingWindow },
       blendPanels.usableN >= rollingWindow,
     );
-  }, [portfolioDaily, rollingWindow, blendRecord, blendPanels.usableN]);
+  }, [riskDaily, rollingWindow, blendRecord, blendPanels.usableN]);
 
   // PEER-04 (Phase 42) — per-constituent mandate chips for the blend. Built ONLY
   // from genuinely-available `StrategyForBuilder` fields (`strategy_types`,
@@ -4442,8 +4469,13 @@ export function ScenarioComposer({
     if (bookReturns.length < 2) return undefined;
     // The allocation side is the current allocation over the scenario's window, as on the strip.
     // The composed record still decides whether there is a book, and gates the Sharpe below.
-    const bookInWindow = (currentAllocation?.portfolio_daily_returns ?? []).map((d) => d.value);
+    const bookDaily = currentAllocation?.portfolio_daily_returns ?? [];
+    const bookInWindow = bookDaily.map((d) => d.value);
     const book = sampleBasisRatios(bookInWindow, blendBasis);
+    // The ratios on the days the blend's stand on; the drawdown keeps every day.
+    const bookRisk = foldsWeekends
+      ? sampleBasisRatios(foldWeekends(bookDaily).map((d) => d.value), blendBasis)
+      : book;
     // Blend ratios are the engine's already-rounded sample-basis output at the
     // SAME `blendBasis` — the SAME FORMULA as `book` (which `sampleBasisRatios`
     // rounds identically at that basis), so the subtraction is like-for-like in
@@ -4456,8 +4488,8 @@ export function ScenarioComposer({
       a != null && b != null ? a - b : null;
     // 194 D-15: the delta is gated on the two TOTAL records, and its note is qualified by
     // the SHORTER of the two spans (never the longer, which would understate the shortfall).
-    // The book's record is built at `blendBasis`, the basis the book leg is annualized at
-    // above, so both records read the same crypto flag.
+    // The book's record is built at `recordBasis`, the blend record's own basis, so both
+    // records read the same crypto flag.
     const bookFirst = baselineEquityDailyReturns[0].date;
     const bookLast = baselineEquityDailyReturns[baselineEquityDailyReturns.length - 1].date;
     // Phase 213 decision (d), UI-SPEC 4.3: while ANY leg's asset-class probe is
@@ -4468,8 +4500,8 @@ export function ScenarioComposer({
     // invariant and keeps rendering. Once the last leg settles every slot returns,
     // once, on the final basis.
     return {
-      sharpe: legsPending ? null : sub(blendSharpe, book.sharpe),
-      sortino: legsPending ? null : sub(blendSortino, book.sortino),
+      sharpe: legsPending ? null : sub(blendSharpe, bookRisk.sharpe),
+      sortino: legsPending ? null : sub(blendSortino, bookRisk.sortino),
       max_dd: sub(blendMaxDD, book.max_drawdown),
       blend_n: scenarioMetrics.n,
       book_n: bookInWindow.length,
@@ -4484,7 +4516,7 @@ export function ScenarioComposer({
                 seriesEnd: bookLast,
                 headlineSince: null,
                 observations: bookReturns.length,
-                periodsPerYear: blendBasis,
+                periodsPerYear: recordBasis,
               }),
             },
           }),
@@ -4501,6 +4533,8 @@ export function ScenarioComposer({
     // BLEND-01 — the own-book leg is annualized at `blendBasis`, so a basis flip
     // (a crypto leg added/removed) must re-derive the like-for-like delta.
     blendBasis,
+    recordBasis,
+    foldsWeekends,
     legsPending,
   ]);
 
@@ -6313,6 +6347,8 @@ export function ScenarioComposer({
             // BLEND-01 — the factsheet-preview KPIs ride the same derived blend
             // basis (√365 if any selected leg is crypto, else 252).
             periodsPerYear={blendBasis}
+            recordPeriodsPerYear={recordBasis}
+            foldsWeekends={foldsWeekends}
             // Phase 213 decision (d): while a leg's asset-class probe is open the basis
             // is interim, so the preview's annualized-risk slots are held silently
             // (a dash, no basis caption) and render once on the final basis.
@@ -6409,6 +6445,8 @@ export function ScenarioComposer({
           // BLEND-01 — TE/IR/alpha ride the same derived blend basis
           // (√periodsPerYear); the correlation/beta terms are basis-invariant.
           periodsPerYear={blendBasis}
+          recordPeriodsPerYear={recordBasis}
+          foldsWeekends={foldsWeekends}
           // Phase 213 decision (d): while a leg's asset-class probe is open the
           // basis is interim, so TE/IR/alpha print the dash and no basis text
           // is shown (beta and the empty-state causes are unaffected).
@@ -6430,6 +6468,7 @@ export function ScenarioComposer({
           portfolioDaily={scenarioMetrics.portfolio_daily_returns ?? []}
           btc={btc}
           tinyBaseDays={blendTinyBaseDays}
+          foldsWeekends={foldsWeekends}
           n={scenarioMetrics.n}
           strategyCount={engineSet.strategies.length}
         />
@@ -6469,6 +6508,7 @@ export function ScenarioComposer({
               name: s.name,
               dailyReturns: s.daily_returns,
               asset_class: s.asset_class,
+              weekend_market: s.weekend_market,
             }))}
           onApply={(weights) => {
             // WR-01 (Phase 63 review) — renormalize the applied vector over the

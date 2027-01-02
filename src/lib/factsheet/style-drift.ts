@@ -78,11 +78,11 @@ export type StyleDriftMetrics = {
  * Returns {@link ComputeSummary} (no eq/dd) so the payload that crosses to the
  * client doesn't ship two half-length equity/drawdown arrays nobody reads.
  */
-export function computeStyleDrift(rets: number[], dates: string[]): StyleDriftMetrics | null {
+export function computeStyleDrift(rets: number[], dates: string[], periodsPerYear = 252): StyleDriftMetrics | null {
   if (rets.length < 4) return null;
   const mid = Math.floor(rets.length / 2);
-  const { eq: _eq1, dd: _dd1, ...h1 } = compute(rets.slice(0, mid), dates.slice(0, mid));
-  const { eq: _eq2, dd: _dd2, ...h2 } = compute(rets.slice(mid), dates.slice(mid));
+  const { eq: _eq1, dd: _dd1, ...h1 } = compute(rets.slice(0, mid), dates.slice(0, mid), 0, periodsPerYear);
+  const { eq: _eq2, dd: _dd2, ...h2 } = compute(rets.slice(mid), dates.slice(mid), 0, periodsPerYear);
   const { d, p } = ksStatPValue(rets.slice(0, mid), rets.slice(mid));
   return { h1, h2, ksD: d, ksP: p };
 }

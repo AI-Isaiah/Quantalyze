@@ -38,6 +38,7 @@ from services.portfolio_optimizer import (
     blend_clock,
     drawdown_improvement,
 )
+from services.weekend_market import WeekendMarket, risk_clock
 from services.window_alignment import align_current_and_proposed
 
 
@@ -58,6 +59,7 @@ def simulate_add_candidate(
     weights: dict[str, float],
     add_weight: float = 0.10,
     asset_classes: Optional[Mapping[str, Optional[str]]] = None,
+    weekend_market: Optional[WeekendMarket] = None,
 ) -> dict[str, Any]:
     """Run the ADD scenario for a single candidate against a portfolio.
 
@@ -86,8 +88,8 @@ def simulate_add_candidate(
           - proposed: {sharpe, max_drawdown, avg_correlation, concentration}
           - overlap_days: int — trading days of overlap between candidate
             and portfolio
-          - annualization_periods: int — (ok only) the blend_ppy both Sharpes
-            were annualised at, 365 or 252 (194 D-15)
+          - annualization_periods: int — (ok only) the clock the minimum record
+            is judged on, 365 or 252 (194 D-15)
           - partial_history: bool — True when overlap_days <
             PARTIAL_HISTORY_THRESHOLD
           - equity_curve_current: [{date, value}] portfolio-level cumulative
@@ -151,8 +153,10 @@ def simulate_add_candidate(
     # a book leg is crypto, else 252), never the candidate's. `sharpe_delta` then
     # measures the candidate and never a change of clock, and `current.sharpe`
     # equals the portfolio headline whatever candidate is being simulated.
-    blend_ppy = blend_clock(asset_classes, list(port_aligned.columns))
-    current_sharpe = _compute_sharpe(current_returns, periods_per_year=blend_ppy)
+    # The book's MT5 weekend marker then sets the days, as it does for the headline.
+    record_ppy = blend_clock(asset_classes, list(port_aligned.columns))
+    blend_ppy, fold = risk_clock(record_ppy, weekend_market)
+    current_sharpe = _compute_sharpe(current_returns, periods_per_year=blend_ppy, fold=fold)
     current_avg_corr = _avg_corr(port_aligned)
     current_max_dd = _max_drawdown(current_returns)
     current_weights_map = {sid: float(w) for sid, w in zip(port_aligned.columns, w_arr)}
@@ -192,7 +196,7 @@ def simulate_add_candidate(
         w_new = w_new / w_new.sum()
 
     proposed_returns = (aligned * w_new).sum(axis=1)
-    proposed_sharpe = _compute_sharpe(proposed_returns, periods_per_year=blend_ppy)
+    proposed_sharpe = _compute_sharpe(proposed_returns, periods_per_year=blend_ppy, fold=fold)
     proposed_avg_corr = _avg_corr(aligned)
     proposed_max_dd = _max_drawdown(proposed_returns)
     proposed_weights_map = {sid: float(w) for sid, w in zip(aligned.columns, w_new)}
@@ -242,11 +246,11 @@ def simulate_add_candidate(
         # shape. True here because overlap_days >= MIN_DATA_POINTS guarantees
         # Sharpe / MaxDD are computed over a meaningful window.
         "current_metrics_reliable": True,
-        # 194 D-15 (2026-11-07): the risk clock BOTH sides above were annualised at
-        # (365 if a book leg is crypto, else 252). The client needs the basis to apply
+        # 194 D-15 (2026-11-07): the book's asset-class clock (365 if a book leg is
+        # crypto, else 252), never moved by an MT5 weekend marker. The client needs the basis to apply
         # the total-record gate to `sharpe_delta` (crypto: 90 calendar days; otherwise
         # 60 observations). It is the value already computed, nothing is recomputed here.
-        "annualization_periods": blend_ppy,
+        "annualization_periods": record_ppy,
         "deltas": {
             "sharpe_delta": _safe_float(sharpe_delta),
             "dd_delta": _safe_float(dd_delta),

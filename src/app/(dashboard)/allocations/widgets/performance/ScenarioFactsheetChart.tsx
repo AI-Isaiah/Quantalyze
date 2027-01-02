@@ -127,6 +127,9 @@ export interface ScenarioFactsheetChartProps {
    * payload. Wired by wave-3 from the active units' asset_class.
    */
   periodsPerYear?: number;
+  /** Forwarded to the builder: what the record length is judged on, and the blend's `folds_weekends`. */
+  recordPeriodsPerYear?: number;
+  foldsWeekends?: boolean;
   /**
    * Phase 213 decision (d), SC-4: true while any blend leg's asset-class probe is
    * open, so `periodsPerYear` is the interim basis. Forwarded to the builder, which
@@ -210,6 +213,8 @@ export function ScenarioFactsheetChart({
   scenarioMandate,
   scenarioOwnBookDelta,
   periodsPerYear = 252,
+  recordPeriodsPerYear,
+  foldsWeekends = false,
   basisPending = false,
 }: ScenarioFactsheetChartProps) {
   // Synthesize the minimal, valid FactsheetPayload (csv arm) the factsheet
@@ -231,9 +236,11 @@ export function ScenarioFactsheetChart({
         scenarioMandate,
         scenarioOwnBookDelta,
         periodsPerYear,
+        recordPeriodsPerYear,
+        foldsWeekends,
         basisPending,
       }),
-    [benchmark, portfolioDaily, scenarioPeer, scenarioMandate, scenarioOwnBookDelta, periodsPerYear, basisPending],
+    [benchmark, portfolioDaily, scenarioPeer, scenarioMandate, scenarioOwnBookDelta, periodsPerYear, recordPeriodsPerYear, foldsWeekends, basisPending],
   );
 
   const axisLength = synthPayload.dates.length;

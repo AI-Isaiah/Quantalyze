@@ -52,6 +52,8 @@ import logging
 from collections.abc import Mapping
 from typing import Any, Final
 
+from services.weekend_market import WEEKEND_MARKET_KEY, parse_weekend_market
+
 logger = logging.getLogger("quantalyze.analytics.binance_sync_flags")
 
 # True only.
@@ -176,7 +178,8 @@ def clear_absent_binance_sync_flags(
 
 
 def read_binance_sync_flags(supabase: Any, strategy_id: str) -> dict[str, Any]:
-    """The carried sync-time keys currently stored on ``strategy_id``'s ``data_quality_flags``.
+    """The carried sync-time keys currently stored on ``strategy_id``'s ``data_quality_flags``,
+    and its MT5 weekend marker.
 
     For the WHOLESALE FAILURE writers (the derive's failed stamp and the CSV runner's
     insufficient-history, truncated and config-failed arms), which build their flags as
@@ -197,7 +200,14 @@ def read_binance_sync_flags(supabase: Any, strategy_id: str) -> dict[str, Any]:
         row = getattr(res, "data", None)
         if not isinstance(row, dict):
             return {}
-        return carry_binance_sync_flags(row.get("data_quality_flags"))
+        flags = row.get("data_quality_flags")
+        carried = carry_binance_sync_flags(flags)
+        # The failure keeps the last series, and blends still read it: its MT5 weekend marker
+        # stays with it, or their volatility would change with nothing to say why.
+        marker = parse_weekend_market(flags.get(WEEKEND_MARKET_KEY)) if isinstance(flags, dict) else None
+        if marker is not None:
+            carried[WEEKEND_MARKET_KEY] = marker
+        return carried
     except Exception as exc:  # noqa: BLE001 - a failure stamp must land, whatever this read does
         logger.warning(
             "binance_sync_flags: could not read the stored data_quality_flags for strategy %s "

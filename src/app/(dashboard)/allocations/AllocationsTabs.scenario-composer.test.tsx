@@ -482,6 +482,7 @@ describe("AllocationsTabs — scenario panel v2 branching (Plan 06b Task 2)", ()
       <AllocationsTabs
         {...STUB_PROPS}
         apiKeys={[mkKey("key-a", "mt5"), mkKey("key-b", "binance")]}
+        weekendMarketByApiKeyId={{ "key-a": "closed" }}
       />,
     );
     fireEvent.click(await screen.findByTestId("saved-list-fire-compare"));
@@ -491,6 +492,8 @@ describe("AllocationsTabs — scenario panel v2 branching (Plan 06b Task 2)", ()
       "key-a": "mt5",
       "key-b": "binance",
     });
+    // Optional on the panel too, so the compiler cannot catch it being dropped.
+    expect(payload.weekendMarketByApiKeyId).toEqual({ "key-a": "closed" });
   });
 
   // -------------------------------------------------------------------------

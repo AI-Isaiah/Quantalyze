@@ -20,6 +20,7 @@ import { capitalByKeyId } from "@/lib/holding-equity";
 import { parseReturnsUnit } from "@/lib/factsheet/returns-unit";
 import { normalizeDailyReturns } from "@/lib/portfolio-math-utils";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
+import { parseWeekendMarket, type WeekendMarket } from "@/lib/weekend-market";
 import {
   ScenarioCompareTable,
   type ScenarioColumn,
@@ -110,6 +111,8 @@ export interface ScenarioComparePanelProps {
      * payload still type-checks.
      */
     exchangeByApiKeyId?: Record<string, string>;
+    /** Each key's stored MT5 weekend marker, the same field the composer reads. */
+    weekendMarketByApiKeyId?: Record<string, WeekendMarket>;
   };
 }
 
@@ -125,6 +128,8 @@ interface ComparePayloadStrategy {
     // 188 D-07 (round 1, MEDIUM-4): the days the tiny-base rule left out of this strategy's
     // series (`payload.strategies[i].strategy.tiny_base_days`), carried onto the added leg.
     tiny_base_days?: string[];
+    /** The stored MT5 weekend marker, carried onto the added leg. */
+    weekend_market?: WeekendMarket;
     strategy_analytics: {
       daily_returns?: unknown;
       cagr?: number | null;
@@ -213,7 +218,7 @@ function deriveCompareInputs(
   const addedStrategyReturnsLookup: Record<string, DailyPoint[]> = {};
   const addedStrategyMetadataLookup: Record<
     string,
-    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days">
+    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market">
   > = {};
   for (const [id, s] of strategyById) {
     const raw = s.strategy.strategy_analytics?.daily_returns;
@@ -231,6 +236,7 @@ function deriveCompareInputs(
       ...(s.strategy.tiny_base_days?.length
         ? { undefined_return_days: s.strategy.tiny_base_days }
         : {}),
+      ...(s.strategy.weekend_market ? { weekend_market: s.strategy.weekend_market } : {}),
     };
   }
 
@@ -252,6 +258,7 @@ function deriveCompareInputs(
     contributingApiKeyIds: payload.contributingApiKeyIds,
     tinyBaseDaysByApiKeyId: payload.tinyBaseDaysByApiKeyId,
     exchangeByApiKeyId: payload.exchangeByApiKeyId,
+    weekendMarketByApiKeyId: payload.weekendMarketByApiKeyId,
     // Each key's capital from the daily compose (293 D2), as in the composer.
     equityByApiKeyId: capitalByKeyId(payload.keyTerminals, payload.holdingsSummary),
     perKeyDailiesGateSatisfied: payload.perKeyDailiesGateSatisfied,
@@ -289,6 +296,7 @@ async function fetchStrategy(
       throw new Error("returns route body missing a daily_returns array");
     }
     const tinyBaseDays = readTinyBaseDays(d.tiny_base_days);
+    const weekendMarket = parseWeekendMarket(d.weekend_market);
     return {
       returns: normalizeDailyReturns(
         parseReturnsUnit(d.returns_unit) === null ? d.daily_returns : d.daily_returns_usd,
@@ -299,6 +307,7 @@ async function fetchStrategy(
         sharpe: null,
         asset_class: typeof d.asset_class === "string" ? d.asset_class : null,
         ...(tinyBaseDays.length > 0 ? { undefined_return_days: tinyBaseDays } : {}),
+        ...(weekendMarket ? { weekend_market: weekendMarket } : {}),
       },
     };
   } catch (err) {
@@ -448,7 +457,7 @@ export function ScenarioComparePanel({
               )
             : draft;
         try {
-          const { metrics, periodsPerYear } = computeDraftColumn(
+          const { metrics, recordPeriodsPerYear } = computeDraftColumn(
             normalized,
             liveInputs,
           );
@@ -480,7 +489,7 @@ export function ScenarioComparePanel({
           return {
             name: row.name,
             metrics,
-            periodsPerYear,
+            periodsPerYear: recordPeriodsPerYear,
             leftOutCount,
             leveraged: draftHasEffectiveLeverage(normalized),
           };
@@ -502,7 +511,7 @@ export function ScenarioComparePanel({
   const liveBook: ScenarioColumn | null = useMemo(() => {
     if (!includeLiveBook) return null;
     try {
-      const { metrics, periodsPerYear } = computeDraftColumn(
+      const { metrics, recordPeriodsPerYear } = computeDraftColumn(
         // 151 review WR-07 — the live-book leg is the composer's book-mode
         // projection, so it is stamped with what that engine blends: the
         // CONTRIBUTING keys under the SPLIT gate, never the role-blind eligible
@@ -513,7 +522,7 @@ export function ScenarioComparePanel({
         ),
         liveInputs,
       );
-      return { name: "Live allocation", metrics, periodsPerYear };
+      return { name: "Live allocation", metrics, periodsPerYear: recordPeriodsPerYear };
     } catch (err) {
       warnAudit("scenario_compare_compute_failed", {
         id: "__live_book__",

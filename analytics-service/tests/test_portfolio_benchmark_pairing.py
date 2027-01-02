@@ -490,3 +490,22 @@ class TestLostFinalWrite:
             result = await _compute(sb, benchmark=None, stale=True)
         assert result["computation_status"] == "complete"
         alerts.assert_called_once()
+
+
+def test_a_closed_mt5_blend_correlates_on_the_days_its_volatility_uses() -> None:
+    """A book on markets closed at weekends counts a weekend return on Monday for its risk. Its
+    BTC correlation must stand on the same days, while both returns still cover every day."""
+    from services.weekend_market import fold_weekends
+
+    days = pd.date_range("2026-01-05", periods=61, freq="D")  # Monday to Friday
+    rng = np.random.default_rng(13)
+    cal = pd.date_range(days[0] - pd.Timedelta(days=7), days[-1], freq="D")
+    btc = pd.Series(rng.normal(0.0, 0.03, len(cal)), index=cal)
+    strat = pd.Series(0.3 * btc.reindex(days) + rng.normal(0.0, 0.01, len(days)), index=days)
+    weekdays = _run_with_btc(fold_weekends(strat), btc)["benchmark_comparison"]
+    calendar = _run_with_btc(strat, btc)["benchmark_comparison"]
+    with patch.object(portfolio_mod, "blend_weekend_market", return_value="closed"):
+        closed = _run_with_btc(strat, btc)["benchmark_comparison"]
+    assert closed["correlation"] == pytest.approx(weekdays["correlation"], abs=1e-9)
+    assert closed["correlation"] != pytest.approx(calendar["correlation"], abs=1e-3)
+    assert {**closed, "correlation": None} == {**calendar, "correlation": None}

@@ -291,6 +291,13 @@ from services.mt5_read import (  # noqa: F401 — re-export for the derive regre
     log_mt5_poll_server_verdict,
     read_mt5_deal_ledger,
 )
+from services.weekend_market import (
+    WEEKEND_MARKET_KEY,
+    WeekendMarket,
+    classify_weekend_market,
+    parse_weekend_market,
+    risk_clock,
+)
 from services.account_unit import (
     USD_FLOORS,
     AccountCurrencyBlank,
@@ -4474,7 +4481,11 @@ async def _post_done_asset_class_check(strategy_id: str, job_id: str | None) -> 
             )
         return
 
-    current = periods_per_year_for_asset_class(asset_class)
+    assert isinstance(conventions, dict)  # `stored` was read from it
+    current, _ = risk_clock(
+        periods_per_year_for_asset_class(asset_class),
+        parse_weekend_market(conventions.get(WEEKEND_MARKET_KEY)),
+    )
     if current == stored:
         return
 
@@ -9346,6 +9357,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
         # reaches inception (``full_history``) runs the gate, and a breach raises before this is
         # set, so a value here means the gate ran and passed.
         _native_inception_verdict: str | None = None
+        # The MT5 weekend marker (``services.weekend_market``); None on every other venue.
+        _weekend_market: WeekendMarket | None = None
         # 167.1.2.2.1 D-03 (DERIBITWEDGE PR-1): the derive's ONE ``get_account_summaries`` read,
         # stored in the key's ``key_inputs`` so the live read is a recorded input and never a
         # silent one. Set ONLY by the deribit key-mode branch, from the SAME ``account_state``
@@ -12128,6 +12141,14 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
                 )
 
             open_unrealized_usd = _mt5_equity - _mt5_balance
+
+            # The weekend rule (``services.weekend_market``): this is the only place that sees
+            # the traded symbols. Only the marker leaves it. A BTC key's series is in USD, which
+            # moves with BTC at the weekend whatever the account trades.
+            if not _native_unit_key_skip:
+                _weekend_market = classify_weekend_market(_mt5_deals, _mt5_clock)
+                if is_key_mode and _mt5_priced_unit == _BTC_PRICED_UNIT and _weekend_market:
+                    _weekend_market = "open"
 
             # (d) Material-equity floor (the deribit C2 / sfox :3116 analog,
             # venue-agnostic): a materially-funded account that produced <2 usable
@@ -15266,6 +15287,8 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             )
         if _native_inception_verdict is not None:
             _key_inputs_payload["native_inception"] = _native_inception_verdict
+        if _weekend_market is not None:
+            _key_inputs_payload[WEEKEND_MARKET_KEY] = _weekend_market
         # 167.2.1.1.1 NAVMTM plan 06 — ADDITIVE optional fields, in the 167.1.2.2 D-15 voice: a
         # reader that does not know them, and a row written before them, are both fine (the
         # compose ignores unknown fields). ``nav_mark`` echoes the STORED row this derive keeps
@@ -16344,6 +16367,9 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
     # replaces data_quality_flags wholesale, so a re-derive after a unit change clears it.
     if _mt5_unit is not None and _mt5_unit.native:
         _prestamp_flags["native_unit"] = _mt5_unit.code
+    # The MT5 weekend marker, for the runner and every reader. A clock choice, not a warning.
+    if _weekend_market is not None:
+        _prestamp_flags[WEEKEND_MARKET_KEY] = _weekend_market
     # 256 / SC-2 — an OKX account that moved from USDT into a coin says so with a small marker the
     # list surfaces read without the sidecar. It is NOT a native_unit: the headline series is
     # all USD (USD through S, the coin segment converted at the stored closes), so unmodified USD
@@ -16747,6 +16773,7 @@ async def run_derive_broker_dailies_job(job: dict[str, Any]) -> DispatchResult:
             covered_days=(
                 _applied_marks.covered_days if _applied_marks is not None else None
             ),
+            weekend_market=_weekend_market,
         )
     except ValueError:
         # Heal arm (Pitfall 5): effectively unreachable given the <2-day early exit

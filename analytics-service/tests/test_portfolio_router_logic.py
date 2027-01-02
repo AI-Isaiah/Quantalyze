@@ -960,6 +960,10 @@ class TestOptimizerAndBridgeHandTheScorersTheAssetClasses:
              "strategies": {"asset_class": "traditional"}},
         ]
         tables["strategies"] = [{"id": "usd-cand", "name": "UC", "asset_class": "crypto"}]
+        tables["strategy_analytics"] = [
+            {**row, "data_quality_flags": {"weekend_market": "closed"}}
+            for row in tables["strategy_analytics"]  # type: ignore[attr-defined]
+        ]
         return tables
 
     @pytest.mark.asyncio
@@ -978,6 +982,8 @@ class TestOptimizerAndBridgeHandTheScorersTheAssetClasses:
             await portfolio_mod.portfolio_optimizer.__wrapped__(MagicMock(), req)
 
         assert seen["asset_classes"] == {"usd-a": "traditional", "usd-cand": "crypto"}
+        # The book's MT5 weekend marker sets the same clock (`services.weekend_market`).
+        assert seen["weekend_market"] == "closed"
         selects = dict((t, c) for t, c in fake.selected if t in ("portfolio_strategies", "strategies"))
         assert "strategies(asset_class)" in selects["portfolio_strategies"]
         assert "asset_class" in selects["strategies"]
@@ -1000,6 +1006,8 @@ class TestOptimizerAndBridgeHandTheScorersTheAssetClasses:
             await portfolio_mod.portfolio_bridge.__wrapped__(MagicMock(), req)
 
         assert seen["asset_classes"] == {"usd-a": "traditional", "usd-cand": "crypto"}
+        # The book's MT5 weekend marker sets the same clock (`services.weekend_market`).
+        assert seen["weekend_market"] == "closed"
         selects = dict((t, c) for t, c in fake.selected if t in ("portfolio_strategies", "strategies"))
         assert "strategies(asset_class)" in selects["portfolio_strategies"]
         assert "asset_class" in selects["strategies"]

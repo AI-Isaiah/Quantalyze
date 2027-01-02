@@ -1,4 +1,4 @@
-import type { BenchmarkPricesOpt, ComputeResult, CorrelationRow, DailyReturn, FactsheetPayload, FactsheetCommon, BasisSeriesBundle, RollWindowPick, TrustTierKind, IngestSource } from "./types";
+import type { BenchmarkPricesOpt, ComputeResult, CorrelationRow, DailyReturn, FactsheetPayload, FactsheetCommon, BasisSeriesBundle, ComparatorBlock, RollWindowPick, TrustTierKind, IngestSource } from "./types";
 import type { ReconstructedRange } from "./trade-fetch-provenance";
 import { pairedLeg, alignCoveredReturns, COMPARATOR_CALENDARS } from "./align";
 import type { CoveredAlignment } from "./align";
@@ -20,6 +20,8 @@ import {
 } from "./benchmarks";
 import { computeStyleDrift } from "./style-drift";
 import { annualizationPeriods } from "@/lib/closed-sets";
+import { foldWeekends, riskClock } from "@/lib/weekend-market";
+import type { WeekendMarket } from "@/lib/weekend-market";
 import { CVAR_MIN_OBS } from "@/lib/figure-conventions";
 import { pearson } from "@/lib/return-stats";
 import { BENCHMARK_ROLLING_WINDOW_DAYS } from "@/lib/min-history";
@@ -90,6 +92,11 @@ export type BuildFactsheetOpts = {
    * calendar. Set by the composite reader's conventions resolver.
    */
   dayBasis?: "calendar" | "active";
+  /**
+   * The stored MT5 weekend marker (`weekend-market.ts`), from the strategy's
+   * `data_quality_flags`. Null or absent changes nothing.
+   */
+  weekendMarket?: WeekendMarket | null;
   segmentBoundaries?: FactsheetCommon["segmentBoundaries"];
   missingSegments?: FactsheetCommon["missingSegments"];
   chartGaps?: FactsheetCommon["chartGaps"];
@@ -404,6 +411,8 @@ export function deriveSeriesBundle(
     isArithmetic: boolean;
     /** Phase 169.1 (D-30): the day basis; absent is calendar. */
     dayBasis?: "calendar" | "active";
+    /** The record's market is closed at weekends: see {@link foldedRiskBundle}. */
+    foldWeekends?: boolean;
     markets: string[];
     strategyName: string;
     comparatorAnnVol?: number;
@@ -455,6 +464,7 @@ export function deriveSeriesBundle(
     totalRecordSeries?: true;
   },
 ): BasisSeriesBundle {
+  if (args.foldWeekends) return foldedRiskBundle(clipped, args);
   const { periodsPerYear, isArithmetic, dayBasis, markets, strategyName } = args;
   const keyGaps = args.composite ? args.missingSegments : undefined;
   const dates = clipped.map(d => d.date);
@@ -675,7 +685,13 @@ export function deriveSeriesBundle(
     // the point Sharpe, Sortino and Max DD equal the headline beside them. `n` is
     // that series' length, the count the panel says the resamples are drawn from.
     bootstrapCI: bootstrapCI(basis.returns, 2000, 5, 42, periodsPerYear, isArithmetic ? "arithmetic" : "geometric"),
-    styleDrift: computeStyleDrift(stratRet, dates),
+    // ponytail: only a marked MT5 record passes its 365 clock. A crypto record's halves still read
+    // 252 (a defect older than the marker); pass `periodsPerYear` for every record to fix both.
+    styleDrift: computeStyleDrift(
+      stratRet,
+      dates,
+      args.figureRecord?.crypto === false ? periodsPerYear : undefined,
+    ),
     // CR-01 (SC3): stress windows take BTC null-honest — a window with an uncovered
     // BTC day gets null bench fields, never a compounded 0% day. Not under D-65.
     // Phase 169.1 (D-34): the strategy leg follows the headline's method.
@@ -696,6 +712,101 @@ export function deriveSeriesBundle(
     strategyMetrics: args.totalRecordSeries && stratRet.length < CVAR_MIN_OBS ? { ...bundleMetrics, cvar95: NaN } : bundleMetrics,
     correlations,
     correlationMatrix: { labels: correlationLabels, matrix: correlationMatrix },
+  };
+}
+
+/**
+ * The bundle of a record on a market closed at weekends (`weekend-market.ts`). Every
+ * annualized-risk and benchmark-relative figure is the one the weekday-only record gives (a
+ * weekend return counted on the next weekday), so volatility, alpha, beta, information ratio
+ * and the correlations stand on the same days. Every level, return, drawdown and distribution
+ * figure is the calendar record's. Weekend dates stay on the axis; a risk series holds the last
+ * weekday's window there, so "Now" on a Sunday is Friday's window.
+ */
+// ponytail: builds the bundle twice; split the risk half out if the rebuild ever gets slow.
+function foldedRiskBundle(
+  clipped: DailyReturn[],
+  args: Parameters<typeof deriveSeriesBundle>[1],
+): BasisSeriesBundle {
+  const plain = { ...args, foldWeekends: undefined };
+  // Each side of a chain break folds on its own, as the engine does.
+  const from = args.headlineCoversFrom;
+  const folded =
+    from == null
+      ? foldWeekends(clipped)
+      : [...foldWeekends(clipped.filter((d) => d.date < from)), ...foldWeekends(clipped.filter((d) => d.date >= from))];
+  const full = deriveSeriesBundle(clipped, plain);
+  // Too few weekdays for any risk figure: the bundle of an empty record would throw.
+  if (folded.length < 2) {
+    const none = { ann_vol: NaN, sharpe: NaN, sortino: NaN };
+    return { ...full, strategyMetrics: { ...full.strategyMetrics, ...none } };
+  }
+  const risk = deriveSeriesBundle(folded, plain);
+  let last = -1;
+  const at = full.dates.map((d) => (folded[last + 1]?.date === d ? ++last : last));
+  const onAxis = (xs: Array<number | null>) => at.map((i) => (i < 0 ? null : xs[i]));
+  const onAxisOrNull = (xs: Array<number | null> | null | undefined) => (xs == null ? null : onAxis(xs));
+  const riskScalars = <T extends { ann_vol: number; sharpe: number; sortino: number }>(whole: T, r: T): T => ({
+    ...whole,
+    ann_vol: r.ann_vol,
+    sharpe: r.sharpe,
+    sortino: r.sortino,
+  });
+  const block = (whole: ComparatorBlock, r: ComparatorBlock): ComparatorBlock => {
+    const { jointAnnualization: _a, jointSessions: _s, flatLeg: _f, ...levels } = whole;
+    return {
+      ...levels,
+      summary: whole.summary && r.summary ? riskScalars(whole.summary, r.summary) : whole.summary,
+      ...(whole.summarySince && r.summarySince
+        ? { summarySince: riskScalars(whole.summarySince, r.summarySince) }
+        : {}),
+      joint: r.joint,
+      ...(r.jointWithheld !== undefined ? { jointWithheld: r.jointWithheld } : {}),
+      ...(r.jointAnnualization ? { jointAnnualization: r.jointAnnualization } : {}),
+      ...(r.jointSessions ? { jointSessions: r.jointSessions } : {}),
+      ...(r.flatLeg ? { flatLeg: r.flatLeg } : {}),
+      rollingVol: onAxisOrNull(r.rollingVol),
+      rollingSharpe: onAxisOrNull(r.rollingSharpe),
+      rollingSortino: onAxisOrNull(r.rollingSortino),
+      ...(r.rollingVol1y ? { rollingVol1y: onAxis(r.rollingVol1y) } : {}),
+      ...(r.rollingSharpe1y ? { rollingSharpe1y: onAxis(r.rollingSharpe1y) } : {}),
+      ...(r.rollingSortino1y ? { rollingSortino1y: onAxis(r.rollingSortino1y) } : {}),
+      volMatched: onAxisOrNull(r.volMatched),
+      volMatchedLabel: r.volMatchedLabel,
+      rollingBeta: onAxisOrNull(r.rollingBeta),
+      ...(r.rollingCorr ? { rollingCorr: onAxis(r.rollingCorr), rollingCorrPaired: r.rollingCorrPaired } : {}),
+    };
+  };
+  const w1y = risk.rollingWindow1y;
+  return {
+    ...full,
+    strategyMetrics: riskScalars(full.strategyMetrics, risk.strategyMetrics),
+    strategyRollingVol: onAxis(risk.strategyRollingVol),
+    strategyRollingSharpe: onAxis(risk.strategyRollingSharpe),
+    strategyRollingSortino: onAxis(risk.strategyRollingSortino),
+    rollingWindow: risk.rollingWindow,
+    // `window` is an index into the axis plus one (see `RollWindowPick`), so it moves with it.
+    rollingWindow1y: w1y ? { ...w1y, window: full.dates.indexOf(folded[w1y.window - 1].date) + 1 } : w1y,
+    strategyRollingVol1y: onAxisOrNull(risk.strategyRollingVol1y),
+    strategyRollingSharpe1y: onAxisOrNull(risk.strategyRollingSharpe1y),
+    strategyRollingSortino1y: onAxisOrNull(risk.strategyRollingSortino1y),
+    rollingBetaWindow: risk.rollingBetaWindow,
+    comparators: {
+      btc: block(full.comparators.btc, risk.comparators.btc),
+      spx: block(full.comparators.spx, risk.comparators.spx),
+      none: full.comparators.none,
+    },
+    bootstrapCI: { ...risk.bootstrapCI, max_dd: full.bootstrapCI.max_dd },
+    styleDrift:
+      full.styleDrift && risk.styleDrift
+        ? {
+            ...full.styleDrift,
+            h1: riskScalars(full.styleDrift.h1, risk.styleDrift.h1),
+            h2: riskScalars(full.styleDrift.h2, risk.styleDrift.h2),
+          }
+        : full.styleDrift,
+    correlations: risk.correlations,
+    correlationMatrix: risk.correlationMatrix,
   };
 }
 
@@ -877,7 +988,8 @@ function buildFromBuildableSeries(
   // #597 — annualization basis for this strategy's KPIs (√365 crypto / √252
   // traditional). One value threaded into every single-strategy KPI surface
   // below so the whole factsheet renders on ONE coherent basis.
-  const periodsPerYear = annualizationPeriods(strategy.assetClass);
+  // An MT5 record's stored weekend marker decides the clock and the risk days instead.
+  const assetPeriods = annualizationPeriods(strategy.assetClass);
   // computedMetrics feeds the cash-scalar overlay (strategyMetrics — top-level
   // cash-only; the KpiStrip's persisted-scalar path owns MTM there, Phase 102).
   // eq/dd are re-derived per basis inside deriveSeriesBundle, not carried here.
@@ -891,10 +1003,17 @@ function buildFromBuildableSeries(
   const isArithmetic = opts?.cumulativeMethod === "arithmetic";
   const dayBasis = opts?.dayBasis;
   const composite = opts?.dataQuality?.composite === true;
+  const clock = riskClock(
+    assetPeriods,
+    isArithmetic || dayBasis === "active" || composite ? null : opts?.weekendMarket,
+  );
+  const periodsPerYear = clock.periodsPerYear;
+  const foldRisk = clock.foldWeekends ? { foldWeekends: true } : {};
   const keyGaps = composite ? opts?.missingSegments : undefined;
   const { eq: _eq, dd: _dd, ...computedMetrics } = compute(stratRet, dates, 0, periodsPerYear, {
     cumulativeMethod: isArithmetic ? "arithmetic" : "geometric",
     dayBasis,
+    ...foldRisk,
     missingSegments: keyGaps,
   });
 
@@ -981,7 +1100,8 @@ function buildFromBuildableSeries(
     seriesEnd: dates[dates.length - 1],
     headlineSince: suffixStart,
     observations: opts?.recordObservations,
-    periodsPerYear,
+    // The minimum record length is the asset class's on every page, never the weekend marker's.
+    periodsPerYear: assetPeriods,
   });
   // 194 R5 WR-03 (D-17): readability is judged over EVERY series date, not only the two ends.
   // A present but malformed interior date makes any zoom window that starts on it NaN, which the
@@ -1041,6 +1161,7 @@ function buildFromBuildableSeries(
     isArithmetic,
     composite,
     dayBasis,
+    ...foldRisk,
     markets: strategy.markets,
     strategyName: strategy.name,
     comparatorAnnVol: strategyMetrics.ann_vol,
@@ -1069,6 +1190,7 @@ function buildFromBuildableSeries(
           isArithmetic,
           composite,
           dayBasis,
+          ...foldRisk,
           markets: strategy.markets,
           strategyName: strategy.name,
           // comparatorAnnVol omitted → the MTM comparator uses the MTM series'
@@ -1096,6 +1218,7 @@ function buildFromBuildableSeries(
           isArithmetic,
           composite,
           dayBasis,
+          ...foldRisk,
           markets: strategy.markets,
           strategyName: strategy.name,
           // comparatorAnnVol omitted → the smoothed comparator vol-matches the
@@ -1208,6 +1331,8 @@ function buildFromBuildableSeries(
     // leverage recompute annualizes on the SAME basis the server did. Additive-
     // optional: single-key payloads carry a number here, stale caches lack it.
     periodsPerYear,
+    // By spread, so a payload without the fold has no key and stays byte-identical.
+    ...foldRisk,
     // Phase 103 (MTM-04) — additive per-basis bundle; undefined (dropped from the
     // serialized blob) when no persisted MTM series feeds the build (SC-4).
     seriesByBasis,
