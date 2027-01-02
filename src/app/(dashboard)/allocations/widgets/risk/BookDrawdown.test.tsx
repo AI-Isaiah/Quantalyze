@@ -1,6 +1,15 @@
-import { describe, expect, it } from "vitest";
+import { cloneElement, type ReactElement } from "react";
+import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
 import { BookDrawdown } from "./BookDrawdown";
+
+const WIDTH = 488;
+// jsdom measures nothing, so the chart gets its desktop size by hand.
+vi.mock("recharts", async () => ({
+  ...(await vi.importActual<typeof import("recharts")>("recharts")),
+  ResponsiveContainer: ({ children }: { children: ReactElement }) =>
+    cloneElement(children, { width: WIDTH, height: 208 } as object),
+}));
 
 const series = (values: number[]) =>
   values.map((value, i) => ({ date: new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10), value }));
@@ -22,5 +31,17 @@ describe("BookDrawdown on a phone", () => {
     show([0.1, -0.3, 0.02]);
     expect(screen.getByTestId("book-drawdown")).toBeInTheDocument();
     expect(screen.queryByRole("button")).toBeNull();
+  });
+});
+
+describe("BookDrawdown's months", () => {
+  it("draws the last month whole when the record ends in its first days", () => {
+    // 367 days from 1 January 2025 end on 2 January 2026, so "Jan" stands at the chart's edge.
+    const { container } = show(Array.from({ length: 367 }, (_, i) => (i % 2 ? 0.01 : -0.01)));
+    const months = [...container.querySelectorAll(".recharts-xAxis-tick-labels .recharts-cartesian-axis-tick-value")];
+    const last = months[months.length - 1];
+    expect(last.textContent).toBe("Jan");
+    // Three characters of 12px mono are 21.6 wide, half of it on each side of x.
+    expect(Number(last.getAttribute("x")) + 10.8).toBeLessThanOrEqual(WIDTH);
   });
 });

@@ -79,6 +79,9 @@ function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidg
     return { risk: r, bins: r === null ? [] : lossBins(values, r.var95) };
   }, [data]);
 
+  // Bars narrower than 0.1% would repeat a label with one decimal.
+  const labelDp = bins.length > 1 && bins[1].from - bins[0].from < 0.001 ? 2 : 1;
+
   // Only zeros: nothing was earned or lost yet, so there is nothing to measure.
   if (risk === null || (risk.var95 === 0 && risk.var99 === 0 && !risk.cvar95)) {
     return (
@@ -124,7 +127,7 @@ function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidg
               <XAxis
                 dataKey="from"
                 tick={CHART_TICK_STYLE}
-                tickFormatter={(v: number) => formatPercent(v, 1)}
+                tickFormatter={(v: number) => formatPercent(v, labelDp)}
                 tickLine={false}
                 axisLine={{ stroke: CHART_BORDER }}
                 interval="equidistantPreserveStart"

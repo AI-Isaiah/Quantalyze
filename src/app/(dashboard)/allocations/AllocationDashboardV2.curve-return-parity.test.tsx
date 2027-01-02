@@ -50,9 +50,9 @@ const LAST = "2026-12-20";
 const FLOWS: Record<string, number> = { "2026-11-10": 5_000, "2026-12-05": -4_000 };
 const NO_PERIOD_RETURN = "No return to show for this period.";
 
-function series(from: string): DailyReturn[] {
+function series(from: string, to = LAST): DailyReturn[] {
   const out: DailyReturn[] = [];
-  for (let ms = Date.parse(`${from}T00:00:00Z`), i = 0; ms <= Date.parse(`${LAST}T00:00:00Z`); ms += DAY_MS, i++) {
+  for (let ms = Date.parse(`${from}T00:00:00Z`), i = 0; ms <= Date.parse(`${to}T00:00:00Z`); ms += DAY_MS, i++) {
     out.push({
       date: new Date(ms).toISOString().slice(0, 10),
       value: 0.0012 + 0.006 * Math.sin(i * 0.7),
@@ -170,7 +170,7 @@ describe("the return beside the equity curve ignores deposits and withdrawals", 
     }
   });
 
-  it("it opens on the year, and the year is one figure in the panel, the button, the curve's end and the table's total", () => {
+  it("the year is one figure in the panel, the button, the table's total and, once chosen, the curve's end", () => {
     const props = dashboard(RETURNS);
     render(
       <AllocationDashboardV2
@@ -179,10 +179,9 @@ describe("the return beside the equity curve ignores deposits and withdrawals", 
       />,
     );
     const ytd = print(byHand(RETURNS, "2026-01-01"), 1);
-    expect(tab("YTD")).toHaveAttribute("aria-selected", "true");
     expect(screen.getByTestId("glance-ytd").textContent).toBe(ytd);
     expect(buttonFor("YTD")).toBe(ytd);
-    expect(screen.getByTestId("equity-chart-end").textContent).toBe(ytd);
+    expect(curveEndFor("YTD")).toBe(ytd);
     expect(
       screen.getByTestId("aum-total-row").querySelector('[data-testid="aum-return-ytd"]')?.textContent,
     ).toBe(ytd);
@@ -219,7 +218,10 @@ describe("the return beside the equity curve ignores deposits and withdrawals", 
     const steep = RETURNS.map((r) => ({ ...r, value: r.value + 0.02 }));
     render(<AllocationDashboardV2 {...dashboard(steep)} />);
     const end = screen.getByTestId("equity-chart-end");
-    const axis = [...end.closest("svg")!.querySelectorAll("text")].filter((t) => t.getAttribute("x") === end.getAttribute("x"));
+    // A label the end value would touch stays as an empty text.
+    const axis = [...end.closest("svg")!.querySelectorAll("text")].filter(
+      (t) => t.textContent !== "" && t.getAttribute("x") === end.getAttribute("x"),
+    );
     expect(end.textContent).toMatch(/^\+\d{6}/);
     const ys = axis.map((t) => Number(t.getAttribute("y"))).sort((a, b) => a - b);
     expect(ys.length).toBeGreaterThan(3);
@@ -258,6 +260,37 @@ describe("the return beside the equity curve ignores deposits and withdrawals", 
     expect(screen.getByText("No return days in this range.")).toBeInTheDocument();
     expect(screen.queryByText("Equity data warming up")).toBeNull();
     expect(buttonFor("Custom")).toBe(`—${NO_PERIOD_RETURN}`);
+  });
+});
+
+describe("the period the curve opens on", () => {
+  const open = (returns: DailyReturn[]) => {
+    vi.setSystemTime(new Date(`${returns[returns.length - 1].date}T12:00:00Z`));
+    render(<AllocationDashboardV2 {...dashboard(returns)} />);
+  };
+  /** The button in use, its figure and the end of the drawn curve belong to one period. */
+  const expectDrawn = (period: string, returns: DailyReturn[], from: string) => {
+    const figure = print(byHand(returns, from, returns[returns.length - 1].date), 1);
+    expect(within(screen.getByRole("tablist", { name: "Period" })).getAllByRole("tab", { selected: true })).toEqual([tab(period)]);
+    expect(buttonFor(period)).toBe(figure);
+    expect(screen.getByTestId("equity-chart-end").textContent).toBe(figure);
+  };
+
+  // Twelve months are 365 days, the last one included.
+  it.each([
+    ["the last 12 months on 2 January", series("2025-06-01", "2027-01-02"), "1Y", "2026-01-03"],
+    ["the last 12 months in the middle of a year", series("2025-06-01", "2026-07-15"), "1Y", "2025-07-16"],
+    ["all of a record under 12 months, also when it covers the year", series("2026-10-01", "2027-01-02"), "All", "2026-10-01"],
+  ])("%s", (_name, returns, period, from) => {
+    open(returns);
+    expectDrawn(period, returns, from);
+  });
+
+  it("the reader's own choice wins over it", () => {
+    const returns = series("2025-06-01", "2027-01-02");
+    open(returns);
+    fireEvent.click(tab("YTD"));
+    expectDrawn("YTD", returns, "2027-01-01");
   });
 });
 
