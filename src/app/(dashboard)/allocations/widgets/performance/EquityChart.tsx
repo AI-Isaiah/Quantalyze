@@ -1091,14 +1091,19 @@ export function EquityChart({
 
     // The y label strings are built ONCE, here, so the right gutter below and
     // the text the render draws come from one source (Phase 170.1.3 D-02).
-    const yLabels = yTicks.map((v) => {
-      const pct = (v - 1) * 100;
-      return formatFixedSigned(pct, {
-        dp: pct !== 0 && Math.abs(pct) < 10 ? 1 : 0,
-        suffix: "%",
-        plus: true,
+    // One decimal, or as many as it takes for no two marks to read the same: on a quiet window
+    // the marks stand 0.05% apart.
+    const yLabelsAt = (dp: number) =>
+      yTicks.map((v) => {
+        const pct = (v - 1) * 100;
+        return formatFixedSigned(pct, {
+          dp: pct !== 0 && Math.abs(pct) < 10 ? dp : 0,
+          suffix: "%",
+          plus: true,
+        });
       });
-    });
+    const yLabels =
+      [1, 2].map(yLabelsAt).find((l) => new Set(l.map((s) => parseFloat(s))).size === l.length) ?? yLabelsAt(3);
 
     // pad.r carries the Y-axis tick labels on the right edge. It stays 64 for
     // "+XX.X%" labels at 12px Geist Mono and grows only when a label's
@@ -2276,8 +2281,8 @@ function EquityChartWidgetInner({
     () => new Map(PERIODS.map((p) => [p, bookPeriodReturn(payload, p, customRange)])),
     [payload, customRange],
   );
-  // It opens on the year, or on the whole record when the record does not cover the year.
-  const period = chosen ?? (returns.get("YTD") == null ? "ALL" : "YTD");
+  // It opens on the last 12 months, or on the whole record when the record is shorter.
+  const period = chosen ?? (returns.get("1Y") == null ? "ALL" : "1Y");
   const curve = useMemo(
     () => bookPeriodCurve(payload, period, customRange),
     [payload, period, customRange],

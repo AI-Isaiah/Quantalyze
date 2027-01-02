@@ -655,6 +655,25 @@ describe("EquityChart — M-1057 yTicks MIN_TICKS floor", () => {
   });
 });
 
+describe("EquityChart — axis labels of a quiet window", () => {
+  it("never prints one label for two marks", () => {
+    // The first two days of a year: marks every 0.05%, which one decimal prints twice each.
+    const { container } = render(
+      <EquityChart
+        equityDailyPoints={[
+          { date: "2026-12-31", value: 1 },
+          { date: "2027-01-01", value: 0.9966 },
+          { date: "2027-01-02", value: 0.9977 },
+        ]}
+        initialPeriod="ALL"
+      />,
+    );
+    const values = pctTickLabels(container).map((s) => parseFloat(s));
+    expect(values.length).toBeGreaterThanOrEqual(5);
+    expect(new Set(values).size).toBe(values.length);
+  });
+});
+
 // ───────────────────────────────────────────────────────────────────
 // M-1058 — controlled-state escape hatch (period / onPeriodChange). PR4 #1
 // added a controlled-or-uncontrolled pattern: when `period` is supplied,

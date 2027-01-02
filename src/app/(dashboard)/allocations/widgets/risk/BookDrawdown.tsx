@@ -3,6 +3,7 @@
 import { useMemo } from "react";
 import { Area, AreaChart, ReferenceDot, ReferenceLine, ResponsiveContainer, XAxis, YAxis } from "recharts";
 import { Explanation } from "@/components/ui/Explanation";
+import { EdgeFitXTick } from "@/components/charts/EdgeFitXTick";
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
 import {
   CHART_BORDER,
@@ -84,7 +85,7 @@ function BookDrawdownInner({ data }: { data: z.infer<typeof drawdownDataSchema> 
               dataKey="date"
               ticks={months.map((d) => d.date)}
               tickFormatter={month}
-              tick={CHART_TICK_STYLE}
+              tick={<EdgeFitXTick {...CHART_TICK_STYLE} />}
               tickLine={false}
               axisLine={{ stroke: CHART_BORDER }}
               interval="equidistantPreserveStart"

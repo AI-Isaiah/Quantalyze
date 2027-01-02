@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.198] - 2027-01-02 — My allocation opens on the last 12 months, and its charts never repeat or cut a label
+
+Three small repairs to the new My allocation page, and the founder's rule for the period its curve opens on (2027-01-02). No migration, no figure moves.
+
+### Changed
+- **The curve on My allocation always opens on the last 12 months,** and on the whole record when that is shorter. It used to open on the current year, which in January is two or three points. The year's return stays on its button, in the panel and in the table. `DESIGN.md` carries the rule.
+
+### Fixed
+- **The return axis never prints one label for two marks.** On a quiet window the marks stand 0.05% apart, and one decimal printed each label twice. The axis now takes the fewest decimals that tell its marks apart. The same axis serves the shared scenario page.
+- **"One day" no longer repeats 0.0%** on an account that barely moves: bars narrower than 0.1% get two decimals.
+- **The drawdown chart draws its last month whole.** In the first days of a month its label stood on the chart's edge and was cut.
+
+### Tests
+- The opening period under a fixed clock: 2 January, the middle of a year, a record under 12 months, and the reader's own choice.
+- One test per repaired label; each failed on the old code.
+
+### Notes
+- The bold value at the end of the curve keeps one decimal, like the period button and the panel it has to match.
+
 ## [0.133.162.197] - 2027-01-02 — BASELINE: automated re-dump after the PROD apply of 868fccad
 
 ### Changed
