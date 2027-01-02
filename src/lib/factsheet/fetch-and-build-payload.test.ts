@@ -1340,6 +1340,23 @@ describe("164.6.6.2.1 plan 11 — a native strategy ships a server-built USD pay
     expect(usd.metricsByBasis).toBeUndefined();
   });
 
+  // The dollar value of a BTC account moves on a Saturday even when the account trades only FX,
+  // so the dollar view counts every day while the BTC view folds its weekends.
+  it("an FX-only BTC account folds its native view and annualizes its USD view with 365", async () => {
+    seed({
+      ...single({
+        daily_returns: flatNative(90, "2024-01-01"),
+        data_quality_flags: { ...NATIVE_FLAGS, weekend_market: "closed" },
+      }),
+      asset_class: "traditional",
+    });
+    fake.btcRows = wobblyCloses(90, "2024-01-01", 60000, 87846);
+    const payload = await usdOf();
+    expect([payload.periodsPerYear, payload.foldWeekends]).toEqual([252, true]);
+    const usd = payload.usdView!.payload;
+    expect([usd.periodsPerYear, "foldWeekends" in usd]).toEqual([365, false]);
+  });
+
   it("a USD strategy has neither usdView nor usdViewUnavailable, and reads no closes", async () => {
     seed(single({ daily_returns: points(30) }));
     fake.btcRows = wobblyCloses(30, "2024-01-02", 60000, 87846);

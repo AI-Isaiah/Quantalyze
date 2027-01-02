@@ -10,7 +10,8 @@ import { Skeleton } from "@/components/ui/Skeleton";
 import { SegmentedControl } from "@/components/strategy-v2/SegmentedControl";
 import { Button } from "@/components/ui/Button";
 import type { DailyPoint } from "@/lib/scenario";
-import { blendPeriodsPerYear } from "@/lib/closed-sets";
+import { blendFoldsWeekends, blendPeriodsPerYear } from "@/lib/closed-sets";
+import { foldWeekends, type WeekendMarket } from "@/lib/weekend-market";
 
 /**
  * Plan 28-02 (OPT-01 + OPT-02) — the user-visible "Suggested weights" section,
@@ -39,6 +40,8 @@ interface OptimizerStrategy {
   dailyReturns: DailyPoint[];
   /** The leg's class: the blend's frequency clock reads it (Phase 236 CONTEXT A5). */
   asset_class?: string | null;
+  /** The leg's stored MT5 weekend marker, for the same clock. */
+  weekend_market?: WeekendMarket | null;
 }
 
 interface OptimizeResult {
@@ -160,14 +163,17 @@ export function WeightOptimizerSection({ strategies, onApply }: WeightOptimizerS
     setResult(null);
     setApplied(false);
     try {
+      // The optimizer annualizes on the BLEND's clock via the one shared rule (never a local
+      // ternary): 365 if any leg is crypto or unclassed, else 252. A blend that counts weekend
+      // returns on the next weekday is optimized on those days too.
+      const periodsPerYear = blendPeriodsPerYear(strategies);
+      const folds = blendFoldsWeekends(strategies, periodsPerYear);
       const series: Record<string, DailyPoint[]> = {};
-      for (const s of strategies) series[s.id] = s.dailyReturns;
+      for (const s of strategies) series[s.id] = folds ? foldWeekends(s.dailyReturns) : s.dailyReturns;
       const res = await fetch("/api/scenario/optimize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        // The optimizer annualizes on the BLEND's clock via the one shared rule (never a local
-        // ternary): 365 if any leg is crypto or unclassed, else 252.
-        body: JSON.stringify({ series, objective, periods_per_year: blendPeriodsPerYear(strategies) }),
+        body: JSON.stringify({ series, objective, periods_per_year: periodsPerYear }),
       });
       if (!res.ok) {
         // A 401 is the session, and the optimizer never ran. Any other 4xx is the

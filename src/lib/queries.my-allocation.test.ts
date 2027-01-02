@@ -5718,6 +5718,19 @@ describe("getMyAllocationDashboard — 164.6.6.2 BTC-native book rows convert to
     expect(btcCloses.read).not.toHaveBeenCalled();
   });
 
+  it("a book strategy ships its stored MT5 weekend marker, open when its series is converted from a coin", async () => {
+    const result = await dashboardFor([
+      { strategy_id: "m1", daily_returns: BTC_SERIES, data_quality_flags: { weekend_market: "closed" }, asset_class: "traditional" },
+      { strategy_id: "m2", daily_returns: BTC_SERIES, data_quality_flags: { native_unit: "BTC", weekend_market: "closed" }, asset_class: "traditional" },
+      { strategy_id: "t3", daily_returns: BTC_SERIES, data_quality_flags: null, asset_class: "traditional" },
+      { strategy_id: "c1", daily_returns: BTC_SERIES, data_quality_flags: null, asset_class: "crypto" },
+    ]);
+    const legOf = (id: string) => result.strategies.find((s) => s.strategy_id === id)!.strategy;
+    expect(legOf("m1").weekend_market).toBe("closed");
+    expect(legOf("m2").weekend_market).toBe("open");
+    expect("weekend_market" in legOf("t3")).toBe(false);
+  });
+
   it("188 D-07 round 1 (MEDIUM-4): a book row ships the strategy's tiny_base_days (present only when non-empty, malformed reads as none and is reported once)", async () => {
     (await import("./queries")).__resetDerivedRowCaptureThrottleForTests();
     const warnSpy = vi.spyOn(console, "warn").mockImplementation(() => {});
@@ -6633,6 +6646,44 @@ describe("getMyAllocationDashboard - tinyBaseDays names the days a drawn key was
     chainAudit.entries.filter(
       (e) => e.table === "allocator_equity_derived" && e.ins.some((i) => i.column === "kind"),
     );
+
+  it("a drawn MT5 key's stored weekend marker reaches the per-key legs and the book, through the same read", async () => {
+    const mt5Key = (id: string) => ({ ...liveKey(id), exchange: "mt5" });
+    const book = () => {
+      const row = readyRow();
+      return { ...row, payload: { ...row.payload, return_legs: ["k-a", "k-b"] } };
+    };
+    state.portfolios = [P1151_PORTFOLIO];
+    state.apiKeys = [mt5Key("k-a"), mt5Key("k-b")] as unknown as typeof state.apiKeys;
+    state.allocatorEquityDerived = [
+      book(),
+      inputs("k-a", { weekend_market: "closed" }),
+      inputs("k-b", { weekend_market: "shut" }),
+    ];
+
+    const result = await read();
+
+    expect(result.weekendMarketByApiKeyId).toEqual({ "k-a": "closed" });
+    expect(result.bookAssetClass).toBe("traditional");
+    expect(result.bookWeekendMarket).toBe("closed");
+    expect(keyInputsReads()).toHaveLength(1);
+
+    // One crypto leg: the book is on 365 already, so it carries no marker of its own.
+    state.apiKeys = [mt5Key("k-a"), liveKey("k-b")] as unknown as typeof state.apiKeys;
+    expect("bookWeekendMarket" in (await read())).toBe(false);
+  });
+
+  it("a book with no marked key ships today's payload: neither marker field, nor the leg roster it was read from", async () => {
+    state.portfolios = [P1151_PORTFOLIO];
+    state.apiKeys = [liveKey("k-a")];
+    state.allocatorEquityDerived = [readyRow(), inputs("k-a", {})];
+
+    const result = await read();
+
+    for (const key of ["weekendMarketByApiKeyId", "bookWeekendMarket", "bookLegKeyIds"]) {
+      expect(key in result, key).toBe(false);
+    }
+  });
 
   it("two drawn keys' lists are united: distinct days, ascending, through the one existing read", async () => {
     state.portfolios = [P1151_PORTFOLIO];

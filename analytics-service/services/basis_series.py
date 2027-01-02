@@ -116,6 +116,7 @@ import pandas as pd
 from services.broker_dailies import gap_fill_daily_returns
 from services.metrics import _drop_nonfinite, compute_all_metrics
 from services.stitch_composite import _consecutive_spans
+from services.weekend_market import WEEKEND_MARKET_KEY, WeekendMarket, risk_clock
 
 # The persist kind (Phase 103: MTM only). `strategy_analytics_series.kind` is
 # unconstrained TEXT by documented design ("Add a new kind = INSERT a new row; no
@@ -252,6 +253,7 @@ def derive_basis_series(
     covered_days: Collection[str] | None = None,
     gaps_between_keys: bool = False,
     tiny_base_days: Collection[str] | None = None,
+    weekend_market: WeekendMarket | None = None,
 ) -> BasisSeriesResult:
     """Derive the persisted form + scalar cache + coverage mask from an
     already-computed daily-return series (basis-agnostic; NO new math).
@@ -289,6 +291,12 @@ def derive_basis_series(
     they are inside a key's window, so they are never `gap_days`; rows, gap spans and
     conventions do not read them.
 
+    `weekend_market` (additive; default None is byte-invisible) is the account's stored MT5
+    weekend marker. It moves the risk clock only (`services.weekend_market.risk_clock`), so the
+    rows never change; `conventions["periods_per_year"]` states the clock used and
+    `conventions["weekend_market"]` the marker. A record on the simple or active-day conventions
+    is scored as before and stores no marker, because there the clock also sets the CAGR.
+
     Raises `ValueError` when `densify_policy` is outside the closed set, when
     `covered_days` holds anything but exact `YYYY-MM-DD` dates or a day that has a row,
     or when fewer than 2 finite rows survive sanitize (mirrors the `compute_all_metrics` contract —
@@ -325,6 +333,9 @@ def derive_basis_series(
         if covered_idx is not None:
             # NAVMTM: a covered day is inside the next mark's return, not a flat day.
             scalar_input = scalar_input[~scalar_input.index.isin(covered_idx)]
+    if cumulative_method != "geometric" or day_basis != "calendar":
+        weekend_market = None
+    periods_per_year, fold_weekends = risk_clock(periods_per_year, weekend_market)
     full_idx = pd.date_range(
         sparse.index.min(), sparse.index.max(), freq="D"
     ).as_unit("us")
@@ -344,6 +355,7 @@ def derive_basis_series(
             else None
         ),
         tiny_base_days=tiny_base_days,
+        fold_weekends=fold_weekends,
     )
 
     series_rows = [
@@ -375,6 +387,8 @@ def derive_basis_series(
     # NAVMTM: the count only (the list lives in the strategy's flags); absent when not given.
     if covered_idx is not None:
         conventions["covered_day_count"] = len(covered_idx.unique())
+    if weekend_market is not None:
+        conventions[WEEKEND_MARKET_KEY] = weekend_market
 
     # Phase 105 (D1): surface the in-index NaN dates of the caller's scalar input (a
     # composite member's guard day, a chain break), which the rows cannot carry, so the

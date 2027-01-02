@@ -215,6 +215,11 @@ const CENSUS: Record<string, Entry> = {
     reason: "buildComparatorBlock: parameter default for an omitted clock (252 traditional, #597); not a computed clock, engine defaults unchanged",
     counts: { periodsDefault: 1 },
   },
+  "src/lib/factsheet/style-drift.ts": {
+    cls: "default",
+    reason: "computeStyleDrift: parameter default for an omitted clock (252 traditional, #597); not a computed clock, engine defaults unchanged; passes it through",
+    counts: { periodsDefault: 1 },
+  },
   "src/lib/scenario-blend-adapter.ts": {
     cls: "default",
     reason: "deriveBlendPanels: parameter default for an omitted clock (252 traditional, #597); not a computed clock, engine defaults unchanged; passes it through",

@@ -90,6 +90,10 @@ interface ScenarioBenchmarkSectionProps {
    * correlation are basis-invariant; TE/IR/alpha ride √periodsPerYear.
    */
   periodsPerYear?: number;
+  /** What the blend's record length is judged on (`blendRecordPeriods`); omitted, `periodsPerYear`. */
+  recordPeriodsPerYear?: number;
+  /** The blend's `folds_weekends`: the pairs stand on the days its volatility does. */
+  foldsWeekends?: boolean;
   /**
    * Phase 213 decision (d), SC-4: true while any blend leg's asset-class probe is
    * still open, so `periodsPerYear` is the interim basis and not the final one.
@@ -139,11 +143,13 @@ export function ScenarioBenchmarkSection({
   btc,
   tinyBaseDays,
   periodsPerYear = 252,
+  recordPeriodsPerYear = periodsPerYear,
+  foldsWeekends = false,
   basisPending = false,
 }: ScenarioBenchmarkSectionProps) {
   // Pair FIRST so {N} is the paired count (D-68), not the union window. The
   // heading and the methodology line read this same n.
-  const paired = btc === null ? null : pairScenarioWithBtc(portfolioDaily, btc, tinyBaseDays);
+  const paired = btc === null ? null : pairScenarioWithBtc(portfolioDaily, btc, tinyBaseDays, foldsWeekends);
   const n = paired === null ? 0 : paired.p.length;
   const verdict = evaluateSampleFloor(n, BENCHMARK_FLOOR);
 
@@ -171,7 +177,7 @@ export function ScenarioBenchmarkSection({
   }
 
   // Metrics path. Each value flows through a formatter so null → "—".
-  const m = computeScenarioBenchmark(portfolioDaily, btc, periodsPerYear, tinyBaseDays);
+  const m = computeScenarioBenchmark(portfolioDaily, btc, periodsPerYear, tinyBaseDays, foldsWeekends);
 
   // 194 D-11 as superseded by D-15: Tracking Error, Information Ratio and Alpha are
   // annualized, so they are withheld only when the blend's TOTAL record (its own
@@ -183,7 +189,7 @@ export function ScenarioBenchmarkSection({
     seriesEnd: portfolioDaily[portfolioDaily.length - 1].date,
     headlineSince: null,
     observations: portfolioDaily.filter((d) => Number.isFinite(d.value)).length,
-    periodsPerYear,
+    periodsPerYear: recordPeriodsPerYear,
   });
   const pairedDates = paired?.dates ?? [];
   const overlapDays = coveredDays(pairedDates[0], pairedDates[pairedDates.length - 1]);

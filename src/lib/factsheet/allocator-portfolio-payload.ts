@@ -8,6 +8,7 @@ import { parseMarksStart } from "@/lib/nav-marks-start";
 import { isOptionsCashBasis } from "@/lib/options-cash-basis-flag";
 import { readTinyBaseDays } from "@/lib/tiny-base-flag";
 import { captureToSentry } from "@/lib/sentry-capture";
+import type { WeekendMarket } from "@/lib/weekend-market";
 
 // Phase 147 / SC2 — ONE series-resolution mechanism. Both functions moved verbatim to the
 // leaf `./resolve-series` (which does NOT import ./build-payload) so the OG route and the
@@ -32,6 +33,8 @@ export interface AllocatorPortfolioMetadata {
    * that helper's absent-roster answer, "crypto".
    */
   assetClass?: "crypto" | "traditional";
+  /** The book's MT5 weekend marker (the dashboard payload's `bookWeekendMarket`). Absent changes nothing. */
+  weekendMarket?: WeekendMarket;
   /**
    * Phase 167.1.2 / D-06. Persisted flow-neutral returns (`{ date, value }`).
    * When present, these ARE the factsheet's return series. Absent (other
@@ -160,6 +163,7 @@ export function buildAllocatorPortfolioFactsheetPayload(
     {
       ...(meta.btcBenchmarkPrices != null ? { benchmarkPrices: meta.btcBenchmarkPrices } : {}),
       ...(hasTinyBaseDays ? { dataQuality: { composite: false, tinyBaseDays } } : {}),
+      ...(meta.weekendMarket ? { weekendMarket: meta.weekendMarket } : {}),
     },
   );
   // D-08: by spread and only when a start is named, so a book with no marks

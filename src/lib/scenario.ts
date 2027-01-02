@@ -90,7 +90,8 @@
 import type { DailyPoint } from "./portfolio-math-utils";
 export type { DailyPoint } from "./portfolio-math-utils";
 import { coverageSpanOf, covers } from "./scenario-window";
-import { calendarYears } from "./closed-sets";
+import { blendFoldsWeekends, blendPeriodsPerYear, calendarYears } from "./closed-sets";
+import { foldWeekends, type WeekendMarket } from "./weekend-market";
 import { SD_DDOF } from "./figure-conventions";
 import { dispersion, pearson, sharpe as returnStatsSharpe } from "@/lib/return-stats";
 
@@ -129,6 +130,8 @@ export interface StrategyForBuilder {
    * out, never a return.
    */
   undefined_return_days?: readonly string[];
+  /** The leg's stored MT5 weekend marker (`weekend-market.ts`); absent on every other leg. */
+  weekend_market?: WeekendMarket | null;
 }
 
 export interface ScenarioState {
@@ -237,6 +240,22 @@ export interface ComputedMetrics {
    */
   member_count?: number;
   member_ids?: string[];
+  /**
+   * Present (true) only when the risk figures count a weekend return on the next weekday
+   * (`weekend-market.ts`). A consumer that computes a risk or benchmark figure of its own from
+   * `portfolio_daily_returns` folds that series first, so both stand on the same days.
+   */
+  folds_weekends?: true;
+}
+
+/**
+ * The periods a blend's RECORD LENGTH is judged on (`figureRecord`): its legs' asset classes
+ * alone. The weekend marker moves the risk clock, never the minimum record.
+ */
+export function blendRecordPeriods(
+  legs: ReadonlyArray<{ asset_class?: string | null }>,
+): number {
+  return blendPeriodsPerYear(legs.map(({ asset_class }) => ({ asset_class })));
 }
 
 /**
@@ -614,11 +633,18 @@ export function computeScenario(
   // are the shared `dispersion` (SFH-M7): the same arithmetic this block did by
   // hand (sum / n, then sum of squared deviations / (n - 1)), except that a
   // float-residue sd reads exactly 0, as the factsheet's ann_vol does.
-  const { mean: meanR, sd: volDaily } = dispersion(portDaily, SD_DDOF);
-  const volatility = volDaily * Math.sqrt(periodsPerYear);
+  //
+  // The MT5 weekend rule (`weekend-market.ts`): on a 252 blend with a leg on a market closed at
+  // weekends, these three stand on the weekday-only series. Everything else keeps every day.
+  const foldsWeekends = blendFoldsWeekends(activeStrategies, periodsPerYear);
+  const riskDaily = foldsWeekends
+    ? foldWeekends(portfolio_daily_returns).map((d) => d.value)
+    : portDaily;
+  const { mean: meanR, sd: volDaily } = dispersion(riskDaily, SD_DDOF);
+  const volatility = riskDaily.length < 2 ? null : volDaily * Math.sqrt(periodsPerYear);
   // The ONE TS Sharpe (Phase 166.1 D-17), sample basis: null when the blend has
   // no dispersion, including the float residue of a compounding constant yield.
-  const sharpe = returnStatsSharpe(portDaily, { periodsPerYear, ddof: SD_DDOF });
+  const sharpe = returnStatsSharpe(riskDaily, { periodsPerYear, ddof: SD_DDOF });
 
   // Sortino: downside RMS divides by TOTAL observations (n), not by the
   // count of negative days. See the file-level behavior notes.
@@ -631,11 +657,11 @@ export function computeScenario(
   // `null` so the UI renders "—" through its existing `formatNumber`
   // path; allocators interpret the dash as "insufficient data" rather
   // than the wrong metric.
-  const downsideSumSq = portDaily.reduce(
+  const downsideSumSq = riskDaily.reduce(
     (s, r) => s + (r < 0 ? r * r : 0),
     0,
   );
-  const downsideVar = downsideSumSq / n;
+  const downsideVar = downsideSumSq / riskDaily.length;
   const downsideVol = Math.sqrt(downsideVar) * Math.sqrt(periodsPerYear);
   const sortino: number | null =
     downsideVol > 0 ? (meanR * periodsPerYear) / downsideVol : null;
@@ -721,7 +747,7 @@ export function computeScenario(
     n,
     twr: Number(twr.toFixed(5)),
     cagr: cagr !== null ? Number(cagr.toFixed(5)) : null,
-    volatility: Number(volatility.toFixed(5)),
+    volatility: volatility !== null ? Number(volatility.toFixed(5)) : null,
     sharpe: sharpe !== null ? Number(sharpe.toFixed(3)) : null,
     sortino: sortino !== null ? Number(sortino.toFixed(3)) : null,
     max_drawdown: Number(maxDD.toFixed(5)),
@@ -738,6 +764,7 @@ export function computeScenario(
     portfolio_daily_returns,
     member_count: members.length,
     member_ids,
+    ...(foldsWeekends ? { folds_weekends: true as const } : {}),
   };
 }
 

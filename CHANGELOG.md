@@ -1,5 +1,27 @@
 # Changelog
 
+## [0.133.162.192] - 2027-01-02 — the risk figures of an MT5 account follow the days its markets are open
+
+### Fixed
+- **Volatility, Sharpe and Sortino of an MT5 account follow the days its markets are open.** The daily record of such an
+  account has a row for every calendar day, but its risk figures were scaled to a year of 252 days. That understated the
+  volatility by up to 17%. The nightly calculation now stores one marker per account:
+  - It traded a market that is open at weekends, such as crypto: every day counts, and the year has 365.
+  - It traded only markets that close at weekends, such as currencies, metals and indices: a weekend result counts on the
+    next weekday, and the year has 252.
+  - One of its symbols is not recognised: every day counts, and the year has 365.
+- The factsheet, its comparison with a benchmark, portfolios, Scenario, the simulator and the optimizer read the same marker.
+
+### Tests
+- The engine and the site run the same list of hand-made cases, so both apply one rule.
+
+### Notes
+- Returns, CAGR, drawdown and stored rows do not change. Neither does a record without a marker; an account gets its marker
+  at its next nightly calculation.
+- The dollar view of a Bitcoin account always counts every day, because Bitcoin moves at weekends.
+- Only the marker is stored, never a symbol. No migration.
+- The factsheet payload cache version goes to v46, so no page shows an older figure after the release.
+
 ## [0.133.162.191] - 2027-01-01 — BASELINE: automated re-dump after the PROD apply of 59b0a961
 
 ### Changed

@@ -107,6 +107,33 @@ describe("ScenarioComparePanel — strategies outside the allocation (311)", () 
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it("the weekend marker the returns route sends reaches the column's volatility", async () => {
+    // The added strategy alone, so its marker alone decides the clock.
+    const alone = { ...draft, toggleByScopeRef: { [OWN]: false, [ADDED]: true } };
+    const withMarker = (marker: "closed" | "open") => {
+      const r = resolveSharedScenario(
+        { name: "s", draft: alone, schema_version: SCENARIO_SCHEMA_VERSION, series: [{ strategy_id: ADDED, daily_returns: SERIES[ADDED] }] },
+        { [ADDED]: "traditional" }, {}, {}, null, {}, {}, { [ADDED]: marker },
+      );
+      if (r.kind !== "ok") throw new Error("fixture");
+      return formatPercent(r.metrics.volatility);
+    };
+    expect(withMarker("closed")).not.toBe(withMarker("open"));
+    for (const marker of ["closed", "open"] as const) {
+      const rows = ["A", "B"].map((id) => ({ ...row(id), draft: alone }));
+      render(<ScenarioComparePanel selectedRows={rows} includeLiveBook={false} payload={payload} />);
+      await act(async () =>
+        answer({
+          ok: true,
+          status: 200,
+          json: async () => ({ daily_returns: SERIES[ADDED], asset_class: "traditional", weekend_market: marker }),
+        }),
+      );
+      await waitFor(() => expect(screen.getAllByText(withMarker(marker))).toHaveLength(2));
+      cleanup();
+    }
+  });
+
   it("says so when the returns cannot be loaded, instead of printing the rest of the blend", async () => {
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     const { container } = mount();

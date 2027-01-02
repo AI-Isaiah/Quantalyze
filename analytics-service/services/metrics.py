@@ -13,6 +13,7 @@ from scipy.stats import linregress, norm
 
 from .transforms import downsample_series, cap_data_points
 from .nav_twr import cumulative_twr_segmented, _last_interior_break_suffix
+from .weekend_market import fold_weekends as _fold_weekends
 from services.dispersion import (
     dispersion_is_real as _dispersion_is_real,
     dispersion_is_residue as _dispersion_is_residue,
@@ -2044,6 +2045,7 @@ def compute_all_metrics(
     day_basis: str = "calendar",
     gap_days: pd.DatetimeIndex | None = None,
     tiny_base_days: Collection[str] | None = None,
+    fold_weekends: bool = False,
 ) -> MetricsResult:  # H-0729: in-module class, no forward-ref needed.
     """Compute all analytics from a daily returns series.
 
@@ -2102,6 +2104,11 @@ def compute_all_metrics(
 
     ``tiny_base_days`` (Phase 308; ISO days, default None changes nothing): the days the
     tiny-base rule left out of ``returns``. Only the benchmark pairing reads them.
+
+    ``fold_weekends`` (default False changes nothing): the record is on a market closed at
+    weekends (``services.weekend_market``). Every annualized-risk and benchmark-relative
+    figure then reads the weekday-only series; returns, CAGR, drawdown and every
+    distribution figure keep ``returns``. Geometric, calendar-basis records only.
 
     Backward-compat: `MetricsResult.__getitem__` proxies to `.metrics_json` so
     legacy `result["sharpe"]` access still works for tests that have not yet
@@ -2166,6 +2173,10 @@ def compute_all_metrics(
             f"compute_all_metrics: day_basis {day_basis!r} is not one of "
             "('calendar', 'active')"
         )
+    if fold_weekends and (cumulative_method != "geometric" or day_basis != "calendar"):
+        raise ValueError(
+            "compute_all_metrics: fold_weekends needs the geometric, calendar conventions"
+        )
     # The HEADLINE annualized-risk series (volatility / Sharpe / Sortino). On the
     # "active" basis it is the nonzero-P&L days only (a 0.0-return no-activity day
     # would otherwise dilute mean & std); on "calendar" it IS the full series, so
@@ -2209,6 +2220,22 @@ def compute_all_metrics(
         if day_basis == "active"
         else headline
     )
+    # The series every RISK and benchmark figure reads. A chain-broken record folds each
+    # side of the break on its own, so a weekend before the headline span never enters its
+    # first Monday; the guard's NaN weekend days then unpair the interval they sit in.
+    risk_returns = returns
+    risk_tiny_days = unpaired_days
+    _no_risk_days = False
+    if fold_weekends:
+        stat_returns = _fold_weekends(headline)
+        risk_returns = stat_returns
+        if _chain_broken:
+            _before = _fold_weekends(returns[returns.index < headline.index[0]])
+            risk_returns = pd.concat([_before, stat_returns])
+        # e.g. an FX headline that so far covers only a weekend: no weekday to measure yet.
+        _no_risk_days = int(stat_returns.notna().sum()) < 2
+        _absent = returns.index[returns.isna() & (returns.index.dayofweek >= 5)]
+        risk_tiny_days = [*(unpaired_days or ()), *(d.strftime("%Y-%m-%d") for d in _absent)]
 
     # Fix A / Finding 2 — SINGLE-CONVENTION bucket accumulator for the period
     # panels (monthly grid, MTD/YTD, 3M/6M). On the "simple" (arithmetic) method a
@@ -2467,6 +2494,8 @@ def compute_all_metrics(
     volatility = (
         0.0
         if _dispersion_is_residue(float(stat_returns.std()), float(stat_returns.mean()))
+        else None
+        if _no_risk_days  # quantstats raises on an empty series
         else _safe_float(qs.stats.volatility(stat_returns, periods=periods_per_year, prepare_returns=False))
     )
     # RANK-05 (Phase 159) — WHY INLINE, NOT quantstats. The pinned quantstats
@@ -2537,7 +2566,9 @@ def compute_all_metrics(
             (_sortino_excess.mean() * periods_per_year)
             / (_downside * math.sqrt(periods_per_year))
         )
-        if _downside > 0.0 and not _headline_too_short
+        if _downside > 0.0
+        and not _headline_too_short
+        and not _no_risk_days
         else None
     )
     # TWR-05: calmar = CAGR / |max_drawdown|, computed DIRECTLY so it shares the
@@ -2591,7 +2622,7 @@ def compute_all_metrics(
     # uses — so a full-window rolling value converges to the headline instead of
     # being diluted by 0.0 no-activity days. On "calendar" `stat_returns IS returns`
     # so this is byte-identical. `periods_per_year` is already the headline clock.
-    _rolling_basis = stat_returns if day_basis == "active" else returns
+    _rolling_basis = stat_returns if day_basis == "active" else risk_returns
     rolling = {
         "sharpe_30d": _rolling_sharpe(_rolling_basis, 30, periods_per_year=periods_per_year),
         "sharpe_90d": _rolling_sharpe(_rolling_basis, 90, periods_per_year=periods_per_year),
@@ -2604,7 +2635,7 @@ def compute_all_metrics(
         _rolling_basis, ROLLING_1Y_WINDOW_DAYS, periods_per_year, gap_days
     )["sharpe"]
     _vol_sortino_1y = _rolling_calendar_stats(
-        returns, ROLLING_1Y_WINDOW_DAYS, periods_per_year, gap_days
+        risk_returns, ROLLING_1Y_WINDOW_DAYS, periods_per_year, gap_days
     )
     rolling["volatility_1y"] = _finalize_rolling_calendar(
         _vol_sortino_1y["vol"], ROLLING_1Y_WINDOW_DAYS
@@ -2859,7 +2890,7 @@ def compute_all_metrics(
     # two scalars degrade independently, which is what the failure-soft contract
     # promises. A NaN penalty propagates to a non-positive divisor and therefore
     # to a present-but-None key, exactly as quantstats' NaN did.
-    _smart_r = returns.dropna()
+    _smart_r = risk_returns.dropna()
     _smart_n = len(_smart_r)
     _smart_penalty = float("nan")
     # fail-soft: optional scalar.
@@ -3081,7 +3112,7 @@ def compute_all_metrics(
             # Phase 308: the scalars read the pairs of the headline span; the
             # rolling correlation is a chart and keeps the whole record.
             aligned_returns, aligned_benchmark = _benchmark_pair(
-                returns, benchmark_returns, unpaired_days, _benchmark_since
+                risk_returns, benchmark_returns, risk_tiny_days, _benchmark_since
             )
             if len(aligned_returns) > 1:
                 # Phase 166 (D-05, D-15): alpha/beta are the inline mirror
@@ -3121,7 +3152,7 @@ def compute_all_metrics(
             whole_returns, whole_benchmark = (
                 (aligned_returns, aligned_benchmark)
                 if _benchmark_since is None
-                else _benchmark_pair(returns, benchmark_returns, unpaired_days)
+                else _benchmark_pair(risk_returns, benchmark_returns, risk_tiny_days)
             )
             if len(whole_returns) >= 90:
                 metrics_json["btc_rolling_correlation_90d"] = _rolling_correlation(whole_returns, whole_benchmark, 90)
@@ -3183,7 +3214,11 @@ def compute_all_metrics(
     # Plan 12-04. compute_qstats_scalars uses try/except per scalar so a
     # single qs failure can't take down the whole metrics computation.
     qstats_scalars = compute_qstats_scalars(
-        returns, benchmark_returns, unpaired_days, _benchmark_since
+        returns,
+        benchmark_returns,
+        risk_tiny_days,
+        _benchmark_since,
+        benchmark_leg=risk_returns,
     )
     metrics_json.update(qstats_scalars)
 
@@ -3218,28 +3253,28 @@ def compute_all_metrics(
     # H-0711: compute rolling alpha + beta from ONE _rolling_greeks pass.
     if has_benchmark:
         rolling_alpha_series, rolling_beta_series = _rolling_alpha_beta(
-            returns, benchmark_returns, 90, unpaired_days
+            risk_returns, benchmark_returns, 90, risk_tiny_days
         )
     else:
         rolling_alpha_series, rolling_beta_series = [], []
     # H-0721: hoist the window-independent neg_sq derivation ONCE so the three
     # _rolling_sortino windows (63/126/252) share it instead of re-materializing
     # the boolean-mask + squaring on every call.
-    sortino_neg_sq = (returns.where(returns < MAR, 0.0)) ** 2
+    sortino_neg_sq = (risk_returns.where(risk_returns < MAR, 0.0)) ** 2
     sibling_kinds: dict[str, Any] = {
         "daily_returns_grid": _daily_returns_grid_from_series(returns),
         "rolling_sortino_3m": _rolling_sortino_from_components(
-            returns, sortino_neg_sq, 63, periods_per_year=periods_per_year
+            risk_returns, sortino_neg_sq, 63, periods_per_year=periods_per_year
         ),
         "rolling_sortino_6m": _rolling_sortino_from_components(
-            returns, sortino_neg_sq, 126, periods_per_year=periods_per_year
+            risk_returns, sortino_neg_sq, 126, periods_per_year=periods_per_year
         ),
         "rolling_sortino_12m": _rolling_sortino_from_components(
-            returns, sortino_neg_sq, 252, periods_per_year=periods_per_year
+            risk_returns, sortino_neg_sq, 252, periods_per_year=periods_per_year
         ),
-        "rolling_volatility_3m": _rolling_volatility(returns, 63, periods_per_year=periods_per_year),
-        "rolling_volatility_6m": _rolling_volatility(returns, 126, periods_per_year=periods_per_year),
-        "rolling_volatility_12m": _rolling_volatility(returns, 252, periods_per_year=periods_per_year),
+        "rolling_volatility_3m": _rolling_volatility(risk_returns, 63, periods_per_year=periods_per_year),
+        "rolling_volatility_6m": _rolling_volatility(risk_returns, 126, periods_per_year=periods_per_year),
+        "rolling_volatility_12m": _rolling_volatility(risk_returns, 252, periods_per_year=periods_per_year),
         "rolling_alpha": rolling_alpha_series,
         "rolling_beta": rolling_beta_series,
         "log_returns_series": _log_returns_series(returns),
@@ -3518,6 +3553,7 @@ def compute_qstats_scalars(
     benchmark: pd.Series | None,
     tiny_base_days: Collection[str] | None = None,
     benchmark_since: pd.Timestamp | None = None,
+    benchmark_leg: pd.Series | None = None,
 ) -> QstatsScalarsResult:
     """METRICS-11: Compute the 10 new qstats scalars.
 
@@ -3565,7 +3601,8 @@ def compute_qstats_scalars(
     ``_probabilistic_sharpe_ratio``, ``_common_sense_ratio``, ``_cpc_index``).
 
     Phase 308: ``tiny_base_days`` and ``benchmark_since`` reach ``r_squared`` only (see
-    ``_benchmark_pair``); every other scalar reads the whole of ``returns``.
+    ``_benchmark_pair``); every other scalar reads the whole of ``returns``. So does
+    ``benchmark_leg``, the strategy leg of that pair when it is not ``returns`` itself.
     """
     result: QstatsScalarsResult = {
         "recovery_factor": None,
@@ -3607,7 +3644,8 @@ def compute_qstats_scalars(
     # not promise 'ok' when r_squared is actually None.
     if benchmark is not None and len(benchmark) > 0:
         try:
-            if not _r_squared_pair_varies(returns, benchmark, tiny_base_days, benchmark_since):
+            leg = returns if benchmark_leg is None else benchmark_leg
+            if not _r_squared_pair_varies(leg, benchmark, tiny_base_days, benchmark_since):
                 # Review round 2 (WR-02): a pair that defines no R^2 (a leg with
                 # no real dispersion, or fewer than 3 rows) persists None with
                 # status `error` and no log: a legitimately undefined ratio
@@ -3616,7 +3654,7 @@ def compute_qstats_scalars(
                 # came back as a residue R^2 of about 1e-34 with status `ok`.
                 result["r_squared_status"] = "error"
             else:
-                r_squared_raw = _r_squared(returns, benchmark, tiny_base_days, benchmark_since)
+                r_squared_raw = _r_squared(leg, benchmark, tiny_base_days, benchmark_since)
                 r_squared_val = _safe_float(r_squared_raw)
                 result["r_squared"] = r_squared_val
                 result["r_squared_status"] = "ok" if r_squared_val is not None else "error"

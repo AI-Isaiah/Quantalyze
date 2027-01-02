@@ -132,6 +132,7 @@ import {
   ROLL_WINDOW_1Y_DAYS,
 } from "@/lib/factsheet/rolling";
 import { CVAR_MIN_OBS } from "@/lib/figure-conventions";
+import { foldWeekends } from "@/lib/weekend-market";
 import { coveredDays, figureRecord, firstUnreadableDate, gateAnnualized, gateRollingWindow } from "@/lib/figure-gate";
 import type { FigureRecord } from "@/lib/figure-gate";
 import { streakLengths, streakHistogram } from "@/lib/factsheet/streak";
@@ -201,6 +202,13 @@ export interface ScenarioFactsheetPayloadArgs {
    * √periodsPerYear; compute()'s CAGR rides the calendar clock and is invariant.
    */
   periodsPerYear?: number;
+  /** What the blend's record length is judged on (`blendRecordPeriods`); omitted, `periodsPerYear`. */
+  recordPeriodsPerYear?: number;
+  /**
+   * The engine's `folds_weekends`: the annualized-risk figures count a weekend return on the next
+   * weekday, as the engine's own do. Omitted or false, the payload deep-equals today's.
+   */
+  foldsWeekends?: boolean;
   /**
    * Phase 213 decision (d), SC-4: true while any blend leg's asset-class probe is
    * open, so `periodsPerYear` is the interim basis. Holds every basis-dependent
@@ -418,6 +426,9 @@ function buildReturnsBody(
   portfolioDaily: DailyPoint[],
   periodsPerYear: number,
   basisPending = false,
+  recordPeriodsPerYear = periodsPerYear,
+  /** The blend's own record, when `portfolioDaily` is its folded risk series. */
+  totalRecord?: FigureRecord | null,
 ): ReturnsBody {
   const rets = portfolioDaily.map((p) => p.value);
   const datesR = portfolioDaily.map((p) => p.date);
@@ -490,13 +501,14 @@ function buildReturnsBody(
     seriesStart: datesR[0],
     seriesEnd: datesR[datesR.length - 1],
     observations: rets.length,
-    periodsPerYear,
+    periodsPerYear: recordPeriodsPerYear,
   });
   // 194.2 (194-SCENARIO-INTERIOR-DATES): the blend's dates are judged on EVERY date, the check the
   // factsheet builder's cash axis uses, not only the two ends. A malformed interior date makes a
   // zoom window that starts on it NaN, which the gate reads as unknown and shows. No Sentry report
   // here: this runs in the browser re-derive on every mount (194 R6 WR-01).
-  const record: FigureRecord = firstUnreadableDate(datesR) ? { ...endsRecord, unreadable: true } : endsRecord;
+  const record: FigureRecord =
+    totalRecord ?? (firstUnreadableDate(datesR) ? { ...endsRecord, unreadable: true } : endsRecord);
   // D-11 / D-15: the verdict rides the window it describes, beside the same pick.
   const rollingPick: RollWindowPick = {
     ...rollWindow,
@@ -596,6 +608,47 @@ function buildReturnsBody(
 }
 
 /**
+ * `body` with its annualized-risk slots taken from the weekday-only series (`foldWeekends`): the
+ * scalars, the rolling series and the ratio bootstraps. Every level, return, drawdown and
+ * distribution slot stays the blend's own. The axis keeps its weekend dates, where a rolling
+ * series holds the last weekday's window (the factsheet builder's rule, `foldedRiskBundle`).
+ */
+function withFoldedRisk(
+  body: ReturnsBody,
+  portfolioDaily: DailyPoint[],
+  periodsPerYear: number,
+  basisPending: boolean,
+): ReturnsBody {
+  const folded = foldWeekends(portfolioDaily);
+  const risk = buildReturnsBody(folded, periodsPerYear, basisPending, undefined, body.figureRecord);
+  let last = -1;
+  const at = body.dates.map((d) => (folded[last + 1]?.date === d ? ++last : last));
+  const onAxis = (xs: Array<number | null>) => (xs.length === 0 ? xs : at.map((i) => xs[i] ?? null));
+  const onAxisOrNull = (xs: Array<number | null> | null) => (xs === null ? null : onAxis(xs));
+  const w1y = risk.rollingWindow1y;
+  return {
+    ...body,
+    strategyMetrics: {
+      ...body.strategyMetrics,
+      ann_vol: risk.strategyMetrics.ann_vol,
+      sharpe: risk.strategyMetrics.sharpe,
+      sortino: risk.strategyMetrics.sortino,
+    },
+    strategyRollingVol: onAxis(risk.strategyRollingVol),
+    strategyRollingSharpe: onAxis(risk.strategyRollingSharpe),
+    strategyRollingSortino: onAxis(risk.strategyRollingSortino),
+    rollingWindow: risk.rollingWindow,
+    // `window` is an index into the axis plus one, so it moves with the axis.
+    rollingWindow1y: w1y && { ...w1y, window: body.dates.indexOf(folded[w1y.window - 1].date) + 1 },
+    strategyRollingVol1y: onAxisOrNull(risk.strategyRollingVol1y),
+    strategyRollingSharpe1y: onAxisOrNull(risk.strategyRollingSharpe1y),
+    strategyRollingSortino1y: onAxisOrNull(risk.strategyRollingSortino1y),
+    rollingBetaWindow: risk.rollingBetaWindow,
+    bootstrapCI: { ...risk.bootstrapCI, max_dd: body.bootstrapCI.max_dd },
+  };
+}
+
+/**
  * Build a COMPLETE, valid `FactsheetPayload` (csv arm) from the engine's
  * daily-RETURN series + an optional benchmark — on ONE full-resolution axis.
  *
@@ -622,6 +675,8 @@ export function buildScenarioFactsheetPayload(
     scenarioMandate,
     scenarioOwnBookDelta,
     periodsPerYear = 252,
+    recordPeriodsPerYear,
+    foldsWeekends = false,
     basisPending = false,
   } = args;
   const id = strategyId ?? DEFAULT_SCENARIO_ID;
@@ -629,7 +684,12 @@ export function buildScenarioFactsheetPayload(
   // The single returns-derived body — chart line + scalars + panel arrays, all
   // on one full-res axis. Self-guards its returns-degenerate gate before any
   // compute() call (PAYLOAD-01..05, WR-01). Degenerate → every field safe-empty.
-  const body = buildReturnsBody(portfolioDaily ?? [], periodsPerYear, basisPending);
+  const daily = portfolioDaily ?? [];
+  const calendarBody = buildReturnsBody(daily, periodsPerYear, basisPending, recordPeriodsPerYear);
+  const body =
+    foldsWeekends && calendarBody.dates.length > 0
+      ? withFoldedRisk(calendarBody, daily, periodsPerYear, basisPending)
+      : calendarBody;
   const { dates, strategyEquity, strategyDrawdowns } = body;
   const degenerate = dates.length === 0;
 
@@ -741,6 +801,8 @@ export function buildScenarioFactsheetPayload(
     // hides its observation warning on a payload with no basis, so dropping it
     // here would blank a warning this surface has a basis for.
     periodsPerYear,
+    // The browser re-derives (a zoomed window) fold too. Omitted when false.
+    ...(foldsWeekends ? { foldWeekends: true } : {}),
     // 194 D-15: the blend's TOTAL record, read by the rail (plan 04), the rolling note
     // (plan 15) and the peer panel (plan 16). Present-only: the empty blend has none.
     ...(body.figureRecord ? { figureRecord: body.figureRecord } : {}),

@@ -50,6 +50,7 @@ import type { BenchmarkPricesOpt, DailyPrice } from "@/lib/factsheet/types";
 import { computeAlphaBeta, computeTrackingError } from "@/lib/portfolio-stats";
 import type { DailyPoint } from "@/lib/portfolio-math-utils";
 import { pearson, sharpe } from "@/lib/return-stats";
+import { foldWeekends } from "@/lib/weekend-market";
 
 /** BTC closes as `/api/benchmark/btc/prices` serves them: the available arm of `BenchmarkPricesOpt`. */
 export type BtcCloses = Extract<BenchmarkPricesOpt, { prices: DailyPrice[] }>;
@@ -114,6 +115,10 @@ export function parseBtcCloses(body: unknown): BtcCloses | null {
  * (`undefined_return_days`): an interval with one strictly inside it is unpaired, the
  * factsheet's own rule in `alignCoveredReturns`.
  *
+ * `foldsWeekends` (the engine's `ComputedMetrics.folds_weekends`): the portfolio leg counts a
+ * weekend return on the next weekday, so BTC's side of that interval is its Friday-to-Monday
+ * move and the pairs stand on the days the volatility beside them does.
+ *
  * `portfolioDaily` must be strictly ascending by date (the order
  * `alignCoveredReturns` assumes). Returns `{ dates, p, b }`, positionally
  * aligned, ready for `computeAlphaBeta` / `computeTrackingError`.
@@ -122,8 +127,10 @@ export function pairScenarioWithBtc(
   portfolioDaily: readonly DailyPoint[],
   btcCloses: Pick<BtcCloses, "prices" | "dropped">,
   tinyBaseDays?: readonly string[],
+  foldsWeekends = false,
 ): { dates: string[]; p: number[]; b: number[] } {
-  const portfolioDates = portfolioDaily.map((d) => d.date);
+  const leg = foldsWeekends ? foldWeekends(portfolioDaily) : portfolioDaily;
+  const portfolioDates = leg.map((d) => d.date);
   const aligned = alignCoveredReturns(
     btcCloses.prices,
     btcCloses.dropped,
@@ -134,11 +141,11 @@ export function pairScenarioWithBtc(
   const dates: string[] = [];
   const p: number[] = [];
   const b: number[] = [];
-  for (let i = 0; i < portfolioDaily.length; i += 1) {
+  for (let i = 0; i < leg.length; i += 1) {
     const bv = aligned.returns[i];
     if (!aligned.paired[i] || bv === null) continue;
     dates.push(portfolioDates[i]);
-    p.push(portfolioDaily[i].value);
+    p.push(leg[i].value);
     b.push(bv);
   }
   return { dates, p, b };
@@ -212,9 +219,10 @@ export function computeScenarioBenchmark(
   btcCloses: Pick<BtcCloses, "prices" | "dropped"> | null,
   periodsPerYear = 252,
   tinyBaseDays?: readonly string[],
+  foldsWeekends = false,
 ): ScenarioBenchmark {
   if (btcCloses === null) return NULL_RESULT(0);
-  const { p, b } = pairScenarioWithBtc(portfolioDaily, btcCloses, tinyBaseDays);
+  const { p, b } = pairScenarioWithBtc(portfolioDaily, btcCloses, tinyBaseDays, foldsWeekends);
   const n = p.length;
   if (n < 2) return NULL_RESULT(n);
 

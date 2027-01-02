@@ -1197,6 +1197,8 @@ function ScenarioTabContent(props: MyAllocationDashboardPayload) {
     keyTerminals: props.keyTerminals,
     // 188 D-07: the compare panel and the composer read the same tiny-base days.
     tinyBaseDaysByApiKeyId: props.tinyBaseDaysByApiKeyId,
+    // The same MT5 weekend markers the composer reads.
+    weekendMarketByApiKeyId: props.weekendMarketByApiKeyId,
     // 155.2 G2: the same api_key_id → exchange map the composer builds, so the
     // compare columns and the composer annualize one book on one venue-derived
     // clock.

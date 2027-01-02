@@ -224,6 +224,11 @@ describe("OwnBookDeltaPanel basis caption follows the blend's annualisation basi
     expect(basisOf(delta(recordsAt(252)))).toContain("sample/252 basis");
   });
 
+  it("a traditional blend whose MT5 leg trades at weekends rides 365, so the caption says 365", () => {
+    const payload = { ...csvPayload(delta(recordsAt(252))), periodsPerYear: 365 };
+    expect(renderPanel(payload).container.textContent).toContain("sample/365 basis");
+  });
+
   it("an absent record is unknown, which counts as crypto: sample/365 basis", () => {
     expect(basisOf(delta())).toContain("sample/365 basis");
   });

@@ -379,6 +379,40 @@ class TestBlendRiskIsAnnualizedOnTheBlendClock:
             assert update["portfolio_sharpe"] != pytest.approx(old_sharpe, rel=1e-3)
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize(
+        ("markers", "clock", "folds"),
+        [
+            pytest.param(["closed", None], 252, True, id="closed-folds"),
+            pytest.param(["closed", "open"], 365, False, id="one-open-leg-sets-365"),
+            pytest.param([None, None], 252, False, id="no-marker-stays"),
+        ],
+    )
+    async def test_an_mt5_leg_brings_its_weekend_marker_into_the_blend(self, markers, clock, folds):
+        """An MT5 leg writes weekend rows on the traditional clock. The blend follows the same
+        rule as the leg's own factsheet, or the portfolio would look calmer than its parts."""
+        ps, sa, blend = self._rows(("traditional", "traditional"))
+        for row, marker in zip(sa, markers):
+            row["data_quality_flags"] = {"weekend_market": marker} if marker else None
+        sb, tables = _make_supabase_for_compute(portfolio_strategies=ps, analytics_rows=sa)
+
+        await _run_compute(sb)
+
+        update = tables["portfolio_analytics"].update.call_args[0][0]
+        if folds:
+            # 2026-01-01 is a Thursday, so every Monday from index 4 on takes the two days before.
+            days, carried = [], 1.0
+            for stamp, r in zip(self._DATES, blend):
+                if pd.Timestamp(stamp).weekday() >= 5:
+                    carried *= 1 + r
+                else:
+                    days.append(carried * (1 + r) - 1)
+                    carried = 1.0
+            blend = days
+        vol, sharpe = self._oracle(blend, clock)
+        assert update["portfolio_volatility"] == pytest.approx(vol, rel=1e-9)
+        assert update["portfolio_sharpe"] == pytest.approx(sharpe, rel=1e-9)
+
+    @pytest.mark.asyncio
     async def test_a_crypto_strategy_that_is_not_blended_does_not_set_the_clock(self):
         """The clock follows the strategies actually BLENDED: a crypto member with no
         analytics row is dropped from the blend (and flagged in data_quality), so the

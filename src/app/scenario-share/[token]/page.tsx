@@ -34,6 +34,7 @@ import { readTinyBaseDays } from "@/lib/tiny-base-flag";
 import { captureToSentry } from "@/lib/sentry-capture";
 import { shouldCaptureDerivedRowRejection } from "@/lib/queries";
 import { curveMethodFromFlags, type CurveMethod } from "@/lib/factsheet/resolve-series";
+import { parseWeekendMarket, type WeekendMarket } from "@/lib/weekend-market";
 import { readBtcCloses } from "@/lib/factsheet/benchmark-source";
 // toWealth MUST come from the pure @/lib/scenario module, NOT from the
 // EquityChart widget — that widget is "use client", and calling a client
@@ -218,6 +219,8 @@ export default async function ScenarioSharePage({
   // 188 D-07 (round 1, MEDIUM-4) — the days the tiny-base rule left out of each leg's series,
   // parsed from the same flags (`readTinyBaseDays`). Days only; the raw flags never cross.
   const tinyBaseDaysById: Record<string, string[]> = {};
+  // Each leg's MT5 weekend marker (`weekend-market.ts`), parsed from the same flags.
+  const weekendMarketById: Record<string, WeekendMarket | null> = {};
   const seriesIds = (row.series ?? []).map((s) => s.strategy_id);
   if (seriesIds.length > 0) {
     try {
@@ -306,6 +309,7 @@ export default async function ScenarioSharePage({
           native_unit?: unknown;
           cumulative_method?: unknown;
           tiny_base_days?: unknown;
+          weekend_market?: unknown;
         } | null;
       }>) {
         returnsSeriesById[r.strategy_id] = r.returns_series;
@@ -316,6 +320,7 @@ export default async function ScenarioSharePage({
         returnsMethodById[r.strategy_id] = curveMethodFromFlags(
           r.data_quality_flags,
         );
+        weekendMarketById[r.strategy_id] = parseWeekendMarket(r.data_quality_flags?.weekend_market);
         tinyBaseDaysById[r.strategy_id] = readTinyBaseDays(
           r.data_quality_flags?.tiny_base_days,
         );
@@ -375,6 +380,7 @@ export default async function ScenarioSharePage({
     conversionCloses,
     returnsMethodById,
     tinyBaseDaysById,
+    weekendMarketById,
   );
 
   // DI-23-01 — a version-ahead / undecodable / dangling-ref draft is honest
@@ -394,7 +400,7 @@ export default async function ScenarioSharePage({
     );
   }
 
-  const { name, metrics, portfolioDaily, tinyBaseDays, strategyNames, isMixed, periodsPerYear, leveraged, leftOut } =
+  const { name, metrics, portfolioDaily, tinyBaseDays, strategyNames, isMixed, periodsPerYear, recordPeriodsPerYear, leveraged, leftOut } =
     resolved;
 
   // EquityChart needs cumulative-WEALTH form (start ~1.0). The engine's
@@ -422,7 +428,7 @@ export default async function ScenarioSharePage({
     seriesEnd: metrics.effective_end,
     headlineSince: null,
     observations: metrics.n,
-    periodsPerYear,
+    periodsPerYear: recordPeriodsPerYear,
   });
   const blendGateState = gateAnnualized(blendRecord);
   // ONE muted caption: the withheld reason or the short-track note. Absent for a
@@ -551,6 +557,8 @@ export default async function ScenarioSharePage({
           // Phase 84 (BLEND-01): ride the SAME basis the projection used, so the
           // vs-BTC TE/IR/alpha risk math matches the KPI strip's clock.
           periodsPerYear={periodsPerYear}
+          recordPeriodsPerYear={recordPeriodsPerYear}
+          foldsWeekends={metrics.folds_weekends}
         />
       </Card>
 

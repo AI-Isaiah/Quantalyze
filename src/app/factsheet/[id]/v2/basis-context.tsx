@@ -278,6 +278,7 @@ function rederiveArgs(view: FactsheetPayload): Parameters<typeof deriveSeriesBun
     isArithmetic: view.cumulativeMethod === "arithmetic",
     dayBasis: view.dayBasis,
     composite: view.dataQuality?.composite === true,
+    foldWeekends: view.foldWeekends,
     markets: view.markets,
     strategyName: view.strategyName,
     // comparatorAnnVol OMITTED — a re-derived bundle vol-matches its OWN vol

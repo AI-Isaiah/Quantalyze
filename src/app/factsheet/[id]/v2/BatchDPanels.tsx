@@ -162,7 +162,8 @@ export function PeerPercentilePanel() {
   // 194 R3 WR-02: the caption names the basis the blend's own figures ride, never a constant.
   // The record's `crypto` flag is `periodsPerYear === 365`; an absent record is unknown, which
   // counts as crypto (365), the same rule the engine applies to an unknown class.
-  const basisDays = record?.crypto === false ? 252 : 365;
+  // An MT5 leg's weekend marker can move the clock off the record's, so the payload's own wins.
+  const basisDays = record?.crypto === false ? (payload.periodsPerYear ?? 252) : 365;
   const marker = blendState === "short" && record?.spanDays != null ? shortTrackMarkerTitle(record.spanDays) : null;
   return (
     <section>
@@ -245,7 +246,8 @@ export function OwnBookDeltaPanel() {
   const deltaNote = records ? ownBookDeltaNote(deltaState, records, spanForDelta) : null;
   // 194 R3 WR-02: both legs are annualised at the blend's basis (BLEND-01), so the caption reads
   // it off the blend record; an absent record is unknown, which counts as crypto (365).
-  const basisDays = records?.blend.crypto === false ? 252 : 365;
+  // An MT5 leg's weekend marker can move the clock off the record's, so the payload's own wins.
+  const basisDays = records?.blend.crypto === false ? (payload.periodsPerYear ?? 252) : 365;
   return (
     <section>
       <header className="mb-2 border-b border-text pb-1">

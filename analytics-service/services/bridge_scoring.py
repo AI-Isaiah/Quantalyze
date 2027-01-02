@@ -15,6 +15,7 @@ import pandas as pd
 from collections.abc import Mapping
 from typing import Any, Optional
 from services.metrics import _safe_float, blend_gate_crypto, sharpe_lift_gate
+from services.weekend_market import WeekendMarket, risk_clock
 from services.portfolio_optimizer import (
     _compute_sharpe,
     _avg_corr,
@@ -42,6 +43,7 @@ def find_replacement_candidates(
     w2: float = 0.3,
     w3: float = 0.3,
     asset_classes: Optional[Mapping[str, Optional[str]]] = None,
+    weekend_market: Optional[WeekendMarket] = None,
 ) -> list[dict[str, Any]]:
     """Score candidates as replacements for a specific underperforming strategy.
 
@@ -112,7 +114,8 @@ def find_replacement_candidates(
     # included), 365 if a book leg is crypto, else 252. A candidate's own
     # asset_class never changes it, so identical candidates score equally whatever
     # their label.
-    book_ppy = blend_clock(asset_classes, list(port_df.columns))
+    # The book's MT5 weekend marker then sets the days, as it does for the headline.
+    book_ppy, fold = risk_clock(blend_clock(asset_classes, list(port_df.columns)), weekend_market)
     # 194.1 D-11 / D-15: the book's D-15 crypto flag (unknown class counts as crypto),
     # for the Sharpe-delta verdict below.
     book_gate_crypto = blend_gate_crypto((asset_classes or {}).get(sid) for sid in port_df.columns)
@@ -148,7 +151,7 @@ def find_replacement_candidates(
         current_returns = (port_df_aligned * w_arr).sum(axis=1)
         # WR-01 + D-08: the book's clock (`book_ppy` above) on BOTH sides of the
         # swap, so `sharpe_delta` measures the candidate and never a clock change.
-        current_sharpe = _compute_sharpe(current_returns, periods_per_year=book_ppy)
+        current_sharpe = _compute_sharpe(current_returns, periods_per_year=book_ppy, fold=fold)
         current_corr = _avg_corr(port_df_aligned)
         current_dd = _max_drawdown(current_returns)
 
@@ -160,7 +163,7 @@ def find_replacement_candidates(
             w_new = w_new / w_new_sum
 
         new_port_returns = (all_returns * w_new).sum(axis=1)
-        new_sharpe = _compute_sharpe(new_port_returns, periods_per_year=book_ppy)
+        new_sharpe = _compute_sharpe(new_port_returns, periods_per_year=book_ppy, fold=fold)
         new_corr = _avg_corr(all_returns)
         new_dd = _max_drawdown(new_port_returns)
 

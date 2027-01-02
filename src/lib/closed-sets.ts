@@ -1,5 +1,6 @@
 import { z } from "zod";
 import type { Strategy } from "./types";
+import type { WeekendMarket } from "./weekend-market";
 import {
   CALENDAR_DAYS_PER_YEAR,
   PERIODS_PER_YEAR_CRYPTO,
@@ -20,7 +21,7 @@ import {
 // Python mirror to land separately as B8b: analytics-service/services/closed_sets.py
 // (TRADE_SIDES, STABLECOINS).
 //
-// This module imports ONLY zod, a type from ./types, and the zero-import leaf
+// This module imports ONLY zod, types from ./types and ./weekend-market, and the zero-import leaf
 // ./figure-conventions. Do not import from constants.ts / utils.ts /
 // preferences.ts here — those modules re-export FROM this one, so importing
 // back would create a cycle.
@@ -707,12 +708,33 @@ export function annualizationPeriods(
  * a scenario→closed-sets cycle. Any object carrying `asset_class` satisfies it.
  */
 export function blendPeriodsPerYear(
-  legs: ReadonlyArray<{ asset_class?: string | null }>,
+  legs: ReadonlyArray<{ asset_class?: string | null; weekend_market?: WeekendMarket | null }>,
 ): number {
   // EMPTY → 252 falls out of `.some()` on an empty array — no guard needed.
-  return legs.some((l) => l.asset_class === "crypto" || l.asset_class == null)
+  return legs.some(
+    (l) =>
+      l.asset_class === "crypto" ||
+      l.asset_class == null ||
+      // An MT5 leg that trades (or may trade) weekend markets is a seven-day leg.
+      l.weekend_market === "open" ||
+      l.weekend_market === "unknown",
+  )
     ? PERIODS_PER_YEAR_CRYPTO
     : PERIODS_PER_YEAR_TRADITIONAL;
+}
+
+/**
+ * Does a blend on `periodsPerYear` count weekend returns on the next weekday? Only on the 252
+ * clock, and only when a leg's stored MT5 marker says "closed" (`weekend-market.ts`). A blend
+ * with no marked leg keeps today's figure.
+ */
+export function blendFoldsWeekends(
+  legs: ReadonlyArray<{ weekend_market?: WeekendMarket | null }>,
+  periodsPerYear: number,
+): boolean {
+  return (
+    periodsPerYear === PERIODS_PER_YEAR_TRADITIONAL && legs.some((l) => l.weekend_market === "closed")
+  );
 }
 
 /**

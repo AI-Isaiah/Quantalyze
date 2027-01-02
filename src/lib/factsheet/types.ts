@@ -1210,6 +1210,8 @@ export type FactsheetCommon = {
   };
   /** Phase 90.5 (LEV-01/D2): #597 annualization basis (365 crypto / 252 traditional) — enables the client leverage recompute. Optional: absent (stale v4 cache drain) => leverage control hidden, fail-closed. */
   periodsPerYear?: number;
+  /** Present (true) only when risk figures count a weekend return on the next weekday (`weekend-market.ts`); the browser re-derives read it. */
+  foldWeekends?: boolean;
   /**
    * Phase 169.1 (D-27 as amended, D-28) — the strategy's compounding method as
    * the engine computed it, resolved by the read path (the persisted

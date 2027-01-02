@@ -70,6 +70,8 @@ import { curveMethodFromFlags, curveRecordStart } from "./resolve-series";
 import { normalizeDailyReturns } from "@/lib/portfolio-math-utils";
 import type { FactsheetPayload, FactsheetUsdView, IngestSource, PanelSeries, TradeStats } from "./types";
 import { NEVER_COMPUTED_STAMP } from "./never-computed-stamp";
+import { parseWeekendMarket } from "@/lib/weekend-market";
+import type { WeekendMarket } from "@/lib/weekend-market";
 
 /**
  * The visibility predicate injected into `fetchAndBuildPayload`. Structurally
@@ -494,7 +496,7 @@ async function resolveFactsheetInputs(
   // read, no basis gate, and a build the public cache must not store.
   const basisInFlight = analyticsUpdating || effectiveFlags.source === "snapshot";
   const dqf = effectiveFlags.flags as
-    | { composite?: unknown; mtm_gated_reason?: unknown; mtm_degrade_reason?: unknown; per_key?: unknown; gap_spans?: unknown; insufficient_window?: unknown; cumulative_method?: unknown; native_unit?: unknown; twr_chain_broken?: unknown; headline_since?: unknown; negative_nav_guard?: unknown; dust_nav_guard?: unknown; pnl_dominated_guard?: unknown; flow_timing_day_level?: unknown; flow_timing_day_level_large?: unknown; marks_since?: unknown; marks_trailing_since?: unknown; mark_gap_days?: unknown; unit_switch?: unknown }
+    | { composite?: unknown; mtm_gated_reason?: unknown; mtm_degrade_reason?: unknown; per_key?: unknown; gap_spans?: unknown; insufficient_window?: unknown; cumulative_method?: unknown; native_unit?: unknown; twr_chain_broken?: unknown; headline_since?: unknown; negative_nav_guard?: unknown; dust_nav_guard?: unknown; pnl_dominated_guard?: unknown; flow_timing_day_level?: unknown; flow_timing_day_level_large?: unknown; marks_since?: unknown; marks_trailing_since?: unknown; mark_gap_days?: unknown; unit_switch?: unknown; weekend_market?: unknown }
     | null
     | undefined;
   let dailyReturns = resolveDailyReturnSeries(
@@ -761,7 +763,7 @@ async function resolveFactsheetInputs(
  * `${id}::${computedAt}` string that `buildFactsheetPayloadCached` (in
  * `src/app/factsheet/[id]/v2/page.tsx`) split, discarding everything after the
  * id, so the key was id-ONLY and a fresh `computed_at` did not bust it
- * (DEF-148-A). The keyParts are now ["factsheet-v2-payload-v45", id,
+ * (DEF-148-A). The keyParts are now ["factsheet-v2-payload-v46", id,
  * computedAt, tradesFetchedAt ?? "none", provenanceKey, computationStatus]
  * (the middle two are 167.1.2.2.2 plan 10's trade-fact members, the last is
  * 166.3.1 D-05's), a `null` computedAt included and an absent status keyed on
@@ -917,6 +919,8 @@ async function buildFromResolved(
   // `payload.returnsUnit`. Single-key only, a composite never carries an MT5
   // member. The key is emitted by spread, so a USD payload stays byte-identical.
   const unit = parseReturnsUnit(dqf?.native_unit);
+  // The MT5 weekend marker of the run whose figures are stored (`dqf` is that run's flags).
+  const weekendMarket = parseWeekendMarket(dqf?.weekend_market);
   if (!isComposite) {
     // HARD-04 (#67) / Finding B: single-key strategies persist
     // `insufficient_window` at the analytics_runner CAGR site too, but buildOpts
@@ -935,6 +939,7 @@ async function buildFromResolved(
       ...(buildOpts ?? {}),
       dataQuality: singleKeyDataQuality(dqf),
       ...singleKeyOpts,
+      ...(weekendMarket ? { weekendMarket } : {}),
       ...(unit ? { returnsUnit: unit } : {}),
     };
   }
@@ -1150,6 +1155,9 @@ async function buildFromResolved(
     supabase,
     id,
     unit,
+    // The dollar view of a BTC account moves with BTC every day, weekends included, whatever
+    // the account trades. No marker keeps today's figure.
+    weekendMarket: weekendMarket ? "open" : null,
     analytics,
     dqf,
     strategyArg,
@@ -1230,6 +1238,7 @@ async function buildUsdView(args: {
   supabase: ReturnType<typeof createAdminClient>;
   id: string;
   unit: string;
+  weekendMarket: WeekendMarket | null;
   analytics: ResolvedFactsheetInputs["analytics"];
   dqf: ResolvedFactsheetInputs["dqf"];
   strategyArg: Parameters<typeof buildFactsheetPayload>[0];
@@ -1244,7 +1253,7 @@ async function buildUsdView(args: {
   /** 283 (UPKP-02): the panel series, spread onto the USD payload beside the trade statistics. */
   panelSeries: PanelSeries | null;
 }): Promise<UsdViewOutcome> {
-  const { supabase, id, unit, analytics, dqf, strategyArg, recordObservations, recordSeriesStart, nativeUnreadable, tradeStats, panelSeries } = args;
+  const { supabase, id, unit, weekendMarket, analytics, dqf, strategyArg, recordObservations, recordSeriesStart, nativeUnreadable, tradeStats, panelSeries } = args;
   const read = await readBenchmarkPrices(supabase, "BTC");
   if (!read.ok) {
     const err = read.error as { code?: unknown; message?: unknown } | null;
@@ -1301,6 +1310,7 @@ async function buildUsdView(args: {
   const usdOpts: BuildFactsheetOpts = {
     dataQuality: singleKeyDataQuality(dqf),
     returnsUnit: "USD",
+    ...(weekendMarket ? { weekendMarket } : {}),
     recordObservations,
     ...(recordSeriesStart ? { recordSeriesStart } : {}),
     // 205 D-01: the conversion drops a native date; the record's verdict is the native build's, not a re-scan.

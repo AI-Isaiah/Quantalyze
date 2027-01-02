@@ -1,6 +1,7 @@
 import type { ComputeResult } from "./types";
 import { gapDaysBetween } from "./align";
 import { CALENDAR_DAYS_PER_YEAR, SD_DDOF, wholeCalendarDays } from "@/lib/figure-conventions";
+import { foldWeekends } from "@/lib/weekend-market";
 import { dispersion, historicalVarCvar, sharpe as sharpeRatio } from "@/lib/return-stats";
 
 /**
@@ -159,7 +160,10 @@ export function compute(
   // `m` / `s` above, and var95, cvar95, win_rate, profit_factor and every other
   // figure keep all returns, as the engine's do. On the calendar basis the basis
   // series IS `rets`, so every figure is the one this function always returned.
-  const basisReturns = metricsBasisSeries(rets, conventions).returns;
+  // `foldWeekends`: the weekday-only series, as the engine's `fold_weekends`.
+  const basisReturns = conventions.foldWeekends
+    ? foldWeekends(rets.map((value, i) => ({ date: dates[i], value }))).map((d) => d.value)
+    : metricsBasisSeries(rets, conventions).returns;
   const basisN = basisReturns.length;
   const { mean: basisMean, sd: basisSd } = dispersion(basisReturns, SD_DDOF);
 
@@ -435,6 +439,12 @@ export type ComputeConventions = {
    * drawdown do, as `compute_all_metrics`' `gap_days`.
    */
   missingSegments?: ReadonlyArray<{ start: string; end: string }>;
+  /**
+   * The record is on a market closed at weekends (`weekend-market.ts`): the risk series is
+   * the weekday-only one, a weekend return counted on the next weekday. Set only on
+   * geometric, calendar-basis, non-composite records.
+   */
+  foldWeekends?: boolean;
 };
 
 /**

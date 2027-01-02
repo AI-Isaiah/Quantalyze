@@ -191,14 +191,19 @@ vi.mock(
       btc,
       tinyBaseDays,
       periodsPerYear,
+      foldsWeekends,
+      recordPeriodsPerYear,
     }: {
       btc: { prices: unknown[] } | null;
       tinyBaseDays?: readonly string[];
       periodsPerYear?: number;
+      foldsWeekends?: boolean;
+      recordPeriodsPerYear?: number;
     }) => (
       <div data-testid="benchmark-section">
         benchmark:{String(btc !== null)} closes:{btc === null ? 0 : btc.prices.length}{" "}
-        basis:{String(periodsPerYear)} left-out:{(tinyBaseDays ?? []).join("|")}
+        basis:{String(periodsPerYear)} left-out:{(tinyBaseDays ?? []).join("|")}{" "}
+        folds:{String(foldsWeekends === true)} record:{String(recordPeriodsPerYear)}
       </div>
     ),
   }),
@@ -492,6 +497,23 @@ describe("ScenarioSharePage (SHARE-02 / SHARE-03)", () => {
     expect(notFoundMock).not.toHaveBeenCalled();
     expect(html).toContain("My Q3 Blend");
     expect(html).toContain("basis:252"); // stated tradfi → the √252 clock
+  });
+
+  it("an MT5 leg's weekend marker, stored in its flags, sets the page's risk clock", async () => {
+    const renderMarked = async (marker: string) => {
+      strategiesReadMock.mockResolvedValueOnce({
+        data: [{ id: STRAT_A, asset_class: "traditional" }],
+        error: null,
+      });
+      analyticsReadMock.mockResolvedValueOnce({
+        data: [{ strategy_id: STRAT_A, returns_series: null, data_quality_flags: { weekend_market: marker } }],
+        error: null,
+      });
+      rpcMock.mockResolvedValueOnce({ data: [okRow()], error: null });
+      return renderPage(`${marker}-leg`);
+    };
+    expect(await renderMarked("closed")).toMatch(/basis:252.*folds:true.*record:252/);
+    expect(await renderMarked("open")).toMatch(/basis:365.*folds:false.*record:252/);
   });
 
   it("SCEN-01 — reads returns_series bounded to the RPC series ids, and an analytics-only leg renders the SAME projection as the CSV leg", async () => {

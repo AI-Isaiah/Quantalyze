@@ -71,6 +71,7 @@ import {
 } from "./compute-state";
 import { annualizationPeriods, isComputedAnalytics } from "./closed-sets";
 import { readCashConventions } from "./factsheet/composite-read-path";
+import { parseWeekendMarket, riskClock } from "./weekend-market";
 
 export type FinalizeRerunDecision =
   | {
@@ -212,7 +213,11 @@ export async function decideFinalizeRerun(
     if (typeof stored !== "number" || !Number.isFinite(stored)) {
       return { enqueue: true, reason: "inputs_changed" };
     }
-    if (stored !== annualizationPeriods(opts.assetClass)) {
+    const clock = riskClock(
+      annualizationPeriods(opts.assetClass),
+      parseWeekendMarket(cash.conventions?.weekend_market),
+    );
+    if (stored !== clock.periodsPerYear) {
       return { enqueue: true, reason: "asset_class_changed" };
     }
     return { enqueue: false, reason: "already_current" };

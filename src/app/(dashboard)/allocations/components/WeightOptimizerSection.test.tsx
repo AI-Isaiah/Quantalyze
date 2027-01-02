@@ -52,6 +52,49 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+describe("WeightOptimizerSection and the MT5 weekend marker", () => {
+  // Friday 2026-01-09 to Monday 2026-01-12, one row per calendar day.
+  const rows = (v: number[]): DP[] =>
+    v.map((value, i) => ({ date: `2026-01-${String(9 + i).padStart(2, "0")}`, value }));
+  const mt5 = (id: string, weekend_market?: "open" | "closed") => ({
+    ...strat(id, id, "traditional"),
+    dailyReturns: rows([0.01, 0.02, 0, 0.03]),
+    ...(weekend_market ? { weekend_market } : {}),
+  });
+  async function sentBody(strategies: Parameters<typeof WeightOptimizerSection>[0]["strategies"]) {
+    const f = mockFetchOnce({ ok: false, reason: "below-sample-gate" });
+    render(<WeightOptimizerSection strategies={strategies} onApply={() => {}} />);
+    fireEvent.click(screen.getByRole("button", { name: /Suggest weights/ }));
+    await waitFor(() => expect(f).toHaveBeenCalled());
+    return f.mock.calls[0][1].body as string;
+  }
+
+  it("a closed-market blend is optimized on the days its volatility stands on", async () => {
+    const body = JSON.parse(await sentBody([mt5("a", "closed"), mt5("b", "closed")]));
+    expect(body.periods_per_year).toBe(252);
+    expect(body.series.a.map((r: DP) => r.date)).toEqual(["2026-01-09", "2026-01-12"]);
+    // Saturday's 2% counts on Monday: 1.02 * 1.03 - 1.
+    expect(body.series.a[1].value).toBeCloseTo(0.0506, 12);
+  });
+
+  it("without a marker the body is byte-identical to the one before the rule", async () => {
+    const legs = [mt5("a"), mt5("b")];
+    expect(await sentBody(legs)).toBe(
+      JSON.stringify({
+        series: { a: legs[0].dailyReturns, b: legs[1].dailyReturns },
+        objective: "min_vol",
+        periods_per_year: 252,
+      }),
+    );
+  });
+
+  it("an open leg sends every row at 365", async () => {
+    const body = JSON.parse(await sentBody([mt5("a", "open"), mt5("b", "closed")]));
+    expect(body.periods_per_year).toBe(365);
+    expect(body.series.b).toHaveLength(4);
+  });
+});
+
 describe("WeightOptimizerSection", () => {
   it("< 2 active strategies ⇒ the add-2 empty state, no request", () => {
     const f = mockFetchOnce({});

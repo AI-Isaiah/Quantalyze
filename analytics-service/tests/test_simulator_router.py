@@ -2109,7 +2109,7 @@ class TestSimulatorHandsTheScorerTheAssetClasses:
             portfolio_strategies_data=ps_data,
             sa_portfolio_data=[
                 {"strategy_id": sid, "returns_series": curve, "daily_returns": None,
-                 "data_quality_flags": {}}
+                 "data_quality_flags": {"weekend_market": "closed"}}
                 for sid in sa_portfolio
             ],
             sa_candidate_data={"strategy_id": "c-1", "returns_series": curve,
@@ -2144,6 +2144,8 @@ class TestSimulatorHandsTheScorerTheAssetClasses:
         assert spy.call_args.kwargs["asset_classes"] == {
             "s-1": "traditional", "s-2": "crypto", "c-1": "traditional",
         }
+        # The book's MT5 weekend marker sets the same clock (`services.weekend_market`).
+        assert spy.call_args.kwargs["weekend_market"] == "closed"
 
     @pytest.mark.asyncio
     async def test_a_crypto_candidate_is_handed_over_as_crypto(self):

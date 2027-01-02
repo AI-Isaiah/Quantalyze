@@ -154,12 +154,15 @@ vi.mock("./BridgeDrawer", () => ({
 // unit-under-test rather than the drawer internals.
 // Phase 308: records the left-out days each BTC section is handed; the real section still renders.
 const btcSectionTinyDays = vi.hoisted(() => ({ benchmark: undefined as unknown, stress: undefined as unknown }));
+// Whether each was told that the blend counts weekend returns on the next weekday.
+const btcSectionFolds = vi.hoisted(() => ({ benchmark: undefined as unknown, stress: undefined as unknown }));
 vi.mock("./ScenarioBenchmarkSection", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./ScenarioBenchmarkSection")>();
   return {
     ...actual,
     ScenarioBenchmarkSection: (props: Parameters<typeof actual.ScenarioBenchmarkSection>[0]) => {
       btcSectionTinyDays.benchmark = props.tinyBaseDays;
+      btcSectionFolds.benchmark = props.foldsWeekends;
       return <actual.ScenarioBenchmarkSection {...props} />;
     },
   };
@@ -170,6 +173,7 @@ vi.mock("./StressVarSection", async (importOriginal) => {
     ...actual,
     StressVarSection: (props: Parameters<typeof actual.StressVarSection>[0]) => {
       btcSectionTinyDays.stress = props.tinyBaseDays;
+      btcSectionFolds.stress = props.foldsWeekends;
       return <actual.StressVarSection {...props} />;
     },
   };
@@ -284,6 +288,7 @@ const computeScenarioStateArgs: Array<{
   assetClassById: Record<string, string | null>;
   // 188 D-07 round 1 (MEDIUM-4) — the per-leg days the engine set sits out of (undefined when none).
   undefinedReturnDaysById: Record<string, readonly string[] | undefined>;
+  weekendMarketById: Record<string, string | null | undefined>;
   periodsPerYear: number | undefined;
   state: Record<string, unknown>;
 }> = [];
@@ -309,6 +314,7 @@ vi.mock("@/lib/scenario", async (importOriginal) => {
           undefinedReturnDaysById: Object.fromEntries(
             strategies.map((s) => [s.id, s.undefined_return_days]),
           ),
+          weekendMarketById: Object.fromEntries(strategies.map((s) => [s.id, s.weekend_market])),
           periodsPerYear,
           state: state as unknown as Record<string, unknown>,
         });
@@ -540,6 +546,7 @@ import { PercentileRankBadge } from "@/components/strategy/PercentileRankBadge";
 // Phase 30 — imported (mocked above) so the histogram's CUMULATIVE-wealth input
 // contract is asserted via vi.mocked(ReturnHistogram).mock.calls[0][0].
 import { ReturnHistogram } from "@/components/charts/ReturnHistogram";
+import { RollingVolatilityChart } from "@/components/charts/RollingVolatilityChart";
 import { btcClosesFromReturns } from "../lib/btc-closes.test-utils";
 import { btcLevelsFromCloses } from "../lib/scenario-benchmark";
 
@@ -2106,6 +2113,7 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
       "2026-03-03",
       "2026-03-04",
     ];
+    payload.strategies[0].strategy.weekend_market = "closed";
     render(
       <ScenarioComposer payload={payload} allocatorId={ALLOCATOR_A} allocatorMandate={null} />,
     );
@@ -2117,6 +2125,8 @@ describe("ScenarioComposer — Phase 10 Plan 06b", () => {
     });
     const last = computeScenarioStateArgs[computeScenarioStateArgs.length - 1];
     expect(last.undefinedReturnDaysById[BOOK_ID]).toEqual(["2026-03-03", "2026-03-04"]);
+    // The MT5 weekend marker rides the same book row.
+    expect(last.weekendMarketById[BOOK_ID]).toBe("closed");
     // Phase 308: and the two BTC sections.
     expect(btcSectionTinyDays).toEqual({
       benchmark: ["2026-03-03", "2026-03-04"],
@@ -6514,6 +6524,22 @@ describe("ScenarioComposer — Phase 37 data sources honest per-source toggle", 
     }
     // the engine rounds twr to 5 dp, so compare to 5 dp here.
     expect(got?.twr as number).toBeCloseTo(growth - 1, 5);
+  });
+
+  it("an MT5 key's weekend marker from the payload reaches the engine and decides the blend's clock", () => {
+    const lastCall = (marker: "open" | "closed") => {
+      cleanup();
+      renderPerKey(
+        makePerKeyPayload({
+          perKeyReturnsByApiKeyId: { "key-A": KEY_A_SERIES, "key-B": KEY_B_SERIES },
+          apiKeys: [{ ...PK_KEY_A, exchange: "mt5" }, { ...PK_KEY_B, exchange: "mt5" }],
+          weekendMarketByApiKeyId: { "key-A": marker },
+        }),
+      );
+      return computeScenarioStateArgs[computeScenarioStateArgs.length - 1];
+    };
+    expect(lastCall("closed")).toMatchObject({ weekendMarketById: { "key-A": "closed" }, periodsPerYear: 252 });
+    expect(lastCall("open")).toMatchObject({ weekendMarketById: { "key-A": "open" }, periodsPerYear: 365 });
   });
 
   // -------------------------------------------------------------------------
@@ -11885,6 +11911,11 @@ describe("ScenarioComposer — Phase 84 BLEND-01 blend basis threading", () => {
     last_429_at: null,
     disconnected_at: null,
   });
+  // One row per calendar day, as an MT5 account stores them.
+  const MT5_SERIES = Array.from({ length: 300 }, (_, i) => ({
+    date: new Date(Date.UTC(2025, 0, 6 + i)).toISOString().slice(0, 10),
+    value: 0.0006 + 0.008 * Math.sin(i * 1.7),
+  }));
   const blendBookPayload = (keys: Array<[string, string]>) =>
     makePayload({
       apiKeys: keys.map(([id, exchange]) => mkBlendKey(id, exchange)),
@@ -11925,6 +11956,42 @@ describe("ScenarioComposer — Phase 84 BLEND-01 blend basis threading", () => {
       sampleBasisRatios(portfolioDaily, 365).sharpe,
     );
   });
+
+  it.each([
+    ["closed", { folds: true, basis: 252 }],
+    ["open", { folds: false, basis: 365 }],
+  ] as const)(
+    "an MT5 book marked %s hands every risk surface the engine's days and clock, and the record its asset class",
+    (marker, want) => {
+      openFigureGate();
+      vi.mocked(RollingVolatilityChart).mockClear();
+      render(
+        <ScenarioComposer
+          payload={{
+            ...blendBookPayload([["key-mt5-a", "mt5"]]),
+            perKeyReturnsByApiKeyId: { "key-mt5-a": MT5_SERIES },
+            weekendMarketByApiKeyId: { "key-mt5-a": marker },
+            equityHistoryState: "ready",
+            equityDailyPoints: MT5_SERIES.map((p) => ({ date: p.date, value: 1 })),
+            equityDailyReturns: MT5_SERIES,
+          }}
+          allocatorId={ALLOCATOR_A}
+          allocatorMandate={null}
+        />,
+      );
+      expect(vi.mocked(ScenarioFactsheetChart).mock.calls.at(-1)![0]).toMatchObject({
+        foldsWeekends: want.folds,
+        periodsPerYear: want.basis,
+        recordPeriodsPerYear: 252,
+        // An unchanged scenario differs from the allocation it is built on by nothing.
+        scenarioOwnBookDelta: { sharpe: 0, sortino: 0, max_dd: 0 },
+      });
+      expect(btcSectionFolds).toEqual({ benchmark: want.folds, stress: want.folds });
+      const days = vi.mocked(RollingVolatilityChart).mock.calls.at(-1)![0].data!.map((p) => p.date);
+      expect(days.length).toBeGreaterThan(0);
+      expect(days.some((d) => [0, 6].includes(new Date(`${d}T00:00:00Z`).getUTCDay()))).toBe(!want.folds);
+    },
+  );
 
   it("155.2 G2: a book with an MT5 key and a crypto key stays on the 365 clock", () => {
     openFigureGate();
@@ -12728,6 +12795,8 @@ describe("ScenarioComposer — Phase 147 SCEN-01 hydration re-fetch (P6)", () =>
             daily_returns: HYD_SERIES,
             series_state: "available",
             tiny_base_days: ["2026-03-03", "2026-03-04"],
+            asset_class: "traditional",
+            weekend_market: "closed",
           }),
         });
       }
@@ -12745,6 +12814,11 @@ describe("ScenarioComposer — Phase 147 SCEN-01 hydration re-fetch (P6)", () =>
         computeScenarioStateArgs[computeScenarioStateArgs.length - 1].undefinedReturnDaysById[HYD_ID],
       ).toEqual(["2026-03-03", "2026-03-04"]),
     );
+    // The MT5 weekend marker rides the same fetch onto the same leg.
+    expect(computeScenarioStateArgs[computeScenarioStateArgs.length - 1]).toMatchObject({
+      weekendMarketById: { [HYD_ID]: "closed" },
+      periodsPerYear: 252,
+    });
   });
 
   it("HYD-2 a hydrated added strategy that IS in the book fires NO lazy fetch (the book value is authoritative — same guard as the add seam)", async () => {

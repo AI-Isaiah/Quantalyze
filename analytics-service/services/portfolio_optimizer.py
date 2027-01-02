@@ -11,6 +11,7 @@ from services.dispersion import (
     pairwise_correlation_or_none,
 )
 from services.figure_conventions import SD_DDOF
+from services.weekend_market import WeekendMarket, fold_weekends, risk_clock
 from services.metrics import (
     DEFAULT_PERIODS_PER_YEAR,
     _max_drawdown_from_wealth,
@@ -47,6 +48,7 @@ def find_improvement_candidates(
     w1: float = 0.4, w2: float = 0.3, w3: float = 0.3,
     add_weight: float = 0.10,
     asset_classes: Optional[Mapping[str, Optional[str]]] = None,
+    weekend_market: Optional[WeekendMarket] = None,
 ) -> list[dict[str, Any]]:
     # Duplicate-timestamp guard (sibling of bridge_scoring M-0893 / simulator
     # G15-006): the optimizer's series come from `daily_returns_from_row`, whose
@@ -82,7 +84,8 @@ def find_improvement_candidates(
     # book leg is crypto, else 252). A candidate's own asset_class never changes it,
     # so two candidates with identical returns score equally whatever their label
     # (a per-candidate clock gave a crypto-tagged copy a sqrt(365/252) Sharpe bonus).
-    book_ppy = blend_clock(asset_classes, port_cols)
+    # The book's MT5 weekend marker then sets the days, as it does for the headline.
+    book_ppy, fold = risk_clock(blend_clock(asset_classes, port_cols), weekend_market)
     # 194 D-11/D-15: the gate's crypto flag for the book's record. Unknown legs
     # count as crypto (the TS `blendPeriodsPerYear` rule); this is NOT the risk
     # clock above, which keeps unknown at 252.
@@ -102,7 +105,7 @@ def find_improvement_candidates(
         # WR-01 + D-08: the proposed blend is scored on the book's clock (see
         # `book_ppy` above). The baseline below uses the SAME clock, so
         # `sharpe_lift` measures the candidate and never the clock.
-        new_sharpe = _compute_sharpe(new_port, periods_per_year=book_ppy)
+        new_sharpe = _compute_sharpe(new_port, periods_per_year=book_ppy, fold=fold)
         new_avg_corr = _avg_corr(aligned)
         new_max_dd = _max_drawdown(new_port)
         # M-0701: exclude a degenerate candidate whose OWN aligned returns do
@@ -143,7 +146,7 @@ def find_improvement_candidates(
         # full-window baseline exactly, so it is a no-op there.
         port_cols_aligned = aligned[port_cols]
         port_baseline = (port_cols_aligned * w_arr).sum(axis=1)
-        current_sharpe = _compute_sharpe(port_baseline, periods_per_year=book_ppy)
+        current_sharpe = _compute_sharpe(port_baseline, periods_per_year=book_ppy, fold=fold)
         current_avg_corr = _avg_corr(port_cols_aligned)
         current_max_dd = _max_drawdown(port_baseline)
         # Phase 166.1 (C3, D-02): None when the baseline does not disperse (a
@@ -359,7 +362,10 @@ def _compute_sharpe(
     returns: pd.Series,
     rf: float = 0,
     periods_per_year: int = DEFAULT_PERIODS_PER_YEAR,
+    fold: bool = False,
 ) -> Optional[float]:
+    if fold:
+        returns = fold_weekends(returns)
     if returns.empty:
         return None
     # Phase 166.1 (S1): a constant yield derived from a compounding NAV has a

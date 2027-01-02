@@ -692,6 +692,37 @@ describe("GET /api/strategies/[id]/returns", () => {
     expect(body.error).toMatch(/unavailable/i);
   });
 
+  describe("the MT5 weekend marker", () => {
+    const get = async () => {
+      const { GET } = await import("./route");
+      return GET(makeRequest(PUBLISHED_ID), ctx(PUBLISHED_ID));
+    };
+    const seed = (data_quality_flags: Record<string, unknown> | null) => {
+      STATE.analyticsRow = {
+        daily_returns: [
+          { date: "2026-07-10", value: 0.001 },
+          { date: "2026-07-11", value: 0.002 },
+        ],
+        computation_status: "complete",
+        data_quality_flags,
+      };
+    };
+
+    it("ships beside the returns it belongs to, and is absent when the strategy has none", async () => {
+      seed({ weekend_market: "closed" });
+      expect((await (await get()).json()).weekend_market).toBe("closed");
+      for (const flags of [null, { weekend_market: "shut" }]) {
+        seed(flags);
+        expect("weekend_market" in (await (await get()).json())).toBe(false);
+      }
+    });
+
+    it("reads open for a strategy in a coin: its USD series moves with the coin every day", async () => {
+      seed({ weekend_market: "closed", native_unit: "BTC" });
+      expect((await (await get()).json()).weekend_market).toBe("open");
+    });
+  });
+
   it("R8 — non-vacuity: existence probe is owner-inclusive (withPublishedOrOwner, session-keyed) + no admin client", async () => {
     const { GET } = await import("./route");
     const res = await GET(makeRequest(PUBLISHED_ID), ctx(PUBLISHED_ID));

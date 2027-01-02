@@ -12,6 +12,7 @@ import { readTinyBaseDays } from "@/lib/tiny-base-flag";
 import { formatNumber } from "@/lib/utils";
 import { Term } from "@/components/ui/Term";
 import { bookAssetClass } from "@/lib/book-asset-class";
+import { foldWeekends, riskClock } from "@/lib/weekend-market";
 import {
   figureRecord,
   gateAnnualized,
@@ -56,6 +57,7 @@ export const alphaBetaWidgetDataSchema = riskWidgetDataSchema
     btcBenchmarkPrices: btcBenchmarkPricesSchema.nullable().optional(),
     tinyBaseDays: z.array(z.string()).optional(),
     bookAssetClass: z.enum(["crypto", "traditional"]).optional(),
+    bookWeekendMarket: z.enum(["open", "closed", "unknown"]).optional(),
   })
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
 
@@ -102,7 +104,9 @@ export type BookAlphaBeta =
  *     only with a close at both endpoints (166.4 D-A), never bridged over a gap, and
  *     never over a day the tiny-base rule left out (`tinyBaseDays`, Phase 308);
  *   - `jointMetrics` over the paired indices, on the book's basis: the leg-derived
- *     `bookAssetClass` the Overview factsheet is built on (293 PERF-02).
+ *     `bookAssetClass` the Overview factsheet is built on (293 PERF-02), with the book's
+ *     weekend marker on top of it (`riskClock`). A book that counts weekend returns on the next
+ *     weekday regresses on those days; its return and BTC's are still every paired day's.
  * No figure while the history is not ready, and none when BTC is unavailable.
  * None either below `MIN_PAIRED_OBSERVATIONS` paired intervals (169.4 review
  * SFH MEDIUM-4): the comparator block drops its joint under the same constant,
@@ -123,49 +127,53 @@ export function computeBookAlphaBeta(data: AlphaBetaWidgetData): BookAlphaBeta {
   const btc = data.btcBenchmarkPrices;
   if (btc == null || "unavailable" in btc) return { kind: "btc_unavailable" };
 
-  const dates = book.map((d) => d.date);
-  const aligned = alignCoveredReturns(
-    btc.prices,
-    btc.dropped,
-    dates,
-    COMPARATOR_CALENDARS.btc,
-    readTinyBaseDays(data.tinyBaseDays),
-  );
-  const strat: number[] = [];
-  const bench: number[] = [];
-  let firstPaired = -1;
-  let lastPaired = -1;
-  for (let i = 0; i < aligned.paired.length; i++) {
-    const b = aligned.returns[i];
-    if (aligned.paired[i] && b != null) {
-      strat.push(book[i].value);
-      bench.push(b);
-      if (firstPaired < 0) firstPaired = i;
-      lastPaired = i;
+  // The Overview factsheet's annualization basis, from the same payload values.
+  const assetPeriods = annualizationPeriods(data.bookAssetClass ?? bookAssetClass(null, {}));
+  const clock = riskClock(assetPeriods, data.bookWeekendMarket);
+
+  const pairWithBtc = (leg: typeof book) => {
+    const aligned = alignCoveredReturns(
+      btc.prices,
+      btc.dropped,
+      leg.map((d) => d.date),
+      COMPARATOR_CALENDARS.btc,
+      readTinyBaseDays(data.tinyBaseDays),
+    );
+    const pairs = { dates: [] as string[], strat: [] as number[], bench: [] as number[] };
+    for (let i = 0; i < aligned.paired.length; i++) {
+      const b = aligned.returns[i];
+      if (aligned.paired[i] && b != null) {
+        pairs.dates.push(leg[i].date);
+        pairs.strat.push(leg[i].value);
+        pairs.bench.push(b);
+      }
     }
-  }
+    return pairs;
+  };
+  const everyDay = pairWithBtc(book);
+  const { dates: pairedDates, strat, bench } = clock.foldWeekends
+    ? pairWithBtc(foldWeekends(book))
+    : everyDay;
   if (strat.length < MIN_PAIRED_OBSERVATIONS) {
     return { kind: "below_floor", pairedCount: strat.length, floor: MIN_PAIRED_OBSERVATIONS };
   }
 
-  // The Overview factsheet's annualization basis, from the same payload value.
-  const periodsPerYear = annualizationPeriods(data.bookAssetClass ?? bookAssetClass(null, {}));
   const record = figureRecord({
-    seriesStart: dates[0],
-    seriesEnd: dates[dates.length - 1],
+    seriesStart: book[0].date,
+    seriesEnd: book[book.length - 1].date,
     observations: null,
-    periodsPerYear,
+    periodsPerYear: assetPeriods,
   });
-  const overlapSpan = coveredDays(dates[firstPaired], dates[lastPaired]);
+  const overlapSpan = coveredDays(pairedDates[0], pairedDates[pairedDates.length - 1]);
   const gate = gateAnnualized(record, overlapSpan);
-  const { alpha, beta } = jointMetrics(strat, bench, 0, periodsPerYear);
+  const { alpha, beta } = jointMetrics(strat, bench, 0, clock.periodsPerYear);
   if (gate === "withheld") {
     const betaOk = Number.isFinite(beta);
     return {
       kind: "withheld",
       reason: widenedWithheldReason("overlap", record),
       beta: betaOk ? beta : null,
-      betaContribution: betaOk ? beta * compound(bench) : null,
+      betaContribution: betaOk ? beta * compound(everyDay.bench) : null,
     };
   }
 
@@ -178,8 +186,8 @@ export function computeBookAlphaBeta(data: AlphaBetaWidgetData): BookAlphaBeta {
     const benchmarkFlat = bench.every((v) => Number.isFinite(v)) && dispersion(bench, 0).sd === 0;
     return { kind: "undefined_beta", benchmarkFlat };
   }
-  const totalReturn = compound(strat);
-  const betaContribution = beta * compound(bench);
+  const totalReturn = compound(everyDay.strat);
+  const betaContribution = beta * compound(everyDay.bench);
   return {
     kind: "ok",
     alpha,

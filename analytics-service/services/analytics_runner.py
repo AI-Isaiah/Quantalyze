@@ -75,6 +75,7 @@ from services.job_failure import (  # noqa: F401 - WorkerJobFailure is re-export
     WorkerJobFailure,
 )
 from services.transforms import downsample_series
+from services.weekend_market import WEEKEND_MARKET_KEY, parse_weekend_market
 from services.equity.fallback import merge_dq_flags
 from services.position_reconstruction import _normalize_side
 from services.nav_twr import NAV_TWR_GUARD_KEYS, NAV_TWR_LEGACY_GUARD_KEYS
@@ -253,6 +254,8 @@ class DataQualityFlags(TypedDict, total=False):
     # NAV_TWR_GUARD_KEYS nor ALLOCATED_CAPITAL_GUARD_KEYS, so it can never promote
     # computation_status or set computation_warned. ---
     native_unit: str
+    # The MT5 weekend marker (`services.weekend_market`): "open", "closed" or "unknown".
+    weekend_market: str
     # --- Phase 256 OKXUNITSWITCH: an OKX account that moved from USDT into a coin. The headline
     # series is ALL USD (USD through the last USD day, the coin segment converted at the stored
     # daily closes), so this is not a native_unit and changes no KPI maths; it names the switch so
@@ -2876,6 +2879,13 @@ async def run_csv_strategy_analytics(
             _periods_per_year = periods_per_year_for_asset_class(
                 _strategy_row.get("asset_class") if isinstance(_strategy_row, dict) else None
             )
+            # The MT5 weekend marker the derive pre-stamped (`services.weekend_market`). Read from
+            # the flags, like `native_unit`, so a retry after a failed run still has it.
+            _weekend_market = (
+                parse_weekend_market(existing_flags.get(WEEKEND_MARKET_KEY))
+                if _is_broker_sourced
+                else None
+            )
             _cumulative_method = "geometric"
             _day_basis = "calendar"
             _denominator_config = (
@@ -2918,6 +2928,7 @@ async def run_csv_strategy_analytics(
                 # Phase 308: the return after a left-out stretch is one day's return, so it is
                 # not paired with the benchmark's move over the whole stretch.
                 tiny_base_days=_navmtm.tiny_base_days,
+                weekend_market=_weekend_market,
             )
 
             # D-02 (167.1.2.2.2-07): the load boundary above reinstated NaN on every
@@ -3022,6 +3033,9 @@ async def run_csv_strategy_analytics(
             # "complete" and computation_warned False.
             if _native_unit is not None:
                 data_quality_flags["native_unit"] = _native_unit
+            # The weekend marker, carried the same way: a clock choice, never a warning.
+            if _weekend_market is not None:
+                data_quality_flags["weekend_market"] = _weekend_market
 
             # Phase 256 OKXUNITSWITCH: carry the switch marker PRESENT-ONLY and OUTSIDE both
             # `_warned` loops, exactly like native_unit, so the wholesale rebuild does not wipe what

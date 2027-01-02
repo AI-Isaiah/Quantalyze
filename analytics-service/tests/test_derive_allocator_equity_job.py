@@ -3948,6 +3948,8 @@ async def test_key_mode_btc_payload_is_byte_identical(
     payload = dict(_persisted_ki_payload(capture))
     payload.pop("anchor_asof")
     assert payload.pop("native_terminal") == _BTC_NATIVE_TERMINAL[shape]
+    # The MT5 weekend marker (services.weekend_market) is one added key; no figure moves.
+    assert payload.pop("weekend_market") == "open"
     assert payload == _BTC_PAYLOAD_AT_BASE[shape]
 
 

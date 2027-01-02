@@ -51,6 +51,7 @@
  */
 
 import {
+  blendRecordPeriods,
   buildDateMapCache,
   computeScenario,
   type ComputedMetrics,
@@ -59,6 +60,7 @@ import {
   type StrategyForBuilder,
 } from "@/lib/scenario";
 import { blendPeriodsPerYear } from "@/lib/closed-sets";
+import type { WeekendMarket } from "@/lib/weekend-market";
 import { coverageSpanOf, defaultWindowFor } from "@/lib/scenario-window";
 import { sanitizeLeverageMap } from "@/lib/leverage";
 import {
@@ -87,7 +89,7 @@ export interface ScenarioCompareInputs {
     string,
     // Phase 84 (BLEND-01): asset_class widened in to match the 84-01 adapter Pick
     // so an added leg's class flows through to the blend basis (blendPeriodsPerYear).
-    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days">
+    Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market">
   >;
   /**
    * P61-BUG-2 — the per-key channel. When a SAVED draft's persisted membership
@@ -135,6 +137,8 @@ export interface ScenarioCompareInputs {
    * 365. Optional: absent leaves each leg class-null, which the blend reads as 365.
    */
   exchangeByApiKeyId?: Record<string, string>;
+  /** Each key's stored MT5 weekend marker (api_key_id → marker), as in the composer. */
+  weekendMarketByApiKeyId?: Record<string, WeekendMarket>;
   equityByApiKeyId?: Record<string, number>;
   /**
    * WR-03 — carried for PARITY with the live payload only. `computeMetricsForDraft`
@@ -174,11 +178,13 @@ export function computeMetricsForDraft(
  * blend annualization basis the engine ran it at. The compare table judges each
  * column on its own blend record, and that record's crypto flag is this basis, so it
  * is returned here rather than re-derived from asset classes downstream.
+ * `recordPeriodsPerYear` is what the column's record is judged on: the same basis without the
+ * MT5 weekend marker, which moves risk and never the minimum record.
  */
 export function computeDraftColumn(
   draft: ScenarioDraft,
   liveInputs: ScenarioCompareInputs,
-): { metrics: ComputedMetrics; periodsPerYear: number } {
+): { metrics: ComputedMetrics; periodsPerYear: number; recordPeriodsPerYear: number } {
   // v1.6 MEMBER-02 — the SAVED draft's PERSISTED membership drives per-key
   // selection, NOT the live gate (F5 closure). A blank-authored draft
   // (memberKeyIds=[]) computes the series-space added-only path even when the
@@ -234,6 +240,7 @@ export function computeDraftColumn(
         liveInputs.tinyBaseDaysByApiKeyId ?? {},
         // 155.2 G2: the venue decides each leg's risk clock, as in the composer.
         liveInputs.exchangeByApiKeyId ?? {},
+        liveInputs.weekendMarketByApiKeyId ?? {},
       ),
       noMemberCounts ? [] : draft.addedStrategies,
       liveInputs.addedStrategyReturnsLookup as Record<
@@ -242,7 +249,7 @@ export function computeDraftColumn(
       >,
       liveInputs.addedStrategyMetadataLookup as Record<
         StrategyForBuilderId,
-        Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days">
+        Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market">
       >,
     );
   } else {
@@ -265,7 +272,7 @@ export function computeDraftColumn(
       >,
       liveInputs.addedStrategyMetadataLookup as Record<
         StrategyForBuilderId,
-        Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days">
+        Pick<StrategyForBuilder, "disclosure_tier" | "cagr" | "sharpe" | "asset_class" | "undefined_return_days" | "weekend_market">
       >,
     );
   }
@@ -364,12 +371,11 @@ export function computeDraftColumn(
   // RANK-06 (159-04): that null is a PROJECTION GAP, not a traditional leg, and
   // now derives 365 — the conservative RISK clock. An EMPTY blend still derives
   // 252 (regression-pinned, with the wiring, in scenario-compare.test.ts).
-  const basis = blendPeriodsPerYear(
-    // A leg without returns is not in the blend, so it has no say in its basis.
-    adapterOutput.strategies.filter(
-      (s) => projectionState.selected[s.id] && s.daily_returns.length > 0,
-    ),
+  // A leg without returns is not in the blend, so it has no say in its basis.
+  const basisLegs = adapterOutput.strategies.filter(
+    (s) => projectionState.selected[s.id] && s.daily_returns.length > 0,
   );
+  const basis = blendPeriodsPerYear(basisLegs);
 
   // Degenerate sets (empty active set, n < 10, NaN-poisoned) return null-metric
   // ComputedMetrics — flow it straight through, NO `?? 0`. The caller renders
@@ -377,6 +383,7 @@ export function computeDraftColumn(
   return {
     metrics: computeScenario(adapterOutput.strategies, engineState, dateMapCache, basis),
     periodsPerYear: basis,
+    recordPeriodsPerYear: blendRecordPeriods(basisLegs),
   };
 }
 

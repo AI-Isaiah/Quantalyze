@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { bookAssetClass } from "./book-asset-class";
+import { bookAssetClass, bookWeekendMarket } from "./book-asset-class";
 import { annualizationPeriods } from "./closed-sets";
 import {
   PERIODS_PER_YEAR_CRYPTO,
@@ -60,5 +60,20 @@ describe("bookAssetClass", () => {
     // A BTC-denominated MT5 account is still an MT5 key: the helper cannot see a unit.
     expect(bookAssetClass.length).toBe(2);
     expectClock(bookAssetClass(["btc-mt5"], { "btc-mt5": "mt5" }), "traditional");
+  });
+});
+
+describe("bookWeekendMarket", () => {
+  const markers = { open: "open", unknown: "unknown", closed: "closed" } as const;
+
+  it("one leg that trades, or may trade, at weekends decides the book; an unmarked leg does not", () => {
+    expect(bookWeekendMarket(["closed", "unknown", "open"], markers)).toBe("open");
+    expect(bookWeekendMarket(["closed", "unknown"], markers)).toBe("unknown");
+    expect(bookWeekendMarket(["closed", "no-marker"], markers)).toBe("closed");
+  });
+
+  it("a book with no marked leg has none, so its figures stay what they were", () => {
+    expect(bookWeekendMarket(["no-marker"], markers)).toBeNull();
+    expect(bookWeekendMarket([], markers)).toBeNull();
   });
 });

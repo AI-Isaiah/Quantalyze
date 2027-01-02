@@ -514,7 +514,8 @@ async def test_mt5_disabled_fails_closed(monkeypatch) -> None:
 async def test_mt5_routes_one_backbone(monkeypatch) -> None:
     monkeypatch.setenv("MT5_ENABLED", "true")
     transport = _FakeMt5Transport(
-        account={"equity": 110_500.0, "balance": 110_500.0, "currency": "USD", "login": 123456}, deals=_canonical_deals()
+        account={"equity": 110_500.0, "balance": 110_500.0, "currency": "USD", "login": 123456},
+        deals=[{**deal, "symbol": "EURUSD"} for deal in _canonical_deals()],
     )
     ctx, capture = _build_ctx(transport, asset_class="traditional")
     series_conventions: dict = {}
@@ -556,8 +557,12 @@ async def test_mt5_routes_one_backbone(monkeypatch) -> None:
     # The deposit day is NOT the +10.26% cash spike (the load-bearing money bug).
     assert rows["2025-06-04"] != pytest.approx((110_700 - 100_400) / 100_400, abs=1e-6)
 
-    # The mt5 → traditional → √252 clock, echoed at the cash_settlement seam.
+    # The mt5 → traditional → √252 clock, echoed at the cash_settlement seam. An FX-only
+    # account trades a market closed at weekends, so 252 stays and the marker says why.
     assert series_conventions.get("cash_settlement", {})["periods_per_year"] == 252
+    assert series_conventions["cash_settlement"]["weekend_market"] == "closed"
+    # The runner and every page read it from the flags, which survive a failed scoring run.
+    assert _dq_flags(capture)["weekend_market"] == "closed"
 
     # The strategy factsheet tail is enqueued (byte-unchanged downstream).
     enqueues = [c for c in capture["rpc_calls"] if c[0] == "enqueue_compute_job"]
