@@ -54,7 +54,7 @@ describe("EquityChartWidget — UI-BLOCK-01 WidgetState v2 wiring", () => {
     );
     expect(widgetStateSpy).not.toHaveBeenCalled();
     // Sanity: card title still renders.
-    expect(screen.getByText("Equity curve")).toBeInTheDocument();
+    expect(screen.getByText("Cumulative return")).toBeInTheDocument();
   });
 
   it("flag ON via ?widget_state=v2: invokes <WidgetState mode='success'>", () => {
@@ -74,6 +74,6 @@ describe("EquityChartWidget — UI-BLOCK-01 WidgetState v2 wiring", () => {
     );
     expect(widgetStateSpy).toHaveBeenCalledWith("success");
     // Sanity: card title still renders inside the WidgetState wrapper.
-    expect(screen.getByText("Equity curve")).toBeInTheDocument();
+    expect(screen.getByText("Cumulative return")).toBeInTheDocument();
   });
 });

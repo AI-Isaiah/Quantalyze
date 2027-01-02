@@ -45,9 +45,9 @@ export const TYPE_SCALE = {
   // Anchors derived over the 320px→1280px viewport band.
   hero: { minPx: 32, maxPx: 48, clamp: "clamp(2rem, 1.5rem + 2.5vw, 3rem)" },
   "page-title": {
-    minPx: 24,
+    minPx: 32,
     maxPx: 32,
-    clamp: "clamp(1.5rem, 1.2rem + 1.5vw, 2rem)",
+    clamp: "clamp(2rem, 2rem + 0vw, 2rem)",
   },
   h2: { minPx: 20, maxPx: 24, clamp: "clamp(1.25rem, 1.1rem + 0.75vw, 1.5rem)" },
   h3: { minPx: 16, maxPx: 18, clamp: "clamp(1rem, 0.95rem + 0.25vw, 1.125rem)" },

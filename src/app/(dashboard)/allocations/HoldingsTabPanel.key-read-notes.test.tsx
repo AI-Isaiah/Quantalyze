@@ -284,8 +284,10 @@ describe("HoldingsTabPanel: a stale key's spot rows say how old their read is (1
       [apiKey("key-main", "Main", { exchange: "mt5" })],
     );
     const note = screen.getByTestId("holdings-read-day-note");
-    const tokens = note.className.split(/\s+/);
-    expect(tokens).toEqual(expect.arrayContaining(["text-xs", "text-text-muted", "[overflow-wrap:anywhere]"]));
+    // The note stands in an Explanation; the wrap comes from there.
+    const box = note.closest(".text-explanation") as HTMLElement;
+    expect(box.className.split(/\s+/)).toContain("wrap-anywhere");
+    const tokens = `${note.className} ${note.parentElement?.className} ${box.className}`.split(/\s+/);
     for (const forbidden of ["truncate", "whitespace-nowrap", "overflow-x-hidden"]) {
       expect(tokens).not.toContain(forbidden);
     }
@@ -303,7 +305,7 @@ describe("HoldingsTabPanel: a stale key's spot rows say how old their read is (1
     const note = screen.getByTestId("holdings-read-day-note");
     // The Overview section renders a HoldingsTable stub too, so scope to the
     // note's own section.
-    const section = note.parentElement as HTMLElement;
+    const section = note.closest("section") as HTMLElement;
     const spotTable = within(section).getByTestId("holdings-table-stub");
     const openTable = within(section).getByTestId("open-positions-table-stub");
     expect(section.getAttribute("aria-label")).toBeNull();
@@ -477,7 +479,7 @@ describe("HoldingsTabPanel: a spot row with no price is named under the spot tab
     ]);
     const el = note()[0];
     const tokens = el.className.split(/\s+/);
-    expect(tokens.sort()).toEqual(["[overflow-wrap:anywhere]", "text-text-muted", "text-xs"]);
+    expect(tokens.sort()).toEqual(["[overflow-wrap:anywhere]", "text-explanation", "text-text-muted"]);
     expect(el.hasAttribute("role")).toBe(false);
     expect(el.hasAttribute("aria-live")).toBe(false);
   });

@@ -6,7 +6,7 @@ import type { WidgetProps } from "../lib/types";
 // Every key is a widget id; this barrel is the canonical id → component map.
 //
 // Scope (B7b-2): the barrel carries ONLY the widgets that a live tab panel
-// mounts through it. RiskTabPanel is the sole consumer and mounts these six
+// mounts through it. RiskTabPanel is the sole consumer and mounts these
 // keys. (EquityChart, DrawdownChart, and OutcomesWidget are mounted via
 // direct imports elsewhere, not through this barrel.)
 //
@@ -27,8 +27,7 @@ type LazyWidget = React.LazyExoticComponent<ComponentType<WidgetProps>>;
  */
 export type WidgetId =
   | "var-expected-shortfall"
-  | "tail-risk"
-  | "risk-decomposition"
+  | "book-drawdown"
   | "correlation-matrix"
   | "alpha-beta-decomposition"
   | "regime-detector";
@@ -38,11 +37,8 @@ export const WIDGET_COMPONENTS: Record<WidgetId, LazyWidget> = {
   "var-expected-shortfall": lazy(() =>
     import("./risk/VarExpectedShortfall").then((m) => ({ default: m.VarExpectedShortfall })),
   ),
-  "tail-risk": lazy(() =>
-    import("./risk/TailRisk").then((m) => ({ default: m.TailRisk })),
-  ),
-  "risk-decomposition": lazy(() =>
-    import("./risk/RiskDecomposition").then((m) => ({ default: m.RiskDecomposition })),
+  "book-drawdown": lazy(() =>
+    import("./risk/BookDrawdown").then((m) => ({ default: m.BookDrawdown })),
   ),
   "correlation-matrix": lazy(() =>
     import("./risk/CorrelationMatrix").then((m) => ({ default: m.CorrelationMatrix })),

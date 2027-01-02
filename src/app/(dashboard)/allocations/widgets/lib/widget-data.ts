@@ -59,8 +59,8 @@ const riskStrategyRowSchema = z
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
 
 /**
- * Shared contract for the seven `{strategies, analytics?, compositeReturns?}`
- * widgets (TailRisk, VarExpectedShortfall, RiskDecomposition, CorrelationMatrix,
+ * Shared contract for the six `{strategies, analytics?, compositeReturns?}`
+ * widgets (BookDrawdown, VarExpectedShortfall, CorrelationMatrix,
  * RegimeDetector, AlphaBetaDecomposition, DrawdownChart). `compositeReturns` is
  * an optional precomputed override (injected by tests; absent in prod, where
  * widgets fall back to `buildCompositeReturns(strategies)`).
@@ -78,20 +78,6 @@ export const riskWidgetDataSchema = z
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
 
 export type RiskWidgetData = z.infer<typeof riskWidgetDataSchema>;
-
-/**
- * Overlay series the EquityChart widget renders (benchmark + comparison lines).
- * `points` feed the same `parseISO` / SVG-path math as `equityDailyPoints`, so
- * the element shape is pinned to `{date, value}` (not `unknown`).
- */
-const overlaySeriesSchema = z
-  .object({
-    id: z.string(),
-    label: z.string(),
-    color: z.string(),
-    points: z.array(dailyPointSchema),
-  })
-  .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write
 
 /**
  * Contract for the direct-mount `EquityChartWidget` (factsheet Overview /
@@ -115,15 +101,8 @@ export const equityChartWidgetDataSchema = z
   .object({
     equityDailyPoints: z.array(dailyPointSchema).optional(),
     btcBenchmark: z.array(dailyPointSchema).nullable().optional(),
-    equityOverlays: z.array(overlaySeriesSchema).nullable().optional(),
     allKeysStale: z.boolean().optional(),
     lastSyncAt: z.string().nullable().optional(),
-    // Phase 115.1 / RD-2 — provenance of `equityDailyPoints` so the widget can
-    // render an honest indicator (derived vs legacy snapshot history). Optional
-    // because first-connect / warm-up payloads legitimately omit the equity
-    // leaves; the widget defaults to the legacy label when absent.
-    equityCurveSource: z.literal("derived").optional(),
-    derivedCurveComputedAt: z.string().nullable().optional(),
     // Phase 167.2.1.1.1 (NAVMTM) plan 10, D-08: the first day recorded equity
     // begins for the keys the drawn curve includes. Deliberately `z.unknown()`,
     // NOT `z.string()`: a strict schema would send a malformed value down the
@@ -134,7 +113,7 @@ export const equityChartWidgetDataSchema = z
     // SFH-2 N1: the day marks stopped updating; `unknown` for the same reason.
     marksTrailingSince: z.unknown().optional(),
     // The dashboard's own factsheet payload (built in the browser, not server data): the
-    // period return is read from it, so it cannot differ from the glance or the factsheet.
+    // curve and every period return are read from it, so they cannot differ from the glance.
     factsheetPayload: z.unknown().optional(),
   })
   .loose(); // eslint-disable-line quantalyze/no-passthrough-on-ipc -- B9 sanctioned-exception: read-only widget render contract (withWidgetBoundary display), never spread into a write

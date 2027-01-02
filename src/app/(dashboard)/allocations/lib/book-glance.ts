@@ -42,6 +42,12 @@ export interface BookGlanceFigures {
   sharpeRecord: FigureRecord | null;
   /** Max drawdown over the trailing 365 days of the series, in `strategyMetrics.max_dd`'s sign convention; null under 2 returns. */
   maxDd12m: number | null;
+  /** True when the record is no longer than those 365 days, so the figure covers all of it. */
+  maxDdWholeRecord: boolean;
+  /** The return of `seriesEndDay` alone. */
+  lastDay: number | null;
+  /** The first return day of the payload's series, or null when there is none. */
+  seriesStartDay: string | null;
   /** The last return day of the payload's series, or null when there is none. */
   seriesEndDay: string | null;
 }
@@ -77,6 +83,9 @@ export function bookGlanceFigures(
       sharpeState: "null",
       sharpeRecord: null,
       maxDd12m: null,
+      maxDdWholeRecord: false,
+      lastDay: null,
+      seriesStartDay: null,
       seriesEndDay: null,
     };
   }
@@ -93,9 +102,11 @@ export function bookGlanceFigures(
     : null;
 
   let maxDd12m: number | null = null;
+  let maxDdWholeRecord = false;
   if (seriesEndDay !== null) {
     const start = trailingYearStart(dates, seriesEndDay);
     if (start !== null) {
+      maxDdWholeRecord = start === 0;
       const view = windowView(payload, start, last);
       maxDd12m = view.withheld ? null : finiteOrNull(view.strategyMetrics.max_dd);
     }
@@ -107,6 +118,9 @@ export function bookGlanceFigures(
     sharpeState,
     sharpeRecord,
     maxDd12m,
+    maxDdWholeRecord,
+    lastDay: last >= 0 ? finiteOrNull(payload.strategyReturns[last]) : null,
+    seriesStartDay: dates[0] ?? null,
     seriesEndDay,
   };
 }

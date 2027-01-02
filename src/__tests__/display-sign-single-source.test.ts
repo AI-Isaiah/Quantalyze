@@ -90,7 +90,6 @@ const SCAN_DIRS = [
 const SCAN_FILES = [
   "src/lib/utils.ts",
   "src/lib/bridge-outcome-label.ts",
-  "src/lib/portfolio-insights.ts",
   "src/lib/dollar-validation.ts",
   "src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx",
   "src/app/(dashboard)/recommendations/page.tsx",
@@ -125,10 +124,10 @@ const CENSUS_FILES = [
   "src/app/(dashboard)/allocations/components/ScenarioComposer.tsx",
   "src/app/(dashboard)/allocations/widgets/outcomes/OutcomesWidget.tsx",
   "src/app/(dashboard)/allocations/widgets/performance/EquityChart.tsx",
-  "src/app/(dashboard)/allocations/widgets/risk/TailRisk.tsx",
+  "src/app/(dashboard)/allocations/widgets/risk/BookDrawdown.tsx",
   "src/app/(dashboard)/allocations/widgets/performance/DrawdownChart.tsx",
   "src/app/(dashboard)/allocations/widgets/risk/CorrelationMatrix.tsx",
-  "src/app/(dashboard)/allocations/widgets/risk/RiskDecomposition.tsx",
+  "src/app/(dashboard)/allocations/components/AumByStrategyTable.tsx",
   "src/app/(dashboard)/allocations/widgets/risk/VarExpectedShortfall.tsx",
   "src/lib/bridge-outcome-label.ts",
   "src/components/portfolio/ReplacementCard.tsx",
@@ -837,16 +836,14 @@ export const ALLOWLIST: Allowlist = {
       reason: "Spot and derivative shares of gross exposure (gross over gross, non-negative).",
     },
   },
-  "src/app/(dashboard)/allocations/widgets/risk/TailRisk.tsx": {
+  "src/app/(dashboard)/allocations/widgets/risk/BookDrawdown.tsx": {
     R5: {
-      count: 1,
-      reason: "The histogram bars: every bar counts days that lost more than 2%, a category, and prints no figure.",
+      count: 3,
+      reason: "The drawdown area's line and fill and the dot on its deepest day: a distance below the last high, zero or negative by definition, never a tone on a printed figure.",
     },
-  },
-  "src/app/(dashboard)/allocations/widgets/risk/VarExpectedShortfall.tsx": {
-    R5: {
-      count: 2,
-      reason: "The High risk zone's bar and label (`ZONES`): risk-zone category colours (plan-check W-B); the three VaR / CVaR figures take figureColor, i.e. the rounded sign.",
+    R7: {
+      count: 1,
+      reason: "`fell` decides whether the dot on the deepest day is drawn at all; a curve that never fell has no such day.",
     },
   },
   "src/app/(dashboard)/strategies/new/wizard/steps/SyncPreviewStep.tsx": {
@@ -979,12 +976,6 @@ export const ALLOWLIST: Allowlist = {
       reason: "The average ABSOLUTE correlation `Avg |ρ|`: non-negative by definition.",
     },
   },
-  "src/components/portfolio/InsightStrip.tsx": {
-    R5: {
-      count: 1,
-      reason: "SEVERITY_DOT's `high` entry (`bg-negative`): an insight-severity dot keyed by Severity ('high' | 'medium' | 'low'), not by any figure's sign.",
-    },
-  },
   "src/components/portfolio/PortfolioImpactPanel.tsx": {
     R5: {
       count: 8,
@@ -1069,12 +1060,6 @@ export const ALLOWLIST: Allowlist = {
     R6: {
       count: 3,
       reason: "formatUsd's whole-dollar rounding and formatEur's whole-euro rounding (291-03) (`Number(n.toFixed(0)) + 0`): each chooses no sign glyph and no tone, Intl prints the native minus, and the `+ 0` turns a rounded -0 into 0. The signed P&L path (signAtCents / formatUsdSigned) delegates to roundForDisplay (WR-02). The third is formatEurUsdRate's four decimals (291-03): an exchange rate, positive by definition, that carries no sign and no tone.",
-    },
-  },
-  "src/lib/portfolio-insights.ts": {
-    R6: {
-      count: 1,
-      reason: "formatPct2 prints `Math.abs(trailDistance)`, a non-negative magnitude that can carry no sign. The signed correlation sentence goes through formatFixedSigned (WR-01).",
     },
   },
   "src/lib/utils.ts": {

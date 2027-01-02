@@ -26,15 +26,15 @@ import {
   TAB_STRIP_FADE_CLASS,
   watchTabStripEdges,
 } from "@/lib/tab-strip-scroll";
+import { ButtonLink } from "@/components/ui/Button";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { termDefinition, type TermKey } from "@/lib/glossary";
 
 // Plan 170-08 imports the scroll math from the lib module. Re-exported here
 // so the existing test import from this file keeps working unchanged.
 export { computeTabStripScroll } from "@/lib/tab-strip-scroll";
-// Phase 198 D-03 — the allocator's own add-allocation flow, hosted here so the
-// one header "+ Allocation" button opens it on every tab. Imported statically:
-// it renders null while closed and fetches nothing until it opens.
+// Phase 198 D-03 — the allocator's own add-allocation flow, hosted here so
+// `?add=` opens it on every tab. Imported statically: it renders null while closed and fetches nothing until it opens.
 import { AddAllocationFlow } from "./components/AddAllocationFlow";
 import type { DeepLinkInvalidReason } from "./components/AddAllocationFlow";
 import { heldStrategyIdsFrom } from "./lib/add-allocation";
@@ -555,17 +555,14 @@ export function AllocationsTabs(
     window.history.replaceState(null, "", qs ? `${pathname}?${qs}` : pathname);
   };
 
-  // Phase 198 D-03 — the header "+ Allocation" button opens the allocator's own
-  // add-allocation flow on EVERY tab, the Scenario tab and its rollback surface
-  // included. It never opens the manager's strategy wizard (an allocator is not a
-  // manager), and on Scenario the composer's own "Browse strategies" stays the
-  // way to add a strategy to a model.
+  // Phase 198 D-03, design build step 5: the add-allocation flow opens from `?add=`, the
+  // address of the menu's "Add allocation" entry and of a factsheet's "Add to my allocation".
   //
-  // `addButtonRef` is the trigger the flow returns focus to on every close path:
-  // the flow pulls focus IN on open but never restores the trigger, because the
-  // trigger lives here, not in the flow. `addFlow.deepLink` carries the raw
-  // `?add=` value (Phase 196's entry point, D-07) and is null for a header click.
-  const addButtonRef = useRef<HTMLButtonElement>(null);
+  // Focus returns to what had it when the flow opened, else to the page title: the flow
+  // pulls focus IN on open but never restores it. `addFlow.deepLink` carries the raw
+  // `?add=` value (Phase 196's entry point, D-07) and is null for the menu entry.
+  const titleRef = useRef<HTMLHeadingElement>(null);
+  const addOpenerRef = useRef<Element | null>(null);
   const [addFlow, setAddFlow] = useState<{
     open: boolean;
     deepLink: { raw: string } | null;
@@ -584,11 +581,13 @@ export function AllocationsTabs(
   // router.refresh() poll (which re-renders AllocationsTabs). A new `onClose`
   // identity would re-run the flow's open effect and yank focus away from the
   // amount the allocator is typing every 30s. The state setters, `announce` and
-  // `addButtonRef` are stable, so only `router` belongs in deps.
+  // the refs are stable, so only `router` belongs in deps.
   const handleFlowClose = useCallback(() => {
     setAddFlow((prev) => ({ ...prev, open: false }));
-    // Return focus to the header trigger (UI-SPEC close -> focus return).
-    addButtonRef.current?.focus();
+    const opener = addOpenerRef.current;
+    if (opener instanceof HTMLElement && opener !== document.body && opener.isConnected) opener.focus();
+    // A closed drawer or a deep link leaves nothing to return to.
+    if (opener === document.body || document.activeElement !== opener) titleRef.current?.focus();
   }, []);
   // The flow calls onRecorded and then onClose, so focus returns once, in close.
   const handleFlowRecorded = useCallback(
@@ -621,6 +620,7 @@ export function AllocationsTabs(
   useEffect(() => {
     const raw = searchParams.get("add");
     if (raw === null) return;
+    addOpenerRef.current = document.activeElement;
     // eslint-disable-next-line react-hooks/set-state-in-effect -- consumes a one-shot external URL param into state; it cannot be derived in render because this very effect removes the param from the URL
     setAddFlow({ open: true, deepLink: raw === "" ? null : { raw } });
     const params = new URLSearchParams(window.location.search);
@@ -635,10 +635,6 @@ export function AllocationsTabs(
   const handleInvalidDeepLink = useCallback((reason: DeepLinkInvalidReason) => {
     warnAudit("invalid_add_param", { reason });
   }, []);
-
-  // One-line dispatch: no per-tab branching, so the button is never a silent
-  // no-op on any surface (ADDALLOC-03 stays true).
-  const handleHeaderAdd = () => setAddFlow({ open: true, deepLink: null });
 
   const heldStrategyIds = useMemo(
     () =>
@@ -823,12 +819,16 @@ export function AllocationsTabs(
               {entityName}
             </p>
           ) : null}
-          <h1 className="font-display text-fixed-28 leading-none tracking-tight text-text-primary">
+          <h1
+            ref={titleRef}
+            tabIndex={-1}
+            className="font-display text-page-title leading-none tracking-tight text-text-primary outline-none"
+          >
             My allocation
           </h1>
         </div>
         {/* JOURNEY-03 (a11y) — the row holds the tablist AND two action
-            buttons (Export, + Allocation). A role="tablist" may contain ONLY
+            controls (Export, Connect another account). A role="tablist" may contain ONLY
             role="tab" children (axe aria-required-children, critical), so the
             tablist wraps just the tabs; the actions are siblings in the same
             flex row. */}
@@ -970,22 +970,17 @@ export function AllocationsTabs(
             </svg>
             <span>Export</span>
           </button>
-          {/* Phase 198 D-03 — the one primary header button. The label and
-              the accessible name are the same on every tab (Scenario and its
-              rollback surface included) and it opens the allocator's own
-              add-allocation flow inline: no navigation, never the manager's
-              strategy wizard, never a silent no-op, never a dropdown. */}
-          <button
-            ref={addButtonRef}
-            type="button"
-            onClick={handleHeaderAdd}
-            className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-md bg-accent px-3 py-1.5 text-sm font-medium text-white hover:bg-accent/90 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
-            aria-label={
-              "Add allocation — pick a strategy and enter an amount"
-            }
-          >
-            + Allocation
-          </button>
+          {/* With no account yet, the connect card below carries this action. */}
+          {!showOnboardingBanner && (
+            <ButtonLink
+              href="/profile?tab=exchanges"
+              variant="secondary"
+              size="sm"
+              className="ml-1 shrink-0"
+            >
+              Connect another account
+            </ButtonLink>
+          )}
         </div>
       </div>
 
@@ -1047,9 +1042,8 @@ export function AllocationsTabs(
           ))}
       </div>
       {/* Phase 198 D-03 — tab-agnostic host for the add-allocation flow.
-          Rendered unconditionally (null while closed) so the header button can
-          open it on every tab. Focus returns to the header trigger on every
-          close path. */}
+          Rendered unconditionally (null while closed) so `?add=` can open it on
+          every tab. Focus returns to what opened it on every close path. */}
       <AddAllocationFlow
         // A new id while the flow is open re-points it: the flow resolves its
         // deep link once per mount, so a changed id needs a fresh mount.

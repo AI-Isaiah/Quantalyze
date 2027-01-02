@@ -924,7 +924,7 @@ describe("HoldingsTable — price-gap Value cell (167.2.1.1.1.1 / D-07, P1)", ()
     const label = cell.querySelector('[data-testid="holding-price-gap-label"]');
     expect(label).not.toBeNull();
     expect(label!.textContent).toBe("No price");
-    for (const token of ["block", "font-sans", "text-caption", "text-text-muted"]) {
+    for (const token of ["block", "font-sans", "text-explanation", "text-text-muted"]) {
       expect(label!.classList.contains(token), token).toBe(true);
     }
     const dash = cell.querySelector('span[aria-hidden="true"]');

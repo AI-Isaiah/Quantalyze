@@ -2,13 +2,13 @@
 
 import { Fragment, useMemo, type ReactNode } from "react";
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import type {
   MyAllocationDashboardPayload,
   UnpricedNativeAccount,
 } from "@/lib/queries";
 import { EmptyState } from "./EmptyState";
 import { AlertBanner } from "./components/AlertBanner";
-import { InsightStrip } from "@/components/portfolio/InsightStrip";
 import EquityChartWidget from "./widgets/performance/EquityChart";
 import {
   MissingDataMessage,
@@ -16,7 +16,8 @@ import {
   namedExitKeyIds,
 } from "./components/MissingDataMessage";
 import { GlancePanel } from "./components/GlancePanel";
-import { Term } from "@/components/ui/Term";
+import { DataPanel } from "@/components/ui/DataPanel";
+import { ClosedRow } from "@/components/ui/ClosedRow";
 import { MandateTabPanel } from "./MandateTabPanel";
 import { historyGate, resolveNotSyncingKeys } from "./lib/history-gate";
 import { buildAllocatorPortfolioFactsheetPayload } from "@/lib/factsheet/allocator-portfolio-payload";
@@ -26,6 +27,9 @@ import { allocationAum, buildStrategyRows } from "@/lib/aum-breakdown";
 import { AumByStrategyTable } from "./components/AumByStrategyTable";
 import { NotInAumList } from "./components/NotInAumList";
 import { bookGlanceFigures } from "./lib/book-glance";
+import { oneDayRisk } from "./lib/one-day-risk";
+import { OPTIONS_CASH_NOTE, tinyBaseNote } from "@/app/factsheet/[id]/v2/record-notes";
+import { formatDay, formatPercent } from "@/lib/utils";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
 import { degradeSegments } from "@/lib/degrade-warnings";
 import {
@@ -36,7 +40,7 @@ import { FactsheetBody } from "@/app/factsheet/[id]/v2/FactsheetView";
 // Phase 198 plan 06 (D-02): the Risk tab's widget grid, now the Overview's
 // Risk section. It keeps the runtime it had as a tab: client-only through
 // next/dynamic with server rendering off, so moving it into this tree adds no
-// server render of the six widgets. dynamic() lives at MODULE scope so a re-render
+// server render of its widgets. dynamic() lives at MODULE scope so a re-render
 // never re-creates the component. The section and its heading are in the
 // server-rendered tree, so the `#risk` anchor exists before the chunk loads.
 const RiskTabPanel = dynamic(
@@ -52,9 +56,8 @@ const RiskTabPanel = dynamic(
 );
 
 /**
- * Overview = factsheet shell. Full-width blended equity curve mounted at
- * the top of the article (via the FactsheetBody `topSlot`), followed by
- * the full factsheet panel set: KpiStrip → SectionNav → ControlBar →
+ * Overview = factsheet shell. The first panel (AUM and the figures, with the
+ * curve beside them; design build step 5, 2026-12-30), followed by the full factsheet panel set: KpiStrip → SectionNav → ControlBar →
  * MasterBrush → Performance / Distribution / Heatmaps / Stress / Returns
  * Signatures / Streaks panels on the left, MetricsColumn on the right.
  *
@@ -69,17 +72,10 @@ const RiskTabPanel = dynamic(
  *
  * Phase 198 plan 09 (D-01, UI-SPEC "Overview, top to bottom"): the layout is the
  * glance panel, then the missing-data message (only when something is missing),
- * then the key notes (departed history, unpriced accounts, failing-key exits),
- * the InsightStrip, the curve and factsheet (ready branch only; the not-ready
- * branch renders nothing there, because the reason lives in the message), the
- * Risk section and the Mandate section.
- *
- * Phase 198 plan 06 (D-02): after the factsheet body (or the warm-up note) come
- * two more sections. `#risk` holds the six Risk widgets
- * when the one `historyGate` call reads "ready" and ONE line otherwise. `#mandate`
- * comes last: the retired Mandate tab's snapshot and its Edit mandate link. Both
- * sit under the connect-a-key early return, so with no eligible key the connect
- * card replaces every section.
+ * then "AUM by strategy", the key notes (departed history, unpriced accounts), the Risk and
+ * Mandate panels, the factsheet as one closed line (ready branch only; the not-ready branch
+ * renders nothing there, because the reason lives in the message) and the open items, whose
+ * number stands in the first panel (design build steps 6 and 7).
  *
  * Phase 167.1.2 / D-02 ("Hide it until correct"): the curve and the factsheet
  * are the "ready" branch only. While `equityHistoryState !== "ready"` the Overview
@@ -101,7 +97,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
     // newest of them. The legacy `components/KpiStrip.tsx` consumes it via
     // an `allKeysStale` prop, but the V2 Overview routes through
     // FactsheetBody, which has no equivalent dim-the-cells path. Surface
-    // the signal as a non-blocking banner above the InsightStrip so the
+    // the signal as a non-blocking banner above the figures so the
     // allocator gets the freshness cue (and a path to retry) instead of
     // looking at full-confidence numbers computed on stale data.
     allKeysStale = false,
@@ -276,7 +272,17 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
   // Phase 293 plan 05 (PERF-01): the glance and the S2 Total read the payload the
   // factsheet renders. The trailing-year figure re-runs the series derive, so once per payload.
   const glanceFigures = useMemo(() => bookGlanceFigures(factsheetPayload), [factsheetPayload]);
-  const equityChartData = useMemo(() => ({ ...props, factsheetPayload }), [props, factsheetPayload]);
+  const equityChartData = useMemo(
+    () => ({
+      ...props,
+      factsheetPayload,
+      btcBenchmark:
+        btcBenchmarkPrices && "prices" in btcBenchmarkPrices
+          ? btcBenchmarkPrices.prices.map((p) => ({ date: p.date, value: p.close }))
+          : null,
+    }),
+    [props, factsheetPayload, btcBenchmarkPrices],
+  );
 
   // Phase 170.4 plan 04 (D-04, D-09): this early return no longer shadows the
   // rebuilding state. With an eligible key the rebuilding panel wins ("rebuilding"
@@ -298,38 +304,29 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         {/* Phase 198 review WR-04: the Mandate snapshot is not tied to a key, so
             it renders here too. Without it a set mandate shows nowhere and a
             legacy `?tab=mandate` link lands with no `#mandate` to scroll to. */}
-        <section
-          id="mandate"
-          aria-labelledby="overview-mandate-heading"
-          className="mt-8"
-        >
-          <h2
-            id="overview-mandate-heading"
-            className="mb-3 text-sm font-semibold uppercase tracking-wider text-text-primary"
-          >
-            <Term k="mandate">Mandate</Term>
-          </h2>
+        <div className="mt-3.5">
           <MandateTabPanel {...props} />
-        </section>
+        </div>
       </div>
     );
   }
 
-  const equitySlot = (
-    <section
-      aria-label="Allocation equity curve"
-      className="mt-6"
-      data-testid="overview-equity-curve"
-    >
-      <EquityChartWidget
-        // B21: `data` is `unknown` on WidgetProps; EquityChartWidget validates
-        // it through equityChartWidgetDataSchema, so the payload passes as-is
-        // (the prior `as unknown as Record<string, unknown>` double-cast is gone).
-        // H-0076: width/height omitted — the chart sizes via ResponsiveContainer.
-        data={equityChartData}
-        timeframe="1YTD"
-      />
-    </section>
+  // Phase 289 plan 08 (BAUM-03; 288 S3): every key the allocation does not count, named once
+  // with its reason, under the rows of S2 or in its own box when S2 is not rendered. The shipped
+  // whole-unpriced and failing-key lines live here and only here (G7): ready only, as their old
+  // mounts were, and an exit the missing-data message names is not named again.
+  const notInAum = (ownBox: boolean) => (
+    <NotInAumList
+      ownBox={ownBox}
+      apiKeys={apiKeys ?? []}
+      inAumKeyIds={inAumKeyIds}
+      membershipUnknownAsOf={membershipUnknownAsOf}
+      keyOmissions={keyOmissions}
+      noCapitalExitedKeys={noCapitalExitedKeys}
+      failingKeyExits={isRebuilding ? [] : unnamedExits}
+      unpricedNativeAccounts={isRebuilding ? [] : unpricedNativeAccounts}
+      perKeyReturnsByApiKeyId={props.perKeyReturnsByApiKeyId ?? {}}
+    />
   );
 
   return (
@@ -352,13 +349,21 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           (198-14 SFH-01). */}
       <GlancePanel
         figures={glanceFigures}
-        holdingsSummary={props.holdingsSummary ?? []}
         noteBelow={missingLines.length > 0}
         aum={aum}
         derivedCurveComputedAt={derivedCurveComputedAt}
         strategyRows={strategyRows}
         unpricedNativeAccounts={unpricedNativeAccounts}
-      />
+        openItems={flaggedHoldings.length}
+      >
+        {/* D-02: no curve while the history rebuilds; the message below says why. */}
+        {isRebuilding ? null : (
+          <div data-testid="overview-equity-curve">
+            {/* B21: the widget validates `data` through equityChartWidgetDataSchema. */}
+            <EquityChartWidget data={equityChartData} timeframe="1YTD" />
+          </div>
+        )}
+      </GlancePanel>
       {/* Phase 198 plan 09 (D-01): what is missing, per key, directly under the
           glance. Renders nothing when nothing is missing. */}
       <MissingDataMessage lines={missingLines} />
@@ -366,7 +371,7 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           row per key terminal, directly below the missing-data message (the glance's "See
           the note below" pointer names that message, so nothing sits between them). Not
           rendered when AUM is refused or the payload predates 289 (no rows). */}
-      {aum !== null && strategyRows !== null && strategyRows.length > 0 && (
+      {aum !== null && strategyRows !== null && strategyRows.length > 0 ? (
         <AumByStrategyTable
           aum={aum}
           rows={strategyRows}
@@ -382,42 +387,13 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
           apiKeys={apiKeys ?? []}
           keyFeedsByApiKeyId={keyFeedsByApiKeyId}
           failingKeyExits={isRebuilding ? [] : unnamedExits}
-        />
+          totalLastDay={glanceFigures.seriesEndDay === aum.asOfDay ? glanceFigures.lastDay : null}
+        >
+          {notInAum(false)}
+        </AumByStrategyTable>
+      ) : (
+        notInAum(true)
       )}
-      {/* Phase 289 plan 08 (BAUM-03; 288 S3): every key the allocation does not count, named
-          once with its reason, directly under S2 (or under the missing-data message when S2 is
-          not rendered). The shipped whole-unpriced and failing-key lines live here and only
-          here (G7): ready only, as their old mounts were, and an exit the missing-data message
-          names is not named again. */}
-      <NotInAumList
-        apiKeys={apiKeys ?? []}
-        inAumKeyIds={inAumKeyIds}
-        membershipUnknownAsOf={membershipUnknownAsOf}
-        keyOmissions={keyOmissions}
-        noCapitalExitedKeys={noCapitalExitedKeys}
-        failingKeyExits={isRebuilding ? [] : unnamedExits}
-        unpricedNativeAccounts={isRebuilding ? [] : unpricedNativeAccounts}
-        perKeyReturnsByApiKeyId={props.perKeyReturnsByApiKeyId ?? {}}
-      />
-      {/* Phase 235 HOLD-04: the dashboard's marker read failed, so the holdings the
-          glance prints may include an account's positions from an earlier day. The
-          rows are kept; this one sentence is what stops them being shown silently.
-          It sits below the missing-data message because the glance's "See the note
-          below" pointer names that message. It is NOT gated on rebuilding: the
-          glance's Holdings group prints in both states. mt-3 per UI-SPEC 1.3. */}
-      {props.holdingsUnpricedCheckFailed === true &&
-        (props.holdingsSummary ?? []).length > 0 && (
-          <p
-            role="status"
-            data-testid="dashboard-holdings-unpriced-check-note"
-            className="mt-3 mb-3 px-1 text-sm text-text-secondary"
-          >
-            <DegradeLine
-              id="allocation.holdings-unpriced-check-failed"
-              segments={degradeSegments("allocation.holdings-unpriced-check-failed", undefined)}
-            />
-          </p>
-        )}
       {/* Review C4 SFH-C4-04: the derive leaves such an account out under a
           benign flag and still marks the curve trustworthy, so without this
           line a ready book reads as the whole book. Ready only: nothing is
@@ -435,82 +411,112 @@ export function AllocationDashboardV2(props: MyAllocationDashboardPayload) {
         )}
       {/* Phase 289 plan 08 (G7): the whole kind of this note and the failing-key note
           (Phase 186 plan 08) moved to "Not in AUM" above, so one fact prints once. */}
-      <InsightStrip
-        analytics={analytics}
-        portfolioId={portfolio?.id ?? null}
-        flaggedCount={flaggedHoldings.length}
-        className="mt-3 px-1"
-      />
-
-      {isRebuilding ? (
-        // D-02: neither the curve slot nor the factsheet renders, and this is
-        // checked BEFORE the warm-up fallback, so a book whose history is
-        // withheld never sees the "appear once" copy. D-15: every such book, a
-        // brand-new one included, is told why by the message above. Phase 198
-        // plan 09: nothing renders here, the reason lives in that message.
-        null
-      ) : factsheetPayload ? (
-        <FactsheetProvider payload={factsheetPayload}>
-          <FactsheetBody
-            payload={factsheetPayload}
-            hideHeader
-            hideFooter
-            topSlot={equitySlot}
-          />
-        </FactsheetProvider>
-      ) : (
-        <>
-          {equitySlot}
-          <FactsheetWarmupNote curveDays={equityDailyPoints.length} />
-        </>
-      )}
-      {/* Phase 198 plan 06 (D-02, RESEARCH P5): the retired Risk tab's content.
-          The ONE gate above decides it: only an explicit "ready" mounts the six
-          widgets, so a missing or unknown state reads as rebuilding and prints
-          the line. The line does not repeat the reason the missing-data message
-          above states; a rebuilding book always has at least one such line. */}
-      <section
+      {/* Phase 198 plan 06 (D-02, RESEARCH P5): the ONE gate above decides: only an explicit
+          "ready" mounts the figures, so a missing or unknown state reads as rebuilding and prints
+          the line. The line does not repeat the reason the missing-data message above states; a
+          rebuilding book always has at least one such line. */}
+      <DataPanel
         id="risk"
-        aria-labelledby="overview-risk-heading"
-        className="mt-8"
+        title="Risk"
+        headingLevel={2}
+        section
+        sentence={gate === "ready" ? riskSentence(equityDailyReturns) : null}
+        stamp={
+          gate === "ready" && equityDailyReturns.length > 0
+            ? `USD, through ${formatDay(equityDailyReturns[equityDailyReturns.length - 1].date)}`
+            : "USD"
+        }
+        // On a phone the first box already dates the page, unless the two days differ.
+        phoneStamp={gate !== "ready" || equityDailyReturns.at(-1)?.date !== aum?.asOfDay}
+        flush
+        className="mb-3.5 scroll-mt-4"
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-          <h2
-            id="overview-risk-heading"
-            className="text-sm font-semibold uppercase tracking-wider text-text-primary"
-          >
-            Risk
-          </h2>
-          <p className="text-micro font-mono font-semibold uppercase tracking-[0.18em] text-text-muted">
-            Risk · USD
-          </p>
-        </div>
         {gate === "ready" ? (
-          <div className="mt-3">
-            <RiskTabPanel {...props} />
-          </div>
+          <RiskTabPanel {...props} />
         ) : (
-          <p className="mt-3 text-sm text-text-secondary">
+          <p className="px-4 py-3 text-small text-text-secondary">
             This section needs your allocation&apos;s history. See the note above.
           </p>
         )}
-      </section>
-      {/* Phase 198 plan 06 (D-02): the retired Mandate tab, last on the page.
-          Small and dependency-free, so it is a static import. */}
-      <section
-        id="mandate"
-        aria-labelledby="overview-mandate-heading"
-        className="mt-8"
-      >
-        <h2
-          id="overview-mandate-heading"
-          className="mb-3 text-sm font-semibold uppercase tracking-wider text-text-primary"
-        >
-          <Term k="mandate">Mandate</Term>
-        </h2>
-        <MandateTabPanel {...props} />
-      </section>
+      </DataPanel>
+      <MandateTabPanel {...props} />
+      {/* D-02: no factsheet while the history rebuilds; the message above says why. Closed until
+          asked for (design build step 7). What it says about how the days were measured also
+          holds for the figures above, so those sentences stand outside the closed line. */}
+      {isRebuilding ? null : factsheetPayload ? (
+        <section className="mb-3.5 border border-border bg-surface">
+          <ClosedRow
+            title={
+              <>
+                Full factsheet <span className="max-sm:hidden">of your allocation</span>
+              </>
+            }
+            phoneNote={null}
+            note="Metrics · Performance · Distribution · Heatmaps · Stress windows · Returns signatures · Streaks"
+            headingLevel={2}
+            className=""
+          >
+            <div className="border-t border-border">
+              <FactsheetProvider payload={factsheetPayload}>
+                <FactsheetBody payload={factsheetPayload} hideHeader hideFooter />
+              </FactsheetProvider>
+            </div>
+          </ClosedRow>
+          <MeasurementNotes quality={factsheetPayload.dataQuality} />
+        </section>
+      ) : (
+        <FactsheetWarmupNote curveDays={equityDailyPoints.length} />
+      )}
+      <OpenItems holdings={flaggedHoldings.length} />
     </div>
+  );
+}
+
+/** Only on a record long enough for the CVaR beside it. */
+function riskSentence(returns: ReadonlyArray<{ date: string; value: number }>): ReactNode {
+  const risk = oneDayRisk(returns);
+  if (risk === null || !risk.cvar95) return null;
+  return (
+    <>
+      {risk.better95} days were better than{" "}
+      <strong className="font-semibold text-text-primary">{formatPercent(risk.var95)}</strong>.
+    </>
+  );
+}
+
+/** How some days behind every figure on this page were measured (185 D-04, 188 D-06). */
+function MeasurementNotes({
+  quality,
+}: {
+  quality: { optionsCashBasis?: boolean; tinyBaseDays?: string[] } | null | undefined;
+}) {
+  const tiny = quality?.tinyBaseDays ?? [];
+  if (quality?.optionsCashBasis !== true && tiny.length === 0) return null;
+  return (
+    <div className="space-y-1 border-t border-border px-4 py-2 text-explanation text-text-secondary">
+      {quality?.optionsCashBasis === true && <p>{OPTIONS_CASH_NOTE}</p>}
+      {tiny.length > 0 && <p>{tinyBaseNote(tiny)}</p>}
+    </div>
+  );
+}
+
+/**
+ * Design build step 6: what waits for the allocator, last on the page; the first panel links here
+ * with the number. Today the holdings outside the mandate are the only item with data.
+ */
+function OpenItems({ holdings }: { holdings: number }) {
+  if (holdings === 0) return null;
+  return (
+    <DataPanel id="open-items" title="Open items" headingLevel={2} section className="scroll-mt-4">
+      <p className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 text-small">
+        <span className="text-text-primary">
+          {holdings} {holdings === 1 ? "holding" : "holdings"} outside your mandate
+        </span>
+        <Link href="/allocations?tab=scenario" className="text-accent hover:underline">
+          Review in Scenario
+        </Link>
+      </p>
+    </DataPanel>
   );
 }
 
@@ -566,7 +572,7 @@ function FactsheetWarmupNote({ curveDays }: { curveDays: number }) {
 /**
  * NEW-C09-04 (B14, audit-2026-05-07): non-blocking freshness banner.
  *
- * Renders above the InsightStrip when every active API key's `last_sync_at`
+ * Renders above the figures when every active API key's `last_sync_at`
  * is older than 24h. The dashboard still renders the last-known-good
  * analytics behind it; this banner just makes the staleness observable so
  * the allocator doesn't read full-confidence numbers as fresh truth.

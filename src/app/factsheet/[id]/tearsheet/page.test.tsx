@@ -686,7 +686,7 @@ describe("TearSheet page - screen-only controls (D-09, UI-SPEC Print and Tearshe
     expect(pdf.className).toContain("bg-accent");
     for (const secondary of [back, print]) {
       expect(secondary.className).not.toContain("bg-accent");
-      expect(secondary.className).toContain("border-border");
+      expect(secondary.className).toContain("border-field");
     }
     for (const el of [back, print, pdf]) expect(el.className).toContain("min-h-[44px]");
   });

@@ -2,6 +2,7 @@
 
 import { useMemo } from "react";
 import { correlationBg, textColor } from "@/components/portfolio/CorrelationHeatmap";
+import { cn } from "@/lib/utils";
 import { DataPanel } from "@/components/ui/DataPanel";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Term } from "@/components/ui/Term";
@@ -26,9 +27,9 @@ const TRAILING_DAYS = 365;
 /** The strategy's line colour and its name, cut to one line; the full name is in the title. */
 function StrategyLabel({ index, name, end }: { index: number; name: string; end?: boolean }) {
   return (
-    <span className={`flex items-center gap-2 ${end ? "justify-end" : ""}`}>
+    <span className={cn("flex items-center gap-2", end && "justify-end max-sm:flex-col max-sm:items-end max-sm:gap-1")}>
       <CompareSwatch index={index} />
-      <span className="max-w-24 truncate @3xl:max-w-60">{name}</span>
+      <span className="max-w-24 truncate @3xl:max-w-60 max-sm:whitespace-normal max-sm:wrap-break-word">{name}</span>
     </span>
   );
 }
@@ -88,8 +89,8 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
 
   if (items.length < 2) {
     return (
-      <DataPanel title="How the returns move together" headingLevel={2}>
-        <p className="py-8 text-center text-sm text-text-muted">
+      <DataPanel title="How the returns move together" headingLevel={2} section>
+        <p className="py-8 text-center text-small text-text-muted">
           Select at least 2 strategies to see correlation.
         </p>
       </DataPanel>
@@ -99,13 +100,16 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
   return (
     <DataPanel
       title="How the returns move together"
-      headingLevel={2}
+      headingLevel={2} section
       stamp={`Last ${TRAILING_DAYS} daily returns of each`}
       note={
         <>
-          <Term k="correlation">Correlation</Term> of daily returns, from -1 to 1, over the days two
-          strategies share. A dash means fewer than {MIN_OVERLAP} shared days, or returns that do not
-          vary.
+          <Term k="correlation">Correlation</Term> of daily returns, from -1 to 1
+          <span className="max-sm:hidden">, over the days two strategies share</span>.
+          <span className={cn(!matrix.some((row) => row.includes(null)) && "max-sm:hidden")}>
+            {" "}
+            A dash means fewer than {MIN_OVERLAP} shared days, or returns that do not vary.
+          </span>
         </>
       }
       flush
@@ -121,7 +125,7 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
                 <th
                   key={item.strategy.id}
                   scope="col"
-                  className="px-4 py-3 text-xs font-semibold text-text-primary"
+                  className="px-4 py-3 text-right text-small font-semibold max-sm:px-2 text-text-primary"
                   title={item.strategy.name}
                 >
                   <StrategyLabel index={i} name={item.strategy.name} end />
@@ -137,7 +141,7 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
               >
                 <th
                   scope="row"
-                  className="sticky left-0 z-10 border-r border-border bg-surface px-4 py-2 text-xs font-medium text-text-primary transition-colors group-hover:bg-page"
+                  className="sticky left-0 z-10 border-r border-border bg-surface px-4 py-2 text-left text-small font-medium max-sm:pr-2 text-text-primary transition-colors group-hover:bg-page"
                   title={rowItem.strategy.name}
                 >
                   <StrategyLabel index={i} name={rowItem.strategy.name} />
@@ -149,7 +153,7 @@ export function CompareCorrelationMatrix({ items }: { items: CompareItem[] }) {
                   return (
                     <td
                       key={items[j].strategy.id}
-                      className="px-4 py-2 text-right font-metric tabular-nums text-xs text-text-muted transition-colors group-hover:bg-page"
+                      className="px-4 py-2 text-right font-metric tabular-nums text-small text-text-muted max-sm:px-2 transition-colors group-hover:bg-page"
                       // The figure's own colour is data, so it stays inline and wins over the hover.
                       style={
                         shaded

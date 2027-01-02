@@ -23,6 +23,7 @@ import type { FlaggedRows } from "../lib/flagged-position-map";
 import { dustHiddenLine } from "../lib/dust";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { venueLabel } from "@/lib/display-labels";
+import { PhoneFact, PhoneOutcomeButton, PhonePositions, usePhoneRows } from "./PhoneRow";
 // Phase 292 FX-04 — the Quantity cell prints the row's STORED unit with the
 // same rule the spot table uses (`nativeAmount` over a parsed unit).
 import { nativeAmount, parseReturnsUnit } from "@/lib/factsheet/returns-unit";
@@ -143,6 +144,7 @@ function pnlColor(pnl: number | null): string | undefined {
 }
 
 export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPositionsTableProps) {
+  const isPhone = usePhoneRows((flagged?.openRowId ?? null) !== null);
   // Phase 167.1 AUMTRUST / D-16 — the footer total and its untrusted part.
   // They MUST come from this ONE pass: a total and a disclosed subset summed by
   // two loops with two filters can drift, and then the footer states a part
@@ -199,33 +201,104 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
   }
   const pnlUnavailable = rows.length - reported;
   const footerTotal = reported === 0 ? null : totalUnrealized;
+  const pnlNote = pnlUnavailable > 0 ? pnlMissingSentence(pnlUnavailable) : null;
+  const trustNote =
+    untrusted.count > 0 || unknownStatus.count > 0
+      ? `${capitalizeFirst(
+          buildKeyTrustClause(untrusted, unknownStatus, {
+            amount: formatUsdSigned,
+            missing: "P&L",
+            unit: ["position", "positions"],
+          }),
+        )}.`
+      : null;
   // Phase 198 D-04: the body skips dust ids; the pass above does not.
   const shownRows = hiddenRowIds ? rows.filter((r) => !hiddenRowIds.has(r.id)) : rows;
   const dustHiddenCount = rows.length - shownRows.length;
 
   return (
-    <section className="@container mt-6 border border-border bg-surface">
+    <section className="@container border border-border bg-surface">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-border px-4 py-3">
-        <h3 className="text-sm font-semibold uppercase tracking-wider text-text-primary">
+        <h3 className="text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">
           Open Positions
         </h3>
-        <span className="text-xs text-text-muted">
+        <span className="text-explanation text-text-muted max-sm:hidden">
           Derivative positions — only unrealized P&amp;L contributes to equity
         </span>
         {shownRows.length > 0 ? (
-          <p aria-hidden="true" className="w-full text-caption text-text-muted @3xl:hidden">
+          <p aria-hidden="true" className="w-full text-explanation text-text-muted max-sm:hidden @3xl:hidden">
             Scroll for more columns →
           </p>
         ) : null}
       </div>
 
       {rows.length === 0 ? (
-        <p className="px-4 py-6 text-sm text-text-muted">
+        <p className="px-4 py-6 text-small text-text-muted">
           No open derivative positions.
         </p>
+      ) : isPhone ? (
+        <>
+          {shownRows.length === 0 ? (
+            <p className="px-4 py-6 text-small text-text-muted">{dustHiddenLine(dustHiddenCount)}</p>
+          ) : (
+            <PhonePositions
+              label="Open positions"
+              figures="Exposure · P&L"
+              positions={shownRows.map((r) => {
+                const attention = keyAttentionChipLabel({
+                  sync_status: r.source_key_sync_status,
+                  disconnected_at: r.source_key_disconnected_at,
+                });
+                const unit = parseReturnsUnit(r.quantity_unit);
+                const quantity = unit !== null ? nativeAmount(r.quantity, unit) : formatQuantity(r.quantity);
+                const isFlagged = flagged?.flaggedRowIds.has(r.id) ?? false;
+                // A price that could not be read is stored as 0.
+                const noPrice = !(r.mark_price !== null && Number.isFinite(r.mark_price) && r.mark_price > 0);
+                return {
+                  id: r.id,
+                  venue: venueLabel(r.venue),
+                  symbol: r.symbol,
+                  apiKeyId: r.api_key_id,
+                  account: r.key_label ?? null,
+                  flagged: isFlagged,
+                  warning: attention ?? (r.source_key_missing === true ? UNKNOWN_KEY_STATUS_ROW_LABEL : null),
+                  fact: `${sideLabel(r.side)} ${quantity}`,
+                  value: formatUsd(r.notional_usd),
+                  pnl: r.unrealized_pnl_usd,
+                  noPrice,
+                  struck: attention !== null,
+                  detail: (
+                    <>
+                      <p className="font-medium text-text-primary wrap-anywhere">{`${venueLabel(r.venue)} · ${r.symbol}`}</p>
+                      <PhoneFact label="Position">{`${sideLabel(r.side)} ${quantity}`}</PhoneFact>
+                      <PhoneFact label="Account">{r.key_label ?? venueLabel(r.venue)}</PhoneFact>
+                      <PhoneFact label="Entry price">{formatUsdPrice(r.entry_price)}</PhoneFact>
+                      <PhoneFact label="Price when read">{noPrice ? "No price" : formatUsdPrice(r.mark_price)}</PhoneFact>
+                      <p className="text-explanation text-text-muted">Only the unrealized P&amp;L counts toward equity.</p>
+                      {isFlagged && flagged && (
+                        <div>
+                          <PhoneOutcomeButton flagged={flagged} rowId={r.id} />
+                        </div>
+                      )}
+                      {flagged?.openRowId === r.id && <div className="-mx-4">{flagged.renderOutcome(r.id)}</div>}
+                    </>
+                  ),
+                };
+              })}
+            />
+          )}
+          <p className="flex justify-between gap-4 border-t border-border py-3 pl-4 pr-8 text-small font-semibold">
+            <span>Total P&amp;L</span>
+            <span className="font-metric tabular-nums" style={{ color: pnlColor(footerTotal) }}>
+              {formatUsdSigned(footerTotal)}
+            </span>
+          </p>
+          {pnlNote !== null && <p className="px-4 pb-3 text-explanation text-text-muted">{pnlNote}</p>}
+          {trustNote !== null && <p className="px-4 pb-3 text-explanation text-text-muted">{trustNote}</p>}
+        </>
       ) : (
         <ResponsiveTable label="Open positions">
-        <table className="w-full text-sm">
+        <table className="w-full text-small">
           <thead>
             <tr className="border-b border-border text-left text-micro uppercase tracking-wider text-text-muted">
               <th className="px-4 py-2 font-semibold">Venue / Symbol</th>
@@ -247,7 +320,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
               // rows INSIDE the table, so the footer total and its notes, which
               // count every row, stay on screen and never move with the toggle.
               <tr>
-                <td colSpan={7} className="px-4 py-6 text-sm text-text-muted">
+                <td colSpan={7} className="px-4 py-6 text-small text-text-muted">
                   {dustHiddenLine(dustHiddenCount)}
                 </td>
               </tr>
@@ -291,7 +364,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                         // because nothing says these numbers are stale.
                         <span
                           data-testid="holding-key-status-unknown"
-                          className="text-xs text-text-muted"
+                          className="text-explanation text-text-muted"
                         >
                           {UNKNOWN_KEY_STATUS_ROW_LABEL}
                         </span>
@@ -306,7 +379,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                             aria-expanded={flagged.openRowId === r.id}
                             aria-controls={`flagged-outcome-${r.id}`}
                             onClick={() => flagged.onToggle(r.id)}
-                            className="min-h-[44px] rounded px-2 text-xs text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
+                            className="min-h-[44px] rounded px-2 text-explanation text-accent underline-offset-4 hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-accent"
                           >
                             Record outcome…
                           </button>
@@ -316,7 +389,7 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                     {r.key_label ? (
                       <div
                         data-testid="holding-key-label"
-                        className="text-caption text-text-muted"
+                        className="text-explanation text-text-muted"
                       >
                         {r.key_label}
                       </div>
@@ -365,13 +438,13 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
           <tfoot>
             <tr className="border-t border-border bg-page/40">
               <td
-                className="px-4 py-2 text-xs uppercase tracking-wider text-text-muted"
+                className="px-4 py-2 text-micro uppercase tracking-wider text-text-muted"
                 colSpan={6}
               >
                 Total unrealized P&amp;L (equity contribution)
               </td>
               <td
-                className="px-4 py-2 font-metric tabular-nums text-right text-sm font-semibold"
+                className="px-4 py-2 font-metric tabular-nums text-right text-small font-semibold"
                 style={{ color: pnlColor(footerTotal) }}
               >
                 {formatUsdSigned(footerTotal)}
@@ -382,14 +455,14 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                 em-dash when none reported. The words come from the ONE
                 builder the composer uses. Same muted caption as the
                 key-trust note below (D-09). */}
-            {pnlUnavailable > 0 ? (
+            {pnlNote !== null ? (
               <tr className="bg-page/40">
                 <td
                   colSpan={7}
                   data-testid="open-positions-pnl-unavailable-note"
-                  className="px-4 pb-2 text-xs text-text-muted"
+                  className="px-4 pb-2 text-explanation text-text-muted"
                 >
-                  {pnlMissingSentence(pnlUnavailable)}
+                  {pnlNote}
                 </td>
               </tr>
             ) : null}
@@ -400,21 +473,14 @@ export function OpenPositionsTable({ rows, hiddenRowIds, flagged }: OpenPosition
                 Muted, sentence case, no role (D-09). Its own row, so the
                 uppercase label cell above is not overridden. Review round 2
                 WR-05: an unknown-status row opens it too, as its own part. */}
-            {untrusted.count > 0 || unknownStatus.count > 0 ? (
+            {trustNote !== null ? (
               <tr className="bg-page/40">
                 <td
                   colSpan={7}
                   data-testid="open-positions-untrusted-note"
-                  className="px-4 pb-2 text-xs text-text-muted"
+                  className="px-4 pb-2 text-explanation text-text-muted"
                 >
-                  {capitalizeFirst(
-                    buildKeyTrustClause(untrusted, unknownStatus, {
-                      amount: formatUsdSigned,
-                      missing: "P&L",
-                      unit: ["position", "positions"],
-                    }),
-                  )}
-                  .
+                  {trustNote}
                 </td>
               </tr>
             ) : null}

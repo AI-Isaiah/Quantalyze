@@ -62,6 +62,13 @@ const READY_SLICE: Pick<MyAllocationDashboardPayload, "equityDailyPoints" | "btc
   btcBenchmarkPrices: BTC_PRICES,
 };
 
+/** The daily returns behind the curve, as the dashboard hands them over. */
+const PAYLOAD = {
+  dates: POINTS.map((p) => p.date),
+  strategyReturns: POINTS.map(() => 0.002),
+  strategyMetrics: {},
+};
+
 function mount(data: unknown) {
   return render(
     <EquityChartWidget
@@ -77,15 +84,15 @@ function mount(data: unknown) {
 describe("EquityChartWidget — the dashboard payload's BTC field does not collide with the chart's schema (169.4-02)", () => {
   it("renders the equity curve with btcBenchmarkPrices on the payload", () => {
     // The render assertion first, so a renamed key fails HERE, on the curve.
-    mount(READY_SLICE);
+    mount({ ...READY_SLICE, factsheetPayload: PAYLOAD });
     expect(screen.queryByText("Equity data warming up")).toBeNull();
-    expect(screen.getByText("Equity curve")).toBeInTheDocument();
+    expect(screen.getByText("Cumulative return")).toBeInTheDocument();
     expect(equityChartWidgetDataSchema.safeParse(READY_SLICE).success).toBe(true);
     expect(READY_SLICE.btcBenchmarkPrices).toMatchObject({ through: POINTS[59].date });
   });
 
   it("the same value under the key btcBenchmark blanks the curve (the case that proves this pin can fail)", () => {
-    const collided = { equityDailyPoints: POINTS, btcBenchmark: BTC_PRICES };
+    const collided = { equityDailyPoints: POINTS, factsheetPayload: PAYLOAD, btcBenchmark: BTC_PRICES };
     expect(equityChartWidgetDataSchema.safeParse(collided).success).toBe(false);
     mount(collided);
     expect(screen.getByText("Equity data warming up")).toBeInTheDocument();

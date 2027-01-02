@@ -261,6 +261,12 @@ describe("CompareTable: annualised rows follow the total record (D-04 as superse
     expect(valueSpan(cell("Cumulative Return", 0)).textContent).toContain("+42.31%");
   });
 
+  it("the reason for a column of dashes stands in words under the table, for a phone without hover", () => {
+    render(<CompareTable items={[makeItem(STRATEGY_ID_A, "A", crypto(40)), makeItem(STRATEGY_ID_B, "B")]} />);
+    expect(screen.getByText(/: Withheld until the record reaches 90 days \(40 days so far\)\./)).toHaveClass("sm:hidden");
+    expect(screen.getAllByText(/: Withheld/)).toHaveLength(1);
+  });
+
   it("Volatility prints unsigned with two decimals while CAGR keeps its sign (D-15, D-25)", () => {
     render(
       <CompareTable

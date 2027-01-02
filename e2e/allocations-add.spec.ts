@@ -1,5 +1,5 @@
 /**
- * Phase 198 D-07 / ROUTE-06 — `/allocations?add=<strategyId>` opens the "+ Allocation"
+ * Phase 198 D-07 / ROUTE-06 — `/allocations?add=<strategyId>` opens the add-allocation
  * flow pre-filled, in a browser. Phase 196's factsheet "Add to my allocation" links
  * to this URL, so the contract is proved at the URL, not at a component boundary.
  *
@@ -8,7 +8,7 @@
  *      named and focus on `Allocation (USD)`, and `add` is gone from the URL.
  *   2. Both steps pass axe (the slide-over's own surface).
  *   3. `Change strategy` returns to step 1 with the search box focused.
- *   4. `Close without adding` returns focus to the header `+ Allocation`, and a
+ *   4. `Close without adding` moves focus to the page title, and a
  *      reload does NOT reopen the flow (the strip is what makes that true).
  *   5. A malformed id opens step 1 with the not-available notice, never an error page.
  *
@@ -111,12 +111,10 @@ test.describe("Phase 198 — /allocations?add= deep link (ROUTE-06, D-07)", () =
     const stepOne = await buildAxe(page).analyze();
     expect(stepOne.violations).toEqual([]);
 
-    // Close: focus returns to the header trigger.
+    // Close: a deep link has no control to return to, so focus goes to the page title.
     await dialog.getByRole("button", { name: "Close without adding" }).click();
     await expect(dialog).toBeHidden();
-    await expect(
-      page.getByRole("button", { name: /Add allocation — pick a strategy/ }),
-    ).toBeFocused();
+    await expect(page.getByRole("heading", { name: "My allocation" })).toBeFocused();
 
     // A reload must NOT reopen the flow.
     await page.reload();

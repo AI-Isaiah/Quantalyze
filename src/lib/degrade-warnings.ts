@@ -1149,19 +1149,6 @@ export const DEGRADE_WARNINGS = [
     scope: "none",
     action: null,
   },
-  // Phase 293 plan 07 (EXPO-03; 288 S7): the stored curve carries no per-key capital levels
-  // yet, so there is nothing to weigh the keys by. No key and no day to name, and the daily
-  // recompute needs nothing from the reader, so it is `in_progress` like the entry above.
-  {
-    id: "allocation.risk.decomposition-pending",
-    surface: "my-allocation",
-    class: "in_progress",
-    scope: "none",
-    action: null,
-    text: (): DegradeSegment[] => [
-      "The risk decomposition appears after the next daily recompute.",
-    ],
-  },
   // Phase 293 (EXPO-03): a covariance of a few shared days is noise, so the contributions are
   // dashes until the strategies share `days` of them. `days` is the enforced floor, never typed.
   {
@@ -1171,7 +1158,7 @@ export const DEGRADE_WARNINGS = [
     scope: "none",
     action: null,
     text: (a: { days: number }): DegradeSegment[] => [
-      `Risk contributions appear once these strategies share at least ${a.days} days of returns.`,
+      `The share of risk appears once these strategies share at least ${a.days} days of returns.`,
     ],
   },
   // Phase 293 plan 08 (EXPO-03; 288 S7): the allocation's keys the decomposition leaves out,
@@ -1186,22 +1173,8 @@ export const DEGRADE_WARNINGS = [
     action: null,
     text: (a: { labels: readonly string[] }): DegradeSegment[] => [
       ...labelSegments(a.labels),
-      ` ${a.labels.length === 1 ? "is" : "are"} not in the decomposition or the correlation matrix: ${a.labels.length === 1 ? "it has" : "they have"} no daily returns yet.`,
+      ` ${a.labels.length === 1 ? "is" : "are"} not in the share of risk or the correlation matrix: ${a.labels.length === 1 ? "it has" : "they have"} no daily returns yet.`,
     ],
-  },
-  {
-    id: "allocation.risk.not-priced-excluded",
-    surface: "my-allocation",
-    class: "provenance",
-    scope: "key_day",
-    action: null,
-    text: (a: { labels: readonly string[]; day: string }): DegradeSegment[] => {
-      const one = a.labels.length === 1;
-      return [
-        ...labelSegments(a.labels),
-        ` ${one ? "is" : "are"} not in the decomposition: ${one ? "it is" : "they are"} not priced for ${formatCloseDay(a.day)}, so ${one ? "it has" : "they have"} no weight.`,
-      ];
-    },
   },
   {
     id: "allocation.onboarding",

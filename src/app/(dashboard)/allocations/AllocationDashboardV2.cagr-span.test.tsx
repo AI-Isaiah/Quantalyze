@@ -1,6 +1,6 @@
 /** @vitest-environment jsdom */
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render } from "@testing-library/react";
+import { renderWithFactsheet as render } from "./render-with-factsheet.test-utils";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
@@ -21,9 +21,6 @@ import type { MyAllocationDashboardPayload } from "@/lib/queries";
 // the rest of the factsheet body are stubbed.
 // ---------------------------------------------------------------------------
 
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
-}));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
 }));

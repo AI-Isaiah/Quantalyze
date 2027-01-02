@@ -1,5 +1,6 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { screen } from "@testing-library/react";
+import { renderWithFactsheet as render } from "./render-with-factsheet.test-utils";
 
 import { AllocationDashboardV2 } from "./AllocationDashboardV2";
 import type { MyAllocationDashboardPayload } from "@/lib/queries";
@@ -20,9 +21,6 @@ vi.mock("next/navigation", () => ({
   useRouter: () => ({ refresh: vi.fn(), replace: vi.fn(), push: vi.fn() }),
   usePathname: () => "/allocations",
   useSearchParams: () => new URLSearchParams(),
-}));
-vi.mock("@/components/portfolio/InsightStrip", () => ({
-  InsightStrip: () => <div data-testid="mock-insight-strip" />,
 }));
 vi.mock("./components/AlertBanner", () => ({
   AlertBanner: () => <div data-testid="mock-alert-banner" />,
@@ -120,9 +118,7 @@ describe("Overview factsheet stamp: the book's compute time, never the load time
       <AllocationDashboardV2 {...payload({ derivedCurveComputedAt: null })} />,
     );
     expect(computedRow(container)).toBeNull();
-    const caption = screen.getByText(/^Return and risk:/).textContent;
-    expect(caption, "glance caption").not.toContain("2031");
-    expect(caption, "glance caption").not.toContain("Computed");
+    expect(screen.queryByTestId("glance-aum-stamp")).toBeNull();
     const text = (container.textContent ?? "").replaceAll("\u00a0", " ");
     expect(text).not.toContain("Jul 4, 2031");
     expect(text).not.toContain("2031-07-04");

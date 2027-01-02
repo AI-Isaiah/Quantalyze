@@ -5,6 +5,7 @@ import { Area, AreaChart, ResponsiveContainer, XAxis, YAxis } from "recharts";
 
 import type { AllocationPoint, AsofGap } from "@/lib/portfolio-exposure";
 import { OKX_CASH_DOUBLE_COUNT_LAST_DAY } from "@/lib/okx-cash-cutoff";
+import { Explanation } from "@/components/ui/Explanation";
 import { Card } from "@/components/ui/Card";
 import { venueLabel } from "@/lib/display-labels";
 import { TouchTooltip } from "@/components/charts/TouchTooltip";
@@ -151,7 +152,7 @@ export function AllocationOverTime({
           <p className="text-small text-text-muted">
             {`We withhold ${withheldDays} ${withheldDays === 1 ? "day" : "days"} of allocation weights in this window.`}
           </p>
-          <p className="text-caption text-text-muted">
+          <p className="text-explanation text-text-muted">
             {`OKX cash balances read on or before ${formatDay(OKX_CASH_DOUBLE_COUNT_LAST_DAY)} counted open profit twice, so those days are not shown as measured.`}
           </p>
         </div>
@@ -161,7 +162,7 @@ export function AllocationOverTime({
       return (
         <div className="rounded-lg border border-border bg-surface px-4 py-8 text-center">
           <p className="text-small text-text-muted">No non-zero-gross days in this window.</p>
-          <p className="text-caption text-text-muted">
+          <p className="text-explanation text-text-muted">
             Positions carried ~0 notional across the covered days, so per-venue weights can&apos;t be formed.
           </p>
         </div>
@@ -170,7 +171,7 @@ export function AllocationOverTime({
     return (
       <div className="rounded-lg border border-border bg-surface px-4 py-8 text-center">
         <p className="text-small text-text-muted">No allocation history yet.</p>
-        <p className="text-caption text-text-muted">
+        <p className="text-explanation text-text-muted">
           Per-venue weights build as daily position snapshots accrue.
         </p>
       </div>
@@ -183,8 +184,8 @@ export function AllocationOverTime({
   return (
     <Card padding="sm">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
-        <h3 className="text-small font-semibold text-text-primary">Allocation over time</h3>
-        <span className="text-caption font-metric text-text-muted">
+        <h3 className="text-h3 font-semibold text-text-primary max-sm:text-h2 max-sm:leading-tight">Allocation over time</h3>
+        <span className="text-micro font-mono text-text-muted">
           as of {formatDay(points.at(-1)!.asof)}
         </span>
       </div>
@@ -192,7 +193,7 @@ export function AllocationOverTime({
         {venues.map((venue, i) => (
           <span
             key={venue}
-            className="flex items-center gap-1 text-caption text-text-secondary"
+            className="flex items-center gap-1 text-explanation text-text-secondary"
           >
             <span
               className="inline-block h-2.5 w-2.5 rounded-sm"
@@ -203,7 +204,7 @@ export function AllocationOverTime({
         ))}
       </div>
       <div
-        className="mt-2"
+        className="phone-chart-labels mt-2"
         role="img"
         aria-label="Per-venue allocation weights over time"
       >
@@ -211,7 +212,7 @@ export function AllocationOverTime({
           <AreaChart
             accessibilityLayer={false}
             data={rows}
-            margin={{ top: 5, right: 5, bottom: 5, left: 5 }}
+            margin={{ top: 5, right: 20, bottom: 5, left: 5 }}
           >
             {renderGapAreas(bands, patternId)}
             {venues.map((venue, i) => (
@@ -266,9 +267,12 @@ export function AllocationOverTime({
         </ResponsiveContainer>
       </div>
       {withheldDays > 0 && (
-        <p className="mt-2 text-caption text-text-muted">
+        <Explanation
+          className="mt-2"
+          short={`${withheldDays} ${withheldDays === 1 ? "day" : "days"} withheld`}
+        >
           {`${withheldDays} ${withheldDays === 1 ? "day in this window is" : "days in this window are"} withheld. OKX cash balances read on or before ${formatDay(OKX_CASH_DOUBLE_COUNT_LAST_DAY)} may have counted open profit twice, so ${withheldDays === 1 ? "that day is" : "those days are"} not shown as measured.`}
-        </p>
+        </Explanation>
       )}
     </Card>
   );

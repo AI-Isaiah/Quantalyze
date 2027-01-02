@@ -1,17 +1,16 @@
 "use client";
 
 import { Fragment, useId, type ReactNode } from "react";
-import type { MyAllocationDashboardPayload, UnpricedNativeAccount } from "@/lib/queries";
+import type { UnpricedNativeAccount } from "@/lib/queries";
 import type { PriceInput } from "@/lib/native-price-inputs";
 import { degradeSegments } from "@/lib/degrade-warnings";
 import { DegradeLine } from "@/components/degrade/DegradeLine";
-import { formatNumber, formatDay, formatDayTime } from "@/lib/utils";
+import { cn, formatNumber, formatDay, formatDayTime } from "@/lib/utils";
 import { formatUsd } from "@/lib/dollar-validation";
 import { Term } from "@/components/ui/Term";
 import type { TermContext, TermKey } from "@/lib/glossary";
 import { endedYear } from "@/lib/ended-year";
 import { yearRowLabel } from "@/app/factsheet/[id]/v2/MetricsColumn";
-import { formatCloseDay } from "@/lib/factsheet/returns-unit";
 import {
   drawdownTone,
   formatSignedPercent,
@@ -20,18 +19,19 @@ import {
 } from "@/lib/factsheet/display-sign";
 import { annualizedCell } from "@/components/strategy/annualized-cell";
 import type { StrategyRow } from "@/lib/aum-breakdown";
-import { holdingsReadDay } from "../lib/book-figures";
 import type { BookGlanceFigures } from "../lib/book-glance";
 import { noReturnSr } from "./AumByStrategyTable";
 import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
 
 /**
  * Phase 198 plan 01 (D-06, ROUTE-07, SC-2): the Overview's at-a-glance panel. One
- * data panel (square, hairline, flat; DESIGN.md data density), never cards.
+ * data panel (square, hairline, flat; DESIGN.md data density), never cards. AUM and the
+ * figures stand on the left, the curve (`children`) beside them (design build step 5).
  *
- * Phase 293 plan 05 (PERF-01, G3): Return and Risk are `bookGlanceFigures` of the one
- * `FactsheetPayload` the factsheet below renders, at the factsheet's precision, so the
- * two print the same strings for one payload. Scenario's live strip keeps its own engine.
+ * Phase 293 plan 05 (PERF-01, G3): the figures are `bookGlanceFigures` of the one
+ * `FactsheetPayload` the factsheet below renders, so the two agree for one payload.
+ * Scenario's live strip keeps its own engine. AUM is the stored curve's last point; the
+ * holdings rows are never summed here (Phase 289 G1, EXPO-02).
  *
  * A figure that does not exist prints a dash. 198-UAT-01 (D-10): a cell that prints
  * a value never points at the Overview's missing-data note, because no line of it
@@ -39,21 +39,12 @@ import { isImpossibleDrawdown, valueColorClass } from "./KpiStrip";
  * below (`noteBelow`), the dash cells carry an sr-only pointer to it: that note is
  * then the only explanation of the dashes (198-14 SFH-01).
  * A withheld Sharpe carries its own reason through `annualizedCell` and never the
- * pointer. Phase 289 (G1): the Holdings group counts positions and strategies; the
- * holdings rows are never summed here as capital, because AUM is the first row's
- * figure, read from the stored curve (EXPO-02).
- *
- * The container-query host sits on its own ancestor (an element never queries its
- * own container); the three groups stack below `@4xl` of the panel's own
- * width: six cells side by side need about 150px each for a seven-figure amount.
+ * pointer.
  */
-
-type Payload = MyAllocationDashboardPayload;
 
 interface GlancePanelProps {
   /** Read off the `FactsheetPayload` the factsheet below renders. */
   figures: BookGlanceFigures;
-  holdingsSummary: Payload["holdingsSummary"];
   /** True when the Overview renders a note about missing data below this panel. */
   noteBelow: boolean;
   /**
@@ -68,16 +59,20 @@ interface GlancePanelProps {
   strategyRows: StrategyRow[] | null;
   /** The accounts the stored curve could not price; a dated one is named under the AUM figure. */
   unpricedNativeAccounts: ReadonlyArray<UnpricedNativeAccount>;
+  /** How many items wait at the end of the page; the number links to them. */
+  openItems?: number;
+  /** The curve, beside the figures; null while there is none to show. */
+  children?: ReactNode;
 }
 
-/** 288 S4 copy (293 G6). The `Computed` sentence follows it only when there is a stored time. */
-const SERIES_CAPTION =
-  "Return and risk: one series for your allocation, each strategy weighted by its capital the day before.";
-
-const CELL = "px-4 py-3 min-w-0";
+// Beside the curve the cells are full-width rows, label left and figure right, so the column is as
+// tall as the curve without empty boxes; otherwise the figure stands under its label.
+const CELL =
+  "min-w-0 bg-surface px-4 py-3 @4xl:group-data-beside/figures:grid @4xl:group-data-beside/figures:grid-cols-[1fr_auto] @4xl:group-data-beside/figures:content-center @4xl:group-data-beside/figures:items-center";
 const LABEL =
-  "text-micro font-semibold uppercase tracking-wider text-text-muted";
-const VALUE = "mt-1 font-mono text-lg font-medium tabular-nums whitespace-nowrap";
+  "text-micro font-mono uppercase tracking-[0.14em] text-text-muted";
+const VALUE =
+  "mt-1 font-mono text-h2 leading-tight font-medium tabular-nums whitespace-nowrap max-sm:text-fixed-22 @4xl:group-data-beside/figures:col-start-2 @4xl:group-data-beside/figures:mt-0";
 
 /** 288 S1 copy, verbatim from 289-UI-SPEC "Copywriting Contract". */
 const AUM_REFUSED_CAPTION = "AUM appears with your allocation's history. See the note below.";
@@ -93,7 +88,8 @@ function Cell({
   testId,
   value,
   tone = "",
-  children,
+  under,
+  phoneUnder = false,
 }: {
   label: string;
   /** Phase 201 plan 12 (D-03): the registry term the label names; the label renders through `Term`. */
@@ -102,7 +98,10 @@ function Cell({
   testId: string;
   value: ReactNode;
   tone?: string;
-  children?: ReactNode;
+  /** The span the figure covers, when the label does not say it. */
+  under?: string | null;
+  /** The phone shows it too: the figure is not of the day the page names. */
+  phoneUnder?: boolean;
 }) {
   return (
     <div className={CELL}>
@@ -115,21 +114,10 @@ function Cell({
           label
         )}
       </div>
-      <div data-testid={testId} className={`${VALUE} ${tone}`}>
+      <div data-testid={testId} className={cn(VALUE, under && "@4xl:group-data-beside/figures:row-span-2", tone)}>
         {value}
       </div>
-      {children}
-    </div>
-  );
-}
-
-function Group({ title, children }: { title: string; children: ReactNode }) {
-  return (
-    <div className="min-w-0 border-t border-border first:border-t-0 @4xl:border-t-0 @4xl:border-l @4xl:first:border-l-0">
-      <p className="px-4 pt-3 text-micro font-mono uppercase tracking-[0.18em] text-text-muted">
-        {title}
-      </p>
-      <div className="grid grid-cols-2">{children}</div>
+      {under && <p className={cn(!phoneUnder && "max-sm:hidden", "text-explanation text-text-secondary")}>{under}</p>}
     </div>
   );
 }
@@ -157,35 +145,21 @@ function incompleteDays(
 }
 
 /**
- * Phase 289 plan 05 (BAUM-01, EXPO-02; 288 S1). The first row of the glance: one AUM
- * figure, the accepted curve's last point, with its stamp and the strategy line. It
- * sits inside the panel's `@container` host, so the stamp wraps under the figure below
- * `@lg` of the panel's own width and never on a viewport breakpoint.
+ * Phase 289 plan 05 (BAUM-01, EXPO-02; 288 S1). One AUM figure, the accepted curve's last
+ * point, with the strategy line. Its day is the panel's title.
  */
 function AumRow({
   aum,
-  derivedCurveComputedAt,
+  dayId,
   strategyRows,
   unpricedNativeAccounts,
-}: Pick<
-  GlancePanelProps,
-  "aum" | "derivedCurveComputedAt" | "strategyRows" | "unpricedNativeAccounts"
->) {
-  const stampId = useId();
+  openItems = 0,
+}: Pick<GlancePanelProps, "aum" | "strategyRows" | "unpricedNativeAccounts" | "openItems"> & {
+  dayId: string;
+}) {
   const incompleteId = useId();
   // 288 S1: a refused AUM prints its caption and never says what a figure leaves out.
   const incomplete = aum === null ? [] : incompleteDays(unpricedNativeAccounts);
-  const stamp =
-    aum === null
-      ? ""
-      : [
-          `As of ${formatDay(aum.asOfDay)}`,
-          derivedCurveComputedAt !== null
-            ? `computed ${formatDayTime(derivedCurveComputedAt)}`
-            : null,
-        ]
-          .filter((half): half is string => half !== null)
-          .join(" · ");
 
   // Precedence: no figure -> the refused caption; a figure without terminals -> the
   // partial line; one row -> the one-key line; several -> the count line. The reader
@@ -208,42 +182,44 @@ function AumRow({
   return (
     <div
       data-testid="glance-aum-row"
-      className="grid grid-cols-1 gap-y-1 border-b border-border px-4 py-3 @lg:grid-cols-[1fr_auto]"
+      className="border-y border-border px-4 py-3"
     >
-      <p className="text-micro font-mono font-semibold uppercase tracking-[0.18em] text-text-muted @lg:col-start-1 @lg:row-start-1">
+      <p className={LABEL}>
         <Term k="aum" context="allocation" />
       </p>
       <p
         data-testid="glance-aum"
         aria-describedby={
-          stamp === "" ? undefined : incomplete.length > 0 ? `${stampId} ${incompleteId}` : stampId
+          aum === null ? undefined : incomplete.length > 0 ? `${dayId} ${incompleteId}` : dayId
         }
-        className="font-metric text-h2 font-semibold tabular-nums text-text-primary @lg:col-span-2 @lg:row-start-2"
+        className="font-metric text-fixed-32 font-semibold leading-tight tabular-nums text-text-primary"
       >
         {aum === null ? "—" : formatUsd(aum.usd)}
       </p>
-      {stamp !== "" && (
-        <p
-          id={stampId}
-          data-testid="glance-aum-stamp"
-          className="text-micro font-mono text-text-muted @lg:col-start-2 @lg:row-start-1"
-        >
-          {stamp}
-        </p>
-      )}
-      {line !== null && (
-        <p
-          data-testid={aum === null ? "glance-aum-caption" : "glance-aum-line"}
-          className="text-caption text-text-secondary @lg:col-span-2"
-        >
-          {line}
-        </p>
-      )}
+      <div className="max-sm:flex max-sm:flex-wrap max-sm:items-center max-sm:gap-x-3">
+        {line !== null && (
+          <p
+            data-testid={aum === null ? "glance-aum-caption" : "glance-aum-line"}
+            className="text-explanation text-text-secondary"
+          >
+            {line}
+          </p>
+        )}
+        {openItems > 0 && (
+          <a
+            href="#open-items"
+            data-testid="glance-open-items"
+            className="mt-1 inline-flex min-h-6 items-center text-explanation max-sm:mt-0 text-accent hover:underline"
+          >
+            {openItems} open {openItems === 1 ? "item" : "items"}
+          </a>
+        )}
+      </div>
       {incomplete.length > 0 && (
         <p
           id={incompleteId}
           data-testid="glance-aum-incomplete"
-          className="text-sm text-warning @lg:col-span-2"
+          className="text-small text-warning"
         >
           <span aria-hidden="true">⚠</span>
           {incomplete.map(({ input, day, labels }) => {
@@ -266,22 +242,24 @@ const TONE_CLASS = { positive: "text-positive", negative: "text-negative" } as c
 
 export function GlancePanel({
   figures,
-  holdingsSummary,
   noteBelow,
   aum,
   derivedCurveComputedAt,
   strategyRows,
   unpricedNativeAccounts,
+  openItems,
+  children,
 }: GlancePanelProps) {
   const titleId = useId();
-  const { ytd, sharpe, sharpeState, sharpeRecord } = figures;
+  const { ytd, lastDay, sharpe, sharpeState, sharpeRecord, seriesStartDay, seriesEndDay } = figures;
   const maxDdShown = isImpossibleDrawdown(figures.maxDd12m) ? null : figures.maxDd12m;
+  const lastDayTone = signTone(lastDay, 2, 100);
   const ytdTone = signTone(ytd, 1, 100);
   // Two decimals, as the factsheet prints a tail-risk figure.
   const maxDdTone = drawdownTone(maxDdShown, 2, 100);
 
   // Only a dash with no series behind it points at the note below.
-  const noLiveFigures = noteBelow && figures.seriesEndDay === null;
+  const noLiveFigures = noteBelow && seriesEndDay === null;
   const noFiguresPointer = (value: number | null, withheld = false) =>
     value === null && noLiveFigures && !withheld ? (
       <span className="sr-only">No live figures yet. See the note below.</span>
@@ -293,56 +271,52 @@ export function GlancePanel({
       ? "—"
       : annualizedCell(formatNumber(sharpe, 2), sharpeState, sharpeRecord);
 
-  // Phase 289 plan 05 (G1): the Strategies cell counts the S2 rows. S2 does not render
-  // when AUM is refused, and with no rows to count (the terminals are not known, or
-  // there are none) there is nothing to count, so the cell prints a dash (OI-8 interim).
-  const strategyCount =
-    aum !== null && strategyRows !== null && strategyRows.length > 0
-      ? strategyRows.length.toLocaleString("en-US")
-      : "—";
-
   // Null while the year of the last return is running; "2026" once it is over.
-  const ytdYear = endedYear(figures.seriesEndDay);
-  const throughDay = figures.seriesEndDay
-    ? formatCloseDay(figures.seriesEndDay)
-    : "—";
-  const readDayIso = holdingsReadDay(holdingsSummary);
-  const readDay = readDayIso ? formatCloseDay(readDayIso) : "—";
-  const stamp = [
-    throughDay !== "—" ? `Figures through ${throughDay}` : null,
-    readDay !== "—" ? `holdings read ${readDay}` : null,
-  ]
-    .filter((half): half is string => half !== null)
-    .join(" · ");
+  const ytdYear = endedYear(seriesEndDay);
+  const since = seriesStartDay === null ? null : `since ${formatDay(seriesStartDay)}`;
+  const day = aum?.asOfDay ?? seriesEndDay;
 
   return (
-    <section
-      aria-labelledby={titleId}
-      className="mb-3 border border-border bg-surface"
-    >
-      <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-4 pt-3">
-        <h2
-          id={titleId}
-          className="text-micro font-mono uppercase tracking-[0.18em] text-text-muted"
-        >
-          Allocation at a glance
-        </h2>
-        {stamp !== "" && (
-          <p className="text-micro font-mono text-text-muted">{stamp}</p>
-        )}
-      </div>
-      <div className="@container">
-        <AumRow
-          aum={aum}
-          derivedCurveComputedAt={derivedCurveComputedAt}
-          strategyRows={strategyRows}
-          unpricedNativeAccounts={unpricedNativeAccounts}
-        />
-        <div className="grid grid-cols-1 @4xl:grid-cols-3">
-          <Group title="Return · USD">
+    <section aria-labelledby={titleId} className="@container mb-3.5 border border-border bg-surface">
+      <div className={cn("grid", children != null && "@4xl:grid-cols-[22rem_minmax(0,1fr)]")}>
+        <div className="flex min-w-0 flex-col">
+          <div className="flex flex-wrap items-baseline justify-between gap-x-4 px-4 pb-2 pt-3">
+            <h2 id={titleId} className="text-h2 leading-tight font-semibold text-text-primary">
+              {day === null ? "Your allocation" : `As of ${formatDay(day)}`}
+            </h2>
+            {day !== null && derivedCurveComputedAt !== null && (
+              <p data-testid="glance-aum-stamp" className="text-micro font-mono text-text-muted">
+                Computed {formatDayTime(derivedCurveComputedAt)}
+              </p>
+            )}
+          </div>
+          <AumRow
+            aum={aum}
+            dayId={titleId}
+            strategyRows={strategyRows}
+            unpricedNativeAccounts={unpricedNativeAccounts}
+            openItems={openItems}
+          />
+          <div
+            data-beside={children != null || undefined}
+            className="group/figures grid flex-1 grid-cols-2 gap-px bg-border @2xl:grid-cols-4 @4xl:data-beside:grid-cols-1"
+          >
+            <Cell
+              label="Last day"
+              testId="glance-last-day"
+              value={
+                <>
+                  {formatSignedPercent(lastDay, 2)}
+                  {noFiguresPointer(lastDay)}
+                </>
+              }
+              tone={lastDayTone && TONE_CLASS[lastDayTone]}
+              under={seriesEndDay !== null && seriesEndDay !== day ? formatDay(seriesEndDay) : null}
+              phoneUnder
+            />
             <Cell
               // The factsheet's year rule: "Last year (2026)" once the year of the figure is over.
-              label={figures.seriesEndDay && ytdYear ? yearRowLabel(figures.seriesEndDay) : "YTD TWR"}
+              label={seriesEndDay && ytdYear ? yearRowLabel(seriesEndDay) : "YTD TWR"}
               term="twr"
               testId="glance-ytd"
               value={
@@ -354,8 +328,6 @@ export function GlancePanel({
               }
               tone={ytdTone && TONE_CLASS[ytdTone]}
             />
-          </Group>
-          <Group title="Risk · USD">
             <Cell
               label="Sharpe"
               term="sharpe"
@@ -367,9 +339,10 @@ export function GlancePanel({
                 </>
               }
               tone={valueColorClass(sharpe, 1)}
+              under={sharpe === null ? null : since}
             />
             <Cell
-              label="Max DD 12m"
+              label="Max drawdown"
               term="max_drawdown"
               termContext="last12m"
               testId="glance-maxdd"
@@ -380,24 +353,14 @@ export function GlancePanel({
                 </>
               }
               tone={maxDdTone && TONE_CLASS[maxDdTone]}
+              under={maxDdShown === null ? null : figures.maxDdWholeRecord ? since : "last 12 months"}
             />
-          </Group>
-          <Group title="Holdings">
-            <Cell label="Strategies" testId="glance-strategies" value={strategyCount} />
-            <Cell
-              label="Positions"
-              testId="glance-positions"
-              value={holdingsSummary.length.toLocaleString("en-US")}
-            />
-          </Group>
+          </div>
         </div>
+        {children != null && (
+          <div className="min-w-0 border-t border-border @4xl:border-l @4xl:border-t-0">{children}</div>
+        )}
       </div>
-      <p className="border-t border-border px-4 py-2 text-micro text-text-muted">
-        {SERIES_CAPTION}
-        {figures.seriesEndDay !== null &&
-          derivedCurveComputedAt !== null &&
-          ` Computed ${formatDayTime(derivedCurveComputedAt)}.`}
-      </p>
     </section>
   );
 }

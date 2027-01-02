@@ -233,8 +233,7 @@ export function BridgeWidget({
           )}
           {/* F9 H-0087/H-1211/M-0067 — next/Link, not a raw <a>. A raw anchor to
               the same-route `/allocations?tab=outcomes` triggered a full-document
-              reload that wiped in-flight Bridge drawer state, scroll position, and any ScenarioComposer draft. The
-              sibling InsightStrip already uses <Link>; this matches the SPA-native
+              reload that wiped in-flight Bridge drawer state, scroll position, and any ScenarioComposer draft. This matches the SPA-native
               tab navigation idiom (AllocationsTabs changeTab + router.replace). */}
           <Link
             href="/allocations?tab=outcomes"

@@ -34,6 +34,7 @@ import {
   assertPinnedCellsMatchHeaders,
   assertPinnedHeaderNotPaintedOver,
   assertPinnedStackDoesNotCover,
+  assertPhoneRowsReadable,
   assertScrollsInside,
   rectsIntersect,
   settleStrategyTableLayout,
@@ -2135,12 +2136,15 @@ test.describe("194.2 item 7: print-view equity figure fits its card at 1470px", 
 // The contract (UI-SPEC "The scroller contract"): #main-content and the document
 // do not overflow (assertNoReflow), and each wide table scrolls INSIDE its own
 // ResponsiveTable region, whose right edge is inside the viewport.
+//
+// 2026-12-31: phones left this list. Under 640 px the tab shows lists instead of tables, which
+// have their own case below.
 const HOLDINGS_VIEWPORTS: { id: string; width: number; height: number }[] = [
-  { id: "V390", width: 390, height: 844 },
   { id: "V640", width: 640, height: 400 },
   { id: "V735", width: 735, height: 450 },
 ];
 const WIDE_TABLE_MIN_PX = 780;
+const HOLDINGS_PHONE = { id: "V390", width: 390, height: 844 };
 
 test.describe("/allocations holdings — SC1-HOLDINGS", () => {
   test.skip(
@@ -2245,6 +2249,69 @@ test.describe("/allocations holdings — SC1-HOLDINGS", () => {
       }
     });
   }
+});
+
+test.describe("/allocations holdings — phone list", () => {
+  test.skip(
+    !HAS_SEED_ENV,
+    "layout-narrow: seed-helper env vars not wired — skipping prevents false-green (W-02).",
+  );
+
+  const vp = HOLDINGS_PHONE;
+  test(`${vp.id}: a wide book does not scroll sideways, closed or opened, and every row's figures are whole and on the screen`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000);
+    await page.setViewportSize({ width: vp.width, height: vp.height });
+    const allocator = await seedTestAllocator();
+    await seedAllocatorBook({ allocatorUserId: allocator.userId, wide: true });
+    await loginViaForm(page, allocator.email, allocator.password);
+
+    await page.goto("/allocations?tab=holdings");
+    await expect(page.locator(ALLOC_ANCHOR)).toBeVisible({ timeout: 15_000 });
+    const lists = [
+      ["Holdings", page.locator("#positions-spot [data-phone-row]")],
+      ["Open positions", page.locator("#positions-derivatives [data-phone-row]")],
+    ] as const;
+    for (const [label, rows] of lists) {
+      await expect(rows.first(), `${vp.id}: no ${label} row`).toBeVisible({ timeout: 15_000 });
+      expect(await rows.count(), `${vp.id}: the seed puts four long names in ${label}`).toBeGreaterThanOrEqual(4);
+      // Precondition, as for the tables: the names are too long for the row, else a narrow seed
+      // proves nothing.
+      const cut = await rows.evaluateAll(
+        (lis) => lis.filter((li) => Array.from(li.querySelectorAll("button .truncate")).some((n) => n.scrollWidth > n.clientWidth)).length,
+      );
+      expect(cut, `${vp.id}: precondition: ${label} names fit, so the seed is too narrow`).toBeGreaterThanOrEqual(4);
+    }
+    await expect(page.locator("#positions table"), `${vp.id}: a table is back on the phone`).toHaveCount(0);
+
+    await assertNoReflow(page, ALLOC_ANCHOR);
+    for (const [label, rows] of lists) await assertPhoneRowsReadable(rows, `${vp.id} ${label}`, 2);
+
+    // Every list on the tab has a name of its own and ends on the screen.
+    const named = await page
+      .locator('[data-tab-panel="holdings"] ul[aria-label]')
+      .evaluateAll((els) => els.map((el) => ({ name: el.getAttribute("aria-label") ?? "", right: el.getBoundingClientRect().right })));
+    expect(named.length, `${vp.id}: ${JSON.stringify(named)}`).toBeGreaterThanOrEqual(2);
+    expect(new Set(named.map((n) => n.name)).size, `${vp.id}: list names are not unique: ${JSON.stringify(named)}`).toBe(named.length);
+    for (const n of named) expect(n.right, `${vp.id}: ${n.name} leaves the screen`).toBeLessThanOrEqual(vp.width + 1);
+
+    // Opened, each row shows the whole name and still nothing scrolls sideways.
+    for (const [label, rows] of lists) {
+      for (const row of await rows.all()) {
+        const face = row.getByRole("button").first();
+        await face.click();
+        await expect(face).toHaveAttribute("aria-expanded", "true");
+        const over = await row.evaluate((li) =>
+          Array.from(li.querySelectorAll("p, p > span"))
+            .filter((el) => el.getBoundingClientRect().right > innerWidth || el.scrollWidth > el.clientWidth + 1 && getComputedStyle(el).display !== "inline")
+            .map((el) => el.textContent),
+        );
+        expect(over, `${vp.id} ${label}: an opened row is cut`).toEqual([]);
+      }
+    }
+    await assertNoReflow(page, ALLOC_ANCHOR);
+  });
 });
 
 // Phase 170.2 (PROBEFIXES) SC-6, first half — the Discovery ranking table below

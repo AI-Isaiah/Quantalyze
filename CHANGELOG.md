@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.133.162.195] - 2027-01-02 — draft, never merged: design steps 4 to 8 in one test run
+
+Draft for one test run of design steps 4 to 8 together. It is never merged, so this entry is never published.
+
+### Changed
+- Design steps 4 to 8, each from its reviewed branch.
+
 ## [0.133.162.194] - 2027-01-02 — a one-off script refills a hole in a Bybit strategy's stored trades
 
 Every regular read of a strategy's trades starts at the newest stored one, so a hole behind it is never read again. The trade counts on the factsheet are then worked out from an incomplete list.

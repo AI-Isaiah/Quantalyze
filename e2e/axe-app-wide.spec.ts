@@ -373,10 +373,25 @@ test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key 
             await expect(page.locator("#holdings-positions-heading")).toBeVisible({
               timeout: 15_000,
             });
-            await expect(page.locator("#positions-spot table thead th").first()).toBeVisible({
-              timeout: 15_000,
-            });
-            if (fixture.incomplete) {
+            if (vp.w < 640) {
+              // A phone shows rows instead of the table. One is opened, so its detail is scanned
+              // too; the euro row states there what its price is based on.
+              const rows = page.locator("#positions-spot [data-phone-row]");
+              const row = (fixture.incomplete ? rows.filter({ hasText: "EURC" }) : rows).first();
+              await expect(row).toBeVisible({ timeout: 15_000 });
+              const face = row.getByRole("button").first();
+              await face.click();
+              await expect(face).toHaveAttribute("aria-expanded", "true");
+              await expect(row.getByRole("button", { name: /^Note for / })).toBeVisible();
+              if (fixture.incomplete) {
+                await expect(row.getByText("1 EURC counts as 1 EUR")).toBeVisible();
+              }
+            } else {
+              await expect(page.locator("#positions-spot table thead th").first()).toBeVisible({
+                timeout: 15_000,
+              });
+            }
+            if (fixture.incomplete && vp.w >= 640) {
               // The euro row's price basis is sr-only text: scan it, not an empty table.
               await expect(
                 page.locator("#positions-spot tbody tr").filter({ hasText: "EURC" }),

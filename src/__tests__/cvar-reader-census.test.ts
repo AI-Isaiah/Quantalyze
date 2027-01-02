@@ -41,6 +41,15 @@ const CENSUS: Record<string, { cls: Cls; reason: string; pinnedBy?: string[] }> 
     reason: "the book's ES95 is the dash below CVAR_MIN_OBS on the book's total return record; VaR still shows",
     pinnedBy: ["src/app/(dashboard)/allocations/widgets/risk/VarExpectedShortfall.boundary.test.tsx"],
   },
+  "src/app/(dashboard)/allocations/lib/one-day-risk.ts": {
+    cls: "total-record",
+    reason: "oneDayRisk: the book's CVaR is null below CVAR_MIN_OBS on the book's total return record",
+    pinnedBy: ["src/app/(dashboard)/allocations/widgets/risk/VarExpectedShortfall.boundary.test.tsx"],
+  },
+  "src/app/(dashboard)/allocations/AllocationDashboardV2.tsx": {
+    cls: "pass-through",
+    reason: "the Risk panel's sentence appears only when oneDayRisk returned a CVaR, so on the same floor",
+  },
   "src/app/(dashboard)/allocations/lib/scenario-stress.ts": {
     cls: "total-record",
     reason: "computeVarPath: the Scenario blend's CVaR is null below CVAR_MIN_OBS on the blend's whole common series (A6)",

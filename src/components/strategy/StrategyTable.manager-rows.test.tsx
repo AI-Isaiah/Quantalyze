@@ -546,7 +546,7 @@ describe("StrategyTable managerRows — note row (D-06)", () => {
         "sticky",
         "left-0",
         "w-[100cqw]",
-        "text-caption",
+        "text-explanation",
         "pb-3",
         "pl-4",
         "pr-12",

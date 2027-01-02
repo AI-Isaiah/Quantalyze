@@ -1,152 +1,150 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
+import { Bar, BarChart, Cell, ResponsiveContainer, XAxis } from "recharts";
+import { TouchTooltip } from "@/components/charts/TouchTooltip";
+import {
+  CHART_AXIS_TICK,
+  CHART_BORDER,
+  CHART_TICK_STYLE,
+  CHART_TOOLTIP_STYLE,
+} from "@/components/charts/chart-tokens";
+import { Explanation } from "@/components/ui/Explanation";
+import { Term } from "@/components/ui/Term";
+import { CVAR_MIN_OBS } from "@/lib/figure-conventions";
 import type { DailyPoint } from "@/lib/portfolio-math-utils";
+import { cn, formatDay, formatPercent } from "@/lib/utils";
+import { oneDayRisk, type OneDayRisk } from "../../lib/one-day-risk";
 import { buildCompositeReturns } from "../lib/composite-returns";
-import { computeVaR, computeExpectedShortfall } from "@/lib/portfolio-stats";
 import { withWidgetBoundary, type BaseWidgetProps } from "../lib/widget-boundary";
 import { riskWidgetDataSchema, type RiskWidgetData } from "../lib/widget-data";
-import { formatPercent } from "@/lib/utils";
-import { Term } from "@/components/ui/Term";
-import { signTone } from "@/lib/factsheet/display-sign";
-import { CVAR_MIN_OBS } from "@/lib/figure-conventions";
 
 // ---------------------------------------------------------------------------
-// VaR & Expected Shortfall Widget
-//
-// Computes Value at Risk (95%, 99%) and Expected Shortfall (CVaR 95%)
-// from portfolio composite weighted daily returns. Renders three large
-// numbers with labels and names the risk zone the VaR falls in.
+// One day: Value at Risk (95%, 99%), the average of the worst days (CVaR 95%),
+// the days that lost more than 2%, and every daily return as a histogram with
+// those at or below the VaR 95% dark. The figures are ink: they describe days that may come, not
+// a loss that was made (design build step 7).
 // ---------------------------------------------------------------------------
 
-/** Map a VaR value to a zone for the bar indicator. */
-function riskZone(var95: number): "green" | "yellow" | "red" {
-  const absVar = Math.abs(var95);
-  if (absVar < 0.02) return "green";
-  if (absVar < 0.05) return "yellow";
-  return "red";
+/** The days that lost more than 2%: named up to three, then counted with the worst one named. */
+export function largeLossSentence({ days, largeLosses }: OneDayRisk): string {
+  const all = `All ${days} daily returns.`;
+  const n = largeLosses.length;
+  const name = (d: DailyPoint) => `${formatDay(d.date)} (${formatPercent(d.value)})`;
+  if (n === 0) return `${all} None lost more than 2%.`;
+  if (n > 3) return `${all} ${n} lost more than 2%, the worst on ${name(largeLosses[0])}.`;
+  const names = largeLosses.map(name);
+  const list = n === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[n - 1]}`;
+  return `${all} ${n} lost more than 2%: ${list}.`;
 }
 
-const ZONES = [
-  { zone: "green", label: "Low", bar: "bg-positive", text: "text-positive" },
-  { zone: "yellow", label: "Medium", bar: "bg-warning", text: "text-warning" },
-  { zone: "red", label: "High", bar: "bg-negative", text: "text-negative" },
-] as const;
+const BARS = 16;
 
 /**
- * Phase 170.6 (D-03, W-B): a VaR / CVaR figure is red only when the value it PRINTS (`formatPercent`,
- * 2 dp) rounds below zero. A positive or rounded-zero figure takes the neutral primary text colour
- * (DESIGN.md `--color-text-primary`), not green: a positive VaR is not a gain to celebrate.
+ * Equal bins with one edge exactly on the VaR, so each bar is wholly at or below it or
+ * wholly above it.
  */
-function figureColor(v: number | null): string {
-  return signTone(v, 2, 100) === "negative" ? "var(--color-negative)" : "var(--color-text-primary)";
+export function lossBins(values: number[], var95: number): { from: number; count: number; tail: boolean }[] {
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const width = (max - min) / BARS;
+  if (!(width > 0)) return [];
+  const index = (v: number) => Math.ceil((v - var95) / width);
+  const first = index(min);
+  const bins = Array.from({ length: index(max) - first + 1 }, (_, i) => ({
+    from: var95 + (first + i - 1) * width,
+    count: 0,
+    tail: first + i <= 0,
+  }));
+  for (const v of values) bins[index(v) - first].count += 1;
+  return bins;
+}
+
+function Figure({ label, value, children }: { label: ReactNode; value: number | null; children: ReactNode }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-micro font-mono uppercase tracking-[0.14em] text-text-muted">{label}</p>
+      <p className="font-metric text-h3 font-medium tabular-nums text-text-primary max-sm:text-fixed-18 max-sm:font-semibold">{formatPercent(value)}</p>
+      {/* On a phone the tap above explains the three; a dash keeps its reason. */}
+      <p className={cn("text-balance text-explanation text-text-secondary", value !== null && "max-sm:hidden")}>{children}</p>
+    </div>
+  );
 }
 
 function VarExpectedShortfallInner({ data }: { data: RiskWidgetData } & BaseWidgetProps) {
-  const { var95, var99, es95, zone } = useMemo(() => {
-    // Use weighted composite returns instead of unweighted concatenation
-    const composite: DailyPoint[] = data.compositeReturns ?? buildCompositeReturns(data.strategies);
-    const allReturns = composite.map((d) => d.value);
-
-    if (allReturns.length < 10) {
-      return { var95: 0, var99: 0, es95: null, zone: "green" as const };
-    }
-
-    const v95 = computeVaR(allReturns, 0.95);
-    const v99 = computeVaR(allReturns, 0.99);
-    // Phase 236 FIG-03 (F-6, CONTEXT Q2 "Total record only"): `allReturns` is the book's TOTAL
-    // return record, so its CVaR is the dash below CVAR_MIN_OBS observations. VaR is not floored
-    // (F-6 names CVaR only), and the n<10 insufficient state above is unchanged.
-    const e95 = allReturns.length >= CVAR_MIN_OBS ? computeExpectedShortfall(allReturns, 0.95) : null;
-
-    return { var95: v95, var99: v99, es95: e95, zone: riskZone(v95) };
+  const { risk, bins } = useMemo(() => {
+    const returns: DailyPoint[] = data.compositeReturns ?? buildCompositeReturns(data.strategies);
+    const r = oneDayRisk(returns);
+    const values = returns.map((d) => d.value).filter(Number.isFinite);
+    return { risk: r, bins: r === null ? [] : lossBins(values, r.var95) };
   }, [data]);
 
-  // A null ES95 alone is the CVaR floor, not missing data: only an all-zero reading is insufficient.
-  if (var95 === 0 && var99 === 0 && (es95 === null || es95 === 0)) {
+  // Only zeros: nothing was earned or lost yet, so there is nothing to measure.
+  if (risk === null || (risk.var95 === 0 && risk.var99 === 0 && !risk.cvar95)) {
     return (
-      <div
-        className="flex h-full items-center justify-center text-small text-text-muted"
-      >
-        Insufficient return data for VaR calculation
-      </div>
+      <p className="text-explanation text-text-secondary">Insufficient return data for VaR calculation</p>
     );
   }
 
   return (
-    <div
-      className="flex h-full flex-col justify-between gap-4"
-      data-testid="var-expected-shortfall"
-    >
-      {/* Three metrics */}
-      <div className="grid grid-cols-3 gap-3">
-        <div className="text-center">
-          <div
-            className="font-metric text-xl tabular-nums"
-            style={{ color: figureColor(var95) }}
-          >
-            {formatPercent(var95)}
-          </div>
-          <div
-            className="mt-1 text-micro font-mono uppercase tracking-[0.14em] text-text-muted"
-          >
-            <Term k="var_95">VaR 95%</Term>
-          </div>
-        </div>
-        <div className="text-center">
-          <div
-            className="font-metric text-xl tabular-nums"
-            style={{ color: figureColor(var99) }}
-          >
-            {formatPercent(var99)}
-          </div>
-          <div
-            className="mt-1 text-micro font-mono uppercase tracking-[0.14em] text-text-muted"
-          >
-            VaR 99%
-          </div>
-        </div>
-        <div className="text-center">
-          <div
-            className="font-metric text-xl tabular-nums"
-            style={{ color: figureColor(es95) }}
-          >
-            {formatPercent(es95)}
-          </div>
-          <div
-            className="mt-1 text-micro font-mono uppercase tracking-[0.14em] text-text-muted"
-          >
-            <Term k="cvar_95">CVaR 95%</Term>
-          </div>
-          {/* SFH #8: a null ES95 here is the CVaR floor alone (the n<10 state returned above), so name it. */}
-          {es95 === null && (
-            <div
-              className="mt-0.5 text-caption text-text-muted"
-              data-testid="cvar-floor-note"
-            >
-              Needs {CVAR_MIN_OBS} observations
-            </div>
+    <div data-testid="var-expected-shortfall">
+      <Explanation
+        short={
+          risk.worst.value < 0
+            ? `Worst day: ${formatPercent(risk.worst.value)} on ${formatDay(risk.worst.date)}`
+            : "No losing day"
+        }
+      >
+        {largeLossSentence(risk)}
+        <span className="sm:hidden">
+          {" "}
+          {risk.better95} days were better than the VaR 95%, {risk.better99} better than the VaR 99%. CVaR 95% is the
+          average of the worst 5%. The bars count days by return; the dark ones are at or below the VaR 95%.
+        </span>
+      </Explanation>
+      <div className="mt-2 grid grid-cols-3 gap-3">
+        <Figure label={<Term k="var_95">VaR 95%</Term>} value={risk.var95}>
+          {risk.better95} days were better
+        </Figure>
+        <Figure label="VaR 99%" value={risk.var99}>
+          {risk.better99} were better
+        </Figure>
+        <Figure label={<Term k="cvar_95">CVaR 95%</Term>} value={risk.cvar95}>
+          {risk.cvar95 === null ? (
+            <span data-testid="cvar-floor-note">Needs {CVAR_MIN_OBS} observations</span>
+          ) : (
+            "average of the worst 5%"
           )}
+        </Figure>
+      </div>
+      {bins.length > 0 && (
+        <div className="phone-chart-labels mt-2 h-32 max-sm:h-28">
+          <ResponsiveContainer width="100%" height="100%" initialDimension={{ width: 100, height: 100 }}>
+            <BarChart accessibilityLayer={false} data={bins} margin={{ top: 4, right: 20, bottom: 0, left: 20 }} barCategoryGap={1}>
+              <XAxis
+                dataKey="from"
+                tick={CHART_TICK_STYLE}
+                tickFormatter={(v: number) => formatPercent(v, 1)}
+                tickLine={false}
+                axisLine={{ stroke: CHART_BORDER }}
+                interval="equidistantPreserveStart"
+                minTickGap={16}
+              />
+              <TouchTooltip
+                labelFormatter={(v) => `From ${formatPercent(Number(v), 2)}`}
+                formatter={(v) => [String(v), "Days"]}
+                contentStyle={CHART_TOOLTIP_STYLE}
+              />
+              <Bar dataKey="count" isAnimationActive={false}>
+                {bins.map((b) => (
+                  <Cell key={b.from} fill={b.tail ? CHART_AXIS_TICK : "#CBD5E1"} />
+                ))}
+              </Bar>
+            </BarChart>
+          </ResponsiveContainer>
         </div>
-      </div>
-
-      {/* The zone the 95% VaR falls in is filled; the others stay on the track. */}
-      <div className="grid grid-cols-3 gap-0.5 text-center text-caption">
-        {ZONES.map((z) => {
-          const current = z.zone === zone;
-          return (
-            <div key={z.zone}>
-              <div className={`h-2 ${current ? z.bar : "bg-track"}`} />
-              <p
-                aria-current={current ? "true" : undefined}
-                className={`mt-1.5 ${current ? `font-medium ${z.text}` : "text-text-muted"}`}
-              >
-                {z.label}
-              </p>
-            </div>
-          );
-        })}
-      </div>
+      )}
+      <p className="text-explanation text-text-muted max-sm:hidden">Days by return. Dark: at or below the VaR 95%.</p>
     </div>
   );
 }

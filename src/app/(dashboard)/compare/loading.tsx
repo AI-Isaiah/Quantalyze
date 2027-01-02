@@ -43,10 +43,10 @@ export default function CompareLoading() {
       <Skeleton className="h-4 w-48 mb-4" />
       <Skeleton className="h-9 w-72 mb-8" />
 
-      <div className="space-y-8">
+      <div className="space-y-3.5">
         {/* DOMINANT ANCHOR — the side-by-side comparison table. A metric-label
             column on the left + one placeholder data column per strategy. */}
-        <DataPanel title="Metrics" headingLevel={2} flush>
+        <DataPanel title="Metrics" headingLevel={2} section flush>
           <div className="@container overflow-x-auto">
             {/* Column-header row (metric label cell + per-strategy name headers). */}
             <div className="flex items-center gap-4 border-b border-border px-4 @3xl:px-8 py-3">
@@ -77,11 +77,11 @@ export default function CompareLoading() {
           </div>
         </DataPanel>
 
-        <DataPanel title="Cumulative return" headingLevel={2}>
+        <DataPanel title="Cumulative return" headingLevel={2} section>
           <Skeleton className="h-[320px] w-full" />
         </DataPanel>
 
-        <DataPanel title="How the returns move together" headingLevel={2}>
+        <DataPanel title="How the returns move together" headingLevel={2} section>
           <Skeleton className="h-[176px] w-full" />
         </DataPanel>
       </div>

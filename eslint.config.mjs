@@ -132,7 +132,6 @@ const eslintConfig = defineConfig([
       "src/lib/freshness.ts",
       "src/lib/health-score.ts",
       "src/app/(dashboard)/admin/compute-jobs/page.tsx",
-      "src/app/(dashboard)/allocations/widgets/risk/TailRisk.tsx",
     ],
     rules: { "quantalyze/no-undefined-design-token": "off" },
   },
