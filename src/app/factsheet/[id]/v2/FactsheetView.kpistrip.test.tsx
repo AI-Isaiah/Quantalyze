@@ -788,8 +788,9 @@ describe("FactsheetView KPI strip — UIFIX-03 (117-03): CUM RETURN extreme valu
       { id: "s-313-strip", name: "Strip", types: ["quant"], markets: ["crypto"], computedAt: "2026-06-01T00:00:00Z", trustTier: null, assetClass: "crypto" },
       Array.from({ length: 400 }, (_, i) => ({ date: new Date(Date.UTC(2025, 0, 1 + i)).toISOString().slice(0, 10), value: Math.sin(i / 9) * 0.01 })),
     )!;
-    const without = buildScenarioFactsheetPayload({ portfolioDaily: makeReturnsSeries(300), benchmark: null });
-    for (const [payload, cells] of [[without, 7], [withBenchmark, 9]] as const) {
+    const without = buildScenarioFactsheetPayload({ portfolioDaily: makeReturnsSeries(400), benchmark: null });
+    const underOneYear = buildScenarioFactsheetPayload({ portfolioDaily: makeReturnsSeries(300), benchmark: null });
+    for (const [payload, cells] of [[underOneYear, 5], [without, 7], [withBenchmark, 9]] as const) {
       payload.strategyMetrics.cum_ret = cum;
       const { container } = render(
         <FactsheetProvider payload={payload} persist={false}>
@@ -799,9 +800,9 @@ describe("FactsheetView KPI strip — UIFIX-03 (117-03): CUM RETURN extreme valu
       const tiles = kpiTiles(container);
       expect(tiles).toHaveLength(cells);
       const longest = Math.max(...tiles.map((t) => t.querySelector('[data-testid="factsheet-kpi-value"]')!.textContent!.length));
-      const NAMED: Record<string, number> = { "@md": 448, "@2xl": 672, "@5xl": 1024 };
+      const NAMED: Record<string, number> = { "@md": 448, "@2xl": 672, "@3xl": 768, "@5xl": 1024 };
       const ladder = [...tiles[0].parentElement!.className.matchAll(/(?:(@[\w[\].]+):)?grid-cols-(\d)/g)];
-      expect(ladder.length).toBeGreaterThan(2);
+      expect(ladder.length).toBeGreaterThan(1);
       for (const [, at, cols] of ladder) {
         // The narrowest strip each step is used at; a phone of 320 px leaves 286 and draws 20 px text.
         const strip = at === undefined ? 286 : NAMED[at] ?? Number(/\[(\d+)rem\]/.exec(at)![1]) * 16;
@@ -943,13 +944,13 @@ describe("FactsheetView KPI strip — 164.6.6.3.3 plan 09: tone and sign from th
   };
 
   /**
-   * A real 120-day crypto payload paired with BTC, then the five cells overridden (cash view returns it by
-   * reference). 120 days, not 30: a crypto record under D-15's 90-day minimum withholds CAGR (plan 08), and
-   * this block is about the cell's tone and sign, not the record gate.
+   * A real 400-day crypto payload paired with BTC, then the five cells overridden (cash view returns it by
+   * reference). Over a year, so the strip has its CAGR and Calmar cells: this block is about the cell's
+   * tone and sign, not the record gate.
    */
   function mountWith(over: Over) {
-    const start = "2026-04-27";
-    const n = 120;
+    const start = "2025-07-21";
+    const n = 400;
     const rows: DailyReturn[] = Array.from({ length: n }, (_, i) => ({
       date: addDays(start, i),
       value: ((i % 7) - 3) / 1000,
@@ -1139,5 +1140,29 @@ describe("FactsheetView hero strip — allocator book — 185 D-04 options cavea
     const found = extremeParagraphs(container);
     expect(found).toHaveLength(1);
     expect((found[0].textContent ?? "").trim()).toBe(`⚠ ${SMALL_BASE_COPY}`);
+  });
+});
+
+describe("FactsheetView KPI strip: a record under one year (founder 2026-12-30)", () => {
+  const labels = (days: number, scenarioMode = false) => {
+    const payload = buildScenarioFactsheetPayload({ portfolioDaily: makeReturnsSeries(300), benchmark: null });
+    payload.figureRecord = { spanDays: days, observations: days, crypto: true };
+    const view = render(
+      <FactsheetProvider payload={payload} persist={false}>
+        <FactsheetBody payload={payload} scenarioMode={scenarioMode} />
+      </FactsheetProvider>,
+    );
+    const out = view.getAllByTestId("factsheet-kpi-label").map((l) => l.textContent);
+    view.unmount();
+    return out;
+  };
+
+  it("Cum. Return and Sortino stay and CAGR and Calmar go at 364 days; both are there at 365", () => {
+    expect(labels(364)).toEqual(["Cum. Return", "Sharpe", "Sortino", "Max DD", "Ann. Vol"]);
+    expect(labels(365)).toEqual(expect.arrayContaining(["Cum. Return", "CAGR", "Sortino", "Calmar"]));
+  });
+
+  it("a scenario blend is no strategy record and keeps both", () => {
+    expect(labels(364, true)).toEqual(expect.arrayContaining(["CAGR", "Calmar"]));
   });
 });

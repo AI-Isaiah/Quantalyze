@@ -3,12 +3,15 @@ import { annualizationPeriods } from "@/lib/closed-sets";
 import { OPTIONS_CASH_WALLET_CAUSE } from "@/lib/factsheet/headline-basis";
 import {
   figureRecord,
+  gatedValue,
+  isUnderOneYear,
   withheldCellTitle,
   shortTrackMarkerTitle,
   SHORT_TRACK_MARKER,
   type FigureRecord,
   type FigureState,
 } from "@/lib/figure-gate";
+import { formatNumber, formatPercent } from "@/lib/utils";
 import type { Strategy, StrategyAnalytics } from "@/lib/types";
 
 // Phase 194 review V-a - the discovery list's annualised-figure cell, shared by the
@@ -74,4 +77,18 @@ export function annualizedCell(
     );
   }
   return text;
+}
+
+/**
+ * The CAGR cell of a list that mixes long and short records: under one year it prints
+ * `Sortino 0.41` (founder, 2026-12-30), from one year on the CAGR.
+ */
+export function cagrOrSortinoCell(s: RowWithAnalytics, state: FigureState, record: FigureRecord): ReactNode {
+  if (!isUnderOneYear(record)) return annualizedCell(formatPercent(gatedValue(s.analytics.cagr, state)), state, record);
+  return (
+    <>
+      <span className="mr-1 font-sans text-micro text-text-muted">Sortino</span>
+      {annualizedCell(formatNumber(gatedValue(s.analytics.sortino, state)), state, record)}
+    </>
+  );
 }

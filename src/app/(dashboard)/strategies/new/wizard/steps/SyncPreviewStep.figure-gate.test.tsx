@@ -191,7 +191,7 @@ describe("[194.1 B6] SyncPreviewStep - single-key preview is judged on the total
     vi.restoreAllMocks();
   });
 
-  it("a crypto draft covering 40 days prints a dash on the four annualised tiles and one withheld note", async () => {
+  it("a crypto draft covering 40 days prints a dash on the three annualised tiles and one withheld note", async () => {
     installSingleKeyPass({
       aliases: recordAliases(40),
       strategies: { data: { asset_class: "crypto" }, error: null },
@@ -199,7 +199,7 @@ describe("[194.1 B6] SyncPreviewStep - single-key preview is judged on the total
     render(<SyncPreviewStep {...baseProps} />);
     await settle();
 
-    expect(tile("CAGR")).toBe("—");
+    expect(screen.queryByText("CAGR")).toBeNull();
     expect(tile("Sharpe")).toBe("—");
     expect(tile("Sortino")).toBe("—");
     expect(tile("Volatility")).toBe("—");
@@ -212,7 +212,7 @@ describe("[194.1 B6] SyncPreviewStep - single-key preview is judged on the total
     );
   });
 
-  it("a crypto draft covering 200 days prints every stored value and the one short-track note", async () => {
+  it("a crypto draft covering 200 days prints its stored values without a CAGR and the one short-track note", async () => {
     installSingleKeyPass({
       aliases: recordAliases(200),
       strategies: { data: { asset_class: "crypto" }, error: null },
@@ -220,14 +220,14 @@ describe("[194.1 B6] SyncPreviewStep - single-key preview is judged on the total
     render(<SyncPreviewStep {...baseProps} />);
     await settle();
 
-    expect(tile("CAGR")).toBe("+50.0%");
+    expect(screen.queryByText("CAGR")).toBeNull();
     expect(tile("Sharpe")).toBe("2.10");
     expect(tile("Sortino")).toBe("3.00");
     expect(tile("Volatility")).toBe("3000.0%");
     expect(tile("Max DD")).toBe("-10.0%");
     expect(tile("Cumulative")).toBe("+20.0%");
     expect(screen.getByTestId("factsheet-preview-figure-note").textContent).toBe(
-      "CAGR, volatility, Sharpe, Sortino and Calmar are annualized from 200 days of record, under one year.",
+      "Volatility, Sharpe and Sortino are annualized from 200 days of record, under one year.",
     );
   });
 
@@ -292,7 +292,7 @@ describe("[194.1 B6] SyncPreviewStep - non-crypto drafts and an unknown asset cl
     await settle();
 
     expect(tile("Sharpe")).toBe("—");
-    expect(tile("CAGR")).toBe("—");
+    expect(screen.queryByText("CAGR")).toBeNull();
     expect(screen.getByTestId("factsheet-preview-figure-note").textContent).toBe(
       "Annualized figures appear once the record reaches 60 trading days. This record has 59 trading days.",
     );
@@ -307,9 +307,9 @@ describe("[194.1 B6] SyncPreviewStep - non-crypto drafts and an unknown asset cl
     await settle();
 
     expect(tile("Sharpe")).toBe("2.10");
-    expect(tile("CAGR")).toBe("+50.0%");
+    expect(screen.queryByText("CAGR")).toBeNull();
     expect(screen.getByTestId("factsheet-preview-figure-note").textContent).toBe(
-      "CAGR, volatility, Sharpe, Sortino and Calmar are annualized from 84 days of record, under one year.",
+      "Volatility, Sharpe and Sortino are annualized from 84 days of record, under one year.",
     );
   });
 
@@ -486,12 +486,12 @@ describe("[194.1 B6] SyncPreviewStep - composite preview is judged on the total 
     vi.restoreAllMocks();
   });
 
-  it("a crypto composite covering 40 days prints a dash on the four annualised tiles and the withheld note", async () => {
+  it("a crypto composite covering 40 days prints a dash on the three annualised tiles and the withheld note", async () => {
     installCompositePass(40, "crypto");
     render(<SyncPreviewStep {...baseProps} apiKeyId={MEMBERS[0].api_key_id} strategyId="comp-1" />);
     await settle();
 
-    expect(tile("CAGR")).toBe("—");
+    expect(screen.queryByText("CAGR")).toBeNull();
     expect(tile("Sharpe")).toBe("—");
     expect(tile("Sortino")).toBe("—");
     expect(tile("Volatility")).toBe("—");
@@ -508,10 +508,10 @@ describe("[194.1 B6] SyncPreviewStep - composite preview is judged on the total 
     render(<SyncPreviewStep {...baseProps} apiKeyId={MEMBERS[0].api_key_id} strategyId="comp-1" />);
     await settle();
 
-    expect(tile("CAGR")).toBe("+50.0%");
+    expect(screen.queryByText("CAGR")).toBeNull();
     expect(tile("Sharpe")).toBe("2.10");
     expect(screen.getByTestId("factsheet-preview-figure-note").textContent).toBe(
-      "CAGR, volatility, Sharpe, Sortino and Calmar are annualized from 200 days of record, under one year.",
+      "Volatility, Sharpe and Sortino are annualized from 200 days of record, under one year.",
     );
   });
 });

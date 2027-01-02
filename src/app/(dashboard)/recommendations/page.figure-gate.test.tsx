@@ -174,6 +174,8 @@ function status(
     strategy_id: id,
     computation_status,
     trades_fetched_at: null,
+    cumulative_return: 0.42,
+    sortino: 1.91,
     series_start: START,
     series_end: endAfter(coveringDays),
     headline_since: null,
@@ -225,16 +227,42 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("194.1 B5 · /recommendations - each card's CAGR and Sharpe follow its total record", () => {
-  it("a 40-day crypto record: CAGR and Sharpe are withheld with the reason, Max DD shows", async () => {
+const metricNames = (card: HTMLElement) =>
+  Array.from(card.querySelectorAll("[data-metric]")).map((el) => el.firstElementChild?.textContent);
+
+describe("194.1 B5 · /recommendations - each card's figures follow its total record", () => {
+  it("under one year Total return and Sortino stand in the place of CAGR; from 365 days on it is CAGR (founder 2026-12-30)", async () => {
+    seeded.recs = [rec(A_ID, "Orpheus", 1), rec(B_ID, "Meridian", 2)];
+    seeded.statusRows = [status(A_ID, 364, 364), status(B_ID, 365, 365)];
+    await renderPage();
+    const short = cardFor("Orpheus");
+    expect(metricNames(short)).toEqual(["Total return", "Sortino", "Sharpe", "Max DD"]);
+    expect(cell(short, "Total return").textContent).toBe("+42.00%");
+    expect(cell(short, "Sortino").textContent).toContain("1.91");
+    expect(short.textContent).not.toContain("+50.00%");
+    expect(metricNames(cardFor("Meridian"))).toEqual(["CAGR", "Sharpe", "Max DD"]);
+  });
+
+  it("only a lost return is red: a short card's Total return, a long card's CAGR, no other figure", async () => {
+    seeded.recs = [rec(A_ID, "Orpheus", 1), { ...rec(B_ID, "Meridian", 2), cagr: -0.05 }];
+    seeded.statusRows = [{ ...status(A_ID, 200, 200), cumulative_return: -0.0744, sortino: -0.71 }, status(B_ID, 400, 400)];
+    await renderPage();
+    const red = (name: string) =>
+      metricNames(cardFor(name)).filter((label) => cell(cardFor(name), label!).className.includes("text-negative"));
+    expect(red("Orpheus")).toEqual(["Total return"]);
+    expect(red("Meridian")).toEqual(["CAGR"]);
+  });
+
+  it("a 40-day crypto record: Sortino and Sharpe are withheld with the reason, Total return and Max DD show", async () => {
     seeded.statusRows = [status(A_ID, 40, 40)];
     await renderPage();
     const card = cardFor("Orpheus");
 
-    for (const label of ["CAGR", "Sharpe"]) {
+    expect(cell(card, "Total return").textContent).toBe("+42.00%");
+    for (const label of ["Sortino", "Sharpe"]) {
       const c = cell(card, label);
       expect(c.textContent, `${label} printed a figure on a 40-day record`).toMatch(/^—/);
-      expect(c.textContent).not.toMatch(/50|2\.10/);
+      expect(c.textContent).not.toMatch(/1\.91|2\.10/);
       expect(titleOf(c)).toBe(WITHHELD_40);
       expect(c.querySelector(".sr-only")?.textContent).toBe(WITHHELD_40);
     }
@@ -246,14 +274,14 @@ describe("194.1 B5 · /recommendations - each card's CAGR and Sharpe follow its 
     await renderPage();
     const card = cardFor("Orpheus");
 
-    const cagr = cell(card, "CAGR");
+    const sortino = cell(card, "Sortino");
     const sharpe = cell(card, "Sharpe");
-    expect(cagr.textContent).toContain("+50.00%");
-    expect(cagr.textContent).toContain("<1y");
+    expect(sortino.textContent).toContain("1.91");
+    expect(sortino.textContent).toContain("<1y");
     expect(sharpe.textContent).toContain("2.10");
     expect(sharpe.textContent).toContain("<1y");
     const reason = "Annualized from 200 days of record, under one year.";
-    expect(titleOf(cagr)).toBe(reason);
+    expect(titleOf(sortino)).toBe(reason);
     expect(titleOf(sharpe)).toBe(reason);
   });
 
@@ -274,7 +302,7 @@ describe("194.1 B5 · /recommendations - each card's CAGR and Sharpe follow its 
     await renderPage();
     const card = cardFor("Orpheus");
 
-    for (const label of ["CAGR", "Sharpe"]) {
+    for (const label of ["Total return", "Sortino", "Sharpe"]) {
       const c = cell(card, label);
       expect(c.textContent).toBe("—");
       expect(titleOf(c)).toBeNull();
@@ -325,7 +353,7 @@ describe("194.1 B5 · non-crypto records are judged on the stored observation co
     await renderPage();
     const card = cardFor("Orpheus");
 
-    for (const label of ["CAGR", "Sharpe"]) {
+    for (const label of ["Sortino", "Sharpe"]) {
       const c = cell(card, label);
       expect(c.textContent).toMatch(/^—/);
       expect(titleOf(c)).toBe("Withheld until the record reaches 60 trading days (59 so far).");
@@ -338,12 +366,12 @@ describe("194.1 B5 · non-crypto records are judged on the stored observation co
     await renderPage();
     const card = cardFor("Orpheus");
 
-    for (const label of ["CAGR", "Sharpe"]) {
+    for (const label of ["Sortino", "Sharpe"]) {
       const c = cell(card, label);
       expect(c.textContent).toContain("<1y");
       expect(titleOf(c)).toBe("Annualized from 84 days of record, under one year.");
     }
-    expect(cell(card, "CAGR").textContent).toContain("+50.00%");
+    expect(cell(card, "Sortino").textContent).toContain("1.91");
   });
 });
 
@@ -368,16 +396,16 @@ describe("194.1 B5 · each card carries its own verdict", () => {
 });
 
 describe("194.1 B5 · an unreadable asset class fails closed", () => {
-  it("a strategies read ERROR nulls every card's CAGR and Sharpe (plain dash, no reason) and logs once", async () => {
+  it("a strategies read ERROR nulls every card's annualized figures (plain dash, no reason) and logs once", async () => {
     seeded.recs = [rec(A_ID, "Orpheus", 1), rec(B_ID, "Meridian", 2)];
     seeded.statusRows = [status(A_ID, 400, 400), status(B_ID, 40, 40)];
     seeded.classError = { message: "boom" };
     const errSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     await renderPage();
 
-    for (const name of ["Orpheus", "Meridian"]) {
+    for (const [name, yearly] of [["Orpheus", "CAGR"], ["Meridian", "Sortino"]] as const) {
       const card = cardFor(name);
-      for (const label of ["CAGR", "Sharpe"]) {
+      for (const label of [yearly, "Sharpe"]) {
         const c = cell(card, label);
         expect(c.textContent, `${name} ${label} printed without a known asset class`).toBe("—");
         expect(titleOf(c)).toBeNull();

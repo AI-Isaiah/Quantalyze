@@ -113,12 +113,16 @@ function value(title: string, label: string): string {
 
 const ANNUALISED = ["CAGR", "Ann. Volatility", "Sharpe", "Sortino", "Calmar"] as const;
 const mainValues = () => ANNUALISED.map((l) => value("Main Metrics", l));
+/** Founder 2026-12-30: a record under one year has no CAGR and no Calmar row at all, dashed or not. */
+const shortValues = () => ["Ann. Volatility", "Sharpe", "Sortino"].map((l) => value("Main Metrics", l));
+const yearlyRates = () => [...document.querySelectorAll("tr td:first-child, h3")].map((el) => el.textContent ?? "").filter((t) => /CAGR|Calmar/.test(t));
 const note = () => document.querySelector('[data-testid="figure-gate-note"]');
 
 describe("rail gate - the total record withholds (D-15)", () => {
-  it("a crypto record of 60 days dashes all five annualised rows and names the bound and the days", () => {
+  it("a crypto record of 60 days dashes its annualised rows and names the bound and the days", () => {
     mount(buildWith(61, crypto(60)));
-    expect(mainValues()).toEqual(["—", "—", "—", "—", "—"]);
+    expect(shortValues()).toEqual(["—", "—", "—"]);
+    expect(yearlyRates()).toEqual([]);
     expect(note()?.textContent).toBe(
       "Annualized figures appear once the record reaches 90 days. This record covers 60 days.",
     );
@@ -126,23 +130,32 @@ describe("rail gate - the total record withholds (D-15)", () => {
 
   it("a non-crypto record of 59 observations is withheld and the line names 60 trading days and 59", () => {
     mount(buildWith(120, nonCrypto(83, 59)));
-    expect(mainValues()).toEqual(["—", "—", "—", "—", "—"]);
+    expect(shortValues()).toEqual(["—", "—", "—"]);
     expect(note()?.textContent).toContain("60 trading days");
     expect(note()?.textContent).toContain("59 trading days");
   });
 
   it("a non-crypto record of exactly 60 observations over 84 days shows its figures with the 84-day note (the bound is observations)", () => {
     mount(buildWith(120, nonCrypto(84, 60)));
-    for (const v of mainValues()) expect(v).not.toBe("—");
-    expect(note()?.textContent).toBe(shortTrackNote("record", 84));
+    for (const v of shortValues()) expect(v).not.toBe("—");
+    expect(note()?.textContent).toBe("Volatility, Sharpe and Sortino are annualized from 84 days of record, under one year.");
   });
 });
 
 describe("rail gate - the window qualifies, it never withholds (D-15)", () => {
-  it("a 200-day record shows its figures with the 200-day short-track note", () => {
+  it("a 200-day record shows its figures with a 200-day note that names only the figures shown", () => {
     mount(buildWith(201, crypto(200)));
-    for (const v of mainValues()) expect(v).not.toBe("—");
-    expect(note()?.textContent).toBe(shortTrackNote("record", 200));
+    for (const v of shortValues()) expect(v).not.toBe("—");
+    expect(value("Main Metrics", "Cumulative Return")).not.toBe("—");
+    expect(note()?.textContent).toBe("Volatility, Sharpe and Sortino are annualized from 200 days of record, under one year.");
+  });
+
+  it("CAGR and Calmar start at 365 covered days: nowhere on the rail at 364, the rows and the Calmar table at 365", () => {
+    const short = mount(buildWith(365, crypto(364)));
+    expect(yearlyRates()).toEqual([]);
+    short.unmount();
+    mount(buildWith(366, crypto(365)));
+    expect(yearlyRates()).toEqual(expect.arrayContaining(["CAGR", "Calmar", "Calmar by Year"]));
   });
 
   it("a 400-day record shows its figures with no note at all", () => {
@@ -178,7 +191,7 @@ describe("rail gate - the window qualifies, it never withholds (D-15)", () => {
     const record = crypto(60);
     mount(buildWith(61, record), { range: [10, 39] });
     await zoom();
-    expect(mainValues()).toEqual(["—", "—", "—", "—", "—"]);
+    expect(shortValues()).toEqual(["—", "—", "—"]);
     expect(note()?.textContent).toBe(withheldReason("record", record));
   });
 
@@ -205,6 +218,11 @@ describe("rail gate - the benchmark's own short span carries the muted note (D-1
     expect(note()).toBeNull(); // the strategy's own record is over a year
     const text = benchNote()?.textContent ?? "";
     expect(text).toMatch(/^BTC: CAGR, volatility, Sharpe, Sortino and Calmar are annualized from \d+ days of record, under one year\.$/);
+  });
+
+  it("under one year the benchmark note names only the figures the rail shows", () => {
+    mount(buildWith(201, crypto(200), "2024-01-01", 20));
+    expect(benchNote()?.textContent).toMatch(/^BTC: Volatility, Sharpe and Sortino are annualized from \d+ days of record, under one year\.$/);
   });
 
   it("a comparator covering the whole two-year record carries no benchmark note", () => {

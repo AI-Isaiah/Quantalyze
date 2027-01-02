@@ -49,11 +49,11 @@ beforeEach(() => {
 });
 
 const DAY = 86_400_000;
-const START = Date.UTC(2026, 0, 1);
+const START = Date.UTC(2025, 0, 1);
 const dayAt = (offset: number) => new Date(START + offset * DAY).toISOString().slice(0, 10);
 
-// Days 0..119 and 160..299 are observed: a 40-day hole, days 120..159.
-const offsets = [...Array.from({ length: 120 }, (_, i) => i), ...Array.from({ length: 140 }, (_, i) => 160 + i)];
+// Days 0..119 and 160..399 are observed: a 40-day hole, days 120..159, in a record of over a year.
+const offsets = [...Array.from({ length: 120 }, (_, i) => i), ...Array.from({ length: 240 }, (_, i) => 160 + i)];
 
 let value = 100_000;
 const equityDailyPoints = offsets.map((d, i) => {
@@ -115,11 +115,19 @@ describe("AllocationDashboardV2 - the allocator book states the span its CAGR co
   it("a book with an emptied stretch: the span runs first to last observed day and counts the hole", () => {
     render(<AllocationDashboardV2 {...baseProps} />);
     const line = document.querySelector('[data-testid="cagr-span"]')?.textContent ?? null;
-    // The first curve point (Jan 1) is the base, so the first RETURN is Jan 2. Jan 2 to Oct 27 is
-    // 298 calendar days, of which 259 carry a return: counting observations, or subtracting the
-    // 40-day hole, would print 259 or fewer.
-    expect(line).toBe("CAGR over Jan 2, 2026 to Oct 27, 2026 (298 days)");
+    // The first curve point (Jan 1) is the base, so the first RETURN is Jan 2. Jan 2, 2025 to
+    // Feb 4, 2026 is 398 calendar days, of which 359 carry a return: counting observations, or subtracting the
+    // 40-day hole, would print 359 or fewer.
+    expect(line).toBe("CAGR over Jan\u00a02,\u00a02025 to Feb\u00a04,\u00a02026 (398 days)");
   });
+});
+
+// Founder 2026-12-30: the rule for records under one year holds for the allocator's own book too.
+it("a book under one year shows Sortino and neither CAGR nor Calmar", () => {
+  render(<AllocationDashboardV2 {...baseProps} equityDailyPoints={equityDailyPoints.slice(0, 200)} equityDailyReturns={equityDailyReturns.slice(0, 199)} />);
+  const labels = [...document.querySelectorAll("tr td:first-child")].map((td) => td.textContent ?? "");
+  expect(labels).toContain("Sortino");
+  expect(labels.filter((l) => /CAGR|Calmar/.test(l))).toEqual([]);
 });
 
 // Phase 313 (U22): the client's own book is not offered to anyone, so it says how its figures are

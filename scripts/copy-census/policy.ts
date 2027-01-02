@@ -244,6 +244,12 @@ export const EXCEPTIONS: readonly ExceptionRow[] = [
     literal: "MaxDD",
     reason: "not a label position: the delta key prints as the unit suffix of one formatted value, \"+4.0% MaxDD\", never as a standalone label",
   },
+  {
+    rule: "B",
+    file: "src/components/strategy/annualized-cell.tsx",
+    literal: "Sortino",
+    reason: "not a label position: the name in front of one formatted value inside a list cell, \"Sortino 0.41\", never as a standalone label",
+  },
   // Folded from the plan 201-14 ledger (plan 201-23, D-08).
   {
     rule: "B",

@@ -1,8 +1,8 @@
 /**
  * 194 plan 16 (TRUST-05, D-04 as superseded by D-15): the factsheet's JSON-LD `interestRate`
  * follows the record verdict a reader sees. WHY it matters: crawlers and LLMs ingest this
- * object as the strategy's yield, so a CAGR the page withholds must never be published, and a
- * short one must travel with the note the page prints beside it.
+ * object as the strategy's yield, so a CAGR no page shows (withheld, or under one year) must
+ * never be published.
  *
  * The payload is a minimal hand-built object cast to the real type: the builder reads only
  * name, description, aum, ingestSource, strategyMetrics.cagr and figureRecord. All figures
@@ -10,7 +10,6 @@
  */
 import { describe, it, expect } from "vitest";
 import { buildFactsheetJsonLd } from "./json-ld";
-import { shortTrackNote } from "@/lib/figure-gate";
 import type { FigureRecord } from "@/lib/figure-gate";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
 
@@ -52,25 +51,16 @@ describe("buildFactsheetJsonLd - interestRate follows the record verdict (D-15)"
     expect(JSON.stringify(ld)).not.toContain(String(CAGR));
   });
 
-  it("a non-crypto record of 59 observations publishes none; 60 observations over 84 days publishes the noted value", () => {
-    const withheld = buildFactsheetJsonLd(payload({ figureRecord: trad(59, 400) }));
-    expect(withheld.interestRate).toBeUndefined();
-
-    const short = buildFactsheetJsonLd(payload({ figureRecord: trad(60, 84) }));
-    expect(short.interestRate).toEqual({
-      "@type": "QuantitativeValue",
-      value: CAGR,
-      description: shortTrackNote("record", 84),
-    });
+  it("a non-crypto record of 59 observations publishes none, however long it spans", () => {
+    expect(buildFactsheetJsonLd(payload({ figureRecord: trad(59, 400) })).interestRate).toBeUndefined();
   });
 
-  it("a cleared 200-day record publishes the QuantitativeValue with the record note", () => {
-    const ld = buildFactsheetJsonLd(payload({ figureRecord: crypto(200) }));
-    expect(ld.interestRate).toEqual({
-      "@type": "QuantitativeValue",
-      value: CAGR,
-      description: shortTrackNote("record", 200),
-    });
+  it("no yearly rate goes to a crawler under one year: 364 days none, 365 days the number", () => {
+    for (const record of [trad(60, 84), crypto(200), crypto(364)]) {
+      const ld = buildFactsheetJsonLd(payload({ figureRecord: record }));
+      expect(JSON.stringify(ld)).not.toContain(String(CAGR));
+    }
+    expect(buildFactsheetJsonLd(payload({ figureRecord: crypto(365) })).interestRate).toBe(CAGR);
   });
 
   it("a 400-day record, or a record that cannot be determined, publishes the plain number", () => {

@@ -39,7 +39,7 @@ import {
   type FactsheetCategorySlug,
   type FactsheetOrigin,
 } from "@/lib/factsheet/origin";
-import { rowRecord, annualizedCell } from "./annualized-cell";
+import { rowRecord, annualizedCell, cagrOrSortinoCell } from "./annualized-cell";
 import { DISCOVERY_COLUMNS } from "./discovery-columns";
 import { termLabel } from "@/lib/glossary";
 import { SyncBadge } from "./SyncBadge";
@@ -667,7 +667,10 @@ type GatedKey = "cagr" | "sharpe" | "volatility" | "calmar";
 
 /** A stored annualised figure as the list may use it: null when the row's record withholds it. */
 function gatedMetric(s: StrategyWithAnalytics, key: GatedKey): number | null {
-  return gatedValue(s.analytics[key], gateAnnualized(rowRecord(s)));
+  const record = rowRecord(s);
+  // Under one year a row shows Sortino in the place of CAGR, so it has no CAGR to sort or filter by.
+  if ((key === "cagr" || key === "calmar") && isUnderOneYear(record)) return null;
+  return gatedValue(s.analytics[key], gateAnnualized(record));
 }
 
 // --- Sort value getter ---
@@ -1217,13 +1220,6 @@ export function StrategyTable({
     const effectiveSortKey = byColumn ? tableSortKey : sortKey;
     const effectiveSortDir = byColumn ? tableSortDir : sortDir;
 
-    // A block of a record under one year shows Sortino in the place of CAGR, so on a phone such a
-    // row has no CAGR to be sorted by and stands last.
-    const sortValue = (s: StrategyWithAnalytics) =>
-      onPhone && effectiveSortKey === "cagr" && isUnderOneYear(rowRecord(s))
-        ? null
-        : getSortValue(s, effectiveSortKey);
-
     result.sort((a, b) => {
       // STALE-01 — the UNRANKED partition, ahead of every column comparison
       // and DELIBERATELY independent of `effectiveSortDir`.
@@ -1287,8 +1283,8 @@ export function StrategyTable({
       // position is not a measurement, and flipping the sort must not march a row
       // the figure of which we do not have to the other end.
       return compareWithMissingLast(
-        sortValue(a),
-        sortValue(b),
+        getSortValue(a, effectiveSortKey),
+        getSortValue(b, effectiveSortKey),
         effectiveSortDir,
       );
     });
@@ -1752,7 +1748,6 @@ export function StrategyTable({
                     // 0/\u2014/demo number (no-invented-data / STATE-02 / T-50-09).
                     const record = rowRecord(s);
                     const gate = gateAnnualized(record);
-                    const cagrShown = gatedValue(s.analytics.cagr, gate);
                     const sharpeShown = gatedValue(s.analytics.sharpe, gate);
                     const volatilityShown = gatedValue(s.analytics.volatility, gate);
                     // Phase 197 D-05: volatility can never be negative, so it carries no sign (DESIGN.md Numbers Contract).
@@ -2220,9 +2215,9 @@ export function StrategyTable({
                           {formatPercent(s.analytics.cumulative_return)}
                           {pctSuffix(s, "cumulative_return")}
                         </td>
-                        <td className={`px-4 py-3 text-right font-metric tabular-nums group-hover:bg-page/50 transition-colors ${magnitudeColor(cagrShown)}`}>
-                          {annualizedCell(formatPercent(cagrShown), gate, record)}
-                          {gate !== "withheld" && pctSuffix(s, "cagr")}
+                        <td className={`px-4 py-3 text-right font-metric tabular-nums group-hover:bg-page/50 transition-colors ${magnitudeColor(gatedValue(isUnderOneYear(record) ? s.analytics.sortino : s.analytics.cagr, gate))}`}>
+                          {cagrOrSortinoCell(s, gate, record)}
+                          {gate !== "withheld" && !isUnderOneYear(record) && pctSuffix(s, "cagr")}
                         </td>
                         <td className={`px-4 py-3 text-right font-metric tabular-nums group-hover:bg-page/50 transition-colors ${magnitudeColor(sharpeShown)}`}>
                           {annualizedCell(formatNumber(sharpeShown), gate, record)}

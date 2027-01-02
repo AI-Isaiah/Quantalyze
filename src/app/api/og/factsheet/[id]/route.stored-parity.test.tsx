@@ -335,12 +335,14 @@ function renderStrip(
     );
     return (tile!.querySelectorAll("p")[1] as HTMLElement).style.color;
   };
+  // Under one year the strip carries Total return and Sortino in place of CAGR and Calmar.
+  const hasCagr = Array.from(kpiGrid!.children).some((el) => el.querySelector("p")?.textContent?.trim() === "CAGR");
   const out = {
     sharpe: kpiTile("Sharpe"),
-    cagr: kpiTile("CAGR"),
+    cagr: hasCagr ? kpiTile("CAGR") : "no tile",
     maxDd: kpiTile("Max DD"),
     /** The colour the strip paints each value in (a CSS var, or the primary text colour for no tone). */
-    colors: { cagr: kpiColor("CAGR"), maxDd: kpiColor("Max DD") },
+    colors: { cagr: hasCagr ? kpiColor("CAGR") : "", maxDd: kpiColor("Max DD") },
   };
   unmount();
   return out;
@@ -389,26 +391,27 @@ describe("the share card equals the factsheet strip for a stored row (D-06, B9)"
   });
 
   // Phase 194.1 plan 06 (B3, D-15): both surfaces judge the SAME 25-day crypto record, so both
-  // withhold Sharpe and CAGR with a dash and print the same stored Max DD. Hand-typed oracles
+  // withhold Sharpe and CAGR (the strip has no CAGR tile under one year) and print the same stored Max DD. Hand-typed oracles
   // beside the equality, so a card that prints the stored Sharpe cannot pass.
-  it("a 25-day crypto record: card and strip both print a dash for Sharpe and CAGR and the same Max DD", async () => {
+  it("a 25-day crypto record: neither prints a Sharpe or a CAGR, and both print the same Max DD", async () => {
     const card = await renderOgCard(SHORT, STORED_SHORT, {}, SHORT_SCALARS);
     const strip = renderStrip(SHORT, STORED_SHORT, {}, SHORT_SCALARS);
-    expect([strip.sharpe, strip.cagr]).toEqual(["—", "—"]);
+    expect([strip.sharpe, strip.cagr]).toEqual(["—", "no tile"]);
     expect([card.sharpe.value, card.cagr.value]).toEqual(["—", "—"]);
     expect(strip.maxDd).toBe("-3.68%");
     expect(card.maxDd.value).toBe(strip.maxDd);
   });
 
-  // The pair of the case above: once the record clears, the card prints the stored CAGR at any
-  // span (E1 dropped), as the strip does.
-  it("a cleared 200-day crypto record: card and strip print the same stored Sharpe and the same stored CAGR", async () => {
+  // The pair of the case above: once the record clears, the card still prints the stored CAGR at
+  // any span, while the strip has dropped it under one year. The card follows with its own redesign
+  // (design build step 16); this pin goes red then.
+  it("a cleared 200-day crypto record: card and strip print the same stored Sharpe; only the card still prints the CAGR", async () => {
     const card = await renderOgCard(SHORT, STORED_SHORT, {}, UNDER_YEAR_SCALARS);
     const strip = renderStrip(SHORT, STORED_SHORT, {}, UNDER_YEAR_SCALARS);
     expect(strip.sharpe).toBe("0.12");
-    expect(strip.cagr).toBe("+0.7%");
+    expect(strip.cagr).toBe("no tile");
     expect(card.sharpe.value).toBe(strip.sharpe);
-    expect(card.cagr.value).toBe(strip.cagr);
+    expect(card.cagr.value).toBe("+0.7%");
     expect(card.maxDd.value).toBe(strip.maxDd);
     expect(strip.maxDd).toBe("-3.68%");
   });

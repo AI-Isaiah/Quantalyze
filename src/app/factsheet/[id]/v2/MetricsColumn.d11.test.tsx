@@ -369,12 +369,11 @@ describe("section IV - the overlap annualization note (D-11 as superseded by D-1
 describe("Cumulative Return Metrics - CAGR is gated by the record verdict (D-04 as superseded by D-15)", () => {
   const cagrRow = () => value("Cumulative Return Metrics", "CAGR");
 
-  it("a 60-day crypto record prints a dash: the one rail CAGR plan 04 had not routed", () => {
-    // Why it matters: Main Metrics already dashes this CAGR for the same record; the panel
-    // must not print the number the rail's headline row withholds.
+  it("a 60-day crypto record has no CAGR row in either panel", () => {
+    // Why it matters: the panel must not print the number the rail's headline part leaves out.
     mount(buildWith(61, crypto(60)));
-    expect(value("Main Metrics", "CAGR")).toBe("—");
-    expect(cagrRow()).toBe("—");
+    expect(() => value("Main Metrics", "CAGR")).toThrow("no row");
+    expect(cagrRow).toThrow("no row");
   });
 
   it("a 400-day record prints the stored CAGR", () => {
@@ -384,10 +383,9 @@ describe("Cumulative Return Metrics - CAGR is gated by the record verdict (D-04 
     expect(cagrRow()).not.toBe("—");
   });
 
-  it("a non-crypto record of 60 observations over 84 days prints the CAGR (D-15: the bound is observations)", () => {
-    const payload = buildWith(120, { spanDays: 84, observations: 60, crypto: false });
-    mount(payload);
-    expect(cagrRow()).toBe(pctSigned(payload.strategyMetrics.cagr, 2));
-    expect(cagrRow()).not.toBe("—");
+  it("a non-crypto record of 60 observations over 84 days is shown, and under one year it has no CAGR", () => {
+    mount(buildWith(120, { spanDays: 84, observations: 60, crypto: false }));
+    expect(value("Main Metrics", "Sharpe")).not.toBe("—");
+    expect(cagrRow).toThrow("no row");
   });
 });

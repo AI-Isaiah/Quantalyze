@@ -1,12 +1,5 @@
-import { gateAnnualized, shortTrackNote } from "@/lib/figure-gate";
+import { gateAnnualized, isUnderOneYear } from "@/lib/figure-gate";
 import type { FactsheetPayload } from "@/lib/factsheet/types";
-
-/** schema.org `QuantitativeValue`: a CAGR that carries the note a reader sees beside it. */
-export interface JsonLdQuantitativeValue {
-  "@type": "QuantitativeValue";
-  value: number;
-  description: string;
-}
 
 export interface FactsheetJsonLd {
   "@context": "https://schema.org";
@@ -15,7 +8,7 @@ export interface FactsheetJsonLd {
   description: string | undefined;
   provider: { "@type": "Organization"; name: string };
   feesAndCommissionsSpecification: string | undefined;
-  interestRate: number | JsonLdQuantitativeValue | undefined;
+  interestRate: number | undefined;
 }
 
 /**
@@ -33,10 +26,8 @@ export interface FactsheetJsonLd {
  *
  * 194 D-04 / D-15 (2026-11-07): the CAGR follows the record verdict a reader sees,
  * `gateAnnualized(payload.figureRecord)` (plan 04's full-history record). Withheld: the key
- * is omitted. Short (a cleared record under one year): a `QuantitativeValue` whose
- * `description` is `shortTrackNote("record", days)`, so a crawler gets the same note, not a
- * bare yield. Full, or a record that cannot be determined (absent or null span): the plain
- * number, as before. A withheld CAGR is never published and a short one never without its note.
+ * is omitted, and so it is under one year, where no page shows a yearly rate (founder, 2026-12-30).
+ * Full, or a record that cannot be determined (absent or null span): the plain number, as before.
  *
  * 194 D-22: `feesAndCommissionsSpecification` carries AUM only when the caller passes
  * `showAum: true` (the per-viewer allocator-or-own-manager rule, `canViewAum`). It defaults
@@ -59,20 +50,10 @@ export function buildFactsheetJsonLd(
   };
 }
 
-function interestRate(payload: FactsheetPayload): number | JsonLdQuantitativeValue | undefined {
+function interestRate(payload: FactsheetPayload): number | undefined {
   const cagr = payload.strategyMetrics.cagr;
   if (!Number.isFinite(cagr) || payload.ingestSource !== "api") return undefined;
   const record = payload.figureRecord;
   if (record == null) return cagr;
-  const state = gateAnnualized(record);
-  if (state === "withheld") return undefined;
-  // `short` implies a determined span (a null window reads as the `null` state).
-  if (state === "short" && record.spanDays != null) {
-    return {
-      "@type": "QuantitativeValue",
-      value: cagr,
-      description: shortTrackNote("record", record.spanDays),
-    };
-  }
-  return cagr;
+  return gateAnnualized(record) === "withheld" || isUnderOneYear(record) ? undefined : cagr;
 }

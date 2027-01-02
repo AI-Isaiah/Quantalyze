@@ -14,13 +14,13 @@ import { annualizedCell } from "@/components/strategy/annualized-cell";
 import { buildFactsheetHref } from "@/lib/factsheet/origin";
 import { AccreditedInvestorGate } from "@/components/legal/AccreditedInvestorGate";
 import { formatPercent, formatNumber } from "@/lib/utils";
-import { drawdownTone } from "@/lib/factsheet/display-sign";
+import { signTone } from "@/lib/factsheet/display-sign";
 import { analyticsHold } from "@/lib/analytics-hold";
 import { effectiveDataQualityFlags } from "@/lib/stored-analytics-result";
 import { ANALYTICS_UPDATING_LINE } from "@/lib/status-surface-copy";
 import { DISCOVERY_CATEGORIES } from "@/lib/constants";
 import { deriveMandateIsSet } from "@/lib/queries";
-import { gateAnnualized, gatedValue, type FigureRecord, type FigureState } from "@/lib/figure-gate";
+import { gateAnnualized, gatedValue, isUnderOneYear, type FigureRecord, type FigureState } from "@/lib/figure-gate";
 import {
   RECORD_SCALAR_ALIASES,
   recordFromScalars,
@@ -271,6 +271,8 @@ export default async function RecommendationsPage() {
   // Phase 237 FACT-02 (S7): true for a pending or computing row over a stored
   // success. The card keeps its figures and says so; same verdict as the factsheet.
   const updatingById = new Map<string, boolean>();
+  /** The two figures that take the place of a CAGR under one year. */
+  const shortFiguresById = new Map<string, { cumulative_return: number | null; sortino: number | null }>();
   const seriesEndById = new Map<string, string | null>();
   const coveredThroughById = new Map<string, string | null>();
   // Phase 167.1.2.2.2 / SC-4, D-07 — the same read also answers "when did the
@@ -299,7 +301,7 @@ export default async function RecommendationsPage() {
       supabase
         .from("strategy_analytics")
         .select(
-          `strategy_id, computation_status, trades_fetched_at, cumulative_return, computed_at, data_quality_flags, ${RECORD_SCALAR_ALIASES}`,
+          `strategy_id, computation_status, trades_fetched_at, cumulative_return, sortino, computed_at, data_quality_flags, ${RECORD_SCALAR_ALIASES}`,
         )
         .in("strategy_id", recIds),
       withPublishedOnly(
@@ -327,6 +329,7 @@ export default async function RecommendationsPage() {
         series_end: string | null;
         trades_fetched_at: string | null;
         cumulative_return: number | null;
+        sortino: number | null;
         computed_at: string | null;
         data_quality_flags: unknown;
       }
@@ -334,6 +337,7 @@ export default async function RecommendationsPage() {
       const hold = analyticsHold(r);
       computedById.set(r.strategy_id, hold.admitted);
       updatingById.set(r.strategy_id, hold.updating);
+      shortFiguresById.set(r.strategy_id, r);
       seriesEndById.set(r.strategy_id, r.series_end ?? null);
       // Phase 302: a later day measured without a return row covers the series for the badge.
       const flags = effectiveDataQualityFlags(r).flags;
@@ -390,6 +394,8 @@ export default async function RecommendationsPage() {
       description: string | null;
       category_slug: string | null;
       cagr: number | null;
+      cumulative_return: number | null;
+      sortino: number | null;
       sharpe: number | null;
       max_drawdown: number | null;
       computed_at: string | null;
@@ -432,6 +438,11 @@ export default async function RecommendationsPage() {
         // the minimum (B5 / D-15); Max DD is never gated by the record's length (Phase 252: only by
         // the options-book marker).
         cagr: computed && classKnown ? gatedValue(row.cagr, figureState) : null,
+        // Total return is not annualized, so like Max DD only the options-book marker withholds it.
+        cumulative_return:
+          computed && !record.withheldBy ? (shortFiguresById.get(row.strategy_id)?.cumulative_return ?? null) : null,
+        sortino:
+          computed && classKnown ? gatedValue(shortFiguresById.get(row.strategy_id)?.sortino, figureState) : null,
         sharpe: computed && classKnown ? gatedValue(row.sharpe, figureState) : null,
         // Phase 252: Max DD is a cash-wallet figure on an options book, withheld like CAGR and Sharpe.
         max_drawdown: computed && !record.withheldBy ? row.max_drawdown : null,
@@ -641,6 +652,8 @@ function RecommendationCard({
       description: string | null;
       category_slug: string | null;
       cagr: number | null;
+      cumulative_return: number | null;
+      sortino: number | null;
       sharpe: number | null;
       max_drawdown: number | null;
       computed_at: string | null;
@@ -700,14 +713,29 @@ function RecommendationCard({
             </p>
           )}
           <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 text-xs">
-            <Metric
-              label={<Term k="cagr">CAGR</Term>}
-              value={annualizedCell(
-                formatPercent(strategy.cagr),
-                strategy.figure_state,
-                strategy.record,
-              )}
-            />
+            {isUnderOneYear(strategy.record) ? (
+              <>
+                <Metric
+                  label="Total return"
+                  value={formatPercent(strategy.cumulative_return)}
+                  negative={signTone(strategy.cumulative_return, 2, 100) === "negative"}
+                />
+                <Metric
+                  label={<Term k="sortino">Sortino</Term>}
+                  value={annualizedCell(formatNumber(strategy.sortino), strategy.figure_state, strategy.record)}
+                />
+              </>
+            ) : (
+              <Metric
+                label={<Term k="cagr">CAGR</Term>}
+                value={annualizedCell(
+                  formatPercent(strategy.cagr),
+                  strategy.figure_state,
+                  strategy.record,
+                )}
+                negative={signTone(strategy.cagr, 2, 100) === "negative"}
+              />
+            )}
             <Metric
               label={<Term k="sharpe">Sharpe</Term>}
               value={annualizedCell(
@@ -719,7 +747,6 @@ function RecommendationCard({
             <Metric
               label={<Term k="max_drawdown">Max DD</Term>}
               value={formatPercent(strategy.max_drawdown)}
-              negative={drawdownTone(strategy.max_drawdown, 2, 100) === "negative"}
             />
           </div>
           {analytics_updating && (

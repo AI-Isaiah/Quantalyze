@@ -1,5 +1,5 @@
 import { PercentileRankBadge } from "@/components/strategy/PercentileRankBadge";
-import { gateAnnualized, type FigureRecord } from "@/lib/figure-gate";
+import { gateAnnualized, isUnderOneYear, type FigureRecord } from "@/lib/figure-gate";
 import type { PercentileMetric } from "@/lib/percentile-core";
 
 /** The five ranks the tear sheet has always printed, in print order. */
@@ -60,7 +60,9 @@ type PeerPercentiles = Partial<Record<PercentileMetric, number | null>>;
 function peerRankBadges(percentiles: PeerPercentiles | null, record: FigureRecord | null) {
   if (!percentiles) return [];
   const gateState = record ? gateAnnualized(record) : "withheld";
-  return RANKED_METRICS.map((metric) => {
+  // No page shows a CAGR under one year, so none ranks it.
+  const noYearlyRate = record != null && isUnderOneYear(record);
+  return RANKED_METRICS.filter((metric) => !(noYearlyRate && metric === "cagr")).map((metric) => {
     const annualised = metric !== "max_drawdown";
     const percentile = annualised && gateState === "withheld" ? null : percentiles[metric];
     return {

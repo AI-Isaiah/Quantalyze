@@ -89,7 +89,8 @@ function row(opts: {
 }
 
 function cagrCell(): HTMLElement {
-  return screen.getByText("CAGR", { exact: false }).parentElement as HTMLElement;
+  // Under one year the cell names Sortino instead, a withheld one too: no CAGR will come at 90 days.
+  return screen.getByText(/^(CAGR|Sortino)/).parentElement as HTMLElement;
 }
 
 function renderGrid(r: Row) {
@@ -115,10 +116,12 @@ describe("StrategyGrid CAGR follows the table's total-record verdict (194 V-a)",
     expect(cagrCell().textContent).toContain("Withheld until the record reaches 60 trading days (59 so far).");
   });
 
-  it("a cleared record under a year shows the figure with the <1y marker", () => {
-    renderGrid(row({ assetClass: "traditional", days: 84, observations: 60 }));
-    expect(cagrCell().textContent).toContain("+18.00%");
-    expect(cagrCell().textContent).toContain("<1y");
+  it("a cleared record under a year shows Sortino in the place of CAGR, with the <1y marker", () => {
+    const { textContent } = render(
+      <StrategyGrid strategies={[row({ assetClass: "traditional", days: 84, observations: 60 })]} />,
+    ).container;
+    expect(textContent).toMatch(/Sortino\d+\.\d\d<1y/);
+    expect(textContent).not.toMatch(/CAGR|18\.00%/);
   });
 
   it("a record of a year or more shows the figure plain", () => {

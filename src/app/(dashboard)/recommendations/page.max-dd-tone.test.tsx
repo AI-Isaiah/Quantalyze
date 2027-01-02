@@ -1,9 +1,8 @@
 /** @vitest-environment jsdom */
 /**
- * Phase 170.6 DISPLAYPOLISH plan 10 (D-03, D-04, O-9): the Max DD cell on a
- * /recommendations card is red only when the drawdown rounds below zero at the 2 dp
- * the cell prints. A drawdown that prints "0.00%" or "—" is not red, and a drawdown
- * is never green. Today the call passes a constant `negative`.
+ * Phase 170.6 DISPLAYPOLISH plan 10 (D-03, D-04, O-9), changed by the founder on 2026-12-30: on a
+ * /recommendations card, as wherever strategies stand side by side, only a lost return is red. A
+ * drawdown is ink; it is never green either. "0.00%" and "—" are ink too.
  *
  * Mock idiom copied from page.stale-analytics.test.tsx. The cell is found by its
  * "Max DD" label (the value is its sibling span), not by printed text, so the test
@@ -146,10 +145,11 @@ describe("/recommendations Max DD cell tone", () => {
     expect(cell.className).not.toContain("text-negative");
   });
 
-  it("a drawdown of -0.0342 (prints -3.42%) is red", async () => {
+  it("a drawdown of -0.0342 (prints -3.42%) is ink, not red", async () => {
     const cell = await maxDdValue(-0.0342);
     expect(cell.textContent).toBe("-3.42%");
-    expect(cell.className).toContain("text-negative");
+    expect(cell.className).toContain("text-text-primary");
+    expect(cell.className).not.toContain("text-negative");
   });
 
   it("a drawdown is never green", async () => {

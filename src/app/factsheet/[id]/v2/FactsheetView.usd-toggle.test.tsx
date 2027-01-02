@@ -85,12 +85,15 @@ const NATIVE_BASE: FactsheetPayload = buildScenarioFactsheetPayload({
   portfolioDaily: makeReturnsSeries(300),
   benchmark: null,
 });
+// A record of over a year, so the strip has the CAGR cell these tests read.
+NATIVE_BASE.figureRecord = { spanDays: 400, observations: 400, crypto: true };
 // USD record: one day shorter at BOTH ends, so the masthead dates cannot be
 // confused between the two payloads (first 2023-01-02, last 2023-10-26).
 const USD_BASE: FactsheetPayload = buildScenarioFactsheetPayload({
   portfolioDaily: makeReturnsSeries(298, 2),
   benchmark: null,
 });
+USD_BASE.figureRecord = { spanDays: 400, observations: 400, crypto: true };
 
 // Hand values, distinct per payload: +11.1% native, +43.2% in USD.
 const NATIVE_CAGR = "+11.1%";

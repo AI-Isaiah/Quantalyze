@@ -1706,7 +1706,7 @@ describe("StrategyTable - the CAGR cell follows D-15's total record (phase 194 p
     expect(metricCell("CAGR").textContent).not.toContain("18.00%");
   });
 
-  it("a crypto row spanning 90 days shows its stored CAGR with the <1y marker and its reason", () => {
+  it("a crypto row spanning 90 days shows its Sortino, named, in the place of the CAGR, with the <1y marker and its reason", () => {
     render(
       <StrategyTable
         strategies={[recordRow({ assetClass: "crypto", start: "2026-01-01", end: "2026-03-31" })]}
@@ -1714,7 +1714,8 @@ describe("StrategyTable - the CAGR cell follows D-15's total record (phase 194 p
       />,
     );
     const cell = metricCell("CAGR");
-    expect(cell.textContent).toContain("18.00%");
+    expect(cell.textContent).toMatch(/^Sortino1\.90/);
+    expect(cell.textContent).not.toContain("18.00%");
     const marker = cell.querySelector('[title^="Annualized from"]') as HTMLElement;
     expect(marker.textContent).toContain("<1y");
     expect(marker.getAttribute("title")).toBe("Annualized from 90 days of record, under one year.");
@@ -1741,8 +1742,30 @@ describe("StrategyTable - the CAGR cell follows D-15's total record (phase 194 p
         categorySlug="crypto-sma"
       />,
     );
-    expect(metricCell("CAGR").textContent).toContain("18.00%");
+    expect(metricCell("CAGR").textContent).toContain("Sortino1.90");
     expect(metricCell("CAGR").textContent).toContain("<1y");
+  });
+
+  it("the CAGR starts at 365 covered days, and a shorter record sorts behind it whatever its yearly rate", () => {
+    const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString().slice(0, 10);
+    // Both ends count, so a record from 364 days ago to today covers 365 days.
+    const at = (id: string, name: string, first: number, cagr: number) => ({
+      ...recordRow({ assetClass: "crypto", start: daysAgo(first), end: daysAgo(0), analytics: { cagr } }),
+      id,
+      name,
+    });
+    render(
+      <StrategyTable
+        strategies={[at(STRATEGY_ID_A, "Short", 363, 0.9), at(STRATEGY_ID_B, "Year", 364, 0.05)]}
+        categorySlug="crypto-sma"
+      />,
+    );
+    fireEvent.click(within(screen.getByRole("columnheader", { name: /CAGR/ })).getByRole("button"));
+    const [first, second] = Array.from(document.querySelectorAll("tbody tr")).map((tr) => tr.textContent ?? "");
+    expect(first).toContain("Year");
+    expect(first).toContain("+5.00%");
+    expect(second).toContain("Sortino1.90");
+    expect(second).not.toContain("90.00%");
   });
 
   it("a non-crypto row with no stored count and 89 days is withheld (the interim fallback)", () => {

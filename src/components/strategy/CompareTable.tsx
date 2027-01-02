@@ -2,18 +2,20 @@
 
 import Link from "next/link";
 import { formatPercent, formatNumber, formatDay, cn } from "@/lib/utils";
-import { getMetricLabel, LABEL_COLORS } from "@/lib/metric-labels";
+import { getMetricLabel } from "@/lib/metric-labels";
 import { DataPanel } from "@/components/ui/DataPanel";
 import { ResponsiveTable } from "@/components/ResponsiveTable";
 import { Table, TableBody, TableHead, TableHeaderCell } from "@/components/ui/Table";
 import { Term } from "@/components/ui/Term";
 import type { TermKey } from "@/lib/glossary";
+import { signTone } from "@/lib/factsheet/display-sign";
 import type { PublicStrategy, StrategyAnalytics } from "@/lib/types";
 import {
   ANNUALIZED_KEYS,
   SHORT_TRACK_MARKER,
   gateAnnualized,
   gatedValue,
+  isUnderOneYear,
   shortTrackMarkerTitle,
   withheldCellTitle,
   type FigureRecord,
@@ -71,7 +73,11 @@ function getValue(analytics: StrategyAnalytics, key: string): number | null {
 // qualitative chip and can never be the column's best.
 const ANNUALIZED = new Set<string>(ANNUALIZED_KEYS);
 
+/** CAGR and Calmar need a year of record; under it Cumulative Return and Sortino stand for them. */
+const NEEDS_A_YEAR = new Set(["cagr", "calmar"]);
+
 function cellValue(item: StrategyItem, key: string, state: FigureState): number | null {
+  if (NEEDS_A_YEAR.has(key) && isUnderOneYear(item.figureRecord)) return null;
   const val = getValue(item.analytics, key);
   return ANNUALIZED.has(key) ? gatedValue(val, state) : val;
 }
@@ -148,6 +154,9 @@ export function CompareTable({
   const strategyItems = items.filter((item): item is StrategyItem => item.kind === "strategy");
   // One verdict per strategy column, from its total record (D-15).
   const states = strategyItems.map((item) => gateAnnualized(item.figureRecord));
+  // A row that no column could fill is left out.
+  const allShort = strategyItems.every((item) => isUnderOneYear(item.figureRecord));
+  const metrics = METRICS.filter((m) => !(allShort && NEEDS_A_YEAR.has(m.key)));
 
   return (
     <div className="space-y-6">
@@ -201,7 +210,7 @@ export function CompareTable({
                 </tr>
               </TableHead>
               <TableBody>
-                {METRICS.map((metric) => {
+                {metrics.map((metric) => {
                   const winnerIdx = findWinner(strategyItems, states, metric.key, metric.higherIsBetter);
                   const gated = ANNUALIZED.has(metric.key);
                   return (
@@ -211,8 +220,11 @@ export function CompareTable({
                         const val = cellValue(item, metric.key, states[i]);
                         const record = item.figureRecord;
                         const withheld = gated && states[i] === "withheld";
+                        const needsAYear = !withheld && NEEDS_A_YEAR.has(metric.key) && isUnderOneYear(record);
+                        // Only a loss is red: a gain, a drawdown and a word like "Good" are ink.
+                        const isLoss = metric.format === "percent" && metric.key !== "max_drawdown" && signTone(val, 2, 100) === "negative";
                         const shortSpan =
-                          gated && states[i] === "short" && record.spanDays != null ? record.spanDays : null;
+                          gated && !needsAYear && states[i] === "short" && record.spanDays != null ? record.spanDays : null;
                         const isWinner = winnerIdx === i && strategyItems.length > 1;
                         const qual = metric.qualKey ? getMetricLabel(metric.qualKey, val) : null;
                         return (
@@ -223,7 +235,7 @@ export function CompareTable({
                                 // uses the --text-micro tier (10→11px), permitted
                                 // ONLY for badge text. Migrated off the prior raw
                                 // font-px literal onto the named tier.
-                                <span className={cn("rounded px-1.5 py-0.5 text-micro font-medium", LABEL_COLORS[qual.color])}>
+                                <span className="rounded bg-page px-1.5 py-0.5 text-micro font-medium text-text-secondary">
                                   {qual.label}
                                 </span>
                               )}
@@ -234,11 +246,13 @@ export function CompareTable({
                                 title={withheld ? withheldCellTitle(record) : undefined}
                                 className={cn(
                                   "text-xs font-metric tabular-nums",
-                                  isWinner ? "text-accent font-semibold" : "text-text-secondary",
+                                  isLoss ? "text-negative" : isWinner ? "text-text-primary" : "text-text-secondary",
+                                  isWinner && "font-semibold",
                                 )}
                               >
                                 {formatValue(val, metric.format)}
                                 {withheld && <span className="sr-only">{withheldCellTitle(record)}</span>}
+                                {needsAYear && <span className="ml-1 font-sans text-text-muted">under one year</span>}
                                 {shortSpan != null && (
                                   <span
                                     title={shortTrackMarkerTitle(shortSpan)}
@@ -253,7 +267,7 @@ export function CompareTable({
                                     concatenated into the mono numeric run. Drops
                                     the banned third weight (font-bold) too. */}
                                 {isWinner && (
-                                  <span className="ml-1 font-sans">
+                                  <span className="ml-1 font-sans text-accent">
                                     <span aria-hidden="true">✓</span>
                                     <span className="sr-only"> best</span>
                                   </span>

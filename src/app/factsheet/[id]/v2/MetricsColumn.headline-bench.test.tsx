@@ -137,6 +137,13 @@ function bench(container: HTMLElement, title: string, label: string): string {
   return tr.querySelectorAll("td")[2]?.textContent ?? "";
 }
 
+/** A record under one year has no CAGR and no Calmar row (founder 2026-12-30), so nothing to compare. */
+const NO_ROW = "no row";
+function yearlyBench(container: HTMLElement, label: "CAGR" | "Calmar"): string {
+  const has = [...panel(container, "Main Metrics").querySelectorAll("tr td:first-child")].some((td) => td.textContent === label);
+  return has ? bench(container, "Main Metrics", label) : NO_ROW;
+}
+
 /** The benchmark cell of the first body row of a panel (the month row, whatever it is labelled). */
 function firstBench(container: HTMLElement, title: string): string {
   const tr = panel(container, title).querySelector("tbody tr");
@@ -180,11 +187,11 @@ const YEAR_ROW = yearRowLabel(build().strategyMetrics.end);
 function headlineBenchCells(container: HTMLElement) {
   return {
     cum: bench(container, MAIN, "Cumulative Return"),
-    cagr: bench(container, MAIN, "CAGR"),
+    cagr: yearlyBench(container, "CAGR"),
     vol: bench(container, MAIN, "Ann. Volatility"),
     sharpe: bench(container, MAIN, "Sharpe"),
     sortino: bench(container, MAIN, "Sortino"),
-    calmar: bench(container, MAIN, "Calmar"),
+    calmar: yearlyBench(container, "Calmar"),
     month: firstBench(container, RETURNS),
     ytd: bench(container, RETURNS, YEAR_ROW),
     p3m: bench(container, RETURNS, "3 Month"),
@@ -197,18 +204,18 @@ function headlineBenchCells(container: HTMLElement) {
 /**
  * Phase 194 D-16 / D-19 (founder 2026-11-07, superseding 170.6 plan 11 D-07): no comparator span is
  * withheld for its length, only with the strategy's TOTAL record. A crypto Dated row's record is
- * its 12-day suffix, under D-15's 90 days, so `annualized` is false for it: the five annualized
- * cells (CAGR, Ann. Volatility, Sharpe, Sortino, Calmar) read the em-dash in the benchmark column
- * as in the strategy column. The whole 400-day record clears and prints the oracle's figures.
+ * its 12-day suffix, under D-15's 90 days, so `annualized` is false for it: Ann. Volatility, Sharpe
+ * and Sortino read the em-dash in the benchmark column as in the strategy column, and CAGR and Calmar
+ * have no row. The whole 400-day record clears and prints the oracle's figures.
  */
 function expectedHeadline(s: ReturnType<typeof oracle>, annualized = true) {
   return {
     cum: pctS(s.cum_ret),
-    cagr: annualized ? pctS(s.cagr) : dash,
+    cagr: annualized ? pctS(s.cagr) : NO_ROW,
     vol: annualized ? pctU(s.ann_vol) : dash,
     sharpe: annualized ? n2(s.sharpe) : dash,
     sortino: annualized ? n2(s.sortino) : dash,
-    calmar: annualized ? n2(s.calmar) : dash,
+    calmar: annualized ? n2(s.calmar) : NO_ROW,
     month: pctS(s.mtd),
     ytd: pctS(s.ytd),
     p3m: pctS(s.p3m),
@@ -235,11 +242,18 @@ describe("a Dated row: each headline benchmark cell is the comparator over the s
     const p = build(DATED);
     const { container } = mount(p);
     // D-19: the oracle's annualized numbers are finite (the dash is the strategy's withheld
-    // 12-day total record, not missing data); the five annualized cells read the em-dash.
+    // 12-day total record, not missing data).
     for (const k of ["cagr", "ann_vol", "sharpe", "sortino", "calmar"] as const) {
       expect(Number.isFinite(oracle(p, SINCE)[k]), k).toBe(true);
     }
     expect(headlineBenchCells(container)).toEqual(expectedHeadline(oracle(p, SINCE), false));
+  });
+
+  it("the note above Main Metrics names no figure the 12-day record leaves out", () => {
+    const { container } = mount(build(DATED));
+    const text = panel(container, MAIN).textContent!;
+    expect(text).toContain("Cumulative Return, Ann. Volatility, Sharpe and Sortino cover only that span");
+    expect(text).not.toMatch(/CAGR|Calmar/);
   });
 
   it("the cells that need more than the suffix hold read the em-dash, not the whole-record value", () => {
@@ -377,11 +391,11 @@ describe("a clean row and a selected range read what they read before this plan 
     // Inside a range the trailing rows are hidden; the rows that remain are the windowed view's.
     const rangeCells = (c: HTMLElement) => ({
       cum: bench(c, MAIN, "Cumulative Return"),
-      cagr: bench(c, MAIN, "CAGR"),
+      cagr: yearlyBench(c, "CAGR"),
       vol: bench(c, MAIN, "Ann. Volatility"),
       sharpe: bench(c, MAIN, "Sharpe"),
       sortino: bench(c, MAIN, "Sortino"),
-      calmar: bench(c, MAIN, "Calmar"),
+      calmar: yearlyBench(c, "Calmar"),
       maxdd: bench(c, MAXDD, "Max Drawdown"),
       win: bench(c, RETURNS, "Win Rate (days)"),
       pf: bench(c, RETURNS, "Profit Factor"),
@@ -397,14 +411,14 @@ describe("a clean row and a selected range read what they read before this plan 
     await selectRange();
     expect(dated.container.textContent).toContain("hidden while a range is selected");
     // The Dated record is the 12-day suffix (withheld, D-19), so only the five annualized cells
-    // differ, and they read the em-dash; every other cell equals the clean row's.
+    // differ: a dash, or no row for CAGR and Calmar; every other cell equals the clean row's.
     expect(rangeCells(dated.container)).toEqual({
       ...want,
-      cagr: dash,
+      cagr: NO_ROW,
       vol: dash,
       sharpe: dash,
       sortino: dash,
-      calmar: dash,
+      calmar: NO_ROW,
     });
     // Guard against a vacuous pass: the range cells are real figures, not dashes.
     expect(want.sharpe).not.toBe(dash);

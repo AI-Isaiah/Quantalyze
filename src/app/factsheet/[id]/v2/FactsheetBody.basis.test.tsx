@@ -117,10 +117,12 @@ const MTM = {
 };
 
 function base(): FactsheetPayload {
-  return buildScenarioFactsheetPayload({
+  const p = buildScenarioFactsheetPayload({
     portfolioDaily: makeReturnsSeries(300),
     benchmark: null,
   }) as unknown as FactsheetPayload;
+  // A record of over a year: CAGR and Calmar are among the figures these tests follow.
+  return { ...p, figureRecord: { spanDays: 400, observations: 400, crypto: true } };
 }
 
 // (a) single-key: NONE of the new fields (byte-identical to today).
@@ -798,7 +800,10 @@ describe("FactsheetBody — Phase 103 MTM-04 dailies-derivable rail follow-throu
   // retired. The gate reads the strategy's TOTAL record (`payload.figureRecord`), which is one
   // object whichever basis is shown, so the strip's one muted note does not move with the toggle.
   it("F8 (retired by D-15): the strip's low-N caveat is gone and its one note is the TOTAL record's, the same under cash and MTM", () => {
-    const { container, getByText } = renderBody(fixtureSingleKeyMtmBundle());
+    const { container, getByText } = renderBody({
+      ...fixtureSingleKeyMtmBundle(),
+      figureRecord: { spanDays: 300, observations: 300, crypto: true },
+    });
     const caveat =
       "annualized metrics (CAGR, Sharpe, Sortino, Calmar, Ann. Vol) may not be statistically significant";
     const note = () => container.querySelector('[data-testid="strip-figure-gate-note"]')?.textContent ?? null;

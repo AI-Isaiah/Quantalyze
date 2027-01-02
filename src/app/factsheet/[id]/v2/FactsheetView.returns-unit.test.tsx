@@ -58,7 +58,7 @@ function makeReturnsSeries(n: number, drift = 0.0015): DailyPoint[] {
 }
 
 const BASE: FactsheetPayload = buildScenarioFactsheetPayload({
-  portfolioDaily: makeReturnsSeries(300),
+  portfolioDaily: makeReturnsSeries(400),
   benchmark: null,
 });
 

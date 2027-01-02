@@ -449,16 +449,16 @@ describe("the KPI strip's comparator line (OQ-2)", () => {
   });
 
   it("withholds the annualised comparator figures with the strategy's own gate (fixture C, comparator on)", () => {
-    // Fixture C is under 90 days: CAGR, Sharpe, Sortino, Calmar and Ann. Vol are withheld on the
-    // total record. The comparator's annualised figures ride the same gate, so a comparator
+    // Fixture C is under 90 days: Sharpe, Sortino and Ann. Vol are withheld on the total record, and
+    // CAGR and Calmar have no cell under one year. The comparator's annualised figures ride the same gate, so a comparator
     // figure never shows where the strategy's is withheld. Cum. Return and Max DD are not
     // annualised and stay.
     const payload = { ...censusPayloadC(), activeComparator: "btc" } as FactsheetPayload;
     const { container } = mountView(payload);
-    const cells = Array.from(container.querySelectorAll('[data-testid="factsheet-kpi-label"]')).slice(0, 7);
+    const cells = Array.from(container.querySelectorAll('[data-testid="factsheet-kpi-label"]')).slice(0, 5);
     const own = cells.map((c) => c.parentElement!.querySelector('[data-testid="factsheet-kpi-value"]')!.textContent);
     const bench = benchLines(container).map((l) => l.textContent!.replace(/^BTC /, ""));
-    expect(bench).toHaveLength(7);
+    expect(bench).toHaveLength(5);
     const withheld = own.flatMap((v, i) => (v === "—" ? [i] : []));
     expect(withheld.length, "no strategy cell is withheld: the arm would be vacuous").toBeGreaterThanOrEqual(3);
     for (const i of withheld) expect(bench[i], `cell ${i}: strategy withheld, comparator must be too`).toBe("—");
