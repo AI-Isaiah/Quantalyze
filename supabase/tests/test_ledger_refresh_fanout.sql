@@ -281,7 +281,7 @@
 --
 -- ✅ MECHANICALLY CLOSED (161.1-REVIEW WR-03 option (b), landed in
 -- .github/workflows/ci.yml): the `sql-tests` step now captures each file's output,
--- fails on a printed 'SKIP:', and reads the 'ALL 44 ARMS EXECUTED' sentinel back off
+-- fails on a printed 'SKIP:', and reads the 'ALL 45 ARMS EXECUTED' sentinel back off
 -- THIS file's RAISE NOTICE line and requires the run to have printed it. So an
 -- edit that neuters an arm in place — deleting the assertion, short-circuiting
 -- early — fails CI even though psql exits 0. ⚠️ The count in that notice is read
@@ -402,7 +402,10 @@
 -- ⚠️ The sentinel string itself is deliberately NOT repeated in this header:
 -- this file's own verify pins it to exactly ONE occurrence, so that the roster
 -- can only be edited where it is RAISED.
--- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260716130000_strategies_status_private.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","scripts/pg-lane/fixtures/31-fixture-system-flags.sql","supabase/migrations/20260825130000_ledger_refresh_fanout_dormant.sql","supabase/migrations/20260825140000_ledger_refresh_composite_arm.sql","supabase/migrations/20260907130000_ledger_refresh_switch_to_system_flags.sql","scripts/pg-lane/fixtures/33-fixture-cron-runs.sql","supabase/migrations/20260911130000_ledger_fanout_grantees_and_dormancy.sql","supabase/migrations/20260917120000_ledger_fanout_admit_private.sql","supabase/migrations/20260924120000_ledger_fanout_failure_count.sql","supabase/migrations/20261030120000_ledger_fanout_marks_paused_weekly.sql","supabase/migrations/20261114151700_ledger_staleness_closed_composites.sql","supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql"]}
+-- ⭐ PHASE 302 (NOCAPDAY plan 04, 2026-12-23) adds arm TB1: 44 arms -> 45; 50 twin sections
+-- -> 51. The apply list gains 20261224060000 as its LAST entry: it re-creates the staleness
+-- view this body reads. No function body and no existing twin moved.
+-- RED-UNDER-SETUP: {"apply":["scripts/pg-lane/fixtures/01-fixture-core.sql","scripts/pg-lane/fixtures/02-fixture-sanitize-tables.sql","scripts/pg-lane/fixtures/03-fixture-compute-jobs.sql","supabase/migrations/20260411144407_compute_jobs_queue.sql","scripts/pg-lane/fixtures/04-fixture-compute-jobs-targets.sql","supabase/migrations/20260522111858_compute_analytics_from_csv_kind.sql","supabase/migrations/20260614120000_derive_broker_dailies_kind.sql","scripts/pg-lane/fixtures/12-fixture-profiles-is-admin.sql","supabase/migrations/20260522111839_csv_daily_returns.sql","supabase/migrations/20260624120000_csv_daily_returns_per_key_axis.sql","supabase/migrations/20260710120000_strategy_keys.sql","supabase/migrations/20260710130000_stitch_composite_kind.sql","supabase/migrations/20260716130000_strategies_status_private.sql","supabase/migrations/20260825120000_ledger_refresh_staleness_view.sql","scripts/pg-lane/fixtures/31-fixture-system-flags.sql","supabase/migrations/20260825130000_ledger_refresh_fanout_dormant.sql","supabase/migrations/20260825140000_ledger_refresh_composite_arm.sql","supabase/migrations/20260907130000_ledger_refresh_switch_to_system_flags.sql","scripts/pg-lane/fixtures/33-fixture-cron-runs.sql","supabase/migrations/20260911130000_ledger_fanout_grantees_and_dormancy.sql","supabase/migrations/20260917120000_ledger_fanout_admit_private.sql","supabase/migrations/20260924120000_ledger_fanout_failure_count.sql","supabase/migrations/20261030120000_ledger_fanout_marks_paused_weekly.sql","supabase/migrations/20261114151700_ledger_staleness_closed_composites.sql","supabase/migrations/20261114152300_ledger_fanout_no_advance_weekly_cap.sql","supabase/migrations/20261206103400_ledger_fanout_key_ahead_releases_cap.sql","supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql"]}
 --
 -- Usage:
 --   psql "$TEST_SUPABASE_DB_URL" -v ON_ERROR_STOP=1 -f \
@@ -552,6 +555,10 @@ DECLARE
   -- ⛔ Arms KA2 and SK5 (Phase 266 KEYAHEADCAP plan 01), same rule as every DECLARE above.
   k_bound      UUID;     -- arm KA2: a key whose key-mode days are all ON OR BEFORE its strategy's last return date
   s_ka2        UUID;     -- arm KA2: the cap-shaped strategy on that key; the cap must STILL hold it
+  -- ⛔ Arm TB1 (Phase 302 NOCAPDAY plan 04), same rule as every DECLARE above.
+  k_tb         UUID;     -- arm TB1: a connected key of its own
+  s_tb1        UUID;     -- arm TB1: last row 9 days old, small-balance days STATED through yesterday
+  s_tb2        UUID;     -- arm TB1: the same strategy, but its stated days stopped 5 days ago
   k_sk5        UUID;     -- arm SK5: a key that holds a day newer than its strategy's last return date
   s_sk5        UUID;     -- arm SK5: cap-shaped, key-ahead, and the THIRD stale strategy on its venue
   s_f1         UUID;     -- arm SK5: a stale slot filler on the venue, ranked before s_sk5
@@ -1060,6 +1067,21 @@ BEGIN
   INSERT INTO public.csv_daily_returns (api_key_id, allocator_id, date, daily_return)
   VALUES (k_bound, uid, CURRENT_DATE - 20, 0.001),
          (k_bound, uid, CURRENT_DATE - 25, 0.001);
+  -- Arm TB1's rows (Phase 302 NOCAPDAY plan 04): two strategies on one key, both with a last
+  -- return ROW 9 days old and no job at all, so only the freshness verdict can hold either.
+  INSERT INTO api_keys (user_id, exchange, label, api_key_encrypted, is_active)
+  VALUES (uid, 'mt5', 'lrf stated days', 'x', TRUE) RETURNING id INTO k_tb;
+  INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_tb, 'lrf TB1', 'draft') RETURNING id INTO s_tb1;
+  INSERT INTO strategies (user_id, api_key_id, name, status) VALUES (uid, k_tb, 'lrf TB2', 'draft') RETURNING id INTO s_tb2;
+  INSERT INTO strategy_analytics (strategy_id, computation_status, computed_at, returns_series, data_quality_flags)
+  VALUES (s_tb1, 'complete', now(),
+          jsonb_build_array(jsonb_build_object('date', to_char(CURRENT_DATE - 9, 'YYYY-MM-DD'), 'value', 0.002)),
+          jsonb_build_object('cumulative_method', 'geometric',
+                             'tiny_base_days', jsonb_build_array(to_char(CURRENT_DATE - 1, 'YYYY-MM-DD')))),
+         (s_tb2, 'complete', now(),
+          jsonb_build_array(jsonb_build_object('date', to_char(CURRENT_DATE - 9, 'YYYY-MM-DD'), 'value', 0.002)),
+          jsonb_build_object('cumulative_method', 'geometric',
+                             'tiny_base_days', jsonb_build_array(to_char(CURRENT_DATE - 5, 'YYYY-MM-DD'))));
   -- Arm SK5's rows: the skip statement must not name a key-ahead strategy that LOST ITS SLOT.
   -- Two stale slot fillers (s_f1, s_f2) on k_led carry the two oldest return dates on the venue
   -- (22 and 21 days ago), no jobs and no key-mode rows, so both are admitted and take the
@@ -1369,7 +1391,7 @@ BEGIN
   --    leaving every other line of it intact, and the APPLY SURVIVES (the
   --    deletion is not a migration needle) while this arm is the FIRST failure —
   --    `TEST FAILED (M2): … wrote 0 instrument row(s) …`, lane exit 3. Unmutated,
-  --    the same lane prints ALL 44 ARMS EXECUTED and exits 0.
+  --    the same lane prints ALL 45 ARMS EXECUTED and exits 0.
   -- ⛔ THE TWO PROSE MENTIONS ABOVE CARRY THE COUNT ON PURPOSE AND MUST MOVE
   -- WITH IT. The anti-skip gate reads this file's sentinel with a
   -- `grep -aoE "ALL [0-9]+ ARMS EXECUTED" | head -1`, so the FIRST match in
@@ -3363,7 +3385,34 @@ BEGIN
   END IF;
   UPDATE strategies SET status = 'draft' WHERE id IN (s_f1, s_f2, s_sk5);
 
-  RAISE NOTICE 'ALL 44 ARMS EXECUTED (A, B, C, D, E, F, G, H, I, J, K, L, M1, M2, N, N2, N3, P, P1, P2, P3, P4, P5, NA1, NA2, NA3, NA4, NA5, NA6, KA1, KA2, SK1, SK2, SK3, SK4, SK5, Q, R, S1, T, U, V1, V2, W) and passed — the ledger refresh fan-out is dormant on a missing row, a FALSE row and a RAISING read, each of the two INVISIBLE dormant causes leaves exactly one counted instrument row, EXECUTE is held by the owner alone, the fan-out is bounded, a candidate that fails to enqueue is counted and named in one exact cron_runs row while its siblings still enqueue and is not re-selected inside the failed-attempt cooldown, a healthy tick writes no row, a tick in which every candidate failed returns 0 without raising, keeps its failure row and puts those candidates on the cooldown so a healthy candidate behind them is refreshed, a failure row that cannot be written costs the row and never a good enqueue, a lost enqueue race (40001) is counted apart from failures while a deadlock is counted and named as one, a strategy whose marks have been paused for 3 days or more is re-derived once a week and never excluded for good while a younger pause or a malformed flag value keeps the 20-hour cooldown, and every one of those claims is falsifiable.';
+  -- ======================================================================
+  -- ARM TB1 — A STATED SMALL-BALANCE DAY COVERS THE SERIES FOR THE HOURLY REFRESH (Phase
+  -- 302 NOCAPDAY plan 04). Two strategies whose last return ROW is 9 days old and that hold
+  -- no job. One states its small-balance days through yesterday: they were measured, so the
+  -- tick must leave it alone and keep its attempt for the key's own derive. The other's
+  -- stated days stopped 5 days ago: it IS behind, and the same tick must enqueue it. The
+  -- second half is what keeps the first from passing because nothing was enqueued at all.
+  --
+  -- ⛔ PLACED LAST, like KA1: it cannot be the first failure under another arm's twin.
+  -- ======================================================================
+  -- RED-UNDER: in 20261224060000, make the covered day the last ROW alone, as
+  --            20261114151700 had it. TB1's strategy then reads series_behind and
+  --            is enqueued.
+  -- RED-UNDER-M: {"arm":"TB1","apply":[{"kind":"edit","file":"supabase/migrations/20261224060000_ledger_staleness_covers_stated_days.sql","find":"ELSE GREATEST(rr.last_return_row_date, st.last_stated_day)","replace":"ELSE rr.last_return_row_date","occurrences":1}]}
+  UPDATE strategies SET status = 'published' WHERE id IN (s_tb1, s_tb2);
+  v_ret := public.enqueue_ledger_refresh_for_strategies();
+  SELECT count(*) FILTER (WHERE strategy_id = s_tb1), count(*) FILTER (WHERE strategy_id = s_tb2)
+    INTO v_cnt, v_cnt2 FROM compute_jobs
+   WHERE strategy_id IN (s_tb1, s_tb2) AND kind = 'derive_broker_dailies' AND created_at > now() - INTERVAL '1 hour';
+  IF v_cnt2 <> 1 THEN
+    RAISE EXCEPTION 'TEST FAILED (TB1): COULD NOT MEASURE — the strategy whose stated days stopped 5 days ago produced % new job(s), expected 1, so the tick did not reach this pair', v_cnt2;
+  END IF;
+  IF v_cnt <> 0 THEN
+    RAISE EXCEPTION 'TEST FAILED (TB1): a strategy whose small-balance days are stated through yesterday produced % new job(s), expected 0 — the hourly refresh judged it by its last return ROW and spent the attempt its own key''s derive needs', v_cnt;
+  END IF;
+  UPDATE strategies SET status = 'draft' WHERE id IN (s_tb1, s_tb2);
+
+  RAISE NOTICE 'ALL 45 ARMS EXECUTED (A, B, C, D, E, F, G, H, I, J, K, L, M1, M2, N, N2, N3, P, P1, P2, P3, P4, P5, NA1, NA2, NA3, NA4, NA5, NA6, KA1, KA2, TB1, SK1, SK2, SK3, SK4, SK5, Q, R, S1, T, U, V1, V2, W) and passed — the ledger refresh fan-out is dormant on a missing row, a FALSE row and a RAISING read, each of the two INVISIBLE dormant causes leaves exactly one counted instrument row, EXECUTE is held by the owner alone, the fan-out is bounded, a candidate that fails to enqueue is counted and named in one exact cron_runs row while its siblings still enqueue and is not re-selected inside the failed-attempt cooldown, a healthy tick writes no row, a tick in which every candidate failed returns 0 without raising, keeps its failure row and puts those candidates on the cooldown so a healthy candidate behind them is refreshed, a failure row that cannot be written costs the row and never a good enqueue, a lost enqueue race (40001) is counted apart from failures while a deadlock is counted and named as one, a strategy whose marks have been paused for 3 days or more is re-derived once a week and never excluded for good while a younger pause or a malformed flag value keeps the 20-hour cooldown, and every one of those claims is falsifiable.';
 END $$;
 
 ROLLBACK;
