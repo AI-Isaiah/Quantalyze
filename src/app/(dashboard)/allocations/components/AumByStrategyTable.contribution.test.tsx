@@ -379,6 +379,10 @@ describe("293-09 S2: the keys the Total counts that have no row", () => {
 describe("the contribution steps", () => {
   afterEach(() => cleanup());
 
+  // jsdom 31 prints a style number with six significant digits, as browsers do: 66.6667. Two edges
+  // can then differ by 0.0002; three decimals allow that and stay far under a pixel.
+  const DRAWN = 3;
+
   /** Where a bar starts and ends, in percent of the scale, read off its inline style. */
   const bars = () =>
     screen.getAllByTestId("aum-contribution-bar").map((b) => {
@@ -398,21 +402,21 @@ describe("the contribution steps", () => {
     const [a, b, other, total] = bars();
     // The scale runs from 0 to 6 points: a fills it, b takes 2 back, the rest adds 1.
     expect(a.left).toBe(0);
-    expect(a.right).toBeCloseTo(100, 6);
-    expect(b.right).toBeCloseTo(a.right, 6);
-    expect(b.left).toBeCloseTo((4 / 6) * 100, 6);
-    expect(other.left).toBeCloseTo(b.left, 6);
+    expect(a.right).toBeCloseTo(100, DRAWN);
+    expect(b.right).toBeCloseTo(a.right, DRAWN);
+    expect(b.left).toBeCloseTo((4 / 6) * 100, DRAWN);
+    expect(other.left).toBeCloseTo(b.left, DRAWN);
     expect(total.left).toBe(0);
-    expect(other.right).toBeCloseTo(total.right, 6);
-    expect(total.right).toBeCloseTo((5 / 6) * 100, 6);
+    expect(other.right).toBeCloseTo(total.right, DRAWN);
+    expect(total.right).toBeCloseTo((5 / 6) * 100, DRAWN);
   });
 
   it("a year that is down keeps zero inside the scale, and a key without a figure draws no bar", () => {
     renderTable([{ apiKeyId: "a", contributionYtd: -0.04 }], { ytd: -0.04 });
     const [a, total] = bars();
     expect(bars()).toHaveLength(2);
-    expect(a.left).toBeCloseTo(0, 6);
-    expect(a.right).toBeCloseTo(100, 6);
+    expect(a.left).toBeCloseTo(0, DRAWN);
+    expect(a.right).toBeCloseTo(100, DRAWN);
     expect(total).toEqual(a);
   });
 });
