@@ -1182,7 +1182,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058800_clear_erased_log_details.sql): 1535 -> 1543, +8 in test_sanitize_user_personal_text.sql.
     // ⭐ CURRENCY 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224058900_drop_erased_strategy_write.sql): 1546 -> 1550, +4 in the NEW test_trades_erased_owner.sql.
     // ⭐ CURRENCY 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224059200_deletion_request_insert_columns.sql): 1550 -> 1564, +14 in the NEW test_deletion_request_insert.sql.
-    expect(armsSeen).toBe(1564);
+    // ⭐ CURRENCY 2026-12-31 (Phase 302 NOCAPDAY plan 04, migration 20261224060000_ledger_staleness_covers_stated_days.sql): 1564 -> 1572, +8 twinned arms: O to U in test_ledger_refresh_staleness.sql (24 sections) and TB1 in test_ledger_refresh_fanout.sql (51 sections).
+    expect(armsSeen).toBe(1572);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `armsSeen` 1100 -> 1109, the 9 twinned arms (1a, 1b, 1c, 2, 3, 4, 5a, 5b, 6) of the NEW gate test_strategy_analytics_unit_segments.sql. MEASURED: `--parse-only` printed `arms: 0/1109/0` and `coverage: files 100/127`; the --file diagnostic run printed `arms: 9/9/0`, `biting: 9`.
     // RE-BASED onto Phase 256 OKXUNITSWITCH (origin/main) 2026-11-27, combined counts are the code values beside this line: ⭐ CURRENCY 2026-11-27 (Phase 243 DBBACKSTOP, plan 09): `armsSeen` 1110 -> 1117, the 7 twinned arms of the NEW gate test_strategy_analytics_anon_grants.sql (GRANT 1, GRANT 2, GRANT 3, GRANT 4, WRITE 1, WRITE 2, KEEP 1). MEASURED: `--parse-only` printed `arms: 0/1117/0`.
     // ⭐ CURRENCY 2026-10-07 (founder D-09): `stepsSeen` 700 -> 702 (D9 and D10, one file step each). MEASURED: this file's run read `expected 702 to be 700`.
@@ -1296,7 +1297,8 @@ describe("R2-W04 / GRAMMAR rule 3b — a mutation may not REWRITE an arm identit
     // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 1540 -> 1572, its thirty-two `edit` twins.
     // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058800_clear_erased_log_details.sql): 1572 -> 1579, seven `edit` twins; the eighth is `sql`.
     // ⭐ CURRENCY 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224058900_drop_erased_strategy_write.sql): 1585 -> 1588, its three `edit` twins (the fourth is a `sql` twin).
-    expect(stepsSeen).toBe(1588);
+    // ⭐ CURRENCY 2026-12-31 (Phase 302 NOCAPDAY plan 04, migration 20261224060000_ledger_staleness_covers_stated_days.sql): 1588 -> 1596, one `edit` step per new arm.
+    expect(stepsSeen).toBe(1596);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `stepsSeen` 1243 -> 1245, +2 file steps in the NEW gate test_strategy_analytics_unit_segments.sql (the two `edit` twins of arms 2 and 3; the other seven twins are `sql` steps). MEASURED: this file run read `expected 1245 to be 1243` on needles.length.
     // ⚠️ EXPLICIT TIMEOUT, ADDED 2026-09-11 (phase 164.8.6, plan 05) — and it is
     // the FIRST per-test timeout in this suite, so it is a deliberate new shape
@@ -2325,7 +2327,8 @@ describe("GRAMMAR rule 3c — an identity is READ only where the RUNNER's gate r
     // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058000_sanitize_user_erases_identity_and_text.sql): 1540 -> 1572, the same thirty-two needles.
     // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058800_clear_erased_log_details.sql): 1572 -> 1579, the same seven needles.
     // ⭐ CURRENCY 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224058900_drop_erased_strategy_write.sql): 1585 -> 1588, its three `edit` twins.
-    expect(needles.length).toBe(1588);
+    // ⭐ CURRENCY 2026-12-31 (Phase 302 NOCAPDAY plan 04, migration 20261224060000_ledger_staleness_covers_stated_days.sql): 1588 -> 1596, one `edit` needle per new arm.
+    expect(needles.length).toBe(1596);
     // ⭐ CURRENCY 2026-11-27 (Phase 256 OKXUNITSWITCH, plan 02): `needles.length` 1243 -> 1245, the same +2 file steps as `stepsSeen`. MEASURED: this file run read `expected 1245 to be 1243`.
     expect(needles.filter((n) => /TEST\s+FAILED\s*\(/i.test(n))).toEqual([]);
   });

@@ -4076,8 +4076,8 @@ jobs:
           #   test_get_verified_cohort_rank_gate.sql         18
           #   test_insert_api_key_rpc.sql                      9
           #   test_ledger_refresh_composite_arm.sql          24
-          #   test_ledger_refresh_fanout.sql                 44
-          #   test_ledger_refresh_staleness.sql              14
+          #   test_ledger_refresh_fanout.sql                 45
+          #   test_ledger_refresh_staleness.sql              21
           #   test_mt5_server_clock_readings.sql             24
           #   test_mt5_terminal_lease.sql                     8
           #   test_okx_archive_rebuild.sql                   15
@@ -4614,8 +4614,11 @@ jobs:
           # Re-measured 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224059200_deletion_request_insert_columns.sql): ONE file joined,
           #   test_deletion_request_insert.sql, NEW, 14 arms (`ALL 14 ARMS EXECUTED`). SENTINEL_FLOOR 54 -> 55, ARMS_FLOOR 986 -> 1000 (+14).
           #   test_deletion_request_insert.sql                  14
+          # Re-measured 2026-12-31 (Phase 302 NOCAPDAY plan 04, migration 20261224060000), no file joined:
+          #   test_ledger_refresh_staleness.sql 14 -> 21 (O to U, a stated day covers the series) and
+          #   test_ledger_refresh_fanout.sql 44 -> 45 (TB1), so ARMS_FLOOR 1000 -> 1008.
           SENTINEL_FLOOR=55  # files declaring a sentinel
-          ARMS_FLOOR=1000    # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 44 + 14 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 38 + 10 + 25 + 19 + 99 + 45 + 16 + 13 + 13 + 24 + 5 + 40 + 4 + 14
+          ARMS_FLOOR=1008    # 16 + 8 + 11 + 6 + 16 + 12 + 6 + 22 + 5 + 8 + 13 + 9 + 9 + 11 + 18 + 9 + 3 + 8 + 8 + 23 + 18 + 9 + 24 + 45 + 21 + 24 + 8 + 15 + 45 + 4 + 9 + 8 + 20 + 6 + 4 + 7 + 103 + 19 + 16 + 10 + 7 + 38 + 10 + 25 + 19 + 99 + 45 + 16 + 13 + 13 + 24 + 5 + 40 + 4 + 14
           # RAISING these as arms are added is expected and cheap — and it is not
           # optional: src/__tests__/contracts/ci-anti-skip-gate.contract.test.ts
           # re-derives the table above from the corpus and goes red when a count,

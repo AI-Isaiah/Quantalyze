@@ -4818,10 +4818,11 @@ describe("IN-02 — no INVISIBLE characters in the Phase 164.3 gate scripts", ()
 });
 
 describe("OPS-08-F9 — the anti-skip floors are already raised (verify and record, do NOT change)", () => {
+    // ⭐ CURRENCY 2026-12-31 (Phase 302 NOCAPDAY plan 04, migration 20261224060000_ledger_staleness_covers_stated_days.sql): 55/1000 -> 55/1008. No file joined. Two sentinels grew: test_ledger_refresh_staleness.sql `ALL 14` -> `ALL 21`, test_ledger_refresh_fanout.sql `ALL 44` -> `ALL 45`.
     // MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
     // ⭐ CURRENCY 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224058900_drop_erased_strategy_write.sql): 53/982 -> 54/986. ONE file joined, test_trades_erased_owner.sql (4).
     // ⭐ CURRENCY 2026-12-31 (Phase 308 TRUEPANELS, migration 20261224059200_deletion_request_insert_columns.sql): 54/986 -> 55/1000. ONE file joined, test_deletion_request_insert.sql (14).
-  it("ci.yml still declares SENTINEL_FLOOR=55 and ARMS_FLOOR=1000 at HEAD", () => {
+  it("ci.yml still declares SENTINEL_FLOOR=55 and ARMS_FLOOR=1008 at HEAD", () => {
     // MERGE 2026-12-31: the two notes below count from the same base; the numbers here hold both.
     // ⭐ CURRENCY 2026-12-31 (migration 20261224057500_old_composite_failure_superseded.sql): 52/939 -> 52/942. No file joined; test_sync_status_marked_refresh_protected.sql, `ALL 38 ARMS EXECUTED` (35 -> 38, arms Q1 to Q3).
     // ⭐ CURRENCY 2026-12-30 (Phase 305 ACCESSLOCK, migration 20261224058800_clear_erased_log_details.sql): 53/971 -> 53/979. test_sanitize_user_personal_text.sql grew by eight arms.
@@ -5200,7 +5201,7 @@ describe("OPS-08-F9 — the anti-skip floors are already raised (verify and reco
 
     const arms = spawnSync(
       "grep",
-      ["-ac", "ARMS_FLOOR=1000", ".github/workflows/ci.yml"],
+      ["-ac", "ARMS_FLOOR=1008", ".github/workflows/ci.yml"],
       {
         cwd: process.cwd(),
         encoding: "utf8",

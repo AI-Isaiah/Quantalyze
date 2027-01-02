@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.133.162.196] - 2027-01-02 — Phase 302 plan 04: a small account no longer looks stale to the refreshers
+
+Phase 302 plan 04. It changes when MT5 strategies are recomputed and writes no figure itself. Merging applies one migration to TEST and then to PROD.
+
+### Fixed
+- **The hourly refresh no longer calls a healthy small account stale** (`20261224060000_ledger_staleness_covers_stated_days.sql`). A day the small-balance rule leaves out has no return row on purpose, and the finished run states it in `tiny_base_days`. `ledger_refresh_staleness` judged the last return row only, so a drained account read stale five days later. A strategy refreshed for that reason used up its 20-hour attempt window before its key's own derive ran, so nothing recomputed it after the newer day arrived. `last_return_date` is now the last covered day.
+- **A key's derive now recomputes its strategy when the newer day is a stated one** (`job_worker.py`, the short key-mode exit of `run_derive_broker_dailies_job`; the main exit got it with the nearly-empty rule). The re-entry looked for a newer return row, which such an account never writes.
+
+### Changed
+- `ledger_refresh_staleness` gains `last_return_row_date`, the last day with a return row, which is what `last_return_date` meant before. `ledger-refresh-go-live.md` says which of the two proves that new bars landed.
+
+### Notes
+- A stated day counts only when a finished compute has published it, only when the whole list is readable, and never when the strategy has no return row at all. Every doubtful case falls back to the last return row, toward stale.
+- An account whose stated days stop still reads stale after four days.
+- To undo this, roll back the view with `down/20261224060000-rollback.sql` and revert the worker change together. With the view alone rolled back, a small account's strategy is recomputed after its key's derive about once a day.
+- The freshness labels users see have the same flaw. This release does not change them.
+
+### Tests
+- `test_ledger_refresh_staleness.sql`: arms O to U. `test_ledger_refresh_fanout.sql`: arm TB1 runs the hourly function itself, with a control that must still be refreshed. Every arm failed on the old view or under its own mutation; `ARMS_FLOOR` 1564 to 1572 (nightly runner) and 1000 to 1008 (`ci.yml`).
+- `test_key_mode_linked_strategy_recompute.py`: both exits through the real derive, a derive that states days but writes no row, and a last mark day that nobody stated, which must not count.
+
 ## [0.133.162.195] - 2027-01-02 — design steps 4 to 8: My allocation opens with its capital on one short page, and Holdings and Compare fit a phone
 
 Design steps 4 to 8 in one release, because they were built on each other and read well only together (founder approvals 2026-12-30 and 2026-12-31). My allocation is a short page that opens with its capital, Holdings and Compare fit a phone, and every rebuilt page follows one order of type sizes. No migration. No stored figure changes.
