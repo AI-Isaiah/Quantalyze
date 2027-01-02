@@ -48,6 +48,7 @@
 import { test, expect } from "./helpers/hydration-guard";
 import { buildAxe } from "./helpers/axe";
 import { isPostLoginPath } from "./helpers/login";
+import { openFullFactsheet, openMoreRiskFigures } from "./helpers/open-advanced";
 import {
   seedTestAllocator,
   seedStrategyWithHistory,
@@ -361,6 +362,8 @@ test.describe("axe app-wide (A11Y-01) — AUM by strategy and the Exchanges key 
             if (fixture.incomplete) {
               await expect(page.getByTestId("glance-aum-incomplete")).toBeVisible();
             }
+            await openMoreRiskFigures(page);
+            await openFullFactsheet(page);
           } else {
             await expect(page.locator('h1:has-text("My allocation")')).toBeVisible({
               timeout: 15_000,

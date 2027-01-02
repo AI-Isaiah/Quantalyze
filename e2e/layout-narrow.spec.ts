@@ -17,7 +17,7 @@ import path from "node:path";
 import { test, expect, type Locator, type Page } from "./helpers/hydration-guard";
 import { assertNoReflow } from "./helpers/reflow";
 import { isPostLoginPath } from "./helpers/login";
-import { openAdvanced } from "./helpers/open-advanced";
+import { openAdvanced, openFullFactsheet } from "./helpers/open-advanced";
 import {
   assertChildrenInside,
   assertEmittersMeasured,
@@ -3387,16 +3387,8 @@ async function openOverview(
     "Equity chart svg not visible — EmptyState/login page would false-green",
   ).toBeVisible({ timeout: 20_000 });
   await page.waitForLoadState("networkidle");
-  // The full factsheet is one closed line and mounts on the first click. The open-all event does
-  // not reach it. The calendar is the last chart to arrive: its code loads after the click.
-  const factsheet = page.getByRole("button", { name: "Full factsheet" });
-  await expect(factsheet, "the full factsheet did not start closed").toHaveAttribute("aria-expanded", "false");
-  await factsheet.click();
-  await expect(factsheet, "the full factsheet did not open").toHaveAttribute("aria-expanded", "true");
-  await expect(
-    page.locator('#factsheet-main [aria-label^="Daily-return calendar for"] svg').first(),
-    "the opened factsheet shows no calendar",
-  ).toBeVisible({ timeout: 20_000 });
+  // The open-all event does not reach this closed line.
+  await openFullFactsheet(page);
   await page.evaluate((n) => window.dispatchEvent(new Event(n)), COLLAPSIBLE_OPEN_ALL_EVENT_NAME);
   await waitForStableWidth(page, '#factsheet-main svg[aria-describedby^="chart-help-"]');
   await waitForStableWidth(page, `${EQUITY_ROOT} ${EQUITY_SVG}`);
