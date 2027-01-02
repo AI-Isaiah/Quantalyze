@@ -1,5 +1,23 @@
 # Changelog
 
+## [0.133.162.194] - 2027-01-02 — a one-off script refills a hole in a Bybit strategy's stored trades
+
+Every regular read of a strategy's trades starts at the newest stored one, so a hole behind it is never read again. The trade counts on the factsheet are then worked out from an incomplete list.
+
+### Added
+- **`analytics-service/scripts/bybit_fills_refill.py`, an operator script that closes one such hole for a Bybit strategy.** It reads one fixed window with the worker's own reader and stores it with the worker's own storing step, which only adds trades that are missing. It writes `trades` and nothing else.
+  - It is a dry run unless `--store` is given with the exact number of trades the dry run read.
+  - It stores nothing when the read is incomplete, when a trade has no id of its own, or when the window already holds a trade the venue did not return.
+  - It refuses to run during the nightly calculations and the nightly trade read, on another project than the one named, and for a window older than the venue serves.
+  - It prints counts and times only, never an order id or a symbol.
+
+### Notes
+- Nothing runs by itself: merging this stores no trade. The trades panel changes with the strategy's next nightly calculation after a run.
+- Returns, risk figures and drawdown do not read trades, so they stay as they are.
+
+### Tests
+- `test_bybit_fills_refill.py` runs the real reader and the real storing step: a dry run stores nothing, a wrong count stores nothing, a second run adds nothing, an incomplete read stores nothing, and each guard refuses before the venue is asked.
+
 ## [0.133.162.193] - 2027-01-02 — under one year, every page shows Total return and Sortino instead of a yearly rate
 
 A yearly rate says little about a few months. The phone lists already showed total return and Sortino in its place; now every page does (founder approval 2026-12-30). No migration, and no figure is computed another way.
