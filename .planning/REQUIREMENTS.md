@@ -74,11 +74,11 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 
 ### Book AUM — BAUM
 
-- [ ] **BAUM-01**: The allocator sees one AUM figure on My allocation, equal to the book equity curve's last point.
-- [ ] **BAUM-02**: Each key's contribution follows P-3 on every venue in scope (OKX, Bybit, MT5). An oracle test with a leveraged perp, whose notional is far above the account's equity, leaves AUM equal to equity. A second oracle test proves unrealised PnL is never counted twice.
-- [ ] **BAUM-03**: The allocator sees a per-key AUM breakdown that sums exactly to AUM, including a row for any key that has no holdings rows. Departed and excluded keys appear in a separate "Not in AUM" list, each with its reason.
-- [ ] **BAUM-04**: A key's balance in the key list agrees with its contribution to the book. (verify at plan time: research found MT5 keys whose key-list balance disagrees with the book.)
-- [ ] **BAUM-05**: When a key's unrealised-PnL read fails and only a wallet balance is available, its AUM basis is named on the key, never silently wallet-only.
+- [x] **BAUM-01**: The allocator sees one AUM figure on My allocation, equal to the book equity curve's last point.
+- [x] **BAUM-02**: Each key's contribution follows P-3 on every venue in scope (OKX, Bybit, MT5). An oracle test with a leveraged perp, whose notional is far above the account's equity, leaves AUM equal to equity. A second oracle test proves unrealised PnL is never counted twice.
+- [x] **BAUM-03**: The allocator sees a per-key AUM breakdown that sums exactly to AUM, including a row for any key that has no holdings rows. Departed and excluded keys appear in a separate "Not in AUM" list, each with its reason.
+- [x] **BAUM-04**: A key's balance in the key list agrees with its contribution to the book. (verify at plan time: research found MT5 keys whose key-list balance disagrees with the book.)
+- [x] **BAUM-05**: When a key's unrealised-PnL read fails and only a wallet balance is available, its AUM basis is named on the key, never silently wallet-only.
 
 ### Units and FX — FX
 
@@ -100,7 +100,7 @@ Rulings still open are marked **(founder ruling at plan time)** on the requireme
 ### Holdings, exposure and risk — EXPO
 
 - [ ] **EXPO-01**: Holdings shows exposure per key under the combined exposure (P-11).
-- [ ] **EXPO-02**: No exposure figure feeds AUM or its breakdown.
+- [x] **EXPO-02**: No exposure figure feeds AUM or its breakdown.
 - [ ] **EXPO-03**: Risk decomposition and correlation weight each key by its USD level in the book, so a key with no holdings rows is weighted by its capital, not 0.
 - [ ] **EXPO-04**: Departed keys' holdings do not count in current holdings or exposure, and the over-time charts follow the same rule.
 
@@ -206,12 +206,12 @@ Filled by the roadmap on 2026-12-20. Status cells stay a bare `Pending`, because
 | BASE-02 | Phase 287 (v1.25) | Complete |
 | BASE-03 | Phase 287 (v1.25) | Complete |
 | DESIGN-01 | Phase 288 (v1.25) | Complete |
-| BAUM-01 | Phase 289 (v1.25) | Pending |
-| BAUM-02 | Phase 289 (v1.25) | Pending |
-| BAUM-03 | Phase 289 (v1.25) | Pending |
-| BAUM-04 | Phase 289 (v1.25) | Pending |
-| BAUM-05 | Phase 289 (v1.25) | Pending |
-| EXPO-02 | Phase 289 (v1.25) | Pending |
+| BAUM-01 | Phase 289 (v1.25) | Complete |
+| BAUM-02 | Phase 289 (v1.25) | Complete |
+| BAUM-03 | Phase 289 (v1.25) | Complete |
+| BAUM-04 | Phase 289 (v1.25) | Complete |
+| BAUM-05 | Phase 289 (v1.25) | Complete |
+| EXPO-02 | Phase 289 (v1.25) | Complete |
 | FX-01 | Phase 290 (v1.25) | Complete |
 | FX-02 | Phase 291 (v1.25) | Pending |
 | FX-03 | Phase 291 (v1.25) | Pending |

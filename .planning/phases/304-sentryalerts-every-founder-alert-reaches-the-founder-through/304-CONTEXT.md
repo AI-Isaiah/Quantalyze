@@ -18,6 +18,13 @@ Out of scope: mail to allocators, managers and leads, the LP report's own conten
 - 2026-12-14: "I will not use resend".
 - 2026-12-14, choice made: "Sentry is the channel (Recommended)": remove the founder-alert email path; each founder alert becomes one deliberate Sentry event with a Sentry alert rule that notifies the founder; to be booked as a v1.25 phase.
 - 2026-12-22, asked which channel should replace email for alerts: "sentry".
+
+### Two rulings on criterion 2, 2026-12-30 (quoted from the main session's decision log)
+
+- 21:00Z: `304 "Yes, that's fine" (no 2nd mail on same-hour resubmission; override)`. Scope: a strategy that is rejected and sent in again within the same hour (D-03, the UTC-hour key) may bring no second email. Nothing else.
+- 21:16Z: `304 one email for several failures in an hour + no resend of a refused Sentry alert = "Yes, that's fine"`. Scope: the question was about calculations that fail (`compute_job`, `services/job_failure_alert.py`). Several within an hour may bring one email, and a refused one is not sent again.
+
+Neither ruling is read as covering `coin_not_counted` or `process_key_audit`: the founder was not asked about them (main session, 2027-01-02). The questions as they were put are in `304-VERIFICATION.md`.
 </rulings>
 
 <inventory>

@@ -1,8 +1,8 @@
 ---
 phase: 289-bookaum-the-book-shows-one-aum-figure-made-of-each-key-s-cap
 verified: 2026-12-21T19:45:00Z
-status: human_needed
-score: 5/5 success criteria met in code; 2 founder-accepted interims and 4 deployed or founder checks remain
+status: passed
+score: 5/5 success criteria verified; the four human items of the first report are closed (see the 2026-12-30 update)
 verified_at_sha: 19c546cd09c2967e5e5cd31404eb3ab4ef0cef5b
 drift_subjects:
   - analytics-service/services/allocator_equity_compose.py
@@ -21,26 +21,14 @@ drift_subjects:
 behavior_unverified: 0
 behavior_unverified_items: []
 gaps: []
-human_verification:
-  - test: "SC-4 live re-measure on PROD (after the UI PR is deployed, i.e. after 155.2 passes): read api_keys.account_balance_usdt and the key_terminals of the latest allocator_equity_derived row for every MT5 key through the Supabase MCP (marker query first), and open Profile -> Exchanges"
-    expected: "Every live key that holds a terminal prints a Balance equal to its S2 Capital with 'as of {reading day}'; no MT5 USD key prints a figure that differs from its book contribution (FIND-01/FIND-02 no longer reproduce); a key outside the book prints 'Balance —'"
-    why_human: "The code side is verified, but the claim is about PROD data on a deployed build. The UI half is held under P-12 (it moves displayed MT5 figures) and cannot be deployed before Phase 155.2 passes."
-  - test: "Founder UAT of the built UI on a deployed build (My allocation S1/S2/S3 for a one-strategy and a several-strategy book; Profile -> Exchanges S9 with a wallet-only key)"
-    expected: "S1 shows one AUM figure with 'As of {day} · computed {time}'; S2 sums to it; S3 lists each departed or excluded key with its reason; S9 names the basis of a wallet-only key"
-    why_human: "Visual and copy judgement (UI-SPEC fidelity); the seeded axe and reflow lane (21/21) proves no overflow or contrast violation, not that the screen reads as the founder approved."
-  - test: "q8 re-ask (founder decision): the founder chose q8-288 ('a T1 BTC row, basis null, prints the muted account-equity line') on the premise that 289-11 prints it"
-    expected: "Founder either confirms the shipped behaviour (a null basis prints NO basis line, per the 2026-12-20 SF-02 amendment: null reads as 'not recorded', never as account equity) or rules that the muted account-equity line is to be printed for a null-basis BTC terminal, which then needs a small code change"
-    why_human: "The ruling as worded is NOT applied. Plan 289-13 flagged it (SUMMARY Deviation 1) and kept the SF-02 behaviour. Only the founder can say which wins; printing 'Counted as account equity' for an unrecorded basis would contradict the SF-02 rule."
-  - test: "q2-backend follow-up (founder or orchestrator: book it): the compose must write the day on a nonpositive key_omissions entry so S3 can print 288's no-capital line verbatim"
-    expected: "A phase or plan is booked through /gsd-phase. Until it ships, a key left out of AUM with reason 'nonpositive' prints NO S3 line (S3_AWAITING_RULING.omission = ['nonpositive'], pinned and enumerated by NotInAumList.test.tsx)"
-    why_human: "Not built, and no ROADMAP or TODOS entry carries it (grep of .planning/ROADMAP.md and TODOS.md for q2-backend finds nothing). It is a founder-ruled deferral, so it is not scored as a gap, but it is a hole in SC-3's 'each with its reason' for the one reason class 'nonpositive' (an account whose equity is zero or negative)."
+human_verification: []
 ---
 
 # Phase 289: BOOKAUM Verification Report
 
 **Phase Goal:** The allocator sees one AUM figure on My allocation, equal to the book equity curve's last point: the sum of each key's account equity in USD (balance plus unrealised PnL once, never a derivative notional, P-3). The per-key breakdown comes from the same compose run, with the sum asserted before the write. Holdings become exposure only; `bookEquityUsd` stops standing as AUM. Per-venue equity fields named (MT5 equity, OKX totalEq, Bybit totalEquity). Compose ships before the TS reader. Built to the 288 UI-SPEC.
 **Verified:** 2026-12-21 at HEAD `19c546cd0` (branch `phase-289-bookaum`; backend PR #1555 merge `a57be48e5` is an ancestor of HEAD)
-**Status:** human_needed
+**Status:** passed since 2026-12-30 (human_needed when first written; the text below is the first report, and the dated updates at the end close its items)
 **Re-verification:** No, initial verification.
 
 The backend half (plans 01-04) is on main. The UI half (plans 05-13) is on this branch, unshipped, and held under P-12 and the 155.2 freeze (BAUM-04 and the AUM headline move displayed MT5 figures). Nothing here was pushed or modified; only this report was written.
@@ -112,6 +100,18 @@ No code gaps against the five success criteria. The phase is not `passed` becaus
 - **Human item 1 (SC-4 live re-measure) passed on the stored data,** 2026-12-24 after the deploy, read-only, marker query first, for the founder's six allocations with his approval. Nine of eleven MT5 keys hold a terminal, all with basis `account_equity` and the same reading day, so the deployed code prints that terminal as the key's balance. A BTC account prints its native balance, whose dollar value equals its terminal. The two keys without a terminal are not in AUM and print a dash. In every allocation with MT5 keys the terminals of all keys add up to the AUM to the cent. FIND-01 and FIND-02 no longer reproduce in the data. The rendered page was not read.
 - Human items 3 (q8) and 4 (q2-backend, now Phase 302) were already answered.
 - **Still open, so the status stays `human_needed`:** human item 2, the founder's look at My allocation and Profile → Exchanges on the live page.
+
+## Records update 2026-12-30 (status: passed)
+
+- **Human item 2, the founder's look, is answered.** Asked on 2026-12-30: "My allocation shows your total capital (AUM), what it's made of, and a list of accounts that aren't counted. Are these figures and the list right for you as they're live today, apart from the new layout?" The founder answered: "Yes, they're right (Recommended)".
+- **What the answer covers.** The AUM figure, its breakdown and the "Not in AUM" list on My allocation. The new layout is separate work and was excluded in the question. The question did not name Profile → Exchanges, which the original item also listed. That half of criterion 4 rests on the code, its tests and the 2026-12-24 reading of the stored data, not on the founder's look.
+- Items 1 (2026-12-24), 3 and 4 (2026-12-21) were closed before.
+- The `nonpositive` interim stands until Phase 302 ships.
+- `verified_at_sha` stays the commit the code verdict was issued at. The code was not re-verified for this update.
+
+## Checked again 2027-01-02, on main at `504018bec`
+
+The closure still holds. Design steps 4 to 8 (v0.133.162.195) gave My allocation the new layout that the question had set apart. The AUM is still the curve's last point (`allocationAum`), with "As of" and "Computed" beside it, one table that adds up to it, and the "Not in AUM" list. The census that forbids a holdings sum as AUM passes. The `nonpositive` interim is over: Phase 302 now prints that line, with its day when it is known. The verdict's commit stays as it is.
 
 ---
 

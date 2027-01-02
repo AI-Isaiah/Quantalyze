@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.133.162.199] - 2027-01-02 — records: Phases 289, 301 and 303 are complete, 304 stays open
+
+Records only. No code, migration or figure changes. It closes three phases of v1.25 PORTFOLIO whose code has been live for days, and joins the phase files of 301, 303 and 304 that were missing here.
+
+### Changed
+- **Phase 289 BOOKAUM is complete.** The founder confirmed on 2026-12-30 that the AUM, what it is made of and the list of accounts that are not counted are right. The question set the new layout apart and did not name Profile → Exchanges, which rests on tests and on the reading of the stored data of 2026-12-24. BAUM-01 to BAUM-05 and EXPO-02 are ticked.
+- **Phase 301 UTAMARK is complete.** The live Bybit key was marked on the first night after the fix, mark day 2026-12-21, read on PROD on 2026-12-22. `301-VERIFICATION.md` names the later readings; one later night, 2026-12-31, was first refused for a debt and fixed by v0.133.162.182. Its verification, plan and review files are added. The dollar figures of the key are withheld in them, because this repository is public.
+- **Phase 303 ERASEBOOK is complete.** The last open line closed with the nightly run of 2026-12-23, which wrote the derived book with the new trigger in place.
+- **Phase 304 SENTRYALERTS stays open on criterion 2.** Criteria 1, 3, 4, 5 and 6 hold. Two alert sources added later, `coin_not_counted` and `process_key_audit`, do not send a page again when Sentry refuses it. Two founder rulings of 2026-12-30 are recorded in `304-CONTEXT.md`: a strategy rejected and sent in again within the same hour may bring no second email, and several calculations failing within the same hour may bring only one email, with no second attempt for an alert Sentry does not accept.
+- **Phase 296 BOOKVIEW now names the Bybit rule from 301:** a held BTC balance counts at the stored daily close, and the book shows the date the rule applies from.
+
+### Notes
+- Known limit of 301, against rule P-9, founder not asked yet: a book whose only key is a never-marked Bybit key shows "rebuilding" for one night when that day's BTC close (the key holds BTC) or the ECB rate (the key holds euros) is missing.
+- Open in 304: Sentry accepted the marked test lead of 2026-12-22, but no mail arrived, and no re-test is recorded.
+- The admin alerts list that is meant to show failures without email is planned and not live.
+- All four were checked again on main on 2027-01-02. The verifications of 301 and 304 were written by the agent that prepared these records. An independent check the same day confirmed 301 with text corrections and did not confirm 304.
+- No `TODOS.md` entry was left to delete for these phases: 304 removed its entries when it shipped, and the three `303-` entries are follow-ups outside its criteria.
+- New in `TODOS.md`: `[REDUMP-DEPLOY-SKIPS-MAIN-CI]`. After a migration merge the analytics API goes live before `main`'s CI has finished, and the worker never waits for it. The entry names the cause, the smallest fix and its gate; nothing is built yet.
+
 ## [0.133.162.198] - 2027-01-02 — My allocation opens on the last 12 months, and its charts never repeat or cut a label
 
 Three small repairs to the new My allocation page, and the founder's rule for the period its curve opens on (2027-01-02). No migration, no figure moves.

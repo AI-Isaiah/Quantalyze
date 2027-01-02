@@ -157,7 +157,7 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [x] **Phase 286: WRITERS — the analytics service writes trade metrics and exposure series again** - The writer restoration booked by the 283 founder ruling of 2026-12-09, so the revived factsheet panels carry live figures (completed 2026-12-20)
 - [x] **Phase 287: BOOKBASELINE — the founder's real book is measured on every surface before anything changes** - Records only: OKX, Bybit and MT5 keys added through Profile → Exchanges by an agent in the founder's browser, a dated reconciliation table per key and for the book, MT5 credit, funded wallets and identity stamping (completed 2026-12-20)
 - [x] **Phase 288: BOOKDESIGN — the portfolio screens have an approved design before any of them is built** - One UI-SPEC under DESIGN.md for every portfolio screen, the USD/EUR toggle and key removal, for a book with one strategy and a book with several; the founder approves it (completed 2026-12-20)
-- [ ] **Phase 289: BOOKAUM — the book shows one AUM figure made of each key's capital, and its breakdown adds up to it** - The compose's per-key terminals, the per-venue equity rule with the leveraged-perp and no-double-count oracles, the "Not in AUM" list, the key-list balance and the named wallet-only basis; after 287 and 288
+- [x] **Phase 289: BOOKAUM — the book shows one AUM figure made of each key's capital, and its breakdown adds up to it** - The compose's per-key terminals, the per-venue equity rule with the leveraged-perp and no-double-count oracles, the "Not in AUM" list, the key-list balance and the named wallet-only basis; after 287 and 288 (completed 2026-12-30)
 - [x] **Phase 290: FXRATES — the ECB euro fixing is stored every day by its own job** - The ECB reference rate refreshed apart from the BTC closes, backfilled from a script, carried over weekends and TARGET holidays with its fixing date; Railway's reach to the ECB host measured first (completed 2026-12-21)
 - [ ] **Phase 291: FXCONVERT — every non-USD account counts in USD, and a day without a price or rate is named incomplete** - EUR and BTC accounts converted at derive, EUR fiat and euro stablecoins at the EUR rate, the per-key incomplete day and the AUM headline note; after 289 and 290
 - [ ] **Phase 292: KEYHOLDINGS — Holdings shows every live key's positions in USD, per key under the combined exposure** - OKX inverse and BTC-native rows in USD with their unit, USDT and USDC MT5 accounts in the poll, departed keys out of current holdings and the over-time charts; after 287 and 288
@@ -169,9 +169,9 @@ Started 2026-12-19 at the v1.24 close. Goal: a portfolio (the allocator book on 
 - [ ] **Phase 298: BOOKUAT — the founder confirms the real book against the venues, before and after one key's disconnect** - Founder wait only: the baseline table repeated on the deployed build, one key disconnected and reconnected; last
 - [ ] **Phase 299: CSVBOOK — a strategy added from uploaded daily returns is part of the portfolio beside the key-based ones** - P-17: a CSV-dailies strategy in the book's performance, risk and per-strategy breakdown, in AUM where it carries capital, named "no capital figure" where it does not; after 288, 289 and 293, before the founder UAT
 - [x] **Phase 300: OUTOFWINDOW — a book's out_of_window_flow untrustworthy verdict is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the blocking reason behind the screen book's "rebuilding" state, traced in code and on PROD and fixed at its cause (completed 2026-12-21)
-- [ ] **Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the live Bybit key's nightly mark refused since 2026-11-30, traced against the Bybit v5 wallet docs and fixed at its cause
+- [x] **Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed** - Booked 2026-12-20 from 287 FINDINGS by founder ruling: the live Bybit key's nightly mark refused since 2026-11-30, traced against the Bybit v5 wallet docs and fixed at its cause (completed 2026-12-30)
 - [ ] **Phase 302: NOCAPDAY — the no-capital omission names its day** - Booked 2026-12-21 from 289's founder ruling q2-backend: the compose writes the exit day on a `nonpositive` key omission, so My allocation's Not in AUM list prints 288's no-capital line for that key instead of nothing; after 289
-- [ ] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294
+- [x] **Phase 303: ERASEBOOK — erasing a user also erases their derived book curve** - Booked 2026-12-21 from 294's D-02-2 by founder ruling ("Keep, book a follow-up"): `sanitize_user` also removes the subject's derived allocator book curve, which today survives the erasure; migration-bearing, after 294 (completed 2026-12-30)
 - [ ] **Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry** - Booked 2026-12-22 from the founder rulings of 2026-12-14 ("I will not use resend", "Sentry is the channel (Recommended)") and 2026-12-22 ("sentry"): the founder-alert email path is removed, each founder alert is one deliberate Sentry event, and an alert Sentry did not take is retried, never counted as delivered
 - [ ] **Phase 305: ACCESSLOCK — nobody can read or change another user's data through the database API** - Booked 2026-12-23 from the access review of the same day: what the client database roles can read, write and call directly is limited to what a page or route needs; three PRs, the urgent database-only one first
 - [ ] **Phase 309: FLOWCARRY — a book's history outlives the venue's read window** - Booked 2026-12-23 from the 2026-12-22 backlog re-measurement: a Bybit write floor and stored flows carried past the read window (live before 2027-01-22, damage starts 2027-01-23), the OKX marks carve-out dropped, the Binance read gaps closed before the first Binance key, and the `bridge_outcomes` migration on its own
@@ -392,7 +392,7 @@ Plans:
 3. A per-key AUM breakdown sums exactly to AUM and has a row for a key with no holdings rows. Departed and excluded keys appear in a separate "Not in AUM" list, each with its reason. The breakdown reads as the UI-SPEC lays out for a one-strategy and a several-strategy book. (BAUM-03)
 4. On Profile → Exchanges, each key's balance agrees with its contribution to the book and carries its date; the research reading of MT5 keys whose key-list balance disagrees with the book is re-measured first. A key whose unrealised-PnL read failed shows its AUM basis by name, never a silent wallet-only figure. (BAUM-04, BAUM-05)
 5. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 13/13 plans executed
+**Plans:** 13/13 plans complete
 **UI hint**: yes
 
 Plans:
@@ -572,12 +572,12 @@ Plans:
 
 ### Phase 296: BOOKVIEW — every portfolio figure follows a USD/EUR toggle, reads right for one strategy or several, and dates its rule changes
 
-**Goal:** Every figure on the portfolio screens (AUM and its breakdown, performance, holdings, exposure and risk) follows a USD/EUR toggle, converted at the P-4 rate (P-15). The book reads correctly with one strategy and with several, and with several, each strategy's contribution to AUM, performance and exposure is visible. Each rule change this milestone made (the AUM basis in 289, the EUR and BTC conversion in 291) is shown on the book as a dated basis-change marker, because stored past days are not rewritten (P-7). Each of these three requirements can only be checked across every screen, so this phase comes after every screen phase. Each screen phase builds its own screen's one-strategy and several-strategy states to the 288 UI-SPEC; this phase checks them together and builds whatever the spec places across screens.
+**Goal:** Every figure on the portfolio screens (AUM and its breakdown, performance, holdings, exposure and risk) follows a USD/EUR toggle, converted at the P-4 rate (P-15). The book reads correctly with one strategy and with several, and with several, each strategy's contribution to AUM, performance and exposure is visible. Each rule change this milestone made (the AUM basis in 289, the EUR and BTC conversion in 291, and the Bybit rule from 301 that counts a held BTC balance in the key's wallet at the stored daily BTC close and states its open profit without Bybit's collateral haircut) is shown on the book as a dated basis-change marker, because stored past days are not rewritten (P-7). Each of these three requirements can only be checked across every screen, so this phase comes after every screen phase. Each screen phase builds its own screen's one-strategy and several-strategy states to the 288 UI-SPEC; this phase checks them together and builds whatever the spec places across screens.
 **Requirements**: FX-07, FX-08, DESIGN-02
-**Depends on:** Phase 288, Phase 289, Phase 290, Phase 291, Phase 292, Phase 293, Phase 294, Phase 299
+**Depends on:** Phase 288, Phase 289, Phase 290, Phase 291, Phase 292, Phase 293, Phase 294, Phase 299, Phase 301
 **Success Criteria** (what must be TRUE):
 1. The allocator toggles the portfolio between USD and EUR, and every figure on the portfolio screens follows the toggle at the P-4 rate, on the basis the founder ruled at 288's discuss step. A census test fails on any portfolio figure that bypasses the toggle. (FX-08)
-2. The book shows a dated basis-change marker for the AUM basis and for the EUR and BTC conversion rules, each naming the date its rule applies from, while past days keep their stored values. (FX-07)
+2. The book shows a dated basis-change marker for the AUM basis, for the EUR and BTC conversion rules, and for the Bybit BTC-in-anchor rule, each naming the date its rule applies from, while past days keep their stored values. The Bybit date is read from the allocator's allocator_equity_derived row of kind basis_change:bybit_btc_in_anchor (from_mark_day, written by 301); the rule applies only to an allocation that holds a Bybit key. (FX-07)
 3. A book with one strategy and a book with several each render every portfolio screen as the approved UI-SPEC lays out, with key-based and CSV-dailies strategies both covered (P-17). With several, each strategy's contribution to AUM, performance and exposure is visible and adds up to the book's figure, and a strategy with no capital figure or no holdings is named as such, never dropped. (DESIGN-02)
 4. PROOF-01 (V-2): every gate this phase's requirements rely on goes RED on pre-fix code or a neutered copy with its named arm first, is restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
 **Plans:** 0 plans
@@ -707,7 +707,7 @@ Plans:
 
 ### Phase 301: UTAMARK — the Bybit uta_wallet_mismatch mark refusal is traced to its cause and fixed
 
-**Goal:** The live Bybit key in the screen book [id-17] has had its nightly NAV mark refused with `uta_wallet_mismatch` since 2026-11-30. So the book carries an older mark forward (`stale_mark_carry`), and its anchor ($167,671) sits $19,744 above its holdings (287-BASELINE.md Part B2, 287-FINDINGS.md FIND-04). This phase finds why the stored UTA wallet reading and the mark disagree, reading the Bybit v5 `wallet-balance` and Get All Coins Balance docs, and fixes the cause. The key then marks every night again, with no carried mark. Booked by founder ruling 2026-12-20: "Book both in v1.25 (Recommended)".
+**Goal:** The live Bybit key in the screen book [id-17] has had its nightly NAV mark refused with `uta_wallet_mismatch` since 2026-11-30. So the book carries an older mark forward (`stale_mark_carry`), and its anchor sits above its holdings by 11.78% of the anchor (the dollar figures are withheld, because this repository is public) (287-BASELINE.md Part B2, 287-FINDINGS.md FIND-04). This phase finds why the stored UTA wallet reading and the mark disagree, reading the Bybit v5 `wallet-balance` and Get All Coins Balance docs, and fixes the cause. The key then marks every night again, with no carried mark. Booked by founder ruling 2026-12-20: "Book both in v1.25 (Recommended)". ⭐ **Widened 2026-12-20 (founder, "Yes, count BTC (Recommended)"):** BTC on Bybit counts in the key's anchor at the stored daily BTC close from the change day, with a dated basis-change marker and no rewrite of past marks. This supersedes the Phase 231 scope note that kept non-stable collateral out of the anchor. A real mismatch still refuses by name, with no widened tolerance (`301-CONTEXT.md`).
 **Requirements**: none yet; booked from 287 FINDINGS (founder ruling 2026-12-20), and PROOF-01 applies
 **Depends on:** Phase 287
 **Success Criteria** (what must be TRUE):
@@ -715,11 +715,16 @@ Plans:
 2. The cause is fixed at its source. The live Bybit key's next nightly mark is written and not refused, and [id-17]'s `equity_curve` row no longer carries `stale_mark_carry` from this key. A real mismatch still refuses the mark, named, never silently accepted.
 3. The key's anchor and its holdings contribution are re-read after the fix, and their difference is recorded with its cause.
 4. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 0 plans
+**Plans:** 6/6 plans complete
 **UI hint**: no
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 301-01-PLAN.md — a read-only probe measures why the two wallet readings differ on the live key: Bybit's 2% BTC collateral haircut (#1552)
+- [x] 301-02-PLAN.md — the gate compares our priced wallet with Bybit's unweighted coin-level wallet, and open profit drops the haircut (#1558)
+- [x] 301-03-PLAN.md — the Bybit anchor counts BTC at the stored daily BTC close (#1558)
+- [x] 301-04-PLAN.md — the derive waits for the stored close and hands it to the mark read, for keys and strategies (#1558)
+- [x] 301-05-PLAN.md — a dated marker, written once, records the day the rule applies from (#1558)
+- [x] 301-06-PLAN.md — the post-deploy reading of 2026-12-22 and the records that name the rule in Phase 296
 
 ### Phase 302: NOCAPDAY — the no-capital omission names its day
 
@@ -749,18 +754,18 @@ Plans:
 **Success Criteria** (what must be TRUE):
 1. After `sanitize_user` on a subject who owns a derived book curve, no `allocator_equity_derived` row, and no other stored book derivative the plan names, carries that subject's data. A SQL gate in `supabase/tests` proves it on a seeded subject, and proves that another allocator's rows are untouched.
 2. Outside an erasure nothing changes: a key disconnect, delete or reconnect keeps the key's history in the book as 294 shipped it, and the same SQL gate proves a delete outside `sanitize_user` leaves the curve in place.
-3. The migration's `sanitize_user` body equals the newest shipped body plus the one deletion, with signature, attributes, `SET search_path`, comments and ACL unchanged, shown by a diff in the plan SUMMARY.
+3. The migration's `sanitize_user` body equals the newest shipped body plus the one deletion, with signature, attributes, `SET search_path`, comments and ACL unchanged, shown by a diff in the plan SUMMARY. ⛔ CORRECTED 2026-12-22 (coordinator, after four verified review findings): "added deletions only", 0 removed lines; the body also deletes the subject's `scenarios`, whose share links outlived an erasure, and repeats both deletes on a second call, and the migration adds an insert trigger that keeps a late write out. The founder approved the scenarios deletion on 2026-12-23 ("Yes, delete and merge (Recommended)").
 4. The migration ships with `migration-reviewer` and `rls-policy-auditor` both clean before the merge, because PROD auto-applies once `apply-test` succeeds, and the baseline is re-dumped after the PROD apply.
 5. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY. A new SQL gate arm also carries `RED-UNDER:` / `RED-UNDER-M:` twins and lists its migration in `RED-UNDER-SETUP`.
-**Plans:** 0 plans
+**Plans:** 1/1 plans complete
 **UI hint**: no
 
 Plans:
-- [ ] TBD — plans not listed yet
+- [x] 303-01-PLAN.md — the migration, the trigger, thirteen gate arms and the export-hook corrections
 
 ### Phase 304: SENTRYALERTS — every founder alert reaches the founder through Sentry
 
-**Goal:** Sentry is the only channel for alerts to the founder, and it is a channel that cannot lose an alert quietly. The founder will never configure Resend (rulings 2026-12-14 and 2026-12-22), so every founder alert that is still written as an email reaches nobody and fills Sentry with email-failure noise (QUANTALYZE-28, 29, 36, 37 and 2T). This phase removes the founder-alert email path (`notifyFounder*` in `src/lib/email.ts`, the `/api/cron/ops-alert` route and the POST to it in `analytics-service/services/ops_alert.py`, the flag-monitor and LP-report failure emails, and the `notify-admin` edge function source) and turns each founder alert into one deliberate, tagged Sentry event that a Sentry alert rule sends to the founder: ops outages and recoveries, the flag-monitor alerts, an LP-report failure, a new lead or contact message, an account-deletion request, a strategy submitted for review, and an introduction request. Mail to allocators, managers and leads, and the LP report's own content, are not alerts and are unchanged.
+**Goal:** Sentry is the only channel for alerts to the founder, and it is a channel that cannot lose an alert quietly. The founder will never configure Resend (rulings 2026-12-14 and 2026-12-22), so every founder alert that is still written as an email reaches nobody and fills Sentry with email-failure noise (QUANTALYZE-28, 29, 36, 37 and 2T). This phase removes the founder-alert email path (`notifyFounder*` in `src/lib/email.ts`, the `/api/cron/ops-alert` route and the POST to it in `analytics-service/services/ops_alert.py`, the flag-monitor and LP-report failure emails, and the `notify-admin` edge function source) and turns each founder alert into one deliberate, tagged Sentry event that a Sentry alert rule sends to the founder: ops outages and recoveries, the flag-monitor alerts, an LP-report failure, a new lead or contact message, an account-deletion request, a strategy submitted for review, and an introduction request. Mail to allocators, managers and leads, and the LP report's own content, are not alerts and are unchanged. ⭐ **2026-12-30 (founder):** alerts will appear in a list in the admin overview, and Sentry emails only for serious faults. That replaces "Sentry is the only channel" and is built in Phase 311; the criteria below stand for what this phase shipped. Same day, on criterion 2: a strategy rejected and sent in again within the same hour may bring no second email ("Yes, that's fine (Recommended)"). And several calculations failing within the same hour may bring only one email, and an alert Sentry does not accept is not sent again (also "Yes, that's fine (Recommended)"). The admin alerts list is planned, not live. ⛔ **2027-01-02: this phase is open again on criterion 2.** Two alert sources that came later (`coin_not_counted`, `process_key_audit`) do not send a page again when Sentry refuses it (`304-VERIFICATION.md`).
 **Requirements**: none yet; booked from founder rulings 2026-12-14 and 2026-12-22, and PROOF-01 applies
 **Depends on:** Nothing
 **Success Criteria** (what must be TRUE):
@@ -770,7 +775,7 @@ Plans:
 4. Mail to other people behaves as before this phase, and 304-CONTEXT.md inventories every mail sender with what became of it.
 5. `[164.6.8-OPS-ALERT-EMAIL-UNCONFIGURED]` and `164.6.8-SFH-D16-01-SENTRY-ID-IS-QUEUED-NOT-SENT` are deleted from `TODOS.md` with their pointers, and the exact Sentry rules and the delivery test are listed for the main session.
 6. PROOF-01 (V-2): every gate this phase relies on goes RED on pre-fix code or a neutered copy, with its named arm first. It is then restored from a byte backup (`cp` back, `cmp`) and goes GREEN. The neuter edit, the command, the RED line and the GREEN line are recorded verbatim in the plan SUMMARY.
-**Plans:** 7 plans
+**Plans:** 7/7 plans complete
 **UI hint**: no
 
 Plans:
@@ -843,7 +848,7 @@ Plans:
 | 286. WRITERS | 4/4 | Complete — Shipped v0.133.161.0 (#1536); the analytics service serves it since 2026-12-19; the 2026-12-20 daily recompute wrote trade metrics and both panel series for all 4 strategies with fills, re-measured on PROD and seen on a signed-in factsheet the same day; verification passed | 2026-12-20 |
 | 287. BOOKBASELINE | 7/7 | Complete: the 2026-12-20 PROD baseline is sealed and reconciled, 15 findings routed to 289–295 and 298; verification passed | 2026-12-20 |
 | 288. BOOKDESIGN | 0/0 | Complete: design only, 288-UI-SPEC.md approved by the founder ("Design approved"); FQ-1..FQ-15 and G3 ruled; verification passed | 2026-12-20 |
-| 289. BOOKAUM | 13/13 | In Progress: backend shipped v0.133.162.10 (#1555), UI shipped v0.133.162.148 (#1564); the SC-4 re-measure passed on the stored data 2026-12-24; verification human_needed, only the founder look is open | - |
+| 289. BOOKAUM | 13/13 | Complete: backend shipped v0.133.162.10 (#1555), UI shipped v0.133.162.148 (#1564); stored data re-measured 2026-12-24; founder 2026-12-30: the figures and the list are right; verification passed | 2026-12-30 |
 | 290. FXRATES | 4/4 | Complete: shipped v0.133.162.0 (#1542); PROD backfill verified value for value, the FX alert rule is in place (delivery unexercised), and the first scheduled 00:20Z PROD run answered 200 on 2026-12-21; verification passed | 2026-12-21 |
 | 291. FXCONVERT | 12/14 | In Progress: PR-A shipped v0.133.162.25 (#1571); PR-B (#1576, plans 07–12) is open and held until 155.2 passes and PR-UI is on main; PR-UI (plans 13–14) waits on 289's UI PR #1564; verification gaps_found (2/4) | - |
 | 292. KEYHOLDINGS | 0/? | Not started | - |
@@ -855,10 +860,10 @@ Plans:
 | 298. BOOKUAT | 0/? | Not started | - |
 | 299. CSVBOOK | 0/? | Not started | - |
 | 300. OUTOFWINDOW | 4/4 | Complete: shipped v0.133.162.6 (#1550); verification passed on the 2026-12-21 PROD readings after the Railway deploy and the nightly derive and compose (id-17 trustworthy, `out_of_window_flow` gone) | 2026-12-21 |
-| 301. UTAMARK | 0/? | Not started | - |
+| 301. UTAMARK | 6/6 | Complete: shipped v0.133.162.8 (#1552) and v0.133.162.11 (#1558); the first new mark is mark day 2026-12-21, read on PROD 2026-12-22; one known limit against P-9, founder not asked yet; verification passed | 2026-12-30 |
 | 302. NOCAPDAY | 4/4 | In Progress: the backend half (PR-A, #1585) is on main with #1662 (v0.133.162.124); #1591, #1607, #1613 and #1614 are built and held until the MT5 freeze ends (155.2 plan 14); verification human_needed (two founder questions) | - |
-| 303. ERASEBOOK | 0/? | Not started | - |
-| 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574); the Sentry rule "Founder alert (304)" exists and fired on the 2026-12-22 PROD delivery test, arrival in the founder's inbox not confirmed, ops drill not run; verification gaps_found (5/6), open item `304-SFH-01` in `TODOS.md`, a migration in its own PR | - |
+| 303. ERASEBOOK | 1/1 | Complete: shipped v0.133.162.35 (#1580), migration read back on PROD, baseline re-dumped (v0.133.162.36); verification passed | 2026-12-30 |
+| 304. SENTRYALERTS | 7/7 | In Progress: shipped v0.133.162.28 (#1574), follow-up v0.133.162.32 (#1578); verification gaps_found (5/6), criterion 2 open: a refused `coin_not_counted` or `process_key_audit` page is not sent again (founder overrides of 2026-12-30 cover two other cases). Also open: the marked test lead of 2026-12-22 was accepted by Sentry, no mail arrived, no re-test recorded | - |
 | 305. ACCESSLOCK — nobody can read or change another user's data through the database API | 4/5 | In Progress: plans 01 to 03 and 05 are live; plan 04 (#1602, erasure) is built and waits for three founder approvals | - |
 | 309. FLOWCARRY | 3/3 | In Progress: all three PRs shipped (#1599 v0.133.162.89, #1593 v0.133.162.118, #1598 v0.133.162.129), and the outcome batch #1659 v0.133.162.126; verification gaps_found (4/7 on 2026-12-23): criterion 7 closed since, criteria 5 and 6 wait for a founder ruling. Built and not merged: the days between two keys of a composite, exchange products we do not count, the status of a transfer | - |
 | 311. ROLEWALK | 4/4 | In Progress: on main are #1610 (v0.133.162.44), #1608 (v0.133.162.52), #1606 inside #1641 (v0.133.162.91), the introduction part of #1616 inside #1647 (v0.133.162.106) and the Admin role question inside #1650 (v0.133.162.108); open are #1604 (held until 155.2 is done), the rest of #1616, and the rest of the reject window fix; verification human_needed, PROD checks partly done (311-VERIFICATION.md); leftovers under `ROLEWALK-LEFTOVERS-01` in `TODOS.md` | - |
