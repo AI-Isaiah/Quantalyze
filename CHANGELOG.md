@@ -1,6 +1,6 @@
 # Changelog
 
-## [Unreleased] — records: Phases 289, 301 and 303 are complete, 304 stays open
+## [0.133.162.199] - 2027-01-02 — records: Phases 289, 301 and 303 are complete, 304 stays open
 
 Records only. No code, migration or figure changes. It closes three phases of v1.25 PORTFOLIO whose code has been live for days, and joins the phase files of 301, 303 and 304 that were missing here.
 
@@ -17,6 +17,7 @@ Records only. No code, migration or figure changes. It closes three phases of v1
 - The admin alerts list that is meant to show failures without email is planned and not live.
 - All four were checked again on main on 2027-01-02. The verifications of 301 and 304 were written by the agent that prepared these records. An independent check the same day confirmed 301 with text corrections and did not confirm 304.
 - No `TODOS.md` entry was left to delete for these phases: 304 removed its entries when it shipped, and the three `303-` entries are follow-ups outside its criteria.
+- New in `TODOS.md`: `[REDUMP-DEPLOY-SKIPS-MAIN-CI]`. After a migration merge the analytics API goes live before `main`'s CI has finished, and the worker never waits for it. The entry names the cause, the smallest fix and its gate; nothing is built yet.
 
 ## [0.133.162.198] - 2027-01-02 — My allocation opens on the last 12 months, and its charts never repeat or cut a label
 
